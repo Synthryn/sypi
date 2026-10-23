@@ -176,6 +176,7 @@ export class RuntimeSubmissionAdmission {
     input: RuntimeSubmissionInput,
     profileDraftClientId = input.scope.clientId,
     skillSettingsSnapshot?: SkillSettingsSnapshot,
+    capturedProfile?: ProfileAdmissionSnapshot,
   ): Promise<RuntimeSubmissionAdmissionResult> {
     const scope = freezeScope(input.scope);
     if (typeof input.profileId !== "string" || input.profileId.length === 0)
@@ -239,7 +240,9 @@ export class RuntimeSubmissionAdmission {
     ) {
       throw new TypeError("profile draft client id is invalid");
     }
-    const profileAdmission = this.#profiles.admit(profileDraftClientId, input.profileId);
+    const profileAdmission = capturedProfile
+      ? { status: "admitted" as const, snapshot: freezeTree(structuredClone(capturedProfile)) }
+      : this.#profiles.admit(profileDraftClientId, input.profileId);
     if (profileAdmission.status !== "admitted") {
       const rejected: RuntimeSubmissionAdmissionResult =
         profileAdmission.status === "conflict"

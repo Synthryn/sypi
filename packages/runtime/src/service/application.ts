@@ -180,7 +180,10 @@ import {
   type SavedSessionView,
   type SessionViewStore,
 } from "../storage/session-views.ts";
-import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
+import {
+  RuntimeFileExecutionOwner,
+  type CapturedSubmissionConfiguration,
+} from "../sessions/file-execution.ts";
 import {
   canonicalSkillProjectIdentity,
   resolveEffectiveSkillSettings,
@@ -200,6 +203,7 @@ import {
   createClientSubmitHandler,
   issueClientSelectionToken,
   type ClientSubmitResult,
+  type TrustedClientSubmitContext,
 } from "../sessions/client-submit.ts";
 import {
   captureFileToolDescriptions,
@@ -3328,6 +3332,11 @@ export async function startPrivateRuntimeApplication(
     string,
     {
       roleId: string;
+      roleRevision: string;
+      session: SessionContext;
+      selection: TrustedClientSubmitContext;
+      captured: CapturedSubmissionConfiguration;
+      signal: AbortSignal;
       task: string;
       caller: { origin: string; packageId: string; contributionId: string };
       settle(): void;
@@ -3628,7 +3637,10 @@ export async function startPrivateRuntimeApplication(
       if (delegation) {
         await appendAdmittedUserMessage(journal, admitted);
         const offered = childWork.roles(actualExecution.runId, delegation.caller);
-        const role = offered.roles.find((entry) => entry.roleId === delegation.roleId);
+        const role = offered.roles.find(
+          (entry) =>
+            entry.roleId === delegation.roleId && entry.revision === delegation.roleRevision,
+        );
         if (!role) throw new Error("Child role was not offered to this command");
         const started = await childWork.start(
           {
@@ -4434,12 +4446,13 @@ export async function startPrivateRuntimeApplication(
           const captured = profileCatalog.admit(connectionId, params["profileId"]);
           if (captured.status !== "admitted" || session.profile.id !== params["profileId"])
             return rpcError(call, -32008, "profile changed");
+          const commandSkillSettings = skillSettingsStore.read();
           const configRevision = `sha256:${digest(
             JSON.stringify([
               params["profileId"],
               captured.snapshot.revisions,
               captured.snapshot.profile.sections,
-              skillSettingsStore.read().revision,
+              commandSkillSettings.revision,
               workspaceIdentity,
             ]),
           )}`;
@@ -4554,27 +4567,19 @@ export async function startPrivateRuntimeApplication(
             },
             async (roleId, task, signal, instance, contributionId) => {
               const selection = commandSelection;
-              if (
-                signal.aborted ||
-                session !== commandSession ||
-                issueClientSelectionToken(trustedSelection(session, connectionId)) !==
-                  issueClientSelectionToken(selection) ||
-                selection.execution.profileId !== instance.profileId
-              )
+              if (signal.aborted || selection.execution.profileId !== instance.profileId)
                 throw new Error("Delegation is no longer current");
               const roles = resolveChildWork(
                 captured.snapshot.profile.sections.pluginConfiguration.values["hostChildWork"],
               ).roles;
-              if (
-                !roles.some(
-                  (role) =>
-                    role.roleId === roleId &&
-                    role.origin === instance.package.origin &&
-                    role.packageId === instance.package.id &&
-                    role.contributionId === contributionId,
-                )
-              )
-                throw new Error("Child role was not offered to this command");
+              const role = roles.find(
+                (candidate) =>
+                  candidate.roleId === roleId &&
+                  candidate.origin === instance.package.origin &&
+                  candidate.packageId === instance.package.id &&
+                  candidate.contributionId === contributionId,
+              );
+              if (!role) throw new Error("Child role was not offered to this command");
               const submissionId = randomUUID();
               let settle!: () => void;
               const completed = new Promise<void>((finish) => {
@@ -4582,6 +4587,11 @@ export async function startPrivateRuntimeApplication(
               });
               packageDelegations.set(submissionId, {
                 roleId,
+                roleRevision: role.revision,
+                session: commandSession,
+                selection,
+                captured: { profile: captured.snapshot, skillSettings: commandSkillSettings },
+                signal,
                 task,
                 settle,
                 caller: {
@@ -4600,8 +4610,8 @@ export async function startPrivateRuntimeApplication(
                   const entry = [...queue.values()].find(
                     ({ receipt }) => receipt.scope.submissionId === submissionId,
                   );
-                  if (entry)
-                    await dispatchCore(
+                  if (entry) {
+                    const removed = await dispatchCore(
                       encodeRpcRequest("client.queue.remove", randomUUID(), {
                         scope: controlValue(entry.receipt.scope),
                         expectedVersion: entry.receipt.version,
@@ -4610,7 +4620,9 @@ export async function startPrivateRuntimeApplication(
                       sendFrame,
                       connectionId,
                     );
-                  settle();
+                    const result = removed && parseRpcEnvelope(removed);
+                    if (result && result.kind === "response" && !("error" in result)) settle();
+                  }
                 })().catch(settle);
               };
               try {
@@ -6934,7 +6946,12 @@ export async function startPrivateRuntimeApplication(
               -32012,
               "no model provider is configured; request was not admitted",
             );
-          const current = session;
+          const delegation = packageDelegations.get(
+            isRecord(call.params) && typeof call.params["sequenceId"] === "string"
+              ? call.params["sequenceId"]
+              : "",
+          );
+          const current = delegation?.session ?? session;
           return serializeQueue(async () => {
             const params = objectParams(call.params, [
               "sequenceId",
@@ -6949,7 +6966,7 @@ export async function startPrivateRuntimeApplication(
                     submissionId: params["sequenceId"],
                   })
                 : undefined;
-            const trusted = trustedSelection(current, connectionId);
+            const trusted = delegation?.selection ?? trustedSelection(current, connectionId);
             const approvalSettingsForRequest = commandApprovalOptionsFor(current.profile.id);
             if (!prior) {
               if (queueMode === "single-controller" && queueController !== trusted.clientId)
@@ -6964,7 +6981,9 @@ export async function startPrivateRuntimeApplication(
             try {
               if (!prior) {
                 try {
-                  const profile = profileCatalog.resolve(connectionId, current.profile.id);
+                  const profile =
+                    delegation?.captured.profile.profile ??
+                    profileCatalog.resolve(connectionId, current.profile.id);
                   const customization = resolvePluginCustomization(
                     profile,
                     options.pluginRoute?.dispatcher.discover(current.profile.id) ?? [],
@@ -6982,6 +7001,7 @@ export async function startPrivateRuntimeApplication(
               const submit = createClientSubmitHandler({
                 runtime,
                 trusted,
+                ...(delegation ? { captured: delegation.captured } : {}),
               });
               const admittedResult = await submit(frame);
               if (!admittedResult.response)
@@ -7084,6 +7104,7 @@ export async function startPrivateRuntimeApplication(
                       fanout,
                       approvalSettingsForRequest,
                       capturedTools,
+                      packageDelegations.get(admitted.admission.scope.submissionId)?.signal,
                     ).finally(() => {
                       releaseCustomization?.();
                       packageSubmissions.get(admitted.admission.scope.submissionId)?.settle();

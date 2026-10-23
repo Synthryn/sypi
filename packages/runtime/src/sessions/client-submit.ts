@@ -7,7 +7,11 @@ import {
   type RpcParams,
 } from "../../../protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
-import type { RuntimeFileExecutionOwner, RuntimeFileExecutionResult } from "./file-execution.ts";
+import type {
+  CapturedSubmissionConfiguration,
+  RuntimeFileExecutionOwner,
+  RuntimeFileExecutionResult,
+} from "./file-execution.ts";
 
 const METHOD = "client.session.submit";
 const MAX_TEXT_LENGTH = 4_096;
@@ -151,6 +155,7 @@ function statusResponse(id: RpcId, status: "admitted" | "conflict" | "reconcilia
 export function createClientSubmitHandler(input: {
   readonly runtime: RuntimeFileExecutionOwner;
   readonly trusted: TrustedClientSubmitContext;
+  readonly captured?: CapturedSubmissionConfiguration;
 }): (frame: Uint8Array) => Promise<ClientSubmitResult> {
   const trusted = copyContext(input.trusted);
 
@@ -192,6 +197,7 @@ export function createClientSubmitHandler(input: {
           },
         },
         trusted.profileDraftClientId,
+        input.captured,
       );
     } catch {
       // Admission may have committed before an acknowledgment/setup failure; reconcile by key.

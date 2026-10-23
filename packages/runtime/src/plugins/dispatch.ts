@@ -279,6 +279,7 @@ export class PluginCommandDispatcher {
     };
   }
   private readonly loopOperations = new Set<string>();
+  private readonly commandOperations = new Set<string>();
   private readonly toolOperations = new Set<string>();
   private readonly loopSettlements = new Map<
     string,
@@ -304,8 +305,9 @@ export class PluginCommandDispatcher {
     await Promise.all([
       ...loops.map((loop) => loop.done),
       ...retained.map((run) => run.done),
-      this.children.settle(instanceId, cancel),
+      ...(cancel ? [this.children.settle(instanceId, true)] : []),
     ]);
+    await this.children.settle(instanceId, cancel);
   }
   retainsLoop(instanceId: string): boolean {
     return (
@@ -313,7 +315,7 @@ export class PluginCommandDispatcher {
       [...this.admittedCustomizations.values()].some((records) =>
         records.some(({ binding }) => binding.instance.instanceId === instanceId),
       ) ||
-      [...this.loopOperations, ...this.toolOperations].some(
+      [...this.loopOperations, ...this.toolOperations, ...this.commandOperations].some(
         (id) => this.operations.get(id)?.instanceId === instanceId,
       )
     );
@@ -448,10 +450,13 @@ export class PluginCommandDispatcher {
           submit(text, signal, binding.instance, scope),
         )
       : undefined;
+    const delegated = new Set<Promise<PluginHostJson>>();
     const releaseDelegate = delegate
-      ? this.children.bindCommand(operationId, (roleId, task, signal) =>
-          delegate(roleId, task, signal, binding.instance, descriptor.contributionId),
-        )
+      ? this.children.bindCommand(operationId, (roleId, task, signal) => {
+          const done = delegate(roleId, task, signal, binding.instance, descriptor.contributionId);
+          delegated.add(done);
+          return done;
+        })
       : undefined;
     const scope: PluginHostScope = {
       ...owner.identity,
@@ -465,11 +470,25 @@ export class PluginCommandDispatcher {
       owner,
       scope,
       registryLease: lease.id,
+      instanceId: binding.instance.instanceId,
       contributionId: descriptor.contributionId,
     });
     this.submissions.add(submission);
+    this.commandOperations.add(operationId);
+    let settle!: () => void;
+    const done = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    this.loopSettlements.set(operationId, {
+      done,
+      settle,
+      cancel: () => binding.host.cancel(invocationId, scope),
+    });
     let completed: Promise<PluginInvocationResult>;
     const release = () => {
+      settle();
+      this.loopSettlements.delete(operationId);
+      this.commandOperations.delete(operationId);
       this.operations.delete(operationId);
       releaseSubmission?.();
       releaseDelegate?.();
@@ -485,7 +504,10 @@ export class PluginCommandDispatcher {
           { commandId: descriptor.contributionId, arguments: input },
           submit || delegate ? 120000 : 10000,
         )
-        .finally(release);
+        .finally(async () => {
+          await Promise.allSettled(delegated);
+          release();
+        });
     } catch (error) {
       release();
       throw error;

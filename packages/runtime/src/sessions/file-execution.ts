@@ -37,6 +37,11 @@ import {
   type RuntimeSubmissionInput,
 } from "./admission.ts";
 
+export interface CapturedSubmissionConfiguration {
+  readonly profile: ProfileAdmissionSnapshot;
+  readonly skillSettings: SkillSettingsSnapshot;
+}
+
 export type RuntimeFileExecutionResult =
   | {
       readonly status: "admitted";
@@ -472,6 +477,7 @@ export class RuntimeFileExecutionOwner {
   submit(
     input: RuntimeSubmissionInput,
     profileDraftClientId?: string,
+    captured?: CapturedSubmissionConfiguration,
   ): Promise<RuntimeFileExecutionResult> {
     if (this.#skillSettings && this.#workspaceIdentity) {
       try {
@@ -486,10 +492,11 @@ export class RuntimeFileExecutionOwner {
     }
     const admit = (settings?: SkillSettingsSnapshot): Promise<RuntimeFileExecutionResult> =>
       this.#admission
-        .admit(input, profileDraftClientId, settings)
+        .admit(input, profileDraftClientId, settings, captured?.profile)
         .then((result) =>
           result.status === "admitted" ? this.#executeAdmission(result.admission) : result,
         );
+    if (captured) return admit(captured.skillSettings);
     if (
       !this.#skillSettings ||
       (this.#selectedSkillIds !== undefined && this.#selectedSkillIds.length === 0)

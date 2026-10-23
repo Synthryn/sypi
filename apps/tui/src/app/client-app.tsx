@@ -775,9 +775,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let commandApprovalViewSelected = options.initialCommandState?.pendingApproval !== undefined;
   let mcpApproval: McpApproval | null = null;
   let mcpApprovalTarget: RemoteActiveStopTarget | undefined;
+  let mcpApprovalOwner: Pick<RemoteActiveStopTarget, "identity" | "submissionId"> | undefined;
   let pluginApproval: PluginApproval | null = null;
   const pluginApprovalQueue: PluginApproval[] = [];
-  const mcpApprovalQueue: { approval: McpApproval; target: RemoteActiveStopTarget }[] = [];
+  const mcpApprovalQueue: {
+    approval: McpApproval;
+    target: RemoteActiveStopTarget;
+    owner: Pick<RemoteActiveStopTarget, "identity" | "submissionId">;
+  }[] = [];
   let runtimeSnapshot = options.initialSnapshot;
   const modelDraftState: ModelDraftState = {
     unknownDrafts: new Set(),
@@ -847,6 +852,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     approval && activeStop && approvalBelongsToStop(approval.execution, activeStop)
       ? activeStop
       : undefined;
+  let approvalOwner =
+    approval && approvalTarget ? approvalEventOwner(approval.execution, approvalTarget) : undefined;
   if (approval && !approvalTarget) activeStop = undefined;
   let approvalOwnerResyncRequested = false;
   let stopProjectionNeedsResync = false;
@@ -3098,6 +3105,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const next = mcpApprovalQueue.shift();
     mcpApproval = next?.approval ?? null;
     mcpApprovalTarget = next?.target;
+    mcpApprovalOwner = next?.owner;
     mcpApprovalView?.update(mcpApproval);
     returnToSessionIfSettled();
   }
@@ -3319,6 +3327,17 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       )
     );
   }
+  function approvalEventOwner(execution: ExecutionIdentity, target: StopTarget) {
+    return (
+      runtimeSnapshot.queue?.children?.find(
+        (child) =>
+          sameExecution(child.child.execution, execution) &&
+          sameExecution(child.parent.execution, target.execution) &&
+          sameHistoryIdentity(child.parent.identity, target.identity) &&
+          child.parent.submissionId === target.submissionId,
+      )?.child ?? target
+    );
+  }
 
   function setApproval(
     next: PrivateRuntimeApproval | null,
@@ -3342,9 +3361,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (!next || reconciled) approvalOutcomeUnknown = null;
     if (!next) {
       approvalTarget = undefined;
+      approvalOwner = undefined;
       approvalOwnerResyncRequested = false;
     } else if (!approval && activeStop && approvalBelongsToStop(next.execution, activeStop))
       approvalTarget = activeStop;
+    if (next && approvalTarget) approvalOwner = approvalEventOwner(next.execution, approvalTarget);
     if (next && !approvalTarget) activeStop = undefined;
     approval = next;
     approvalPending = false;
@@ -4733,8 +4754,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             const index = mcpApprovalQueue.findIndex(
               (entry) =>
                 entry.approval.approvalId === settled["approvalId"] &&
-                entry.target.submissionId === settled["submissionId"] &&
-                matchesHistoryIdentity(event["identity"], entry.target.identity) &&
+                entry.owner.submissionId === settled["submissionId"] &&
+                matchesHistoryIdentity(event["identity"], entry.owner.identity) &&
                 sameExecution(execution, entry.approval.execution),
             );
             if (index !== -1) mcpApprovalQueue.splice(index, 1);
@@ -4745,10 +4766,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               settled["decision"] === "denied" ||
               settled["decision"] === "cancelled") &&
             mcpApproval &&
-            mcpApprovalTarget &&
+            mcpApprovalOwner &&
             settled["approvalId"] === mcpApproval.approvalId &&
-            settled["submissionId"] === mcpApprovalTarget.submissionId &&
-            matchesHistoryIdentity(event["identity"], mcpApprovalTarget.identity) &&
+            settled["submissionId"] === mcpApprovalOwner.submissionId &&
+            matchesHistoryIdentity(event["identity"], mcpApprovalOwner.identity) &&
             execution &&
             sameExecution(execution, mcpApproval.execution)
           ) {
@@ -4760,10 +4781,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               settled["decision"] === "denied" ||
               settled["decision"] === "cancelled") &&
             approval &&
-            approvalTarget &&
+            approvalOwner &&
             settled["approvalId"] === approval.approvalId &&
-            settled["submissionId"] === approvalTarget.submissionId &&
-            matchesHistoryIdentity(event["identity"], approvalTarget.identity) &&
+            settled["submissionId"] === approvalOwner.submissionId &&
+            matchesHistoryIdentity(event["identity"], approvalOwner.identity) &&
             execution &&
             sameExecution(execution, approval.execution)
           )
@@ -4830,6 +4851,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           return;
         if (approval && !approvalTarget && approvalBelongsToStop(approval.execution, nextStop))
           approvalTarget = nextStop;
+        if (approval && approvalTarget)
+          approvalOwner = approvalEventOwner(approval.execution, approvalTarget);
         if (approval && (!approvalTarget || !sameStopTarget(approvalTarget, nextStop))) {
           stopProjectionNeedsResync = true;
           if (!approvalTarget) requestApprovalOwnerResync();
@@ -4992,11 +5015,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               (entry) => JSON.stringify(entry.approval) === JSON.stringify(next),
             )
           )
-            mcpApprovalQueue.push({ approval: next, target: parentStop });
+            mcpApprovalQueue.push({
+              approval: next,
+              target: parentStop,
+              owner: approvalEventOwner(next.execution, parentStop),
+            });
           return;
         }
         mcpApproval = next;
         mcpApprovalTarget = parentStop;
+        mcpApprovalOwner = approvalEventOwner(next.execution, parentStop);
         mcpApprovalView.update(next);
         commandApprovalViewSelected = false;
         showApprovalForPending();

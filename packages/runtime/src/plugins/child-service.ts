@@ -22,6 +22,7 @@ export class PluginChildBackend implements EffectBackend {
       done: Promise<unknown>;
     }
   >();
+  private readonly delegations = new Map<string, Set<Promise<PluginHostJson>>>();
   private readonly commands = new Map<
     string,
     (roleId: string, task: string, signal: AbortSignal) => Promise<PluginHostJson>
@@ -47,7 +48,7 @@ export class PluginChildBackend implements EffectBackend {
     return [...this.active.values()].some((entry) => entry.instanceId === instanceId);
   }
   async settle(instanceId: string, cancel: boolean): Promise<void> {
-    this.fenced.add(instanceId);
+    if (cancel) this.fenced.add(instanceId);
     const admitting = this.admitting.get(instanceId);
     if (admitting) await Promise.all(admitting);
     const active = [...this.active].filter(([, entry]) => entry.instanceId === instanceId);
@@ -58,6 +59,7 @@ export class PluginChildBackend implements EffectBackend {
       );
     }
     await Promise.all(active.map(([, entry]) => entry.done));
+    await Promise.all(this.delegations.get(instanceId) ?? []);
   }
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
     const { occurrence } = context;
@@ -76,7 +78,21 @@ export class PluginChildBackend implements EffectBackend {
       return {
         dispatch: async () => {
           context.assertCurrent();
-          return delegate(effect.roleId, effect.task, context.signal);
+          const instanceId = occurrence.instance.instanceId;
+          if (this.fenced.has(instanceId)) throw new EffectRefusal("stale-instance");
+          const done = delegate(effect.roleId, effect.task, context.signal);
+          let pending = this.delegations.get(instanceId);
+          if (!pending) {
+            pending = new Set();
+            this.delegations.set(instanceId, pending);
+          }
+          pending.add(done);
+          try {
+            return await done;
+          } finally {
+            pending.delete(done);
+            if (pending.size === 0) this.delegations.delete(instanceId);
+          }
         },
         release() {},
       };
