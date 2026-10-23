@@ -228,6 +228,8 @@ conversation sequence fences request membership: an already captured provider
 request never gains a later handoff, while subsequent requests in the parent's
 conversation include accepted receipts. Reopening retains receipts without
 restarting work or replaying a handoff effect.
+The application releases its child backend binding on close; reopening with the
+same dispatcher binds the new runtime owner, never the closed journal.
 
 The managed effect channel separately negotiates `host.child-work.v1`. Its
 `child.roles`, `child.start`, `child.status`, `child.await`, `child.cancel`, and

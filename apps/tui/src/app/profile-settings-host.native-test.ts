@@ -935,108 +935,103 @@ void test("starter risk and effective grants remain visible before use", async (
 
 for (const origin of ["parent", "child"] as const) {
   for (const mode of ["full", "minimal"] as const) {
-    void test(`${mode} workspace ${origin} MCP approval presents and executes all four consent choices`, async (t) => {
-      for (const [label, decision] of [
-        ["Deny", "deny"],
-        ["Allow Once — this operation only", "allow-once"],
-        ["Always allow for this Workspace — workspace", "always-workspace"],
-        ["Always Allow — this profile in all workspaces", "always-all"],
-      ] as const) {
-        await t.test(decision, async (child) => {
-          const target: McpApproval = {
-            approvalId: "mcp",
-            binding: "binding",
-            execution:
-              origin === "child" ? { ...consentExecution, runId: "child-run" } : consentExecution,
+    for (const [label, decision] of [
+      ["Deny", "deny"],
+      ["Allow Once — this operation only", "allow-once"],
+      ["Always allow for this Workspace — workspace", "always-workspace"],
+      ["Always Allow — this profile in all workspaces", "always-all"],
+    ] as const) {
+      void test(`${mode} workspace ${origin} MCP approval executes ${decision}`, async (child) => {
+        const target: McpApproval = {
+          approvalId: "mcp",
+          binding: "binding",
+          execution:
+            origin === "child" ? { ...consentExecution, runId: "child-run" } : consentExecution,
+          tool: "read",
+          arguments: { path: "note" },
+          selector: {
+            family: "mcp",
+            serverIdentity: "server",
             tool: "read",
-            arguments: { path: "note" },
-            selector: {
-              family: "mcp",
-              serverIdentity: "server",
-              tool: "read",
-              schemaBinding: "schema",
-              argumentsDigest: "digest",
+            schemaBinding: "schema",
+            argumentsDigest: "digest",
+          },
+        };
+        const decisions: string[] = [];
+        const offers = consentOffers("mcp");
+        offers.offers = offers.offers.map((offer) => ({ ...offer, selector: target.selector }));
+        const f = fixture(child, undefined, false, {
+          presentationMode: mode,
+          mcpPeer: {
+            getMcpApprovalOffers: async () => offers,
+            decideMcpApproval: async (approval, choice) => {
+              assert.deepEqual(approval, target);
+              decisions.push(choice);
             },
-          };
-          const decisions: string[] = [];
-          const offers = consentOffers("mcp");
-          offers.offers = offers.offers.map((offer) => ({ ...offer, selector: target.selector }));
-          const f = fixture(child, undefined, false, {
-            presentationMode: mode,
-            mcpPeer: {
-              getMcpApprovalOffers: async () => offers,
-              decideMcpApproval: async (approval, choice) => {
-                assert.deepEqual(approval, target);
-                decisions.push(choice);
-              },
-            },
-          });
-          if (origin === "child") {
-            const identity = {
-              runtimeId: "settings-runtime",
-              historyId: "settings-history",
-              sessionId: "settings-session",
-            };
-            f.workspace.updateQueue({
-              epoch: "children",
-              cursor: "1",
-              providerCapacity: 1,
-              paused: false,
-              mode: "fifo",
-              controller: null,
-              approvals: [],
-              waitingApprovals: [],
-              rows: [],
-              children: [
-                {
-                  parent: {
-                    identity,
-                    submissionId: "settings-submission",
-                    execution: consentExecution,
-                  },
-                  child: {
-                    identity: { ...identity, sessionId: "child-session" },
-                    submissionId: "child-submission",
-                    execution: target.execution,
-                  },
-                  roleLabel: "Reviewer",
-                  lifecycle: "running",
-                  outcome: null,
-                  retirement: "active",
-                },
-              ],
-            });
-          }
-          f.workspace.receiveNotification(
-            encodeRpcNotification(
-              "runtime.mcp.approval.pending",
-              target as unknown as ControlObject,
-            ),
-          );
-          assert.deepEqual(parseMcpApprovalPending(target), target);
-          await f.renderer.user.idle();
-          assert.match(f.renderer.screen.captureText(), /MCP tool approval/u);
-          if (origin === "child")
-            assert.match(
-              f.renderer.screen.captureText(),
-              /Child Reviewer · parent run settings-run · admitted profile work/u,
-            );
-          for (const name of [
-            "Deny",
-            "Allow Once — this operation only",
-            "Always allow for this Workspace — workspace",
-            "Always Allow — this profile in all workspaces",
-          ])
-            assert.ok(f.renderer.screen.getByRole("button", { name }));
-          await f.click(label);
-          if (decision === "always-all") {
-            assert.equal(decisions.length, 0);
-            await f.click("Confirm high-risk persistent grant");
-          }
-          assert.deepEqual(decisions, [decision]);
+          },
         });
-      }
-    });
+        if (origin === "child") {
+          const identity = {
+            runtimeId: "settings-runtime",
+            historyId: "settings-history",
+            sessionId: "settings-session",
+          };
+          f.workspace.updateQueue({
+            epoch: "children",
+            cursor: "1",
+            providerCapacity: 1,
+            paused: false,
+            mode: "fifo",
+            controller: null,
+            approvals: [],
+            waitingApprovals: [],
+            rows: [],
+            children: [
+              {
+                parent: {
+                  identity,
+                  submissionId: "settings-submission",
+                  execution: consentExecution,
+                },
+                child: {
+                  identity: { ...identity, sessionId: "child-session" },
+                  submissionId: "child-submission",
+                  execution: target.execution,
+                },
+                roleLabel: "Reviewer",
+                lifecycle: "running",
+                outcome: null,
+                retirement: "active",
+              },
+            ],
+          });
+        }
+        f.workspace.receiveNotification(
+          encodeRpcNotification("runtime.mcp.approval.pending", target as unknown as ControlObject),
+        );
+        assert.deepEqual(parseMcpApprovalPending(target), target);
+        await f.renderer.user.idle();
+        assert.match(f.renderer.screen.captureText(), /MCP tool approval/u);
+        if (origin === "child")
+          assert.match(
+            f.renderer.screen.captureText(),
+            /Child Reviewer · parent run settings-run · admitted profile work/u,
+          );
+        for (const name of [
+          "Deny",
+          "Allow Once — this operation only",
+          "Always allow for this Workspace — workspace",
+          "Always Allow — this profile in all workspaces",
+        ])
+          assert.ok(f.renderer.screen.getByRole("button", { name }));
+        await f.click(label);
+        if (decision === "always-all") {
+          assert.equal(decisions.length, 0);
+          await f.click("Confirm high-risk persistent grant");
+        }
+        assert.deepEqual(decisions, [decision]);
+      });
+    }
   }
 }
 

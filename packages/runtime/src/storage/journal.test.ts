@@ -953,7 +953,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
                 ...table,
                 rows: table.rows.map((row) =>
                   row["key"] === "format"
-                    ? { ...row, value: "journal-candidate-v5-profile-settings" }
+                    ? { ...row, value: "journal-candidate-v7-child-work" }
                     : row,
                 ),
               },
@@ -961,7 +961,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       );
       expect(
         upgraded.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
-      ).toMatchObject({ value: "journal-candidate-v5-profile-settings" });
+      ).toMatchObject({ value: "journal-candidate-v7-child-work" });
       const upgradedSchema = upgraded
         .prepare(
           "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
@@ -976,7 +976,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       );
       expect(
         upgraded.prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all(),
-      ).toHaveLength(schema.length + 5 + GRANT_TABLES.length);
+      ).toHaveLength(schema.length + 11 + GRANT_TABLES.length);
       expect(upgraded.prepare("PRAGMA index_list(journal_submissions)").all()).toContainEqual(
         expect.objectContaining({ name: index, unique: 0 }),
       );
@@ -988,7 +988,13 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       expect(upgradedNames.filter(({ name }) => !schema.some((row) => row.name === name))).toEqual([
         ...GRANT_TABLES.toSorted().map((name) => ({ name })),
         { name: GRANT_SETTINGS_TABLE },
+        { name: "context_attempts_scope_v6" },
+        { name: "context_attempts_v6" },
+        { name: "context_checkpoints_scope_v6" },
+        { name: "context_checkpoints_v6" },
+        { name: "context_projections_v6" },
         { name: "journal_approvals_v3" },
+        { name: "journal_children_v7" },
         { name: "journal_queue_events_v3" },
         { name: "journal_queue_v3" },
         { name: index },

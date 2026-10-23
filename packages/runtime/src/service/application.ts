@@ -3319,11 +3319,10 @@ export async function startPrivateRuntimeApplication(
       approval: RuntimeCommandApprovalOptions;
     }
   >();
-  if (options.pluginRoute)
-    options.pluginRoute.dispatcher.children.bind(
-      childWork,
-      options.pluginRoute.dispatcher.generations,
-    );
+  const releaseChildOwner = options.pluginRoute?.dispatcher.children.bind(
+    childWork,
+    options.pluginRoute.dispatcher.generations,
+  );
   let service: PrivateLocalService | undefined;
   const packageDelegations = new Map<
     string,
@@ -7330,6 +7329,7 @@ export async function startPrivateRuntimeApplication(
       },
     });
   } catch (error) {
+    releaseChildOwner?.();
     await originalCollector.close().catch(() => undefined);
     await journal.close().catch(() => undefined);
     throw error;
@@ -7374,6 +7374,7 @@ export async function startPrivateRuntimeApplication(
         entry.lease?.release();
         entry.releaseCustomization?.();
       }
+      releaseChildOwner?.();
       await journal.close();
     },
   };

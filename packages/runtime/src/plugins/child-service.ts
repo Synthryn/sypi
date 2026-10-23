@@ -33,10 +33,15 @@ export class PluginChildBackend implements EffectBackend {
     this.commands.set(operationId, delegate);
     return () => this.commands.delete(operationId);
   }
-  bind(owner: RuntimeChildWork, generations: PluginGenerationRegistry): void {
+  bind(owner: RuntimeChildWork, generations: PluginGenerationRegistry): () => void {
     if (this.owner) throw new Error("child owner is already bound");
     this.owner = owner;
     this.generations = generations;
+    return () => {
+      if (this.owner !== owner) return;
+      this.owner = undefined;
+      this.generations = undefined;
+    };
   }
   retains(instanceId: string): boolean {
     return [...this.active.values()].some((entry) => entry.instanceId === instanceId);
