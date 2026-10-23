@@ -1,7 +1,4 @@
-import {
-  isPluginHostId,
-  isPluginHostRevision,
-} from "../../../packages/protocol/src/plugin-host-contract.ts";
+import { isPluginHostId, isPluginHostRevision } from "sypi/sdk/host";
 import {
   captureGoalData,
   captureGoalEnvelope,

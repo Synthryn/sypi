@@ -35,6 +35,12 @@ export {
   PluginHostFramer,
   negotiatePluginHost,
 } from "../../protocol/src/plugin-host-contract.ts";
+export {
+  isPluginHostId,
+  isPluginHostRevision,
+  isPluginHostPackage,
+  isPluginHostScope,
+} from "../../protocol/src/plugin-host-contract.ts";
 export type {
   PluginTurnMethodMap,
   PluginTurnEffectSpec,

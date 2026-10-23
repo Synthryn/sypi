@@ -8,8 +8,8 @@ import {
   type PluginHostRevision as Revision,
   type PluginHostPackage,
   type PluginHostScope,
-} from "../../../packages/protocol/src/plugin-host-contract.ts";
-import { parseControlFrame } from "../../../packages/protocol/src/session-contract.ts";
+} from "sypi/sdk/host";
+import { parseControlFrame } from "sypi/sdk/protocol";
 
 export type { Id, Revision };
 export type Ref = Id;
