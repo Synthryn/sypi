@@ -14,6 +14,7 @@ import {
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
+import { REMOVE } from "../../packages/runtime/src/profiles/resolve.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -196,7 +197,7 @@ function activeWorkspaceTab(renderer: ReturnType<typeof testRender>): string {
 function waitForDeletedProfileProjection(
   workspace: PrivateNativeWorkspace,
   renderer: ReturnType<typeof testRender>,
-  expectedProfile: { readonly id: string; readonly label: string },
+  deletedProfileId: string,
   requestCount: () => number,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
@@ -252,10 +253,11 @@ function waitForDeletedProfileProjection(
           }
           const snapshot = workspace.session.snapshot;
           if (
-            snapshot?.profile.id === expectedProfile.id &&
+            snapshot !== undefined &&
+            snapshot.profile.id !== deletedProfileId &&
             activeWorkspaceTab(renderer) === "Session" &&
-            snapshot.profile.label === expectedProfile.label &&
-            frame.includes(expectedProfile.label)
+            snapshot.profile.label === "Choose a profile" &&
+            frame.includes("Choose a profile")
           ) {
             finish();
             return null;
@@ -983,10 +985,34 @@ test("private native slice saves profiles streams approved file work and reopens
           await waitForDeletedProfileProjection(
             workspace,
             renderer,
-            { id: defaultProfileId, label: defaultProfileLabel },
+            selectedProfileId,
             provider.requests,
           );
-          assert.equal(workspace.session.snapshot?.profile.id, defaultProfileId);
+          const fallback = workspace.session.snapshot;
+          assert.ok(fallback);
+          assert.notEqual(fallback.profile.id, selectedProfileId);
+          assert.notEqual(fallback.profile.id, defaultProfileId);
+          assert.equal(fallback.profile.label, "Choose a profile");
+          const fallbackEntry = openPrivateProfileStore({
+            stateDirectory,
+            workspaceDirectory,
+          }).loadProfile(fallback.profile.id);
+          assert.equal(fallbackEntry?.status, "available");
+          if (fallbackEntry?.status !== "available")
+            throw new Error("fallback profile unavailable");
+          assert.equal(
+            fallbackEntry.definition.sections.authReferences?.local?.["credentialReference"],
+            REMOVE,
+          );
+          assert.equal(
+            fallbackEntry.definition.sections.authReferences?.local?.["modelReference"],
+            REMOVE,
+          );
+          assert.equal(
+            provider.requests(),
+            4,
+            "deletion must not borrow another profile's provider",
+          );
           assert.equal(
             openPrivateProfileStore({ stateDirectory, workspaceDirectory }).loadProfile(
               selectedProfileId,
