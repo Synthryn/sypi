@@ -45,6 +45,8 @@ workspace/command-picker regressions for eligible optional command and view acti
 Portable view actions are single-use until the runtime publishes a replacement
 view. A consumed button is disabled, not a keyboard navigation target; keyboard
 and pointer routes each start from an eligible published view.
+Each command-picker activation has its own submission identity; keyboard and
+pointer preserve the same command, arguments, profile and configuration binding.
 
 | Action                   | Setup                                                                                                                                                       | Control                           | Observable result                                   | Full keyboard | Full pointer | Minimal keyboard | Minimal pointer | Dismiss                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | --------------------------------------------------- | ------------- | ------------ | ---------------- | --------------- | ------------------------------------------------------------------------ |

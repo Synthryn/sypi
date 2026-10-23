@@ -328,7 +328,16 @@ void test("portable command and view detach while draft session and narrow actio
       await renderer.user.idle();
       await activate("Portable status", "listitem");
       assert.equal(invoked.length, 2);
-      assert.deepEqual(invoked[1], invoked[0]);
+      const pointerInvocation = invoked[0];
+      const keyboardInvocation = invoked[1];
+      assert.ok(pointerInvocation && keyboardInvocation);
+      assert.match(pointerInvocation.submissionId, /^[0-9a-f-]{36}$/u);
+      assert.match(keyboardInvocation.submissionId, /^[0-9a-f-]{36}$/u);
+      assert.notEqual(keyboardInvocation.submissionId, pointerInvocation.submissionId);
+      assert.deepEqual(
+        { ...keyboardInvocation, submissionId: pointerInvocation.submissionId },
+        pointerInvocation,
+      );
       assert.ok((await renderer.user.resize({ columns: 36, rows: 32 })).ok);
       await renderer.user.idle();
       assert.match(renderer.screen.captureText(), /Portable action/u);
