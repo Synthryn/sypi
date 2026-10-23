@@ -79,11 +79,6 @@ export class ProviderAccounts {
       optionsJson = JSON.stringify({ [kind]: { maxOutputTokens: 4096 } });
     if (!optionsJson && kind === "chat-completions")
       optionsJson = JSON.stringify({ "chat-completions": { service: input.provider } });
-    if (kind === "chat-completions") {
-      const options = JSON.parse(optionsJson ?? "{}") as Record<string, { service?: unknown }>;
-      if (options["chat-completions"]?.service !== input.provider)
-        throw new Error("Provider service conflicts with account provider");
-    }
     const binding = {
       provider: input.provider,
       accountId: input.accountId,
@@ -217,6 +212,8 @@ export class ProviderAccounts {
       transport,
     ).provider;
     if (!provider) throw new Error("Provider binding unavailable");
+    if (provider.kind === "chat-completions" && (provider.service ?? "openai") !== binding.provider)
+      throw new Error("Provider service conflicts with account provider");
     return provider;
   }
 }

@@ -524,13 +524,17 @@ test("account provider refuses a conflicting chat service and retains matching r
         }),
       /conflicts/,
     );
-    assert.equal(
-      accounts.binding({
-        ...input,
-        optionsJson: '{"chat-completions":{"service":"deepseek"}}',
-      }).provider,
-      "deepseek",
-    );
+    const matching = accounts.binding({
+      ...input,
+      optionsJson: '{"chat-completions":{"service":"deepseek"}}',
+    });
+    const record = files.store.save(matching, { type: "api-key", apiKey: SENTINEL });
+    assert.equal(accounts.provider(record).service, "deepseek");
+    const conflicting = {
+      ...record,
+      binding: { ...matching, optionsJson: '{"chat-completions":{"service":"openai"}}' },
+    };
+    assert.throws(() => accounts.provider(conflicting), /conflicts/);
   } finally {
     accounts.auth.close();
     rmSync(files.root, { recursive: true, force: true });

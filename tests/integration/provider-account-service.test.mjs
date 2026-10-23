@@ -7,6 +7,7 @@ import { startPrivateRuntimeApplication } from "../../packages/runtime/src/servi
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
+import { CredentialStore } from "../../packages/runtime/src/providers/credentials.ts";
 
 import { createServer } from "node:http";
 
@@ -46,7 +47,7 @@ test("socket disconnect interrupts a pending login exchange before credential pu
   let next;
   try {
     globalThis.fetch = (url, init) => {
-      assert.match(String(url), /\/token$/);
+      assert.match(url instanceof Request ? url.url : String(url), /\/token$/);
       init.signal.addEventListener("abort", aborted, { once: true });
       return originalFetch(`http://127.0.0.1:${server.address().port}/token`, init);
     };
@@ -164,10 +165,11 @@ test("private user login persists opaque profile bindings without exporting or j
     });
     const denied = parseRpcEnvelope(
       await modelConnection.sendFrame(
-        encodeRpcRequest("unauthorized", "client.provider.auth", { action: "list" }),
+        encodeRpcRequest("client.provider.auth", "unauthorized", { action: "list" }),
       ),
     );
     assert.ok("error" in denied);
+    assert.equal(denied.error.code, -32001);
     assert.ok(!JSON.stringify(denied).includes(secret));
     await peer.providerAuth({ action: "logout", credentialId: binding.credentialReference });
     assert.deepEqual(await peer.listProviderBindings(), []);
@@ -211,3 +213,154 @@ test("private user login persists opaque profile bindings without exporting or j
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+for (const reflected of ["access-private-socket-7654321", "refresh-private-socket-1234567"]) {
+  test(`assembled ${reflected.startsWith("access") ? "access" : "refresh"} token never reaches socket transcript or journal`, async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-projection-"));
+    const stateDirectory = join(root, "state");
+    const workspaceDirectory = join(root, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    new CredentialStore(stateDirectory, workspaceDirectory).save(
+      {
+        provider: "anthropic",
+        accountId: "projection",
+        model: "fixture-model",
+        kind: "messages",
+        optionsJson: '{"messages":{"maxOutputTokens":64}}',
+      },
+      {
+        type: "oauth",
+        accessToken: "access-private-socket-7654321",
+        refreshToken: "refresh-private-socket-1234567",
+        expiresAt: Date.now() + 3600_000,
+      },
+    );
+    let text = "permitted response";
+    let sends = 0;
+    const originalFetch = globalThis.fetch;
+    let app;
+    let connection;
+    const projections = [];
+    try {
+      globalThis.fetch = async () => {
+        sends++;
+        const chunks = [text.slice(0, 9), text.slice(9)];
+        const events = [
+          {
+            type: "message_start",
+            message: {
+              id: "fixture",
+              type: "message",
+              role: "assistant",
+              model: "fixture-model",
+              content: [],
+              stop_reason: null,
+              stop_sequence: null,
+              usage: { input_tokens: 1, output_tokens: 0 },
+            },
+          },
+          { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+          ...chunks.map((value) => ({
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "text_delta", text: value },
+          })),
+          { type: "content_block_stop", index: 0 },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "end_turn", stop_sequence: null },
+            usage: { output_tokens: 1 },
+          },
+          { type: "message_stop" },
+        ];
+        return new Response(
+          events
+            .map(
+              (value) =>
+                `event: ${value.type}\ndata: ${JSON.stringify(value).replaceAll("a", "\\u0061")}\n\n`,
+            )
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      };
+      app = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+      globalThis.fetch = originalFetch;
+      connection = await connectPrivateLocalService({
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
+      });
+      connection.onFrame((frame) => projections.push(Buffer.from(frame).toString()));
+      const peer = createRemoteProfilePeer(connection);
+      await peer.openWorkspace();
+      const created = await peer.createProfile("Projection");
+      assert.equal(created.status, "created");
+      const profileId = created.profile.id;
+      await peer.selectProfile(profileId);
+      await peer.loadDraft(profileId);
+      const [binding] = await peer.listProviderBindings();
+      await peer.selectProviderBinding(
+        profileId,
+        binding.credentialReference,
+        binding.modelReference,
+      );
+      assert.equal((await peer.saveDraft(profileId)).status, "saved");
+      await peer.selectProfile(profileId);
+      for (const [sequenceId, value] of [
+        ["benign", "permitted response"],
+        ["reflection", reflected],
+      ]) {
+        text = value;
+        const opened = parseRpcEnvelope(
+          await connection.sendFrame(
+            encodeRpcRequest("client.runtime.open", `open-${sequenceId}`, {}),
+          ),
+        );
+        assert.ok("result" in opened, JSON.stringify(opened));
+        let dispose;
+        const terminal = new Promise((resolve) => {
+          dispose = connection.onFrame((frame) => {
+            const envelope = parseRpcEnvelope(frame);
+            if (envelope.kind === "notification" && envelope.method === "runtime.session.terminal")
+              resolve(envelope.params);
+          });
+        });
+        const submitted = parseRpcEnvelope(
+          await connection.sendFrame(
+            encodeRpcRequest("client.session.submit", `submit-${sequenceId}`, {
+              sequenceId,
+              payload: { text: "Show a response." },
+              selectionRevision: opened.result.selectionRevision,
+            }),
+          ),
+        );
+        assert.ok("result" in submitted, JSON.stringify(submitted));
+        await terminal;
+        dispose();
+      }
+      assert.equal(sends, 2);
+      const snapshot = await peer.openWorkspace();
+      projections.push(JSON.stringify(snapshot));
+      assert.ok(projections.join("\n").includes("permitted response"));
+      assert.ok(!projections.join("\n").includes(reflected));
+      await connection.close();
+      connection = undefined;
+      await app.close();
+      app = undefined;
+      function scan(directory) {
+        for (const entry of readdirSync(directory, { withFileTypes: true })) {
+          const path = join(directory, entry.name);
+          if (entry.isDirectory()) scan(path);
+          else if (relative(stateDirectory, path) !== join("auth", "auth.json"))
+            assert.ok(!readFileSync(path).includes(Buffer.from(reflected)), entry.name);
+        }
+      }
+      scan(stateDirectory);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await connection?.close();
+      await app?.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
