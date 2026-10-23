@@ -768,7 +768,8 @@ export async function executeFileToolBatch(
             call.callId,
             invocation.status === "completed" ? "completed" : "cancelled",
           );
-          if (!settled.created || !binding.authorizeInvocation())
+          // The dispatcher settles admitted work under its lease and live consent, not discovery.
+          if (!settled.created)
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
           toolResults.push({
             callId: call.callId,
