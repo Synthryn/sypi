@@ -6,7 +6,12 @@ import type {
   PluginHostMethodMap,
   PluginHostScope,
 } from "sypi/sdk/host";
-import type { ContributionDescriptor, ContributionDelivery } from "sypi/sdk/contributions";
+import {
+  matchesToolSchema,
+  type ContributionDescriptor,
+  type ContributionDelivery,
+} from "sypi/sdk/contributions";
+import { reviewHandler, reviewTool, reviewPaths, type Review } from "./review.ts";
 
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
@@ -18,7 +23,7 @@ export const actionHandler = {
   inputContract: "json-v1",
   outputContract: "json-v1",
 };
-export const handlers = [commandHandler, actionHandler];
+export const handlers = [commandHandler, actionHandler, reviewHandler];
 const root = {
   kind: "group" as const,
   nodeId: "plan",
@@ -57,8 +62,24 @@ export const declarations: readonly ContributionDescriptor[] = [
     root,
     actionHandler,
   },
+  {
+    kind: "command",
+    contributionId: "review-command",
+    name: "review",
+    description: "Request read-only model review of named files",
+    handler: { ...commandHandler, id: "review-command" },
+    placement: { surface: "command-palette", position: 1 },
+  },
+  reviewTool,
 ];
-type Plan = { id: string; text: string; stages: string[]; completed: number; done: boolean };
+type Plan = {
+  id: string;
+  text: string;
+  stages: string[];
+  completed: number;
+  done: boolean;
+  review?: Review;
+};
 type State = { schemaVersion: 1; stages: string[]; plans: Plan[] };
 interface Context {
   state: State;
@@ -67,6 +88,7 @@ interface Context {
   draft: string;
   viewRevision: string;
   status: string;
+  reviewDraft: string;
 }
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -105,6 +127,26 @@ function state(value: unknown): State {
       (plan["completed"] as number) > stages(plan["stages"]).length
     )
       throw new Error("Invalid plan data; retained unchanged");
+    if (plan["review"] !== undefined) {
+      const review = plan["review"];
+      if (
+        !record(review) ||
+        typeof review["id"] !== "string" ||
+        !Array.isArray(review["paths"]) ||
+        !review["paths"].every((path) => typeof path === "string") ||
+        reviewPaths(review["paths"].join(",")).join(",") !== review["paths"].join(",") ||
+        JSON.stringify(stages(review["stages"])) !== JSON.stringify(review["stages"]) ||
+        (review["result"] !== null &&
+          (!record(review["result"]) ||
+            !matchesToolSchema(reviewTool.inputSchema, {
+              mode: "submit",
+              requestId: review["id"],
+              ...review["result"],
+            }))) ||
+        Buffer.byteLength(JSON.stringify(review)) > 12000
+      )
+        throw new Error("Invalid review data; retained unchanged");
+    }
   }
   return value as unknown as State;
 }
@@ -189,6 +231,25 @@ export class PlanConsumer {
               nodeId: "status",
               text: `${context.status}\n${text}\nChecklist status only; no reviewer or command approval authority.`,
             },
+            {
+              kind: "text",
+              nodeId: "review-result",
+              text: plan?.review
+                ? JSON.stringify(plan.review)
+                : "No review. Enter comma-separated files, request review, then ask the core model to use the selected plan review tool.",
+            },
+            {
+              kind: "input",
+              nodeId: "review-files",
+              label: "Review files (comma-separated workspace-relative paths)",
+              value: context.reviewDraft,
+              maxBytes: 4096,
+            },
+            {
+              kind: "button",
+              nodeId: "review",
+              label: "Request change review",
+            },
             ...(
               [
                 ["previous", "Previous plan"],
@@ -241,6 +302,7 @@ export class PlanConsumer {
       draft: JSON.stringify(current.stages),
       viewRevision: this.contexts.get(key)?.viewRevision ?? this.view.revision,
       status: "Ready",
+      reviewDraft: "",
     };
     if (typeof text === "string") {
       const next: State = {
@@ -258,6 +320,89 @@ export class PlanConsumer {
     await this.publish(occurrenceId, scope, context);
     return { status: context.status, state: context.state };
   }
+  private async requestReview(occurrenceId: string, context: Context, input: string) {
+    const plan = context.state.plans[context.selected];
+    if (!plan) throw new Error("Create a plan with /plan first");
+    const review: Review = {
+      id: randomUUID(),
+      paths: reviewPaths(input),
+      stages: [...context.state.stages],
+      result: null,
+    };
+    await this.save(occurrenceId, context, {
+      ...context.state,
+      plans: context.state.plans.map((item) => (item.id === plan.id ? { ...item, review } : item)),
+    });
+    context.status =
+      "Review requested. Ask the core model to use the explicitly selected plan review tool; per-tool consent is required. No approval authority.";
+  }
+  async reviewCommand(occurrenceId: string, scope: PluginHostScope, input: unknown) {
+    if (typeof input !== "string" || Buffer.byteLength(input) > 4096)
+      throw new Error("Use /review file1,file2 after /plan");
+    await this.command(occurrenceId, scope);
+    const context = this.contexts.get(this.key(scope));
+    if (!context) throw new Error("Missing plan context");
+    await this.requestReview(occurrenceId, context, input);
+    await this.publish(occurrenceId, scope, context);
+    return { status: context.status, state: context.state };
+  }
+  async reviewTool(occurrenceId: string, scope: PluginHostScope, input: unknown) {
+    if (!record(input) || !matchesToolSchema(reviewTool.inputSchema, input))
+      throw new Error("Invalid review tool input");
+    await this.command(occurrenceId, scope);
+    const context = this.contexts.get(this.key(scope));
+    if (!context) throw new Error("Missing plan context");
+    const plan = context.state.plans[context.selected];
+    const review = plan?.review;
+    if (!plan || !review) throw new Error("Request a review with /review first");
+    if (input["mode"] === "inspect")
+      return {
+        text: JSON.stringify({
+          planId: plan.id,
+          requestId: review.id,
+          paths: review.paths,
+          stages: review.stages,
+          instruction:
+            "Read only these files, review every stage, submit supplied text and findings. Never write files or execute commands. Advisory only.",
+        }),
+      };
+    if (input["requestId"] !== review.id || review.result !== null)
+      throw new Error("Stale or completed review request");
+    const files = input["files"] as NonNullable<Review["result"]>["files"] | undefined;
+    const results = input["stages"] as NonNullable<Review["result"]>["stages"] | undefined;
+    if (
+      !files ||
+      !results ||
+      files.length !== review.paths.length ||
+      files.some((file, index) => file.path !== review.paths[index]) ||
+      results.length !== review.stages.length ||
+      results.some(
+        (result, index) =>
+          result.stage !== review.stages[index] ||
+          result.findings.some(
+            (finding) =>
+              !review.paths.some(
+                (path) => finding.location === path || finding.location.startsWith(`${path}:`),
+              ),
+          ),
+      )
+    )
+      throw new Error(
+        "Supply each requested file and stage in order; findings must name a reviewed file",
+      );
+    const updated = { ...review, result: { files, stages: results } };
+    if (Buffer.byteLength(JSON.stringify(updated)) > 12000)
+      throw new Error("Review exceeds 12000 bytes; request a smaller file set");
+    await this.save(occurrenceId, context, {
+      ...context.state,
+      plans: context.state.plans.map((item) =>
+        item.id === plan.id ? { ...item, review: updated } : item,
+      ),
+    });
+    context.status = "Model review retained (advisory, not approval)";
+    await this.publish(occurrenceId, scope, context);
+    return { text: context.status };
+  }
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const context = this.contexts.get(this.key(params.scope));
     if (!context || params.scope.profileId !== this.instance.profileId)
@@ -265,10 +410,14 @@ export class PlanConsumer {
     try {
       if (params.nodeId === "stages" && params.value.kind === "input")
         context.draft = params.value.text;
+      else if (params.nodeId === "review-files" && params.value.kind === "input")
+        context.reviewDraft = params.value.text;
       else if (params.value.kind === "press") {
         if (params.nodeId === "previous") context.selected = Math.max(0, context.selected - 1);
         else if (params.nodeId === "next")
           context.selected = Math.min(context.state.plans.length - 1, context.selected + 1);
+        else if (params.nodeId === "review")
+          await this.requestReview(params.occurrenceId, context, context.reviewDraft);
         else if (params.nodeId === "save") {
           await this.save(params.occurrenceId, context, {
             ...context.state,
