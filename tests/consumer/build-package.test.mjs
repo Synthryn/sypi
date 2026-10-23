@@ -1318,7 +1318,14 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
           const editorReady = new Promise((resolveEditor, rejectEditor) => {
             const checkEditor = () => {
               const text = terminalText(output);
-              if (!text.includes("Profile: Default") || !text.includes("Save ALL profile changes"))
+              // Compact editors paint abbreviated buttons; their full accessible labels
+              // are covered by native tests rather than an optionally clipped status line.
+              if (
+                !text.includes("Profile: Default") ||
+                !text.includes("Save ALL") ||
+                !text.includes("Discard ALL") ||
+                !text.includes("Sidebar layout")
+              )
                 return;
               clearTimeout(timer);
               uiProcess.stdout.off("data", checkEditor);

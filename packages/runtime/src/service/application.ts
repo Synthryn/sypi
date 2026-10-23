@@ -3095,10 +3095,11 @@ export async function startPrivateRuntimeApplication(
       !idleWait ||
       attachedClients.size > 0 ||
       activeDispatches.size > 0 ||
-      activeTurns.size > 0 ||
-      (!queuePaused && [...queue.values()].some((entry) => entry.receipt.state === "queued"))
+      activeTurns.size > 0
     )
       return;
+    if (!queuePaused)
+      for (const entry of queue.values()) if (entry.receipt.state === "queued") return;
     idleTimer = setTimeout(() => {
       idleTimer = undefined;
       idleWait?.resolve();
