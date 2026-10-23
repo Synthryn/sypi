@@ -4746,443 +4746,454 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     updateQueue: applyQueue,
     receiveNotification(frame: Uint8Array): void {
       if (disposed || !transportAvailable) return;
-      let envelope;
+      // One runtime notice may update several child sources; publish only the settled view.
+      const publication = appSource.beginTransaction();
       try {
-        envelope = parseRpcEnvelope(frame);
-      } catch {
-        options.requestResync("invalid-runtime-notification");
-        return;
-      }
-      if (envelope.kind !== "notification" || !record(envelope.params)) return;
-      const params = envelope.params;
-      if (envelope.method.startsWith("runtime.context.")) {
-        void contextView.refresh();
-        return;
-      }
-      if (envelope.method === "runtime.queue.changed") {
+        let envelope;
         try {
-          applyQueue(privateRuntimeQueue(params));
+          envelope = parseRpcEnvelope(frame);
         } catch {
-          options.requestResync("invalid-runtime-queue");
-        }
-      } else if (envelope.method === "runtime.session.event") {
-        if (typeof params["frame"] !== "string") {
-          options.requestResync("invalid-runtime-event-notification");
+          options.requestResync("invalid-runtime-notification");
           return;
         }
-        const eventFrame = new TextEncoder().encode(params["frame"]);
-        let event: unknown;
-        try {
-          event = parseControlFrame(eventFrame).value;
-        } catch {
-          options.requestResync("invalid-runtime-event-notification");
+        if (envelope.kind !== "notification" || !record(envelope.params)) return;
+        const params = envelope.params;
+        if (envelope.method.startsWith("runtime.context.")) {
+          void contextView.refresh();
           return;
         }
-        if (record(event) && record(event["event"])) {
-          const settled = event["event"];
-          const execution = executionIdentity(settled["execution"]);
-          if (
-            settled["kind"] === "approval.resolved" &&
-            (settled["decision"] === "approved" ||
-              settled["decision"] === "denied" ||
-              settled["decision"] === "cancelled") &&
-            execution
-          ) {
-            const index = mcpApprovalQueue.findIndex(
-              (entry) =>
-                entry.approval.approvalId === settled["approvalId"] &&
-                entry.owner.submissionId === settled["submissionId"] &&
-                matchesHistoryIdentity(event["identity"], entry.owner.identity) &&
-                sameExecution(execution, entry.approval.execution),
-            );
-            if (index !== -1) mcpApprovalQueue.splice(index, 1);
+        if (envelope.method === "runtime.queue.changed") {
+          try {
+            applyQueue(privateRuntimeQueue(params));
+          } catch {
+            options.requestResync("invalid-runtime-queue");
           }
-          if (
-            settled["kind"] === "approval.resolved" &&
-            (settled["decision"] === "approved" ||
-              settled["decision"] === "denied" ||
-              settled["decision"] === "cancelled") &&
-            mcpApproval &&
-            mcpApprovalOwner &&
-            settled["approvalId"] === mcpApproval.approvalId &&
-            settled["submissionId"] === mcpApprovalOwner.submissionId &&
-            matchesHistoryIdentity(event["identity"], mcpApprovalOwner.identity) &&
-            execution &&
-            sameExecution(execution, mcpApproval.execution)
-          ) {
-            advanceMcpApproval();
+        } else if (envelope.method === "runtime.session.event") {
+          if (typeof params["frame"] !== "string") {
+            options.requestResync("invalid-runtime-event-notification");
+            return;
           }
-          if (
-            settled["kind"] === "approval.resolved" &&
-            (settled["decision"] === "approved" ||
-              settled["decision"] === "denied" ||
-              settled["decision"] === "cancelled") &&
-            approval &&
-            approvalOwner &&
-            settled["approvalId"] === approval.approvalId &&
-            settled["submissionId"] === approvalOwner.submissionId &&
-            matchesHistoryIdentity(event["identity"], approvalOwner.identity) &&
-            execution &&
-            sameExecution(execution, approval.execution)
-          )
-            setApproval(null, "File decision settled");
-        }
-        if (
-          !record(event) ||
-          !matchesHistoryIdentity(event["identity"], runtimeSnapshot.projection.identity)
-        )
-          return;
-        const result = session.receiveEventFrames([eventFrame]);
-        if (result.status !== "applied") options.requestResync("runtime-event-replay-required");
-      } else if (envelope.method === "runtime.session.progress") {
-        if (
-          typeof params["submissionId"] !== "string" ||
-          params["profileId"] !== runtimeSnapshot.profile.id ||
-          !matchesHistoryIdentity(params["identity"], runtimeSnapshot.projection.identity) ||
-          typeof params["text"] !== "string"
-        )
-          return;
-        const execution = executionIdentity(params["execution"]);
-        const activeSubmission = runtimeSnapshot.projection.submissions.find(
-          (submission) =>
-            submission.submissionId === params["submissionId"] &&
-            submission.terminal === null &&
-            submission.execution !== null &&
-            execution !== undefined &&
-            sameExecution(submission.execution, execution),
-        );
-        if (!activeSubmission) return;
-        const id = `assistant-${params["submissionId"]}`;
-        const previous = runtimeSnapshot.transcript.filter((entry) => entry.id !== id);
-        const next: RuntimeClientSnapshot = {
-          ...runtimeSnapshot,
-          transcript: [
-            ...previous,
-            {
-              id,
-              kind: "assistant",
-              status: "running",
-              title: "assistant",
-              content: params["text"],
-            },
-          ],
-        };
-        session.updateRuntimeSnapshot(next);
-      } else if (envelope.method === "runtime.session.stop.state") {
-        if (!record(params["snapshot"])) {
-          options.requestResync("invalid-runtime-stop-state-notification");
-          return;
-        }
-        let nextStop: RemoteActiveStopTarget | undefined;
-        try {
-          nextStop = privateRuntimeActiveStop(params["snapshot"]["activeStop"]);
-        } catch {
-          options.requestResync("invalid-runtime-stop-target");
-          return;
-        }
-        if (!nextStop) {
-          options.requestResync("runtime-stop-state-target-missing");
-          return;
-        }
-        if (stopRequest?.status === "stopped" && sameStopTarget(stopRequest.target, nextStop))
-          return;
-        if (approval && !approvalTarget && approvalBelongsToStop(approval.execution, nextStop))
-          approvalTarget = nextStop;
-        if (approval && approvalTarget)
-          approvalOwner = approvalEventOwner(approval.execution, approvalTarget);
-        if (approval && (!approvalTarget || !sameStopTarget(approvalTarget, nextStop))) {
-          stopProjectionNeedsResync = true;
-          if (!approvalTarget) requestApprovalOwnerResync();
-          return;
-        }
-        activeStop = nextStop;
-        continuationNotice = continuationStatus(nextStop);
-        if (
-          nextStop.status === "stopping" &&
-          stopRequest &&
-          sameStopTarget(stopRequest.target, nextStop)
-        ) {
-          stopRequest = { target: nextStop, status: "pending" };
-        }
-      } else if (envelope.method === "runtime.session.terminal") {
-        const settledTarget = terminalTarget(params);
-        if (!settledTarget) {
-          options.requestResync("invalid-runtime-terminal-target");
-          return;
-        }
-        const settlesApproval = approvalTarget && sameStopTarget(approvalTarget, settledTarget);
-        const settlesMcpApproval =
-          mcpApprovalTarget && sameStopTarget(mcpApprovalTarget, settledTarget);
-        const settlesObservedWork =
-          settlesApproval ||
-          settlesMcpApproval ||
-          (activeStop && sameStopTarget(activeStop, settledTarget)) ||
-          (stopRequest && sameStopTarget(stopRequest.target, settledTarget));
-        if (activeStop && sameStopTarget(activeStop, settledTarget)) activeStop = undefined;
-        if (stopRequest && sameStopTarget(stopRequest.target, settledTarget)) {
-          stopRequest =
-            params["status"] === "stopped"
-              ? {
-                  target: settledTarget,
-                  status: "stopped",
-                  outcomeUnknown: params["outcomeUnknown"] === true,
-                }
-              : undefined;
-        }
-        if (settlesApproval) setApproval(null, "File decision settled");
-        else if (approval && !approvalTarget) requestApprovalOwnerResync();
-        for (let index = mcpApprovalQueue.length - 1; index >= 0; index--) {
-          const entry = mcpApprovalQueue[index];
-          if (entry && sameStopTarget(entry.target, settledTarget))
-            mcpApprovalQueue.splice(index, 1);
-        }
-        if (settlesMcpApproval) advanceMcpApproval();
-        if (!sameHistoryIdentity(settledTarget.identity, runtimeSnapshot.projection.identity)) {
-          if (settlesObservedWork)
-            continuationNotice = `Finished under ${continuedProfileLabel(settledTarget.execution.profileId)}; its result remains in that session's history`;
-          invalidate();
-          return;
-        }
-        const id = `assistant-${settledTarget.submissionId}`;
-        const existing = runtimeSnapshot.transcript.find((entry) => entry.id === id);
-        const stoppedCleanly = params["status"] === "stopped" && params["outcomeUnknown"] !== true;
-        const content =
-          typeof params["text"] === "string" && params["text"] !== ""
-            ? params["text"]
-            : params["status"] === "stopped"
-              ? stoppedCleanly
-                ? "Stopped before any reply"
-                : "No reply was saved before Stop"
-              : (existing?.content ?? "Run finished without a saved reply");
-        const next: RuntimeClientSnapshot = {
-          ...runtimeSnapshot,
-          transcript: [
-            ...runtimeSnapshot.transcript.filter((entry) => entry.id !== id),
-            {
-              id,
-              kind: "assistant",
-              status:
-                params["status"] === "completed"
-                  ? "completed"
-                  : stoppedCleanly
-                    ? "cancelled"
-                    : "failed",
-              title:
-                params["status"] === "stopped" && !stoppedCleanly ? "outcome unknown" : "assistant",
-              content,
-            },
-          ],
-        };
-        session.updateRuntimeSnapshot(next);
-        continuationNotice = undefined;
-      } else if (envelope.method === "runtime.approval.pending") {
-        const next = approvalProjection(params);
-        if (!next) return;
-        showApprovalForPending();
-        commandApprovalViewSelected = false;
-        setApproval(
-          next,
-          "User decision required · model output cannot authorize this file change",
-        );
-      } else if (envelope.method === "runtime.command.approval.pending") {
-        let next: PrivateRuntimeCommandApproval | undefined;
-        try {
-          next = privateRuntimeCommandApproval(params);
-        } catch {
-          options.requestCommandResync?.("invalid-command-approval-notification");
-          return;
-        }
-        if (!next) return;
-        showApprovalForPending();
-        commandApprovalViewSelected = true;
-        setCommandApproval(next, "User decision required for this exact command");
-      } else if (envelope.method === "runtime.command.approval.resolved") {
-        if (
-          params["decision"] !== "approved" &&
-          params["decision"] !== "denied" &&
-          params["decision"] !== "cancelled"
-        )
-          return;
-        const raw = params["approval"];
-        const execution = record(raw) ? executionIdentity(raw["execution"]) : undefined;
-        if (
-          !record(raw) ||
-          Object.keys(raw).length !== 4 ||
-          typeof raw["approvalId"] !== "string" ||
-          typeof raw["callId"] !== "string" ||
-          typeof raw["binding"] !== "string" ||
-          !execution
-        ) {
-          options.requestCommandResync?.("invalid-command-settlement-notification");
-          return;
-        }
-        const target = {
-          approvalId: raw["approvalId"],
-          callId: raw["callId"],
-          binding: raw["binding"],
-          execution,
-        };
-        for (let index = commandApprovalQueue.length - 1; index >= 0; index--)
-          if (sameCommandTarget(commandApprovalQueue[index] ?? null, target))
-            commandApprovalQueue.splice(index, 1);
-        if (sameCommandTarget(commandApproval, target))
-          setCommandApproval(null, "Command decision settled");
-      } else if (envelope.method === "runtime.mcp.approval.pending") {
-        if (!mcpApprovalView || !transportAvailable) return;
-        let next: McpApproval;
-        try {
-          next = parseMcpApprovalPending(params);
-        } catch {
-          return;
-        }
-        const parentStop = activeStop;
-        if (
-          !parentStop ||
-          (!sameExecution(next.execution, parentStop.execution) &&
-            !runtimeSnapshot.queue?.children?.some(
-              (child) =>
-                sameExecution(child.child.execution, next.execution) &&
-                sameExecution(child.parent.execution, parentStop.execution),
-            ))
-        )
-          return;
-        if (mcpApproval && JSON.stringify(mcpApproval) !== JSON.stringify(next)) {
-          if (
-            !mcpApprovalQueue.some(
-              (entry) => JSON.stringify(entry.approval) === JSON.stringify(next),
+          const eventFrame = new TextEncoder().encode(params["frame"]);
+          let event: unknown;
+          try {
+            event = parseControlFrame(eventFrame).value;
+          } catch {
+            options.requestResync("invalid-runtime-event-notification");
+            return;
+          }
+          if (record(event) && record(event["event"])) {
+            const settled = event["event"];
+            const execution = executionIdentity(settled["execution"]);
+            if (
+              settled["kind"] === "approval.resolved" &&
+              (settled["decision"] === "approved" ||
+                settled["decision"] === "denied" ||
+                settled["decision"] === "cancelled") &&
+              execution
+            ) {
+              const index = mcpApprovalQueue.findIndex(
+                (entry) =>
+                  entry.approval.approvalId === settled["approvalId"] &&
+                  entry.owner.submissionId === settled["submissionId"] &&
+                  matchesHistoryIdentity(event["identity"], entry.owner.identity) &&
+                  sameExecution(execution, entry.approval.execution),
+              );
+              if (index !== -1) mcpApprovalQueue.splice(index, 1);
+            }
+            if (
+              settled["kind"] === "approval.resolved" &&
+              (settled["decision"] === "approved" ||
+                settled["decision"] === "denied" ||
+                settled["decision"] === "cancelled") &&
+              mcpApproval &&
+              mcpApprovalOwner &&
+              settled["approvalId"] === mcpApproval.approvalId &&
+              settled["submissionId"] === mcpApprovalOwner.submissionId &&
+              matchesHistoryIdentity(event["identity"], mcpApprovalOwner.identity) &&
+              execution &&
+              sameExecution(execution, mcpApproval.execution)
+            ) {
+              advanceMcpApproval();
+            }
+            if (
+              settled["kind"] === "approval.resolved" &&
+              (settled["decision"] === "approved" ||
+                settled["decision"] === "denied" ||
+                settled["decision"] === "cancelled") &&
+              approval &&
+              approvalOwner &&
+              settled["approvalId"] === approval.approvalId &&
+              settled["submissionId"] === approvalOwner.submissionId &&
+              matchesHistoryIdentity(event["identity"], approvalOwner.identity) &&
+              execution &&
+              sameExecution(execution, approval.execution)
             )
-          )
-            mcpApprovalQueue.push({
-              approval: next,
-              target: parentStop,
-              owner: approvalEventOwner(next.execution, parentStop),
-            });
-          return;
-        }
-        mcpApproval = next;
-        mcpApprovalTarget = parentStop;
-        mcpApprovalOwner = approvalEventOwner(next.execution, parentStop);
-        mcpApprovalView.update(next);
-        commandApprovalViewSelected = false;
-        showApprovalForPending();
-      } else if (envelope.method === "runtime.plugin.approval.pending") {
-        if (!pluginApprovalView || !transportAvailable) return;
-        let next: PluginApproval;
-        try {
-          next = parsePluginApproval(params);
-        } catch {
-          return;
-        }
-        if (pluginApproval && JSON.stringify(pluginApproval) !== JSON.stringify(next)) {
-          if (!pluginApprovalQueue.some((entry) => JSON.stringify(entry) === JSON.stringify(next)))
-            pluginApprovalQueue.push(next);
-          return;
-        }
-        pluginApproval = next;
-        pluginApprovalView.update(next);
-        commandApprovalViewSelected = false;
-        showApprovalForPending();
-      } else if (envelope.method === "runtime.plugin.approval.resolved") {
-        if (params["decision"] === "approved" || params["decision"] === "denied") {
-          const raw = params["approval"];
-          const execution = record(raw) ? raw["execution"] : undefined;
+              setApproval(null, "File decision settled");
+          }
           if (
-            !record(raw) ||
-            Object.keys(raw).length !== 3 ||
-            typeof raw["approvalId"] !== "string" ||
-            typeof raw["binding"] !== "string" ||
-            !record(execution) ||
-            Object.keys(execution).length !== 4 ||
-            typeof execution["profileId"] !== "string" ||
-            typeof execution["generation"] !== "string" ||
-            typeof execution["configRevision"] !== "string" ||
-            !(execution["runId"] === null || typeof execution["runId"] === "string")
+            !record(event) ||
+            !matchesHistoryIdentity(event["identity"], runtimeSnapshot.projection.identity)
           )
             return;
-          settlePluginApproval({
+          const result = session.receiveEventFrames([eventFrame]);
+          if (result.status !== "applied") options.requestResync("runtime-event-replay-required");
+        } else if (envelope.method === "runtime.session.progress") {
+          if (
+            typeof params["submissionId"] !== "string" ||
+            params["profileId"] !== runtimeSnapshot.profile.id ||
+            !matchesHistoryIdentity(params["identity"], runtimeSnapshot.projection.identity) ||
+            typeof params["text"] !== "string"
+          )
+            return;
+          const execution = executionIdentity(params["execution"]);
+          const activeSubmission = runtimeSnapshot.projection.submissions.find(
+            (submission) =>
+              submission.submissionId === params["submissionId"] &&
+              submission.terminal === null &&
+              submission.execution !== null &&
+              execution !== undefined &&
+              sameExecution(submission.execution, execution),
+          );
+          if (!activeSubmission) return;
+          const id = `assistant-${params["submissionId"]}`;
+          const previous = runtimeSnapshot.transcript.filter((entry) => entry.id !== id);
+          const next: RuntimeClientSnapshot = {
+            ...runtimeSnapshot,
+            transcript: [
+              ...previous,
+              {
+                id,
+                kind: "assistant",
+                status: "running",
+                title: "assistant",
+                content: params["text"],
+              },
+            ],
+          };
+          session.updateRuntimeSnapshot(next);
+        } else if (envelope.method === "runtime.session.stop.state") {
+          if (!record(params["snapshot"])) {
+            options.requestResync("invalid-runtime-stop-state-notification");
+            return;
+          }
+          let nextStop: RemoteActiveStopTarget | undefined;
+          try {
+            nextStop = privateRuntimeActiveStop(params["snapshot"]["activeStop"]);
+          } catch {
+            options.requestResync("invalid-runtime-stop-target");
+            return;
+          }
+          if (!nextStop) {
+            options.requestResync("runtime-stop-state-target-missing");
+            return;
+          }
+          if (stopRequest?.status === "stopped" && sameStopTarget(stopRequest.target, nextStop))
+            return;
+          if (approval && !approvalTarget && approvalBelongsToStop(approval.execution, nextStop))
+            approvalTarget = nextStop;
+          if (approval && approvalTarget)
+            approvalOwner = approvalEventOwner(approval.execution, approvalTarget);
+          if (approval && (!approvalTarget || !sameStopTarget(approvalTarget, nextStop))) {
+            stopProjectionNeedsResync = true;
+            if (!approvalTarget) requestApprovalOwnerResync();
+            return;
+          }
+          activeStop = nextStop;
+          continuationNotice = continuationStatus(nextStop);
+          if (
+            nextStop.status === "stopping" &&
+            stopRequest &&
+            sameStopTarget(stopRequest.target, nextStop)
+          ) {
+            stopRequest = { target: nextStop, status: "pending" };
+          }
+        } else if (envelope.method === "runtime.session.terminal") {
+          const settledTarget = terminalTarget(params);
+          if (!settledTarget) {
+            options.requestResync("invalid-runtime-terminal-target");
+            return;
+          }
+          const settlesApproval = approvalTarget && sameStopTarget(approvalTarget, settledTarget);
+          const settlesMcpApproval =
+            mcpApprovalTarget && sameStopTarget(mcpApprovalTarget, settledTarget);
+          const settlesObservedWork =
+            settlesApproval ||
+            settlesMcpApproval ||
+            (activeStop && sameStopTarget(activeStop, settledTarget)) ||
+            (stopRequest && sameStopTarget(stopRequest.target, settledTarget));
+          if (activeStop && sameStopTarget(activeStop, settledTarget)) activeStop = undefined;
+          if (stopRequest && sameStopTarget(stopRequest.target, settledTarget)) {
+            stopRequest =
+              params["status"] === "stopped"
+                ? {
+                    target: settledTarget,
+                    status: "stopped",
+                    outcomeUnknown: params["outcomeUnknown"] === true,
+                  }
+                : undefined;
+          }
+          if (settlesApproval) setApproval(null, "File decision settled");
+          else if (approval && !approvalTarget) requestApprovalOwnerResync();
+          for (let index = mcpApprovalQueue.length - 1; index >= 0; index--) {
+            const entry = mcpApprovalQueue[index];
+            if (entry && sameStopTarget(entry.target, settledTarget))
+              mcpApprovalQueue.splice(index, 1);
+          }
+          if (settlesMcpApproval) advanceMcpApproval();
+          if (!sameHistoryIdentity(settledTarget.identity, runtimeSnapshot.projection.identity)) {
+            if (settlesObservedWork)
+              continuationNotice = `Finished under ${continuedProfileLabel(settledTarget.execution.profileId)}; its result remains in that session's history`;
+            invalidate();
+            return;
+          }
+          const id = `assistant-${settledTarget.submissionId}`;
+          const existing = runtimeSnapshot.transcript.find((entry) => entry.id === id);
+          const stoppedCleanly =
+            params["status"] === "stopped" && params["outcomeUnknown"] !== true;
+          const content =
+            typeof params["text"] === "string" && params["text"] !== ""
+              ? params["text"]
+              : params["status"] === "stopped"
+                ? stoppedCleanly
+                  ? "Stopped before any reply"
+                  : "No reply was saved before Stop"
+                : (existing?.content ?? "Run finished without a saved reply");
+          const next: RuntimeClientSnapshot = {
+            ...runtimeSnapshot,
+            transcript: [
+              ...runtimeSnapshot.transcript.filter((entry) => entry.id !== id),
+              {
+                id,
+                kind: "assistant",
+                status:
+                  params["status"] === "completed"
+                    ? "completed"
+                    : stoppedCleanly
+                      ? "cancelled"
+                      : "failed",
+                title:
+                  params["status"] === "stopped" && !stoppedCleanly
+                    ? "outcome unknown"
+                    : "assistant",
+                content,
+              },
+            ],
+          };
+          session.updateRuntimeSnapshot(next);
+          continuationNotice = undefined;
+        } else if (envelope.method === "runtime.approval.pending") {
+          const next = approvalProjection(params);
+          if (!next) return;
+          showApprovalForPending();
+          commandApprovalViewSelected = false;
+          setApproval(
+            next,
+            "User decision required · model output cannot authorize this file change",
+          );
+        } else if (envelope.method === "runtime.command.approval.pending") {
+          let next: PrivateRuntimeCommandApproval | undefined;
+          try {
+            next = privateRuntimeCommandApproval(params);
+          } catch {
+            options.requestCommandResync?.("invalid-command-approval-notification");
+            return;
+          }
+          if (!next) return;
+          showApprovalForPending();
+          commandApprovalViewSelected = true;
+          setCommandApproval(next, "User decision required for this exact command");
+        } else if (envelope.method === "runtime.command.approval.resolved") {
+          if (
+            params["decision"] !== "approved" &&
+            params["decision"] !== "denied" &&
+            params["decision"] !== "cancelled"
+          )
+            return;
+          const raw = params["approval"];
+          const execution = record(raw) ? executionIdentity(raw["execution"]) : undefined;
+          if (
+            !record(raw) ||
+            Object.keys(raw).length !== 4 ||
+            typeof raw["approvalId"] !== "string" ||
+            typeof raw["callId"] !== "string" ||
+            typeof raw["binding"] !== "string" ||
+            !execution
+          ) {
+            options.requestCommandResync?.("invalid-command-settlement-notification");
+            return;
+          }
+          const target = {
             approvalId: raw["approvalId"],
+            callId: raw["callId"],
             binding: raw["binding"],
-            execution: {
-              profileId: execution["profileId"],
-              runId: execution["runId"],
-              generation: execution["generation"],
-              configRevision: execution["configRevision"],
-            },
-          });
-        }
-      } else if (envelope.method === "runtime.command.stop.state") {
-        const previous = commandActiveStop;
-        let next: RemoteActiveStopTarget | undefined;
-        try {
-          const raw = params["activeStop"];
-          next = raw === null ? undefined : privateRuntimeActiveStop(raw);
-        } catch {
-          options.requestCommandResync?.("invalid-command-stop-state");
-          return;
-        }
-        commandActiveStop = next;
-        if (
-          next &&
-          commandResult &&
-          (next.submissionId !== commandResult.submissionId ||
-            !sameExecution(next.execution, commandResult.execution))
-        ) {
-          commandResult = null;
-        }
-        if (
-          !next &&
-          previous &&
-          commandApproval &&
-          sameExecution(previous.execution, commandApproval.execution)
-        ) {
-          setCommandApproval(null, "Command run stopped · reconcile status");
-        } else {
+            execution,
+          };
+          for (let index = commandApprovalQueue.length - 1; index >= 0; index--)
+            if (sameCommandTarget(commandApprovalQueue[index] ?? null, target))
+              commandApprovalQueue.splice(index, 1);
+          if (sameCommandTarget(commandApproval, target))
+            setCommandApproval(null, "Command decision settled");
+        } else if (envelope.method === "runtime.mcp.approval.pending") {
+          if (!mcpApprovalView || !transportAvailable) return;
+          let next: McpApproval;
+          try {
+            next = parseMcpApprovalPending(params);
+          } catch {
+            return;
+          }
+          const parentStop = activeStop;
+          if (
+            !parentStop ||
+            (!sameExecution(next.execution, parentStop.execution) &&
+              !runtimeSnapshot.queue?.children?.some(
+                (child) =>
+                  sameExecution(child.child.execution, next.execution) &&
+                  sameExecution(child.parent.execution, parentStop.execution),
+              ))
+          )
+            return;
+          if (mcpApproval && JSON.stringify(mcpApproval) !== JSON.stringify(next)) {
+            if (
+              !mcpApprovalQueue.some(
+                (entry) => JSON.stringify(entry.approval) === JSON.stringify(next),
+              )
+            )
+              mcpApprovalQueue.push({
+                approval: next,
+                target: parentStop,
+                owner: approvalEventOwner(next.execution, parentStop),
+              });
+            return;
+          }
+          mcpApproval = next;
+          mcpApprovalTarget = parentStop;
+          mcpApprovalOwner = approvalEventOwner(next.execution, parentStop);
+          mcpApprovalView.update(next);
+          commandApprovalViewSelected = false;
+          showApprovalForPending();
+        } else if (envelope.method === "runtime.plugin.approval.pending") {
+          if (!pluginApprovalView || !transportAvailable) return;
+          let next: PluginApproval;
+          try {
+            next = parsePluginApproval(params);
+          } catch {
+            return;
+          }
+          if (pluginApproval && JSON.stringify(pluginApproval) !== JSON.stringify(next)) {
+            if (
+              !pluginApprovalQueue.some((entry) => JSON.stringify(entry) === JSON.stringify(next))
+            )
+              pluginApprovalQueue.push(next);
+            return;
+          }
+          pluginApproval = next;
+          pluginApprovalView.update(next);
+          commandApprovalViewSelected = false;
+          showApprovalForPending();
+        } else if (envelope.method === "runtime.plugin.approval.resolved") {
+          if (params["decision"] === "approved" || params["decision"] === "denied") {
+            const raw = params["approval"];
+            const execution = record(raw) ? raw["execution"] : undefined;
+            if (
+              !record(raw) ||
+              Object.keys(raw).length !== 3 ||
+              typeof raw["approvalId"] !== "string" ||
+              typeof raw["binding"] !== "string" ||
+              !record(execution) ||
+              Object.keys(execution).length !== 4 ||
+              typeof execution["profileId"] !== "string" ||
+              typeof execution["generation"] !== "string" ||
+              typeof execution["configRevision"] !== "string" ||
+              !(execution["runId"] === null || typeof execution["runId"] === "string")
+            )
+              return;
+            settlePluginApproval({
+              approvalId: raw["approvalId"],
+              binding: raw["binding"],
+              execution: {
+                profileId: execution["profileId"],
+                runId: execution["runId"],
+                generation: execution["generation"],
+                configRevision: execution["configRevision"],
+              },
+            });
+          }
+        } else if (envelope.method === "runtime.command.stop.state") {
+          const previous = commandActiveStop;
+          let next: RemoteActiveStopTarget | undefined;
+          try {
+            const raw = params["activeStop"];
+            next = raw === null ? undefined : privateRuntimeActiveStop(raw);
+          } catch {
+            options.requestCommandResync?.("invalid-command-stop-state");
+            return;
+          }
+          commandActiveStop = next;
+          if (
+            next &&
+            commandResult &&
+            (next.submissionId !== commandResult.submissionId ||
+              !sameExecution(next.execution, commandResult.execution))
+          ) {
+            commandResult = null;
+          }
+          if (
+            !next &&
+            previous &&
+            commandApproval &&
+            sameExecution(previous.execution, commandApproval.execution)
+          ) {
+            setCommandApproval(null, "Command run stopped · reconcile status");
+          } else {
+            refreshCommandApprovalView();
+          }
+        } else if (envelope.method === "runtime.command.result") {
+          let next: RuntimeCommandResultProjection;
+          try {
+            next = privateRuntimeCommandResult(params);
+          } catch {
+            options.requestCommandResync?.("invalid-command-result-notification");
+            return;
+          }
+          const currentIdentity = runtimeSnapshot.projection.identity;
+          if (
+            !sameHistoryIdentity(next.identity, currentIdentity) ||
+            next.execution.profileId !== runtimeSnapshot.profile.id ||
+            !commandActiveStop ||
+            commandActiveStop.submissionId !== next.submissionId ||
+            !sameExecution(commandActiveStop.execution, next.execution)
+          ) {
+            options.requestCommandResync?.("stale-command-result-target");
+            return;
+          }
+          commandResult = next;
+          if (
+            commandApproval?.callId === next.callId &&
+            sameExecution(commandApproval.execution, next.execution)
+          ) {
+            setCommandApproval(null, "Command result is bound to the current execution");
+          }
+          commandApprovalStatus = "Command result is bound to the current execution";
+          commandApprovalViewSelected = true;
+          view = "approval";
           refreshCommandApprovalView();
+        } else if (envelope.method === "runtime.command.settings.changed") {
+          try {
+            commandApprovalSettings = privateRuntimeCommandSettings(params["settings"]);
+          } catch {
+            options.requestCommandResync?.("invalid-command-settings-notification");
+            return;
+          }
+          refreshCommandApprovalView();
+        } else if (envelope.method === "runtime.session.usage") {
+          const next = parseTransientUsage(params);
+          if (!next || !currentTransientUsage(next, runtimeSnapshot, activeStop)) return;
+          transientUsage = next;
         }
-      } else if (envelope.method === "runtime.command.result") {
-        let next: RuntimeCommandResultProjection;
-        try {
-          next = privateRuntimeCommandResult(params);
-        } catch {
-          options.requestCommandResync?.("invalid-command-result-notification");
-          return;
-        }
-        const currentIdentity = runtimeSnapshot.projection.identity;
-        if (
-          !sameHistoryIdentity(next.identity, currentIdentity) ||
-          next.execution.profileId !== runtimeSnapshot.profile.id ||
-          !commandActiveStop ||
-          commandActiveStop.submissionId !== next.submissionId ||
-          !sameExecution(commandActiveStop.execution, next.execution)
-        ) {
-          options.requestCommandResync?.("stale-command-result-target");
-          return;
-        }
-        commandResult = next;
-        if (
-          commandApproval?.callId === next.callId &&
-          sameExecution(commandApproval.execution, next.execution)
-        ) {
-          setCommandApproval(null, "Command result is bound to the current execution");
-        }
-        commandApprovalStatus = "Command result is bound to the current execution";
-        commandApprovalViewSelected = true;
-        view = "approval";
-        refreshCommandApprovalView();
-      } else if (envelope.method === "runtime.command.settings.changed") {
-        try {
-          commandApprovalSettings = privateRuntimeCommandSettings(params["settings"]);
-        } catch {
-          options.requestCommandResync?.("invalid-command-settings-notification");
-          return;
-        }
-        refreshCommandApprovalView();
-      } else if (envelope.method === "runtime.session.usage") {
-        const next = parseTransientUsage(params);
-        if (!next || !currentTransientUsage(next, runtimeSnapshot, activeStop)) return;
-        transientUsage = next;
+        invalidate();
+      } finally {
+        publication.commit();
       }
-      invalidate();
     },
     updateCommandState(
       next: PrivateRuntimeCommandState,

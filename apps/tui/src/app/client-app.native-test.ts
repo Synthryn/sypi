@@ -269,6 +269,68 @@ async function profileDeletionCompletion<T>(request: Promise<T>, phase: string):
   }
 }
 
+void test("runtime approval publishes one settled workspace frame", async () => {
+  const frame = initialSnapshotFrame();
+  const replay = replayEventProjection(frame, []);
+  assert.equal(replay.status, "applied");
+  if (replay.status !== "applied") throw new Error("invalid runtime fixture");
+  const workspace = createClientWorkspace({
+    initialStopTarget: {
+      identity: history,
+      execution: firstExecution,
+      submissionId: "submission-work",
+      status: "active",
+    },
+    initialSnapshotFrame: frame,
+    initialSnapshot: {
+      connection: "connected",
+      profile: { id: "profile-work", label: "Work" },
+      projection: replay.projection,
+      transcript: [],
+    },
+    profilePeer: profilePeer(createCatalog()),
+    requestResync: (reason) => {
+      throw new Error(reason);
+    },
+    sendFrame: async () => {
+      throw new Error("an approval notice must not submit");
+    },
+  });
+  const renderer = testRender(workspace.source, {
+    viewport: { columns: 60, rows: 24 },
+    actions: workspace.actions,
+  });
+  let publications = 0;
+  const detach = workspace.source.subscribe(() => publications++);
+  try {
+    await renderer.user.idle();
+    publications = 0;
+    workspace.receiveNotification(
+      encodeRpcNotification("runtime.approval.pending", {
+        approvalId: "approval-a",
+        approvalBinding: "binding-a",
+        execution: { ...firstExecution },
+        operation: "edit",
+        principal: { kind: "model", provider: "responses", model: "model-a" },
+        grantId: "grant-a",
+        path: "original-a.txt",
+        resourcePath: "/workspace-a/original-a.txt",
+        expectedRevision: "file-revision-a",
+        replacementDigest: "digest-a",
+        replacement: "replacement-a",
+      }),
+    );
+    assert.equal(publications, 1, "nested child updates must not render intermediate states");
+    assert.ok((await renderer.user.idle()).ok);
+    assert.equal(workspace.getPendingApproval()?.approvalId, "approval-a");
+    assert.match(renderer.screen.captureText(), /original-a.txt/u);
+  } finally {
+    detach();
+    renderer.dispose();
+    workspace.source.dispose();
+  }
+});
+
 void test(
   "profile deletion replies remain fenced to their runtime owner",
   { timeout: 25_000 },
