@@ -38,6 +38,17 @@ export interface ChildWorkRef {
   readonly submissionId: string;
   readonly execution: ExecutionIdentity;
 }
+export interface ChildHandoffReceipt {
+  readonly id: string;
+  readonly key: string;
+  readonly parentRunId: string;
+  readonly childRunId: string;
+  readonly resultRevision: string;
+  readonly previousContextRevision: string;
+  readonly contextRevision: string;
+  readonly summary: string;
+  readonly sequence: string;
+}
 export interface ChildWorkSnapshot {
   readonly child: ChildWorkRef;
   readonly parent: ChildWorkRef;
@@ -47,8 +58,15 @@ export interface ChildWorkSnapshot {
   readonly outcome: null | "completed" | "denied" | "failed" | "interrupted" | "unknown";
   readonly retirement: "active" | "requested" | "quiescent" | "unknown";
   readonly result: null | { readonly revision: string; readonly text: string };
+  readonly handoffs?: readonly ChildHandoffReceipt[];
 }
 export type ChildWorkEffect =
+  | { readonly kind: "child.roles"; readonly parentRunId: string }
+  | {
+      readonly kind: "child.status" | "child.await";
+      readonly parentRunId: string;
+      readonly childRunId: string;
+    }
   | {
       readonly kind: "child.start";
       readonly parentRunId: string;
@@ -84,6 +102,11 @@ const keys = (value: Record<string, unknown>, names: readonly string[]) =>
 export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
   if (!object(value) || !id(value["parentRunId"])) return false;
   switch (value["kind"]) {
+    case "child.roles":
+      return keys(value, ["kind", "parentRunId"]);
+    case "child.status":
+    case "child.await":
+      return keys(value, ["kind", "parentRunId", "childRunId"]) && id(value["childRunId"]);
     case "child.start":
       return (
         keys(value, [

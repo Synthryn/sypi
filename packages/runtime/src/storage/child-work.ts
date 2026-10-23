@@ -1,5 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ChildWorkSnapshot } from "../../../protocol/src/child-work-contract.ts";
+import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import type {
+  ChildHandoffReceipt,
+  ChildWorkSnapshot,
+} from "../../../protocol/src/child-work-contract.ts";
 
 export interface ChildAdmissionRecord {
   readonly key: string;
@@ -8,10 +12,14 @@ export interface ChildAdmissionRecord {
 }
 export interface ChildWorkStore {
   read(parentRunId: string): Promise<readonly ChildWorkSnapshot[]>;
+  readSession(identity: EventHistoryIdentity): Promise<readonly ChildWorkSnapshot[]>;
   update(snapshot: ChildWorkSnapshot, expectedVersion: string): Promise<ChildWorkSnapshot>;
+  handoff(receipt: ChildHandoffReceipt): Promise<ChildHandoffReceipt>;
 }
 export type ChildStoreCommand =
   | { readonly kind: "read"; readonly parentRunId: string }
+  | { readonly kind: "read-session"; readonly identity: EventHistoryIdentity }
+  | { readonly kind: "handoff"; readonly receipt: ChildHandoffReceipt }
   | {
       readonly kind: "update";
       readonly snapshot: ChildWorkSnapshot;
@@ -72,7 +80,20 @@ export function recoverChildren(database: DatabaseSync): void {
 export function applyChildStoreCommand(
   database: DatabaseSync,
   command: ChildStoreCommand,
-): readonly ChildWorkSnapshot[] | ChildWorkSnapshot {
+): readonly ChildWorkSnapshot[] | ChildWorkSnapshot | ChildHandoffReceipt {
+  if (command.kind === "read-session") {
+    const { runtimeId, historyId, sessionId } = command.identity;
+    const rows = database
+      .prepare(
+        `SELECT snapshot_json FROM journal_children_v7
+       WHERE json_extract(snapshot_json, '$.parent.identity.runtimeId') = ?
+         AND json_extract(snapshot_json, '$.parent.identity.historyId') = ?
+         AND json_extract(snapshot_json, '$.parent.identity.sessionId') = ?
+       ORDER BY rowid`,
+      )
+      .all(runtimeId, historyId, sessionId) as { snapshot_json: string }[];
+    return rows.map((row) => JSON.parse(row.snapshot_json) as ChildWorkSnapshot);
+  }
   if (command.kind === "read") {
     const rows = database
       .prepare(
@@ -80,6 +101,47 @@ export function applyChildStoreCommand(
       )
       .all(command.parentRunId) as { snapshot_json: string }[];
     return rows.map((row) => JSON.parse(row.snapshot_json) as ChildWorkSnapshot);
+  }
+  if (command.kind === "handoff") {
+    const receipt = command.receipt;
+    const row = database
+      .prepare(
+        "SELECT snapshot_json FROM journal_children_v7 WHERE run_id = ? AND parent_run_id = ?",
+      )
+      .get(receipt.childRunId, receipt.parentRunId) as { snapshot_json: string } | undefined;
+    if (!row) throw new Error("child record is unavailable");
+    const snapshot = JSON.parse(row.snapshot_json) as ChildWorkSnapshot;
+    const previous = snapshot.handoffs?.find((item) => item.key === receipt.key);
+    if (previous) {
+      if (
+        previous.resultRevision !== receipt.resultRevision ||
+        previous.previousContextRevision !== receipt.previousContextRevision ||
+        previous.summary !== receipt.summary
+      )
+        throw new Error("child handoff key conflicts");
+      return previous;
+    }
+    if (
+      snapshot.lifecycle !== "terminal" ||
+      snapshot.retirement !== "quiescent" ||
+      snapshot.result?.revision !== receipt.resultRevision ||
+      (snapshot.handoffs?.length ?? 0) >= 16
+    )
+      throw new Error("child handoff result is unavailable");
+    const highWater = database
+      .prepare("SELECT value FROM conversation_meta_v1 WHERE key = 'last_sequence'")
+      .get() as { value: string };
+    const recorded = { ...receipt, sequence: String(BigInt(highWater.value) + 1n) };
+    database
+      .prepare("UPDATE conversation_meta_v1 SET value = ? WHERE key = 'last_sequence'")
+      .run(recorded.sequence);
+    database
+      .prepare("UPDATE journal_children_v7 SET snapshot_json = ? WHERE run_id = ?")
+      .run(
+        JSON.stringify({ ...snapshot, handoffs: [...(snapshot.handoffs ?? []), recorded] }),
+        receipt.childRunId,
+      );
+    return recorded;
   }
   const row = database
     .prepare("SELECT snapshot_json FROM journal_children_v7 WHERE run_id = ?")

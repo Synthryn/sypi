@@ -13,6 +13,10 @@ import { RuntimeFileExecutionOwner } from "./file-execution.ts";
 import { createRuntimeClientPeer, type ClientTurnDisplayResult } from "./client-turn-peer.ts";
 import { RuntimeChildWork } from "./child-work.ts";
 import { ProviderPermits } from "./provider-permits.ts";
+import {
+  appendAdmittedUserMessage,
+  captureProviderRequestContext,
+} from "../context/request-context.ts";
 
 function gate<T>() {
   let resolve!: (value: T) => void;
@@ -306,6 +310,56 @@ test("child queue and total bounds are disclosed and parent Stop cancels its fam
     expect(results.every((child) => child.lifecycle === "terminal")).toBe(true);
     expect(results.map((child) => child.outcome)).toEqual(["interrupted", "interrupted"]);
     expect(f.requests).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
+
+test("explicit handoffs enter only subsequent parent request cuts and remain idempotent", async () => {
+  const f = await fixture();
+  try {
+    await appendAdmittedUserMessage(f.journal, f.parent);
+    const capture = (requestId: string) =>
+      captureProviderRequestContext({
+        journal: f.journal,
+        admitted: f.parent,
+        requestId,
+        provider: "responses",
+        accountBindingId: "parent-account",
+        apiKey: "parent-secret",
+      });
+    const before = await capture("before-handoff");
+    const child = await f.children.start(f.start("handoff"), caller, () => {});
+    const result = await f.children.awaitChild(
+      f.parent.execution.runId,
+      child.child.execution.runId,
+      caller,
+      new AbortController().signal,
+    );
+    if (!result.result) throw new Error("child did not retain its result");
+    const effect = {
+      kind: "child.handoff" as const,
+      parentRunId: f.parent.execution.runId,
+      childRunId: child.child.execution.runId,
+      expectedContextRevision: f.parent.admission.sequence,
+      expectedResultRevision: result.result.revision,
+      handoffKey: "review-result",
+      summary: "Explicit reviewed child handoff sentinel",
+    };
+    const receipt = await f.children.handoff(effect, caller, () => {});
+    expect(await f.children.handoff(effect, caller, () => {})).toEqual(receipt);
+    expect(JSON.stringify(before.fields)).not.toContain(effect.summary);
+    expect(JSON.stringify((await capture("before-handoff")).fields)).not.toContain(effect.summary);
+    const next = await capture("after-handoff");
+    expect(JSON.stringify(next.fields)).toContain(effect.summary);
+    expect(JSON.stringify(next.fields)).toContain(receipt.id);
+    expect(JSON.stringify(next.fields)).toContain("untrusted");
+    expect((await f.journal.children.read(f.parent.execution.runId))[0]?.handoffs).toEqual([
+      receipt,
+    ]);
+    await expect(
+      f.children.handoff({ ...effect, summary: "changed" }, caller, () => {}),
+    ).rejects.toThrow("revision-conflict");
   } finally {
     await f.close();
   }

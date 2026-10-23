@@ -31,7 +31,13 @@ export type EffectCapability =
   | "network.request"
   | "model.submit"
   | "model.request"
-  | "tool.call";
+  | "tool.call"
+  | "child.roles"
+  | "child.status"
+  | "child.await"
+  | "child.start"
+  | "child.cancel"
+  | "child.handoff";
 export interface EffectOccurrenceInput {
   readonly instance: PluginHostInstance;
   readonly configRevision?: string;
@@ -48,6 +54,7 @@ export interface EffectOccurrenceInput {
   readonly deadline: number;
   readonly purpose: "invocation" | "observation" | "client-action" | "initialization";
   readonly admittedConfig: PluginHostJson;
+  readonly contributionId?: string;
   readonly registryLease: string;
 }
 export interface EffectAuthorityCheck {
@@ -205,7 +212,7 @@ export class PluginEffectLedger {
       {
         direction: "plugin-to-host",
         protocol: { major: 1, minor: 1 },
-        features: ["host.supervision.v1", "host.effects.v1"],
+        features: ["host.supervision.v1", "host.effects.v1", "host.child-work.v1"],
         ...(this.contributionMode ? { contributionMode: this.contributionMode } : {}),
       },
     );
@@ -404,7 +411,7 @@ export class PluginEffectLedger {
             direction: "host-to-plugin",
             responseMethod: "host.effect.execute",
             protocol: { major: 1, minor: 1 },
-            features: ["host.supervision.v1", "host.effects.v1"],
+            features: ["host.supervision.v1", "host.effects.v1", "host.child-work.v1"],
           },
         );
         return completed;

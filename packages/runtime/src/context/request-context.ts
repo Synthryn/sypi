@@ -1374,6 +1374,26 @@ export async function captureProviderRequestContext(input: {
     throw error;
   }
   if (cut.checkpoint) history.unshift(derivedContextItem(input.provider, cut.checkpoint.text));
+  const children = await input.journal.children.readSession(
+    input.admitted.admission.scope.identity,
+  );
+  const handoffs = children
+    .flatMap((child) =>
+      (child.handoffs ?? [])
+        .filter((receipt) => BigInt(receipt.sequence) <= BigInt(cut.sequence))
+        .map((receipt) => ({ child, receipt })),
+    )
+    .toSorted((left, right) =>
+      BigInt(left.receipt.sequence) < BigInt(right.receipt.sequence) ? -1 : 1,
+    );
+  for (const { child, receipt } of handoffs) {
+    history.push(
+      derivedContextItem(
+        input.provider,
+        `Child handoff ${receipt.id}; parent ${receipt.parentRunId}; child ${receipt.childRunId}; role ${child.role.label}; result ${receipt.resultRevision}\n${receipt.summary}`,
+      ),
+    );
+  }
   checkCredential({ instructions, history }, input.apiKey);
   const fields: ControlObject =
     input.provider === "responses" && input.responsesService === "meta"

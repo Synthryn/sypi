@@ -1,3 +1,4 @@
+import { isChildWorkEffect, type ChildWorkEffect } from "./child-work-contract.ts";
 import type {
   PluginTurnEffectSpec,
   PluginTurnEffectValue,
@@ -103,7 +104,8 @@ export type PluginHostFeature =
   | "host.supervision.v1"
   | "host.effects.v1"
   | "host.observation.v1"
-  | "host.contributions.v1";
+  | "host.contributions.v1"
+  | "host.child-work.v1";
 export type PluginHostJson =
   | null
   | boolean
@@ -152,6 +154,7 @@ export type PluginHostEffectSpec =
       readonly text: string;
       readonly admission: "read-only";
     }
+  | ChildWorkEffect
   | { readonly kind: "state.read"; readonly key: PluginHostId }
   | {
       readonly kind: "state.compare-exchange";
@@ -607,8 +610,9 @@ const feature = oneOf(
   "host.effects.v1",
   "host.observation.v1",
   "host.contributions.v1",
+  "host.child-work.v1",
 );
-const features: Guard = (value) => list(value, feature, 4, true);
+const features: Guard = (value) => list(value, feature, 5, true);
 const label: Guard = (value) => text(value, 1024);
 const effects = oneOf("none", "known", "unknown");
 const errorKind = oneOf(
@@ -675,6 +679,7 @@ function effectSpec(value: unknown, mode?: ContributionMode): boolean {
       text: (item) => text(item, 16384, 1),
       admission: oneOf("read-only"),
     }) ||
+    isChildWorkEffect(value) ||
     shape(value, { kind: oneOf("state.read"), key: isPluginHostId }) ||
     shape(value, {
       kind: oneOf("state.compare-exchange"),
@@ -1201,6 +1206,13 @@ function validate(value: unknown, context: PluginHostDecodeContext): PluginHostE
       context.protocol.minor !== 1 ||
       !context.features?.includes("host.supervision.v1") ||
       !context.features.includes(required))
+  )
+    return invalid();
+  if (
+    methodName === "host.effect.admit" &&
+    object(value["params"]) &&
+    isChildWorkEffect(value["params"]["effect"]) &&
+    !context.features?.includes("host.child-work.v1")
   )
     return invalid();
   if (

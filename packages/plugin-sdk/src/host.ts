@@ -47,3 +47,12 @@ export type {
   PluginTurnEffectValue,
   PluginCustomizationHandlerMap,
 } from "../../protocol/src/plugin-customization-contract.ts";
+export type {
+  ChildRoleBinding,
+  ChildWorkLimits,
+  ChildWorkRef,
+  ChildWorkSnapshot,
+  ChildWorkEffect,
+  ChildHandoffReceipt,
+} from "../../protocol/src/child-work-contract.ts";
+export { isChildWorkEffect } from "../../protocol/src/child-work-contract.ts";

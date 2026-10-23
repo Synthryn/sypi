@@ -1,3 +1,4 @@
+import { PluginChildBackend } from "./child-service.ts";
 import { PluginTurnBackend, type RuntimeTurnService } from "./turn-service.ts";
 import { matchesToolSchema } from "../../../protocol/src/plugin-customization-contract.ts";
 import { createHash, randomUUID } from "node:crypto";
@@ -202,6 +203,7 @@ export class PluginCommandDispatcher {
   private readonly hosts = new Map<string, BoundHost>();
   private readonly submissions = new Set<string>();
   readonly turns = new PluginTurnBackend();
+  readonly children = new PluginChildBackend();
   private readonly admittedCustomizations = new Map<
     string,
     readonly { record: ContributionRecord; binding: BoundHost }[]
@@ -321,7 +323,13 @@ export class PluginCommandDispatcher {
   }
   private readonly operations = new Map<
     string,
-    { owner: CommandOwner; scope: PluginHostScope; registryLease: string; instanceId?: string }
+    {
+      owner: CommandOwner;
+      scope: PluginHostScope;
+      registryLease: string;
+      instanceId?: string;
+      contributionId?: string;
+    }
   >();
   readonly registry: ContributionRegistry;
   readonly generations: PluginGenerationRegistry;
@@ -432,7 +440,12 @@ export class PluginCommandDispatcher {
       runId: randomUUID(),
       operationId,
     };
-    this.operations.set(operationId, { owner, scope, registryLease: lease.id });
+    this.operations.set(operationId, {
+      owner,
+      scope,
+      registryLease: lease.id,
+      contributionId: descriptor.contributionId,
+    });
     this.submissions.add(submission);
     let completed: Promise<PluginInvocationResult>;
     const release = () => {
@@ -532,6 +545,7 @@ export class PluginCommandDispatcher {
       scope,
       registryLease: lease.id,
       instanceId: binding.instance.instanceId,
+      contributionId: descriptor.contributionId,
     });
     const releaseTurn = turn ? this.turns.bind(operationId, turn) : undefined;
     if (phase === "loop") {
@@ -660,7 +674,13 @@ export class PluginCommandDispatcher {
       );
       current();
       if (!claim.current()) throw new EffectRefusal("not-authorized");
-      this.operations.set(operationId, { owner, scope, registryLease: lease.id });
+      this.operations.set(operationId, {
+        owner,
+        scope,
+        registryLease: lease.id,
+        contributionId: descriptor.contributionId,
+      });
+      this.toolOperations.add(operationId);
       dispatched = true;
       const result = await binding.host.invoke(invocationId, scope, descriptor.handler, args);
       settled = true;
@@ -772,6 +792,7 @@ export class PluginCommandDispatcher {
       admittedConfig: operation.owner.admittedConfig,
       permissionCeiling: operation.owner.permissionCeiling,
       registryLease: operation.registryLease,
+      ...(operation.contributionId ? { contributionId: operation.contributionId } : {}),
       ...(this.loopOperations.has(scope.operationId)
         ? {
             permissionMode: "inherit-profile" as const,
@@ -923,6 +944,7 @@ export async function createPluginEffectLedger(input: {
   readonly destinations: PrivateNetworkDestinations;
   readonly credentials: NetworkCredentialResolver;
   readonly turns?: PluginTurnBackend;
+  readonly children?: PluginChildBackend;
 }): Promise<PluginEffectLedger> {
   // Node's HTTP module initializes its web stack; no network backend is needed in core startup.
   const { NetworkRequestBackend } = await import("./backends/network.ts");
@@ -937,6 +959,16 @@ export async function createPluginEffectLedger(input: {
       "presentation.publish": input.presentation,
       ...(input.turns
         ? { "model.request": input.turns, "tool.call": input.turns, "model.submit": input.turns }
+        : {}),
+      ...(input.children
+        ? {
+            "child.roles": input.children,
+            "child.start": input.children,
+            "child.status": input.children,
+            "child.await": input.children,
+            "child.cancel": input.children,
+            "child.handoff": input.children,
+          }
         : {}),
     },
     () => performance.now(),

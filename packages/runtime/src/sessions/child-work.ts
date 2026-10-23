@@ -331,6 +331,76 @@ export class RuntimeChildWork {
     entry.controller.abort();
     return entry.snapshot;
   }
+  async awaitChild(
+    parentRunId: string,
+    childRunId: string,
+    caller: ChildCaller,
+    signal: AbortSignal,
+  ): Promise<ChildWorkSnapshot> {
+    await this.snapshot(parentRunId, childRunId, caller);
+    const entry = this.family(parentRunId).children.get(childRunId);
+    if (!entry) throw new EffectRefusal("stale-scope");
+    signal.throwIfAborted();
+    let abort!: () => void;
+    const cancelled = new Promise<never>((_resolve, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+    try {
+      await Promise.race([entry.done.promise, cancelled]);
+      return entry.snapshot;
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  }
+  async handoff(
+    effect: Extract<ChildWorkEffect, { kind: "child.handoff" }>,
+    caller: ChildCaller,
+    assertCurrent: () => void,
+  ) {
+    return this.serialize(async () => {
+      assertCurrent();
+      const snapshot = await this.snapshot(effect.parentRunId, effect.childRunId, caller);
+      const family = this.family(effect.parentRunId);
+      const previous = snapshot.handoffs?.find((receipt) => receipt.key === effect.handoffKey);
+      if (previous) {
+        if (
+          previous.summary !== effect.summary ||
+          previous.previousContextRevision !== effect.expectedContextRevision ||
+          previous.resultRevision !== effect.expectedResultRevision
+        )
+          throw new EffectRefusal("revision-conflict");
+        return previous;
+      }
+      if (
+        family.revision !== effect.expectedContextRevision ||
+        snapshot.result?.revision !== effect.expectedResultRevision
+      )
+        throw new EffectRefusal("revision-conflict");
+      assertCurrent();
+      const receipt = await this.input.journal.children.handoff({
+        id: randomUUID(),
+        key: effect.handoffKey,
+        parentRunId: effect.parentRunId,
+        childRunId: effect.childRunId,
+        resultRevision: effect.expectedResultRevision,
+        previousContextRevision: family.revision,
+        contextRevision: randomUUID(),
+        summary: effect.summary,
+        sequence: "0",
+      });
+      family.revision = receipt.contextRevision;
+      const entry = family.children.get(effect.childRunId);
+      if (entry) {
+        entry.snapshot = {
+          ...entry.snapshot,
+          handoffs: [...(entry.snapshot.handoffs ?? []), receipt],
+        };
+        this.input.publish(entry.snapshot);
+      }
+      return receipt;
+    });
+  }
   stop(runId: string): void {
     const family = this.families.get(runId);
     if (!family) return;

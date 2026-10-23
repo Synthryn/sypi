@@ -141,6 +141,7 @@ export interface Journal {
 export interface OpenJournal extends Journal {
   readonly conversation: ConversationStore;
   readonly compaction: CompactionStore;
+  readonly children: ChildWorkStore;
 }
 
 /** Private durable queue authority; ordinary conversation consumers need only OpenJournal. */
@@ -1125,8 +1126,11 @@ export async function openJournal(databasePath: string): Promise<
     children: {
       read: (parentRunId) =>
         request({ type: "child-store", command: { kind: "read", parentRunId } }),
+      readSession: (identity) =>
+        request({ type: "child-store", command: { kind: "read-session", identity } }),
       update: (snapshot, expectedVersion) =>
         request({ type: "child-store", command: { kind: "update", snapshot, expectedVersion } }),
+      handoff: (receipt) => request({ type: "child-store", command: { kind: "handoff", receipt } }),
     },
     compaction: {
       appendAttempt: (attempt) =>

@@ -217,3 +217,11 @@ nonterminal dispatched work becomes outcome/retirement unknown. Retained termina
 results and parent links remain readable without an installed orchestration package.
 This is clean-reopen behavior, not a promise that remote effects were undone or a
 power-loss durability qualification.
+
+Child handoffs are explicit immutable receipts retained with the child's result.
+Each receipt records its parent and child runs, result revision, context revision,
+and summary. Summaries are derived, untrusted context, not user approval. Their
+conversation sequence fences request membership: an already captured provider
+request never gains a later handoff, while subsequent requests in the parent's
+conversation include accepted receipts. Reopening retains receipts without
+restarting work or replaying a handoff effect.

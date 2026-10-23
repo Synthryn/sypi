@@ -55,6 +55,7 @@ export interface ProcessPluginHostInput {
   readonly handlers: readonly { handler: PluginHostHandler; validators: Validators }[];
   readonly ledger: PluginHostReservationModel;
   readonly effects?: PluginEffectLedger;
+  readonly childWork?: boolean;
   readonly contributionMode?: ContributionMode;
   readonly generations?: PluginGenerationRegistry;
   readonly events?: PluginEventPublisher;
@@ -313,6 +314,9 @@ export class ProcessPluginHost {
               "host.supervision.v1",
               ...(this.input.effects && this.input.captureOccurrence
                 ? ["host.effects.v1" as const]
+                : []),
+              ...(this.input.childWork && this.input.effects && this.input.captureOccurrence
+                ? ["host.child-work.v1" as const]
                 : []),
               ...(this.input.events &&
               this.input.captureObservation &&

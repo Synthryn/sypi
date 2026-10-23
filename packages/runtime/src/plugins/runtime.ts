@@ -59,6 +59,12 @@ const effectCapabilities: readonly EffectCapability[] = [
   "desktop.submit",
   "network.request",
   "model.submit",
+  "child.roles",
+  "child.status",
+  "child.await",
+  "child.start",
+  "child.cancel",
+  "child.handoff",
 ];
 export const portableContributionMode: ContributionMode = {
   protocol: { major: 1, minor: 1 },
@@ -169,6 +175,7 @@ export function createPluginRuntime(input: {
       ...input,
       mode: portableContributionMode,
       turns: dispatcher.turns,
+      children: dispatcher.children,
       presentation,
       destinations,
       credentials:
@@ -351,6 +358,7 @@ export function createPluginRuntime(input: {
             },
             handlers: [],
             effects: await effectLedger(),
+            childWork: true,
             events,
             generations,
             contributionMode: portableContributionMode,
