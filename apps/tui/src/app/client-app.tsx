@@ -3755,6 +3755,18 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               );
             }
             profileDialogOpen = false;
+            const pendingExecution = commandViewSelected
+              ? commandApproval?.execution
+              : (mcpApproval?.execution ?? pluginApproval?.execution ?? approval?.execution);
+            const childOrigin = pendingExecution
+              ? runtimeSnapshot.queue?.children?.find(
+                  (child) =>
+                    child.child.execution.runId === pendingExecution.runId &&
+                    child.child.execution.profileId === pendingExecution.profileId &&
+                    child.child.execution.generation === pendingExecution.generation &&
+                    child.child.execution.configRevision === pendingExecution.configRevision,
+                )
+              : undefined;
             return (
               <Stack
                 id={stopControls.contentKeys}
@@ -3762,6 +3774,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 direction="column"
                 bindings={[stopBinding]}
               >
+                {view === "approval" && childOrigin ? (
+                  <Text
+                    text={`Child ${childOrigin.roleLabel} · parent run ${childOrigin.parent.execution.runId} · admitted profile ${childOrigin.child.execution.profileId}`}
+                  />
+                ) : null}
                 {view === "session"
                   ? mcpSettingsOpen
                     ? renderMcpSettings(renderContext)
@@ -4940,7 +4957,17 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         } catch {
           return;
         }
-        if (!activeStop || !sameExecution(next.execution, activeStop.execution)) return;
+        const parentStop = activeStop;
+        if (
+          !parentStop ||
+          (!sameExecution(next.execution, parentStop.execution) &&
+            !runtimeSnapshot.queue?.children?.some(
+              (child) =>
+                sameExecution(child.child.execution, next.execution) &&
+                sameExecution(child.parent.execution, parentStop.execution),
+            ))
+        )
+          return;
         if (mcpApproval && JSON.stringify(mcpApproval) !== JSON.stringify(next)) {
           if (
             !mcpApprovalQueue.some(

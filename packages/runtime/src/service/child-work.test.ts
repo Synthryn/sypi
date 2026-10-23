@@ -1,0 +1,336 @@
+import { createHash } from "node:crypto";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { pluginToolFixture, toolSelector } from "../../../../tests/helpers/plugin-tools.ts";
+import { notification } from "../../../../tests/helpers/service-provider-rpc.ts";
+import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
+import {
+  createRemoteProfilePeer,
+  type PluginApproval,
+} from "../../../client/src/remote-profile-peer.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { openPrivateProfileStore } from "../profiles/private-store.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+
+function gate() {
+  return Promise.withResolvers<void>();
+}
+function reply(block: ControlObject) {
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        id: "message",
+        type: "message",
+        role: "assistant",
+        model: "synthetic-model",
+        content: [],
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    },
+    { type: "content_block_start", index: 0, content_block: block },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: {
+        stop_reason: block["type"] === "tool_use" ? "tool_use" : "end_turn",
+        stop_sequence: null,
+      },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ];
+  return new Response(
+    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+async function fixture(mode: "parallel" | "limits" | "authority" | "depth" = "parallel") {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-application-children-")));
+  const stateDirectory = join(root, "state");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  const runtimeId = `private-${createHash("sha256").update(stateDirectory).digest("hex").slice(0, 32)}`;
+  const plugin = await pluginToolFixture("profile", undefined, runtimeId);
+  const workspaceDirectory = join(plugin.root, "workspace");
+  const registration = plugin.registry.discover().find((entry) => entry.descriptor.kind === "tool");
+  if (!registration) throw new Error("tool not registered");
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  expect(
+    store.create(
+      {
+        id: "profile",
+        displayName: "Parent",
+        revision: "saved",
+        sections: {
+          authReferences: { local: { credentialReference: "credential", modelReference: "model" } },
+          pluginConfiguration: {
+            local: {
+              hostSelections: { loop: { kind: "core" }, tools: [toolSelector] },
+              hostChildWork: {
+                roles: [
+                  {
+                    ...toolSelector,
+                    roleId: "review",
+                    revision: "role-1",
+                    label: "Reviewer",
+                    credentialReference: "child-credential",
+                    modelReference: "child-model",
+                    effort: null,
+                    instructions: "Review explicit task",
+                    fileGrantIds: [],
+                    tools:
+                      mode === "authority"
+                        ? [{ kind: "core", id: "not-offered" }]
+                        : mode === "depth"
+                          ? [
+                              {
+                                kind: "extension",
+                                reference: {
+                                  registrationId: registration.registrationId,
+                                  expectedRevision: registration.revision,
+                                },
+                              },
+                            ]
+                          : [],
+                  },
+                ],
+                limits: { providerRequests: 2, active: 2, queued: 1, total: 4 },
+              },
+            },
+          },
+        },
+      },
+      [],
+    ),
+  ).toEqual([]);
+  const childrenStarted = gate();
+  const release = gate();
+  let active = 0;
+  let maximum = 0;
+  let childRequests = 0;
+  let aborted = 0;
+  const requests: ControlObject[] = [];
+  const approvals: PluginApproval[] = [];
+  const errors: unknown[] = [];
+  const provider = {
+    kind: "messages" as const,
+    label: "Offline parent",
+    credentialReference: "credential",
+    modelReference: "model",
+    selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+    maxOutputTokens: 128,
+    fetcher: async (_url: unknown, init?: RequestInit) => {
+      if (typeof init?.body !== "string") throw new Error("missing provider request");
+      const body = JSON.parse(init.body) as ControlObject;
+      requests.push(body);
+      const tools = body["tools"] as ControlObject[];
+      const tool = tools.find((entry) => JSON.stringify(entry).includes("schema-sentinel"));
+      const messages = JSON.stringify(body["messages"]);
+      if (messages.includes("Use selected children") && !messages.includes("tool_result")) {
+        if (!tool) return reply({ type: "text", text: "No child tool selected" });
+        return reply({
+          type: "tool_use",
+          id: "parent-tool",
+          name: tool["name"],
+          input: { marker: `child-${mode === "depth" ? "parallel" : mode}` },
+        });
+      }
+      return reply({ type: "text", text: "Parent completed" });
+    },
+  };
+  const childProvider = {
+    ...provider,
+    label: "Offline child",
+    credentialReference: "child-credential",
+    modelReference: "child-model",
+    fetcher: async (_url: unknown, init?: RequestInit) => {
+      if (typeof init?.body !== "string") throw new Error("missing child request");
+      const body = JSON.parse(init.body) as ControlObject;
+      requests.push(body);
+      childRequests++;
+      active++;
+      maximum = Math.max(maximum, active);
+      if (childRequests >= 2) childrenStarted.resolve();
+      const cancellation = Promise.withResolvers<never>();
+      const abort = () => {
+        aborted++;
+        cancellation.reject(new DOMException("stopped", "AbortError"));
+      };
+      init?.signal?.addEventListener("abort", abort, { once: true });
+      try {
+        if (init?.signal?.aborted) abort();
+        await Promise.race([release.promise, cancellation.promise]);
+        const tools = body["tools"] as ControlObject[];
+        const tool = tools.find((entry) => JSON.stringify(entry).includes("schema-sentinel"));
+        if (mode === "depth" && !JSON.stringify(body["messages"]).includes("tool_result")) {
+          if (!tool) throw new Error("child tool absent");
+          return reply({
+            type: "tool_use",
+            id: "child-tool",
+            name: tool["name"],
+            input: { marker: "child-depth" },
+          });
+        }
+        return reply({ type: "text", text: "Child result sentinel" });
+      } finally {
+        init?.signal?.removeEventListener("abort", abort);
+        active--;
+      }
+    },
+  };
+  const options = {
+    stateDirectory,
+    workspaceDirectory,
+    provider,
+    additionalProviders: [childProvider],
+    pluginRoute: {
+      dispatcher: plugin.dispatcher,
+      events: plugin.events,
+      authenticateAttachment: () => false,
+      permissions: () => [],
+    },
+  };
+  const app = await startPrivateRuntimeApplication(options);
+  const client = await connectPrivateLocalService({
+    socketPath: app.socketPath,
+    credentialPath: app.credentialPaths.user,
+  });
+  const peer = createRemoteProfilePeer(client);
+  const detach = peer.onPluginApproval((approval) => {
+    approvals.push(approval);
+    void peer
+      .decidePluginApproval(approval, "allow-once")
+      .catch((error: unknown) => errors.push(error));
+  });
+  let serial = 0;
+  async function rpc(method: string, params: ControlObject = {}) {
+    const response = parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest(method, `child-${++serial}`, params)),
+    );
+    if (response.kind !== "response" || "error" in response)
+      throw new Error(JSON.stringify(response));
+    return response.result as ControlObject;
+  }
+  async function submit(text = "Use selected children") {
+    const opened = await rpc("client.runtime.open");
+    const terminal = notification(client, "runtime.session.terminal");
+    const admitted = await rpc("client.session.submit", {
+      sequenceId: `submission-${serial}`,
+      selectionRevision: opened["selectionRevision"],
+      payload: { text },
+    });
+    expect(admitted["status"]).toBe("admitted");
+    return { terminal };
+  }
+  await rpc("client.profile.select", { profileId: "profile" });
+  return {
+    app,
+    client,
+    peer,
+    plugin,
+    rpc,
+    submit,
+    release,
+    childrenStarted,
+    requests,
+    approvals,
+    errors,
+    get maximum() {
+      return maximum;
+    },
+    get childRequests() {
+      return childRequests;
+    },
+    get aborted() {
+      return aborted;
+    },
+    async close() {
+      release.resolve();
+      detach();
+      await client.close();
+      await app.close();
+      await plugin.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+it.each(["parallel", "limits", "depth"] as const)(
+  "application child %s joins independent work and carries only accepted handoffs",
+  async (mode) => {
+    const f = await fixture(mode);
+    try {
+      const { terminal } = await f.submit();
+      await f.childrenStarted.promise;
+      expect(f.maximum).toBe(2);
+      const live = await f.rpc("client.queue.snapshot");
+      expect(live["children"]).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ roleLabel: "Reviewer", lifecycle: "running" }),
+        ]),
+      );
+      f.release.resolve();
+      expect(await terminal).toMatchObject({ params: { status: "completed" } });
+      const queue = await f.rpc("client.queue.snapshot");
+      const children = queue["children"] as ControlObject[];
+      expect(children).toHaveLength(mode === "limits" ? 3 : 2);
+      expect(children.every((child) => child["outcome"] === "completed")).toBe(true);
+      expect(children.some((child) => child["handoff"] === "accepted")).toBe(true);
+      const next = await f.submit("Read accepted handoff");
+      expect(await next.terminal).toMatchObject({ params: { status: "completed" } });
+      expect(JSON.stringify(f.requests.at(-1))).toContain("Reviewed child handoff sentinel");
+      expect(JSON.stringify(f.requests.at(-1))).not.toContain("Child result sentinel");
+      expect(JSON.stringify(f.requests)).toContain(
+        mode === "depth"
+          ? "depth-refused"
+          : mode === "limits"
+            ? "limits-disclosed"
+            : "parallel-completed",
+      );
+      expect(f.errors).toEqual([]);
+    } finally {
+      await f.close();
+    }
+  },
+  20000,
+);
+
+it("application refuses a role exceeding parent offers beside permitted parallel controls", async () => {
+  const f = await fixture("authority");
+  try {
+    const { terminal } = await f.submit();
+    expect(await terminal).toMatchObject({ params: { status: "completed" } });
+    expect(f.childRequests).toBe(0);
+    expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual([]);
+    expect(JSON.stringify(f.requests)).toContain("authority-refused");
+  } finally {
+    await f.close();
+  }
+}, 20000);
+
+it("application parent Stop cascades to both children without replay", async () => {
+  const f = await fixture();
+  try {
+    const { terminal } = await f.submit();
+    await f.childrenStarted.promise;
+    const opened = await f.rpc("client.runtime.open");
+    const target = opened["activeStop"] as ControlObject;
+    expect(target).toBeDefined();
+    const { status: _status, ...exact } = target;
+    await f.rpc("client.session.stop", exact);
+    expect(await terminal).toMatchObject({ params: { status: "stopped" } });
+    expect(f.aborted).toBe(2);
+    const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(children).toHaveLength(2);
+    expect(
+      children.every(
+        (child) => child["outcome"] === "interrupted" && child["retirement"] === "quiescent",
+      ),
+    ).toBe(true);
+  } finally {
+    await f.close();
+  }
+}, 20000);

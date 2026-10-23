@@ -2420,13 +2420,14 @@ export async function startPrivateRuntimeApplication(
       ),
       controller: queueController,
       children: [...childSnapshots.values()].map(
-        ({ child, parent, role, lifecycle, outcome, retirement }) => ({
+        ({ child, parent, role, lifecycle, outcome, retirement, result, handoffs }) => ({
           child,
           parent,
           roleLabel: role.label,
           lifecycle,
           outcome,
           retirement,
+          handoff: handoffs?.length ? "accepted" : result ? "available" : null,
         }),
       ),
       rows: receipts.map(queueRow),

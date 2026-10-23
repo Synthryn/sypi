@@ -215,6 +215,73 @@ function fixture(
 }
 
 for (const mode of ["full", "minimal"] as const) {
+  void test(`${mode} children remain under their parent with handoff and recovered truth`, async () => {
+    const queue = queued();
+    const parent = queue.rows[0];
+    assert.ok(parent);
+    const children: NonNullable<Queue["children"]> = [
+      {
+        parent: { identity, submissionId: parent.scope.submissionId, execution },
+        child: {
+          identity: { ...identity, sessionId: "child" },
+          submissionId: "child",
+          execution: { ...execution, runId: "child-run" },
+        },
+        roleLabel: "Reviewer",
+        lifecycle: "running",
+        outcome: null,
+        retirement: "active",
+        handoff: null,
+      },
+    ];
+    const f = fixture(
+      mode,
+      110,
+      { ...queue, rows: [{ ...parent, state: "running" }], children },
+      60,
+    );
+    try {
+      await f.renderer.user.idle();
+      let text = f.renderer.screen.captureText();
+      assert.match(text, /Draft 1[\s\S]*Child Reviewer · running · handoff none/u);
+      f.publish({
+        ...queue,
+        cursor: "2",
+        rows: [{ ...parent, state: "completed", version: "2" }],
+        children: children.map((child) => ({
+          ...child,
+          lifecycle: "terminal",
+          outcome: "completed",
+          retirement: "quiescent",
+          handoff: "accepted",
+        })),
+      });
+      await f.renderer.user.idle();
+      text = f.renderer.screen.captureText();
+      assert.match(text, /Child Reviewer · completed · handoff accepted/u);
+      f.publish({
+        ...queue,
+        cursor: "3",
+        rows: [{ ...parent, state: "suspended", version: "3" }],
+        children: children.map((child) => ({
+          ...child,
+          lifecycle: "terminal",
+          outcome: "interrupted",
+          retirement: "unknown",
+        })),
+      });
+      await f.renderer.user.idle();
+      assert.match(
+        f.renderer.screen.captureText(),
+        /Child Reviewer · stopped · retirement unknown/u,
+      );
+      assert.deepEqual(f.calls, []);
+    } finally {
+      f.dispose();
+    }
+  });
+}
+for (const mode of ["full", "minimal"] as const) {
   void test(`${mode} queue readback merges terminal receipts after concurrent workspace notifications`, async () => {
     const initial = queued();
     const active = initial.rows[0];

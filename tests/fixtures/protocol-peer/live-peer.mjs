@@ -163,7 +163,7 @@ if (mode === "runtime-parent") {
         "host.observation.v1",
         "host.contributions.v1",
       ],
-      optionalFeatures: [],
+      optionalFeatures: ["host.child-work.v1"],
       limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
     },
   });
@@ -299,6 +299,17 @@ if (mode === "runtime-parent") {
               output: { error: error.message },
             });
           }
+          return;
+        }
+        if (frame.params.input?.marker?.startsWith("child-")) {
+          const { exerciseChildren } = await import("./child-work.mjs");
+          const marker = await exerciseChildren(frame, request, instanceId);
+          reply(frame, {
+            instanceId,
+            invocationId: frame.params.invocationId,
+            status: "completed",
+            output: { marker },
+          });
           return;
         }
         if (frame.params.input?.nested === true) await effect(frame);

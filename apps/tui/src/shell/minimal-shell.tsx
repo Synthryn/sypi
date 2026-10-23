@@ -59,7 +59,17 @@ export function createMinimalShell(
       : { className: "fg-muted", tone: "muted" as const };
     const queueRows =
       snapshot.queue?.rows.filter(
-        (row) => row.state === "queued" || row.state === "running" || row.state === "suspended",
+        (row) =>
+          row.state === "queued" ||
+          row.state === "running" ||
+          row.state === "suspended" ||
+          snapshot.queue?.children?.some(
+            (child) =>
+              child.parent.submissionId === row.scope.submissionId &&
+              child.parent.identity.sessionId === row.scope.identity.sessionId &&
+              child.parent.identity.historyId === row.scope.identity.historyId &&
+              child.parent.identity.runtimeId === row.scope.identity.runtimeId,
+          ),
       ) ?? [];
     const expanded = columns >= 60 || state.queueExpanded;
     const queueHeight = snapshot.queue
@@ -77,7 +87,17 @@ export function createMinimalShell(
       (expanded
         ? queueRows.reduce(
             (total, row) =>
-              total + 1 + (row.state !== "running" ? 1 : 0) + (row.state === "suspended" ? 1 : 0),
+              total +
+              1 +
+              (row.state !== "running" ? 1 : 0) +
+              (row.state === "suspended" ? 1 : 0) +
+              (snapshot.queue?.children?.filter(
+                (child) =>
+                  child.parent.submissionId === row.scope.submissionId &&
+                  child.parent.identity.sessionId === row.scope.identity.sessionId &&
+                  child.parent.identity.historyId === row.scope.identity.historyId &&
+                  child.parent.identity.runtimeId === row.scope.identity.runtimeId,
+              ).length ?? 0),
             0,
           )
         : 0);
@@ -169,6 +189,20 @@ export function createMinimalShell(
                           style={queueLine}
                           text={`${index + 1}. ${row.state === "queued" && snapshot.queue?.paused ? "paused" : row.state} · ${row.profileId} · ${row.text.replace(/\s+/gu, " ")}`}
                         />
+                        {(snapshot.queue?.children ?? [])
+                          .filter(
+                            (child) =>
+                              child.parent.submissionId === row.scope.submissionId &&
+                              child.parent.identity.sessionId === row.scope.identity.sessionId &&
+                              child.parent.identity.historyId === row.scope.identity.historyId &&
+                              child.parent.identity.runtimeId === row.scope.identity.runtimeId,
+                          )
+                          .map((child) => (
+                            <Text
+                              style={queueLine}
+                              text={`  Child ${child.roleLabel} · ${child.lifecycle === "terminal" ? (child.outcome === "interrupted" ? "stopped" : child.outcome) : child.lifecycle}${child.retirement === "unknown" ? " · retirement unknown" : ""} · handoff ${child.handoff ?? "none"}`}
+                            />
+                          ))}
                         {row.state !== "running" ? (
                           <Button
                             style={queueLine}

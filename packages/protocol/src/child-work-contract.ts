@@ -65,6 +65,7 @@ export interface ChildWorkStatus extends Pick<
   "child" | "parent" | "lifecycle" | "outcome" | "retirement"
 > {
   readonly roleLabel: string;
+  readonly handoff?: "available" | "accepted" | null;
 }
 export type ChildWorkEffect =
   | { readonly kind: "child.roles"; readonly parentRunId: string }
@@ -182,7 +183,20 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
     Object.values(candidate["execution"]).every(id);
   return (
     object(value) &&
-    keys(value, ["child", "parent", "roleLabel", "lifecycle", "outcome", "retirement"]) &&
+    (keys(value, ["child", "parent", "roleLabel", "lifecycle", "outcome", "retirement"]) ||
+      keys(value, [
+        "child",
+        "parent",
+        "roleLabel",
+        "lifecycle",
+        "outcome",
+        "retirement",
+        "handoff",
+      ])) &&
+    (value["handoff"] === undefined ||
+      value["handoff"] === null ||
+      value["handoff"] === "available" ||
+      value["handoff"] === "accepted") &&
     ref(value["child"]) &&
     ref(value["parent"]) &&
     typeof value["roleLabel"] === "string" &&

@@ -434,7 +434,17 @@ export function createRuntimeClientShell(
 
         const queueRows =
           current.queue?.rows.filter(
-            (row) => row.state === "queued" || row.state === "running" || row.state === "suspended",
+            (row) =>
+              row.state === "queued" ||
+              row.state === "running" ||
+              row.state === "suspended" ||
+              current.queue?.children?.some(
+                (child) =>
+                  child.parent.submissionId === row.scope.submissionId &&
+                  child.parent.identity.sessionId === row.scope.identity.sessionId &&
+                  child.parent.identity.historyId === row.scope.identity.historyId &&
+                  child.parent.identity.runtimeId === row.scope.identity.runtimeId,
+              ),
           ) ?? [];
         const queueHeight = current.queue
           ? Math.min(
@@ -455,7 +465,14 @@ export function createRuntimeClientShell(
                   total +
                   1 +
                   (row.state !== "running" ? 1 : 0) +
-                  (row.state === "suspended" ? 1 : 0),
+                  (row.state === "suspended" ? 1 : 0) +
+                  (current.queue?.children?.filter(
+                    (child) =>
+                      child.parent.submissionId === row.scope.submissionId &&
+                      child.parent.identity.sessionId === row.scope.identity.sessionId &&
+                      child.parent.identity.historyId === row.scope.identity.historyId &&
+                      child.parent.identity.runtimeId === row.scope.identity.runtimeId,
+                  ).length ?? 0),
                 0,
               )
             : 0);
@@ -515,6 +532,20 @@ export function createRuntimeClientShell(
                           style={queueLine}
                           text={`${index + 1}. ${row.state === "queued" && current.queue?.paused ? "paused" : row.state} · ${row.profileId} · ${row.text.replace(/\s+/gu, " ")}`}
                         />
+                        {(current.queue?.children ?? [])
+                          .filter(
+                            (child) =>
+                              child.parent.submissionId === row.scope.submissionId &&
+                              child.parent.identity.sessionId === row.scope.identity.sessionId &&
+                              child.parent.identity.historyId === row.scope.identity.historyId &&
+                              child.parent.identity.runtimeId === row.scope.identity.runtimeId,
+                          )
+                          .map((child) => (
+                            <Text
+                              style={queueLine}
+                              text={`  Child ${child.roleLabel} · ${child.lifecycle === "terminal" ? (child.outcome === "interrupted" ? "stopped" : child.outcome) : child.lifecycle}${child.retirement === "unknown" ? " · retirement unknown" : ""} · handoff ${child.handoff ?? "none"}`}
+                            />
+                          ))}
                         {row.state !== "running" ? (
                           <Button
                             style={queueLine}

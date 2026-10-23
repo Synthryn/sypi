@@ -199,7 +199,16 @@ export async function pluginToolFixture(
       effects ??
       new PluginEffectLedger(
         { current: () => ({ epoch: 0, allowed: true }) },
-        { "model.request": dispatcher.turns, "tool.call": dispatcher.turns },
+        {
+          "model.request": dispatcher.turns,
+          "tool.call": dispatcher.turns,
+          "child.roles": dispatcher.children,
+          "child.start": dispatcher.children,
+          "child.status": dispatcher.children,
+          "child.await": dispatcher.children,
+          "child.cancel": dispatcher.children,
+          "child.handoff": dispatcher.children,
+        },
         undefined,
         mode,
       ),

@@ -244,3 +244,12 @@ remain FIFO, with one root family executing at a time; children do not re-enter
 that root queue. Parent completion joins its children, and Stop cancels its family.
 Package lifecycle settlement retains admitted child generations until observed
 quiescence; unknown retirement remains reconciliation-required.
+
+Full and Minimal list child roles and live states underneath the parent queue
+item, including completed parents with retained children. Handoff status distinguishes
+an available result from an explicitly accepted receipt. Recovered children show
+stopped or unknown outcomes rather than a running animation or automatic resumption.
+Child approvals identify the child role, parent run, and admitted profile. They
+retain the ordinary Deny, Allow Once, Always for this Workspace, and Always Allow
+choices; attribution never changes the approval target or borrows the current
+profile's authority.
