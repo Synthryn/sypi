@@ -230,6 +230,7 @@ import {
 import {
   retainedSearchOriginal,
   retainedFileReadOriginal,
+  retainedFileEditOriginal,
   type ManagedFileApprovalRequest,
   type ManagedFileOwnerPort,
   type ManagedFileUserPolicy,
@@ -438,10 +439,11 @@ export interface PrivateRuntimeSnapshot {
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
   readonly transcript: readonly {
     readonly id: string;
-    readonly kind: "assistant" | "user";
+    readonly kind: "assistant" | "user" | "tool";
     readonly status: "completed" | "failed" | "cancelled";
     readonly title: string;
     readonly content: string;
+    readonly original?: { readonly submissionId: string; readonly effectId: string };
   }[];
   readonly providerLabel: string;
   readonly nextDestination: PrivateNextDestination;
@@ -1885,6 +1887,7 @@ export async function startPrivateRuntimeApplication(
   }
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
+  const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
   let assistantWindowGeneration = 0;
   async function refreshUserText(scope: ConversationScope, generation: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1909,6 +1912,54 @@ export async function startPrivateRuntimeApplication(
       }
       if (text.length === 0) userText.delete(assistantDisplayKey(scope));
       else userText.set(assistantDisplayKey(scope), text.slice(0, MAX_HISTORY_TEXT));
+      const submission = await journal.readSubmission(scope);
+      const results: PrivateRuntimeSnapshot["transcript"][number][] = [];
+      for (const effect of submission?.effects ?? []) {
+        if (classifyUsageRequest(effect.effectId)) continue;
+        let content = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
+        if (effect.outcome === "completed") {
+          const value = await createOriginalStore({
+            directory: join(stateDirectory, "originals"),
+            scope,
+            journal,
+          }).read(effect);
+          if (isRecord(value)) {
+            const edit = retainedFileEditOriginal({
+              value,
+              effect,
+              scope,
+              profileId: scope.profileId,
+              root: realpathSync(workspaceDirectory),
+              policy: filePolicy,
+            });
+            const result = isRecord(value["result"]) ? value["result"] : undefined;
+            if (
+              edit &&
+              !isExpiredOriginal(value) &&
+              result &&
+              typeof edit.operation["path"] === "string" &&
+              typeof result["added"] === "number" &&
+              typeof result["removed"] === "number"
+            )
+              content = `${edit.operation["path"]} · +${result["added"]} / -${result["removed"]} · collapsed diff`;
+          }
+        }
+        results.push({
+          id: `tool-${scope.submissionId}-${effect.effectId}`,
+          kind: "tool",
+          status:
+            effect.outcome === "completed"
+              ? "completed"
+              : effect.outcome === "cancelled"
+                ? "cancelled"
+                : "failed",
+          title: effect.effectId,
+          content,
+          original: { submissionId: scope.submissionId, effectId: effect.effectId },
+        });
+      }
+      if (generation === assistantWindowGeneration)
+        toolResults.set(assistantDisplayKey(scope), results);
     } catch {
       // Display readback must never block the turn; the user turn is simply omitted.
       if (generation === assistantWindowGeneration) userText.delete(assistantDisplayKey(scope));
@@ -1972,6 +2023,7 @@ export async function startPrivateRuntimeApplication(
     for (const key of assistantText.keys()) if (!keys.has(key)) assistantText.delete(key);
     const userKeys = new Set(visible.map(({ scope }) => assistantDisplayKey(scope)));
     for (const key of userText.keys()) if (!userKeys.has(key)) userText.delete(key);
+    for (const key of toolResults.keys()) if (!userKeys.has(key)) toolResults.delete(key);
     for (const view of needed) {
       if (generation !== assistantWindowGeneration) return;
       if (!assistantText.has(assistantDisplayKey(view)))
@@ -1979,7 +2031,7 @@ export async function startPrivateRuntimeApplication(
     }
     for (const { scope } of visible) {
       if (generation !== assistantWindowGeneration) return;
-      if (!userText.has(assistantDisplayKey(scope))) await refreshUserText(scope, generation);
+      await refreshUserText(scope, generation);
     }
   }
   function snapshotFor(
@@ -2006,6 +2058,19 @@ export async function startPrivateRuntimeApplication(
     );
     return {
       ...snapshot,
+      transcript: snapshot.transcript
+        .flatMap((entry) => {
+          if (entry.kind !== "assistant" || !entry.id.startsWith("assistant-")) return [entry];
+          const submissionId = entry.id.slice("assistant-".length);
+          const scope = visibleTranscriptEntries(
+            session.profile.id,
+            viewStore.loadSessionView(session.identity),
+            new Set(session.projection.submissions.map((item) => item.submissionId)),
+            startupRecovery.get(session.profile.id),
+          ).find((item) => item.scope.submissionId === submissionId)?.scope;
+          return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
+        })
+        .slice(-MAX_HISTORY_ENTRIES),
       ...(onboarding ? { onboarding } : {}),
       ...(snapshot.savedSidebar.state.status !== "unavailable" &&
       catalog.loadProfile(session.profile.id)?.status === "available"
@@ -4110,7 +4175,9 @@ export async function startPrivateRuntimeApplication(
         policy: filePolicy,
       };
       const retained =
-        retainedSearchOriginal(retainedInput) ?? retainedFileReadOriginal(retainedInput);
+        retainedSearchOriginal(retainedInput) ??
+        retainedFileReadOriginal(retainedInput) ??
+        retainedFileEditOriginal(retainedInput);
       const command = retained
         ? undefined
         : commandExecution.retainedOriginal({
@@ -4130,7 +4197,11 @@ export async function startPrivateRuntimeApplication(
                 configRevision: retained.operation["configRevision"] as string,
               },
               retained.operation["grantId"] as string,
-              { family: "file", operation: "read", path: retained.operation["path"] as string },
+              {
+                family: "file",
+                operation: retained.operation["kind"] === "managed-file-edit" ? "edit" : "read",
+                path: retained.operation["path"] as string,
+              },
             )
           : undefined;
       const origin = retained?.operation ?? command?.operation;

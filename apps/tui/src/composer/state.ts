@@ -2,6 +2,7 @@ import { createRichTextModel, wrapRichTextLines, type TextInputController } from
 
 export interface MultilineComposerOptions {
   readonly controller: TextInputController;
+  readonly editorId?: string;
   readonly submit: () => void;
   readonly submitKey?: "enter" | "control-enter";
   readonly getState: () => {

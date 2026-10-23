@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createAppSource } from "sytui";
+import { Stack } from "sytui/ui";
+import { testRender } from "@sytui/testing";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { createRuntimeClientShell, type RuntimeClientSnapshot } from "../shell/shell.tsx";
+import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+import { createResultView } from "./result-view.tsx";
+
+await prepareFullPresentation();
+await prepareMinimalPresentation();
+function snapshot(): RuntimeClientSnapshot {
+  const result = replayEventProjection(
+    new TextEncoder().encode(
+      JSON.stringify({
+        kind: "snapshot",
+        version: { major: 1, minor: 0 },
+        identity: { runtimeId: "results", historyId: "history", sessionId: "session" },
+        cursor: "0",
+        state: {
+          submissions: [],
+          completedStreams: [],
+          waitingApprovals: [],
+          runtime: "quiescent",
+        },
+        recent: [],
+      }) + "\n",
+    ),
+    [],
+  );
+  if (result.status !== "applied") throw new Error("invalid result fixture");
+  return {
+    connection: "connected",
+    profile: { id: "work", label: "Work" },
+    projection: result.projection,
+    transcript: [
+      {
+        id: "edit",
+        kind: "tool",
+        status: "completed",
+        title: "edit-notes",
+        content: "notes.txt · +120 / -1 · collapsed diff",
+        original: { submissionId: "request", effectId: "edit-notes" },
+      },
+    ],
+  };
+}
+for (const mode of ["full", "minimal"] as const) {
+  void test(`${mode} retained diff collapses expands paginates and restores the unchanged composer`, async () => {
+    const shell = createRuntimeClientShell(snapshot(), async () => {}, false, undefined, mode);
+    shell.draft.setValue("unfinished draft");
+    const patch = [
+      "--- notes.txt",
+      "+++ notes.txt",
+      "@@ -1,1 +1,120 @@",
+      "-old",
+      ...Array.from({ length: 120 }, (_, i) => `+new line ${i + 1}`),
+    ].join("\n");
+    const bytes = Buffer.from(JSON.stringify({ result: { operation: "edit", diff: patch } }));
+    let reply: ControlObject = { status: "available", text: bytes.toString(), truncated: false };
+    const reads: unknown[] = [];
+    let owner: string | undefined = "work";
+    const view = createResultView(
+      {
+        async getSessionOriginal(...args) {
+          reads.push(args);
+          return reply;
+        },
+      },
+      () => owner,
+      shell.composerId,
+    );
+    shell.setOriginalOpener((entry) => {
+      void view.show(entry);
+    });
+    const source = createAppSource({
+      initialState: null,
+      render: (_state, context) =>
+        Stack({
+          direction: "column",
+          children: [
+            shell.source.render(shell.source.getSnapshot(), context),
+            view.source.render(view.source.getSnapshot(), context),
+          ],
+        }),
+    });
+    const unsub = [
+      shell.source.subscribe(() => source.invalidate()),
+      view.source.subscribe(() => source.invalidate()),
+    ];
+    const renderer = testRender(source, {
+      viewport: { columns: 100, rows: 32 },
+      actions: { ...shell.actions, ...view.actions },
+    });
+    async function activate(name: string, keyboard = false) {
+      const target = renderer.screen.getByRole("button", { name });
+      if (keyboard) {
+        for (let n = 0; n < 100 && renderer.screen.queryFocused() !== target.nodeId; n++) {
+          assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
+        }
+        assert.equal(
+          renderer.screen.queryFocused(),
+          target.nodeId,
+          `${name} is keyboard reachable`,
+        );
+        assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+      } else assert.equal((await renderer.user.clickTarget(target)).ok, true);
+      await renderer.user.idle();
+    }
+    try {
+      assert.match(renderer.screen.captureText(), /collapsed diff/u);
+      assert.doesNotMatch(renderer.screen.captureText(), /new line 1/u);
+      await activate("Expand result edit-notes", mode === "minimal");
+      assert.deepEqual(reads, [["request", "edit-notes"]]);
+      assert.ok(renderer.screen.getByRole("dialog", { name: "Tool result" }));
+      assert.match(renderer.screen.captureText(), /new line 1/u);
+      await activate("Next result page", true);
+      assert.match(renderer.screen.captureText(), /new line 2[0-9]/u);
+      await activate("Previous result page");
+      assert.match(renderer.screen.captureText(), /new line 1/u);
+      await activate("Close result");
+      assert.equal(renderer.screen.queryFocused(), shell.composerId);
+      assert.equal(shell.draft.snapshot.value, "unfinished draft");
+      reply = { status: "expired" };
+      await activate("Expand result edit-notes");
+      assert.match(renderer.screen.captureText(), /Original expired/u);
+      assert.doesNotMatch(renderer.screen.captureText(), /new line/u);
+      assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
+      await renderer.user.idle();
+      assert.equal(renderer.screen.queryFocused(), shell.composerId);
+      reply = { status: "unavailable" };
+      await activate("Expand result edit-notes");
+      assert.match(renderer.screen.captureText(), /Original unavailable/u);
+      assert.doesNotMatch(renderer.screen.captureText(), /empty/u);
+      owner = undefined;
+      source.invalidate();
+      await renderer.user.idle();
+      assert.equal(renderer.screen.queryByRole("dialog", { name: "Tool result" }), null);
+    } finally {
+      assert.equal(renderer.dispose().ok, true);
+      unsub.forEach((fn) => fn());
+      source.dispose();
+      view.dispose();
+      shell.source.dispose();
+    }
+  });
+}
+
+void test("truncated original previews stay explicit and range retrieval reconstructs stored UTF-8", async () => {
+  const entry = snapshot().transcript[0];
+  if (!entry) throw new Error("missing result");
+  const bytes = Buffer.from(
+    JSON.stringify({ result: { diff: "--- a\n+++ a\n@@ -1 +1 @@\n-old\n+retained 💎" } }),
+  );
+  const reads: number[] = [];
+  const view = createResultView(
+    {
+      async getSessionOriginal() {
+        return { status: "available", text: '{"res', truncated: true, totalBytes: bytes.length };
+      },
+      async getSessionOriginalRange(_request, _effect, offset, length) {
+        reads.push(offset);
+        const part = bytes.subarray(offset, offset + Math.min(length, 7));
+        return {
+          status: "available",
+          offset,
+          totalBytes: bytes.length,
+          base64: part.toString("base64"),
+        };
+      },
+    },
+    () => "work",
+    "composer",
+  );
+  const renderer = testRender(view.source, {
+    viewport: { columns: 80, rows: 24 },
+    actions: view.actions,
+  });
+  const partial = createResultView(
+    {
+      async getSessionOriginal() {
+        return { status: "available", text: "retained prefix", truncated: true };
+      },
+    },
+    () => "work",
+    "composer",
+  );
+  const preview = testRender(partial.source, {
+    viewport: { columns: 80, rows: 24 },
+    actions: partial.actions,
+  });
+  try {
+    await view.show(entry);
+    await renderer.user.idle();
+    assert.ok(reads.length > 1);
+    assert.match(renderer.screen.captureText(), /retained 💎/u);
+    assert.doesNotMatch(renderer.screen.captureText(), /Truncated/u);
+    await partial.show(entry);
+    await preview.user.idle();
+    assert.match(preview.screen.captureText(), /Truncated stored original preview/u);
+    assert.match(preview.screen.captureText(), /retained prefix/u);
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    view.dispose();
+    assert.equal(preview.dispose().ok, true);
+    partial.dispose();
+  }
+});

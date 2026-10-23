@@ -940,6 +940,61 @@ export function retainedFileReadOriginal(
   }
 }
 
+/** Edit originals remain receipt-bound and require the current edit grant. */
+export function retainedFileEditOriginal(
+  input: Parameters<typeof retainedSearchOriginal>[0],
+): { readonly operation: ControlObject; readonly grantId: string } | undefined {
+  try {
+    const original = controlObject(input.value);
+    const operation = controlObject(original?.["operation"]);
+    const result = controlObject(original?.["result"]);
+    if (
+      !operation ||
+      operation["kind"] !== "managed-file-edit" ||
+      !matchesJournalOperation(input.effect, operation)
+    )
+      return undefined;
+    const grantId = nonEmptyText(operation["grantId"], "permission grant id");
+    const resource = filePath(input.root, operation["path"]);
+    const consentId = `consent:${digest(Buffer.from(JSON.stringify(["edit", input.effect.effectId, resource.path])))}`;
+    const grant = permissionGrants(input.root, input.policy).find(
+      (candidate) =>
+        (candidate.id === grantId || grantId === consentId) &&
+        candidate.operations.has("edit") &&
+        inside(candidate.directory, resource.path),
+    );
+    if (!grant) return undefined;
+    const expected = operationIdentity({
+      root: input.root,
+      resource,
+      identity: {
+        device: nonEmptyText(operation["resourceDevice"], "resource device"),
+        inode: nonEmptyText(operation["resourceInode"], "resource inode"),
+      },
+      execution: executionSnapshot({
+        profileId: input.profileId,
+        runId: nonEmptyText(operation["runId"], "run id"),
+        generation: nonEmptyText(operation["generation"], "generation"),
+        configRevision: nonEmptyText(operation["configRevision"], "configuration revision"),
+      }),
+      scope: input.scope,
+      grantId,
+    });
+    if (Object.entries(expected).some(([key, value]) => operation[key] !== value)) return undefined;
+    if (
+      !isExpiredOriginal(input.value) &&
+      (!result ||
+        result["status"] !== "completed" ||
+        result["operation"] !== "edit" ||
+        typeof result["diff"] !== "string")
+    )
+      return undefined;
+    return { operation, grantId: grant.id };
+  } catch {
+    return undefined;
+  }
+}
+
 async function reuseStoredSearchResult(input: {
   readonly originalStore: OriginalStore;
   readonly journal: Journal;
@@ -2210,6 +2265,52 @@ export async function createManagedFileTools(input: {
             const replaced = await replace(resource.path, latest, replacement.bytes, active, () =>
               hasCurrentAuthority(grant.id, approval.approvalId),
             );
+            if (options.originalStore && intent.effect) {
+              const oldLines = latest.bytes.toString("utf8").split("\n");
+              const newLines = replacement.text.split("\n");
+              let prefix = 0;
+              while (
+                prefix < oldLines.length &&
+                prefix < newLines.length &&
+                oldLines[prefix] === newLines[prefix]
+              )
+                prefix++;
+              let oldEnd = oldLines.length;
+              let newEnd = newLines.length;
+              while (
+                oldEnd > prefix &&
+                newEnd > prefix &&
+                oldLines[oldEnd - 1] === newLines[newEnd - 1]
+              ) {
+                oldEnd--;
+                newEnd--;
+              }
+              const removed = oldEnd - prefix;
+              const added = newEnd - prefix;
+              const diff = [
+                `--- ${resource.relativePath}`,
+                `+++ ${resource.relativePath}`,
+                `@@ -${prefix + 1},${removed} +${prefix + 1},${added} @@`,
+                ...oldLines.slice(prefix, oldEnd).map((line) => `-${line}`),
+                ...newLines.slice(prefix, newEnd).map((line) => `+${line}`),
+              ].join("\n");
+              try {
+                await options.originalStore.capture(intent.effect, {
+                  operation,
+                  result: {
+                    status: "completed",
+                    operation: "edit",
+                    revision: replaced.revision,
+                    diff,
+                    files: [resource.relativePath],
+                    added,
+                    removed,
+                  },
+                });
+              } catch {
+                return { status: "reconcile", reason: "result-unavailable" };
+              }
+            }
             if (!(await finish(options.journal, scope, callId, "completed"))) {
               return { status: "reconcile", reason: "result-unavailable" };
             }

@@ -36,7 +36,7 @@ import {
   type PresentationPalette,
 } from "../presentation/select.ts";
 
-export type RuntimeTranscriptEntry =
+export type RuntimeTranscriptEntry = (
   | NonNullable<AgentStreamProps["entries"]>[number]
   | {
       readonly id: string;
@@ -44,7 +44,8 @@ export type RuntimeTranscriptEntry =
       readonly status: "completed";
       readonly title?: string;
       readonly content: string;
-    };
+    }
+) & { readonly original?: { readonly submissionId: string; readonly effectId: string } };
 
 export interface RuntimeClientSnapshot {
   readonly connection: "connected" | "disconnected";
@@ -168,8 +169,10 @@ export function createRuntimeClientShell(
     | undefined;
   const composerFactory =
     minimalModules?.createMinimalComposer ?? preparedFullPresentation().createMultilineComposer;
+  const composerId = allocateNodeId();
   const composer = composerFactory({
     controller: draft,
+    editorId: composerId,
     height: 3,
     ...(submitKey === undefined ? {} : { submitKey }),
     submit: () => submit(),
@@ -930,6 +933,8 @@ export function createRuntimeClientShell(
 
   return {
     draft,
+    composerId,
+    setOriginalOpener: transcript.setOriginalOpener,
     revealCapturedEntry: (entry: RuntimeClientSnapshot["transcript"][number]) =>
       transcript.revealCapturedEntry(entry),
     source,

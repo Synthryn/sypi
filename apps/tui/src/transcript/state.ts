@@ -20,7 +20,7 @@ function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptEntry {
     id: entry.id,
     content: entry.error === undefined ? entry.content : `${entry.content}\n${entry.error}`,
     kind: entry.kind === "tool" ? "plain" : "markdown",
-    label: `Assistant${state}`,
+    label: `${entry.kind === "tool" ? (entry.title ?? "Tool") : "Assistant"}${state}`,
     role: entry.kind === "assistant" ? "assistant" : entry.kind === "tool" ? "tool" : "system",
   };
 }
@@ -28,6 +28,7 @@ function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptEntry {
 /** Navigation only projects captured entries; it never requests or replays history. */
 export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate: () => void) {
   let snapshot = initial;
+  let openOriginal: ((entry: RuntimeTranscriptEntry) => void) | undefined;
   let generation = 0;
   let following = true;
   let anchor: string | undefined;
@@ -41,6 +42,9 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
     return Math.min(maximum, Math.max(0, index < 0 ? lastOffset : index));
   }
   return {
+    setOriginalOpener(this: void, opener: (entry: RuntimeTranscriptEntry) => void) {
+      openOriginal = opener;
+    },
     read(columns: number, rows: number) {
       const compact = columns < 40 || rows < 12;
       windowSize = compact ? 1 : Math.max(1, Math.min(3, Math.floor((rows - 3) / 4)));
@@ -55,6 +59,9 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
         following,
         windowSize,
         entries: snapshot.transcript.slice(offset, offset + windowSize).map(transcriptRow),
+        results: snapshot.transcript
+          .slice(offset, offset + windowSize)
+          .filter((entry) => entry.original),
         message: anchorMissing
           ? total === 0
             ? "Reading entry unavailable; no captured entries"
@@ -78,6 +85,21 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
         invalidate();
       }
       return {
+        ...Object.fromEntries(
+          snapshot.transcript
+            .filter((entry) => entry.original)
+            .map((entry) => [
+              `transcript.result.${generation}.${entry.id}`,
+              () => {
+                if (
+                  capturedGeneration === generation &&
+                  snapshot.connection === "connected" &&
+                  snapshot.transcript.includes(entry)
+                )
+                  openOriginal?.(entry);
+              },
+            ]),
+        ),
         [`transcript.earlier.${generation}`]: () => move(-1),
         [`transcript.later.${generation}`]: () => move(1),
         [`transcript.live.${generation}`]: () => {

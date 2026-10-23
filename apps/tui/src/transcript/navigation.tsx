@@ -8,10 +8,8 @@ import { createTranscriptState } from "./state.ts";
 export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
   const model = createTranscriptState(initial, () => source.invalidate());
   function renderView(columns: number, rows: number) {
-    const { generation, offset, total, last, following, windowSize, entries, message } = model.read(
-      columns,
-      rows,
-    );
+    const { generation, offset, total, last, following, windowSize, entries, results, message } =
+      model.read(columns, rows);
     if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
     const buttonStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
     return (
@@ -50,6 +48,14 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
           label="Captured transcript"
           emptyLabel="No captured messages"
         />
+        {results.map((entry) => (
+          <Button
+            key={entry.id}
+            label={`Expand result ${entry.title ?? entry.id}`}
+            commandId={`transcript.result.${generation}.${entry.id}`}
+            style={buttonStyle}
+          />
+        ))}
       </Stack>
     );
   }
@@ -70,6 +76,7 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
       return model.actions;
     },
     revealCapturedEntry: model.revealCapturedEntry,
+    setOriginalOpener: model.setOriginalOpener,
     updateSnapshot: model.updateSnapshot,
     dispose(): void {
       model.dispose();

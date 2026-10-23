@@ -121,3 +121,23 @@ plugin configuration; **Save ALL profile changes** persists it and Discard
 restores the saved order. New admissions use the edited draft for that client;
 already admitted work keeps its captured order. Reordering grants no authority
 and does not enable missing packages.
+
+## Retained tool results and file diffs
+
+Full and Minimal show file edits collapsed in the transcript with the file name
+and added/removed line counts. **Expand result _tool-call ID_** reads the retained
+original; it never reruns a tool or reads today's file. Tab to the button and
+press Enter/Space, or click it. File edits use the public SyTUI unified Diff view.
+
+The viewer materializes at most **80 logical lines** per page, or fewer to fit
+the terminal (`rows - 10`, minimum one). Larger diffs paginate with **Previous
+result page** and **Next result page**, available by keyboard and pointer.
+**Close result** or Escape returns focus to the composer without changing its
+draft. Changing the displayed profile/session withdraws the old result.
+
+Expired originals, unavailable originals, retrieval failures and truncated
+previews have distinct messages; none means an empty result. Older peers without
+range retrieval can show only the retained truncated preview. When range
+retrieval is available, the viewer retrieves the stored JSON bytes before
+displaying the paginated diff. Retention and current permission checks still
+apply to every read.

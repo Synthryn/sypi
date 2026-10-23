@@ -19,6 +19,7 @@ export function createMinimalComposer(options: MultilineComposerOptions) {
       <Stack direction="column" gap={0} label="Message draft">
         {largeDraft && !expanded ? (
           <Button
+            {...(options.editorId === undefined ? {} : { id: options.editorId })}
             commandId="message.expand"
             label="Expand message draft"
             bindings={[
@@ -30,6 +31,7 @@ export function createMinimalComposer(options: MultilineComposerOptions) {
           >{`${characterCount} characters — expand draft (F4)`}</Button>
         ) : (
           <Editor
+            {...(options.editorId === undefined ? {} : { id: options.editorId })}
             controller={options.controller}
             label="Message input"
             placeholder="Message this session"

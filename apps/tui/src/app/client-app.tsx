@@ -108,6 +108,7 @@ import {
 import { createMcpApprovalView } from "../approvals/mcp-approval.tsx";
 import { createPluginApprovalView } from "../approvals/plugin-approval.tsx";
 import { createOriginalOutputs } from "../sessions/originals.tsx";
+import { createResultView } from "../transcript/result-view.tsx";
 import { createContextView } from "../context/view.tsx";
 
 export interface ClientWorkspaceOptions {
@@ -142,6 +143,7 @@ export interface ClientWorkspaceOptions {
         | "refreshSavedSidebar"
         | "getSelectionRevision"
         | "getSessionOriginal"
+        | "getSessionOriginalRange"
         | "pinSessionOriginal"
         | "getSessionOriginalLifetime"
         | "getOriginalRetentionSettings"
@@ -1049,6 +1051,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     : undefined;
   const unsubscribeOriginals = originals?.source.subscribe(invalidate);
   if (originals) Object.assign(actions, originals.actions);
+  const results = createResultView(
+    options.profilePeer,
+    () =>
+      !disposed && view === "session" && runtimeSnapshot.connection === "connected"
+        ? JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity])
+        : undefined,
+    shell.composerId,
+  );
+  shell.setOriginalOpener((entry) => {
+    void results.show(entry);
+  });
+  const unsubscribeResults = results.source.subscribe(invalidate);
+  Object.assign(actions, results.actions);
   let globalSearch: ReturnType<typeof createGlobalSearch> | undefined;
   let unsubscribeGlobalSearch: (() => void) | undefined;
   let globalSearchGeneration = 0;
@@ -4292,6 +4307,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             {renderSavedUsageSelector(viewport.columns)}
             {savedUsage?.source.render(savedUsage.source.getSnapshot(), context) ?? null}
             {originals?.source.render(originals.source.getSnapshot(), context) ?? null}
+            {results.source.render(results.source.getSnapshot(), context)}
             {savedUsageActionError ? (
               <Text text="Saved usage action failed; close and reopen to retry." />
             ) : null}
@@ -4366,6 +4382,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       unsubscribeContext();
       contextView.dispose();
       originals?.dispose();
+      unsubscribeResults();
+      results.dispose();
       unsubscribeSavedSidebar?.();
       withdrawSavedSidebar();
       stopEditor();

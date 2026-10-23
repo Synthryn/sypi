@@ -977,7 +977,7 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
       if (
         !record(entry) ||
         !text(entry["id"]) ||
-        (entry["kind"] !== "assistant" && entry["kind"] !== "user") ||
+        (entry["kind"] !== "assistant" && entry["kind"] !== "user" && entry["kind"] !== "tool") ||
         !text(entry["title"]) ||
         typeof entry["content"] !== "string"
       ) {
@@ -986,6 +986,12 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
       const status = entry["status"];
       if (status !== "completed" && status !== "failed" && status !== "cancelled")
         throw new Error("private runtime returned an invalid transcript status");
+      const original = entry["original"];
+      if (
+        original !== undefined &&
+        (!record(original) || !text(original["submissionId"]) || !text(original["effectId"]))
+      )
+        throw new Error("private runtime returned an invalid original reference");
       if (entry["kind"] === "user") {
         if (status !== "completed")
           throw new Error("private runtime returned an invalid transcript status");
@@ -999,10 +1005,18 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
       }
       return {
         id: entry["id"],
-        kind: "assistant" as const,
+        kind: entry["kind"] as "assistant" | "tool",
         status: status as "completed" | "failed" | "cancelled",
         title: entry["title"],
         content: entry["content"],
+        ...(record(original)
+          ? {
+              original: {
+                submissionId: original["submissionId"] as string,
+                effectId: original["effectId"] as string,
+              },
+            }
+          : {}),
       };
     }),
   );

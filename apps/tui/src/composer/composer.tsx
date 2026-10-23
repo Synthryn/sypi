@@ -19,6 +19,7 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
         return renderReactLayout(
           <Stack direction="column" gap={0} label="Message draft">
             <Button
+              {...(options.editorId === undefined ? {} : { id: options.editorId })}
               commandId="message.expand"
               label="Expand message draft"
               bindings={[
@@ -62,6 +63,7 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
       return renderReactLayout(
         <Stack direction="column" gap={0} label="Message draft">
           <Editor
+            {...(options.editorId === undefined ? {} : { id: options.editorId })}
             controller={options.controller}
             label="Message input"
             placeholder="Message this session"
