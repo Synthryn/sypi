@@ -35,7 +35,7 @@ export interface PluginManagementPeer {
   setPluginEnabled(
     origin: string,
     packageId: string,
-    scope: "project" | "global",
+    scope: "profile" | "project" | "global",
     enabled: boolean | null,
   ): Promise<InstalledPlugins>;
 }
@@ -250,7 +250,7 @@ export function pluginManagementMethods(
     async setPluginEnabled(origin, packageId, scope, enabled) {
       requireIds(origin, packageId);
       if (
-        !["project", "global"].includes(scope) ||
+        !["profile", "project", "global"].includes(scope) ||
         (enabled !== null && typeof enabled !== "boolean")
       )
         throw new TypeError("invalid plugin enablement");

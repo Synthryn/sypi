@@ -1,3 +1,4 @@
+import { isProfilePluginPackages } from "./plugin-packages.ts";
 import { CONTEXT_SCHEMA, DEFAULT_CONTEXT_SETTINGS, contextSettings } from "./context-settings.ts";
 import { isPluginExecutionOrder } from "./plugin-order.ts";
 import {
@@ -349,6 +350,11 @@ function validate(
   } else if (schema.kind === "namespaces") {
     const namespaces = object(value);
     copyJson(namespaces);
+    if (
+      Object.hasOwn(namespaces, "hostPackages") &&
+      !isProfilePluginPackages(namespaces["hostPackages"])
+    )
+      throw new TypeError("invalid host-owned plugin packages");
     if (
       Object.hasOwn(namespaces, "hostSelections") &&
       !isPluginHostSelections(namespaces["hostSelections"])

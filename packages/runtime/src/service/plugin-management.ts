@@ -72,6 +72,9 @@ interface Enablement {
   global: Record<string, boolean>;
   project: Record<string, boolean>;
 }
+interface MigratedEnablement extends Enablement {
+  profileMigration?: string;
+}
 const LABEL = "Full user access — unsigned; managed permissions do not sandbox this package";
 
 /** Only the authenticated private-user route receives this owner, never model/plugin dispatch. */
@@ -106,15 +109,18 @@ export class PrivatePluginManagement {
       "state.json",
     );
   }
-  private settings(): Enablement {
+  private settings(): MigratedEnablement {
     const value = readPrivateJson(this.settingsPath, 65536);
     if (value === undefined) return { global: {}, project: {} };
-    const settings = value as Enablement;
+    const settings = value as MigratedEnablement;
     if (
       !settings ||
       !settings.global ||
       !settings.project ||
-      Object.keys(settings).length !== 2 ||
+      Object.keys(settings).some(
+        (key) => !["global", "project", "profileMigration"].includes(key),
+      ) ||
+      (settings.profileMigration !== undefined && typeof settings.profileMigration !== "string") ||
       [settings.global, settings.project].some(
         (layer) =>
           typeof layer !== "object" ||
@@ -124,6 +130,16 @@ export class PrivatePluginManagement {
     )
       throw new Error("invalid plugin enablement");
     return settings;
+  }
+  migrateProfiles(profileId: string, enable: (origin: string, packageId: string) => void): void {
+    withPrivateFileLock(this.settingsPath, () => {
+      const settings = this.settings();
+      if (settings.profileMigration !== undefined) return;
+      for (const { binding } of this.list().packages)
+        enable(binding.manifest.identity.origin, binding.manifest.identity.id);
+      settings.profileMigration = profileId;
+      writePrivateJsonAtomic(this.settingsPath, settings, 65536);
+    });
   }
   list(): InstalledPlugins {
     const settings = this.settings();
@@ -144,7 +160,9 @@ export class PrivatePluginManagement {
           );
           return {
             binding: approvalBinding(review),
-            label: LABEL,
+            label: settings.profileMigration
+              ? `${LABEL}. Upgrade: existing installs were enabled only for profile ${settings.profileMigration}; other profiles require Enable.`
+              : LABEL,
             stateData: { namespaces, unattributed },
             enabled: project ?? global ?? true,
             ...(this.host.status?.(

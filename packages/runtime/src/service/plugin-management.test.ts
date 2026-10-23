@@ -284,6 +284,7 @@ async function managedFixture(
       permissions(profileId: string): readonly EffectCapability[];
       contributions: { presentation: PluginPresentationBackend };
       close(): Promise<void>;
+      refresh(): Promise<void>;
     };
     journal: QueueJournal & { grants: GrantStore };
     consent: GrantService;
@@ -295,6 +296,7 @@ async function managedFixture(
       configRevision: string;
       config: {};
       permissions?: "state.read"[];
+      packages: { origin: string; packageId: string; enabled: boolean }[];
     }[];
     artifactPath: string;
     sha256: string;
@@ -402,8 +404,18 @@ async function managedFixture(
   mkdirSync(join(root, "state"), { mode: 0o700 });
   const journal = await openJournal(join(root, "state", "journal.sqlite"));
   const profiles = [
-    { profileId: "profile", configRevision: "config", config: {} },
-    { profileId: "other", configRevision: "other-config", config: {} },
+    {
+      profileId: "profile",
+      configRevision: "config",
+      config: {},
+      packages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+    },
+    {
+      profileId: "other",
+      configRevision: "other-config",
+      config: {},
+      packages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+    },
   ];
   const consent = createGrantService({
     store: journal.grants,
@@ -759,6 +771,60 @@ it("replacement digest requires fresh approval and truthful live state follows e
     expect(
       (await management.setEnabled("fixture", "managed", "project", true)).packages[0],
     ).toMatchObject({ state: "active", enabled: true, remaining: [] });
+  });
+});
+
+it("profile activation is explicit and project disable still wins", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
+    const other = profiles[1];
+    if (!other) throw new Error("other profile missing");
+    other.packages = [];
+    const review = await management.review("user", artifactPath, sha256);
+    await management.approve("user", review.reviewId, "profile");
+    expect(runtime.dispatcher.discover("profile").length).toBeGreaterThan(0);
+    expect(runtime.dispatcher.discover("other")).toEqual([]);
+    other.config = {
+      sections: {
+        pluginConfiguration: {
+          values: {
+            hostSelections: {
+              tools: [{ origin: "fixture", packageId: "managed", contributionId: "status" }],
+            },
+          },
+        },
+      },
+    };
+    await runtime.refresh();
+    expect(runtime.dispatcher.discover("other")).toEqual([]);
+    other.packages = [{ origin: "fixture", packageId: "managed", enabled: true }];
+    await runtime.refresh();
+    expect(runtime.dispatcher.discover("other").length).toBeGreaterThan(0);
+    await management.setEnabled("fixture", "managed", "project", false);
+    await runtime.refresh();
+    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    expect(runtime.dispatcher.discover("other")).toEqual([]);
+  });
+});
+
+it("upgrade enables existing installs once for only the current profile and discloses it", async () => {
+  await managedFixture(async ({ management, artifactPath, sha256, profiles }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    await management.approve("user", review.reviewId);
+    for (const profile of profiles) profile.packages = [];
+    const enabled: string[] = [];
+    management.migrateProfiles("profile", (origin, packageId) => {
+      profiles[0]?.packages.push({ origin, packageId, enabled: true });
+      enabled.push(packageId);
+    });
+    management.migrateProfiles("other", () => {
+      throw new Error("migration repeated");
+    });
+    expect(enabled).toEqual(["managed"]);
+    expect(profiles[0]?.packages).toEqual([
+      { origin: "fixture", packageId: "managed", enabled: true },
+    ]);
+    expect(profiles[1]?.packages).toEqual([]);
+    expect(management.list().packages[0]?.label).toContain("enabled only for profile profile");
   });
 });
 

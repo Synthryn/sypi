@@ -20,6 +20,7 @@ import { modelContextLimits, type ModelContextLimits } from "../context/capacity
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../profiles/context-settings.ts";
 import { selectPluginTools, type SelectedModelTool } from "../plugins/tools.ts";
 import { resolvePluginCustomization } from "../profiles/customization.ts";
+import { profilePluginPackages } from "../profiles/plugin-packages.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
   createGrantRoutes,
@@ -2216,6 +2217,61 @@ export async function startPrivateRuntimeApplication(
   const durableJournal = { ...journal, conversation: { ...journal.conversation } };
   let pluginLifecycleActive = false;
   const networkDestinations = new PrivateNetworkDestinations(stateDirectory, workspaceDirectory);
+  function setProfilePackage(
+    profileId: string,
+    origin: string,
+    packageId: string,
+    enabled: boolean | null,
+  ): void {
+    const editor = `plugin-enablement-${randomUUID()}`;
+    const draft = profileCatalog.openDraft(editor, profileId);
+    try {
+      const packages = profilePluginPackages(profileCatalog.resolve(editor, profileId)).filter(
+        (item) => item.origin !== origin || item.packageId !== packageId,
+      );
+      if (enabled !== null) packages.push({ origin, packageId, enabled });
+      const section = draft.sections.pluginConfiguration;
+      const local = { ...section?.local };
+      if (enabled === null) Reflect.deleteProperty(local, "hostPackages");
+      else local["hostPackages"] = controlValue(packages);
+      profileCatalog.updateDraft(editor, profileId, {
+        ...draft.sections,
+        pluginConfiguration: {
+          ...section,
+          local,
+        },
+      });
+      if (profileCatalog.saveDraft(editor, profileId).status !== "saved")
+        throw new Error("profile enablement changed; try again");
+      publishSavedChange();
+    } finally {
+      profileCatalog.discardDraft(editor, profileId);
+    }
+  }
+  function installedForProfile() {
+    const installed = options.pluginManagement?.list() ?? { generation: "initial", packages: [] };
+    const packages = profilePluginPackages(
+      profileCatalog.resolve("plugin-list", session.profile.id),
+    );
+    return {
+      ...installed,
+      packages: installed.packages.map((item) => {
+        const identity = item.binding.manifest.identity;
+        const enabled =
+          item.enabled &&
+          packages.some(
+            (entry) =>
+              entry.origin === identity.origin && entry.packageId === identity.id && entry.enabled,
+          );
+        return {
+          ...item,
+          enabled,
+          state: enabled ? item.state : ("disabled" as const),
+          label: `${item.label}. Current profile: ${enabled ? "enabled" : "inactive"}.`,
+        };
+      }),
+    };
+  }
   const managedPlugins =
     options.pluginManagement || options.pluginRoute
       ? undefined
@@ -2223,6 +2279,8 @@ export async function startPrivateRuntimeApplication(
           stateDirectory,
           workspaceDirectory,
           runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
+          enableProfile: (profileId, origin, packageId) =>
+            setProfilePackage(profileId, origin, packageId, true),
           grants: journal.grants,
           credentials: async (reference, _destination, context) => {
             const captured = context.occurrence
@@ -2245,6 +2303,7 @@ export async function startPrivateRuntimeApplication(
               return [
                 {
                   profileId: id,
+                  packages: profilePluginPackages(captured.snapshot.profile),
                   configRevision: `sha256:${digest(
                     JSON.stringify([
                       id,
@@ -2924,6 +2983,16 @@ export async function startPrivateRuntimeApplication(
       return commitApproval(approvalId, controlValue(target), decision);
     },
   });
+  if (managedPlugins && options.pluginManagement) {
+    const upgradeProfileId =
+      rememberedEntry?.status === "available"
+        ? rememberedEntry.definition.id
+        : profileCatalog.listProfiles()[0]?.id;
+    if (!upgradeProfileId) throw new Error("upgrade profile unavailable");
+    options.pluginManagement.migrateProfiles(upgradeProfileId, (origin, packageId) =>
+      setProfilePackage(upgradeProfileId, origin, packageId, true),
+    );
+  }
   if (managedPlugins && options.pluginManagement)
     await managedPlugins.initialize(
       options.pluginManagement
@@ -4474,10 +4543,7 @@ export async function startPrivateRuntimeApplication(
         }
         case "client.plugins.list": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
-          return response(
-            call,
-            options.pluginManagement?.list() ?? { generation: "initial", packages: [] },
-          );
+          return response(call, installedForProfile());
         }
         case "client.plugins.review": {
           const params = objectParams(call.params, ["artifactPath", "sha256"]);
@@ -4504,13 +4570,13 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "review required");
           if (!options.pluginManagement)
             return rpcError(call, -32601, "plugin activation unavailable");
-          const result = await options.pluginManagement.approve(
+          await options.pluginManagement.approve(
             connectionId,
             params["reviewId"],
             session.profile.id,
           );
           portable?.changed();
-          return response(call, result);
+          return response(call, installedForProfile());
         }
         case "client.plugins.enabled.set": {
           const params = objectParams(call.params, ["origin", "packageId", "scope", "enabled"]);
@@ -4518,20 +4584,47 @@ export async function startPrivateRuntimeApplication(
             !params ||
             !identifier(params["origin"]) ||
             !identifier(params["packageId"]) ||
-            (params["scope"] !== "global" && params["scope"] !== "project") ||
+            (params["scope"] !== "profile" &&
+              params["scope"] !== "global" &&
+              params["scope"] !== "project") ||
             (params["enabled"] !== null && typeof params["enabled"] !== "boolean")
           )
             return rpcError(call, -32602, "invalid plugin enablement");
           if (!options.pluginManagement)
             return rpcError(call, -32601, "plugin activation unavailable");
-          const result = await options.pluginManagement.setEnabled(
+          if (params["scope"] === "profile") {
+            if (
+              !options.pluginManagement
+                .list()
+                .packages.some(
+                  ({ binding }) =>
+                    binding.manifest.identity.origin === params["origin"] &&
+                    binding.manifest.identity.id === params["packageId"],
+                )
+            )
+              return rpcError(call, -32602, "package not installed");
+            setProfilePackage(
+              session.profile.id,
+              params["origin"],
+              params["packageId"],
+              params["enabled"],
+            );
+            await managedPlugins?.refresh();
+            portable?.changed();
+            return response(call, installedForProfile());
+          }
+          await options.pluginManagement.setEnabled(
             params["origin"],
             params["packageId"],
             params["scope"],
             params["enabled"],
           );
+          if (params["enabled"] === true) {
+            setProfilePackage(session.profile.id, params["origin"], params["packageId"], true);
+            await managedPlugins?.refresh();
+          }
           portable?.changed();
-          return response(call, result);
+          return response(call, installedForProfile());
         }
         case "client.plugins.remove": {
           const params = objectParamsWithOptional(
@@ -6169,6 +6262,7 @@ export async function startPrivateRuntimeApplication(
             params["profileId"],
           );
           if (result.status === "saved") {
+            await managedPlugins?.refresh();
             publishSavedChange();
             skillSettingsGeneration++;
           }

@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { ProfileDraftCatalog } from "./drafts.ts";
 import { resolvePluginCustomization } from "./customization.ts";
 import type { ProfileEntry, SectionSchemas } from "./resolve.ts";
+import { profilePluginPackages } from "./plugin-packages.ts";
+import { exportCoreProfile, importedCoreProfileSections } from "./import-export.ts";
 
 const selector = { origin: "fixture", packageId: "custom", contributionId: "inspect" };
 const selections = { loop: { kind: "extension", selector }, tools: [selector] };
@@ -124,4 +126,62 @@ it("customization selections inherit, isolate drafts and survive Save", () => {
     expect.stringContaining("Selected loop custom/inspect is unavailable"),
     expect.stringContaining("Selected layout custom/inspect is unavailable"),
   ]);
+});
+
+it("host package enablement follows saved profile sections but is omitted from portable exports", () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(),
+    schemas: { ...schemas, appearance: { kind: "object", fields: { theme: { kind: "string" } } } },
+    builtin: {
+      revision: "1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "dark" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  expect(catalog.createProfile("parent", "Parent").status).toBe("created");
+  expect(
+    catalog.createProfile("child", "Child", {
+      pluginConfiguration: {
+        source: { kind: "follow", profileId: "parent", section: "pluginConfiguration" },
+      },
+    }).status,
+  ).toBe("created");
+  const packages = [{ origin: "fixture", packageId: "custom", enabled: true }];
+  catalog.openDraft("editor", "parent");
+  catalog.updateDraft("editor", "parent", {
+    pluginConfiguration: { local: { hostPackages: packages } },
+  });
+  expect(profilePluginPackages(catalog.resolve("reader", "child"))).toEqual([]);
+  expect(profilePluginPackages(catalog.resolve("editor", "parent"))).toEqual(packages);
+  expect(catalog.saveDraft("editor", "parent").status).toBe("saved");
+  expect(profilePluginPackages(catalog.resolve("reader", "child"))).toEqual(packages);
+  const exported = exportCoreProfile(catalog.resolve("reader", "child"));
+  expect(JSON.stringify(exported.document)).not.toContain("hostPackages");
+  expect(JSON.stringify(importedCoreProfileSections(exported.document))).not.toContain(
+    "hostPackages",
+  );
+  catalog.openDraft("editor", "parent");
+  catalog.updateDraft("editor", "parent", {
+    pluginConfiguration: {
+      local: {
+        hostPackages: [{ origin: "fixture", packageId: "custom", enabled: false }],
+      },
+    },
+  });
+  expect(catalog.saveDraft("editor", "parent").status).toBe("saved");
+  expect(profilePluginPackages(catalog.resolve("reader", "child"))[0]?.enabled).toBe(false);
+  catalog.openDraft("editor", "parent");
+  catalog.updateDraft("editor", "parent", {
+    pluginConfiguration: {
+      local: {
+        hostPackages: [{ origin: "fixture", packageId: "custom", enabled: "yes" }],
+      },
+    },
+  });
+  expect(catalog.saveDraft("editor", "parent").status).toBe("invalid");
 });

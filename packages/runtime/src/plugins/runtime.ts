@@ -51,6 +51,11 @@ export interface PluginRuntimeProfile {
   readonly configRevision: string;
   readonly config: PluginHostJson;
   readonly permissions?: readonly EffectCapability[];
+  readonly packages: readonly {
+    readonly origin: string;
+    readonly packageId: string;
+    readonly enabled: boolean;
+  }[];
 }
 const effectCapabilities: readonly EffectCapability[] = [
   "state.read",
@@ -103,6 +108,7 @@ export function createPluginRuntime(input: {
   stateDirectory: string;
   workspaceDirectory: string;
   runtimeId: string;
+  enableProfile?(profileId: string, origin: string, packageId: string): void;
   profiles(): readonly PluginRuntimeProfile[];
   grants?: GrantStore;
   credentials?: NetworkCredentialResolver;
@@ -149,7 +155,19 @@ export function createPluginRuntime(input: {
   const disableFailures = new Map<string, string[]>();
   const removing = new Map<string, GraphRevision["packages"][number]>();
   const enabled = (instance: PluginHostInstance) =>
-    !disabled.has(packageKey(instance.package.origin, instance.package.id));
+    !disabled.has(packageKey(instance.package.origin, instance.package.id)) &&
+    input
+      .profiles()
+      .some(
+        (profile) =>
+          profile.profileId === instance.profileId &&
+          profile.packages.some(
+            (item) =>
+              item.origin === instance.package.origin &&
+              item.packageId === instance.package.id &&
+              item.enabled,
+          ),
+      );
   const activate = () =>
     input.activate(
       store
@@ -262,32 +280,42 @@ export function createPluginRuntime(input: {
           !disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id)),
       )
       .flatMap(({ review }) =>
-        input.profiles().map((profile) => ({
-          instance: {
-            runtimeId: input.runtimeId,
-            instanceId: randomUUID(),
-            profileId: profile.profileId,
-            configRevision: profile.configRevision,
-            generation: graph.revision,
-            stateNamespace: review.manifest.identity.id,
-            package: {
-              origin: review.manifest.identity.origin,
-              id: review.manifest.identity.id,
-              digest: review.sha256,
-              version: (() => {
-                const parts = review.manifest.identity.version.split(".").map(Number);
-                const major = parts[0],
-                  minor = parts[1],
-                  patch = parts[2];
-                if (major === undefined || minor === undefined || patch === undefined)
-                  throw new Error("invalid package version");
-                return { major, minor, patch };
-              })(),
+        input
+          .profiles()
+          .filter((profile) =>
+            profile.packages.some(
+              (item) =>
+                item.origin === review.manifest.identity.origin &&
+                item.packageId === review.manifest.identity.id &&
+                item.enabled,
+            ),
+          )
+          .map((profile) => ({
+            instance: {
+              runtimeId: input.runtimeId,
+              instanceId: randomUUID(),
+              profileId: profile.profileId,
+              configRevision: profile.configRevision,
+              generation: graph.revision,
+              stateNamespace: review.manifest.identity.id,
+              package: {
+                origin: review.manifest.identity.origin,
+                id: review.manifest.identity.id,
+                digest: review.sha256,
+                version: (() => {
+                  const parts = review.manifest.identity.version.split(".").map(Number);
+                  const major = parts[0],
+                    minor = parts[1],
+                    patch = parts[2];
+                  if (major === undefined || minor === undefined || patch === undefined)
+                    throw new Error("invalid package version");
+                  return { major, minor, patch };
+                })(),
+              },
             },
-          },
-          handlers: [],
-          config: profile.config,
-        })),
+            handlers: [],
+            config: profile.config,
+          })),
       );
     generations.prepare(graph, bindings);
     registry.prepare(graph.revision);
@@ -442,6 +470,11 @@ export function createPluginRuntime(input: {
   };
   const host: PluginManagementHost = {
     async approvePermissions(review, receipt, user, profileId) {
+      input.enableProfile?.(
+        profileId,
+        review.manifest.identity.origin,
+        review.manifest.identity.id,
+      );
       if (review.manifest.permissionMode === "inherit-profile") return;
       if (!input.grants) throw new Error("grant store unavailable");
       const profile = input.profiles().find((item) => item.profileId === profileId);
@@ -517,6 +550,8 @@ export function createPluginRuntime(input: {
       const selected = [...hosts.values()].filter(
         ({ instance }) => instance.package.origin === origin && instance.package.id === id,
       );
+      for (const target of selected)
+        if (!dispatcher.retainsLoop(target.instance.instanceId)) target.host.fence();
       activate();
       const results = await Promise.allSettled(
         selected.map(async (target) => {
@@ -602,6 +637,21 @@ export function createPluginRuntime(input: {
     host,
     destinations,
     contributions: { presentation, mode: portableContributionMode },
+    async refresh() {
+      const graph = store.currentGraphRevisionForAdmission();
+      if (!graph.packages.length) return;
+      const packages = graph.packages.map(({ review, directory }) => ({
+        review,
+        directory,
+        approvalReceipt: store.approve(review, "private-user"),
+      }));
+      const result = await activateLocalGraph(store, {
+        ...host.activation,
+        packages,
+        requested: packages.map(({ review }) => review.manifest.identity),
+      });
+      store.acknowledge(result.transactionId);
+    },
     permissions(profileId: string): readonly EffectCapability[] {
       const graph = generations.current().graph;
       return effectCapabilities.filter((capability) =>

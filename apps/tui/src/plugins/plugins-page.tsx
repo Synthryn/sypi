@@ -92,7 +92,7 @@ export function createPluginsPage(options: {
   let installed: InstalledPlugins | undefined;
   let review: PluginInstallReview | undefined;
   let selected = 0;
-  let scope: "project" | "global" = "project";
+  let scope: "profile" | "project" | "global" = "project";
   let removalMode: "drain" | "cancel" = "drain";
   let removalConfirmation: "keep" | "purge" | undefined;
   let status = "Refresh to read installed packages";
@@ -332,7 +332,7 @@ export function createPluginsPage(options: {
           {!review && item ? (
             <Stack direction="column" gap={0}>
               {button("plugins.scope", `Edit scope: ${scope}`, () => {
-                scope = scope === "project" ? "global" : "project";
+                scope = scope === "project" ? "global" : scope === "global" ? "profile" : "project";
                 app.invalidate();
               })}
               {([true, false, null] as const).map((enabled) =>

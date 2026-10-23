@@ -18,6 +18,27 @@ claimed. Manifest identity digests remain metadata identity fields: the separate
 reviewed archive digest identifies the complete `.tgz` bytes (a manifest cannot
 contain the digest of its own enclosing archive).
 
+## Per-profile activation
+
+Installation and activation are separate. The host-owned profile field
+`pluginConfiguration.hostPackages` contains `{origin, packageId, enabled}`
+entries, resolved through the normal plugin-configuration section inheritance.
+An absent entry is inactive. New blank and starter profiles enable no packages;
+loop, tool and layout selections never enable them. Portable core profile exports
+omit this enablement together with other plugin state, and imports do not enable
+packages.
+
+Trusted install approval and **Enable** record enablement for the current profile.
+In **Plugins**, cycle **Edit scope** to **profile** to enable or disable only that
+profile. **Clear override / inherit** at profile scope clears the local hostPackages
+list, restoring the followed section's package list. Project/global preferences
+still gate activation on top; a project disable wins over profile enablement.
+Changes take effect without restarting; admitted work retains its generation.
+
+At upgrade, existing installs are enabled only for the profile current when the
+runtime first opens the upgraded store. The Plugins disclosure records that profile;
+other profiles require explicit Enable. Existing project/global disables remain.
+
 ## Accountless Browse and onboarding
 
 In either presentation, open **Plugins → Browse**, select a package, enter the

@@ -342,7 +342,21 @@ export async function managedPluginToolFixture(
     stateDirectory,
     workspaceDirectory: join(fixture.root, "workspace"),
     runtimeId: "runtime",
-    profiles: () => [{ profileId, configRevision: "config", config: {}, permissions: [] }],
+    profiles: () => [
+      {
+        profileId,
+        configRevision: "config",
+        config: {},
+        permissions: [],
+        packages: [
+          {
+            origin: executableManifest.identity.origin,
+            packageId: executableManifest.identity.id,
+            enabled: true,
+          },
+        ],
+      },
+    ],
     consent: { enforcement: grantService.enforcement, request: async () => false },
     activate() {},
   });

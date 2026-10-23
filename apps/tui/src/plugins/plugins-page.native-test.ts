@@ -75,7 +75,13 @@ async function fixture(
     runtimeId: "runtime",
     grants: journal.grants,
     profiles: () => [
-      { profileId: "profile", configRevision: "config", config: {}, permissions: [] },
+      {
+        profileId: "profile",
+        configRevision: "config",
+        config: {},
+        permissions: [],
+        packages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+      },
     ],
     activate() {},
   });
@@ -93,8 +99,10 @@ async function fixture(
       approvePlugin: (reviewId) => management.approve("user", reviewId, "profile"),
       removePlugin: (origin, packageId, mode, uninstall, purge) =>
         management.remove(origin, packageId, mode, uninstall, purge),
-      setPluginEnabled: (origin, packageId, scope, enabled) =>
-        management.setEnabled(origin, packageId, scope, enabled),
+      setPluginEnabled: (origin, packageId, scope, enabled) => {
+        if (scope === "profile") throw new Error("This fixture selects project/global scope");
+        return management.setEnabled(origin, packageId, scope, enabled);
+      },
     },
     connected: () => true,
     onClose() {
