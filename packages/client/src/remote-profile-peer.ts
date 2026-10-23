@@ -771,10 +771,14 @@ export interface RemoteProfilePeerWithTransfer extends RemoteProfilePeerWithProv
   ): Promise<GuardedReply<ControlObject> | { readonly status: "stale" }>;
   getProfileEditorState(profileId: string): PrivateProfileEditorState | undefined;
   exportProfile(profileId: string): Promise<ProfileTransferPreview>;
-  previewProfileImport(document: PortableCoreProfile): Promise<ProfileTransferPreview>;
+  previewProfileImport(
+    document: PortableCoreProfile,
+    servers?: readonly McpServerSetting[],
+  ): Promise<ProfileTransferPreview>;
   importProfile(
     document: PortableCoreProfile,
     displayName: string,
+    servers?: readonly McpServerSetting[],
   ): Promise<{
     readonly profile: ProfileDefinition;
     readonly warnings: readonly ProfileTransferWarning[];
@@ -3505,8 +3509,10 @@ export function createRemoteProfilePeer(
         omittedPrivateFields: privateOmissions(value["omittedPrivateFields"]),
       };
     },
-    async previewProfileImport(document): Promise<ProfileTransferPreview> {
-      const value = resultObject(await call("client.profile.import.preview", { document }));
+    async previewProfileImport(document, servers): Promise<ProfileTransferPreview> {
+      const value = resultObject(
+        await call("client.profile.import.preview", { document, ...(servers ? { servers } : {}) }),
+      );
       if (value["status"] !== "ready") throw new Error("invalid profile import preview");
       return {
         document: parsePortableCoreProfile(value["document"]),
@@ -3514,8 +3520,14 @@ export function createRemoteProfilePeer(
         omittedPrivateFields: privateOmissions(value["omittedPrivateFields"]),
       };
     },
-    async importProfile(document, displayName) {
-      const value = resultObject(await call("client.profile.import", { document, displayName }));
+    async importProfile(document, displayName, servers) {
+      const value = resultObject(
+        await call("client.profile.import", {
+          document,
+          displayName,
+          ...(servers ? { servers } : {}),
+        }),
+      );
       if (value["status"] !== "created") throw new Error("invalid profile import result");
       const profile = importedDefinition(value["profile"]);
       const warnings = parseProfileTransferWarnings(value["warnings"]);

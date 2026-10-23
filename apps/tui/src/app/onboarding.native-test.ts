@@ -597,3 +597,122 @@ for (const presentation of ["full", "minimal"] as const) {
     },
   );
 }
+
+const source = (argument: string) =>
+  JSON.stringify({
+    mcpServers: { local: { command: "/usr/bin/example", args: [argument] } },
+  });
+void test(
+  "external MCP import rejects opaque runtime credentials and commits ordinary disabled transport in both presentations",
+  { timeout: 40_000 },
+  async () => {
+    for (const presentation of ["full", "minimal"] as const) {
+      const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-import-"));
+      const stateDirectory = join(root, "state"),
+        workspaceDirectory = join(root, "workspace"),
+        file = join(root, "mcp.json");
+      mkdirSync(stateDirectory, { mode: 0o700 });
+      mkdirSync(workspaceDirectory, { mode: 0o700 });
+      const apiKey = "opaque-runtime-value-2749";
+      writeFileSync(file, source(apiKey));
+      try {
+        await runPrivateNativeApplication({
+          stateDirectory,
+          workspaceDirectory,
+          presentation,
+          provider: {
+            kind: "responses",
+            label: "Synthetic",
+            credentialReference: "account",
+            modelReference: "model",
+            selection: { accountId: "account", apiKey, model: "model" },
+            fetcher: async () => {
+              throw new Error("unexpected provider request");
+            },
+          },
+          runUi: async (workspace, runtime) => {
+            assert.ok(runtime);
+            const renderer = testRender(
+              { ...workspace.source, dispose() {} },
+              {
+                viewport: { columns: 120, rows: 45 },
+                actions: workspace.actions,
+              },
+            );
+            const text = () => renderer.screen.captureText();
+            const click = async (name: string) => {
+              assert.ok(
+                (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+              );
+              await renderer.user.idle();
+            };
+            const connection = await connectPrivateLocalService({
+              socketPath: runtime.socketPath,
+              credentialPath: runtime.credentialPaths.user,
+            });
+            try {
+              const peer = createRemoteProfilePeer(connection);
+              await peer.openWorkspace();
+              const count = peer.listProfiles().length;
+              await renderer.user.idle();
+              assert.ok(
+                (
+                  await renderer.user.clickTarget(
+                    renderer.screen.getByRole("textbox", { name: "Import file path" }),
+                  )
+                ).ok,
+              );
+              assert.ok((await renderer.user.fill(file)).ok);
+              await click("Preview external configuration");
+              await waitForNativeWorkspace(
+                workspace,
+                renderer,
+                () => text().includes("invalid portable core profile"),
+                "credential refusal",
+              );
+              assert.ok(!text().replace(/\s/gu, "").includes(apiKey));
+              assert.ok(!text().includes("Confirm import"));
+              await peer.openWorkspace();
+              assert.equal(peer.listProfiles().length, count);
+              assert.equal(readFileSync(file, "utf8"), source(apiKey));
+              writeFileSync(file, source("ordinary-project"));
+              await click("Preview external configuration");
+              await waitForNativeWorkspace(
+                workspace,
+                renderer,
+                () => text().includes("Confirm import"),
+                "ordinary transport preview",
+              );
+              assert.match(text().replace(/\s/gu, ""), /ordinary-project/u);
+              await click("Confirm import");
+              await waitForNativeWorkspace(
+                workspace,
+                renderer,
+                () => text().includes("Choose model"),
+                "ordinary import",
+              );
+              const selected = (await peer.openWorkspace()).runtime.profile.id;
+              assert.equal(peer.listProfiles().length, count + 1);
+              assert.deepEqual((await peer.getMcpSettings(selected)).servers["local"]?.definition, {
+                id: "local",
+                name: "local",
+                enabled: false,
+                transport: {
+                  kind: "stdio",
+                  command: "/usr/bin/example",
+                  argv: ["ordinary-project"],
+                },
+              });
+              assert.equal(readFileSync(file, "utf8"), source("ordinary-project"));
+            } finally {
+              await connection.close();
+              assert.ok(renderer.dispose().ok);
+            }
+          },
+        });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  },
+);

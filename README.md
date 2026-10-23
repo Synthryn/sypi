@@ -190,8 +190,9 @@ profile-scoped settings **disabled**; review and enable them separately in MCP
 Settings. Environment variables, headers, credentials and credential-bearing
 URLs are not imported. Common credential assignments (including refresh tokens)
 and recognized provider keys are omitted before preview and import. External
-previews also pass the runtime's selected-credential check. Arbitrary prose cannot
-be certified secret-free: review before confirming. Other settings, hooks and permissions are reported unsupported,
+previews also pass the runtime's selected-credential check, including MCP transport
+fields, before display and again before committing the imported profile. Arbitrary
+prose cannot be certified secret-free: review before confirming. Other settings, hooks and permissions are reported unsupported,
 never executed. No external account or network is needed.
 
 Blank and starter profiles start without account/model bindings or plugin

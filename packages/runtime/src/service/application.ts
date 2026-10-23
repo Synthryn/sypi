@@ -6299,9 +6299,10 @@ export async function startPrivateRuntimeApplication(
         case "client.profile.import": {
           const importing = call.method === "client.profile.import";
           let committedImport = false;
-          const params = objectParams(
+          const params = objectParamsWithOptional(
             call.params,
             importing ? ["document", "displayName"] : ["document"],
+            ["servers"],
           );
           const displayName = params?.["displayName"];
           if (
@@ -6318,6 +6319,22 @@ export async function startPrivateRuntimeApplication(
           )
             return rpcError(call, -32602, "invalid profile transfer request");
           try {
+            const servers = params["servers"];
+            if (servers !== undefined) {
+              if (!Array.isArray(servers) || servers.length > 128)
+                throw new TypeError("invalid import servers");
+              for (const server of servers) {
+                const encoded = JSON.stringify(server);
+                if (
+                  providers.some(
+                    ({ selection }) =>
+                      selection.apiKey.length > 0 &&
+                      encoded.includes(JSON.stringify(selection.apiKey).slice(1, -1)),
+                  )
+                )
+                  throw new TypeError("credential-bearing import server");
+              }
+            }
             const preview = previewCoreProfileImport(
               params["document"],
               providers.map((item) => item.selection.apiKey),

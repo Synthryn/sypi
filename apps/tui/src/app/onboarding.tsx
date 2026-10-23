@@ -156,7 +156,10 @@ export function createOnboarding(options: {
     importScrollRow = 0;
     if (external) {
       const externalPreview = await previewExternalImport(path.snapshot.value);
-      const checked = await peer.previewProfileImport(externalPreview.document);
+      const checked = await peer.previewProfileImport(
+        externalPreview.document,
+        externalPreview.servers,
+      );
       importPreview = {
         ...externalPreview,
         document: checked.document,
@@ -191,7 +194,7 @@ export function createOnboarding(options: {
   async function confirmImport() {
     const preview = importPreview;
     if (!preview) return;
-    const imported = await peer.importProfile(preview.document, "Imported");
+    const imported = await peer.importProfile(preview.document, "Imported", preview.servers);
     profileId = imported.profile.id;
     // Servers remain disabled until separately reviewed in MCP settings.
     for (const server of preview.servers) {

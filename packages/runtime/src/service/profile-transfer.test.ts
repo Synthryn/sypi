@@ -10,6 +10,14 @@ import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 
+const transport = (argument: string) => [
+  {
+    id: "local",
+    name: "local",
+    enabled: false,
+    transport: { kind: "stdio" as const, command: "/usr/bin/example", argv: [argument] },
+  },
+];
 it("trusted profile transfer persists copies without activating bindings", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-transfer-service-"));
   const stateDirectory = join(temporary, "state");
@@ -96,6 +104,22 @@ it("trusted profile transfer persists copies without activating bindings", async
     expect(preview.omittedPrivateFields).toEqual([]);
     expect(preview.warnings).toContain("auth-bindings-unbound");
     expect(peer.listProfiles()).toHaveLength(beforePreview);
+    for (const servers of [
+      transport(provider.selection.apiKey),
+      transport(`prefix-${provider.selection.apiKey}-suffix`),
+    ]) {
+      await expect(peer.previewProfileImport(exported.document, servers)).rejects.toThrow(
+        "invalid portable core profile",
+      );
+      await expect(
+        peer.importProfile(exported.document, "Rejected transport", servers),
+      ).rejects.toThrow("invalid portable core profile");
+      await peer.openWorkspace();
+      expect(peer.listProfiles()).toHaveLength(beforePreview);
+    }
+    await expect(
+      peer.previewProfileImport(exported.document, transport("ordinary-project")),
+    ).resolves.toMatchObject({ document: exported.document });
     const profileIdsBeforeRefusals = peer.listProfiles().map((profile) => profile.id);
     for (const invalidName of [
       " ",
@@ -110,7 +134,11 @@ it("trusted profile transfer persists copies without activating bindings", async
       await peer.openWorkspace();
       expect(peer.listProfiles().map((profile) => profile.id)).toEqual(profileIdsBeforeRefusals);
     }
-    const first = await peer.importProfile(exported.document, "Default");
+    const first = await peer.importProfile(
+      exported.document,
+      "Default",
+      transport("ordinary-project"),
+    );
     const second = await peer.importProfile(exported.document, "Default");
     expect(new Set([source, first.profile.id, second.profile.id]).size).toBe(3);
     expect((await peer.openWorkspace()).runtime.profile.id).toBe(source);
