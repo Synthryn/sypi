@@ -8,6 +8,98 @@ import { connectPrivateLocalService } from "../../packages/client/src/local-conn
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 
+import { createServer } from "node:http";
+
+test("socket disconnect interrupts a pending login exchange before credential publication", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-disconnect-"));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  let entered;
+  let aborted;
+  let release;
+  const arrived = new Promise((resolve) => {
+    entered = resolve;
+  });
+  const cancelled = new Promise((resolve) => {
+    aborted = resolve;
+  });
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const server = createServer(async (_request, response) => {
+    entered();
+    await gate;
+    response.end(
+      JSON.stringify({
+        access_token: secret,
+        refresh_token: "refresh-disconnect-private",
+        expires_in: 3600,
+      }),
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const originalFetch = globalThis.fetch;
+  let app;
+  let connection;
+  let next;
+  try {
+    globalThis.fetch = (url, init) => {
+      assert.match(String(url), /\/token$/);
+      init.signal.addEventListener("abort", aborted, { once: true });
+      return originalFetch(`http://127.0.0.1:${server.address().port}/token`, init);
+    };
+    app = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    globalThis.fetch = originalFetch;
+    connection = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+    });
+    const peer = createRemoteProfilePeer(connection);
+    await peer.openWorkspace();
+    const login = await peer.providerAuth({
+      action: "begin",
+      account: {
+        provider: "anthropic",
+        accountId: "disconnect",
+        model: "fixture-model",
+        optionsJson: "",
+      },
+    });
+    const state = new URL(login.challenge.url).searchParams.get("state");
+    const pending = peer.providerAuth({
+      action: "finish",
+      loginId: login.challenge.loginId,
+      code: `fixture-code#${state}`,
+    });
+    const refused = assert.rejects(pending);
+    await arrived;
+    await connection.close();
+    connection = undefined;
+    await cancelled;
+    release();
+    await refused;
+    next = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+    });
+    const fresh = createRemoteProfilePeer(next);
+    await fresh.openWorkspace();
+    assert.deepEqual((await fresh.providerAuth({ action: "list" })).accounts, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+    release();
+    await next?.close();
+    await connection?.close();
+    await app?.close();
+    await new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 const secret = "sentinel-profile-journal-secret-987654321";
 test("private user login persists opaque profile bindings without exporting or journaling secrets", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-service-"));

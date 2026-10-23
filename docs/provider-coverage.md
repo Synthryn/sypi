@@ -42,7 +42,8 @@ and model-specific required settings still need explicit values).
 The authorization URL is displayed and selectable for terminal copy. Open it
 yourself; no browser command runs. Paste the complete `code#state` or callback
 URL; ChatGPT also accepts its localhost callback followed by **Finish login**.
-If port 1455 is busy, use manual paste instead. Login expires after five minutes.
+If the callback port shown by the runtime is busy, use manual paste instead.
+Login expires after five minutes; closing the client cancels even an in-flight exchange.
 After login, return to destinations, Refresh, explicitly select the new binding,
 then Save the profile. Signing in never silently changes an existing destination.
 Account status labels **subscription** versus **API billing**. **Logout** removes
@@ -59,6 +60,9 @@ durability promise. Profiles contain random credential IDs, not keys/tokens.
 Profile export excludes authentication references. Journals and ordinary logs
 do not receive token sets, login codes or API keys. CLI environment-key bindings
 remain memory-only and are not copied into this file.
+Decoded and assembled adapter projections check both access and refresh tokens,
+including fragmented text and tool arguments. Chat-service options must match
+the selected account provider; conflicting destinations are refused.
 
 Access tokens refresh within 60 seconds of expiry and once on a 401, single-flight
 per credential. Rotation is persisted before use; logout fences late refresh.

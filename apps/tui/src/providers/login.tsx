@@ -225,7 +225,7 @@ export function createProviderLogin(options: {
                     } else {
                       await request({ action: "begin", account: input });
                       status = challenge?.callbackListening
-                        ? "Open the URL · callback listening on localhost:1455 · then Finish login"
+                        ? `Open the URL · callback listening at ${new URL(challenge.url).searchParams.get("redirect_uri")} · then Finish login`
                         : "Open the URL · paste the complete code#state or callback URL";
                     }
                   })}

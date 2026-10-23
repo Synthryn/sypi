@@ -1,9 +1,10 @@
+import { createHash, randomUUID } from "node:crypto";
+import { registerTransportSecrets } from "../providers/safe-progress.ts";
 import {
   anthropicSubscription,
   anthropicSubscriptionBody,
 } from "../providers/anthropic-subscription.ts";
 import { openaiSubscription } from "../providers/openai-subscription.ts";
-import { createHash } from "node:crypto";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
 import type { PrivateRuntimeProvider } from "./application.ts";
 import { ProviderAuth } from "../providers/provider-auth.ts";
@@ -78,6 +79,11 @@ export class ProviderAccounts {
       optionsJson = JSON.stringify({ [kind]: { maxOutputTokens: 4096 } });
     if (!optionsJson && kind === "chat-completions")
       optionsJson = JSON.stringify({ "chat-completions": { service: input.provider } });
+    if (kind === "chat-completions") {
+      const options = JSON.parse(optionsJson ?? "{}") as Record<string, { service?: unknown }>;
+      if (options["chat-completions"]?.service !== input.provider)
+        throw new Error("Provider service conflicts with account provider");
+    }
     const binding = {
       provider: input.provider,
       accountId: input.accountId,
@@ -89,7 +95,7 @@ export class ProviderAccounts {
       id: "credential-validation",
       revision: "validation",
       binding,
-      secret: { type: "api-key", apiKey: "validation" },
+      secret: { type: "api-key", apiKey: randomUUID() },
     });
     return binding;
   }
@@ -105,7 +111,20 @@ export class ProviderAccounts {
   provider(record: CredentialRecord): PrivateRuntimeProvider {
     const { binding, id } = record;
     // A nonsecret transport marker lets existing adapters retain their request validation.
-    const marker = `sypi-transport-${id}`;
+    const marker = `sypi-transport-${id}-${randomUUID()}`;
+    const secrets = new Set<string>();
+    const remember = (credential: CredentialRecord) => {
+      const values =
+        credential.secret.type === "api-key"
+          ? [credential.secret.apiKey]
+          : [credential.secret.accessToken, credential.secret.refreshToken];
+      for (const secret of values) {
+        secrets.add(secret);
+        secrets.add(JSON.stringify(secret).slice(1, -1));
+      }
+    };
+    remember(record);
+    registerTransportSecrets(marker, secrets);
     const args = [
       "--provider-kind",
       binding.kind,
@@ -128,6 +147,7 @@ export class ProviderAccounts {
       const token =
         captured.secret.type === "api-key" ? captured.secret.apiKey : captured.secret.accessToken;
       const send = async (credential: CredentialRecord) => {
+        remember(credential);
         if (this.auth.store.get(id).revision !== credential.revision)
           throw new Error("Credential changed before provider send; request refused");
         const secret =
@@ -144,7 +164,7 @@ export class ProviderAccounts {
           headers.set("Authorization", `Bearer ${secret}`);
           if (binding.provider === "anthropic") {
             const requested = new URL(input instanceof Request ? input.url : input);
-            if (requested.href !== anthropicSubscription.inference)
+            if (requested.href !== anthropicSubscription.adapterEndpoint)
               throw new Error(
                 "Subscription model listing is unavailable; select an entitled model explicitly",
               );

@@ -1,8 +1,25 @@
+const transportSecrets = new Map<string, WeakRef<Set<string>>>();
+const releasedSecrets = new FinalizationRegistry<string>((marker) =>
+  transportSecrets.delete(marker),
+);
+
+/** The transport owns the set; projections resolve secrets without publishing them in selections. */
+export function registerTransportSecrets(marker: string, secrets: Set<string>): void {
+  transportSecrets.set(marker, new WeakRef(secrets));
+  releasedSecrets.register(secrets, marker);
+}
+
 export function reflectsSelectedCredential(value: string | undefined, apiKey: string): boolean {
   if (value === undefined) return false;
   if (value.includes(apiKey)) return true;
   const escapedKey = JSON.stringify(apiKey).slice(1, -1);
-  return escapedKey !== apiKey && value.includes(escapedKey);
+  if (escapedKey !== apiKey && value.includes(escapedKey)) return true;
+  const secrets = transportSecrets.get(apiKey)?.deref();
+  if (secrets)
+    for (const secret of secrets) {
+      if (value.includes(secret)) return true;
+    }
+  return false;
 }
 
 function withheldSuffixLength(text: string, credential: string): number {
@@ -22,12 +39,17 @@ export function createSafeProgress(
 
   return (text, complete = false) => {
     if (reflectsSelectedCredential(text, apiKey)) return false;
-    const withheld = complete
-      ? 0
-      : Math.max(
-          withheldSuffixLength(text, apiKey),
-          escapedKey === apiKey ? 0 : withheldSuffixLength(text, escapedKey),
-        );
+    let withheld = 0;
+    if (!complete) {
+      withheld = Math.max(
+        withheldSuffixLength(text, apiKey),
+        withheldSuffixLength(text, escapedKey),
+      );
+      const secrets = transportSecrets.get(apiKey)?.deref();
+      if (secrets)
+        for (const secret of secrets)
+          withheld = Math.max(withheld, withheldSuffixLength(text, secret));
+    }
     const safeText = text.slice(0, text.length - withheld);
     if (!safeText.startsWith(published) || safeText.length === published.length) return true;
 

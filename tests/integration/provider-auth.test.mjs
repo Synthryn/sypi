@@ -10,6 +10,8 @@ import {
   statSync,
 } from "node:fs";
 import { createServer } from "node:http";
+import { connect } from "node:net";
+import { requestMessages } from "../../packages/runtime/src/providers/messages.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -22,6 +24,14 @@ import {
 } from "../../packages/runtime/src/providers/anthropic-subscription.ts";
 import { openaiSubscription } from "../../packages/runtime/src/providers/openai-subscription.ts";
 
+const encode = (events, escaped) =>
+  events
+    .map((value) => {
+      let data = JSON.stringify(value);
+      if (escaped) data = data.replaceAll("s", "\\u0073").replaceAll("r", "\\u0072");
+      return `event: ${value.type}\ndata: ${data}\n\n`;
+    })
+    .join("");
 const SENTINEL = "sentinel-private-token-9b9a2f7e";
 function storage() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-provider-auth-"));
@@ -396,6 +406,21 @@ test("Codex callback validates state and owner cancellation fences token publica
   try {
     const login = await auth.begin("owner", "openai-codex", binding("openai-codex"));
     assert.equal(login.callbackListening, true);
+    const malformed = await new Promise((resolve, reject) => {
+      const socket = connect(Number(new URL(redirect).port), "127.0.0.1");
+      let data = "";
+      socket.on("error", reject);
+      socket.on("data", (chunk) => {
+        data += chunk;
+      });
+      socket.on("end", () => resolve(data));
+      socket.on("connect", () =>
+        socket.write(
+          `GET //[ HTTP/1.1\r\nHost: ${new URL(redirect).host}\r\nConnection: close\r\n\r\n`,
+        ),
+      );
+    });
+    assert.match(malformed, /^HTTP\/1\.1 400 /);
     const state = new URL(login.url).searchParams.get("state");
     assert.equal((await fetch(`${redirect}?code=fixture-code&state=wrong`)).status, 400);
     assert.equal((await fetch(`${redirect}?code=fixture-code&state=${state}`)).status, 200);
@@ -403,7 +428,7 @@ test("Codex callback validates state and owner cancellation fences token publica
     await arrived;
     auth.cancelOwner("owner");
     release();
-    await assert.rejects(finish, /cancelled or expired/);
+    await assert.rejects(finish, /cancelled or expired|token exchange failed/);
     assert.deepEqual(auth.accounts(), []);
     const next = await auth.begin("owner", "openai-codex", binding("openai-codex"));
     const nextState = new URL(next.url).searchParams.get("state");
@@ -454,6 +479,7 @@ test("provider definitions retain updateable protocol shape and own vendor liter
       assert.equal(typeof value, "string");
   }
   assert.deepEqual(Object.keys(anthropicSubscription).toSorted(), [
+    "adapterEndpoint",
     "authorizeParams",
     "headers",
     "inference",
@@ -484,3 +510,155 @@ test("provider definitions retain updateable protocol shape and own vendor liter
     assert.doesNotMatch(source, /https?:\/\/|oauth-\d{4}/);
   }
 });
+
+test("account provider refuses a conflicting chat service and retains matching routing", () => {
+  const files = storage();
+  const accounts = new ProviderAccounts(files.state, files.workspace);
+  try {
+    const input = { provider: "deepseek", accountId: "test", model: "model", optionsJson: "" };
+    assert.throws(
+      () =>
+        accounts.binding({
+          ...input,
+          optionsJson: '{"chat-completions":{"service":"openai"}}',
+        }),
+      /conflicts/,
+    );
+    assert.equal(
+      accounts.binding({
+        ...input,
+        optionsJson: '{"chat-completions":{"service":"deepseek"}}',
+      }).provider,
+      "deepseek",
+    );
+  } finally {
+    accounts.auth.close();
+    rmSync(files.root, { recursive: true, force: true });
+  }
+});
+
+test("subscription transport separates adapter source from alternate inference destination", async () => {
+  const files = storage();
+  const original = anthropicSubscription.inference;
+  const destination = "https://alternate.fixture.invalid/subscription/messages";
+  let sent = false;
+  anthropicSubscription.inference = destination;
+  const accounts = new ProviderAccounts(files.state, files.workspace, async (url) => {
+    assert.equal(url, destination);
+    sent = true;
+    return new Response("ok");
+  });
+  try {
+    const record = files.store.save(binding(), tokenSet());
+    const bound = accounts.provider(record);
+    assert.equal(
+      await (
+        await bound.fetcher(anthropicSubscription.adapterEndpoint, {
+          body: "{}",
+          headers: { "x-api-key": bound.selection.apiKey },
+        })
+      ).text(),
+      "ok",
+    );
+    assert.equal(sent, true);
+  } finally {
+    anthropicSubscription.inference = original;
+    accounts.auth.close();
+    rmSync(files.root, { recursive: true, force: true });
+  }
+});
+
+for (const secretKind of ["accessToken", "refreshToken"]) {
+  for (const encoding of ["fragmented", "escaped", "tool"]) {
+    test(`real Messages adapter withholds ${encoding} ${secretKind} at decoded projections`, async () => {
+      const files = storage();
+      const tokens = tokenSet();
+      const secret = tokens[secretKind];
+      const fragments = [secret.slice(0, 11), secret.slice(11)];
+      const tool = encoding === "tool";
+      const values = [
+        {
+          type: "message_start",
+          message: {
+            id: "m",
+            type: "message",
+            role: "assistant",
+            model: "fixture-model",
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 0 },
+          },
+        },
+        {
+          type: "content_block_start",
+          index: 0,
+          content_block: tool
+            ? { type: "tool_use", id: "call", name: "lookup", input: {} }
+            : { type: "text", text: "" },
+        },
+        ...fragments.map((text, index) => ({
+          type: "content_block_delta",
+          index: 0,
+          delta: tool
+            ? {
+                type: "input_json_delta",
+                partial_json: index === 0 ? `{"value":"${text}` : `${text}"}`,
+              }
+            : { type: "text_delta", text },
+        })),
+        { type: "content_block_stop", index: 0 },
+        {
+          type: "message_delta",
+          delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null },
+          usage: { output_tokens: 1 },
+        },
+        { type: "message_stop" },
+      ];
+      let wire = encode(values, encoding === "escaped");
+      const accounts = new ProviderAccounts(
+        files.state,
+        files.workspace,
+        async () => new Response(wire, { headers: { "content-type": "text/event-stream" } }),
+      );
+      try {
+        const bound = accounts.provider(files.store.save(binding(), tokens));
+        const progress = [];
+        const request = {
+          selection: bound.selection,
+          body: { max_tokens: 64, messages: [{ role: "user", content: "hello" }] },
+          onProgress: (value) => progress.push(value),
+        };
+        const refused = await requestMessages(request, bound.fetcher);
+        assert.notEqual(refused.status, "completed");
+        assert.ok(!JSON.stringify([refused, progress]).includes(secret));
+        if (!tool) assert.deepEqual(progress, []);
+        wire = encode(
+          values.map((value) =>
+            value.type === "content_block_delta"
+              ? {
+                  ...value,
+                  delta: tool
+                    ? {
+                        type: "input_json_delta",
+                        partial_json: value.delta.partial_json
+                          .replace(fragments[0], "safe-")
+                          .replace(fragments[1], "value"),
+                      }
+                    : { type: "text_delta", text: "safe text" },
+                }
+              : value,
+          ),
+          false,
+        );
+        const permitted = await requestMessages(request, bound.fetcher);
+        assert.equal(permitted.status, "completed", JSON.stringify(permitted));
+        if (tool) assert.deepEqual({ ...permitted.toolCalls[0].input }, { value: "safe-value" });
+        else assert.equal(permitted.text, "safe textsafe text");
+      } finally {
+        accounts.auth.close();
+        rmSync(files.root, { recursive: true, force: true });
+      }
+    });
+  }
+}

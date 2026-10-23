@@ -47,7 +47,7 @@ for (const presentation of ["Full", "Minimal"] as const) {
             ? {
                 challenge: {
                   loginId: "fixture-login",
-                  url: "https://login.fixture.invalid/authorize?state=fixture-state",
+                  url: "https://login.fixture.invalid/authorize?state=fixture-state&redirect_uri=http%3A%2F%2F127.0.0.1%3A24567%2Fauth%2Fcallback",
                   callbackListening: request.account.provider === "openai-codex",
                 },
               }
@@ -133,7 +133,7 @@ for (const presentation of ["Full", "Minimal"] as const) {
       const chatgpt = calls.at(-1);
       assert.ok(chatgpt?.action === "begin");
       assert.equal(chatgpt.account.provider, "openai-codex");
-      assert.ok(renderer.screen.queryByText(/localhost:1455/));
+      assert.ok(renderer.screen.queryByText(/127\.0\.0\.1:24567\/auth\/callback/));
       await click("Back to model destinations");
       assert.equal(calls.at(-1)?.action, "cancel");
       assert.equal(view.isOpen(), false);

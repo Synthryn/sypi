@@ -28,6 +28,7 @@ interface Login {
   verifier: string;
   state: string;
   expiresAt: number;
+  abort: AbortController;
   completing?: boolean;
   code?: string;
   server?: Server;
@@ -93,6 +94,7 @@ export class ProviderAuth {
       verifier,
       state,
       expiresAt: this.clock() + 5 * 60_000,
+      abort: new AbortController(),
       timer,
     };
     this.logins.set(loginId, login);
@@ -100,7 +102,13 @@ export class ProviderAuth {
     if (provider === "openai-codex") {
       const redirect = new URL(strategy.redirect);
       const server = createServer((request, response) => {
-        const callback = new URL(request.url ?? "/", redirect.origin);
+        let callback: URL;
+        try {
+          callback = new URL(request.url ?? "/", redirect.origin);
+        } catch {
+          response.writeHead(400, { "Content-Type": "text/plain" }).end("Invalid login callback");
+          return;
+        }
         if (
           request.method !== "GET" ||
           request.headers.host !== redirect.host ||
@@ -176,14 +184,19 @@ export class ProviderAuth {
     login.server?.close();
     try {
       const strategy = this.strategies[login.provider];
-      const token = await this.token(login.provider, {
-        grant_type: "authorization_code",
-        code,
-        client_id: strategy.clientId,
-        redirect_uri: strategy.redirect,
-        code_verifier: login.verifier,
-        ...(login.provider === "anthropic" ? { state: login.state } : {}),
-      });
+      const token = await this.token(
+        login.provider,
+        {
+          grant_type: "authorization_code",
+          code,
+          client_id: strategy.clientId,
+          redirect_uri: strategy.redirect,
+          code_verifier: login.verifier,
+          ...(login.provider === "anthropic" ? { state: login.state } : {}),
+        },
+        undefined,
+        login.abort.signal,
+      );
       if (login.expiresAt <= this.clock()) throw new Error("Login cancelled or expired");
       const binding =
         login.provider === "openai-codex"
@@ -198,6 +211,7 @@ export class ProviderAuth {
     const login = this.logins.get(loginId);
     if (!login || login.owner !== owner) return;
     login.expiresAt = 0;
+    login.abort.abort();
     clearTimeout(login.timer);
     login.server?.close();
     this.logins.delete(loginId);
@@ -246,13 +260,16 @@ export class ProviderAuth {
     provider: OAuthProvider,
     fields: Record<string, string>,
     previousRefresh?: string,
+    signal?: AbortSignal,
   ): Promise<{ secret: CredentialSecret; idToken?: string }> {
     try {
       const anthropic = provider === "anthropic";
       const response = await this.fetcher(this.strategies[provider].token, {
         method: "POST",
         redirect: "error",
-        signal: AbortSignal.timeout(30_000),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+          : AbortSignal.timeout(30_000),
         headers: {
           "Content-Type": anthropic ? "application/json" : "application/x-www-form-urlencoded",
         },

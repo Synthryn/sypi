@@ -7505,12 +7505,14 @@ export async function startPrivateRuntimeApplication(
       onUserNoticeChannel: (connectionId, sendNotice) => {
         savedNoticeChannels.set(connectionId, sendNotice);
       },
-      onConnectionClosed: connectionClosed,
+      onConnectionClosed: (connectionId, principal) => {
+        accounts.auth.cancelOwner(connectionId);
+        connectionClosed(connectionId, principal);
+      },
       onConnectionSettled: (connectionId) => {
         // Login transactions belong to this authenticated UI connection only.
         savedSubscribers.delete(connectionId);
         savedNoticeChannels.delete(connectionId);
-        accounts.auth.cancelOwner(connectionId);
         profileCatalog.releaseClientDrafts(connectionId);
       },
     });

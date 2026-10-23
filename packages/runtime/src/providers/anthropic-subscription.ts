@@ -8,6 +8,7 @@ export const anthropicSubscription = {
     scopes: "org:create_api_key user:profile user:inference",
   },
   authorizeParams: { code: "true" },
+  adapterEndpoint: "https://api.anthropic.com/v1/messages",
   inference: "https://api.anthropic.com/v1/messages",
   headers: {
     "user-agent": "claude-cli/2.0.0",
