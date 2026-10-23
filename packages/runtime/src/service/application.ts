@@ -4101,7 +4101,7 @@ export async function startPrivateRuntimeApplication(
                   if (entry) {
                     await dispatchCore(
                       encodeRpcRequest("client.queue.remove", randomUUID(), {
-                        scope: entry.receipt.scope,
+                        scope: controlValue(entry.receipt.scope),
                         expectedVersion: entry.receipt.version,
                       }),
                       "user",
