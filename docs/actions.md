@@ -1,0 +1,140 @@
+# Core action inventory
+
+Full and Minimal expose the same core operations. Full calls the search entry
+**Search**; Minimal draws **Menu** (its accessible name is **Search**).
+Controls are addressed below by accessible name, including when narrow layouts
+shorten their visible text. Optional package commands and views are not core
+commands: their registrations appear in Search when enabled.
+
+## Route notation
+
+**K**: Tab/Shift+Tab to each named control, then Enter (Space also activates
+buttons). Focus text fields with Tab, type the value; lists use Up/Down,
+Home/End and Enter. **P**: click each named control; click fields and type;
+scroll lists/details with the wheel. `Search: X` means open Search/Menu, type
+`@commands X` in **Scoped search**, then select **X**. These routes do not need
+an undocumented global shortcut. Disabled actions require their displayed
+prerequisite; keyboard or mouse does not bypass runtime permission checks.
+
+The table is consumed by `apps/tui/src/app/actions.native-test.ts`: it walks
+each route in each mode against a private runtime, asserting a visible result.
+The setup column precedes the final control. The final column dismisses an
+overlay before the next independent route.
+
+| Action             | Setup                       | Control                         | Observable result                | Full keyboard | Full pointer | Minimal keyboard | Minimal pointer | Dismiss        |
+| ------------------ | --------------------------- | ------------------------------- | -------------------------------- | ------------- | ------------ | ---------------- | --------------- | -------------- |
+| `search.open`      | Session                     | Search                          | Profiles: cached names           | K             | P            | K                | P               | Close search   |
+| `profiles.open`    | Session                     | Profiles                        | Profile name                     | K             | P            | K                | P               | -              |
+| `approvals.open`   | Session                     | Approvals                       | approval                         | K             | P            | K                | P               | -              |
+| `commands.open`    | Session                     | Commands                        | Always ask                       | K             | P            | K                | P               | -              |
+| `profiles.search`  | Profiles                    | Search profile settings         | Exact-field focus is unavailable | K             | P            | K                | P               | Close search   |
+| `profiles.context` | Profiles                    | Context settings                | Context · changes are drafts     | K             | P            | K                | P               | -              |
+| `models.open`      | Search: Model destinations  | Refresh configured destinations | Model destinations               | K             | P            | K                | P               | Close          |
+| `mcp.open`         | Search: MCP preferences     | Close                           | Queue                            | K             | P            | K                | P               | -              |
+| `library.open`     | Search: Recorded identities | Refresh                         | Recorded session identities      | K             | P            | K                | P               | Close          |
+| `quit.settings`    | Session                     | Quit settings                   | Ask each time                    | K             | P            | K                | P               | Close settings |
+
+## Composer, conversation and results
+
+Both modes use K/P above unless a more specific route is given.
+
+| Operation                             | Full keyboard                                                      | Full pointer                        | Minimal keyboard | Minimal pointer |
+| ------------------------------------- | ------------------------------------------------------------------ | ----------------------------------- | ---------------- | --------------- |
+| Edit draft, multiline, paste          | Tab to Message input; type/paste; Shift+Enter newline              | Click Message input; type/paste     | Same             | Same            |
+| Submit / queue message                | Enter (default), Ctrl+Enter, or K → send                           | P → send                            | Same             | Same            |
+| Expand/collapse long draft            | F4 or K → Expand/Collapse message draft                            | P → Expand/Collapse message draft   | Same             | Same            |
+| Read earlier/later transcript entries | K → Earlier entries / Later entries; focused transcript navigation | P → Earlier entries / Later entries | Same             | Same            |
+| Follow latest transcript              | K → Live                                                           | P → Live                            | Same             | Same            |
+| Open retained result/diff             | K → Expand result tool-call ID                                     | P → Expand result tool-call ID      | Same             | Same            |
+| Page retained result/diff             | K → Previous result page / Next result page                        | P → same                            | Same             | Same            |
+| Close result                          | Escape or K → Close result                                         | P → Close result                    | Same             | Same            |
+| Inspect runtime context               | K → Runtime context details                                        | P → Runtime context details         | Same             | Same            |
+| Close runtime context                 | Escape or K → Close runtime context details                        | P → Close runtime context details   | Same             | Same            |
+| Read original                         | K → Original outputs → Request ID / Tool-call ID → Read original   | P → same                            | Same             | Same            |
+| Pin/unpin original                    | K → Pin original / Unpin original                                  | P → same                            | Same             | Same            |
+| Set original retention                | K → Original retention days → Save retention days                  | P → same                            | Same             | Same            |
+| Close originals                       | Escape or K → Close originals                                      | P → Close originals                 | Same             | Same            |
+| Inspect current admission             | Search: Current admission metadata → Preview; Close                | P through same Search route         | Same             | Same            |
+| Inspect request usage                 | K → Usage → Previous / Next → Open request; Close                  | P → same                            | Same             | Same            |
+
+## Queue, stop and exit
+
+| Operation                    | Full keyboard                                                                                   | Full pointer                | Minimal keyboard | Minimal pointer |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------- | ---------------- | --------------- |
+| Stop task and pause queue    | Escape outside overlays, or K → Stop                                                            | P → Stop                    | Same             | Same            |
+| Stop and continue queue      | Shift+Escape (configurable), or K → Stop and continue queue                                     | P → Stop and continue queue | Same             | Same            |
+| Expand/collapse narrow queue | K → Expand queue / Collapse queue                                                               | P → same                    | Same             | Same            |
+| Scroll queue                 | Tab to queue items; arrows, PageUp/PageDown, Home/End                                           | Wheel over queue items      | Same             | Same            |
+| Remove queued item           | K → Remove position                                                                             | P → Remove position         | Same             | Same            |
+| Resume suspended item        | K → Resume position                                                                             | P → Resume position         | Same             | Same            |
+| Resume paused queue          | K → Resume queue                                                                                | P → Resume queue            | Same             | Same            |
+| Quit                         | Ctrl+C or K → Quit                                                                              | P → Quit                    | Same             | Same            |
+| Exit choice                  | K → Keep running in background / Stop and quit / Cancel                                         | P → same                    | Same             | Same            |
+| Remember exit choice         | Tab to Remember my choice; Space                                                                | Click Remember my choice    | Same             | Same            |
+| Configure exit preference    | K → Quit settings → Ask each time / Keep running in background / Stop and quit → Close settings | P → same                    | Same             | Same            |
+
+Escape dismisses a foreground dialog/browser before stopping work. In the quit
+dialog it means **Stop and quit**. Stop does not undo completed effects; Resume
+is always explicit. See [keyboard details](keyboard.md).
+
+## Search and saved history
+
+| Operation                                 | Full keyboard                                                                                                           | Full pointer         | Minimal keyboard | Minimal pointer |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------- | ---------------- | --------------- |
+| Change search scope                       | K → @profiles / @sessions / @settings / @commands                                                                       | P → same             | Same             | Same            |
+| Select profile, setting or command result | Tab to results; arrows/Home/End; Enter                                                                                  | Click result         | Same             | Same            |
+| Opt in to captured-text search            | K → @sessions → Search captured assistant entries                                                                       | P → same             | Same             | Same            |
+| Close search                              | Escape or K → Close search                                                                                              | P → Close search     | Same             | Same            |
+| Browse recorded identities                | Search: Recorded identities → Filter identities on this page; Refresh / Previous / Next / Close                         | P through same route | Same             | Same            |
+| Read saved messages                       | Recorded identities → select identity → Read messages; Previous / Next / Close                                          | P through same route | Same             | Same            |
+| Choose saved admission                    | Recorded identities → select identity → Choose saved admission → select admission → Preview; Close                      | P through same route | Same             | Same            |
+| Search saved messages                     | Recorded identities → Search saved messages → fields → Search → select result → Read messages; Close                    | P through same route | Same             | Same            |
+| Filter saved sessions                     | Recorded identities → Filter recorded sessions → filter fields → Apply filters → select result; Previous / Next / Close | P through same route | Same             | Same            |
+| Preview saved reply                       | Recorded identities → select reply → Preview saved reply                                                                | P through same route | Same             | Same            |
+
+## Profile and settings actions
+
+Open **Profiles**, then use K/P for every control in the following groups. Field
+editing uses Tab/type or click/type; choice lists support arrows and click.
+All groups are available in both modes; scrolling a settings viewport is
+arrows/PageUp/PageDown or wheel. Search profile settings also routes directly to
+named fields without scrolling through unrelated sections.
+
+| Group                   | Actions and route after Profiles                                                                                                                                                                           | Full keyboard | Full pointer | Minimal keyboard | Minimal pointer |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------------ | ---------------- | --------------- |
+| Profile lifecycle       | Saved profiles; Profile name; New profile name → Create profile / Save as copy; Delete profile → confirm/cancel; Save ALL profile changes; Discard ALL profile changes; Close editor → save/discard/cancel | K             | P            | K                | P               |
+| Starter setup           | Create General / Review / Planning starter → Confirm starter grants / Skip starter grants                                                                                                                  | K             | P            | K                | P               |
+| Portable transfer       | Portable export preview; import payload → preview → confirm/cancel independent copy                                                                                                                        | K             | P            | K                | P               |
+| Recover draft           | Open profile editor; Read back draft (after an uncertain write)                                                                                                                                            | K             | P            | K                | P               |
+| Settings navigation     | Search profile settings → Search fields → matching field → Show section; Models; MCP preferences; Permissions → Grants; Context settings; section toggles                                                  | K             | P            | K                | P               |
+| Appearance              | Theme/preset; individual color fields; contrast/text display; context/usage indicators; preview; Save ALL profile changes                                                                                  | K             | P            | K                | P               |
+| Sidebar layout          | Sidebar layout → module placement/visibility, widths, collapse state → apply to draft / close                                                                                                              | K             | P            | K                | P               |
+| Inheritance             | Section source ID → Follow / Freeze / Detach / Inherit; source-order controls; conflict resolution; effective provenance                                                                                   | K             | P            | K                | P               |
+| Provider references     | Credential reference / Model reference; configured binding selection; clear local references; inherited/local detail toggle                                                                                | K             | P            | K                | P               |
+| Instructions and Skills | Edit instructions; follow/freeze/detach/inherit sources; Skill choices; Preview composed instructions → scroll → Back to instructions                                                                      | K             | P            | K                | P               |
+| Context policy          | Warning threshold → Apply warning threshold; Context compaction/boundary/method; Custom summary prompt → Apply summary prompt; Context follow/freeze/detach/inherit                                        | K             | P            | K                | P               |
+| Plugin configuration    | Package namespaces and inheritance; Review plugin execution order → JSON list → Apply plugin order to draft                                                                                                | K             | P            | K                | P               |
+| Grants                  | Permissions → Grants → select grant → Revoke; refresh/close                                                                                                                                                | K             | P            | K                | P               |
+
+## Providers, MCP, approvals and packages
+
+Each named choice/control below uses K/P in **both Full and Minimal**, including
+confirmation and recovery controls. Account/model choices require configuration;
+missing capabilities are disclosed, never granted by navigation.
+
+| Group                         | Entry and actions                                                                                                                                                                                                                  | Full keyboard | Full pointer | Minimal keyboard | Minimal pointer |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------------ | ---------------- | --------------- |
+| Model destinations            | Search: Model destinations → Search configured destinations; select configured destination; Previous/Next destination; refresh configured destinations; list reported models; select destination for draft; Read back draft; Close | K             | P            | K                | P               |
+| Provider login                | Model destinations → Provider login → provider/route selection → credential or device fields → submit/poll/cancel; disconnect/revoke account; close                                                                                | K             | P            | K                | P               |
+| MCP preferences               | Search: MCP preferences → inherited/local mode; server/tool preferences → apply/clear draft; refresh/close                                                                                                                         | K             | P            | K                | P               |
+| File, MCP and package consent | Approvals → select pending operation → disclosure scroll → Deny / Allow Once / Always allow for this Workspace / Always Allow, where offered; Stop current task                                                                    | K             | P            | K                | P               |
+| Command consent               | Commands → disclosure scroll → approve/deny exact command; mode Always ask / Auto-approve / Approve all (danger); reviewer settings; grant revocation; recovery; Stop current task                                                 | K             | P            | K                | P               |
+| Context consent               | Context compaction → Compact now / Continue without compaction / Cancel (offered choices); Stop task                                                                                                                               | K             | P            | K                | P               |
+| Managed packages              | Plugins → inspect package → review impact → approve installation/update/removal; enable/disable; drain/cancel removal; refresh/close                                                                                               | K             | P            | K                | P               |
+| Network destinations          | Plugins → network destination settings → edit/set/remove destination                                                                                                                                                               | K             | P            | K                | P               |
+| Optional contributions        | Search → registered command; package view controls; restore default layout                                                                                                                                                         | K             | P            | K                | P               |
+| Onboarding                    | Starter/import/blank selection; provider/model/login; common settings; optional packages; Back/Next; Jump right in                                                                                                                 | K             | P            | K                | P               |
+
+This inventory describes routes, not extra authorization or automatic recovery.
+Original retrieval never reruns a tool, a profile switch does not rewrite admitted
+work, and unavailable/expired originals are not empty successful results.
