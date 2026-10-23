@@ -569,9 +569,9 @@ for (const presentation of ["full", "minimal"] as const) {
               await click("Browse optional packages");
               await wait(
                 () =>
-                  !!renderer.screen.getByRole("button", {
+                  !!renderer.screen.queryByRole("button", {
                     name: "goal@0.1.0 · Official (bundled catalog) — unsigned",
-                  }).node,
+                  })?.node,
                 "bundled browse",
               );
               await click("goal@0.1.0 · Official (bundled catalog) — unsigned");

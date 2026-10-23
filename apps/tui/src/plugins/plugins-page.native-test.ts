@@ -144,6 +144,7 @@ async function fixture(
 async function click(renderer: ComponentTestRenderer, name: string) {
   const receipt = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
   assert.ok(receipt.ok, inspect(receipt, { depth: 5 }));
+  assert.equal(receipt.value.pointer?.activated, true, renderer.screen.captureText());
   await renderer.user.idle();
 }
 async function reviewLocal({ renderer, artifactPath }: Fixture) {
@@ -241,7 +242,7 @@ void test("disable and remove report truthful states", async () => {
     await reviewLocal(input);
     await click(renderer, "Approve reviewed installation");
     await click(renderer, "Disable");
-    assert.equal(management.list().packages[0]?.enabled, false);
+    assert.equal(management.list().packages[0]?.enabled, false, renderer.screen.captureText());
     assert.equal(management.list().packages[0]?.state, "disabled");
     assert.match(renderer.screen.captureText(), /source: project/u);
     await click(renderer, "Enable");
