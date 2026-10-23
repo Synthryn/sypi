@@ -300,13 +300,19 @@ export class PluginCommandDispatcher {
       await Promise.all(retained.flatMap((run) => (run.cancelQueued ? [run.cancelQueued()] : [])));
     }
     if (cancel) for (const loop of loops) loop.cancel();
-    await Promise.all([...loops.map((loop) => loop.done), ...retained.map((run) => run.done)]);
+    await Promise.all([
+      ...loops.map((loop) => loop.done),
+      ...retained.map((run) => run.done),
+      this.children.settle(instanceId, cancel),
+    ]);
   }
   retainsLoop(instanceId: string): boolean {
     return (
+      this.children.retains(instanceId) ||
       [...this.admittedCustomizations.values()].some((records) =>
         records.some(({ binding }) => binding.instance.instanceId === instanceId),
-      ) || [...this.loopOperations].some((id) => this.operations.get(id)?.instanceId === instanceId)
+      ) ||
+      [...this.loopOperations].some((id) => this.operations.get(id)?.instanceId === instanceId)
     );
   }
   private toolConsent:
@@ -781,6 +787,17 @@ export class PluginCommandDispatcher {
       instance.generation !== scope.generation
     )
       throw new EffectRefusal("stale-scope");
+    const childCapabilities: readonly EffectCapability[] =
+      this.loopOperations.has(scope.operationId) || this.toolOperations.has(scope.operationId)
+        ? [
+            "child.roles",
+            "child.status",
+            "child.await",
+            "child.start",
+            "child.cancel",
+            "child.handoff",
+          ]
+        : [];
     return {
       instance,
       configRevision: scope.configRevision,
@@ -790,7 +807,7 @@ export class PluginCommandDispatcher {
       deadline,
       purpose: "invocation",
       admittedConfig: operation.owner.admittedConfig,
-      permissionCeiling: operation.owner.permissionCeiling,
+      permissionCeiling: [...operation.owner.permissionCeiling, ...childCapabilities],
       registryLease: operation.registryLease,
       ...(operation.contributionId ? { contributionId: operation.contributionId } : {}),
       ...(this.loopOperations.has(scope.operationId)
@@ -799,6 +816,7 @@ export class PluginCommandDispatcher {
             requestedCapabilities: [],
             permissionCeiling: [
               ...operation.owner.permissionCeiling,
+              ...childCapabilities,
               "model.request" as const,
               "tool.call" as const,
             ],

@@ -60,6 +60,12 @@ export interface ChildWorkSnapshot {
   readonly result: null | { readonly revision: string; readonly text: string };
   readonly handoffs?: readonly ChildHandoffReceipt[];
 }
+export interface ChildWorkStatus extends Pick<
+  ChildWorkSnapshot,
+  "child" | "parent" | "lifecycle" | "outcome" | "retirement"
+> {
+  readonly roleLabel: string;
+}
 export type ChildWorkEffect =
   | { readonly kind: "child.roles"; readonly parentRunId: string }
   | {
@@ -161,4 +167,32 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
     default:
       return false;
   }
+}
+
+export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
+  const ref = (candidate: unknown) =>
+    object(candidate) &&
+    keys(candidate, ["identity", "submissionId", "execution"]) &&
+    id(candidate["submissionId"]) &&
+    object(candidate["identity"]) &&
+    keys(candidate["identity"], ["runtimeId", "historyId", "sessionId"]) &&
+    Object.values(candidate["identity"]).every(id) &&
+    object(candidate["execution"]) &&
+    keys(candidate["execution"], ["profileId", "runId", "generation", "configRevision"]) &&
+    Object.values(candidate["execution"]).every(id);
+  return (
+    object(value) &&
+    keys(value, ["child", "parent", "roleLabel", "lifecycle", "outcome", "retirement"]) &&
+    ref(value["child"]) &&
+    ref(value["parent"]) &&
+    typeof value["roleLabel"] === "string" &&
+    value["roleLabel"].length <= 256 &&
+    typeof value["lifecycle"] === "string" &&
+    ["queued", "running", "stopping", "terminal"].includes(value["lifecycle"]) &&
+    (value["outcome"] === null ||
+      (typeof value["outcome"] === "string" &&
+        ["completed", "denied", "failed", "interrupted", "unknown"].includes(value["outcome"]))) &&
+    typeof value["retirement"] === "string" &&
+    ["active", "requested", "quiescent", "unknown"].includes(value["retirement"])
+  );
 }

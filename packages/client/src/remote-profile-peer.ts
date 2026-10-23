@@ -1,3 +1,4 @@
+import { isChildWorkStatus } from "../../protocol/src/child-work-contract.ts";
 import {
   isPluginExecutionOrder,
   type PluginOrderEntry,
@@ -814,6 +815,8 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     !Array.isArray(value["rows"]) ||
     !Array.isArray(value["approvals"]) ||
     !Array.isArray(value["waitingApprovals"]) ||
+    (value["children"] !== undefined &&
+      (!Array.isArray(value["children"]) || !value["children"].every(isChildWorkStatus))) ||
     value["rows"].some((row: unknown) => {
       if (!record(row) || !record(row["scope"]) || !record(row["scope"]["identity"])) return true;
       const identity = row["scope"]["identity"];

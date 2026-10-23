@@ -4,15 +4,44 @@ import type {
   PluginHostJson,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { RuntimeChildWork } from "../sessions/child-work.ts";
+import type { PluginGenerationRegistry } from "./generations.ts";
 import { EffectRefusal, type EffectBackend, type EffectBackendContext } from "./effects.ts";
 
 /** Child effects retain the admitted run and contribution, never a package-supplied owner. */
 export class PluginChildBackend implements EffectBackend {
   readonly capMs = 120000;
   private owner: RuntimeChildWork | undefined;
-  bind(owner: RuntimeChildWork): void {
+  private generations: PluginGenerationRegistry | undefined;
+  private readonly fenced = new Set<string>();
+  private readonly admitting = new Map<string, Set<Promise<void>>>();
+  private readonly active = new Map<
+    string,
+    {
+      instanceId: string;
+      parentRunId: string;
+      done: Promise<unknown>;
+    }
+  >();
+  bind(owner: RuntimeChildWork, generations: PluginGenerationRegistry): void {
     if (this.owner) throw new Error("child owner is already bound");
     this.owner = owner;
+    this.generations = generations;
+  }
+  retains(instanceId: string): boolean {
+    return [...this.active.values()].some((entry) => entry.instanceId === instanceId);
+  }
+  async settle(instanceId: string, cancel: boolean): Promise<void> {
+    this.fenced.add(instanceId);
+    const admitting = this.admitting.get(instanceId);
+    if (admitting) await Promise.all(admitting);
+    const active = [...this.active].filter(([, entry]) => entry.instanceId === instanceId);
+    if (cancel && this.owner) {
+      const owner = this.owner;
+      await Promise.all(
+        active.map(([runId, entry]) => owner.retireChild(entry.parentRunId, runId, true)),
+      );
+    }
+    await Promise.all(active.map(([, entry]) => entry.done));
   }
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
     const { occurrence } = context;
@@ -38,9 +67,52 @@ export class PluginChildBackend implements EffectBackend {
           case "child.roles":
             value = owner.roles(effect.parentRunId, caller);
             break;
-          case "child.start":
-            value = await owner.start(effect, caller, () => context.assertCurrent());
+          case "child.start": {
+            const instanceId = occurrence.instance.instanceId;
+            if (this.fenced.has(instanceId)) throw new EffectRefusal("stale-instance");
+            const lease = this.generations?.acquire(
+              occurrence.instance.generation,
+              "invocation",
+              context.actionId,
+            );
+            let finishAdmission!: () => void;
+            const admission = new Promise<void>((resolve) => {
+              finishAdmission = resolve;
+            });
+            let pending = this.admitting.get(instanceId);
+            if (!pending) {
+              pending = new Set();
+              this.admitting.set(instanceId, pending);
+            }
+            pending.add(admission);
+            let retained = false;
+            try {
+              const snapshot = await owner.start(effect, caller, () => context.assertCurrent());
+              const runId = snapshot.child.execution.runId;
+              value = snapshot;
+              if (!this.active.has(runId) && snapshot.retirement !== "quiescent") {
+                const done = owner.retireChild(effect.parentRunId, runId).then(() => {
+                  this.active.delete(runId);
+                  lease?.release();
+                  return undefined;
+                });
+                this.active.set(runId, {
+                  instanceId: occurrence.instance.instanceId,
+                  parentRunId: effect.parentRunId,
+                  done,
+                });
+                // Lifecycle settlement observes this rejection and retains unknown ownership.
+                void done.catch(() => {});
+                retained = true;
+              }
+            } finally {
+              if (!retained) lease?.release();
+              pending.delete(admission);
+              if (pending.size === 0) this.admitting.delete(instanceId);
+              finishAdmission();
+            }
             break;
+          }
           case "child.status":
             value = await owner.snapshot(effect.parentRunId, effect.childRunId, caller);
             break;

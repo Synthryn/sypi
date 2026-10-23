@@ -225,3 +225,22 @@ conversation sequence fences request membership: an already captured provider
 request never gains a later handoff, while subsequent requests in the parent's
 conversation include accepted receipts. Reopening retains receipts without
 restarting work or replaying a handoff effect.
+
+The managed effect channel separately negotiates `host.child-work.v1`. Its
+`child.roles`, `child.start`, `child.status`, `child.await`, `child.cancel`, and
+`child.handoff` effects are exported through `sypi/sdk/host`. The host binds them
+to the admitted parent and invoking contribution; initialization and observers
+cannot supply a parent identity to create work. A start returns its durable
+reference without waiting for the child. Await releases provider capacity and
+remains subject to the occurrence deadline. Cancellation is a request, not proof
+of retirement.
+
+`pluginConfiguration.hostChildWork` freezes explicit role bindings and limits at
+parent admission. Non-null role effort must match a supported effort configured
+on that role's explicit provider binding; unsupported effort and missing bindings
+are refused, never replaced by the parent's account. Parent and child provider
+streams share the configured `providerRequests` bound. Ordinary root submissions
+remain FIFO, with one root family executing at a time; children do not re-enter
+that root queue. Parent completion joins its children, and Stop cancels its family.
+Package lifecycle settlement retains admitted child generations until observed
+quiescence; unknown retirement remains reconciliation-required.

@@ -3,6 +3,7 @@ export class ProviderPermits {
   private active = 0;
   private readonly waiting: {
     signal: AbortSignal | undefined;
+    capacity: number;
     grant(): void;
     reject(reason: unknown): void;
     abort(): void;
@@ -13,15 +14,20 @@ export class ProviderPermits {
       throw new TypeError("invalid provider capacity");
     this.capacity = capacity;
   }
-  private acquire(signal: AbortSignal | undefined): Promise<() => void> {
+  private drain(): void {
+    while (this.waiting[0] && this.active < this.waiting[0].capacity) this.waiting.shift()?.grant();
+  }
+  private acquire(signal: AbortSignal | undefined, capacity: number): Promise<() => void> {
     if (signal?.aborted) return Promise.reject(signal.reason);
     return new Promise((resolve, reject) => {
       const entry = {
         signal,
+        capacity,
         reject,
         abort: () => {
           const index = this.waiting.indexOf(entry);
           if (index >= 0) this.waiting.splice(index, 1);
+          this.drain();
           reject(signal?.reason);
         },
         grant: () => {
@@ -32,22 +38,23 @@ export class ProviderPermits {
             if (released) return;
             released = true;
             this.active--;
-            const next = this.waiting.shift();
-            next?.grant();
+            this.drain();
           });
         },
       };
-      if (this.active < this.capacity) entry.grant();
+      if (this.waiting.length === 0 && this.active < capacity) entry.grant();
       else {
         this.waiting.push(entry);
         signal?.addEventListener("abort", entry.abort, { once: true });
       }
     });
   }
-  wrap(fetcher: typeof fetch): typeof fetch {
+  wrap(fetcher: typeof fetch, capacity = this.capacity): typeof fetch {
+    if (!Number.isSafeInteger(capacity) || capacity < 1)
+      throw new TypeError("invalid provider capacity");
     return async (input, init) => {
       const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-      const release = await this.acquire(signal ?? undefined);
+      const release = await this.acquire(signal ?? undefined, capacity);
       try {
         const response = await fetcher(input, init);
         if (!response.body) {

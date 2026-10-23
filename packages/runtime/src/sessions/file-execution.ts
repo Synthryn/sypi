@@ -556,7 +556,7 @@ export class RuntimeFileExecutionOwner {
             ...parent.admission.profile.profile.sections.pluginConfiguration,
             values: {
               ...parent.admission.profile.profile.sections.pluginConfiguration.values,
-              hostChildWork: { roles: [] },
+              hostChildWork: { ...configured, roles: [] } as unknown as ControlValue,
             },
           },
         },

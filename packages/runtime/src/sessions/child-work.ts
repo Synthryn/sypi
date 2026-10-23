@@ -51,6 +51,7 @@ export interface ChildExecutionOutcome {
 interface ChildWorkOwnerOptions {
   readonly runtime: RuntimeFileExecutionOwner;
   readonly journal: QueueJournal & { readonly children: ChildWorkStore };
+  readonly validateRole?: (role: ChildRoleBinding) => void;
   readonly execute: (
     admitted: Admitted,
     role: ChildRoleBinding,
@@ -157,6 +158,7 @@ export class RuntimeChildWork {
         role.tools.some((target) => !family.tools.some((offer) => isDeepStrictEqual(offer, target)))
       )
         throw new EffectRefusal("not-authorized", "child tools exceed original parent authority");
+      this.input.validateRole?.(role);
       const queued = [...family.children.values()].filter(
         (entry) => entry.snapshot.lifecycle === "queued",
       ).length;
@@ -329,6 +331,14 @@ export class RuntimeChildWork {
     const entry = this.family(effect.parentRunId).children.get(effect.childRunId);
     if (!entry) throw new EffectRefusal("stale-scope");
     entry.controller.abort();
+    if (entry.snapshot.lifecycle !== "terminal") {
+      entry.snapshot = {
+        ...entry.snapshot,
+        lifecycle: entry.snapshot.lifecycle === "queued" ? "queued" : "stopping",
+        retirement: "requested",
+      };
+      this.input.publish(entry.snapshot);
+    }
     return entry.snapshot;
   }
   async awaitChild(
@@ -337,8 +347,9 @@ export class RuntimeChildWork {
     caller: ChildCaller,
     signal: AbortSignal,
   ): Promise<ChildWorkSnapshot> {
+    const family = this.family(parentRunId);
     await this.snapshot(parentRunId, childRunId, caller);
-    const entry = this.family(parentRunId).children.get(childRunId);
+    const entry = family.children.get(childRunId);
     if (!entry) throw new EffectRefusal("stale-scope");
     signal.throwIfAborted();
     let abort!: () => void;
@@ -401,12 +412,36 @@ export class RuntimeChildWork {
       return receipt;
     });
   }
+  async retireChild(
+    parentRunId: string,
+    childRunId: string,
+    cancel = false,
+  ): Promise<ChildWorkSnapshot> {
+    const family = this.families.get(parentRunId);
+    const entry = family?.children.get(childRunId);
+    if (!entry) throw new EffectRefusal("stale-scope");
+    if (cancel) entry.controller.abort();
+    await entry.done.promise;
+    if (entry.snapshot.retirement !== "quiescent")
+      throw new Error("child retirement is unknown; reconciliation required");
+    return entry.snapshot;
+  }
   stop(runId: string): void {
     const family = this.families.get(runId);
     if (!family) return;
     family.stopping = true;
     family.accepting = false;
-    for (const entry of family.children.values()) entry.controller.abort();
+    for (const entry of family.children.values()) {
+      entry.controller.abort();
+      if (entry.snapshot.lifecycle !== "terminal") {
+        entry.snapshot = {
+          ...entry.snapshot,
+          lifecycle: entry.snapshot.lifecycle === "queued" ? "queued" : "stopping",
+          retirement: "requested",
+        };
+        this.input.publish(entry.snapshot);
+      }
+    }
     this.promote(family);
   }
   async join(runId: string): Promise<void> {

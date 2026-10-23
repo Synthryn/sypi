@@ -1050,6 +1050,35 @@ it("validates shared queue ownership and preserves cancelled terminal rows", () 
   expect(() => privateRuntimeQueue({ ...queue, rows: [{ ...queue.rows[0], scope: {} }] })).toThrow(
     "invalid queue",
   );
+  const ref = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "parent" },
+    submissionId: "submission",
+    execution: {
+      profileId: "profile",
+      runId: "parent-run",
+      generation: "generation",
+      configRevision: "revision",
+    },
+  };
+  const child = {
+    parent: ref,
+    child: {
+      ...ref,
+      identity: { ...ref.identity, sessionId: "child" },
+      execution: { ...ref.execution, runId: "child-run" },
+    },
+    roleLabel: "Review",
+    lifecycle: "terminal",
+    outcome: "unknown",
+    retirement: "unknown",
+  };
+  expect(privateRuntimeQueue({ ...queue, children: [child] }).children).toEqual([child]);
+  expect(() => privateRuntimeQueue({ ...queue, children: [{ ...child, parent: {} }] })).toThrow(
+    "invalid queue",
+  );
+  expect(() =>
+    privateRuntimeQueue({ ...queue, children: [{ ...child, outcome: "stopped" }] }),
+  ).toThrow("invalid queue");
 });
 
 it("grant decisions and revocations preserve displayed offer identity", async () => {

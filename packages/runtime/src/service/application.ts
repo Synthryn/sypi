@@ -1,3 +1,11 @@
+import type {
+  ChildRoleBinding,
+  ChildWorkSnapshot,
+  ChildWorkStatus,
+} from "../../../protocol/src/child-work-contract.ts";
+import { RuntimeChildWork } from "../sessions/child-work.ts";
+import { ProviderPermits } from "../sessions/provider-permits.ts";
+import { resolveChildWork } from "../profiles/child-work.ts";
 import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
 import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
 import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
@@ -67,6 +75,7 @@ import {
   INITIAL_REQUEST_ID,
   CONTINUATION_REQUEST_ID,
   LOOP_REQUEST_PREFIX as RESPONSES_REQUEST_PREFIX,
+  toolDefinitionsWithDescriptions,
 } from "../agent/file-turn.ts";
 import { LOOP_REQUEST_PREFIX as MESSAGES_REQUEST_PREFIX } from "../agent/messages-file-turn.ts";
 import { LOOP_REQUEST_PREFIX as GENERATE_REQUEST_PREFIX } from "../agent/generate-content-file-turn.ts";
@@ -398,6 +407,7 @@ export interface PrivateRuntimeSnapshot {
       readonly approvalId: string;
       readonly target: ControlValue;
     }[];
+    readonly children?: readonly ChildWorkStatus[];
     readonly rows: readonly {
       readonly scope: JournalScope;
       readonly admissionSequence: string;
@@ -1082,6 +1092,29 @@ function providerBindingForReferences(
       provider.modelReference === modelReference,
   );
 }
+function assertChildProviderBinding(
+  role: ChildRoleBinding,
+  providers: readonly PrivateRuntimeProvider[],
+): void {
+  const binding = providerBindingForReferences(
+    role.credentialReference,
+    role.modelReference,
+    providers,
+  );
+  if (!binding) throw new TypeError("explicit child provider binding is unavailable");
+  let effort: unknown;
+  if (binding.kind === "meta-responses") effort = binding.selection.metaOptions?.reasoning?.effort;
+  else if (binding.kind === "chat-completions") {
+    effort =
+      binding.thinking?.effort ??
+      binding.cerebras?.reasoningEffort ??
+      binding.groq?.reasoningEffort ??
+      binding.fireworks?.reasoningEffort ??
+      binding.moonshot?.reasoningEffort;
+  }
+  if (role.effort !== null && role.effort !== effort)
+    throw new TypeError("child effort is not supported by the explicit provider binding");
+}
 
 function providerBindingSummaries(
   providers: readonly PrivateRuntimeProvider[],
@@ -1391,8 +1424,8 @@ function initialSession(
   stateDirectory: string,
   profile: ProfileDefinition,
   canSubmit: boolean,
+  identity: EventHistoryIdentity = sessionIdentity(stateDirectory, profile.id),
 ): SessionContext {
-  const identity = sessionIdentity(stateDirectory, profile.id);
   const execution = Object.freeze({
     profileId: profile.id,
     runId: randomUUID(),
@@ -1954,6 +1987,7 @@ export async function startPrivateRuntimeApplication(
   >();
   const visibleQueue = new Map<string, JournalQueueReceipt>();
   const recentTerminal = new Map<string, JournalQueueReceipt>();
+  const childSnapshots = new Map<string, ChildWorkSnapshot>();
   function indexQueue(receipt: JournalQueueReceipt): void {
     const key = JSON.stringify(receipt.scope);
     if (
@@ -1984,6 +2018,13 @@ export async function startPrivateRuntimeApplication(
         for (const receipt of page.receipts) {
           queue.set(JSON.stringify(receipt.scope), { receipt });
           indexQueue(receipt);
+          const child = receipt.enqueue.child;
+          if (child) {
+            for (const snapshot of await journal.children.read(
+              child.snapshot.parent.execution.runId,
+            ))
+              childSnapshots.set(snapshot.child.execution.runId, snapshot);
+          }
         }
         afterSequence = page.nextSequence;
       } while (afterSequence !== undefined);
@@ -2378,6 +2419,16 @@ export async function startPrivateRuntimeApplication(
         entry.receipt ? [] : [{ approvalId, target: entry.target }],
       ),
       controller: queueController,
+      children: [...childSnapshots.values()].map(
+        ({ child, parent, role, lifecycle, outcome, retirement }) => ({
+          child,
+          parent,
+          roleLabel: role.label,
+          lifecycle,
+          outcome,
+          retirement,
+        }),
+      ),
       rows: receipts.map(queueRow),
     };
   }
@@ -3036,6 +3087,7 @@ export async function startPrivateRuntimeApplication(
     publishQueue();
     const startedStopping = !active.controller.signal.aborted;
     if (startedStopping) active.controller.abort();
+    childWork.stop(active.execution.runId);
     for (const [approvalId, entry] of approvalRecords) {
       if (!entry.receipt && sameExecution(entry.execution, active.execution))
         await commitApproval(approvalId, entry.target, "cancelled");
@@ -3123,6 +3175,10 @@ export async function startPrivateRuntimeApplication(
     commandPolicyConfigured: options.commandPolicy !== undefined,
     generations: () => options.pluginRoute?.dispatcher.generations,
     captureCustomization: (snapshot) => {
+      for (const role of resolveChildWork(
+        snapshot.profile.sections.pluginConfiguration.values["hostChildWork"],
+      ).roles)
+        assertChildProviderBinding(role, providers);
       const resolved = resolvePluginCustomization(
         snapshot.profile,
         options.pluginRoute?.dispatcher.discover(snapshot.profile.profileId) ?? [],
@@ -3148,6 +3204,89 @@ export async function startPrivateRuntimeApplication(
       isRevokedNow: (...grantIds) => grantIds.some((grantId) => revokedFileGrantIds.has(grantId)),
     } satisfies ManagedFileOwnerPort,
   });
+  const providerPermits = new ProviderPermits(2);
+  const childWork = new RuntimeChildWork({
+    runtime,
+    validateRole: (role) => assertChildProviderBinding(role, providers),
+    journal,
+    publish: (snapshot) => {
+      childSnapshots.set(snapshot.child.execution.runId, snapshot);
+      publishQueue();
+    },
+    execute: async (admitted, role, signal) => {
+      const childSession = initialSession(
+        stateDirectory,
+        {
+          id: admitted.execution.profileId,
+          displayName: role.label,
+          revision: admitted.execution.configRevision,
+          sections: {},
+        },
+        false,
+        admitted.admission.scope.identity,
+      );
+      appendEvent(childSession, {
+        kind: "submission.accepted",
+        clientId: admitted.admission.scope.clientId,
+        submissionId: admitted.admission.scope.submissionId,
+        disposition: "queued",
+        execution: admitted.execution,
+      });
+      const parentRunId =
+        admitted.admission.receipt.queue?.enqueue.child?.snapshot.parent.execution.runId;
+      const parent = [...activeTurns.values()].find((turn) => turn.execution.runId === parentRunId);
+      if (!parent) throw new Error("admitted child parent is unavailable");
+      const family = childFamilies.get(parent.execution.runId);
+      if (!family) throw new Error("admitted child configuration is unavailable");
+      const narrowed = family.tools.filter((tool) =>
+        role.tools.some((target) =>
+          "plugin" in tool
+            ? target.kind === "extension" &&
+              target.reference.registrationId === tool.plugin.registrationId &&
+              target.reference.expectedRevision === tool.plugin.registrationRevision
+            : target.kind === "mcp" &&
+              target.selectionId === tool.alias &&
+              target.toolId === tool.entry.descriptor["name"],
+        ),
+      );
+      await executeQueued(
+        childSession,
+        admitted,
+        parent.connectionId,
+        fanout,
+        family.approval,
+        narrowed,
+        signal,
+      );
+      const view = views
+        .loadSessionView(admitted.admission.scope.identity)
+        .find((entry) => entry.submissionId === admitted.admission.scope.submissionId);
+      return {
+        outcome:
+          view?.status === "completed"
+            ? "completed"
+            : view?.status === "stopped"
+              ? "interrupted"
+              : !view || view.status === "reconciliation-required"
+                ? "unknown"
+                : "failed",
+        text: view?.status === "completed" ? (view.text ?? null) : null,
+        retirement: !view || view.status === "reconciliation-required" ? "unknown" : "quiescent",
+      };
+    },
+  });
+  const childFamilies = new Map<
+    string,
+    {
+      tools: readonly SelectedModelTool[];
+      approval: RuntimeCommandApprovalOptions;
+    }
+  >();
+  if (options.pluginRoute)
+    options.pluginRoute.dispatcher.children.bind(
+      childWork,
+      options.pluginRoute.dispatcher.generations,
+    );
   let service: PrivateLocalService | undefined;
   type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
   async function executeQueued(
@@ -3157,6 +3296,7 @@ export async function startPrivateRuntimeApplication(
     sendFrame: (frame: Uint8Array) => boolean,
     approvalSettingsForRequest: RuntimeCommandApprovalOptions,
     mcpTools?: readonly SelectedModelTool[],
+    childSignal?: AbortSignal,
   ): Promise<void> {
     if (generatedConversationProfiles.has(current.execution.profileId))
       registerPrivateConversationOrigin(admitted, {
@@ -3266,6 +3406,12 @@ export async function startPrivateRuntimeApplication(
       provider: selectedProvider,
     };
     activeTurns.set(activeTurn.submissionId, activeTurn);
+    let childStop: Promise<boolean> | undefined;
+    const stopChild = () => {
+      childStop = stopActiveTurn(activeTurn);
+    };
+    childSignal?.addEventListener("abort", stopChild, { once: true });
+    if (childSignal?.aborted) stopChild();
     approvalChannels.set(actualExecution.runId, {
       sendFrame,
       signal: activeTurn.controller.signal,
@@ -3387,7 +3533,11 @@ export async function startPrivateRuntimeApplication(
           execution: usage.execution,
           calls: usage.calls,
         }),
-      fetcher: selectedProvider.fetcher,
+      fetcher: providerPermits.wrap(
+        selectedProvider.fetcher,
+        resolveChildWork(admittedProfile.sections.pluginConfiguration.values["hostChildWork"])
+          .limits.providerRequests,
+      ),
       ...(selectedProvider.toolDescriptions === undefined
         ? {}
         : { toolDescriptions: selectedProvider.toolDescriptions }),
@@ -3395,8 +3545,42 @@ export async function startPrivateRuntimeApplication(
       signal: activeTurn.controller.signal,
     };
     const turnPeer = createRuntimeClientPeer({ ...peerOptions, ...selection });
+    const root = admitted.admission.receipt.queue?.enqueue.child === undefined;
     try {
+      if (root) {
+        childFamilies.set(actualExecution.runId, {
+          tools: mcpTools ?? [],
+          approval: approvalSettingsForRequest,
+        });
+        childWork.bind(admitted, [
+          ...toolDefinitionsWithDescriptions(
+            captureFileToolDescriptions(undefined, selection.selection.apiKey || "\0"),
+            admitted.tools.write !== undefined,
+            commandExecutor !== undefined,
+            admitted.skillResources !== undefined,
+            "openai",
+          ).map((definition) => {
+            const name = (definition as ControlObject)["name"];
+            if (typeof name !== "string") throw new Error("builtin tool has no name");
+            return { kind: "core" as const, id: name };
+          }),
+          ...(mcpTools ?? []).map((tool) => {
+            if ("plugin" in tool)
+              return {
+                kind: "extension" as const,
+                reference: {
+                  registrationId: tool.plugin.registrationId,
+                  expectedRevision: tool.plugin.registrationRevision,
+                },
+              };
+            const name = tool.entry.descriptor["name"];
+            if (typeof name !== "string") throw new Error("selected tool has no name");
+            return { kind: "mcp" as const, selectionId: tool.alias, toolId: name };
+          }),
+        ]);
+      }
       await turnPeer.runAdmitted(admitted);
+      if (root) await childWork.join(actualExecution.runId);
     } catch {
       outcome = {
         identity: current.identity,
@@ -3408,6 +3592,17 @@ export async function startPrivateRuntimeApplication(
       };
     } finally {
       turnPeer.dispose();
+      if (root) {
+        childWork.stop(actualExecution.runId);
+        try {
+          await childWork.join(actualExecution.runId);
+        } catch {
+          outcome = undefined;
+        }
+        childFamilies.delete(actualExecution.runId);
+      }
+      childSignal?.removeEventListener("abort", stopChild);
+      await childStop;
       approvalChannels.delete(actualExecution.runId);
       commandApprovalChannels.delete(actualExecution.runId);
       if (activeTurns.get(activeTurn.submissionId) === activeTurn)
