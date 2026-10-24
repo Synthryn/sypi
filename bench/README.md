@@ -19,6 +19,8 @@ Inputs:
 - `SYPI_PERF_PHASE=measure` (default): start a real runtime, authenticate the native
   client, render the selected `SYPI_PERF_PRESENTATION=full|minimal`, type during
   controlled SSE bursts, stop a held response, then allow a real file-read request.
+  The continuation must contain the actual `read-fixture` tool result with completed
+  read status and the exact file sentinel; a denied/failed read cannot certify a sample.
 - `SYPI_PERF_PHASE=library`: create 300 independently admitted recorded sessions,
   page their real catalog, render/refresh/filter the native Library and search
   saved messages. Run once per prepared fixture; seeding is excluded from the

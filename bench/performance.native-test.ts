@@ -36,6 +36,8 @@ const record = (metric: string, value: unknown) => {
 const chunk = (delta: object, finish_reason: string | null = null) =>
   `data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", created: 1, model: "fixture", choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
 let behavior: "stream" | "approval" | "complete" = "complete";
+let awaitingReadResult = false;
+let readResultVerified = false;
 let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
 let fetchStarted = 0;
 let firstBytes = 0;
@@ -50,6 +52,23 @@ const provider = {
   selection: { accountId: "fixture", apiKey: "offline-only", model: "fixture" },
   fetcher: async (_input: unknown, init?: RequestInit) => {
     fetchStarted = performance.now();
+    if (awaitingReadResult) {
+      const body = init?.body;
+      assert.ok(typeof body === "string", "read continuation must contain a request body");
+      const request = object(JSON.parse(body));
+      assert.ok(Array.isArray(request["messages"]));
+      const message = object(request["messages"].at(-1));
+      assert.equal(message["role"], "tool");
+      assert.equal(message["tool_call_id"], "read-fixture");
+      const content = message["content"];
+      assert.ok(typeof content === "string");
+      const output = object(JSON.parse(content));
+      assert.equal(output["status"], "completed");
+      assert.equal(output["operation"], "read");
+      assert.equal(output["text"], "benchmark retained read\n");
+      awaitingReadResult = false;
+      readResultVerified = true;
+    }
     const stream = new ReadableStream<Uint8Array>({
       start(next) {
         controller = next;
@@ -70,6 +89,7 @@ const provider = {
           );
         } else if (behavior === "approval") {
           behavior = "complete";
+          awaitingReadResult = true;
           next.enqueue(
             encoder.encode(
               chunk(
@@ -413,6 +433,7 @@ await test(
               await peer.decideApproval(approval, "allow-once");
               record("approvalRpcMs", performance.now() - decision);
               assert.equal((await completed)["status"], "completed");
+              assert.ok(readResultVerified, "approval sample requires a successful sentinel read");
               record("approvalToTerminalMs", performance.now() - decision);
               record("approvalToProviderFetchMs", fetchStarted - decision);
               record("approvalProviderWaitMs", providerCompleted - fetchStarted);
