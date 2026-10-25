@@ -153,6 +153,7 @@ export function createPluginRuntime(input: {
   const endedHosts = new WeakSet<ProcessPluginHost>();
   const disabled = new Set<string>();
   const disableFailures = new Map<string, string[]>();
+  const retirementFailures = new Map<string, { instance: PluginHostInstance; failure: string }>();
   const removing = new Map<string, GraphRevision["packages"][number]>();
   const enabled = (instance: PluginHostInstance) =>
     !disabled.has(packageKey(instance.package.origin, instance.package.id)) &&
@@ -269,14 +270,27 @@ export function createPluginRuntime(input: {
           targets.map((target) => events.settleConnection(target.instance.instanceId)),
         );
         await generations.whenDrained(generation);
+        const failures: string[] = [];
         for (const target of targets) {
-          const result = await target.host.shutdown("drained");
-          if (!["complete", "not_started"].includes(result.cleanup.status))
-            throw new Error(`obsolete host cleanup ${result.cleanup.status}`);
-          hosts.delete(target.instance.instanceId);
-          dispatcher.unbind(target.instance.instanceId);
-          removal.unbind(target.instance.instanceId);
+          const { instance: retiredInstance } = target;
+          try {
+            const result = await target.host.shutdown("drained");
+            if (!["complete", "not_started"].includes(result.cleanup.status))
+              throw new Error(`obsolete host cleanup ${result.cleanup.status}`);
+            retirementFailures.delete(retiredInstance.instanceId);
+            hosts.delete(retiredInstance.instanceId);
+            dispatcher.unbind(retiredInstance.instanceId);
+            removal.unbind(retiredInstance.instanceId);
+          } catch (error) {
+            const failure = `${retiredInstance.package.origin}/${retiredInstance.package.id} ${retiredInstance.instanceId} generation ${retiredInstance.generation}: ${String(error)}`;
+            retirementFailures.set(retiredInstance.instanceId, {
+              instance: retiredInstance,
+              failure,
+            });
+            failures.push(failure);
+          }
         }
+        if (failures.length) throw new Error(failures.join("; "));
         generations.retire(generation);
         retirements.delete(generation);
       })();
@@ -562,8 +576,15 @@ export function createPluginRuntime(input: {
       events,
     },
     status(origin, id) {
-      const failures = disableFailures.get(packageKey(origin, id));
-      if (failures?.length) return { state: "failed", remaining: failures };
+      const failures = [
+        ...(disableFailures.get(packageKey(origin, id)) ?? []),
+        ...[...retirementFailures.values()]
+          .filter(
+            ({ instance }) => instance.package.origin === origin && instance.package.id === id,
+          )
+          .map(({ failure }) => failure),
+      ];
+      if (failures.length) return { state: "failed", remaining: failures };
       if (disabled.has(packageKey(origin, id))) return { state: "disabled", remaining: [] };
       const current = store.currentGraphRevisionForAdmission().revision;
       const selected = [...hosts.values()].filter(
@@ -572,6 +593,17 @@ export function createPluginRuntime(input: {
           instance.package.id === id &&
           instance.generation === current,
       );
+      if (
+        !selected.length &&
+        !input
+          .profiles()
+          .some((profile) =>
+            profile.packages.some(
+              (item) => item.origin === origin && item.packageId === id && item.enabled,
+            ),
+          )
+      )
+        return { state: "disabled", remaining: [] };
       const remaining = selected.flatMap((target) => {
         const status = target.host.removalStatus();
         if (endedHosts.has(target.host)) return [status.failure ?? "host process stopped"];

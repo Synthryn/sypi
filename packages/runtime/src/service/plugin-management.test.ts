@@ -499,10 +499,13 @@ async function managedFixture(
       },
     });
   } finally {
-    await runtime.close();
-    await journal.close();
-    makePluginFixtureWritable(root);
-    rmSync(root, { recursive: true, force: true });
+    try {
+      await runtime.close();
+    } finally {
+      await journal.close();
+      makePluginFixtureWritable(root);
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 }
 
@@ -1029,6 +1032,122 @@ it("incomplete removal remains listed with retained resources and retries withou
       remaining: [],
     });
     expect(management.list().packages).toEqual([]);
+  });
+});
+
+it("profile disable reports obsolete-host cleanup uncertainty instead of clean disabled status", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
+    const started = vi.spyOn(ProcessPluginHost, "start");
+    const originalShutdown = Object.getOwnPropertyDescriptor(
+      ProcessPluginHost.prototype,
+      "shutdown",
+    )?.value as ProcessPluginHost["shutdown"] | undefined;
+    if (!originalShutdown) throw new Error("shutdown implementation missing");
+    const shutdown = vi.spyOn(ProcessPluginHost.prototype, "shutdown");
+    const uncertain = new Map<ProcessPluginHost, "incomplete" | "unknown">();
+    shutdown.mockImplementation(async function (this: ProcessPluginHost, reason) {
+      // Close the actual fixture-owned process before injecting the cleanup receipt boundary.
+      const result = await originalShutdown.call(this, reason);
+      const status = uncertain.get(this);
+      if (status === "unknown")
+        return {
+          ...result,
+          cleanup: {
+            ...result.cleanup,
+            status,
+            scope: "posix-process-group-only",
+            groupEmpty: null,
+          },
+        };
+      if (status === "incomplete")
+        return {
+          ...result,
+          cleanup: {
+            ...result.cleanup,
+            status,
+            scope: "posix-process-group-only",
+            groupEmpty: false,
+          },
+        };
+      return result;
+    });
+    try {
+      const review = await management.review("user", artifactPath, sha256);
+      await management.approve("user", review.reviewId);
+      const source = join(artifactPath, "..", "source");
+      const manifestPath = join(source, "plugin-manifest.json");
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+      manifest.identity.id = "control";
+      writeFileSync(manifestPath, JSON.stringify(manifest));
+      const controlPath = join(source, "..", "control.tgz");
+      c({ cwd: source, gzip: true, sync: true, file: controlPath }, [
+        "plugin-manifest.json",
+        "peer.mjs",
+      ]);
+      const digest = `sha256:${createHash("sha256").update(readFileSync(controlPath)).digest("hex")}`;
+      for (const profile of profiles)
+        profile.packages.push({ origin: "fixture", packageId: "control", enabled: true });
+      const control = await management.review("user", controlPath, digest);
+      const installed = await management.approve("user", control.reviewId);
+      const bindings = started.mock.calls
+        .map(([input], index) => ({ input, index }))
+        .filter(
+          ({ input }) =>
+            input.instance.generation === installed.generation &&
+            input.instance.package.id === "managed",
+        );
+      expect(bindings).toHaveLength(2);
+      for (const [index, binding] of bindings.entries()) {
+        const startedHost = started.mock.results[binding.index];
+        if (!startedHost || startedHost.type !== "return") throw new Error("host did not start");
+        uncertain.set(await startedHost.value, index ? "unknown" : "incomplete");
+      }
+      for (const profile of profiles)
+        profile.packages = profile.packages.filter(({ packageId }) => packageId === "control");
+      await expect(runtime.refresh()).rejects.toThrow("obsolete host cleanup");
+      const failed = management
+        .list()
+        .packages.find(({ binding }) => binding.manifest.identity.id === "managed");
+      if (!failed) throw new Error("managed package missing");
+      expect(failed).toMatchObject({ state: "failed" });
+      expect(failed.remaining).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining("obsolete host cleanup incomplete"),
+          expect.stringContaining("obsolete host cleanup unknown"),
+        ]),
+      );
+      for (const failure of failed.remaining) {
+        expect(failure).toContain("fixture/managed");
+        expect(failure).toContain(`generation ${installed.generation}`);
+      }
+      expect(
+        management
+          .list()
+          .packages.find(({ binding }) => binding.manifest.identity.id === "control"),
+      ).toMatchObject({ state: "active", remaining: [] });
+      // A fresh current host must not erase either old instance's debt.
+      const profile = profiles[0];
+      if (!profile) throw new Error("profile missing");
+      profile.packages.push({ origin: "fixture", packageId: "managed", enabled: true });
+      await expect(runtime.refresh()).rejects.toThrow("obsolete host cleanup");
+      expect(
+        management
+          .list()
+          .packages.find(({ binding }) => binding.manifest.identity.id === "managed"),
+      ).toMatchObject({
+        state: "failed",
+        remaining: failed.remaining,
+      });
+      expect(runtime.dispatcher.discover("profile").length).toBeGreaterThan(0);
+    } finally {
+      shutdown.mockRestore();
+      started.mockRestore();
+      // Keep expected retirement refusal local; the fixture still closes real hosts and storage.
+      const close = runtime.close.bind(runtime);
+      runtime.close = async () => {
+        await expect(close()).rejects.toThrow("obsolete host cleanup");
+      };
+    }
   });
 });
 

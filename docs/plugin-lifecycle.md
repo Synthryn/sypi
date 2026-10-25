@@ -73,6 +73,11 @@ Project enablement overrides global enablement, including false. Clearing an ove
 resumes inheritance. Enablement is a preference, not installation approval or an
 authority grant. Live state is reported separately as `active`, `disabled`, `failed`,
 or `removal-incomplete`; an unavailable live-host status is never reported active.
+A graph with no enabled profile binding has no expected host and reports `disabled`;
+explicit cleanup failures remain `failed` even when no profile enables the package.
+Obsolete-host cleanup debt retains its exact package, instance and generation attribution.
+Reenabling or replacing the current generation does not clear unresolved old-host debt
+or mark unaffected packages failed.
 Disable and removal RPCs retain their completion response, but do not hold the
 connection reader while admitted work drains. Consent and Stop requests on the
 same authenticated connection remain available until that work settles.
