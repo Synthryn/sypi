@@ -68,6 +68,12 @@ export const declarations: readonly ContributionDescriptor[] = [
     root,
     actionHandler,
   },
+  {
+    kind: "notification",
+    contributionId: "session-status",
+    severity: "info",
+    fallback: { kind: "text", text: "Session notification status" },
+  },
   ...(
     [
       "run.settled",
@@ -75,6 +81,12 @@ export const declarations: readonly ContributionDescriptor[] = [
       "approval.resolved",
       "run.blocked",
       "compaction.waiting",
+      "child.finished",
+      "child.failed",
+      "session.opened",
+      "session.closed",
+      "session.attached",
+      "session.detached",
     ] as const
   ).map((phase) => ({
     kind: "observer" as const,
@@ -99,6 +111,7 @@ export class NotificationConsumer {
     readonly instance: PluginHostInstance,
     private readonly request: Request,
     private readonly view: { registrationId: string; revision: string },
+    private readonly sessionStatus: { registrationId: string; revision: string },
     private readonly now = Date.now,
   ) {
     this.policy = {
@@ -110,6 +123,8 @@ export class NotificationConsumer {
         "run.blocked",
         "approval.waiting",
         "compaction.waiting",
+        "child.finished",
+        "child.failed",
       ],
       channels: ["terminal", "native"],
       priority: "normal",
@@ -219,6 +234,43 @@ export class NotificationConsumer {
       throw new Error("Invalid presentation revision");
     this.viewRevisions.set(key, result["revision"]);
   }
+  private async publishSession(params: PluginHostObserveParams) {
+    if (params.event.context.kind !== "session") return;
+    const { runtimeId, historyId, sessionId } = params.event.context;
+    const key = JSON.stringify([runtimeId, historyId, sessionId]);
+    const value = await this.effect(params.occurrenceId, {
+      kind: "presentation.publish",
+      registrationId: this.sessionStatus.registrationId,
+      expectedRevision: this.viewRevisions.get(key) ?? this.sessionStatus.revision,
+      delivery: {
+        kind: "notification",
+        target: { identity: { runtimeId, historyId, sessionId }, operationId: null },
+        execution: {
+          profileId: params.origin.profileId,
+          configRevision: params.origin.configRevision,
+          generation: this.instance.generation,
+          runId: null,
+        },
+        key: {
+          origin: this.instance.package.origin,
+          packageId: this.instance.package.id,
+          contributionId: "session-status",
+          generation: this.instance.generation,
+        },
+        severity: "info",
+        text: this.status,
+      },
+    });
+    if (
+      !value ||
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      !("revision" in value) ||
+      typeof value["revision"] !== "string"
+    )
+      throw new Error("Invalid presentation revision");
+    this.viewRevisions.set(key, value["revision"]);
+  }
   async command(occurrenceId: string, scope: PluginHostScope, preferences?: unknown) {
     try {
       await this.load(occurrenceId);
@@ -287,12 +339,12 @@ export class NotificationConsumer {
   async observe(params: PluginHostObserveParams) {
     const { event, origin } = params;
     if (
-      event.context.kind !== "operation" ||
       origin.profileId !== this.instance.profileId ||
-      origin.submissionId === null
+      (event.context.kind !== "operation" && event.context.kind !== "session")
     )
       return;
-    const scope = event.context.scope;
+    const scope = event.context.kind === "operation" ? event.context.scope : undefined;
+    const identity = event.context.kind === "operation" ? event.context.scope : event.context;
     if (
       event.phase === "approval.waiting" &&
       event.relatedId &&
@@ -306,7 +358,7 @@ export class NotificationConsumer {
           model.resolveApproval(origin.profileId, event.relatedId);
       }
       this.status = "Approval resolved";
-      await this.publish(params.occurrenceId, scope);
+      if (scope) await this.publish(params.occurrenceId, scope);
       return;
     }
     let nativeFailure: string | undefined;
@@ -321,33 +373,44 @@ export class NotificationConsumer {
               : null
           : event.phase === "approval.waiting" ||
               event.phase === "run.blocked" ||
-              event.phase === "compaction.waiting"
+              event.phase === "compaction.waiting" ||
+              event.phase === "child.finished" ||
+              event.phase === "child.failed" ||
+              event.phase === "session.opened" ||
+              event.phase === "session.closed" ||
+              event.phase === "session.attached" ||
+              event.phase === "session.detached"
             ? event.phase
             : null;
       if (kind === null) return;
+      if (scope && origin.submissionId === null) return;
       const source: NotificationSource = validateNotificationPayload("source", {
         eventId: event.eventId,
         revision: event.revision,
         identity: {
-          runtimeId: scope.runtimeId,
-          historyId: scope.historyId,
-          sessionId: scope.sessionId,
+          runtimeId: identity.runtimeId,
+          historyId: identity.historyId,
+          sessionId: identity.sessionId,
         },
-        origin: {
-          kind: "run",
-          execution: {
-            profileId: origin.profileId,
-            runId: scope.runId,
-            generation: scope.generation,
-            configRevision: origin.configRevision,
-          },
-          submissionId: origin.submissionId,
-        },
+        origin: scope
+          ? {
+              kind: "run",
+              execution: {
+                profileId: origin.profileId,
+                runId: scope.runId,
+                generation: scope.generation,
+                configRevision: origin.configRevision,
+              },
+              submissionId: origin.submissionId,
+            }
+          : { kind: "session", profileId: origin.profileId, configRevision: origin.configRevision },
         kind,
-        relatedId:
-          kind === "run.completed" || kind === "run.failed" ? origin.submissionId : event.relatedId,
-        state:
-          kind === "run.completed" ? "completed" : kind === "run.failed" ? "failed" : "pending",
+        relatedId: kind.startsWith("session.")
+          ? null
+          : kind === "run.completed" || kind === "run.failed"
+            ? origin.submissionId
+            : event.relatedId,
+        state: event.outcome,
       });
       const projection = projectNotificationPolicy(
         source,
@@ -440,7 +503,8 @@ export class NotificationConsumer {
             this.pendingApprovals.has(source.relatedId))
             ? "approval"
             : source.kind,
-          source.kind === "run.blocked" && !this.pendingApprovals.has(source.relatedId ?? "")
+          source.kind.startsWith("session.") ||
+          (source.kind === "run.blocked" && !this.pendingApprovals.has(source.relatedId ?? ""))
             ? source.eventId
             : source.relatedId,
           destination.id,
@@ -478,7 +542,8 @@ export class NotificationConsumer {
       this.status = String(error);
     }
     if (nativeFailure) this.status += `; native delivery failed: ${nativeFailure}`;
-    await this.publish(params.occurrenceId, scope);
+    if (scope) await this.publish(params.occurrenceId, scope);
+    else await this.publishSession(params);
   }
   close(subscriptionId: string) {
     for (const model of this.models.values()) model.endSubscription(subscriptionId, "disposed");

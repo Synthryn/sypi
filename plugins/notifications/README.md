@@ -36,6 +36,11 @@ runner closure must include the installed `node_modules/sypi/dist` JavaScript
 identities, not only the root dependencies. Installing alone does not create the
 notification archive consumed by the integration fixtures.
 
+The subagents application tests also install this archive and exercise both child
+terminal outcomes through the real hosts and a consented loopback webhook. Their
+failed-child fixture uses an explicit provider rejection: a transport exception
+has an unknown outcome and must not be relabeled as a failed child.
+
 The runtime process-host factory supplies `SYPI_PLUGIN_PACKAGE` as the JSON
 serialized authenticated `instance.package` (including the reviewed archive
 SHA-256), and `SYPI_PLUGIN_REGISTRY_REVISION` as the registration base revision.
@@ -52,8 +57,14 @@ are the client's responsibility). The command also accepts
 `profileId`, `triggers`, `channels`, `priority`, `quietHours`, and
 `externalDestinationId` (null unless the external channel is selected). Channels
 are `terminal`, `native`, and `external`; triggers include `run.completed`,
-`run.failed`, `run.blocked`, `approval.waiting`, and `compaction.waiting`. Defaults
-select all five and the terminal/native channels. Quiet hours use an explicit IANA `timeZone`
+`run.failed`, `run.blocked`, `approval.waiting`, `compaction.waiting`,
+`child.finished`, `child.failed`, and `session.opened/closed/attached/detached`.
+Defaults select the seven non-session triggers and the terminal/native channels.
+Session lifecycle triggers are opt-in, observed even when no run is admitted.
+Their terminal status uses a non-interactive session-owned notification (null
+operation/run IDs), including suppression and native/external delivery failures.
+It never borrows an earlier run or exposes run-bound preference actions.
+Quiet hours use an explicit IANA `timeZone`
 plus `startMinute` and `endMinute` (0–1439); equal endpoints disable quiet hours,
 and wrapping midnight is supported. No priority bypasses quiet hours.
 
@@ -115,4 +126,11 @@ The host publishes `compaction.waiting` when an admitted request offers compacti
 consent, using that request's original profile/run/configuration identity. It is
 independent of approval-related `run.blocked`. The real paired `approval.waiting`
 and `run.blocked` publication produces one external alert per approval identity;
-unrelated blocked events remain distinct. There is no child-finished trigger.
+unrelated blocked events remain distinct. Child completion/failure is published
+once on transition to terminal, owned by the original parent admission, with the
+child run ID as related identity. A later handoff cannot send the alert again.
+Denied children count as failed; stopped/unknown children are not reported as
+success or failure. These summaries contain no child transcript. Session lifecycle
+events retain the host's captured session/profile identity; distinct attach/detach
+occurrences remain distinct while repeated delivery of one event is deduplicated.
+Quiet hours and destination consent apply equally to child and session events.

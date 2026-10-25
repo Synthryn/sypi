@@ -232,8 +232,10 @@ initialized = (async () => {
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results[1];
   if (!view) throw new Error("Missing notifications view registration");
-  consumer = new NotificationConsumer(handshake.instance, request, view);
-  for (const registration of described.results.slice(2))
+  const sessionStatus = described.results[2];
+  if (!sessionStatus) throw new Error("Missing session notification registration");
+  consumer = new NotificationConsumer(handshake.instance, request, view, sessionStatus);
+  for (const registration of described.results.slice(3))
     await request("host.events.subscribe", {
       instanceId,
       registrationId: registration.registrationId,

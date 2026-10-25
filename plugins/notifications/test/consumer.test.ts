@@ -65,7 +65,7 @@ async function fixture(
     presentation: PluginPresentationBackend;
     observe(
       this: void,
-      phase: "run.settled" | "approval.waiting" | "approval.resolved",
+      phase: "run.settled" | "approval.waiting" | "approval.resolved" | "session.attached",
       eventId: string,
     ): Promise<unknown>;
     command(this: void, preferences?: unknown): Promise<unknown>;
@@ -237,6 +237,7 @@ async function fixture(
     "presentation.publish",
     "state.read",
     "state.write",
+    "network.request",
   ] as const;
   const ledger = new PluginEffectLedger(
     {
@@ -250,6 +251,17 @@ async function fixture(
       "state.compare-exchange": state,
       "presentation.publish": presentation,
       "desktop.submit": createDesktopBackend({ platform: "darwin", osascriptPath: executable }),
+      "network.request": {
+        capMs: 1000,
+        async prepare() {
+          return {
+            async dispatch() {
+              return { statusCode: 503 };
+            },
+            release() {},
+          };
+        },
+      },
     },
     undefined,
     mode,
@@ -308,6 +320,13 @@ async function fixture(
         }),
       captureObservation: (p, deadline) => ({
         ...capture(p.event.context.kind === "operation" ? p.event.context.scope : scope, deadline),
+        ...(p.event.context.kind === "session"
+          ? {
+              identity: p.event.context,
+              operationId: null,
+              runId: null,
+            }
+          : {}),
         purpose: "observation",
       }),
     });
@@ -372,11 +391,19 @@ async function fixture(
             origin: {
               profileId: scope.profileId,
               configRevision: scope.configRevision,
-              submissionId: "warmup",
+              submissionId: phase === "session.attached" ? null : "warmup",
             },
             event: {
               phase,
-              context: { kind: "operation", scope },
+              context:
+                phase === "session.attached"
+                  ? {
+                      kind: "session",
+                      runtimeId: scope.runtimeId,
+                      historyId: scope.historyId,
+                      sessionId: scope.sessionId,
+                    }
+                  : { kind: "operation", scope },
               eventId,
               revision: "1",
               outcome: phase === "approval.waiting" ? "pending" : "completed",
@@ -470,6 +497,54 @@ it("denied desktop permission refuses delivery with a permitted control", async 
     deny(false);
     await observe("run.settled", "allowed");
     expect(delivered()).toEqual(["Run completed"]);
+  });
+});
+it("session notifications publish owned terminal status, suppression and delivery failures through the host", async () => {
+  await fixture(async ({ observe, delivered, command, scope, deny, presentation }) => {
+    const policy = {
+      revision: "session",
+      profileId: scope.profileId,
+      triggers: ["session.attached"],
+      channels: ["terminal", "native"],
+      priority: "normal",
+      quietHours: null,
+      externalDestinationId: null,
+    };
+    const status = () =>
+      presentation.snapshot().find(({ delivery }) => delivery.kind === "notification")?.delivery;
+    await command(policy);
+    await observe("session.attached", "session-permitted");
+    expect(delivered()).toEqual(["Session attached"]);
+    expect(status()).toMatchObject({
+      kind: "notification",
+      target: {
+        identity: {
+          runtimeId: scope.runtimeId,
+          historyId: scope.historyId,
+          sessionId: scope.sessionId,
+        },
+        operationId: null,
+      },
+      execution: { profileId: scope.profileId, configRevision: scope.configRevision, runId: null },
+      text: expect.stringContaining("Session attached"),
+    });
+    await command({ ...policy, triggers: [] });
+    await observe("session.attached", "session-suppressed");
+    expect(delivered()).toEqual(["Session attached"]);
+    expect(status()).toMatchObject({ text: expect.stringContaining("Suppressed:") });
+    await command(policy);
+    deny(true);
+    await observe("session.attached", "session-native-denied");
+    expect(delivered()).toEqual(["Session attached"]);
+    expect(status()).toMatchObject({ text: expect.stringContaining("native delivery failed:") });
+    await command({
+      ...policy,
+      channels: ["terminal", "external"],
+      externalDestinationId: "alerts",
+      destinations: [{ id: "alerts", revision: "destination", adapter: "webhook" }],
+    });
+    await observe("session.attached", "session-external-failed");
+    expect(status()).toMatchObject({ text: expect.stringContaining("External delivery failed") });
   });
 });
 it("approval waiting produces one high-priority notification and resolution clears it", async () => {

@@ -115,6 +115,7 @@ it("external adapters require destination consent, report failures, suppress qui
       instance,
       request,
       { registrationId: "view", revision: "initial" },
+      { registrationId: "session-status", revision: "initial" },
       () => Date.UTC(2026, 0, 1, 12),
     );
     const scope = {
@@ -129,11 +130,7 @@ it("external adapters require destination consent, report failures, suppress qui
     };
     const observe = (
       id: string,
-      phase:
-        | "run.settled"
-        | "approval.waiting"
-        | "run.blocked"
-        | "compaction.waiting" = "run.settled",
+      phase: PluginHostObserveParams["event"]["phase"] = "run.settled",
       outcome: "completed" | "failed" | "pending" = "completed",
       relatedId = id,
       submissionId = id,
@@ -144,10 +141,21 @@ it("external adapters require destination consent, report failures, suppress qui
         observationId: id,
         subscriptionId: "subscription",
         sequence: String(++serial),
-        origin: { profileId: "profile", configRevision: "config", submissionId },
+        origin: {
+          profileId: "profile",
+          configRevision: "config",
+          submissionId: phase.startsWith("session.") ? null : submissionId,
+        },
         event: {
           phase,
-          context: { kind: "operation", scope },
+          context: phase.startsWith("session.")
+            ? {
+                kind: "session",
+                runtimeId: scope.runtimeId,
+                historyId: scope.historyId,
+                sessionId: scope.sessionId,
+              }
+            : { kind: "operation", scope },
           eventId: id,
           revision: "event-revision",
           outcome,
@@ -235,6 +243,45 @@ it("external adapters require destination consent, report failures, suppress qui
     expect(received).toHaveLength(7);
     expect(JSON.parse(received[5]?.body ?? "null").eventId).toBe("blocked-first");
     expect(JSON.parse(received[6]?.body ?? "null").eventId).toBe("blocked-second");
+    const phases = [
+      "child.finished",
+      "child.failed",
+      "session.opened",
+      "session.closed",
+      "session.attached",
+      "session.detached",
+    ] as const;
+    preferences = { ...(preferences as Record<string, unknown>), triggers: phases };
+    for (const phase of phases) {
+      const before = received.length;
+      const outcome = phase === "child.failed" ? "failed" : "completed";
+      await observe(
+        phase,
+        phase,
+        outcome,
+        phase.startsWith("session.") ? "" : "child-run",
+        "parent",
+      );
+      expect(received).toHaveLength(before + 1);
+      expect(JSON.parse(received[before]?.body ?? "null")).toMatchObject({ event: phase });
+      await observe(
+        phase,
+        phase,
+        outcome,
+        phase.startsWith("session.") ? "" : "child-run",
+        "parent",
+      );
+      expect(received).toHaveLength(before + 1);
+      preferences = {
+        ...(preferences as Record<string, unknown>),
+        quietHours: { timeZone: "UTC", startMinute: 660, endMinute: 780 },
+      };
+      await observe(`${phase}-quiet`, phase, outcome, "another-child", "parent");
+      expect(received).toHaveLength(before + 1);
+      preferences = { ...(preferences as Record<string, unknown>), quietHours: null };
+      await observe(`${phase}-next`, phase, outcome, "another-child", "parent");
+      expect(received).toHaveLength(before + 2);
+    }
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>

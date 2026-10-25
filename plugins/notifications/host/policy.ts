@@ -23,6 +23,8 @@ const templates: Record<NotificationKind, readonly [string, string]> = {
   "run.completed": ["Run completed", "Open the session to review the result."],
   "run.failed": ["Run failed", "Open the session to review the failure."],
   "run.blocked": ["Run blocked", "Open the session to review what is needed."],
+  "child.finished": ["Child finished", "Open the parent session to review the child result."],
+  "child.failed": ["Child failed", "Open the parent session to review the child failure."],
   "compaction.waiting": ["Compaction requested", "Open Context to review the pending compaction."],
   "session.opened": ["Session opened", "A session was opened."],
   "session.closed": ["Session closed", "A session was closed."],

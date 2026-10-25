@@ -82,6 +82,8 @@ const sourceKind = choice(
   "run.completed",
   "run.failed",
   "run.blocked",
+  "child.finished",
+  "child.failed",
   "session.opened",
   "session.closed",
   "session.attached",
@@ -116,9 +118,9 @@ const source: typeof sourceShape = (input) => {
     if (value.origin.kind !== "run" || value.relatedId === null) return invalid();
     const terminal = value.kind === "run.completed" || value.kind === "run.failed";
     const state =
-      value.kind === "run.completed"
+      value.kind === "run.completed" || value.kind === "child.finished"
         ? "completed"
-        : value.kind === "run.failed"
+        : value.kind === "run.failed" || value.kind === "child.failed"
           ? "failed"
           : "pending";
     if (value.state !== state || (terminal && value.relatedId !== value.origin.submissionId))
@@ -134,7 +136,7 @@ const quietHours = object({
 const policyShape = object({
   revision: id,
   profileId: id,
-  triggers: list(sourceKind, 9, true),
+  triggers: list(sourceKind, 11, true),
   channels: list(channel, 3, true),
   priority,
   quietHours: nullable(quietHours),

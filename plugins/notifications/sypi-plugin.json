@@ -26,6 +26,12 @@
     { "event": "approval.waiting", "activation": "on-demand" },
     { "event": "approval.resolved", "activation": "on-demand" },
     { "event": "compaction.waiting", "activation": "on-demand" },
+    { "event": "child.finished", "activation": "on-demand" },
+    { "event": "child.failed", "activation": "on-demand" },
+    { "event": "session.opened", "activation": "on-demand" },
+    { "event": "session.closed", "activation": "on-demand" },
+    { "event": "session.attached", "activation": "on-demand" },
+    { "event": "session.detached", "activation": "on-demand" },
     { "event": "run.blocked", "activation": "on-demand" }
   ],
   "ui": { "portable": true, "surfaces": ["session-panel"], "layouts": [] },

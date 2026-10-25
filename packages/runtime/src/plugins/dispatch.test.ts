@@ -217,9 +217,14 @@ it("declared command dispatch preserves owner while stale and undeclared calls r
   }
 }, 10000);
 
-it.each(["historyId", "sessionId"] as const)(
-  "presentation refuses a different %s beside the authenticated target",
-  async (field) => {
+it.each([
+  ["historyId", "run"],
+  ["sessionId", "run"],
+  ["historyId", "session"],
+  ["sessionId", "session"],
+] as const)(
+  "presentation refuses a different %s beside the authenticated %s target",
+  async (field, owner) => {
     const mode: ContributionMode = {
       protocol: { major: 1, minor: 1 },
       features: [
@@ -278,8 +283,8 @@ it.each(["historyId", "sessionId"] as const)(
     const occurrenceId = ledger.issue({
       instance,
       identity,
-      operationId: "operation",
-      runId: "run",
+      operationId: owner === "run" ? "operation" : null,
+      runId: owner === "run" ? "run" : null,
       permissionMode: "declared",
       requestedCapabilities: ["presentation.publish"],
       permissionCeiling: ["presentation.publish"],
@@ -299,12 +304,12 @@ it.each(["historyId", "sessionId"] as const)(
           expectedRevision,
           delivery: {
             kind: "notification",
-            target: { identity: target, operationId: "operation" },
+            target: { identity: target, operationId: owner === "run" ? "operation" : null },
             execution: {
               profileId: instance.profileId,
               generation: instance.generation,
               configRevision: instance.configRevision,
-              runId: "run",
+              runId: owner === "run" ? "run" : null,
             },
             key: record.key,
             severity: "info",

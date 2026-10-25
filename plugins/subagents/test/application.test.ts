@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { promisify } from "node:util";
+import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -26,6 +29,7 @@ import { createRemoteProfilePeer } from "../../../packages/client/src/remote-pro
 import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
 import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process-host.ts";
 import { PluginEffectLedger } from "../../../packages/runtime/src/plugins/effects.ts";
+import { PluginEventPublisher } from "../../../packages/runtime/src/plugins/hooks.ts";
 import { ProfileDraftCatalog } from "../../../packages/runtime/src/profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../../../packages/runtime/src/sessions/file-execution.ts";
 import { SessionViewStore } from "../../../packages/runtime/src/storage/session-views.ts";
@@ -79,6 +83,7 @@ async function fixture(
   cancelOnAdmission = false,
   executeCommand = false,
   invalidCodeConfig = false,
+  childFailure = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-subagents-package-")));
   const workspaceDirectory = join(root, "workspace");
@@ -231,6 +236,17 @@ async function fixture(
           if (typeof init?.body !== "string") throw new Error("Expected serialized provider body");
           childMessages.push(init.body);
           started.resolve();
+          if (childFailure)
+            return new Response(
+              JSON.stringify({
+                type: "error",
+                error: {
+                  type: "invalid_request_error",
+                  message: "Fixture child provider failure",
+                },
+              }),
+              { status: 400, headers: { "content-type": "application/json" } },
+            );
           if (executeCommand && !init.body.includes("tool_result")) {
             return reply({
               type: "tool_use",
@@ -265,9 +281,11 @@ async function fixture(
       },
     ],
   };
+  let contributionFailure: unknown;
   let app: PrivateRuntimeApplication;
   let client: PrivateLocalConnection;
   let detach: (() => Promise<void>) | undefined;
+  let attach!: () => Promise<void>;
   let detachApproval: (() => void) | undefined;
   async function rpc(method: string, params: ControlObject = {}) {
     const response = parseRpcEnvelope(
@@ -285,18 +303,29 @@ async function fixture(
       clientInstanceId: "subagents-user",
     });
     await rpc("client.profile.select", { profileId: "profile" });
-    const opened = (await rpc("client.runtime.open")) as unknown as PrivateRuntimeSnapshot;
-    const replay = replayEventProjection(new TextEncoder().encode(opened.frame), []);
-    if (replay.status !== "applied") throw new Error("Invalid runtime snapshot");
-    const peer = createPluginClient(client, portableContributionMode);
-    detach = await peer.subscribeContributions(
-      { attachmentId: "subagents-panel", identity: replay.projection.identity, afterCursor: "0" },
-      () => {},
-      (error) => {
-        throw error;
-      },
-    );
+    // Selection opens an editor draft; do not retain it across managed installation writes.
     const profilePeer = createRemoteProfilePeer(client);
+    await profilePeer.openProfileEditor("profile");
+    const guard = profilePeer.getProfileEditorState("profile")?.guard;
+    if (!guard) throw new Error("Missing profile draft guard");
+    expect(await profilePeer.discardProfileEditor("profile", guard)).toMatchObject({
+      result: { status: "discarded" },
+    });
+    const peer = createPluginClient(client, portableContributionMode);
+    attach = async () => {
+      const opened = (await rpc("client.runtime.open")) as unknown as PrivateRuntimeSnapshot;
+      const replay = replayEventProjection(new TextEncoder().encode(opened.frame), []);
+      if (replay.status !== "applied") throw new Error("Invalid runtime snapshot");
+      detach = await peer.subscribeContributions(
+        { attachmentId: "subagents-panel", identity: replay.projection.identity, afterCursor: "0" },
+        () => {},
+        (error) => {
+          contributionFailure = error;
+          throw error;
+        },
+      );
+    };
+    await attach();
     detachApproval = profilePeer.onPluginApproval((approval) => {
       approvals.push(approval);
       void profilePeer.decidePluginApproval(approval, "allow-once");
@@ -314,14 +343,27 @@ async function fixture(
     family: "plugin",
     capability: "tool.invoke",
   });
+  // Installation changes the captured registry/configuration; attach to the new snapshot.
+  await detach?.();
+  detach = undefined;
   try {
     await rpc("client.plugins.approve", { reviewId: review.reviewId });
+    await attach();
   } catch (error) {
-    await closeConnection();
+    let failure = error;
+    try {
+      await closeConnection();
+    } catch (cleanupError) {
+      failure = new Error(
+        `Approval failed: ${String(error)}; contribution: ${String(contributionFailure)}; cleanup failed: ${String(cleanupError)}`,
+      );
+    }
     calls.mockRestore();
+    profiles.mockRestore();
+    submissions.mockRestore();
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
-    throw error;
+    throw failure;
   }
   async function command(text: string) {
     const current = await peer.contributionSnapshot("subagents-panel");
@@ -373,6 +415,62 @@ async function fixture(
     rpc,
     command,
     submit,
+    async enableNotifications(url: string) {
+      const profilePeer = createRemoteProfilePeer(client);
+      const destination = (
+        await profilePeer.setNetworkDestination({
+          id: "child-alerts",
+          url,
+          method: "POST",
+          allowPrivateAddresses: true,
+          loopbackDevelopment: true,
+          credentialReference: null,
+        })
+      )[0];
+      if (!destination) throw new Error("Missing notification destination");
+      await detach?.();
+      detach = undefined;
+      const notificationArtifact = resolve("plugins/notifications/sypi-notifications-0.1.0.tgz");
+      const notificationReview = await peer.reviewPlugin(
+        notificationArtifact,
+        `sha256:${createHash("sha256").update(readFileSync(notificationArtifact)).digest("hex")}`,
+      );
+      await peer.approvePlugin(notificationReview.reviewId);
+      await attach();
+      const { snapshot } = await peer.contributionSnapshot("subagents-panel");
+      const notificationCommand = snapshot.records.find(
+        (entry) => entry.descriptor.kind === "command" && entry.descriptor.name === "notifications",
+      );
+      if (!notificationCommand) throw new Error("Missing notifications command");
+      const before = calls.mock.results.length;
+      expect(
+        await peer.invokePluginCommand({
+          attachmentId: "subagents-panel",
+          command: {
+            registrationId: notificationCommand.registrationId,
+            expectedRevision: notificationCommand.revision,
+          },
+          submissionId: "notification-preferences",
+          profileId: "profile",
+          expectedConfigRevision: snapshot.configRevision,
+          arguments: {
+            preferences: {
+              revision: "child-notifications",
+              profileId: "profile",
+              triggers: ["child.finished", "child.failed"],
+              channels: ["external"],
+              priority: "normal",
+              quietHours: null,
+              externalDestinationId: destination.id,
+              destinations: [
+                { id: destination.id, revision: destination.revision, adapter: "webhook" },
+              ],
+            },
+          },
+        }),
+      ).toMatchObject({ status: "admitted" });
+      expect(await calls.mock.results[before]?.value).toMatchObject({ status: "completed" });
+    },
     commandOutput: () =>
       existsSync(join(workspaceDirectory, "child-command.txt"))
         ? readFileSync(join(workspaceDirectory, "child-command.txt"), "utf8")
@@ -430,6 +528,87 @@ async function fixture(
     },
   };
 }
+
+it.each([false, true])(
+  "host publishes one parent-owned child terminal observer event (failure=%s)",
+  async (failed) => {
+    const f = await fixture(false, false, false, false, false, failed);
+    const received: ControlObject[] = [];
+    const delivered = gate();
+    const server = createServer((request, response) => {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      request.on("end", () => {
+        received.push(JSON.parse(body) as ControlObject);
+        response.end("ok");
+        delivered.resolve();
+      });
+    });
+    const published = vi.spyOn(PluginEventPublisher.prototype, "publish");
+    try {
+      const listening = once(server, "listening");
+      server.listen(0, "127.0.0.1");
+      await listening;
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Missing notification listener");
+      await f.enableNotifications(`http://127.0.0.1:${address.port}/child`);
+      await (
+        await f.command("review Observer task sentinel")
+      ).completed;
+      const terminal = published.mock.calls
+        .map(([value]) => value)
+        .filter(
+          (value) => value.event.phase === "child.finished" || value.event.phase === "child.failed",
+        );
+      expect(terminal).toHaveLength(1);
+      const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+      expect(terminal[0]).toMatchObject({
+        origin: { profileId: "profile" },
+        event: {
+          phase: failed ? "child.failed" : "child.finished",
+          outcome: failed ? "failed" : "completed",
+          relatedId: expect.any(String),
+          context: { kind: "operation", scope: { profileId: "profile" } },
+        },
+      });
+      const event = terminal[0]?.event;
+      if (!event || event.context.kind !== "operation") throw new Error("Missing parent context");
+      expect(event.context.scope.runId).not.toBe(event.relatedId);
+      expect(children).toHaveLength(1);
+      expect(children[0]).toMatchObject({
+        child: { execution: { runId: event.relatedId } },
+        parent: {
+          submissionId: terminal[0]?.origin.submissionId,
+          identity: {
+            runtimeId: event.context.scope.runtimeId,
+            historyId: event.context.scope.historyId,
+            sessionId: event.context.scope.sessionId,
+          },
+          execution: { runId: event.context.scope.runId },
+        },
+      });
+      await delivered.promise;
+      expect(received).toEqual([
+        expect.objectContaining({
+          event: failed ? "child.failed" : "child.finished",
+          eventId: event.eventId,
+        }),
+      ]);
+      expect(f.childMessages).toHaveLength(1);
+    } finally {
+      try {
+        await f.close();
+      } finally {
+        published.mockRestore();
+        await promisify(server.close.bind(server))();
+      }
+    }
+  },
+  20000,
+);
 
 it("managed delegate runs only the chosen child and records its handoff for the next request", async () => {
   const f = await fixture();

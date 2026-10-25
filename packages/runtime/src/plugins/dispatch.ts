@@ -978,6 +978,7 @@ export class PluginPresentationBackend implements EffectBackend {
       effect.registrationId,
       occurrence.operationId,
       occurrence.runId,
+      occurrence.identity,
     ]);
     const check = () => {
       const record = this.registry

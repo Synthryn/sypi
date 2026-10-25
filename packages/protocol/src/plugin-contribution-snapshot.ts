@@ -62,8 +62,11 @@ export type ContributionDelivery =
   | { readonly kind: "choices"; readonly view: PublicView; readonly choiceNodeId: string }
   | {
       readonly kind: "notification";
-      readonly target: PublicView["target"];
-      readonly execution: PublicExecution;
+      readonly target: {
+        readonly identity: PublicIdentity;
+        readonly operationId: string | null;
+      };
+      readonly execution: Omit<PublicExecution, "runId"> & { readonly runId: string | null };
       readonly key: ContributionRegistrationKey;
       readonly severity: "info" | "warning" | "error";
       readonly text: string;
@@ -210,8 +213,17 @@ function delivery(value: unknown): value is ContributionDelivery {
   if (value["kind"] === "notification")
     return (
       exact(value, ["kind", "target", "execution", "key", "severity", "text"]) &&
-      target(value["target"]) &&
-      execution(value["execution"]) &&
+      ((target(value["target"]) && execution(value["execution"])) ||
+        (object(value["target"]) &&
+          exact(value["target"], ["identity", "operationId"]) &&
+          identity(value["target"]["identity"]) &&
+          value["target"]["operationId"] === null &&
+          object(value["execution"]) &&
+          exact(value["execution"], ["profileId", "runId", "generation", "configRevision"]) &&
+          value["execution"]["runId"] === null &&
+          isPluginHostId(value["execution"]["profileId"]) &&
+          isPluginHostId(value["execution"]["generation"]) &&
+          isPluginHostId(value["execution"]["configRevision"]))) &&
       key(value["key"]) &&
       ["info", "warning", "error"].includes(value["severity"] as string) &&
       text(value["text"])

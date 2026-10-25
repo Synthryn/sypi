@@ -3420,8 +3420,28 @@ export async function startPrivateRuntimeApplication(
     validateRole: (role) => assertChildProviderBinding(role, providers),
     journal,
     publish: (snapshot) => {
+      const previous = childSnapshots.get(snapshot.child.execution.runId);
       childSnapshots.set(snapshot.child.execution.runId, snapshot);
       publishQueue();
+      if (
+        snapshot.lifecycle === "terminal" &&
+        previous?.lifecycle !== "terminal" &&
+        (snapshot.outcome === "completed" ||
+          snapshot.outcome === "failed" ||
+          snapshot.outcome === "denied")
+      ) {
+        for (const parent of pluginOwners.values()) {
+          if (parent.execution.runId !== snapshot.parent.execution.runId) continue;
+          pluginEvent(
+            parent,
+            snapshot.outcome === "completed" ? "child.finished" : "child.failed",
+            snapshot.outcome === "completed" ? "completed" : "failed",
+            snapshot.child.execution.runId,
+            snapshot.version,
+          );
+          break;
+        }
+      }
     },
     execute: async (admitted, role, signal) => {
       const childSession = initialSession(
