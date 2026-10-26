@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import type { ContributionDescriptor } from "sypi/sdk/contributions";
-import type { PluginHostEffectSpec, PluginHostJson, PluginHostMethodMap } from "sypi/sdk/host";
+import {
+  isPluginHostId,
+  type PluginHostEffectSpec,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+} from "sypi/sdk/host";
 export type Request = <M extends keyof PluginHostMethodMap>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
@@ -11,8 +16,43 @@ const manifest: { tools: readonly ContributionDescriptor[] } = JSON.parse(
 // The host validates these declarations against the reviewed manifest before registration.
 export const declarations = manifest.tools;
 export interface Configuration {
-  fetch: { destinationId: string; destinationRevision: string };
+  fetch?: { destinationId: string; destinationRevision: string };
   search?: { destinationId: string; destinationRevision: string; endpoint: string };
+}
+export function configuration(value: unknown): Configuration {
+  if (value === null) return {};
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Invalid search/fetch configuration");
+  const input = value as Record<string, unknown>;
+  if (Object.keys(input).some((key) => key !== "fetch" && key !== "search"))
+    throw new Error("Invalid search/fetch configuration");
+  for (const [kind, destination] of Object.entries(input)) {
+    if (!destination || typeof destination !== "object" || Array.isArray(destination))
+      throw new Error("Invalid configured destination");
+    const entry = destination as Record<string, unknown>;
+    if (
+      Object.keys(entry).length !== (kind === "search" ? 3 : 2) ||
+      !isPluginHostId(entry["destinationId"]) ||
+      !isPluginHostId(entry["destinationRevision"]) ||
+      Object.keys(entry).some(
+        (key) =>
+          ![
+            "destinationId",
+            "destinationRevision",
+            ...(kind === "search" ? ["endpoint"] : []),
+          ].includes(key),
+      )
+    )
+      throw new Error("Invalid configured destination");
+    if (kind === "search") {
+      if (typeof entry["endpoint"] !== "string" || entry["endpoint"].length > 4096)
+        throw new Error("Invalid configured search endpoint");
+      const url = new URL(entry["endpoint"]);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.hash)
+        throw new Error("Invalid configured search endpoint");
+    }
+  }
+  return structuredClone(input) as Configuration;
 }
 export function extractText(body: string, contentType: string): string {
   if (!/^(?:text\/|application\/(?:json|xml|xhtml\+xml))/iu.test(contentType))
@@ -45,8 +85,10 @@ export class WebConsumer {
     if (args["browser"] === true)
       throw new Error("unsupported capability: browser-backend.v1 is not installed");
     let url: URL;
-    let destination: Configuration["fetch"];
+    let destination: NonNullable<Configuration["fetch"]>;
     if (tool === "web.fetch") {
+      if (!this.config.fetch)
+        throw new Error("Fetch destination not configured; no default destination");
       if (typeof args["url"] !== "string" || args["url"].length > 4096)
         throw new Error("Invalid URL");
       url = new URL(args["url"]);

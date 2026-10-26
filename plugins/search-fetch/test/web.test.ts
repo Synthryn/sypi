@@ -16,7 +16,7 @@ import {
 } from "../../../packages/runtime/src/plugins/tools.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
-import { WebConsumer } from "../src/consumer.ts";
+import { WebConsumer, configuration, type Configuration } from "../src/consumer.ts";
 const bytes = (tools: readonly SelectedPluginTool[]) =>
   tools.reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool.entry.descriptor)), 0);
 
@@ -98,11 +98,32 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       return allowed;
     },
   };
+  let configured: Configuration = {};
+  let currentRevision = "config";
+  const admittedProfile = () => ({
+    profileId: "profile",
+    sections: {
+      pluginConfiguration: {
+        values: {
+          hostSettings: [
+            { origin: "local:sypi-search-fetch", packageId: "search-fetch", value: configured },
+          ],
+        },
+      },
+    },
+  });
   const runtime = createPluginRuntime({
     stateDirectory,
     workspaceDirectory: workspace,
     runtimeId: "runtime",
-    profiles: () => [{ profileId: "profile", configRevision: "config", config: {} }],
+    profiles: () => [
+      {
+        profileId: "profile",
+        configRevision: currentRevision,
+        config: admittedProfile(),
+        packages: [{ origin: "local:sypi-search-fetch", packageId: "search-fetch", enabled: true }],
+      },
+    ],
     grants: journal.grants,
     consent: request,
     activate() {},
@@ -137,26 +158,19 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       join(source, "dist/main.js"),
       readFileSync(new URL("../dist/main.js", import.meta.url)),
     );
-    writeFileSync(
-      join(source, "search-fetch.json"),
-      JSON.stringify({
-        fetch: {
-          destinationId: fetchDestination.id,
-          destinationRevision: fetchDestination.revision,
-        },
-        search: {
-          destinationId: searchDestination.id,
-          destinationRevision: searchDestination.revision,
-          endpoint: `${url}search`,
-        },
-      }),
-    );
+    configured = {
+      fetch: { destinationId: fetchDestination.id, destinationRevision: fetchDestination.revision },
+      search: {
+        destinationId: searchDestination.id,
+        destinationRevision: searchDestination.revision,
+        endpoint: `${url}search`,
+      },
+    };
     const artifactPath = join(root, "web.tgz");
     c({ cwd: source, gzip: true, sync: true, file: artifactPath }, [
       "plugin-manifest.json",
       "sypi-plugin.json",
       "dist/main.js",
-      "search-fetch.json",
     ]);
     const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
     const reviewed = await management.review("user", artifactPath, sha256);
@@ -187,11 +201,14 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
           configRevision: "config",
           submissionId: "submission",
           clientId: "user",
-          admittedConfig: {},
+          admittedConfig: structuredClone(admittedProfile()),
           permissionCeiling: runtime.permissions("profile"),
         },
       });
     const enabled = select();
+    // Later saved settings cannot redirect the already-selected admitted tools.
+    currentRevision = "later-config";
+    configured = { fetch: { destinationId: "later-unapproved", destinationRevision: "later" } };
     expect(enabled).toHaveLength(2);
     expect(bytes(enabled)).toBeGreaterThan(0);
     const fetch = enabled.find((tool) => tool.plugin.key.contributionId === "web.fetch");
@@ -299,4 +316,38 @@ it("packed core excludes the optional web package", () => {
   });
   expect(entries).toContain("package/dist/packages/runtime/src/plugins/backends/network.js");
   expect(entries.filter((entry) => /(?:^|\/)search-fetch\//u.test(entry))).toEqual([]);
+});
+
+it("unconfigured or malformed package settings refuse before any network effect", async () => {
+  const requests: string[] = [];
+  const request = (async (method: string) => {
+    requests.push(method);
+    throw new Error("Unexpected host effect");
+  }) as ConstructorParameters<typeof WebConsumer>[1];
+  const unconfigured = new WebConsumer("instance", request, configuration(null));
+  await expect(
+    unconfigured.invoke("occurrence", "web.fetch", { url: "https://example.org/" }),
+  ).rejects.toThrow("Fetch destination not configured");
+  await expect(unconfigured.invoke("occurrence", "web.search", { query: "query" })).rejects.toThrow(
+    "no default provider",
+  );
+  expect(() =>
+    configuration({
+      fetch: {
+        destinationId: "own",
+        destinationRevision: "revision",
+        authorization: "must-not-forward",
+      },
+    }),
+  ).toThrow("Invalid configured destination");
+  expect(() =>
+    configuration({
+      search: {
+        destinationId: "own",
+        destinationRevision: "revision",
+        endpoint: "https://user:secret@example.org/",
+      },
+    }),
+  ).toThrow("Invalid configured search endpoint");
+  expect(requests).toEqual([]);
 });

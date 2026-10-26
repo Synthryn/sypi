@@ -360,3 +360,21 @@ implements `/delegate <role> <task>`, a consented model tool and a portable
 status panel. It is absent from the default core artifact/prompt. The host
 queue owns authoritative live/restart child status; portable package content
 does not approve execution or authorize recovery.
+
+## Admission-owned package configuration
+
+A host offering `host.configuration.v1` accepts `host.configuration.read` with
+`{instanceId, occurrenceId}` only. The response contains those identities, the
+admitted `configRevision`, and `configuration` (JSON or null when unconfigured).
+The host chooses the namespace from the authenticated package's origin/id; callers
+cannot select another package, profile, settings revision or credential namespace.
+Closed, expired, initializing and withdrawn-instance occurrences refuse. This read
+is not permission to perform a tool, network or credential effect.
+
+Trusted users edit `pluginConfiguration.hostSettings` as unique
+`{origin, packageId, value}` entries through the profile editor's Plugins controls.
+Apply changes to the draft and Save explicitly. Entries inherit through the normal
+plugin-configuration section; independent profiles have no implicit settings. Each
+value is at most 8 KiB of UTF-8 JSON; the list is at most 64 KiB. Settings are not a
+credential store. The original run's captured profile supplies the value, not the
+currently displayed profile or a live configuration file.

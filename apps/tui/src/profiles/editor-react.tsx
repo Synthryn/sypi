@@ -65,6 +65,7 @@ import type {
   ProfileDraftNameResult,
   ProfileDraftSaveResult,
   PrivateProfileEditorState,
+  PrivateProfileDraftGuard,
 } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
   FieldProvenance,
@@ -102,6 +103,11 @@ import {
   isPluginExecutionOrder,
   type PluginOrderEntry,
 } from "../../../../packages/runtime/src/profiles/plugin-order.ts";
+
+import {
+  isProfilePluginSettings,
+  type ProfilePluginSettings,
+} from "../../../../packages/runtime/src/profiles/plugin-packages.ts";
 
 export interface ProfileEditorIdentity {
   readonly id: string;
@@ -182,6 +188,8 @@ export interface ProfileEditorPeer {
     profileId: string,
   ): ProfileDraftAppearanceDetachResult | Promise<ProfileDraftAppearanceDetachResult>;
   getPluginConfigurationSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
+  getPluginSettings?: RemoteProfilePeer["getPluginSettings"];
+  setPluginSettings?: RemoteProfilePeer["setPluginSettings"];
   getPluginExecutionOrder?: RemoteProfilePeer["getPluginExecutionOrder"];
   setPluginExecutionOrder?: RemoteProfilePeer["setPluginExecutionOrder"];
   getPluginConfigurationFollowSourceId?(profileId: string): string | undefined;
@@ -705,6 +713,15 @@ export function createProfileEditor(
   let skillsWorkspaceIdentity: string | undefined;
   const skillsSourceId = new TextInputController();
   const skillsSelection = new TextInputController();
+  const pluginSettingsInput = new TextInputController({ maxLength: 65536 });
+  let pluginSettingsPreview:
+    | {
+        profileId: string;
+        selectionRevision: number;
+        guard: PrivateProfileDraftGuard;
+        settings: readonly ProfilePluginSettings[];
+      }
+    | undefined;
   const pluginOrderInput = new TextInputController({ maxLength: 32768 });
   let pluginOrderPreview:
     | { profileId: string; order: readonly PluginOrderEntry[]; conflicts: readonly string[] }
@@ -3024,6 +3041,33 @@ export function createProfileEditor(
                     Set
                   </Button>
                 </Stack>
+                {peer.getPluginSettings && peer.setPluginSettings && peer.getProfileEditorState ? (
+                  <Stack direction="column" gap={0}>
+                    <Text text="Package settings · per-profile, next admission only; never credentials" />
+                    <Button
+                      id={profileActionId("profile.pluginSettings.review")}
+                      commandId="profile.pluginSettings.review"
+                      label="Review package settings"
+                      disabled={!canEdit || saving}
+                    />
+                    {pluginSettingsPreview?.profileId === identity.id &&
+                    pluginSettingsPreview.selectionRevision === selectionRevision ? (
+                      <>
+                        <Input
+                          controller={pluginSettingsInput}
+                          label="Package settings (JSON origin/packageId/value list)"
+                          disabled={!canEdit || saving}
+                        />
+                        <Button
+                          id={profileActionId("profile.pluginSettings.apply")}
+                          commandId="profile.pluginSettings.apply"
+                          label="Apply package settings to draft"
+                          disabled={!canEdit || saving}
+                        />
+                      </>
+                    ) : null}
+                  </Stack>
+                ) : null}
                 {peer.getPluginExecutionOrder && peer.setPluginExecutionOrder ? (
                   <Stack direction="column" gap={0}>
                     <Text text="Plugin execution order · next admission only; admitted work keeps its order" />
@@ -3898,6 +3942,56 @@ export function createProfileEditor(
     },
   };
 
+  async function updatePluginSettings(apply: boolean): Promise<void> {
+    const getSettings = peer.getPluginSettings?.bind(peer);
+    const setSettings = peer.setPluginSettings?.bind(peer);
+    if (editorMutationBlocked() || saving || !isConnected() || !getSettings || !setSettings) return;
+    const profileId = identity.id;
+    const revision = selectionRevision;
+    const preview = pluginSettingsPreview;
+    let settings: unknown;
+    if (apply) {
+      if (!preview || preview.profileId !== profileId || preview.selectionRevision !== revision)
+        return;
+      try {
+        settings = JSON.parse(pluginSettingsInput.snapshot.value) as unknown;
+        if (!isProfilePluginSettings(settings)) throw new Error("invalid package settings");
+      } catch {
+        status =
+          "Invalid package settings · use unique {origin, packageId, value} entries (8 KiB each)";
+        refresh();
+        return;
+      }
+    }
+    saving = true;
+    refresh();
+    try {
+      const result = await enqueueDraftMutation(async () => {
+        if (apply && preview && isProfilePluginSettings(settings))
+          await setSettings(profileId, settings, preview.guard);
+        return getSettings(profileId);
+      });
+      if (disposed || closed || identity.id !== profileId || selectionRevision !== revision) return;
+      const guard = peer.getProfileEditorState?.(profileId)?.guard;
+      if (!guard) throw new Error("Package settings draft guard unavailable");
+      resolved = peer.resolveDraft(profileId);
+      pluginSettingsPreview = { profileId, selectionRevision: revision, guard, settings: result };
+      pluginSettingsInput.setValue(JSON.stringify(result));
+      status = apply
+        ? "Package settings updated in draft · Save to publish"
+        : "Package settings read back";
+    } catch {
+      if (!disposed && identity.id === profileId && selectionRevision === revision) {
+        pluginSettingsPreview = undefined;
+        status = "Package settings changed or unavailable · Review again before editing";
+      }
+    } finally {
+      if (!disposed && identity.id === profileId && selectionRevision === revision) {
+        saving = false;
+        refresh();
+      }
+    }
+  }
   async function updatePluginOrder(apply: boolean): Promise<void> {
     const getOrder = peer.getPluginExecutionOrder?.bind(peer);
     const setOrder = peer.setPluginExecutionOrder?.bind(peer);
@@ -4930,6 +5024,8 @@ export function createProfileEditor(
         refresh();
       }
     },
+    "profile.pluginSettings.review": () => updatePluginSettings(false),
+    "profile.pluginSettings.apply": () => updatePluginSettings(true),
     "profile.pluginOrder.review": () => updatePluginOrder(false),
     "profile.pluginOrder.apply": () => updatePluginOrder(true),
     "profile.instructions.preview": () => previewActions.previewInstructions(),
@@ -7371,6 +7467,7 @@ export function createProfileEditor(
       instructionsSourceId.dispose();
       skillsSourceId.dispose();
       skillsSelection.dispose();
+      pluginSettingsInput.dispose();
       pluginOrderInput.dispose();
       appearanceSourceId.dispose();
       layoutSelection.dispose();

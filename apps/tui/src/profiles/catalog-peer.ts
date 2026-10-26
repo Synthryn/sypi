@@ -8,6 +8,11 @@ import {
 } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { validateSidebarLayout } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import { exportCoreProfile } from "../../../../packages/runtime/src/profiles/import-export.ts";
+import {
+  isProfilePluginSettings,
+  profilePluginSettings,
+} from "../../../../packages/runtime/src/profiles/plugin-packages.ts";
+import { parseControlValue } from "../../../../packages/protocol/src/session-contract.ts";
 import { contextSettings } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import type { ProfileEditorPeer } from "./editor.tsx";
 import {
@@ -44,6 +49,28 @@ export function createProfileEditorPeer(
   }
 
   return {
+    async getPluginSettings(profileId) {
+      catalog.openDraft(clientId, profileId);
+      return profilePluginSettings(catalog.resolve(clientId, profileId));
+    },
+    async setPluginSettings(profileId, settings, expectedGuard) {
+      if (!isProfilePluginSettings(settings)) throw new Error("invalid plugin settings");
+      if (check(profileId, expectedGuard).status !== "ready")
+        throw new Error("plugin settings draft changed");
+      const draft = catalog.getDraft(clientId, profileId);
+      if (!draft) throw new Error("profile draft unavailable");
+      const section = draft.sections.pluginConfiguration;
+      catalog.updateDraft(clientId, profileId, {
+        ...draft.sections,
+        pluginConfiguration: {
+          ...section,
+          local: {
+            ...section?.local,
+            hostSettings: parseControlValue(Buffer.from(`${JSON.stringify(settings)}\n`)),
+          },
+        },
+      });
+    },
     async getPluginExecutionOrder(profileId) {
       const order =
         catalog.resolve(clientId, profileId).sections.pluginConfiguration.values[

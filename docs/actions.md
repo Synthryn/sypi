@@ -202,3 +202,14 @@ missing capabilities are disclosed, never granted by navigation.
 This inventory describes routes, not extra authorization or automatic recovery.
 Original retrieval never reruns a tool, a profile switch does not rewrite admitted
 work, and unavailable/expired originals are not empty successful results.
+
+### Package configuration in the profile editor
+
+In Plugins, `profile.pluginSettings.review` (Review package settings) reads the
+current guarded draft into an editable JSON list.
+`profile.pluginSettings.apply` (Apply package settings to draft) validates and
+updates that exact draft; a stale preview refuses and requires another Review.
+Both are focusable buttons with pointer and Enter activation. Tab moves from the
+JSON input to Apply. The existing Save ALL profile changes action publishes the
+settings; applying alone cannot alter settings for future admissions. Existing
+admissions retain their original package settings.

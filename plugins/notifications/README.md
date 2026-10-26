@@ -93,7 +93,7 @@ Package preferences contain only host references: URL, tokens and custom auth
 headers are rejected, not stored as package state.
 
 In either Full or Minimal, open **Plugins → Network destinations**. Enter an id,
-exact POST URL and optional credential reference, then Save destination. Select
+exact key-free POST URL without a credential reference, then Save destination. Select
 **Edit <id>** to change it; Delete destination revokes delivery to that id. Save
 creates a new revision, invalidating the old one. Copy the displayed id/revision
 into preferences. HTTPS and public addresses are the defaults; private addresses
@@ -105,10 +105,12 @@ cannot create destinations or grant consent. Every delivery uses `network.reques
 admission/execution with destination/revision/method consent; installation consent
 does not authorize an external send.
 
-Credential references resolve only through the sending profile's selected existing
-provider credential binding, sent as an Authorization Bearer header. Other or
-unavailable references fail closed. Secret values are never returned by the editor
-or stored in package preferences; credentialed response bodies are withheld.
+First-party notification examples use compatible key-free endpoints and do not
+require paid services or additional API keys. Do not reuse AI-provider credentials
+for a notification service. Generic credential-reference transport belongs only
+to separately trusted third-party integrations; it is not a first-party service
+sign-up or key recommendation. Secret values are never returned by the editor
+or stored in package preferences.
 Do not put secrets in URLs: URL path/query values are not redacted from the user
 editor and may appear in consent or server logs. URL userinfo is forbidden.
 

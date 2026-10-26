@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import {
   decodePluginHostFrame,
   type PluginHostEnvelope,
@@ -6,7 +5,7 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { WebConsumer, declarations, type Configuration, type Request } from "./consumer.ts";
+import { WebConsumer, declarations, configuration, type Request } from "./consumer.ts";
 const pending = new Map<
   string,
   {
@@ -18,7 +17,6 @@ const pending = new Map<
 >();
 let serial = 0;
 let mode: ContributionMode | undefined;
-let consumer: WebConsumer;
 const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 const request: Request = (method, params) =>
   new Promise((resolve, reject) => {
@@ -40,6 +38,13 @@ async function invoke(frame: PluginHostRequest) {
   try {
     if (!p.occurrenceId || cancelled.delete(p.invocationId))
       throw new Error("Missing or cancelled occurrence");
+    const captured = await request("host.configuration.read", {
+      instanceId: p.instanceId,
+      occurrenceId: p.occurrenceId,
+    });
+    if (captured.configRevision !== p.scope.configRevision)
+      throw new Error("Admitted configuration revision mismatch");
+    const consumer = new WebConsumer(p.instanceId, request, configuration(captured.configuration));
     const output = await consumer.invoke(p.occurrenceId, p.handler.id, p.input);
     if (cancelled.delete(p.invocationId)) throw new Error("Cancelled; request may have completed");
     send({
@@ -85,7 +90,12 @@ process.stdin.on("data", (bytes: Buffer) => {
         direction: "host-to-plugin",
         responseMethod: waiter?.method,
         protocol: { major: 1, minor: 1 },
-        features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+        features: [
+          "host.supervision.v1",
+          "host.effects.v1",
+          "host.contributions.v1",
+          "host.configuration.v1",
+        ],
         contributionMode: mode,
       });
       if (!("method" in frame)) {
@@ -117,16 +127,16 @@ const initialized = (async () => {
   const pkg: unknown = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
   const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];
   if (!pkg || !revision) throw new Error("Missing trusted bootstrap identity");
-  const config = JSON.parse(
-    readFileSync(new URL("../search-fetch.json", import.meta.url), "utf8"),
-  ) as Configuration;
-  if (!config.fetch?.destinationId || !config.fetch.destinationRevision)
-    throw new Error("Configure fetch destination before enabling");
   const handshake = await request("host.handshake", {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
     package: pkg as never,
-    requiredFeatures: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+    requiredFeatures: [
+      "host.supervision.v1",
+      "host.effects.v1",
+      "host.contributions.v1",
+      "host.configuration.v1",
+    ],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });
@@ -151,6 +161,5 @@ const initialized = (async () => {
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
-  consumer = new WebConsumer(instanceId, request, config);
 })();
 void initialized.catch(fail);

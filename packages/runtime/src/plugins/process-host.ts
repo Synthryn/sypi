@@ -313,7 +313,7 @@ export class ProcessPluginHost {
             new Set([
               "host.supervision.v1",
               ...(this.input.effects && this.input.captureOccurrence
-                ? ["host.effects.v1" as const]
+                ? ["host.effects.v1" as const, "host.configuration.v1" as const]
                 : []),
               ...(this.input.childWork && this.input.effects && this.input.captureOccurrence
                 ? ["host.child-work.v1" as const]
@@ -346,7 +346,8 @@ export class ProcessPluginHost {
         } else {
           if (
             "method" in frame &&
-            (frame.method.startsWith("host.effect.") ||
+            (frame.method === "host.configuration.read" ||
+              frame.method.startsWith("host.effect.") ||
               frame.method.startsWith("host.events.") ||
               frame.method.startsWith("host.contributions."))
           ) {
@@ -396,7 +397,10 @@ export class ProcessPluginHost {
         throw new EffectRefusal("stale-instance");
       const ledger = this.input.effects;
       let result;
-      if (request.method === "host.effect.admit") {
+      if (request.method === "host.configuration.read") {
+        if (!ledger) throw new EffectRefusal("unavailable");
+        result = ledger.readConfiguration(request.params);
+      } else if (request.method === "host.effect.admit") {
         if (!ledger) throw new EffectRefusal("unavailable");
         result = ledger.admit(request.params);
       } else if (request.method === "host.effect.execute") {

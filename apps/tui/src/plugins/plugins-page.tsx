@@ -460,7 +460,11 @@ export function createPluginsPage(options: {
                   Save replaces a destination and revokes its old revision. Packages need the new
                   id/revision and separate consent.
                 </Text>
-                <Text>Use credential references only, never secret values or URL tokens.</Text>
+                <Text>
+                  First-party services require no extra API keys. Credential references are for
+                  separately trusted third-party integrations; never reuse AI-provider keys for
+                  another service.
+                </Text>
                 {destinationIdRef.attach(
                   <Input label="Destination id" controller={destinationId} disabled={busy} />,
                 )}

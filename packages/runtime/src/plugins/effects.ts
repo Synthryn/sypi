@@ -20,6 +20,8 @@ import {
 } from "../storage/private-files.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 
+import { admittedPackageConfiguration } from "../profiles/plugin-packages.ts";
+
 type Admit = PluginHostMethodMap["host.effect.admit"];
 type Execute = PluginHostMethodMap["host.effect.execute"];
 type Cancel = PluginHostMethodMap["host.effect.cancel"];
@@ -181,6 +183,25 @@ export class PluginEffectLedger {
     if (!record || record.closed || record.input.instance.instanceId !== params.instanceId)
       throw new EffectRefusal("stale-instance");
     return record;
+  }
+  readConfiguration(
+    params: PluginHostMethodMap["host.configuration.read"]["params"],
+  ): PluginHostMethodMap["host.configuration.read"]["result"] {
+    const { input } = this.occurrence(params);
+    if (this.fencedInstances.has(input.instance.instanceId))
+      throw new EffectRefusal("stale-instance");
+    if (input.deadline <= this.now()) throw new EffectRefusal("deadline-exceeded");
+    if (input.purpose === "initialization") throw new EffectRefusal("not-authorized");
+    return {
+      ...params,
+      configRevision: input.configRevision ?? input.instance.configRevision,
+      configuration: admittedPackageConfiguration(
+        input.admittedConfig,
+        input.instance.profileId,
+        input.instance.package.origin,
+        input.instance.package.id,
+      ),
+    };
   }
   private allowed(
     record: Occurrence,

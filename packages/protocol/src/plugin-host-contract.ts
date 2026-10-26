@@ -105,7 +105,8 @@ export type PluginHostFeature =
   | "host.effects.v1"
   | "host.observation.v1"
   | "host.contributions.v1"
-  | "host.child-work.v1";
+  | "host.child-work.v1"
+  | "host.configuration.v1";
 export type PluginHostJson =
   | null
   | boolean
@@ -206,6 +207,13 @@ export interface PluginHostObserveParams
   readonly origin: PluginObservationOrigin;
 }
 export interface PluginHostMethodMap {
+  "host.configuration.read": {
+    params: PluginHostOccurrenceReference;
+    result: PluginHostOccurrenceReference & {
+      readonly configRevision: PluginHostRevision;
+      readonly configuration: PluginHostJson;
+    };
+  };
   "host.effect.admit": {
     params: PluginHostOccurrenceReference & {
       readonly remainingMs: number;
@@ -611,8 +619,9 @@ const feature = oneOf(
   "host.observation.v1",
   "host.contributions.v1",
   "host.child-work.v1",
+  "host.configuration.v1",
 );
-const features: Guard = (value) => list(value, feature, 5, true);
+const features: Guard = (value) => list(value, feature, 6, true);
 const label: Guard = (value) => text(value, 1024);
 const effects = oneOf("none", "known", "unknown");
 const errorKind = oneOf(
@@ -772,6 +781,7 @@ function contributionHandshake(value: unknown): boolean {
 function routeParams(context: PluginHostDecodeContext): Record<string, Guard> {
   const mode = context.contributionMode;
   return {
+    "host.configuration.read": (value) => shape(value, occurrence),
     "host.effect.admit": (value) =>
       shape(value, {
         ...occurrence,
@@ -864,6 +874,12 @@ const registryReason = oneOf(
 function routeResults(context: PluginHostDecodeContext): Record<string, Guard> {
   const mode = context.contributionMode;
   return {
+    "host.configuration.read": (value) =>
+      shape(value, {
+        ...occurrence,
+        configRevision: isPluginHostRevision,
+        configuration: hostJson,
+      }),
     "host.effect.admit": (value) =>
       shape(value, {
         ...actionReference,
@@ -982,6 +998,7 @@ function routeResults(context: PluginHostDecodeContext): Record<string, Guard> {
   };
 }
 function routeFeature(method: string): PluginHostFeature | undefined {
+  if (method === "host.configuration.read") return "host.configuration.v1";
   if (method.startsWith("host.effect.")) return "host.effects.v1";
   if (method.startsWith("host.events.") || method.startsWith("plugin.observe"))
     return "host.observation.v1";

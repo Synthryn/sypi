@@ -10,6 +10,10 @@ import {
   isPluginExecutionOrder,
   type PluginOrderEntry,
 } from "../../runtime/src/profiles/plugin-order.ts";
+import {
+  isProfilePluginSettings,
+  type ProfilePluginSettings,
+} from "../../runtime/src/profiles/plugin-packages.ts";
 import { parseContextReadback } from "./context.ts";
 import type { ContextReadback, CompactionChoice } from "../../runtime/src/context/compaction.ts";
 import type { ContextDecisionTarget } from "../../runtime/src/service/context-control.ts";
@@ -661,6 +665,12 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   freezeFollowedSkills?(profileId: string): Promise<ProfileDraftSkillsFreezeResult>;
   detachSkillsSource?(profileId: string): Promise<ProfileDraftSkillsDetachResult>;
   previewInstructions?(profileId: string): Promise<ControlObject>;
+  getPluginSettings?(profileId: string): Promise<readonly ProfilePluginSettings[]>;
+  setPluginSettings?(
+    profileId: string,
+    settings: readonly ProfilePluginSettings[],
+    expectedGuard: PrivateProfileDraftGuard,
+  ): Promise<void>;
   getPluginExecutionOrder?(profileId: string): Promise<{
     readonly order: readonly PluginOrderEntry[];
     readonly conflicts: readonly string[];
@@ -3429,6 +3439,18 @@ export function createRemoteProfilePeer(
         revisions: checkedRevisions,
         sources: checkedSources,
       };
+    },
+    async getPluginSettings(profileId) {
+      const value = resultObject(await call("client.profile.pluginSettings.get", { profileId }));
+      if (!isProfilePluginSettings(value["settings"])) throw new Error("invalid plugin settings");
+      cacheView(value);
+      return value["settings"];
+    },
+    async setPluginSettings(profileId, settings, expectedGuard) {
+      if (!isProfilePluginSettings(settings)) throw new Error("invalid plugin settings");
+      cacheView(
+        await call("client.profile.pluginSettings.set", { profileId, settings, expectedGuard }),
+      );
     },
     async getPluginExecutionOrder(profileId) {
       const value = resultObject(await call("client.profile.pluginOrder.get", { profileId }));

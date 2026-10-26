@@ -7,6 +7,12 @@ Enabled tool schemas/descriptions and returned text consume model context; disab
 registrations contribute zero schema/prompt bytes to future requests. In-flight
 requests retain their admitted generation and are never automatically retried.
 
+First-party search/fetch uses key-free services only: no paid-service prerequisite,
+additional service API key, or upsell. Use an explicitly selected compatible local
+or key-free endpoint; a free public search endpoint is not guaranteed. Third-party
+plugins may independently offer other service integrations. Only AI model/provider
+login or keys belong in SyPi’s first-party authentication experience.
+
 ## Build and install
 
 Build core first (`npm run build`), then in this directory run
@@ -14,41 +20,53 @@ Build core first (`npm run build`), then in this directory run
 and `npm run build`. Build dependencies are TypeScript, esbuild, Node types and the
 packed SyPi SDK; the installed process has only the Node runtime dependency.
 
-Before packing, create `search-fetch.json` beside this README. It is user-owned
-configuration, not a model tool argument. Example (substitute actual host-issued
-revisions; these strings do not themselves authorize requests):
+The same unsigned package archive works for every profile. It contains no
+user-specific destinations or provider configuration. After installing, open the
+profile editor, choose **Plugins → Review package settings**, and edit the JSON
+list. Apply to the draft, then explicitly **Save ALL profile changes**:
 
 ```json
-{
-  "fetch": { "destinationId": "documentation", "destinationRevision": "actual-host-revision" },
-  "search": {
-    "destinationId": "search-provider",
-    "destinationRevision": "actual-host-revision",
-    "endpoint": "https://search.example.org/search"
+[
+  {
+    "origin": "local:sypi-search-fetch",
+    "packageId": "search-fetch",
+    "value": {
+      "fetch": { "destinationId": "documentation", "destinationRevision": "actual-host-revision" },
+      "search": {
+        "destinationId": "search-provider",
+        "destinationRevision": "actual-host-revision",
+        "endpoint": "https://search.example.org/search"
+      }
+    }
   }
-}
+]
 ```
 
-`search` is optional; calling `web.search` without it explicitly fails. The endpoint
-must implement a SearXNG-compatible GET API: `q=<query>&format=json`, returning
+Use the actual IDs/revisions from **Plugins → Network destinations**. These
+settings identify destinations; they do not authorize requests. Do not put
+credentials in package settings. Fetch and search are independently configurable;
+an unconfigured operation refuses before requesting any network effect. Search
+has no default provider or fallback. Its endpoint must implement a
+SearXNG-compatible GET API: `q=<query>&format=json`, returning
 `{"results":[{"url":"https://example.org/","title":"Title","content":"Excerpt"}]}`.
-Only ten bounded result excerpts are returned. Truncated JSON is rejected, not
-parsed or silently retried. No live/provider account verification is implied.
+Only ten bounded excerpts are returned. Truncated JSON is rejected, not retried.
 
 Run `npm run pack`, then follow [managed installation](../../docs/plugin-installation.md)
-with the resulting `sypi-search-fetch-0.1.0.tgz`. Select each tool explicitly in the
-profile's plugin tool selections. Enable/disable/remove use the ordinary live
-plugin lifecycle; no restart is required. Repack/reinstall to change configuration.
-The package reads its configuration relative to its installed entrypoint, never
-from project files or inherited environment variables.
+with `sypi-search-fetch-0.1.0.tgz`. Select each tool explicitly in the profile's
+plugin tool selections. Enable/disable/remove use the ordinary live lifecycle.
+The package requires `host.configuration.v1`; an older host refuses negotiation.
+Each invocation reads only this package's settings from the original admission.
+Later profile edits or switches cannot redirect admitted work. Explicit destination
+revocation still applies. Configuration changes require Save, not repacking,
+reinstallation, or restart. No project file, ambient environment or legacy
+`search-fetch.json` is read. Offline fixtures do not establish live provider support.
 
 ## Host authority and bounds
 
-A trusted host integrator must provision `PrivateNetworkDestinations.setFromUser`
-with method `GET`, exact URL or `urlPrefix: true`. Prefixes must end in `/`, contain
+Provision destinations in **Plugins → Network destinations** with method `GET`,
+exact URL or `urlPrefix: true`. Prefixes must end in `/`, contain
 no query and match the normalized origin and path. A search endpoint with varying
-query parameters therefore needs a matching directory prefix. This trusted API
-is not exposed to plugins; the application currently has no destination editor.
+query parameters therefore needs a matching directory prefix. Destination creation is a trusted user operation, never a plugin self-grant.
 Installation and configuration do not grant network permission. Each tool has its
 own `tool.invoke` consent and each network effect independently passes the host's
 exact destination/revision/method grant checks and live revocation checks.
@@ -84,6 +102,10 @@ Browser cookies/credentials, executable content and downloads require separately
 approved authority; they are not implied by fetch consent. Cancellation and
 revocation must close owned browser work. Adapters must advertise this exact
 version and cannot fall back to an ambient browser or silently install one.
+Compatible existing/local engines must be explicitly selected; none is forced or
+silently downloaded. Compatibility is backend-specific, not universal. Site terms,
+permissions and security boundaries still apply. A key-based or paid browser
+service is not a first-party option.
 No browser backend is currently installed or wired by this package: requesting
 `web.fetch` with `browser: true` returns explicit `unsupported capability` without
 network work. This is a documented contract, not a claim of browser support.

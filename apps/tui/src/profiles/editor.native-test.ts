@@ -3936,3 +3936,133 @@ void test("StrictMode profile editor remount saves once per user activation", as
     }
   }
 });
+
+void test("package settings edit through native keyboard and pointer remains a draft until Save", async (context) => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(),
+    schemas: {
+      ...schemas,
+      appearance: {
+        kind: "object",
+        fields: {
+          theme: { kind: "string", required: true },
+          ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS,
+        },
+      },
+    },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  assert.equal(catalog.createProfile("settings", "Package settings").status, "created");
+  const peer = createProfileEditorPeer(catalog, "native-settings-editor");
+  const editor = createProfileEditor({ id: "settings", label: "Package settings" }, peer, () => {});
+  const renderer = testRender(editor.source, {
+    viewport: { columns: 120, rows: 40 },
+    actions: {
+      ...editor.actions,
+      "profile.pluginConfiguration.section": () => editor.showPluginConfigurationControls(),
+      "profile.save": () => editor.save(),
+    },
+  });
+  const settings = [
+    {
+      origin: "local:sypi-search-fetch",
+      packageId: "search-fetch",
+      value: {
+        fetch: { destinationId: "documentation", destinationRevision: "reviewed-destination" },
+      },
+    },
+  ];
+  try {
+    await readyEditor(editor);
+    await renderer.user.idle();
+    assertAction(
+      await renderer.user.clickTarget(
+        renderer.screen.getByRole("button", {
+          name: "Show plugin configuration controls",
+        }),
+      ),
+      "pointer",
+      "profile.pluginConfiguration.section",
+    );
+    await renderer.user.idle();
+    await editor.source.whenIdle();
+    assertAction(
+      await renderer.user.clickTarget(
+        renderer.screen.getByRole("button", {
+          name: "Review package settings",
+        }),
+      ),
+      "pointer",
+      "profile.pluginSettings.review",
+    );
+    await renderer.screen.waitForText(/Package settings read back/u);
+    await editor.source.whenIdle();
+    const input = renderer.screen.getByRole("textbox", {
+      name: "Package settings (JSON origin/packageId/value list)",
+    });
+    const focused = await renderer.user.clickTarget(input);
+    assert.ok(focused.ok);
+    assert.ok((await renderer.user.fill(JSON.stringify(settings))).ok);
+    await renderer.user.idle();
+    assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+    const apply = renderer.screen.getByRole("button", { name: "Apply package settings to draft" });
+    assert.equal(renderer.screen.queryFocused(), apply.nodeId);
+    assertAction(
+      await renderer.user.keyboard({ key: "Enter" }),
+      "keyboard",
+      "profile.pluginSettings.apply",
+    );
+    await renderer.screen.waitForText(/Package settings updated in draft/u);
+    await editor.source.whenIdle();
+    assert.deepEqual(
+      JSON.parse(
+        JSON.stringify(
+          catalog.resolve("native-settings-editor", "settings").sections.pluginConfiguration.values[
+            "hostSettings"
+          ],
+        ) ?? "null",
+      ),
+      settings,
+    );
+    assert.equal(
+      catalog.resolve("observer", "settings").sections.pluginConfiguration.values["hostSettings"],
+      undefined,
+    );
+    assertAction(
+      await renderer.user.clickTarget(
+        renderer.screen.getByRole("button", {
+          name: "Save ALL profile changes",
+        }),
+      ),
+      "pointer",
+      "profile.save",
+    );
+    await renderer.screen.waitForText(/Saved/u);
+    await editor.source.whenIdle();
+    assert.deepEqual(
+      JSON.parse(
+        JSON.stringify(
+          catalog.resolve("observer", "settings").sections.pluginConfiguration.values[
+            "hostSettings"
+          ],
+        ) ?? "null",
+      ),
+      settings,
+    );
+  } catch (error) {
+    boundedNativeDiagnostic(context, renderer.screen.captureText());
+    throw error;
+  } finally {
+    renderer.dispose();
+    editor.dispose();
+  }
+});

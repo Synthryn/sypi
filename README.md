@@ -34,7 +34,12 @@ not command arguments, environment, working directory, rationale, or plugin sele
 
 The separately installable [`@sypi/search-fetch`](plugins/search-fetch/README.md)
 provides consented `web.fetch` and `web.search` tools through the host network
-backend. Search requires a user-configured endpoint; no provider or browser is
+backend. First-party service options require no paid service or additional API key;
+only AI model/provider authentication belongs in first-party setup. Third-party
+plugins may independently offer paid/key-based integrations. Search requires an
+explicit compatible local or key-free endpoint; no free public endpoint is
+guaranteed. Browser engines are opt-in and compatibility-specific, never forced or
+automatically downloaded. No provider or browser is
 silently installed. Disabled tools add no schema/prompt bytes. The package is
 absent from the core artifact.
 

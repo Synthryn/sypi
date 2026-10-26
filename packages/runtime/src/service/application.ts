@@ -20,7 +20,11 @@ import { modelContextLimits, type ModelContextLimits } from "../context/capacity
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../profiles/context-settings.ts";
 import { selectPluginTools, type SelectedModelTool } from "../plugins/tools.ts";
 import { resolvePluginCustomization } from "../profiles/customization.ts";
-import { profilePluginPackages } from "../profiles/plugin-packages.ts";
+import {
+  profilePluginPackages,
+  profilePluginSettings,
+  isProfilePluginSettings,
+} from "../profiles/plugin-packages.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
   createGrantRoutes,
@@ -4133,6 +4137,8 @@ export async function startPrivateRuntimeApplication(
       "client.profile.pluginConfiguration.follow",
       "client.profile.pluginConfiguration.freeze",
       "client.profile.pluginConfiguration.detach",
+      "client.profile.pluginSettings.get",
+      "client.profile.pluginSettings.set",
       "client.profile.instructions.preview",
       "client.profile.instructions.set",
       "client.profile.instructions.follow",
@@ -5948,6 +5954,50 @@ export async function startPrivateRuntimeApplication(
           return response(call, {
             result,
             ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
+          });
+        }
+        case "client.profile.pluginSettings.get":
+        case "client.profile.pluginSettings.set": {
+          const setting = call.method === "client.profile.pluginSettings.set";
+          const params = objectParams(
+            call.params,
+            setting ? ["profileId", "settings", "expectedGuard"] : ["profileId"],
+          );
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            (setting && !isProfilePluginSettings(params["settings"]))
+          )
+            return rpcError(call, -32602, "invalid plugin settings");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          if (setting) {
+            const guard = parsePrivateProfileDraftGuard(params["expectedGuard"]);
+            if (
+              !guard ||
+              guard.profileId !== profileId ||
+              profileCatalog.checkDraftGuard(connectionId, profileId, guard).status !== "ready"
+            )
+              return rpcError(
+                call,
+                -32008,
+                "plugin settings draft changed; read back before editing",
+              );
+            const draft = profileCatalog.getDraft(connectionId, profileId);
+            if (!draft) return rpcError(call, -32004, "profile draft is unavailable");
+            const section = draft.sections.pluginConfiguration;
+            profileCatalog.updateDraft(connectionId, profileId, {
+              ...draft.sections,
+              pluginConfiguration: {
+                ...section,
+                local: { ...section?.local, hostSettings: controlValue(params["settings"]) },
+              },
+            });
+          } else profileCatalog.openDraft(connectionId, profileId);
+          return response(call, {
+            ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
+            settings: profilePluginSettings(profileCatalog.resolve(connectionId, profileId)),
           });
         }
         case "client.profile.pluginOrder.get":
