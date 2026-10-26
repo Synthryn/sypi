@@ -1,3 +1,4 @@
+import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
 import type { ModelControls } from "../../protocol/src/model-controls.ts";
 import { parseSubscriptionUsage } from "../../protocol/src/subscription-usage.ts";
 import { isChildWorkStatus } from "../../protocol/src/child-work-contract.ts";
@@ -571,6 +572,9 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     expectedRevision: number,
     clear: { readonly selectedSkillIds?: true; readonly enabledSkillIds?: readonly string[] },
   ): Promise<RemoteSkillSettingsMutation>;
+  listMcpConnections(profileId: string): Promise<readonly McpConnectionStatus[]>;
+  connectMcpServer(profileId: string, serverId: string): Promise<readonly McpConnectionStatus[]>;
+  disconnectMcpServer(profileId: string, serverId: string): Promise<readonly McpConnectionStatus[]>;
   getMcpSettings(profileId: string): Promise<EffectiveMcpSettings>;
   setMcpSettings(
     profileId: string,
@@ -1662,6 +1666,57 @@ function mcpServer(value: unknown): McpServerSetting {
     throw new Error("private runtime returned an invalid MCP endpoint");
   return Object.freeze({ id, name, enabled, transport: Object.freeze({ kind: "remote", url }) });
 }
+function mcpConnections(value: unknown, profileId: string): readonly McpConnectionStatus[] {
+  if (!Array.isArray(value) || value.length > 384)
+    throw new Error("private runtime returned invalid MCP connections");
+  const ids = new Set<string>();
+  return Object.freeze(
+    value.map((row: unknown) => {
+      const entry = mcpObject(row, [
+        "profileId",
+        "serverId",
+        "status",
+        "tools",
+        "protocolVersion",
+        "commandOutcome",
+      ]);
+      const serverId = entry["serverId"];
+      const status = entry["status"];
+      const tools = entry["tools"];
+      const commandOutcome = entry["commandOutcome"];
+      if (
+        entry["profileId"] !== profileId ||
+        !mcpString(serverId) ||
+        ids.has(serverId) ||
+        (status !== "connecting" &&
+          status !== "connected" &&
+          status !== "disconnected" &&
+          status !== "unavailable") ||
+        (commandOutcome !== "not-applicable" &&
+          commandOutcome !== "not-started" &&
+          commandOutcome !== "running" &&
+          commandOutcome !== "completed" &&
+          commandOutcome !== "unknown") ||
+        typeof tools !== "number" ||
+        !Number.isSafeInteger(tools) ||
+        tools < 0 ||
+        tools > 500 ||
+        entry["protocolVersion"] !== "2025-11-25"
+      )
+        throw new Error("private runtime returned invalid MCP connection identity or state");
+      ids.add(serverId);
+      return Object.freeze({
+        profileId,
+        serverId,
+        status,
+        tools,
+        commandOutcome,
+        protocolVersion: "2025-11-25" as const,
+      });
+    }),
+  );
+}
+
 function mcpSettings(value: unknown): EffectiveMcpSettings {
   const input = mcpObject(value, ["revision", "servers"]);
   const revision = input["revision"];
@@ -3238,6 +3293,21 @@ export function createRemoteProfilePeer(
         await call("client.skills.settings.clear", { scope, expectedRevision, ...validated }),
         scope,
         expectedRevision,
+      );
+    },
+    async listMcpConnections(profileId) {
+      return mcpConnections(await call("client.mcp.connection.list", { profileId }), profileId);
+    },
+    async connectMcpServer(profileId, serverId) {
+      return mcpConnections(
+        await call("client.mcp.connection.connect", { profileId, serverId }),
+        profileId,
+      );
+    },
+    async disconnectMcpServer(profileId, serverId) {
+      return mcpConnections(
+        await call("client.mcp.connection.disconnect", { profileId, serverId }),
+        profileId,
       );
     },
     async getMcpSettings(profileId) {

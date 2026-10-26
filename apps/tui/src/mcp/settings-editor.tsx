@@ -39,6 +39,10 @@ function same(left: McpEditorIdentity, right: McpEditorIdentity): boolean {
 
 export function createMcpSettingsEditor(options: {
   readonly peer: Peer;
+  readonly connections?: Pick<
+    RemoteProfilePeer,
+    "listMcpConnections" | "connectMcpServer" | "disconnectMcpServer"
+  >;
   readonly getIdentity: () => McpEditorIdentity;
   readonly onClose: () => void;
   readonly invokerId: string;
@@ -46,6 +50,7 @@ export function createMcpSettingsEditor(options: {
 }) {
   let captured = { ...options.getIdentity() };
   let settings: EffectiveMcpSettings | undefined;
+  let connectionStates: Awaited<ReturnType<RemoteProfilePeer["listMcpConnections"]>> = [];
   let scope: McpSettingsScope = "project";
   let enabled = false;
   let busy = false;
@@ -66,6 +71,8 @@ export function createMcpSettingsEditor(options: {
     disable: allocateNodeId(),
     save: allocateNodeId(),
     clear: allocateNodeId(),
+    connect: allocateNodeId(),
+    disconnect: allocateNodeId(),
   };
   const scopeIds = {
     global: allocateNodeId(),
@@ -84,7 +91,7 @@ export function createMcpSettingsEditor(options: {
   function rows() {
     return Object.entries(settings?.servers ?? {}).map(([id, value]) => ({
       id,
-      label: `${id}: ${value.definition.enabled ? "enabled" : "disabled"} · ${value.source}`,
+      label: `${id}: ${value.definition.enabled ? "enabled" : "disabled"} · ${value.source}${options.connections ? ` · ${connectionStates.find((entry) => entry.serverId === id)?.commandOutcome === "unknown" ? "disconnected · server command effects unknown" : (connectionStates.find((entry) => entry.serverId === id)?.status ?? "disconnected")}` : ""}`,
     }));
   }
   function updateRows(): void {
@@ -112,6 +119,7 @@ export function createMcpSettingsEditor(options: {
       openEpoch++;
       sequence++;
       replaceSettings(undefined);
+      connectionStates = [];
       busy = false;
       serverId.setValue("");
       enabled = false;
@@ -196,7 +204,38 @@ export function createMcpSettingsEditor(options: {
           <Stack direction="column" gap={0}>
             {legacyReactSlot(options.renderTaskControls?.(columns))}
             <Text>Enablement is a preference, not permission or a connection.</Text>
-            <Text>Transport/authentication and hidden-layer editing unavailable.</Text>
+            <Text>
+              {options.connections
+                ? "Connect explicitly uses existing command review; each tool call still needs consent."
+                : "Transport/authentication and hidden-layer editing unavailable."}
+            </Text>
+            {options.connections && (
+              <Text>
+                Existing tools servers · stdio or anonymous loopback HTTP · revision 2025-11-25.
+              </Text>
+            )}
+            {options.connections && (
+              <Stack direction="row" gap={1}>
+                <Button
+                  id={controlIds.connect}
+                  label="Connect"
+                  commandId="mcp.connect"
+                  disabled={!available() || busy || selected?.definition.enabled !== true}
+                  style={controlStyle}
+                >
+                  Connect
+                </Button>
+                <Button
+                  id={controlIds.disconnect}
+                  label="Disconnect"
+                  commandId="mcp.disconnect"
+                  disabled={!available() || !selected}
+                  style={controlStyle}
+                >
+                  Disconnect
+                </Button>
+              </Stack>
+            )}
             <Stack direction="row" gap={1}>
               <Button
                 id={controlIds.refresh}
@@ -407,6 +446,12 @@ export function createMcpSettingsEditor(options: {
       const result = await options.peer.getMcpSettings(identity.profileId);
       if (!current(identity, token)) return;
       replaceSettings(result);
+      if (options.connections) {
+        const states = await options.connections.listMcpConnections(identity.profileId);
+        if (!current(identity, token)) return;
+        connectionStates = states;
+        updateRows();
+      }
       status =
         operation === "refresh"
           ? "Preferences loaded"
@@ -428,6 +473,46 @@ export function createMcpSettingsEditor(options: {
       }
     }
   }
+  async function connection(operation: "connect" | "disconnect"): Promise<void> {
+    reconcile();
+    const controls = options.connections;
+    const id = serverId.snapshot.value;
+    const selected = settings?.servers[id];
+    if (
+      !controls ||
+      !available() ||
+      !selected ||
+      (operation === "connect" && (busy || !selected.definition.enabled))
+    )
+      return;
+    const identity = captured;
+    const token = ++sequence;
+    busy = true;
+    status =
+      operation === "connect"
+        ? "Connecting · review any command approval"
+        : "Disconnecting · waiting for owned cleanup";
+    app.invalidate();
+    try {
+      const states =
+        operation === "connect"
+          ? await controls.connectMcpServer(identity.profileId, id)
+          : await controls.disconnectMcpServer(identity.profileId, id);
+      if (!current(identity, token)) return;
+      connectionStates = states;
+      updateRows();
+      status =
+        operation === "connect" ? "Connected · tool consent is still separate" : "Disconnected";
+    } catch {
+      if (current(identity, token))
+        status = "Connection unavailable · Refresh to reconcile; no automatic retry";
+    } finally {
+      if (current(identity, token)) {
+        busy = false;
+        app.invalidate();
+      }
+    }
+  }
   function bindAction(action: Action): Action {
     const identity = captured;
     const epoch = openEpoch;
@@ -439,6 +524,8 @@ export function createMcpSettingsEditor(options: {
     };
   }
   function bindActions(): void {
+    actions["mcp.connect"] = bindAction(() => connection("connect"));
+    actions["mcp.disconnect"] = bindAction(() => connection("disconnect"));
     actions["mcp.refresh"] = bindAction(() => run("refresh"));
     actions["mcp.save"] = bindAction(() => run("save"));
     actions["mcp.clear"] = bindAction(() => run("clear"));
@@ -497,6 +584,7 @@ export function createMcpSettingsEditor(options: {
     closed = false;
     busy = false;
     replaceSettings(undefined);
+    connectionStates = [];
     status = "Refresh to read preferences";
     bindActions();
     app.invalidate();

@@ -103,6 +103,9 @@ import {
   resolveEffectiveMcpSettings,
   type McpSettingsTarget,
 } from "../mcp/settings.ts";
+import { McpConnectionRuntime } from "../mcp/connection-runtime.ts";
+import { RuntimeSubmissionAdmission } from "../sessions/admission.ts";
+import type { OwnedSession } from "../commands/process-runner.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
@@ -2427,10 +2430,16 @@ export async function startPrivateRuntimeApplication(
       });
     try {
       const captured = read();
+      const capturedMcp = mcpConnections.references(profileId);
+      const capturedMcpKey = JSON.stringify(capturedMcp);
       const capturedKey = captured.key;
       const current = async () => {
         try {
-          return workspaceIdentityIsCurrent() && read().key === capturedKey;
+          return (
+            workspaceIdentityIsCurrent() &&
+            read().key === capturedKey &&
+            JSON.stringify(mcpConnections.references(profileId)) === capturedMcpKey
+          );
         } catch {
           return false;
         }
@@ -2561,7 +2570,7 @@ export async function startPrivateRuntimeApplication(
                 (grant.scope.kind === "all-workspaces" ||
                   grant.scope.workspaceId === workspaceIdentity),
             ),
-          externalTools: selectMcpTools !== undefined,
+          externalTools: selectMcpTools !== undefined || Object.keys(capturedMcp).length > 0,
         }),
         isCurrent,
       };
@@ -2907,6 +2916,7 @@ export async function startPrivateRuntimeApplication(
       ),
       selectionReferences: {
         workspace: workspaceIdentity,
+        ...(selectMcpTools ? {} : mcpConnections.references(current.profile.id)),
         skills: String(skillSettingsGeneration),
         commandApproval: digest(JSON.stringify(commandApprovalOptionsFor(current.profile.id))),
         providerBinding: providerBindingIdentity(
@@ -3386,6 +3396,18 @@ export async function startPrivateRuntimeApplication(
       publishQueue();
     });
   };
+  const mcpConnectionRequests = new Map<string, Set<AbortController>>();
+  function cancelMcpConnectionRequests(connectionId?: string): void {
+    for (const [owner, controllers] of mcpConnectionRequests) {
+      if (connectionId !== undefined && owner !== connectionId) continue;
+      for (const controller of controllers)
+        controller.abort(new Error("MCP connection requester closed or runtime is shutting down"));
+    }
+  }
+  const mcpCommandOperations = new Map<
+    string,
+    Pick<ActiveTurn, "session" | "execution" | "submissionId">
+  >();
   const requestCommandApproval = (
     prompt: RuntimeCommandApprovalPrompt,
     consentAction: CommandAction,
@@ -3410,9 +3432,9 @@ export async function startPrivateRuntimeApplication(
         request,
         resolve: resolveDecision,
       });
-      const active = [...activeTurns.values()].find((turn) =>
-        sameExecution(turn.execution, prompt.execution),
-      );
+      const active =
+        [...activeTurns.values()].find((turn) => sameExecution(turn.execution, prompt.execution)) ??
+        mcpCommandOperations.get(prompt.execution.runId);
       if (!active) {
         pendingCommandApprovals.delete(request.approvalId);
         resolveDecision(denied);
@@ -3466,6 +3488,129 @@ export async function startPrivateRuntimeApplication(
       notify(fanout, "runtime.command.approval.pending", request);
       publishQueue();
     });
+  const mcpAdmission = new RuntimeSubmissionAdmission({ profiles: profileCatalog, journal });
+  const mcpConnections = new McpConnectionRuntime({
+    workspaceIdentity,
+    settings: (profileId) => {
+      if (!workspaceIdentityIsCurrent()) throw new Error("runtime workspace identity changed");
+      return resolveEffectiveMcpSettings(mcpSettingsStore.read(), workspaceIdentity, profileId);
+    },
+    launch: async ({ profileId, server, signal, isCurrent, onStdout }) => {
+      const loaded = profileCatalog.loadProfile(profileId);
+      if (loaded?.status !== "available") throw new Error("profile is unavailable");
+      const identity = {
+        runtimeId: session.identity.runtimeId,
+        historyId: `mcp-control:${randomUUID()}`,
+        sessionId: randomUUID(),
+      };
+      const scope = { identity, clientId: "mcp-control", submissionId: randomUUID() };
+      const message = {
+        text: `Connect configured MCP server ${server.id}. This launches the configured command, not a model conversation.`,
+      };
+      const result = await mcpAdmission.admit({ scope, profileId, message });
+      if (result.status !== "admitted") throw new Error("MCP control admission failed");
+      const control = initialSession(stateDirectory, loaded.definition, false, identity);
+      const execution = control.execution;
+      const admitted = {
+        admission: result.admission,
+        execution,
+        grantAuthority: await grantService.enforcement.capture(profileId),
+      };
+      const conversation = { ...scope, profileId };
+      await journal.conversation.appendRecord({
+        ...conversation,
+        recordId: "connect",
+        kind: "user-message",
+        content: message,
+      });
+      await journal.conversation.captureRequestCut({
+        ...conversation,
+        requestId: "connect",
+        providerId: "mcp-control",
+        accountBindingId: "private-user-control",
+      });
+      appendEvent(control, {
+        kind: "submission.accepted",
+        submissionId: scope.submissionId,
+        clientId: scope.clientId,
+        disposition: "started",
+        execution,
+      });
+      mcpCommandOperations.set(execution.runId, {
+        session: control,
+        execution,
+        submissionId: scope.submissionId,
+      });
+      commandApprovalChannels.set(execution.runId, { scope, sendFrame: fanout, signal });
+      const cancel = () => {
+        for (const [id, record] of approvalRecords) {
+          if (record.execution.runId !== execution.runId || record.receipt !== undefined) continue;
+          record.settle("denied");
+          approvalRecords.delete(id);
+        }
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      let acquired = false;
+      let resolveSession!: (session: OwnedSession) => void;
+      let rejectSession!: (reason: unknown) => void;
+      const ready = new Promise<OwnedSession>((resolveReady, rejectReady) => {
+        resolveSession = resolveReady;
+        rejectSession = rejectReady;
+      });
+      const executor = commandExecution.createTurnExecutor({
+        admitted,
+        journal,
+        approval: commandApprovalOptionsFor(profileId),
+        grants: grantService.enforcement,
+        ...(usageReceipts === undefined ? {} : { usageReceipts }),
+        requestUserApproval: requestCommandApproval,
+        isCurrentOperation: () => !signal.aborted && isCurrent(),
+        session: {
+          maxPendingStdinBytes: 1024 * 1024,
+          onStdout,
+          onSession: (owned) => {
+            acquired = true;
+            resolveSession(owned);
+          },
+        },
+      });
+      let commandOutcome: "completed" | "unknown" = "unknown";
+      const settled = (async () => {
+        try {
+          const outcome = await executor.execute({
+            requestId: "connect",
+            signal,
+            call: {
+              kind: "command",
+              callId: scope.submissionId,
+              executable: server.transport.command,
+              argv: server.transport.argv,
+              cwd: ".",
+              why: message.text,
+            },
+          });
+          if (!acquired) rejectSession(new Error(`MCP command launch ${outcome.status}`));
+          commandOutcome = outcome.status === "reconcile" ? "unknown" : "completed";
+          return commandOutcome;
+        } finally {
+          cancel();
+          signal.removeEventListener("abort", cancel);
+          mcpCommandOperations.delete(execution.runId);
+          commandApprovalChannels.delete(execution.runId);
+          // An interrupted server can be cleaned up while its command effects remain unknown.
+          if (commandOutcome === "completed")
+            await journal.conversation.completeSubmission(conversation);
+        }
+      })();
+      void settled.catch(rejectSession);
+      try {
+        return { session: await ready, settled };
+      } catch (error) {
+        await settled;
+        throw error;
+      }
+    },
+  });
   const activeStopSnapshot = (): PrivateRuntimeSnapshot["activeStop"] => {
     for (const active of activeTurns.values()) {
       return {
@@ -3491,6 +3636,7 @@ export async function startPrivateRuntimeApplication(
       !idleWait ||
       attachedClients.size > 0 ||
       activeDispatches.size > 0 ||
+      mcpConnectionRequests.size > 0 ||
       activeTurns.size > 0
     )
       return;
@@ -3542,6 +3688,7 @@ export async function startPrivateRuntimeApplication(
     clearDetachTimer();
   };
   const connectionClosed = (connectionId: string, principal: PrivateLocalPrincipal | undefined) => {
+    cancelMcpConnectionRequests(connectionId);
     attachedClients.delete(connectionId);
     updateIdle();
     for (const sessionId of pluginAttachments.get(connectionId) ?? [])
@@ -4320,6 +4467,9 @@ export async function startPrivateRuntimeApplication(
       "client.network.destinations.list",
       "client.network.destinations.set",
       "client.network.destinations.remove",
+      "client.mcp.connection.list",
+      "client.mcp.connection.connect",
+      "client.mcp.connection.disconnect",
       "client.mcp.settings.get",
       "client.mcp.settings.set",
       "client.mcp.settings.clear",
@@ -5565,7 +5715,12 @@ export async function startPrivateRuntimeApplication(
               const retained = current;
               const approvalSettings = commandApprovalOptionsFor(current.profile.id);
               let preparedPlugins: ReturnType<typeof prepareQueuedPlugins>;
+              let restoredMcp: readonly SelectedMcpTool[];
               try {
+                restoredMcp = mcpConnections.select(
+                  admitted.execution,
+                  entry.receipt.enqueue.references,
+                );
                 preparedPlugins = prepareQueuedPlugins(admitted, retained);
               } catch {
                 admitted.admission.generationLease?.release();
@@ -5573,14 +5728,10 @@ export async function startPrivateRuntimeApplication(
               }
               entry.releaseCustomization = preparedPlugins.release;
               entry.run = () =>
-                executeQueued(
-                  retained,
-                  admitted,
-                  connectionId,
-                  fanout,
-                  approvalSettings,
-                  preparedPlugins.tools,
-                ).finally(preparedPlugins.release);
+                executeQueued(retained, admitted, connectionId, fanout, approvalSettings, [
+                  ...restoredMcp,
+                  ...preparedPlugins.tools,
+                ]).finally(preparedPlugins.release);
               if (admitted.admission.generationLease)
                 entry.lease = admitted.admission.generationLease;
               if (pluginLifecycleActive) pluginOwners.set(JSON.stringify(scope), admitted);
@@ -5659,6 +5810,52 @@ export async function startPrivateRuntimeApplication(
             trackSessionAttachment(connectionId, session.identity.sessionId, encoded);
           return outgoing;
         }
+        case "client.mcp.connection.list":
+        case "client.mcp.connection.connect":
+        case "client.mcp.connection.disconnect": {
+          const list = call.method === "client.mcp.connection.list";
+          const params = objectParamsWithOptional(
+            call.params,
+            list ? ["profileId"] : ["profileId", "serverId"],
+            [],
+          );
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            (!list && !identifier(params["serverId"]))
+          )
+            return rpcError(call, -32602, "invalid MCP connection parameters");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          if (!workspaceIdentityIsCurrent())
+            return rpcError(call, -32004, "runtime workspace identity changed");
+          if (!list) {
+            if (call.method === "client.mcp.connection.connect") {
+              if (closing) return rpcError(call, -32004, "runtime is closing");
+              const controller = new AbortController();
+              let owned = mcpConnectionRequests.get(connectionId);
+              if (!owned) {
+                owned = new Set();
+                mcpConnectionRequests.set(connectionId, owned);
+              }
+              owned.add(controller);
+              updateIdle();
+              try {
+                await mcpConnections.connect(
+                  profileId,
+                  params["serverId"] as string,
+                  controller.signal,
+                );
+              } finally {
+                owned.delete(controller);
+                if (owned.size === 0) mcpConnectionRequests.delete(connectionId);
+                updateIdle();
+              }
+            } else await mcpConnections.disconnect(profileId, params["serverId"] as string);
+          }
+          return response(call, mcpConnections.status(profileId));
+        }
         case "client.mcp.settings.get":
         case "client.mcp.settings.set":
         case "client.mcp.settings.clear": {
@@ -5692,12 +5889,11 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid MCP settings mutation");
           const target: McpSettingsTarget = { scope, workspaceIdentity, profileId };
           const revision = params["expectedRevision"] as number;
-          return response(
-            call,
-            set
-              ? mcpSettingsStore.set(target, revision, params["server"])
-              : mcpSettingsStore.clear(target, revision, params["serverId"] as string),
-          );
+          const changed = set
+            ? mcpSettingsStore.set(target, revision, params["server"])
+            : mcpSettingsStore.clear(target, revision, params["serverId"] as string);
+          await mcpConnections.reconcile();
+          return response(call, changed);
         }
         case "client.skills.settings.get": {
           const params = objectParamsWithOptional(call.params, ["profileId"], ["discoverSkillIds"]);
@@ -7867,7 +8063,7 @@ export async function startPrivateRuntimeApplication(
                 indexQueue(receipt);
                 const capturedMcpTools =
                   selectMcpTools === undefined
-                    ? undefined
+                    ? mcpConnections.select(admitted.execution, receipt.enqueue.references)
                     : captureSelectedMcpTools(
                         selectMcpTools(
                           Object.freeze({
@@ -8183,6 +8379,7 @@ export async function startPrivateRuntimeApplication(
     },
     async waitForActiveDispatches(): Promise<void> {
       closing = true;
+      cancelMcpConnectionRequests();
       updateIdle();
       for (const controller of modelCatalogueControllers) controller.abort();
       clearInterval(retentionTimer);
@@ -8195,8 +8392,10 @@ export async function startPrivateRuntimeApplication(
     async close(): Promise<void> {
       if (!service) return;
       closing = true;
+      cancelMcpConnectionRequests();
       updateIdle();
       accounts.auth.close();
+      await mcpConnections.close();
       clearInterval(retentionTimer);
       await retentionPending;
       await originalCollector.close();

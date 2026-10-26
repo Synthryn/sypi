@@ -1350,7 +1350,7 @@ external compiled inputs need a reviewed closure. See
 
 Selected Skills can request a supporting file on demand with `read_skill_resource`, using the selected Skill ID and a folder-relative path. The action is absent without selected Skills. Existing read grants and live revocation apply; paths outside the captured Skill folder, aliases and replaced folders are refused. Supporting files are UTF-8 data limited to 64 KiB; links are not automatically followed and scripts are never executed. Ordinary instruction edits preserve admitted instruction bytes. Ordinary workspace reads remain separate.
 
-### Inert scoped MCP settings
+### Scoped MCP settings and explicit connections
 
 Trusted local clients can use `RemoteProfilePeer.getMcpSettings(profileId)`,
 `setMcpSettings(profileId, scope, expectedRevision, server)` and
@@ -1380,12 +1380,62 @@ use stable IDs, never display names. Deleted IDs cannot be read or changed throu
 these RPCs; reusing a profile name does not inherit its overrides. Previously read
 settings remain independent snapshots, not connected or admitted MCP executions.
 
+#### Explicit connection and tool admission
+
+MCP Settings can **Connect** or **Disconnect** a selected, already configured
+server. Refresh only reads settings/status; Save/Enable never connects. The
+configuration-only editor can also be embedded without connection authority.
+Native connection-panel qualification remains outstanding on the accepted SyTUI
+build; the exercised user journey is the private-client API.
+The panel edits enablement/inheritance, not transport definitions. Add or change
+an existing user-owned server through the trusted settings API above; SyPi does
+not install servers, offer a server catalogue, collect service API keys, or provide
+a browser integration for Alpha v1.
+
+Trusted clients use `listMcpConnections(profileId)`,
+`connectMcpServer(profileId, serverId)` and
+`disconnectMcpServer(profileId, serverId)`, corresponding to
+`client.mcp.connection.list`, `.connect` and `.disconnect`. Only the private user
+principal can call these routes. Connect currently requires a tools-capable
+`2025-11-25` server: an existing absolute-command stdio server or an anonymous
+literal-loopback HTTP endpoint. Public/authenticated endpoints, other revision
+selection, resource/prompt integration and a transport-definition editor remain
+unsupported on this first-party path; the lower-level wire matrix below is not
+broader CLI support. No additional service key or paid service is a prerequisite.
+
+Stdio uses the existing exact command grant, WHY/context review, approval mode,
+live revocation and owned-process cleanup. Human command approval is separate
+from the protocol initialization timeout. Connecting discovers metadata; it does
+not approve `tools/call`. Each actual call still passes the existing MCP consent
+boundary. Connected schemas enter ordinary model submissions using stable scoped
+aliases. The admitted queue receipt retains server/launch and descriptor bindings;
+queued work and manual Resume never connect or substitute a different server or
+schema. Missing bindings refuse Resume without replay. Changing profiles cannot
+borrow another profile's connection. Disable, disconnect and transport replacement
+withdraw discovery/new calls and close the captured transport.
+
+Pending Connect belongs to its initiating private-user connection and is canceled
+on client loss or host shutdown. Once connected, the server is profile/runtime
+owned rather than owned by that UI socket; this does not change model-run detach
+policy.
+
+There are at most eight concurrent runtime connections and one exchange per
+connected catalogue. Existing command limits also apply to stdio, including the
+default 30-second command deadline; there is no first-party connection-lifetime
+editor. Long-lived server qualification remains open. Disconnect closes stdin,
+then falls back to owned-process stop after a 150 ms exit grace and awaits the
+actual cleanup result. A stopped server's command effects may remain **unknown**
+even when its process group is empty: `commandOutcome` reports that separately,
+and re-enabling preferences does not replay the command. This is not rollback or
+certification of detached descendants. Previously accepted complete protocol
+results survive peer exit.
+
 #### MCP wire compatibility (offline)
 
 The runtime's admitted-source catalogue accepts an explicit `protocolVersion`
 (default `2025-11-25`). Initialization offers exactly that revision and refuses a
 different server response; it never relabels a connection or silently downgrades.
-This is a wire-client capability, **not activation of the inert settings above**.
+This is a lower-level wire-client capability, not automatic activation of saved settings or a claim that every row is selectable through the connection panel.
 Stdio uses a host-owned newline JSON-RPC transport; HTTP uses the bounded runtime
 adapters. Tool listing and calls require the server's `tools` capability.
 

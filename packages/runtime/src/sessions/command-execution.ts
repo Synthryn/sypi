@@ -26,6 +26,8 @@ import {
 } from "../commands/command-review.ts";
 import {
   runOwnedCommand,
+  startOwnedSession,
+  type OwnedSession,
   type OwnedCommandInput,
   type OwnedCommandResult,
 } from "../commands/process-runner.ts";
@@ -49,6 +51,11 @@ import type { UsageReceiptStore } from "../storage/usage-receipts.ts";
 export type { CommandApprovalMode } from "../commands/command-approval.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
+
+/** Actual admitted model or user-control operation; neither carrier grants authority. */
+export type RuntimeCommandContext = Pick<AdmittedSubmission, "execution" | "grantAuthority"> & {
+  readonly admission: Pick<AdmittedSubmission["admission"], "scope" | "profileId" | "message">;
+};
 
 export interface RuntimeCommandGrant {
   readonly id: string;
@@ -872,7 +879,13 @@ export class RuntimeCommandExecutionOwner {
   }
 
   createTurnExecutor(input: {
-    readonly admitted: AdmittedSubmission;
+    readonly admitted: RuntimeCommandContext;
+    readonly isCurrentOperation?: () => boolean;
+    readonly session?: {
+      readonly maxPendingStdinBytes: number;
+      readonly onStdout: (chunk: Buffer) => void;
+      readonly onSession: (session: OwnedSession) => void;
+    };
     readonly journal: OpenJournal;
     readonly approval: RuntimeCommandApprovalOptions;
     readonly reviewBackends?: CommandReviewBackends;
@@ -913,7 +926,7 @@ export class RuntimeCommandExecutionOwner {
       readonly execution: AdmittedSubmission["execution"];
       readonly action: CommandAction;
     }): AuthorizationResult => {
-      if (!sameExecution(execution, call.execution)) {
+      if (!sameExecution(execution, call.execution) || input.isCurrentOperation?.() === false) {
         return { status: "denied", reason: "hard-policy" };
       }
       if (process.platform === "win32") return { status: "denied", reason: "hard-policy" };
@@ -1162,6 +1175,7 @@ export class RuntimeCommandExecutionOwner {
           ? controller.signal
           : AbortSignal.any([inputCommand.signal, controller.signal]);
       let processResult: OwnedCommandResult;
+      let streaming: OwnedSession | undefined;
       try {
         // Recheck on the effect owner's turn after the journal await; spawn follows synchronously.
         const atSpawn = authorize(inputCommand);
@@ -1198,8 +1212,17 @@ export class RuntimeCommandExecutionOwner {
           cleanupBudgetMs: this.#limits.cleanupBudgetMs,
           terminationGraceMs: this.#limits.terminationGraceMs,
         };
-        processResult = await runOwnedCommand(runnerInput);
+        if (input.session) {
+          streaming = startOwnedSession({
+            ...runnerInput,
+            maxPendingStdinBytes: input.session.maxPendingStdinBytes,
+            onStdout: input.session.onStdout,
+          });
+          input.session.onSession(streaming);
+          processResult = await streaming.completed;
+        } else processResult = await runOwnedCommand(runnerInput);
       } catch {
+        await streaming?.stop();
         return {
           kind: "command-result",
           value: { status: "reconcile", operation: "command", reason: "outcome-unknown" },

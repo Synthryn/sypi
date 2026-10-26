@@ -433,11 +433,12 @@ export async function startPrivateLocalService(input: {
         if (
           call.kind === "request" &&
           (call.method === "client.session.submit" ||
+            call.method === "client.mcp.connection.connect" ||
             call.method === "client.plugins.enabled.set" ||
             call.method === "client.plugins.remove")
         ) {
           void dispatch.catch(() => socket.destroy());
-          // Draining work can request consent on this same connection before it settles.
+          // Long-running work may request consent on this same connection before it settles.
           return;
         }
         await dispatch;

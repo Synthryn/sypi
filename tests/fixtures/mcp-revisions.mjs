@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
@@ -110,6 +111,8 @@ export async function httpRevisionFixture(version) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv[3]) appendFileSync(process.argv[3], "started\n");
+  if (process.argv[4] === "ignore-eof") setInterval(() => {}, 1000);
   const peer = revisionPeer(process.argv[2], (message) =>
     process.stdout.write(JSON.stringify(message) + "\n"),
   );
