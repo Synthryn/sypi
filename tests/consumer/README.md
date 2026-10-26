@@ -4,21 +4,20 @@ This maintained contributor fixture exercises the public TSX path through
 `sytui`, `sytui/ui`, the `sytui` JSX runtime, and `@sytui/testing`. It renders a
 controlled Composer with an updating AgentStream, then checks visible text,
 focus, resize, keyboard/pointer submission, native-backed output, and renderer
-disposal. The pinned public SDK also has a separate packed-consumer
-qualification for Composer Submit/Cancel action styling; see the scope limits
-below. The installed `@sytui/testing` README documents `testRender`, its
+disposal. It does not qualify every Composer action style or physical-terminal
+output. The installed `@sytui/testing` README documents `testRender`, its
 `renderer.user` events, semantic screen/focus queries, and caller-owned
 disposal.
 
 ## Reproduction prerequisites
 
 - Use the offline package closure pinned to SyTUI source revision
-  `7cc63271d301b6f2e0171661a64d0dde66f83f97` and manifest SHA-256
-  `8163e6379ab9a2c14aef1e894dd1cf817336e1ecc45e598a2faa070cde3efce7`, not
+  `e03bb1f957446388e5dbe2764b5cdb3c2ce837cc` and manifest SHA-256
+  `92a238093fec4dee993389bd9be4ecbc266bfabbc51d739ebd806be34f3ce552`, not
   workspace source aliases.
 - Use Node 22.23.2 with the matching darwin-arm64 Node-API 4 artifact
-  (`54eb93fdb2a05ba57d2c4da6ee13bf1f2bef2dab539f6079c775333ea1725cf1`) and
-  attestation (`80e0bbcd70c0ac075cf93f1a50eeb84d3c4f8b2a3ddbb247448dcecd9b511941`)
+  (`8efd757de2512b3769d7eba4a09c4a0c4037b796cadee8df0aec176837546090`) and
+  attestation (`7dc4abb47d2c7c8fa8b4c6b58569e09cee809c95927fc061aa1a40e1e8f7d3b4`)
   from that same artifact set. The React SDK uses React `19.3.0`,
   react-reconciler `0.34.0`, scheduler `0.28.0`, @types/react `19.3.0` and
   csstype `3.2.3`. Runtime React packages are bundled in the SyPi archive;
