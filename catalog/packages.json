@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": 3,
+  "revision": 4,
   "packages": [
     {
       "id": "goal",
@@ -38,9 +38,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Browserless web search and fetch",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/65dd02b053d623b6eb4997c24ea99f36684c1705/plugins/search-fetch",
-      "manifestSha256": "sha256:8740b22db6f29ac703cf50abe72c1da17c3a7cda50bbd0fffe9b7baa95b81d1f",
-      "artifactSha256": "sha256:5535d40f9698a2771462f25fcf4f2eebe7d34bad046628dbe632bed70452d5ac"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/95829b11d5970fe89401d3f3da4a54d34ec24ae8/plugins/search-fetch",
+      "manifestSha256": "sha256:613051cfebd0227d3bc0e512d3c8748ebb5464199509087977d954474b0af263",
+      "artifactSha256": "sha256:c6d39ceedef750729080b8cd0487ad4a5fbf6bdf7346251d56e898e436f47534"
     },
     {
       "id": "notifications",
