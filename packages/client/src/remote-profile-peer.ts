@@ -1,3 +1,4 @@
+import { isMcpProtocolVersion } from "../../runtime/src/mcp/current-lifecycle.ts";
 import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
 import type { ModelControls } from "../../protocol/src/model-controls.ts";
 import { parseSubscriptionUsage } from "../../protocol/src/subscription-usage.ts";
@@ -1639,8 +1640,16 @@ function mcpServer(value: unknown): McpServerSetting {
   )
     throw new Error("private runtime returned an invalid MCP server");
   const raw = resultObject(input["transport"]);
+  const protocolVersion = raw["protocolVersion"];
+  if (protocolVersion !== undefined && !isMcpProtocolVersion(protocolVersion))
+    throw new Error("private runtime returned an unsupported MCP revision");
   if (raw["kind"] === "stdio") {
-    const transport = mcpObject(raw, ["kind", "command", "argv"]);
+    const transport = mcpObject(
+      raw,
+      protocolVersion === undefined
+        ? ["kind", "command", "argv"]
+        : ["kind", "command", "argv", "protocolVersion"],
+    );
     const command = transport["command"];
     const argv = transport["argv"];
     if (
@@ -1655,17 +1664,34 @@ function mcpServer(value: unknown): McpServerSetting {
       id,
       name,
       enabled,
-      transport: Object.freeze({ kind: "stdio", command, argv: Object.freeze(argv as string[]) }),
+      transport: Object.freeze({
+        kind: "stdio",
+        command,
+        argv: Object.freeze(argv as string[]),
+        ...(protocolVersion === undefined ? {} : { protocolVersion }),
+      }),
     });
   }
-  const transport = mcpObject(raw, ["kind", "url"]);
+  const transport = mcpObject(
+    raw,
+    protocolVersion === undefined ? ["kind", "url"] : ["kind", "url", "protocolVersion"],
+  );
   const url = transport["url"];
   if (transport["kind"] !== "remote" || !mcpString(url))
     throw new Error("private runtime returned an invalid MCP endpoint");
   const parsed = new URL(url);
   if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password)
     throw new Error("private runtime returned an invalid MCP endpoint");
-  return Object.freeze({ id, name, enabled, transport: Object.freeze({ kind: "remote", url }) });
+  return Object.freeze({
+    id,
+    name,
+    enabled,
+    transport: Object.freeze({
+      kind: "remote",
+      url,
+      ...(protocolVersion === undefined ? {} : { protocolVersion }),
+    }),
+  });
 }
 function mcpConnections(value: unknown, profileId: string): readonly McpConnectionStatus[] {
   if (!Array.isArray(value) || value.length > 384)
@@ -1702,7 +1728,7 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         !Number.isSafeInteger(tools) ||
         tools < 0 ||
         tools > 500 ||
-        entry["protocolVersion"] !== "2025-11-25"
+        !isMcpProtocolVersion(entry["protocolVersion"])
       )
         throw new Error("private runtime returned invalid MCP connection identity or state");
       ids.add(serverId);
@@ -1712,7 +1738,7 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         status,
         tools,
         commandOutcome,
-        protocolVersion: "2025-11-25" as const,
+        protocolVersion: entry["protocolVersion"],
       });
     }),
   );

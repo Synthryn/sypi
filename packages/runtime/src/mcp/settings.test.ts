@@ -126,3 +126,39 @@ it("scoped MCP settings stay inert across inheritance and revisions", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("unsupported configured MCP revision leaves the previous inert settings intact", () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-mcp-revision-setting-"));
+  try {
+    const workspaceDirectory = join(root, "workspace");
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    const store = new McpSettingsStore({ rootDirectory: join(root, "state"), workspaceDirectory });
+    const target = {
+      scope: "profile" as const,
+      workspaceIdentity: realpathSync(workspaceDirectory),
+      profileId: "profile-a",
+    };
+    const server = {
+      id: "selected",
+      name: "Configured only",
+      enabled: true,
+      transport: {
+        kind: "stdio" as const,
+        command: "/not-an-executable",
+        argv: [],
+        protocolVersion: "2024-11-05" as const,
+      },
+    };
+    expect(store.set(target, 0, server)).toEqual({ status: "updated", revision: 1 });
+    const admitted = store.read();
+    expect(() =>
+      store.set(target, 1, {
+        ...server,
+        transport: { ...server.transport, protocolVersion: "unrecognized-era" },
+      }),
+    ).toThrow(TypeError);
+    expect(store.read()).toEqual(admitted);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

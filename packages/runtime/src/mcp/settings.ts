@@ -1,3 +1,4 @@
+import { isMcpProtocolVersion, type McpProtocolVersion } from "./current-lifecycle.ts";
 import { isAbsolute, join, resolve } from "node:path";
 import {
   openPrivateSubdirectory,
@@ -12,8 +13,17 @@ export interface McpServerSetting {
   readonly name: string;
   readonly enabled: boolean;
   readonly transport:
-    | { readonly kind: "stdio"; readonly command: string; readonly argv: readonly string[] }
-    | { readonly kind: "remote"; readonly url: string };
+    | {
+        readonly kind: "stdio";
+        readonly command: string;
+        readonly argv: readonly string[];
+        readonly protocolVersion?: McpProtocolVersion;
+      }
+    | {
+        readonly kind: "remote";
+        readonly url: string;
+        readonly protocolVersion?: McpProtocolVersion;
+      };
 }
 type Servers = Readonly<Record<string, McpServerSetting>>;
 export interface McpSettingsSnapshot {
@@ -74,8 +84,11 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
   const name = text(input["name"]);
   if (typeof input["enabled"] !== "boolean") throw new TypeError("MCP enabled must be boolean");
   const transport = object(input["transport"]);
+  const protocolVersion = transport["protocolVersion"];
+  if (protocolVersion !== undefined && !isMcpProtocolVersion(protocolVersion))
+    throw new TypeError("unsupported MCP protocol revision");
   if (transport["kind"] === "stdio") {
-    keys(transport, ["kind", "command", "argv"]);
+    keys(transport, ["kind", "command", "argv", "protocolVersion"]);
     const command = text(transport["command"]);
     if (!isAbsolute(command)) throw new TypeError("MCP command must be absolute");
     if (!Array.isArray(transport["argv"]) || transport["argv"].length > 128)
@@ -88,10 +101,15 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
       id,
       name,
       enabled: input["enabled"],
-      transport: Object.freeze({ kind: "stdio", command, argv: Object.freeze(argv) }),
+      transport: Object.freeze({
+        kind: "stdio",
+        command,
+        argv: Object.freeze(argv),
+        ...(protocolVersion === undefined ? {} : { protocolVersion }),
+      }),
     });
   }
-  keys(transport, ["kind", "url"]);
+  keys(transport, ["kind", "url", "protocolVersion"]);
   if (transport["kind"] !== "remote") throw new TypeError("invalid MCP transport");
   const url = text(transport["url"]);
   const parsed = new URL(url);
@@ -101,7 +119,11 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
     id,
     name,
     enabled: input["enabled"],
-    transport: Object.freeze({ kind: "remote", url }),
+    transport: Object.freeze({
+      kind: "remote",
+      url,
+      ...(protocolVersion === undefined ? {} : { protocolVersion }),
+    }),
   });
 }
 function servers(value: unknown): Servers {

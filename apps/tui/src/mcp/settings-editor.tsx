@@ -212,7 +212,8 @@ export function createMcpSettingsEditor(options: {
             </Text>
             {options.connections && (
               <Text>
-                Existing tools servers · stdio or anonymous loopback HTTP · revision 2025-11-25.
+                Existing tools servers · stdio or anonymous loopback HTTP · configured legacy
+                revision.
               </Text>
             )}
             {options.connections && (

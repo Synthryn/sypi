@@ -1396,10 +1396,13 @@ Trusted clients use `listMcpConnections(profileId)`,
 `connectMcpServer(profileId, serverId)` and
 `disconnectMcpServer(profileId, serverId)`, corresponding to
 `client.mcp.connection.list`, `.connect` and `.disconnect`. Only the private user
-principal can call these routes. Connect currently requires a tools-capable
-`2025-11-25` server: an existing absolute-command stdio server or an anonymous
-literal-loopback HTTP endpoint. Public/authenticated endpoints, other revision
-selection, resource/prompt integration and a transport-definition editor remain
+principal can call these routes. Connect requires a tools-capable server at its explicitly configured revision:
+`2024-11-05`, `2025-03-26`, `2025-06-18` or `2025-11-25`. Set optional
+`transport.protocolVersion` through the settings API; absence retains `2025-11-25`.
+Stdio uses the selected wire revision; anonymous literal-loopback HTTP uses legacy
+SSE for `2024-11-05` and the existing stateless adapter for the other three.
+No mismatch is relabelled or negotiated down. Public/authenticated endpoints,
+resource/prompt integration and a transport-definition editor remain
 unsupported on this first-party path; the lower-level wire matrix below is not
 broader CLI support. No additional service key or paid service is a prerequisite.
 

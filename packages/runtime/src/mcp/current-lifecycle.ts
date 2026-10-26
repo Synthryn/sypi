@@ -8,8 +8,17 @@ import {
 } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 
-const CURRENT_PROTOCOL_VERSION = "2025-11-25";
-export type McpProtocolVersion = "2025-11-25" | "2025-06-18" | "2025-03-26" | "2024-11-05";
+export const DEFAULT_MCP_PROTOCOL_VERSION = "2025-11-25";
+export const MCP_PROTOCOL_VERSIONS = Object.freeze([
+  "2024-11-05",
+  "2025-03-26",
+  "2025-06-18",
+  "2025-11-25",
+] as const);
+export type McpProtocolVersion = (typeof MCP_PROTOCOL_VERSIONS)[number];
+export function isMcpProtocolVersion(value: unknown): value is McpProtocolVersion {
+  return typeof value === "string" && MCP_PROTOCOL_VERSIONS.some((version) => version === value);
+}
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_INITIALIZATION_FRAMES = 8;
@@ -166,9 +175,8 @@ export async function initializeCurrentMcp(
   };
 
   try {
-    const version = options.protocolVersion ?? CURRENT_PROTOCOL_VERSION;
-    if (!["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].includes(version))
-      throw new TypeError("Unsupported MCP protocol revision");
+    const version = options.protocolVersion ?? DEFAULT_MCP_PROTOCOL_VERSION;
+    if (!isMcpProtocolVersion(version)) throw new TypeError("Unsupported MCP protocol revision");
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) {
       throw new RangeError(`MCP initialization timeout must be between 1 and ${MAX_TIMEOUT_MS}ms`);

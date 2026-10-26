@@ -1,16 +1,19 @@
+import { DEFAULT_MCP_PROTOCOL_VERSION, type McpProtocolVersion } from "./current-lifecycle.ts";
 import { createHash } from "node:crypto";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import type { OwnedSession } from "../commands/process-runner.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
 import type { EffectiveMcpSettings, McpServerSetting } from "./settings.ts";
 import { CurrentMcpCatalogue } from "./tool-catalogue.ts";
-import { createStatelessHttpTransport } from "./streamable-http-transport.ts";
+import {
+  createLegacySseTransport,
+  createStatelessHttpTransport,
+} from "./streamable-http-transport.ts";
 import { openMcpStdioTransport } from "./stdio-transport.ts";
 
 const digest = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const key = (profileId: string, serverId: string): string => JSON.stringify([profileId, serverId]);
-const VERSION = "2025-11-25";
 
 export interface McpConnectionStatus {
   readonly serverId: string;
@@ -18,13 +21,14 @@ export interface McpConnectionStatus {
   readonly status: "connecting" | "connected" | "disconnected" | "unavailable";
   readonly tools: number;
   readonly commandOutcome: "not-applicable" | "not-started" | "running" | "completed" | "unknown";
-  readonly protocolVersion: typeof VERSION;
+  readonly protocolVersion: McpProtocolVersion;
 }
 
 interface Connection {
   readonly profileId: string;
   readonly serverId: string;
   readonly transportBinding: string;
+  readonly protocolVersion: McpProtocolVersion;
   readonly identity: string;
   readonly controller: AbortController;
   readonly catalogue: CurrentMcpCatalogue<"tools">;
@@ -74,27 +78,30 @@ export class McpConnectionRuntime {
   }
 
   status(profileId: string): readonly McpConnectionStatus[] {
-    return Object.keys(this.#input.settings(profileId).servers).map((serverId) => {
-      const connection = this.#connections.get(key(profileId, serverId));
-      const current = connection !== undefined && this.#current(connection);
-      return {
-        profileId,
-        serverId,
-        status:
-          !connection || !current
-            ? "disconnected"
-            : connection.status === "connected" && !connection.catalogue.entries
-              ? "unavailable"
-              : connection.status,
-        tools: current ? (connection.catalogue.entries?.length ?? 0) : 0,
-        protocolVersion: VERSION,
-        commandOutcome:
-          connection?.commandOutcome ??
-          (this.#input.settings(profileId).servers[serverId]?.definition.transport.kind === "stdio"
-            ? "not-started"
-            : "not-applicable"),
-      };
-    });
+    return Object.entries(this.#input.settings(profileId).servers).map(
+      ([serverId, { definition }]) => {
+        const connection = this.#connections.get(key(profileId, serverId));
+        const current = connection !== undefined && this.#current(connection);
+        return {
+          profileId,
+          serverId,
+          status:
+            !connection || !current
+              ? "disconnected"
+              : connection.status === "connected" && !connection.catalogue.entries
+                ? "unavailable"
+                : connection.status,
+          tools: current ? (connection.catalogue.entries?.length ?? 0) : 0,
+          protocolVersion:
+            connection?.protocolVersion ??
+            definition.transport.protocolVersion ??
+            DEFAULT_MCP_PROTOCOL_VERSION,
+          commandOutcome:
+            connection?.commandOutcome ??
+            (definition.transport.kind === "stdio" ? "not-started" : "not-applicable"),
+        };
+      },
+    );
   }
 
   async connect(profileId: string, serverId: string, requestSignal: AbortSignal): Promise<void> {
@@ -116,10 +123,12 @@ export class McpConnectionRuntime {
       [...this.#connections.values()].filter((item) => !item.controller.signal.aborted).length >= 8
     )
       throw new Error("MCP runtime connection capacity is eight");
+    const protocolVersion = definition.transport.protocolVersion ?? DEFAULT_MCP_PROTOCOL_VERSION;
     const connection: Connection = {
       profileId,
       serverId,
       transportBinding: JSON.stringify(definition.transport),
+      protocolVersion,
       identity: `sha256:${digest([this.#input.workspaceIdentity, profileId, serverId, definition.transport])}`,
       controller: new AbortController(),
       catalogue: new CurrentMcpCatalogue("tools"),
@@ -138,20 +147,22 @@ export class McpConnectionRuntime {
     const pending = (async () => {
       try {
         await connection.catalogue.enable({
-          protocolVersion: VERSION,
+          protocolVersion,
           source: serverId,
           context: profileId,
           account: "user-configured",
-          version: VERSION,
+          version: protocolVersion,
           generation: connection.identity,
           serverIdentity: connection.identity,
           enabled: true,
           signal: connection.controller.signal,
           isCurrentAuthority: current,
           createTransport: async (signal) => {
-            if (definition.transport.kind === "remote")
-              return createStatelessHttpTransport({
-                protocolVersion: VERSION,
+            if (definition.transport.kind === "remote") {
+              const options:
+                | Parameters<typeof createLegacySseTransport>[0]
+                | Parameters<typeof createStatelessHttpTransport>[0] = {
+                protocolVersion,
                 endpoint: definition.transport.url,
                 fetch: (url, init) => fetch(url, init),
                 signal,
@@ -167,7 +178,11 @@ export class McpConnectionRuntime {
                   maxActiveRequests: 16,
                   maxLifetimeMs: 30 * 60_000,
                 },
-              });
+              };
+              return options.protocolVersion === "2024-11-05"
+                ? createLegacySseTransport(options)
+                : createStatelessHttpTransport(options);
+            }
             const transport = openMcpStdioTransport({
               launch: async (onStdout, launchSignal) => {
                 const abort = () => transport.close();
