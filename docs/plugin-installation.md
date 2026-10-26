@@ -18,6 +18,10 @@ claimed. Manifest identity digests remain metadata identity fields: the separate
 reviewed archive digest identifies the complete `.tgz` bytes (a manifest cannot
 contain the digest of its own enclosing archive).
 
+The private runtime review also binds the installed graph used for its disclosure.
+If another approval changes that graph during inspection or before confirmation,
+request a fresh review; the old preview cannot authorize the later graph.
+
 ## Per-profile activation
 
 Installation and activation are separate. The host-owned profile field
@@ -50,7 +54,7 @@ are not removed by leaving onboarding.
 
 `catalog/packages.json` is the versioned local index, copied into the packed
 core as metadata only. It lists goal, memory, plan, search-fetch, notifications,
-code-intelligence and subagents. No optional package code is bundled or loaded
+code-intelligence, subagents and reducer. No optional package code is bundled or loaded
 by browsing. No SyPi account, catalog fetch, package download or lifecycle script
 is involved. Remote catalog URLs are not currently a supported setting; source
 URLs are displayed as provenance, never fetched.

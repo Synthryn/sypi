@@ -329,7 +329,8 @@ export class PrivatePluginManagement {
       user,
       artifactPath,
       review,
-      base: this.store.currentGraphRevisionForAdmission().revision,
+      // Inspection can span another graph publication; retain the graph it actually described.
+      base: current.revision,
     });
     return { reviewId, binding: approvalBinding(review), impact, label: LABEL };
   }

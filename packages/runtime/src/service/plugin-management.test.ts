@@ -1,3 +1,5 @@
+import { EventEmitter, once } from "node:events";
+import * as installationPlan from "../plugins/install-plan.ts";
 import { pluginManagementMethods } from "../../../client/src/plugins.ts";
 import {
   parsePluginApproval,
@@ -2473,4 +2475,62 @@ it("production admission retains frozen tools while another profile enables befo
     false,
     true,
   );
+}, 15000);
+
+it("installation review cannot authorize a graph approved during impact inspection", async () => {
+  await managedFixture(async ({ management, artifactPath, sha256, replacement, profiles }) => {
+    const profile = profiles[0];
+    if (!profile) throw new Error("Missing fixture profile");
+    profiles.splice(1);
+    profile.packages.push({ origin: "fixture", packageId: "other", enabled: true });
+    const other = replacement("other");
+    const barrier = new EventEmitter();
+    const entered = once(barrier, "entered");
+    const released = once(barrier, "released");
+    const inspect = installationPlan.inspectPluginInstallation;
+    let first = true;
+    const inspection = vi
+      .spyOn(installationPlan, "inspectPluginInstallation")
+      .mockImplementation(async (...args) => {
+        if (first) {
+          first = false;
+          barrier.emit("entered");
+          await released;
+        }
+        return inspect(...args);
+      });
+    const pending = management.review("user", artifactPath, sha256);
+    void pending.catch(() => undefined);
+    try {
+      await entered;
+      const independent = await management.review("user", other.artifactPath, other.sha256);
+      await management.approve("user", independent.reviewId);
+      const installedGeneration = management.list().generation;
+      barrier.emit("released");
+      const stale = await pending;
+      if (stale.impact.status !== "inspection-only") throw new Error("Missing impact disclosure");
+      expect(stale.impact.declared.manifests.map((manifest) => manifest.identity.id)).toEqual([
+        "managed",
+      ]);
+      await expect(management.approve("user", stale.reviewId)).rejects.toThrow(Error);
+      expect(management.list().generation).toBe(installedGeneration);
+      expect(management.list().packages.map(({ binding }) => binding.manifest.identity.id)).toEqual(
+        ["other"],
+      );
+      const fresh = await management.review("user", artifactPath, sha256);
+      if (fresh.impact.status !== "inspection-only") throw new Error("Missing refreshed impact");
+      expect(
+        fresh.impact.declared.manifests.map((manifest) => manifest.identity.id).toSorted(),
+      ).toEqual(["managed", "other"]);
+      expect(
+        (await management.approve("user", fresh.reviewId)).packages
+          .map(({ binding }) => binding.manifest.identity.id)
+          .toSorted(),
+      ).toEqual(["managed", "other"]);
+    } finally {
+      barrier.emit("released");
+      await pending.catch(() => undefined);
+      inspection.mockRestore();
+    }
+  });
 }, 15000);
