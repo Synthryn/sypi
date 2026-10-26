@@ -22,6 +22,19 @@ The private runtime review also binds the installed graph used for its disclosur
 If another approval changes that graph during inspection or before confirmation,
 request a fresh review; the old preview cannot authorize the later graph.
 
+The runtime also captures currently active plugin command names per profile.
+Review data identifies when the proposed package would share a name with another active
+package if enabled in that profile, naming both qualified contribution owners.
+Replacing the same package is not a collision with itself. If live discovery
+changes before confirmation, request a fresh review even when installed archive
+versions did not change. Warnings do not grant permissions or silently resolve
+name conflicts. An unavailable observation is not a report of zero collisions.
+This check covers plugin command names only, not built-in presentation aliases
+or model-tool wire aliases. Whole-request model-aware marginal accounting remains
+unqualified; declaration estimates are not that measurement.
+The native Plugins review remains affected by ScrollArea-in-Dialog clipping on
+the current SDK; its complete installation-impact presentation is not qualified.
+
 ## Per-profile activation
 
 Installation and activation are separate. The host-owned profile field

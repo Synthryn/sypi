@@ -37,7 +37,7 @@ import {
   type PackageCatalog,
 } from "../../../../packages/runtime/src/plugins/catalog.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
-import { disclosure } from "./impact.tsx";
+import { disclosure, registryDisclosure } from "./impact.tsx";
 
 type Action = (context?: UIActionContext) => void | Promise<void>;
 export interface PluginsPage {
@@ -190,6 +190,7 @@ export function createPluginsPage(options: {
                   ]
                 : []),
               review?.label ?? item?.label ?? "",
+              ...(review ? registryDisclosure(review.registry) : []),
               `Package: ${manifest.identity.id}@${manifest.identity.version}`,
               `Origin: ${manifest.identity.origin}`,
               `Artifact digest: ${binding.sha256}`,
@@ -654,10 +655,7 @@ export function createPluginsPage(options: {
                     wrap
                     gap={0}
                     blocks={[...details, ...(review ? disclosure(review.impact) : [])].map(
-                      (text) => ({
-                        kind: "paragraph" as const,
-                        text,
-                      }),
+                      (text) => ({ kind: "paragraph" as const, text }),
                     )}
                   />
                 </ScrollArea>

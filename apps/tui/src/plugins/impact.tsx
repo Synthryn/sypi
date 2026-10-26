@@ -2,7 +2,10 @@
 
 import { createAppSource, type AppSource, type UIActionContext } from "sytui";
 import { Button, createActionBinding, Panel, RichText, ScrollArea, Stack, Text } from "sytui/ui";
-import type { InstallationInspectionPreview } from "../../../../packages/runtime/src/plugins/install-plan.ts";
+import type {
+  PluginRegistryInspection,
+  InstallationInspectionPreview,
+} from "../../../../packages/runtime/src/plugins/install-plan.ts";
 
 /** Trusted caller revisions must change when selected metadata or connection changes. */
 export interface InstallationInspectionSelection {
@@ -40,7 +43,7 @@ export function disclosure(preview: InstallationInspectionPreview | null): strin
       ? `Host qualification missing: ${declared.qualification.missing.join(", ")}`
       : "Compatibility matched supplied inputs only; no host enforcement or trust proven.",
     `Missing: ${preview.missing.join(", ")}`,
-    "Registry collisions and whole-request model accounting remain unqualified.",
+    "This declaration-only inspection does not observe the live registry or whole-request model accounting.",
   ];
   const commandNames = new Map<string, string[]>();
   const toolNames = new Map<string, string[]>();
@@ -105,6 +108,20 @@ export function disclosure(preview: InstallationInspectionPreview | null): strin
     }
   }
   return lines;
+}
+
+export function registryDisclosure(registry: PluginRegistryInspection): string[] {
+  if (registry.status === "unavailable")
+    return ["Active plugin command registry: unavailable, not zero collisions."];
+  return [
+    "Active plugin command names checked; core aliases and model-tool wire aliases are not covered.",
+    ...(registry.collisions.length
+      ? registry.collisions.map(
+          (collision) =>
+            `Active command name collision if enabled in profile ${collision.profileId}: /${collision.name}; owners: ${collision.owners.map((owner) => `${owner.origin}/${owner.packageId}:${owner.contributionId}`).join(", ")}`,
+        )
+      : ["No proposed command names collide with other currently active plugin commands."]),
+  ];
 }
 
 /** Inspection-only surface; the injected reader never receives installation authority. */

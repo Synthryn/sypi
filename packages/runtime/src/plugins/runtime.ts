@@ -535,6 +535,23 @@ export function createPluginRuntime(input: {
     }
   };
   const host: PluginManagementHost = {
+    activeCommands() {
+      return input.profiles().flatMap(({ profileId }) =>
+        dispatcher.discover(profileId).flatMap(({ key, descriptor }) =>
+          descriptor.kind === "command"
+            ? [
+                {
+                  profileId,
+                  origin: key.origin,
+                  packageId: key.packageId,
+                  contributionId: key.contributionId,
+                  name: descriptor.name,
+                },
+              ]
+            : [],
+        ),
+      );
+    },
     async approvePermissions(review, receipt, user, profileId) {
       input.enableProfile?.(
         profileId,

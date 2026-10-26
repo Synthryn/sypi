@@ -2534,3 +2534,99 @@ it("installation review cannot authorize a graph approved during impact inspecti
     }
   });
 }, 15000);
+
+it("install review reports live profile command collisions and refuses changed registry consent", async () => {
+  await managedFixture(
+    async ({ management, runtime, profiles, artifactPath, sha256, replacement }) => {
+      const original = await management.review("user", artifactPath, sha256);
+      await management.approve("user", original.reviewId, "profile");
+      const next = replacement("neighbor");
+      profiles[0]?.packages.push({ origin: "fixture", packageId: "neighbor", enabled: true });
+      const neighbor = await management.review("user", next.artifactPath, next.sha256);
+      const collision = {
+        profileId: "profile",
+        name: "status",
+        owners: [
+          { origin: "fixture", packageId: "neighbor", contributionId: "status" },
+          { origin: "fixture", packageId: "managed", contributionId: "status" },
+        ],
+      };
+      expect(neighbor.registry).toMatchObject({
+        status: "observed",
+        scope: "active-plugin-commands",
+      });
+      if (neighbor.registry.status !== "observed") throw new Error("live registry unavailable");
+      expect(neighbor.registry.collisions, JSON.stringify(neighbor.registry)).toEqual(
+        expect.arrayContaining([collision, { ...collision, profileId: "other" }]),
+      );
+      expect(neighbor.registry.collisions).toHaveLength(2);
+      const client = pluginManagementMethods(async () => neighbor);
+      expect((await client.reviewPlugin(next.artifactPath, next.sha256)).registry).toEqual(
+        neighbor.registry,
+      );
+      // Enablement withdraws live discovery without changing the installed graph revision.
+      const generation = management.list().generation;
+      await management.setEnabled("fixture", "managed", "project", false);
+      expect(management.list().generation).toBe(generation);
+      await expect(management.approve("user", neighbor.reviewId, "profile")).rejects.toThrow(Error);
+      expect(management.list().packages.map(({ binding }) => binding.manifest.identity.id)).toEqual(
+        ["managed"],
+      );
+      const fresh = await management.review("user", next.artifactPath, next.sha256);
+      expect(fresh.registry).toEqual({
+        status: "observed",
+        scope: "active-plugin-commands",
+        collisions: [],
+      });
+      await management.approve("user", fresh.reviewId, "profile");
+      expect(
+        runtime.dispatcher
+          .discover("profile")
+          .filter(({ descriptor }) => descriptor.kind === "command")
+          .map(({ key }) => key.packageId),
+      ).toEqual(["neighbor"]);
+      expect(runtime.dispatcher.discover("other")).toEqual([]);
+      const sameOwner = await management.review("user", next.artifactPath, next.sha256);
+      expect(sameOwner.registry).toEqual({
+        status: "observed",
+        scope: "active-plugin-commands",
+        collisions: [],
+      });
+    },
+  );
+});
+
+it("client rejects malformed live registry collision disclosure", async () => {
+  await managedFixture(async ({ management, artifactPath, sha256 }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    let response: unknown = {
+      ...review,
+      registry: {
+        status: "observed",
+        scope: "active-plugin-commands",
+        collisions: [
+          {
+            profileId: "profile",
+            name: "status",
+            owners: [{ origin: "fixture", packageId: "managed" }],
+          },
+        ],
+      },
+    };
+    const client = pluginManagementMethods(async () => response);
+    await expect(client.reviewPlugin(artifactPath, sha256)).rejects.toThrow(Error);
+    response = {
+      ...review,
+      registry: { status: "unavailable", scope: "active-plugin-commands", collisions: [] },
+    };
+    await expect(client.reviewPlugin(artifactPath, sha256)).rejects.toThrow(Error);
+    response = { ...review, registry: { status: "unavailable", scope: "active-plugin-commands" } };
+    expect((await client.reviewPlugin(artifactPath, sha256)).registry.status).toBe("unavailable");
+    response = review;
+    expect((await client.reviewPlugin(artifactPath, sha256)).registry).toEqual({
+      status: "observed",
+      scope: "active-plugin-commands",
+      collisions: [],
+    });
+  });
+});

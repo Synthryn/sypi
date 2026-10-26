@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 import {
   readPluginManifestImpact,
@@ -104,4 +105,74 @@ export async function inspectPluginInstallation(
       "host-authority-and-activation",
     ]),
   });
+}
+
+export interface ActivePluginCommand {
+  readonly profileId: string;
+  readonly origin: string;
+  readonly packageId: string;
+  readonly contributionId: string;
+  readonly name: string;
+}
+export type PluginRegistryInspection =
+  | { readonly status: "unavailable"; readonly scope: "active-plugin-commands" }
+  | {
+      readonly status: "observed";
+      readonly scope: "active-plugin-commands";
+      readonly collisions: readonly {
+        readonly profileId: string;
+        readonly name: string;
+        readonly owners: readonly {
+          readonly origin: string;
+          readonly packageId: string;
+          readonly contributionId: string;
+        }[];
+      }[];
+    };
+
+/** Conditional name conflicts if this package is enabled in an observed profile. */
+export function inspectPluginCommandCollisions(
+  manifest: PluginManifest,
+  active: readonly ActivePluginCommand[] | undefined,
+): PluginRegistryInspection {
+  if (!active || active.length > 4096)
+    return { status: "unavailable", scope: "active-plugin-commands" };
+  const collisions: Extract<
+    PluginRegistryInspection,
+    { status: "observed" }
+  >["collisions"][number][] = [];
+  for (const command of manifest.commands) {
+    const profiles = new Map<string, ActivePluginCommand[]>();
+    for (const item of active) {
+      if (
+        item.name !== command.name ||
+        (item.origin === manifest.identity.origin && item.packageId === manifest.identity.id)
+      )
+        continue;
+      const existing = profiles.get(item.profileId);
+      if (existing) existing.push(item);
+      else profiles.set(item.profileId, [item]);
+    }
+    for (const [profileId, commands] of profiles) {
+      if (collisions.length >= 4096 || commands.length >= 4096)
+        return { status: "unavailable", scope: "active-plugin-commands" };
+      collisions.push({
+        profileId,
+        name: command.name,
+        owners: [
+          {
+            origin: manifest.identity.origin,
+            packageId: manifest.identity.id,
+            contributionId: command.id,
+          },
+          ...commands.map(({ origin, packageId, contributionId }) => ({
+            origin,
+            packageId,
+            contributionId,
+          })),
+        ],
+      });
+    }
+  }
+  return { status: "observed", scope: "active-plugin-commands", collisions };
 }

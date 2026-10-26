@@ -12,6 +12,9 @@ import {
 } from "../plugins/install-receipts.ts";
 import {
   inspectPluginInstallation,
+  inspectPluginCommandCollisions,
+  type ActivePluginCommand,
+  type PluginRegistryInspection,
   type InstallationInspectionPreview,
 } from "../plugins/install-plan.ts";
 import {
@@ -24,6 +27,7 @@ import {
 import { PrivateEffectState } from "../plugins/effects.ts";
 import type { PluginRemovalResult } from "../plugins/removal.ts";
 export interface PluginManagementHost {
+  activeCommands?(): readonly ActivePluginCommand[];
   readonly activation: Omit<LocalActivationInput, "packages" | "requested">;
   approvePermissions?(
     review: ReviewedArtifact,
@@ -49,6 +53,7 @@ export interface PluginInstallReview {
   readonly reviewId: string;
   readonly binding: ApprovalBinding;
   readonly impact: InstallationInspectionPreview;
+  readonly registry: PluginRegistryInspection;
   readonly label: string;
 }
 export interface InstalledPlugins {
@@ -75,6 +80,7 @@ interface Enablement {
 interface MigratedEnablement extends Enablement {
   profileMigration?: string;
 }
+const COMMAND_FIELDS = ["profileId", "origin", "packageId", "contributionId", "name"] as const;
 const LABEL = "Full user access — unsigned; managed permissions do not sandbox this package";
 
 /** Only the authenticated private-user route receives this owner, never model/plugin dispatch. */
@@ -85,7 +91,13 @@ export class PrivatePluginManagement {
   private readonly host: PluginManagementHost;
   private readonly reviews = new Map<
     string,
-    { user: string; artifactPath: string; review: ReviewedArtifact; base: string }
+    {
+      user: string;
+      artifactPath: string;
+      review: ReviewedArtifact;
+      base: string;
+      registryBase: string;
+    }
   >();
   private pending = false;
   private readonly removed = new Map<string, InstalledPlugins["packages"][number]>();
@@ -108,6 +120,31 @@ export class PrivatePluginManagement {
       ),
       "state.json",
     );
+  }
+  private registrySnapshot() {
+    const commands = this.host.activeCommands?.();
+    // Order of registration is not a change in the observed command namespace.
+    const normalized = commands
+      ?.map(({ profileId, origin, packageId, contributionId, name }) => ({
+        profileId,
+        origin,
+        packageId,
+        contributionId,
+        name,
+      }))
+      .toSorted((a, b) => {
+        for (const key of COMMAND_FIELDS) {
+          if (a[key] < b[key]) return -1;
+          if (a[key] > b[key]) return 1;
+        }
+        return 0;
+      });
+    return {
+      commands: normalized,
+      identity: createHash("sha256")
+        .update(JSON.stringify(normalized ?? null))
+        .digest("hex"),
+    };
   }
   private settings(): MigratedEnablement {
     const value = readPrivateJson(this.settingsPath, 65536);
@@ -298,6 +335,7 @@ export class PrivatePluginManagement {
       stagingDirectory: this.store.stagingDirectory,
     });
     const current = this.store.currentGraphRevisionForAdmission();
+    const registry = this.registrySnapshot();
     const selected = current.packages.filter(
       ({ review: installed }) =>
         installed.manifest.identity.origin !== review.manifest.identity.origin ||
@@ -331,8 +369,15 @@ export class PrivatePluginManagement {
       review,
       // Inspection can span another graph publication; retain the graph it actually described.
       base: current.revision,
+      registryBase: registry.identity,
     });
-    return { reviewId, binding: approvalBinding(review), impact, label: LABEL };
+    return {
+      reviewId,
+      binding: approvalBinding(review),
+      impact,
+      label: LABEL,
+      registry: inspectPluginCommandCollisions(manifest, registry.commands),
+    };
   }
   async approve(user: string, reviewId: string, profileId?: string) {
     const selected = this.reviews.get(reviewId);
@@ -341,6 +386,8 @@ export class PrivatePluginManagement {
     const current = this.store.currentGraphRevisionForAdmission();
     if (current.revision !== selected.base)
       throw new Error("installed graph changed; review again");
+    if (this.registrySnapshot().identity !== selected.registryBase)
+      throw new Error("active plugin registry changed; review again");
     this.pending = true;
     try {
       const packages: LocalActivationInput["packages"][number][] = current.packages

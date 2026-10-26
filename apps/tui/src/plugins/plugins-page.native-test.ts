@@ -31,6 +31,7 @@ interface Fixture {
 async function fixture(
   check: (input: Fixture) => Promise<void>,
   provenance?: "official" | "community",
+  collision = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugins-ui-")));
   const workspace = join(root, "workspace");
@@ -50,11 +51,24 @@ async function fixture(
         "peer.mjs",
         "route",
         "null",
-        JSON.stringify([]),
+        JSON.stringify(
+          collision
+            ? [
+                {
+                  kind: "command",
+                  contributionId: "status",
+                  name: "status",
+                  description: "Status",
+                  placement: { surface: "command-palette", position: 0 },
+                  handler: { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
+                },
+              ]
+            : [],
+        ),
         JSON.stringify(portableContributionMode),
       ],
     },
-    commands: [],
+    commands: collision ? [{ id: "status", name: "status", description: "Status" }] : [],
     hooks: [],
   };
   writeFileSync(join(source, "plugin-manifest.json"), JSON.stringify(reviewed));
@@ -80,7 +94,10 @@ async function fixture(
         configRevision: "config",
         config: {},
         permissions: [],
-        packages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+        packages: [
+          { origin: "fixture", packageId: "managed", enabled: true },
+          ...(collision ? [{ origin: "fixture", packageId: "neighbor", enabled: true }] : []),
+        ],
       },
     ],
     activate() {},
@@ -91,45 +108,63 @@ async function fixture(
     host: runtime.host,
   });
   let closeCount = 0;
-  const page = createPluginsPage({
-    peer: {
-      listPlugins: async () => management.list(),
-      reviewPlugin: (path, digest) => management.review("user", path, digest),
-      updatePlugin: (path, digest) => management.review("user", path, digest),
-      approvePlugin: (reviewId) => management.approve("user", reviewId, "profile"),
-      removePlugin: (origin, packageId, mode, uninstall, purge) =>
-        management.remove(origin, packageId, mode, uninstall, purge),
-      setPluginEnabled: (origin, packageId, scope, enabled) => {
-        if (scope === "profile") throw new Error("This fixture selects project/global scope");
-        return management.setEnabled(origin, packageId, scope, enabled);
-      },
-    },
-    connected: () => true,
-    onClose() {
-      closeCount++;
-    },
-    invokerId: "90000000",
-    ...(provenance
-      ? {
-          catalog: {
-            schemaVersion: 1 as const,
-            revision: 1,
-            packages: [
-              {
-                ...reviewed.identity,
-                provenance,
-                description: "Reviewed fixture package",
-                source: "https://example.test/commit/fixture/managed",
-                manifestSha256: `sha256:${createHash("sha256").update(JSON.stringify(reviewed)).digest("hex")}`,
-                artifactSha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
-              },
-            ],
-          },
-        }
-      : {}),
-  });
+  let page: PluginsPage | undefined;
   let renderer: ComponentTestRenderer | undefined;
   try {
+    page = createPluginsPage({
+      peer: {
+        listPlugins: async () => management.list(),
+        reviewPlugin: (path, digest) => management.review("user", path, digest),
+        updatePlugin: (path, digest) => management.review("user", path, digest),
+        approvePlugin: (reviewId) => management.approve("user", reviewId, "profile"),
+        removePlugin: (origin, packageId, mode, uninstall, purge) =>
+          management.remove(origin, packageId, mode, uninstall, purge),
+        setPluginEnabled: (origin, packageId, scope, enabled) => {
+          if (scope === "profile") throw new Error("This fixture selects project/global scope");
+          return management.setEnabled(origin, packageId, scope, enabled);
+        },
+      },
+      connected: () => true,
+      onClose() {
+        closeCount++;
+      },
+      invokerId: "90000000",
+      ...(provenance
+        ? {
+            catalog: {
+              schemaVersion: 1 as const,
+              revision: 1,
+              packages: [
+                {
+                  ...reviewed.identity,
+                  provenance,
+                  description: "Reviewed fixture package",
+                  source: "https://example.test/commit/fixture/managed",
+                  manifestSha256: `sha256:${createHash("sha256").update(JSON.stringify(reviewed)).digest("hex")}`,
+                  artifactSha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
+                },
+              ],
+            },
+          }
+        : {}),
+    });
+    if (collision) {
+      writeFileSync(
+        join(source, "plugin-manifest.json"),
+        JSON.stringify({ ...reviewed, identity: { ...reviewed.identity, id: "neighbor" } }),
+      );
+      const neighbor = join(root, "neighbor.tgz");
+      c({ cwd: source, gzip: true, sync: true, file: neighbor }, [
+        "plugin-manifest.json",
+        "peer.mjs",
+      ]);
+      const review = await management.review(
+        "user",
+        neighbor,
+        `sha256:${createHash("sha256").update(readFileSync(neighbor)).digest("hex")}`,
+      );
+      await management.approve("user", review.reviewId, "profile");
+    }
     renderer = testRender(page.source, {
       viewport: { columns: 100, rows: 40 },
       actions: page.actions,
@@ -147,7 +182,7 @@ async function fixture(
     });
   } finally {
     renderer?.dispose();
-    page.dispose();
+    page?.dispose();
     await runtime.close();
     await journal.close();
     makePluginFixtureWritable(root);
@@ -422,4 +457,51 @@ void test("catalog refuses changed executable archive bytes before exposing appr
     );
     assert.equal(management.list().packages.length, 0);
   }, "official");
+});
+
+void test("live command collision is disclosed before installation approval", async () => {
+  await fixture(
+    async (input) => {
+      const { renderer, management, page } = input;
+      await reviewLocal(input);
+      await page.source.whenIdle();
+      await renderer.user.idle();
+      const pages = [renderer.screen.captureText()];
+      const detail = renderer.screen.getByRole("region", {
+        name: "Plugin details and installation review",
+      });
+      for (let index = 0; index < 12 && renderer.screen.queryFocused() !== detail.nodeId; index++) {
+        assert.ok((await renderer.user.keyboard("Tab")).ok);
+        await renderer.user.idle();
+      }
+      renderer.screen.assertFocus(detail.nodeId);
+      const home = await renderer.user.keyboard("Home");
+      assert.ok(home.ok && home.value.command, inspect(home, { depth: 4 }));
+      assert.match(inspect(home.value.command), /plugins.scroll.Home/u);
+      await page.source.whenIdle();
+      await renderer.user.idle();
+      pages.push(renderer.screen.captureText());
+      for (let index = 0; index < 5; index++) {
+        assert.ok((await renderer.user.keyboard("PageDown")).ok);
+        await page.source.whenIdle();
+        await renderer.user.idle();
+        pages.push(renderer.screen.captureText());
+      }
+      const text = pages.join(" ").replaceAll("\n", "");
+      assert.match(text, /Active command name collision.*profile profile: \/status/u);
+      assert.match(text, /fixture\/managed:status/u);
+      assert.match(text, /fixture\/neighbor:status/u);
+      assert.deepEqual(
+        management.list().packages.map(({ binding }) => binding.manifest.identity.id),
+        ["neighbor"],
+      );
+      await click(renderer, "Approve reviewed installation");
+      assert.deepEqual(
+        new Set(management.list().packages.map(({ binding }) => binding.manifest.identity.id)),
+        new Set(["managed", "neighbor"]),
+      );
+    },
+    undefined,
+    true,
+  );
 });

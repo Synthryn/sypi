@@ -47,6 +47,32 @@ function exact(value: Record<string, unknown>, keys: readonly string[]): boolean
     Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
   );
 }
+function isRegistryInspection(value: unknown): boolean {
+  if (!object(value) || value["scope"] !== "active-plugin-commands") return false;
+  if (value["status"] === "unavailable") return exact(value, ["status", "scope"]);
+  return (
+    value["status"] === "observed" &&
+    exact(value, ["status", "scope", "collisions"]) &&
+    Array.isArray(value["collisions"]) &&
+    value["collisions"].length <= 4096 &&
+    value["collisions"].every(
+      (collision: unknown) =>
+        object(collision) &&
+        exact(collision, ["profileId", "name", "owners"]) &&
+        isPluginHostId(collision["profileId"]) &&
+        isPluginHostId(collision["name"]) &&
+        Array.isArray(collision["owners"]) &&
+        collision["owners"].length >= 2 &&
+        collision["owners"].length <= 4096 &&
+        collision["owners"].every(
+          (owner: unknown) =>
+            object(owner) &&
+            exact(owner, ["origin", "packageId", "contributionId"]) &&
+            [owner["origin"], owner["packageId"], owner["contributionId"]].every(isPluginHostId),
+        ),
+    )
+  );
+}
 function requireIds(...values: unknown[]): void {
   if (!values.every(isPluginHostId)) throw new TypeError("invalid plugin identifier");
 }
@@ -167,7 +193,8 @@ export function pluginManagementMethods(
       const value = structuredClone(await call("client.plugins.review", { artifactPath, sha256 }));
       if (
         !object(value) ||
-        !exact(value, ["reviewId", "label", "binding", "impact"]) ||
+        !exact(value, ["reviewId", "label", "binding", "impact", "registry"]) ||
+        !isRegistryInspection(value["registry"]) ||
         !isPluginHostId(value["reviewId"]) ||
         typeof value["label"] !== "string" ||
         !isApprovalBinding(value["binding"]) ||
