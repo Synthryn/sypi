@@ -254,6 +254,12 @@ export function createPluginRuntime(input: {
   const removal = new PluginRemovalController(store, generations);
   let ledger: PluginHostReservationModel | undefined;
   const retirements = new Map<string, Promise<void>>();
+  const settleDrainedRetirements = () =>
+    Promise.all(
+      [...retirements.entries()]
+        .filter(([generation]) => generations.drainStatus(generation).drained)
+        .map(([, retirement]) => retirement),
+    );
   const retireObsolete = (current: string) => {
     for (const { instance } of hosts.values()) {
       const generation = instance.generation;
@@ -316,11 +322,14 @@ export function createPluginRuntime(input: {
   };
   const ready = async (graph: GraphRevision, resources: ActivationResources) => {
     // Process supervision is unused until an installed graph needs readiness.
-    const [{ ProcessPluginHost }, { PluginHostReservationModel }] = await Promise.all([
-      import("./process-host.ts"),
-      import("./host-state.ts"),
-    ]);
-    ledger ??= new PluginHostReservationModel();
+    const [{ ProcessPluginHost }, { PluginHostReservationModel, PLUGIN_HOST_MODEL_CAPACITY }] =
+      await Promise.all([import("./process-host.ts"), import("./host-state.ts")]);
+    // Candidate readiness overlaps the selected graph; cleanup retains its real reservations.
+    ledger ??= new PluginHostReservationModel({
+      ...PLUGIN_HOST_MODEL_CAPACITY,
+      instancesPerProfile: PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile * 2,
+    });
+    await settleDrainedRetirements();
     resources.signal.throwIfAborted();
     const bindings = graph.packages
       .filter(
@@ -366,6 +375,13 @@ export function createPluginRuntime(input: {
             config: profile.config,
           })),
       );
+    const profileCounts = new Map<string, number>();
+    for (const { instance } of bindings) {
+      const count = (profileCounts.get(instance.profileId) ?? 0) + 1;
+      if (count > PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile)
+        throw new Error("selected profile instance capacity unavailable");
+      profileCounts.set(instance.profileId, count);
+    }
     generations.prepare(graph, bindings);
     registry.prepare(graph.revision);
     try {
@@ -719,11 +735,7 @@ export function createPluginRuntime(input: {
         requested: packages.map(({ review }) => review.manifest.identity),
       });
       store.acknowledge(result.transactionId);
-      await Promise.all(
-        [...retirements.entries()]
-          .filter(([generation]) => generations.drainStatus(generation).drained)
-          .map(([, retirement]) => retirement),
-      );
+      await settleDrainedRetirements();
     },
     permissions(profileId: string): readonly EffectCapability[] {
       const graph = generations.current().graph;

@@ -54,6 +54,15 @@ events immediately and remain alive until all generation leases drain. Upgrade m
 uses the same startup profile selection, including an unbound deleted-profile fallback;
 it does not enable an unrelated first-listed profile.
 
+Readiness reserves room for a replacement graph: at most four candidate hosts per
+profile and eight physical hosts across the runtime, including selected, staged
+and draining hosts. Drained superseded generations finish process cleanup before
+the next readiness pass. Retained work still counts toward capacity until its
+leases drain and owned process cleanup completes; capacity refusal leaves the
+previous graph selected rather than stopping admitted work to make room.
+Cleanup failures remain visible and block another clean readiness transition;
+they never free reservations merely to make the next graph fit.
+
 Declared-mode installation consent creates exact capability grants for the approving
 session's original profile in the canonical runtime-home journal. Effects require
 both a manifest declaration and a current grant, within any explicit profile

@@ -308,7 +308,7 @@ async function managedFixture(
     }[];
     artifactPath: string;
     sha256: string;
-    replacement(this: void): { artifactPath: string; sha256: string };
+    replacement(this: void, packageId?: string): { artifactPath: string; sha256: string };
   }) => Promise<void>,
   inheritProfile = false,
   lifecycleObservers = false,
@@ -479,15 +479,15 @@ async function managedFixture(
       profiles,
       artifactPath,
       sha256,
-      replacement() {
+      replacement(packageId = "managed") {
         writeFileSync(
           join(source, "plugin-manifest.json"),
           JSON.stringify({
             ...reviewed,
-            identity: { ...reviewed.identity, version: "0.1.1" },
+            identity: { ...reviewed.identity, id: packageId, version: "0.1.1" },
           }),
         );
-        const next = join(root, "replacement.tgz");
+        const next = join(root, `${packageId}-replacement.tgz`);
         c({ cwd: source, gzip: true, sync: true, file: next }, [
           "plugin-manifest.json",
           "peer.mjs",
@@ -508,6 +508,83 @@ async function managedFixture(
     }
   }
 }
+
+it("three sequential installs and repeated enable save refreshes retire drained hosts within capacity", async () => {
+  await managedFixture(
+    async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {
+      const profile = profiles[0];
+      if (!profile) throw new Error("profile missing");
+      profiles.splice(1);
+      const started = vi.spyOn(ProcessPluginHost, "start");
+      try {
+        for (const packageId of ["managed", "memory", "plan"]) {
+          if (packageId !== "managed")
+            profile.packages.push({ origin: "fixture", packageId, enabled: true });
+          const artifact =
+            packageId === "managed" ? { artifactPath, sha256 } : replacement(packageId);
+          const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+          await management.approve("user", review.reviewId, profile.profileId);
+          expect(
+            runtime.dispatcher
+              .discover("profile")
+              .filter(({ descriptor }) => descriptor.kind === "command"),
+          ).toHaveLength(profile.packages.length);
+        }
+        const generation = runtime.generations.current().graph.revision;
+        const retained = runtime.generations.acquire(generation, "invocation", "held work");
+        try {
+          await runtime.refresh();
+          expect(runtime.generations.drainStatus(generation).retired).toBe(false);
+          expect(started.mock.calls[0]?.[0].ledger.snapshot().instances).toBe(6);
+        } finally {
+          retained.release();
+        }
+        await vi.waitFor(() =>
+          expect(runtime.generations.drainStatus(generation).retired).toBe(true),
+        );
+        for (let index = 0; index < 3; index++) {
+          await management.setEnabled("fixture", "plan", "project", true);
+          profile.configRevision = `saved-${index}`;
+          await runtime.refresh();
+          expect(started.mock.calls[0]?.[0].ledger.snapshot().instances).toBe(3);
+        }
+      } finally {
+        started.mockRestore();
+      }
+    },
+  );
+}, 15000);
+
+it("profile host capacity refuses a fifth package without replacing the selected graph", async () => {
+  await managedFixture(
+    async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {
+      const profile = profiles[0];
+      if (!profile) throw new Error("profile missing");
+      profiles.splice(1);
+      for (const packageId of ["managed", "memory", "plan", "goal"]) {
+        if (packageId !== "managed")
+          profile.packages.push({ origin: "fixture", packageId, enabled: true });
+        const artifact =
+          packageId === "managed" ? { artifactPath, sha256 } : replacement(packageId);
+        const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+        await management.approve("user", review.reviewId, profile.profileId);
+      }
+      const generation = runtime.generations.current().graph.revision;
+      profile.packages.push({ origin: "fixture", packageId: "extra", enabled: true });
+      const artifact = replacement("extra");
+      const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+      await expect(management.approve("user", review.reviewId, profile.profileId)).rejects.toThrow(
+        "selected profile instance capacity unavailable",
+      );
+      expect(runtime.generations.current().graph.revision).toBe(generation);
+      expect(
+        runtime.dispatcher
+          .discover("profile")
+          .filter(({ descriptor }) => descriptor.kind === "command"),
+      ).toHaveLength(4);
+    },
+  );
+}, 10000);
 
 it("install review approval activates once and new admissions use the new generation", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
@@ -1125,7 +1202,14 @@ it("profile disable reports obsolete-host cleanup uncertainty instead of clean d
           .list()
           .packages.find(({ binding }) => binding.manifest.identity.id === "control"),
       ).toMatchObject({ state: "active", remaining: [] });
-      // A fresh current host must not erase either old instance's debt.
+      // Uncertain cleanup blocks replacement without withdrawing the unaffected graph.
+      const previousGraph = runtime.generations.current().graph.revision;
+      const controlRegistration = runtime.dispatcher
+        .discover("profile")
+        .find(
+          ({ key, descriptor }) => key.packageId === "control" && descriptor.kind === "command",
+        );
+      if (!controlRegistration) throw new Error("control registration missing");
       const profile = profiles[0];
       if (!profile) throw new Error("profile missing");
       profile.packages.push({ origin: "fixture", packageId: "managed", enabled: true });
@@ -1138,7 +1222,16 @@ it("profile disable reports obsolete-host cleanup uncertainty instead of clean d
         state: "failed",
         remaining: failed.remaining,
       });
-      expect(runtime.dispatcher.discover("profile").length).toBeGreaterThan(0);
+      expect(runtime.generations.current().graph.revision).toBe(previousGraph);
+      expect(
+        runtime.dispatcher.discover("profile").some(({ key }) => key.packageId === "managed"),
+      ).toBe(false);
+      expect(
+        runtime.dispatcher
+          .discover("profile")
+          .find(({ registrationId }) => registrationId === controlRegistration.registrationId)?.key
+          .packageId,
+      ).toBe("control");
     } finally {
       shutdown.mockRestore();
       started.mockRestore();
