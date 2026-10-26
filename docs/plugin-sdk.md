@@ -378,3 +378,37 @@ plugin-configuration section; independent profiles have no implicit settings. Ea
 value is at most 8 KiB of UTF-8 JSON; the list is at most 64 KiB. Settings are not a
 credential store. The original run's captured profile supplies the value, not the
 currently displayed profile or a live configuration file.
+
+## Retained result projections
+
+The optional [reducer package](../plugins/reducer/README.md) consumes
+`transforming-hook` phase `tool.after_result`. Enabled hooks and
+`hostExecutionOrder` are captured with exact contribution revisions at admission.
+The `sypi/sdk/hooks` `ResultProjectionInput` / `ResultProjectionOutput` contract
+passes producer, original JSON in ordered bounded string chunks, exact reference
+and UTF-8 budget; returns supported, text and transform/version. The host retains
+status, exit/signal, omission flags and canonical provenance. Core read/search/
+command results with readable retained originals are supported, not extension/MCP
+or independently admitted child outputs. A malformed/failed/oversized hook falls
+back to a bounded ordinary view; it cannot invent a successful producer outcome.
+Existing frame/storage bounds still apply. Explicit Resume checks the admitted
+artifact digest and canonical descriptor fingerprint before replacing runtime-local
+registration IDs; missing/changed proof refuses. Older receipts are not rewritten.
+
+A package's admitted `hostSettings` namespace may contain `resultProjection` with
+`read`, `search`, `command` policies: optional `enabled` and `maxBytes` (1–4096).
+Defaults are enabled/4096. Disabled producers bypass that hook; malformed policies
+refuse admission. Each hook's own policy and priority remain frozen through
+ordinary profile edits and manual Resume. Active-turn and explicit package
+cancellation cover result hooks and the ordinary core provider route.
+
+`original.read` takes submission/effect IDs, byte offset and length (1–8192).
+Only an admitted run with the projection service, declared capability, ordinary
+plugin consent and live original authorization may use it. Available responses
+contain exact base64 stored-JSON bytes, provenance and final/partial flags;
+expired/unavailable responses never rerun producers. Model bindings use the
+admitted profile/session, not a mutable UI cursor; user-facing original reads
+keep their cursor fence. No new retention policy or permanent pin is added.
+The optional original reader is offered only when explicitly selected. Its
+`original-read-output-v2` schema serializes the range envelope as ordered
+`storedJsonRangeChunks`, avoiding a single oversized nested-JSON host string.

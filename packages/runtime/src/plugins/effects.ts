@@ -34,6 +34,7 @@ export type EffectCapability =
   | "model.submit"
   | "model.request"
   | "tool.call"
+  | "original.read"
   | "child.delegate"
   | "child.roles"
   | "child.status"

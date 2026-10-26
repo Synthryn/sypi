@@ -770,6 +770,7 @@ export function isContributionDescriptor(
           "message.before_request",
           "model.before_request",
           "tool.before_effect",
+          "tool.after_result",
         ]) &&
         isPluginHostHandler(value["handler"])
       );

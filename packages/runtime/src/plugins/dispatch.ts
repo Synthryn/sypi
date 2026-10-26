@@ -247,7 +247,9 @@ export class PluginCommandDispatcher {
       : this.contributionsForRun(profileId, parentRunId ?? runId);
     const selected = available.filter(
       (record) =>
-        ["loop", "provider", "tool"].includes(record.descriptor.kind) &&
+        (["loop", "provider", "tool"].includes(record.descriptor.kind) ||
+          (record.descriptor.kind === "transforming-hook" &&
+            record.descriptor.phase === "tool.after_result")) &&
         references.some(
           (reference) =>
             reference.registrationId === record.registrationId &&
@@ -572,7 +574,7 @@ export class PluginCommandDispatcher {
     input: PluginHostJson,
     owner: CommandOwner,
     runId: string,
-    phase: "loop" | "prepare" | "complete",
+    phase: "loop" | "prepare" | "complete" | "result",
     signal?: AbortSignal,
     turn?: RuntimeTurnService,
   ): Promise<PluginInvocationResult> {
@@ -597,7 +599,12 @@ export class PluginCommandDispatcher {
         );
     if (
       !record ||
-      (phase === "loop" ? record.descriptor.kind !== "loop" : record.descriptor.kind !== "provider")
+      (phase === "loop"
+        ? record.descriptor.kind !== "loop"
+        : phase === "result"
+          ? record.descriptor.kind !== "transforming-hook" ||
+            record.descriptor.phase !== "tool.after_result"
+          : record.descriptor.kind !== "provider")
     )
       throw new EffectRefusal("revision-conflict");
     const binding =
@@ -617,7 +624,7 @@ export class PluginCommandDispatcher {
     if (!binding) throw new EffectRefusal("not-authorized");
     const descriptor = record.descriptor;
     const handler =
-      descriptor.kind === "loop"
+      descriptor.kind === "loop" || descriptor.kind === "transforming-hook"
         ? descriptor.handler
         : descriptor.kind === "provider"
           ? descriptor[phase === "prepare" ? "prepare" : "complete"]
@@ -642,8 +649,8 @@ export class PluginCommandDispatcher {
       contributionId: descriptor.contributionId,
     });
     const releaseTurn = turn ? this.turns.bind(operationId, turn) : undefined;
-    if (phase === "loop") {
-      this.loopOperations.add(operationId);
+    if (phase === "loop") this.loopOperations.add(operationId);
+    if (phase === "loop" || phase === "result") {
       let settle!: () => void;
       const done = new Promise<void>((resolve) => {
         settle = resolve;
@@ -1080,7 +1087,12 @@ export async function createPluginEffectLedger(input: {
       "network.request": new NetworkRequestBackend(input.destinations, input.credentials),
       "presentation.publish": input.presentation,
       ...(input.turns
-        ? { "model.request": input.turns, "tool.call": input.turns, "model.submit": input.turns }
+        ? {
+            "model.request": input.turns,
+            "tool.call": input.turns,
+            "model.submit": input.turns,
+            "original.read": input.turns,
+          }
         : {}),
       ...(input.children
         ? {

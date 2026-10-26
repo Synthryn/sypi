@@ -25,6 +25,31 @@ export interface RuntimeTurnService {
 /** Only an admitted loop operation can reach its frozen model/tool bindings. */
 export class PluginTurnBackend implements EffectBackend {
   readonly capMs = 120000;
+  private readonly originals = new Map<
+    string,
+    {
+      profileId: string;
+      configRevision: string;
+      read(
+        effect: Extract<PluginHostEffectSpec, { kind: "original.read" }>,
+      ): Promise<PluginHostJson>;
+    }
+  >();
+  bindOriginals(
+    runId: string,
+    profileId: string,
+    configRevision: string,
+    read: (
+      effect: Extract<PluginHostEffectSpec, { kind: "original.read" }>,
+    ) => Promise<PluginHostJson>,
+  ): () => void {
+    if (this.originals.has(runId)) throw new EffectRefusal("occurrence-conflict");
+    const source = { profileId, configRevision, read };
+    this.originals.set(runId, source);
+    return () => {
+      if (this.originals.get(runId) === source) this.originals.delete(runId);
+    };
+  }
   private readonly submissions = new Map<
     string,
     (text: string, signal: AbortSignal) => Promise<string>
@@ -60,6 +85,26 @@ export class PluginTurnBackend implements EffectBackend {
     };
   }
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
+    if (effect.kind === "original.read") {
+      const source = context.occurrence.runId
+        ? this.originals.get(context.occurrence.runId)
+        : undefined;
+      if (
+        !source ||
+        source.profileId !== context.occurrence.instance.profileId ||
+        source.configRevision !== context.occurrence.configRevision
+      )
+        throw new EffectRefusal("not-authorized");
+      return {
+        dispatch: async () => {
+          context.assertCurrent();
+          const value = await source.read(effect);
+          context.assertCurrent();
+          return value;
+        },
+        release() {},
+      };
+    }
     if (effect.kind === "model.submit") {
       const submit = context.occurrence.operationId
         ? this.submissions.get(context.occurrence.operationId)

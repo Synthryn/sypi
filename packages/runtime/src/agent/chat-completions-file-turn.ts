@@ -810,6 +810,7 @@ async function executeTurn(
     );
     toolResults.push(...execution.toolResults);
     await appendToolResults({
+      ...(input.signal ? { signal: input.signal } : {}),
       journal,
       admitted,
       results: execution.toolResults,

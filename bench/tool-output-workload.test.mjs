@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
+  readdirSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -27,6 +29,12 @@ const within = (root, path) => {
   const name = relative(root, path);
   return name === "" || (!name.startsWith(`..${sep}`) && name !== ".." && !isAbsolute(name));
 };
+
+function makeFixtureWritable(root) {
+  chmodSync(root, 0o700);
+  for (const entry of readdirSync(root, { withFileTypes: true }))
+    if (entry.isDirectory()) makeFixtureWritable(join(root, entry.name));
+}
 
 function selectedCount(name, fallback, minimum, maximum) {
   const value = process.env[name];
@@ -76,6 +84,10 @@ async function runSample(index, phase, root, temporary, launchedSamples, cancelA
       SYPI_PACKED_ROOT: root,
       SYPI_TOOL_OUTPUT_DIRECTORY: directory,
       SYPI_TOOL_OUTPUT_REPORT: reportPath,
+      ...(process.env["SYPI_REDUCER_RETRIEVE"] === "1" ? { SYPI_REDUCER_RETRIEVE: "1" } : {}),
+      ...(process.env["SYPI_REDUCER_PACKAGE"]
+        ? { SYPI_REDUCER_PACKAGE: process.env["SYPI_REDUCER_PACKAGE"] }
+        : {}),
     },
     stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
@@ -237,7 +249,17 @@ function verifySample(sample) {
   assert.match(measured.fixture.sha256, /^[a-f0-9]{64}$/u);
   for (const resource of ["application", "connection", "journal"])
     assert.deepEqual(measured.cleanup[resource], { acquired: true, status: "closed" });
-  assert.equal(measured.counts.providerRequests, 2);
+  assert.equal(
+    measured.counts.providerRequests,
+    process.env["SYPI_REDUCER_RETRIEVE"] === "1" ? 3 : 2,
+  );
+  if (process.env["SYPI_REDUCER_RETRIEVE"] === "1")
+    assert.deepEqual(measured.reducer.modelRetrieval, {
+      status: "available",
+      exactBytes: 8192,
+      afterSourceDeletion: true,
+      producerReplayed: false,
+    });
   assert.ok(measured.counts.producerOpens > 0);
   assert.equal(measured.original.exactReconstruction, true);
   assert.equal(measured.original.provenanceConsistent, true);
@@ -474,6 +496,7 @@ async function runWorkload(outputPath) {
     }
     if (temporary) {
       if (launchedSamples.every((sample) => sample.childClosed)) {
+        makeFixtureWritable(temporary);
         rmSync(temporary, { recursive: true });
       } else report.retainedDirectory = temporary;
     }

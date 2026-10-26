@@ -38,3 +38,11 @@ export {
   isPluginObserveCancelParams,
   isPluginObserveCancelResult,
 } from "../../protocol/src/plugin-hooks-contract.ts";
+export type {
+  ResultProjectionInput,
+  ResultProjectionOutput,
+} from "../../protocol/src/result-projection-contract.ts";
+export {
+  isResultProjectionInput,
+  isResultProjectionOutput,
+} from "../../protocol/src/result-projection-contract.ts";

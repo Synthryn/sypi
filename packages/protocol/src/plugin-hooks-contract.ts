@@ -42,7 +42,8 @@ export type PluginObserverPhase =
 export type PluginTransformPhase =
   | "message.before_request"
   | "model.before_request"
-  | "tool.before_effect";
+  | "tool.before_effect"
+  | "tool.after_result";
 export type PluginHookPhase = PluginTransformPhase | "run.before_settle" | PluginObserverPhase;
 
 const observerPhases: ReadonlySet<string> = new Set([
@@ -85,6 +86,7 @@ export function isPluginHookPhase(value: unknown): value is PluginHookPhase {
     value === "message.before_request" ||
     value === "model.before_request" ||
     value === "tool.before_effect" ||
+    value === "tool.after_result" ||
     value === "run.before_settle"
   );
 }

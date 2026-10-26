@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { spawn, execFileSync } from "node:child_process";
 const mode = process.argv[2] ?? "echo";
@@ -64,6 +65,7 @@ if (mode === "runtime-parent") {
   const contributionMode = JSON.parse(process.argv[5]);
   const pending = new Map();
   const held = new Map();
+  const heldResults = new Map();
   const effectBarriers = new Map();
   const effectBarrier = (key) => {
     if (!effectBarriers.has(key)) {
@@ -211,6 +213,10 @@ if (mode === "runtime-parent") {
         if (frame.error) waiter.reject(new Error(frame.error.message));
         else waiter.resolve(frame.result);
       } else if (frame.method === "plugin.invoke") {
+        if (frame.params.handler.id === "blocked-result") {
+          heldResults.set(frame.params.invocationId, frame);
+          return;
+        }
         if (!registered) {
           barriers.push(frame);
           return;
@@ -395,6 +401,24 @@ if (mode === "runtime-parent") {
             result;
           observe(frame);
         }
+      } else if (frame.method === "plugin.cancel" && heldResults.has(frame.params.invocationId)) {
+        reply(frame, { instanceId, invocationId: frame.params.invocationId, status: "accepted" });
+        const original = heldResults.get(frame.params.invocationId);
+        heldResults.delete(frame.params.invocationId);
+        writeFileSync(
+          process.argv[7],
+          JSON.stringify({
+            runId: original.params.scope.runId,
+            reference: original.params.input.reference,
+          }),
+        );
+        reply(original, {
+          instanceId,
+          invocationId: original.params.invocationId,
+          status: "failed",
+          effects: "none",
+          reason: "explicitly cancelled",
+        });
       } else if (frame.method === "plugin.observe.cancel") {
         const original = held.get(frame.params.observationId);
         held.delete(frame.params.observationId);

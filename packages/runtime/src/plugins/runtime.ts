@@ -64,6 +64,7 @@ const effectCapabilities: readonly EffectCapability[] = [
   "desktop.submit",
   "network.request",
   "model.submit",
+  "original.read",
   "child.roles",
   "child.status",
   "child.await",

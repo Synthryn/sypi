@@ -762,6 +762,7 @@ async function executeGenerateContentFileLoop(
     );
     toolResults.push(...execution.toolResults);
     await appendToolResults({
+      ...(signal ? { signal: signal } : {}),
       journal,
       admitted,
       results: execution.toolResults,

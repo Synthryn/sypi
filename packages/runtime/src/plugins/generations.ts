@@ -38,6 +38,7 @@ function manifestDeclares(
   if (
     descriptor.kind === "observer" ||
     descriptor.kind === "session-event" ||
+    descriptor.kind === "transforming-hook" ||
     descriptor.kind === "controller"
   )
     return manifest.hooks.some((hook) => hook.event === descriptor.phase);

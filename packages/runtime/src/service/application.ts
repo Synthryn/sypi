@@ -1,3 +1,4 @@
+import { bindResultProjection } from "../plugins/result-projection.ts";
 import { withModelControls, providerFamily } from "../providers/model-controls.ts";
 import { validateModelControls, type ModelControls } from "../../../protocol/src/model-controls.ts";
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
@@ -4264,30 +4265,34 @@ export async function startPrivateRuntimeApplication(
       });
     }
 
-    const readRetainedOriginal = async (submissionId: string, effectId: string) => {
+    const readRetainedOriginal = async (
+      submissionId: string,
+      effectId: string,
+      captured?: { readonly identity: SessionContext["identity"]; readonly profileId: string },
+    ) => {
       const selected = session;
-      const submission = await journal.readUserSubmission(selected.identity, submissionId);
+      const current = () => captured !== undefined || session === selected;
+      const profileId = captured?.profileId ?? selected.execution.profileId;
+      const submission = await journal.readUserSubmission(
+        captured?.identity ?? selected.identity,
+        submissionId,
+      );
       if (!submission) return undefined;
       const scope = submission.scope;
       const effect = submission?.effects.find((item) => item.effectId === effectId);
-      if (
-        session !== selected ||
-        !effect ||
-        effect.outcome !== "completed" ||
-        effect.resultSequence === null
-      )
+      if (!current() || !effect || effect.outcome !== "completed" || effect.resultSequence === null)
         return undefined;
       const value = await createOriginalStore({
         directory: join(stateDirectory, "originals"),
         scope,
         journal,
       }).read(effect);
-      if (session !== selected || value === undefined) return undefined;
+      if (!current() || value === undefined) return undefined;
       const retainedInput = {
         value,
         effect,
         scope,
-        profileId: selected.execution.profileId,
+        profileId: profileId,
         root: realpathSync(workspaceDirectory),
         policy: filePolicy,
       };
@@ -4300,7 +4305,7 @@ export async function startPrivateRuntimeApplication(
         : commandExecution.retainedOriginal({
             value,
             effect,
-            profileId: selected.execution.profileId,
+            profileId: profileId,
           });
       const retainedId = retained?.operation["grantId"];
       const consentBound = typeof retainedId === "string" && retainedId.startsWith("consent:");
@@ -4308,7 +4313,7 @@ export async function startPrivateRuntimeApplication(
         retained && consentBound
           ? await grantService.enforcement.retained(
               {
-                profileId: selected.execution.profileId,
+                profileId: profileId,
                 runId: retained.operation["runId"] as string,
                 generation: retained.operation["generation"] as string,
                 configRevision: retained.operation["configRevision"] as string,
@@ -4329,7 +4334,7 @@ export async function startPrivateRuntimeApplication(
         : command?.isCurrent;
       if (!origin || !isCurrent || !isCurrent()) return undefined;
       const bytes = Buffer.from(JSON.stringify(value), "utf8");
-      if (session !== selected || !isCurrent()) return undefined;
+      if (!current() || !isCurrent()) return undefined;
       return {
         bytes,
         origin,
@@ -4338,6 +4343,156 @@ export async function startPrivateRuntimeApplication(
         isCurrent,
         expired: isExpiredOriginal(value),
       };
+    };
+    const prepareQueuedPlugins = (
+      admitted: Parameters<typeof executeQueued>[1],
+      retained: SessionContext,
+    ) => {
+      const key = JSON.stringify(admitted.admission.scope);
+      const route = options.pluginRoute;
+      let releaseOriginals: (() => void) | undefined;
+      const releaseRetainedCustomization = route?.dispatcher.retainCustomizationRun(
+        admitted.execution.runId,
+        admitted.execution.profileId,
+        admitted.customization?.bindings ?? [],
+        () =>
+          serializeQueue(async () => {
+            const entry = queue.get(key);
+            if (!entry || entry.receipt.state !== "queued") return;
+            entry.receipt = await journal.transitionQueue({
+              scope: entry.receipt.scope,
+              expectedVersion: entry.receipt.version,
+              state: "removed",
+            });
+            indexQueue(entry.receipt);
+            entry.lease?.release();
+            entry.releaseCustomization?.();
+            delete entry.releaseCustomization;
+            delete entry.lease;
+            delete entry.run;
+            pluginOwners.delete(key);
+            appendEvent(
+              retained,
+              {
+                kind: "submission.removed",
+                submissionId: admitted.admission.scope.submissionId,
+                clientId: admitted.admission.scope.clientId,
+              },
+              fanout,
+            );
+            publishQueue();
+          }),
+        undefined,
+        admitted.admission.generationLease,
+      );
+      let released = false;
+      const releaseCustomization = () => {
+        if (released) return;
+        released = true;
+        releaseOriginals?.();
+        releaseRetainedCustomization?.();
+      };
+      try {
+        if (route) {
+          for (const binding of admitted.customization?.bindings ?? []) {
+            const descriptor = route.dispatcher.customizationDescriptor(admitted.execution.runId, {
+              registrationId: binding.registrationId,
+              expectedRevision: binding.revision,
+            });
+            const layout = admitted.customization?.layout.some((slot) =>
+              slot.contents.some(
+                (selector) =>
+                  selector.origin === binding.key.origin &&
+                  selector.packageId === binding.key.packageId &&
+                  selector.contributionId === binding.key.contributionId,
+              ),
+            );
+            if (!descriptor && !layout)
+              throw new Error("captured execution binding is unavailable");
+          }
+        }
+        if (
+          route &&
+          admitted.customization?.bindings.some((binding) => {
+            const descriptor = route.dispatcher.customizationDescriptor(admitted.execution.runId, {
+              registrationId: binding.registrationId,
+              expectedRevision: binding.revision,
+            });
+            return (
+              descriptor?.kind === "transforming-hook" && descriptor.phase === "tool.after_result"
+            );
+          })
+        ) {
+          const captured = {
+            identity: admitted.admission.scope.identity,
+            profileId: admitted.execution.profileId,
+          };
+          releaseOriginals = route.dispatcher.turns.bindOriginals(
+            admitted.execution.runId,
+            admitted.execution.profileId,
+            admitted.execution.configRevision,
+            async (effect) => {
+              const original = await readRetainedOriginal(
+                effect.submissionId,
+                effect.effectId,
+                captured,
+              );
+              if (original?.expired) return { status: "expired" };
+              if (!original || effect.offset > original.bytes.length || !original.isCurrent())
+                return { status: "unavailable" };
+              const end = Math.min(effect.offset + effect.length, original.bytes.length);
+              const bytes = original.bytes.subarray(effect.offset, end);
+              return {
+                status: "available",
+                format: "stored-json",
+                encoding: "base64",
+                offset: effect.offset,
+                byteLength: bytes.length,
+                totalBytes: original.bytes.length,
+                partial: effect.offset !== 0 || end < original.bytes.length,
+                final: end === original.bytes.length,
+                base64: bytes.toString("base64"),
+                reference: original.reference,
+                origin: original.origin as PluginHostJson,
+              };
+            },
+          );
+          bindResultProjection(admitted, route.dispatcher, async (effectId) => {
+            const original = await readRetainedOriginal(
+              admitted.admission.scope.submissionId,
+              effectId,
+              captured,
+            );
+            return original !== undefined && !original.expired && original.isCurrent();
+          });
+        }
+        const pluginTools =
+          route && admitted.customization
+            ? selectPluginTools({
+                dispatcher: route.dispatcher,
+                selectors: admitted.customization.tools,
+                bindings: admitted.customization.bindings,
+                scope: {
+                  ...admitted.admission.scope.identity,
+                  ...admitted.execution,
+                  operationId: admitted.admission.scope.submissionId,
+                },
+                owner: {
+                  identity: admitted.admission.scope.identity,
+                  profileId: admitted.execution.profileId,
+                  configRevision: admitted.execution.configRevision,
+                  submissionId: admitted.admission.scope.submissionId,
+                  clientId: admitted.admission.scope.clientId,
+                  admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
+                  permissionCeiling: route.permissions(admitted.admission.profile.profile),
+                },
+              })
+            : [];
+        return { release: releaseCustomization, tools: pluginTools };
+      } catch (error) {
+        releaseCustomization();
+        throw error;
+      }
     };
 
     try {
@@ -5199,8 +5354,23 @@ export async function startPrivateRuntimeApplication(
               }
               const retained = current;
               const approvalSettings = commandApprovalOptionsFor(current.profile.id);
+              let preparedPlugins: ReturnType<typeof prepareQueuedPlugins>;
+              try {
+                preparedPlugins = prepareQueuedPlugins(admitted, retained);
+              } catch {
+                admitted.admission.generationLease?.release();
+                return rpcError(call, -32004, "frozen contribution bindings are unavailable");
+              }
+              entry.releaseCustomization = preparedPlugins.release;
               entry.run = () =>
-                executeQueued(retained, admitted, connectionId, fanout, approvalSettings);
+                executeQueued(
+                  retained,
+                  admitted,
+                  connectionId,
+                  fanout,
+                  approvalSettings,
+                  preparedPlugins.tools,
+                ).finally(preparedPlugins.release);
               if (admitted.admission.generationLease)
                 entry.lease = admitted.admission.generationLease;
               if (pluginLifecycleActive) pluginOwners.set(JSON.stringify(scope), admitted);
@@ -7479,41 +7649,8 @@ export async function startPrivateRuntimeApplication(
               untransferredLease = admitted.admission.generationLease;
               const key = JSON.stringify(admitted.admission.scope);
               if (!queue.has(key)) {
-                const route = options.pluginRoute;
-                const releaseCustomization = route?.dispatcher.retainCustomizationRun(
-                  admitted.execution.runId,
-                  admitted.execution.profileId,
-                  admitted.customization?.bindings ?? [],
-                  () =>
-                    serializeQueue(async () => {
-                      const entry = queue.get(key);
-                      if (!entry || entry.receipt.state !== "queued") return;
-                      entry.receipt = await journal.transitionQueue({
-                        scope: entry.receipt.scope,
-                        expectedVersion: entry.receipt.version,
-                        state: "removed",
-                      });
-                      indexQueue(entry.receipt);
-                      entry.lease?.release();
-                      entry.releaseCustomization?.();
-                      delete entry.releaseCustomization;
-                      delete entry.lease;
-                      delete entry.run;
-                      pluginOwners.delete(key);
-                      appendEvent(
-                        current,
-                        {
-                          kind: "submission.removed",
-                          submissionId: admitted.admission.scope.submissionId,
-                          clientId: admitted.admission.scope.clientId,
-                        },
-                        fanout,
-                      );
-                      publishQueue();
-                    }),
-                  undefined,
-                  admitted.admission.generationLease,
-                );
+                const preparedPlugins = prepareQueuedPlugins(admitted, current);
+                const releaseCustomization = preparedPlugins.release;
                 untransferredCustomization = releaseCustomization;
                 const receipt = await journal.readQueue(admitted.admission.scope);
                 if (!receipt) throw new Error("queue admission receipt unavailable");
@@ -7534,33 +7671,9 @@ export async function startPrivateRuntimeApplication(
                         [],
                         [],
                       );
-                const pluginTools =
-                  route && admitted.customization
-                    ? selectPluginTools({
-                        dispatcher: route.dispatcher,
-                        selectors: admitted.customization.tools,
-                        bindings: admitted.customization.bindings,
-                        scope: {
-                          ...admitted.admission.scope.identity,
-                          ...admitted.execution,
-                          operationId: admitted.admission.scope.submissionId,
-                        },
-                        owner: {
-                          identity: admitted.admission.scope.identity,
-                          profileId: admitted.execution.profileId,
-                          configRevision: admitted.execution.configRevision,
-                          submissionId: admitted.admission.scope.submissionId,
-                          clientId: admitted.admission.scope.clientId,
-                          admittedConfig: controlValue(
-                            admitted.admission.profile,
-                          ) as PluginHostJson,
-                          permissionCeiling: route.permissions(admitted.admission.profile.profile),
-                        },
-                      })
-                    : [];
-                const capturedTools = [...(capturedMcpTools ?? []), ...pluginTools];
+                const capturedTools = [...(capturedMcpTools ?? []), ...preparedPlugins.tools];
                 queue.set(key, {
-                  ...(releaseCustomization ? { releaseCustomization } : {}),
+                  releaseCustomization,
                   receipt,
                   ...(admitted.admission.generationLease
                     ? { lease: admitted.admission.generationLease }

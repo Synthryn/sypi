@@ -259,6 +259,7 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
       "plan",
       "subagents",
       "search-fetch",
+      "reducer",
       "code-intelligence",
     ]) {
       const installedPackage = `plugins/${packageName}/node_modules/sypi`;
@@ -277,11 +278,17 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
       "code-intelligence",
       "subagents",
       "search-fetch",
+      "reducer",
     ]) {
       await file(`plugins/${packageName}/sypi-plugin.json`, "{}");
       await file(`plugins/${packageName}/plugin-manifest.json`, "{}");
       await file(`.cache/catalog/sypi-${packageName}-0.1.0.tgz`, "reviewed archive");
     }
+    await file("plugins/reducer/node_modules/sypi/dist/packages/plugin-sdk/src/hooks.js");
+    await file(
+      "plugins/reducer/node_modules/sypi/dist/packages/protocol/src/result-projection-contract.d.ts",
+      "export interface Projection {}",
+    );
     for (const packageName of ["notifications", "plan", "subagents"])
       await file(`plugins/${packageName}/sypi-${packageName}-0.1.0.tgz`, "reviewed archive");
     await file(
@@ -295,6 +302,7 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
           "code-intelligence",
           "subagents",
           "search-fetch",
+          "reducer",
         ].map((id) => ({ id, version: "0.1.0" })),
       }),
     );
@@ -325,6 +333,14 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
     assert.ok(inputs.some(({ id }) => id.endsWith("/search-fetch/dist/main.js")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/lib.es2022.d.ts")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/.cache/catalog/sypi-search-fetch-0.1.0.tgz")));
+    assert.ok(inputs.some(({ id }) => id.endsWith("/reducer/dist/main.js")));
+    assert.ok(
+      inputs.some(({ id }) =>
+        id.endsWith("/reducer/node_modules/sypi/dist/packages/plugin-sdk/src/hooks.js"),
+      ),
+    );
+    assert.ok(inputs.some(({ id }) => id.endsWith("/result-projection-contract.d.ts")));
+    assert.ok(inputs.some(({ id }) => id.endsWith("/.cache/catalog/sypi-reducer-0.1.0.tgz")));
     for (const input of inputs) {
       assert.doesNotMatch(input.id, /\.node$|\/unrelated\/|\.map$/u);
       assert.equal(

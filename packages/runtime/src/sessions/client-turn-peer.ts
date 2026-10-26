@@ -241,7 +241,6 @@ export function createRuntimeClientPeer(
   const publishProgress = input.publishProgress;
   const publishUsage = input.publishUsage;
   const fetcher = input.fetcher;
-  const signal = input.signal;
   let disposed = false;
 
   const sendFrame = async (
@@ -281,6 +280,12 @@ export function createRuntimeClientPeer(
 
   const runAdmitted = async (admitted: AdmittedSubmission): Promise<void> => {
     if (disposed) throw new Error("runtime client peer is disposed");
+    const retainedSignal = input.pluginDispatcher?.customizationSignal(admitted.execution.runId);
+    const signal = retainedSignal
+      ? input.signal
+        ? AbortSignal.any([input.signal, retainedSignal])
+        : retainedSignal
+      : input.signal;
     const { scope } = admitted.admission;
     const displayIdentity = Object.freeze({
       identity: Object.freeze({ ...scope.identity }),

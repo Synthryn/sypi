@@ -1,3 +1,4 @@
+import { projectToolResult } from "../plugins/result-projection.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { randomUUID } from "node:crypto";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
@@ -673,9 +674,17 @@ export async function runPluginTurn(
           journal,
         );
         if (execution.status === "reconcile") throw new Error("tool outcome unknown");
-        const value = execution.toolResults[0]?.result;
+        const canonical = execution.toolResults[0]?.result;
+        const value = canonical
+          ? await projectToolResult(
+              admitted,
+              effect.callId,
+              canonical as unknown as ControlObject,
+              signal,
+            )
+          : undefined;
         const result = {
-          status: value?.status === "completed" ? ("completed" as const) : ("refused" as const),
+          status: value?.["status"] === "completed" ? ("completed" as const) : ("refused" as const),
           text: JSON.stringify(value),
           artifacts: [],
         };

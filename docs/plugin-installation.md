@@ -75,7 +75,9 @@ including runtime configuration files and declared distribution directories.
 
 Maintainers updating the index first review its source commit, version and
 manifest pins, then run `node scripts/catalog.mjs --update` to regenerate archive
-pins. Review and commit that metadata change; artifacts remain outside core.
+pins. Use `--package <id>` to rebuild/verify or update only a changed package
+without repeating unchanged package builds. Unknown selectors refuse before any
+build. Review and commit that metadata change; artifacts remain outside core.
 
 **Official (bundled catalog)** means SyPi-curated in-repository source;
 **Community** means community attribution, not verified authorship. Both remain

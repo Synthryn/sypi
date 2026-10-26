@@ -7,14 +7,31 @@ import { fileURLToPath } from "node:url";
 import { c } from "tar";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-if (process.argv.slice(2).some((arg) => arg !== "--update"))
-  throw new Error("Usage: node scripts/catalog.mjs [--update]");
-const update = process.argv.includes("--update");
+const args = process.argv.slice(2);
+let update = false;
+let selected;
+for (let index = 0; index < args.length; index++) {
+  const arg = args[index];
+  if (arg === "--update" && !update) update = true;
+  else if (
+    arg === "--package" &&
+    selected === undefined &&
+    /^[a-z0-9-]+$/u.test(args[index + 1] ?? "")
+  )
+    selected = args[++index];
+  else throw new Error("Usage: node scripts/catalog.mjs [--package <id>] [--update]");
+}
 const indexPath = join(root, "catalog/packages.json");
 const catalog = JSON.parse(readFileSync(indexPath, "utf8"));
 const output = join(root, ".cache/catalog");
 mkdirSync(output, { recursive: true });
-for (const entry of catalog.packages) {
+const entries =
+  selected === undefined
+    ? catalog.packages
+    : catalog.packages.filter((entry) => entry.id === selected);
+if (selected !== undefined && entries.length === 0)
+  throw new Error(`Unknown catalog package: ${selected}`);
+for (const entry of entries) {
   const cwd = join(root, "plugins", entry.id);
   const revision = new URL(entry.source).pathname.match(
     /\/commit\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u,

@@ -156,6 +156,13 @@ export type PluginHostEffectSpec =
       readonly admission: "read-only";
     }
   | ChildWorkEffect
+  | {
+      readonly kind: "original.read";
+      readonly submissionId: string;
+      readonly effectId: string;
+      readonly offset: number;
+      readonly length: number;
+    }
   | { readonly kind: "state.read"; readonly key: PluginHostId }
   | {
       readonly kind: "state.compare-exchange";
@@ -683,6 +690,13 @@ const actionValue: Guard = (value) =>
 function effectSpec(value: unknown, mode?: ContributionMode): boolean {
   return (
     isPluginTurnEffectSpec(value) ||
+    shape(value, {
+      kind: oneOf("original.read"),
+      submissionId: isPluginHostId,
+      effectId: isPluginHostId,
+      offset: integer(0, Number.MAX_SAFE_INTEGER - 8192),
+      length: integer(1, 8192),
+    }) ||
     shape(value, {
       kind: oneOf("model.submit"),
       text: (item) => text(item, 16384, 1),

@@ -1,6 +1,12 @@
+import type { ContributionRecord } from "../plugins/contribution-registry.ts";
+import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import { expect, it } from "vitest";
 import { ProfileDraftCatalog } from "./drafts.ts";
-import { resolvePluginCustomization } from "./customization.ts";
+import {
+  resolvePluginCustomization,
+  restorePluginCustomization,
+  type PluginCustomizationResolution,
+} from "./customization.ts";
 import type { ProfileEntry, SectionSchemas } from "./resolve.ts";
 import { profilePluginPackages } from "./plugin-packages.ts";
 import { exportCoreProfile, importedCoreProfileSections } from "./import-export.ts";
@@ -184,4 +190,127 @@ it("host package enablement follows saved profile sections but is omitted from p
     },
   });
   expect(catalog.saveDraft("editor", "parent").status).toBe("invalid");
+});
+
+function projectionProfile(value: PluginHostJson = null) {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(),
+    schemas,
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: {},
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const created = catalog.createProfile("profile", "Projection profile", {
+    pluginConfiguration: {
+      local: {
+        hostSettings: [{ origin: "fixture", packageId: "custom", value }],
+      },
+    },
+  });
+  if (created.status !== "created") throw new Error("Profile creation failed");
+  return catalog.resolve("reader", "profile");
+}
+function projectionRecord(generation: string): ContributionRecord {
+  return {
+    key: { origin: "fixture", packageId: "custom", contributionId: "reduce", generation },
+    package: {
+      origin: "fixture",
+      id: "custom",
+      version: { major: 0, minor: 1, patch: 0 },
+      digest: `sha256:${"a".repeat(64)}`,
+    },
+    registrationId: `${generation}-registration`,
+    revision: `${generation}-record`,
+    state: "eligible",
+    descriptor: {
+      kind: "transforming-hook",
+      contributionId: "reduce",
+      phase: "tool.after_result",
+      handler: {
+        id: "reduce",
+        inputContract: "result-projection-input-v1",
+        outputContract: "result-projection-output-v1",
+      },
+    },
+  };
+}
+it("frozen customization rejects changed package metadata and remaps only runtime-local registration IDs", () => {
+  const profile = projectionProfile();
+  const frozen = resolvePluginCustomization(profile, [projectionRecord("old")]);
+  const current = resolvePluginCustomization(profile, [projectionRecord("new")]);
+  const restored = restorePluginCustomization(frozen, current);
+  expect(restored?.bindings).toEqual(current.bindings);
+  expect(restored?.loop).toEqual(frozen.loop);
+  const changed = projectionRecord("new");
+  expect(
+    restorePluginCustomization(
+      frozen,
+      resolvePluginCustomization(profile, [
+        { ...changed, package: { ...changed.package, digest: `sha256:${"b".repeat(64)}` } },
+      ]),
+    ),
+  ).toBeUndefined();
+  expect(
+    restorePluginCustomization(
+      frozen,
+      resolvePluginCustomization(profile, [
+        {
+          ...changed,
+          descriptor: { ...changed.descriptor, contributionId: "different" },
+          key: { ...changed.key, contributionId: "different" },
+        },
+      ]),
+    ),
+  ).toBeUndefined();
+  expect(
+    restorePluginCustomization(
+      frozen,
+      resolvePluginCustomization(profile, [
+        {
+          ...changed,
+          descriptor: {
+            kind: "transforming-hook",
+            contributionId: "reduce",
+            phase: "tool.after_result",
+            handler: {
+              id: "different",
+              inputContract: "result-projection-input-v1",
+              outputContract: "result-projection-output-v1",
+            },
+          },
+        },
+      ]),
+    ),
+  ).toBeUndefined();
+  expect(
+    restorePluginCustomization(frozen, resolvePluginCustomization(profile, [])),
+  ).toBeUndefined();
+  const legacy = JSON.parse(JSON.stringify(frozen)) as PluginCustomizationResolution;
+  const binding = legacy.bindings[0];
+  if (!binding) throw new Error("Missing captured binding");
+  delete (binding as unknown as Record<string, unknown>)["descriptorSha256"];
+  expect(restorePluginCustomization(legacy, current)).toBeUndefined();
+});
+it("invalid per-tool projection settings refuse selection capture before admission", () => {
+  const record = projectionRecord("current");
+  expect(
+    resolvePluginCustomization(
+      projectionProfile({ resultProjection: { read: { enabled: false, maxBytes: 256 } } }),
+      [record],
+    ).bindings,
+  ).toHaveLength(1);
+  for (const value of [
+    { resultProjection: { read: { maxBytes: 0 } } },
+    { resultProjection: { read: { maxBytes: 4097 } } },
+    { resultProjection: { command: { enabled: "yes" } } },
+    { resultProjection: { unknown: { enabled: false } } },
+  ])
+    expect(() => resolvePluginCustomization(projectionProfile(value), [record])).toThrow(TypeError);
 });

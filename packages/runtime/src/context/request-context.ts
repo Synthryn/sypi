@@ -1,3 +1,4 @@
+import { projectToolResult } from "../plugins/result-projection.ts";
 import { derivedContextItem } from "./compaction.ts";
 import type { CompactionCheckpoint } from "../storage/compaction.ts";
 import {
@@ -1635,6 +1636,7 @@ export async function appendAssistantMessage(
 }
 
 export async function appendToolResults(input: {
+  readonly signal?: AbortSignal;
   readonly journal: OpenJournal;
   readonly admitted: AdmittedSubmission;
   readonly results: readonly FileTurnToolResult[];
@@ -1658,7 +1660,12 @@ export async function appendToolResults(input: {
       recordId: `tool-result:${callId}`,
       kind: "tool-result",
       effectId: callId,
-      content: result as unknown as ControlObject,
+      content: await projectToolResult(
+        input.admitted,
+        callId,
+        result as unknown as ControlObject,
+        input.signal,
+      ),
       provider: {
         providerId: providerIdFor(
           input.provider,

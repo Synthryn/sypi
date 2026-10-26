@@ -10,6 +10,8 @@ const GRANT_ID = "e06-tool-output-read-grant";
 const SUBMISSION_ID = "e06-tool-output-read";
 const CALL_ID = "e06-tool-output-read-once";
 const OUTPUT_BYTES = 32_768;
+const retrieve = process.env["SYPI_REDUCER_RETRIEVE"] === "1";
+const ORIGINAL_CALL_ID = "e06-model-original-read";
 const line = "E06 tool output seed 376: é retained; range marker amber.\n";
 const lineBytes = Buffer.byteLength(line, "utf8");
 const note =
@@ -28,33 +30,41 @@ const duration = (start, end = now()) => (end - start).toString();
 const errorText = (error) => (error instanceof Error ? error.message : String(error));
 const event = (type, fields) => `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 
-function providerResponse(round) {
+function providerResponse(round, originalTool) {
   const responseId = `e06-tool-output-response-${round}`;
-  const item =
-    round === 1
-      ? {
-          id: `${responseId}-call`,
-          type: "function_call",
-          call_id: CALL_ID,
-          name: "read",
-          arguments: JSON.stringify({ path: fixture.path }),
-        }
-      : {
-          id: `${responseId}-message`,
-          type: "message",
-          status: "completed",
-          role: "assistant",
-          content: [{ type: "output_text", text: fixture.answer }],
-        };
+  const calling = round === 1 || (retrieve && round === 2);
+  const item = calling
+    ? {
+        id: `${responseId}-call`,
+        type: "function_call",
+        call_id: round === 1 ? CALL_ID : ORIGINAL_CALL_ID,
+        name: round === 1 ? "read" : originalTool,
+        arguments: JSON.stringify(
+          round === 1
+            ? { path: fixture.path }
+            : {
+                submissionId: SUBMISSION_ID,
+                effectId: CALL_ID,
+                offset: 0,
+                length: 8192,
+              },
+        ),
+      }
+    : {
+        id: `${responseId}-message`,
+        type: "message",
+        status: "completed",
+        role: "assistant",
+        content: [{ type: "output_text", text: fixture.answer }],
+      };
   let body = event("response.output_item.added", {
     response_id: responseId,
     output_index: 0,
-    item:
-      round === 1
-        ? { ...item, arguments: "" }
-        : { id: item.id, type: "message", role: "assistant", content: [] },
+    item: calling
+      ? { ...item, arguments: "" }
+      : { id: item.id, type: "message", role: "assistant", content: [] },
   });
-  if (round === 1) {
+  if (calling) {
     body += event("response.function_call_arguments.delta", {
       response_id: responseId,
       output_index: 0,
@@ -116,6 +126,7 @@ async function run(cancelAt) {
     status: "running",
     pid: process.pid,
     fixture: { ...fixture, sha256: hash(Buffer.from(note, "utf8")) },
+    reducer: { enabled: Boolean(process.env["SYPI_REDUCER_PACKAGE"]), projection: null },
     failures: [],
     events: [],
     providerCalls: [],
@@ -235,6 +246,47 @@ async function run(cancelAt) {
       { createOriginalStore },
     ] = originalModules;
     assert.equal(cancelled, false, "sample cancelled before runtime bootstrap");
+    if (retrieve) {
+      assert.ok(report.reducer.enabled, "model retrieval requires the reducer");
+      const { openPrivateProfileStore } = await import(
+        pathToFileURL(join(root, "dist/packages/runtime/src/profiles/private-store.js")).href
+      );
+      const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+      assert.deepEqual(
+        store.create(
+          {
+            id: "reducer-model-fixture",
+            displayName: "Reducer model fixture",
+            revision: "fixture-v1",
+            sections: {
+              authReferences: {
+                local: {
+                  credentialReference: "e06-synthetic-credential",
+                  modelReference: "e06-synthetic-model-reference",
+                },
+              },
+              pluginConfiguration: {
+                local: {
+                  hostSelections: {
+                    loop: { kind: "core" },
+                    tools: [
+                      {
+                        origin: "local:sypi-reducer",
+                        packageId: "reducer",
+                        contributionId: "original-read",
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+          [],
+        ),
+        [],
+      );
+    }
+    let modelRange;
 
     let submittedAt;
     const applicationStart = startPrivateRuntimeApplication({
@@ -253,48 +305,98 @@ async function run(cancelAt) {
         },
         toolDescriptions: { read: "Read the permitted synthetic output once." },
         fetcher: async (_url, init) => {
-          const enteredAt = now();
-          assert.equal(typeof init?.body, "string");
-          assert.ok(submittedAt !== undefined, "provider called before workload submission");
-          const round = report.providerCalls.length + 1;
-          assert.ok(round <= 2, "unexpected provider replay");
-          const raw = init.body;
-          const body = JSON.parse(raw);
-          assert.equal(body.model, "e06-synthetic-model");
-          assert.ok(body.tools.some((tool) => tool.name === "read"));
-          const calls = body.input.filter((item) => item.type === "function_call");
-          if (round === 1) {
-            assert.equal(calls.length, 0);
-            assert.equal(
-              body.input.filter((item) => item.type === "function_call_output").length,
-              0,
+          try {
+            const enteredAt = now();
+            assert.equal(typeof init?.body, "string");
+            assert.ok(submittedAt !== undefined, "provider called before workload submission");
+            const round = report.providerCalls.length + 1;
+            assert.ok(round <= (retrieve ? 3 : 2), "unexpected provider replay");
+            const raw = init.body;
+            const body = JSON.parse(raw);
+            assert.equal(body.model, "e06-synthetic-model");
+            assert.ok(body.tools.some((tool) => tool.name === "read"));
+            const calls = body.input.filter((item) => item.type === "function_call");
+            if (round === 1) {
+              assert.equal(calls.length, 0);
+              assert.equal(
+                body.input.filter((item) => item.type === "function_call_output").length,
+                0,
+              );
+            } else if (round === 2) {
+              assert.equal(calls.length, 1);
+              assert.equal(calls[0].call_id, CALL_ID);
+              assert.equal(calls[0].name, "read");
+              assert.deepEqual(JSON.parse(calls[0].arguments), { path: fixture.path });
+              const outputs = body.input.filter((item) => item.type === "function_call_output");
+              assert.equal(outputs.length, 1);
+              assert.equal(outputs[0].call_id, CALL_ID);
+              const readResult = JSON.parse(outputs[0].output);
+              assert.equal(readResult.status, "completed");
+              assert.equal(readResult.operation, "read");
+              if (report.reducer.enabled) {
+                assert.equal(readResult.projection.fallback, false);
+                assert.equal(readResult.projection.transform, "reducer/selectors-v2");
+                assert.equal(readResult.projection.omittedErrors, true);
+                assert.ok(readResult.projection.omittedBytes > 0);
+                assert.deepEqual(readResult.projection.reference, {
+                  submissionId: SUBMISSION_ID,
+                  effectId: CALL_ID,
+                });
+                assert.ok(Buffer.byteLength(readResult.projection.text) <= 4096);
+                report.reducer.projection = readResult.projection;
+              } else assert.equal(readResult.text, note);
+              report.events.push("large-read-result-observed");
+            }
+            if (round === 3) {
+              assert.equal(calls.length, 2);
+              assert.equal(calls[1].call_id, ORIGINAL_CALL_ID);
+              const outputs = body.input.filter((item) => item.type === "function_call_output");
+              assert.equal(outputs.length, 2);
+              const output = JSON.parse(outputs[1].output);
+              assert.equal(output.status, "completed");
+              assert.equal(output.operation, "plugin-tool");
+              assert.equal(output.value.status, "available");
+              modelRange = JSON.parse(output.value.storedJsonRangeChunks.join(""));
+              assert.equal(modelRange.status, "available");
+              assert.equal(modelRange.offset, 0);
+              assert.equal(modelRange.byteLength, 8192);
+              assert.equal(modelRange.partial, true);
+              assert.equal(modelRange.final, false);
+              assert.deepEqual(modelRange.reference, {
+                submissionId: SUBMISSION_ID,
+                effectId: CALL_ID,
+              });
+              assert.equal(existsSync(producerPath), false);
+              report.events.push("model-retrieved-stored-original-after-source-deletion");
+            }
+            const originalTool = body.tools.find(
+              (tool) =>
+                tool.name !== "read" &&
+                tool.parameters?.required?.length === 4 &&
+                ["submissionId", "effectId", "offset", "length"].every((key) =>
+                  tool.parameters.required.includes(key),
+                ),
             );
-          } else {
-            assert.equal(calls.length, 1);
-            assert.equal(calls[0].call_id, CALL_ID);
-            assert.equal(calls[0].name, "read");
-            assert.deepEqual(JSON.parse(calls[0].arguments), { path: fixture.path });
-            const outputs = body.input.filter((item) => item.type === "function_call_output");
-            assert.equal(outputs.length, 1);
-            assert.equal(outputs[0].call_id, CALL_ID);
-            const readResult = JSON.parse(outputs[0].output);
-            assert.equal(readResult.status, "completed");
-            assert.equal(readResult.operation, "read");
-            assert.equal(readResult.text, note);
-            report.events.push("large-read-result-observed");
+            if (retrieve) assert.ok(originalTool, "explicitly selected original tool missing");
+            else
+              assert.equal(originalTool, undefined, "installation alone must not offer retrieval");
+            if (retrieve && round === 2) unlinkSync(producerPath);
+            report.providerCalls.push({
+              round,
+              requestBytes: Buffer.byteLength(raw, "utf8"),
+              requestSha256: hash(Buffer.from(raw, "utf8")),
+              submitToEntryNs: duration(submittedAt, enteredAt),
+            });
+            if (round === 1)
+              report.timingsNs.submitToFirstProviderEntry = duration(submittedAt, enteredAt);
+            const builtAt = now();
+            const result = providerResponse(round, originalTool?.name);
+            report.timingsNs.providerFixtureConstruction.push(duration(builtAt));
+            return result;
+          } catch (error) {
+            fail(error);
+            throw error;
           }
-          report.providerCalls.push({
-            round,
-            requestBytes: Buffer.byteLength(raw, "utf8"),
-            requestSha256: hash(Buffer.from(raw, "utf8")),
-            submitToEntryNs: duration(submittedAt, enteredAt),
-          });
-          if (round === 1)
-            report.timingsNs.submitToFirstProviderEntry = duration(submittedAt, enteredAt);
-          const builtAt = now();
-          const result = providerResponse(round);
-          report.timingsNs.providerFixtureConstruction.push(duration(builtAt));
-          return result;
         },
       },
     });
@@ -306,6 +408,7 @@ async function run(cancelAt) {
     connection = await connectPrivateLocalService({
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
+      clientInstanceId: "private-user",
     });
     report.cleanup.connection.acquired = true;
     report.cleanup.connection.status = "acquired";
@@ -322,6 +425,21 @@ async function run(cancelAt) {
       assert.equal("error" in envelope, false, JSON.stringify(envelope));
       return envelope.result;
     };
+    const reducerPackage = process.env["SYPI_REDUCER_PACKAGE"];
+    if (reducerPackage) {
+      assert.ok(isAbsolute(reducerPackage));
+      const sha256 = `sha256:${hash(fs.readFileSync(reducerPackage))}`;
+      const reviewed = await rpc("client.plugins.review", { artifactPath: reducerPackage, sha256 });
+      assert.ok(reviewed.reviewId);
+      const installed = await rpc("client.plugins.approve", { reviewId: reviewed.reviewId });
+      assert.ok(
+        installed.packages.some(
+          (pkg) =>
+            pkg.binding.manifest.identity.id === "reducer" && pkg.state === "active" && pkg.enabled,
+        ),
+      );
+      report.events.push("reducer-explicitly-reviewed-and-installed");
+    }
     const opened = await rpc("client.runtime.open", {});
     const projection = parseControlFrame(Buffer.from(opened.frame)).value;
     const identity = projection.identity;
@@ -337,13 +455,41 @@ async function run(cancelAt) {
       terminalReject = reject;
     });
     void terminal.catch(() => undefined);
+    const approvals = [];
     unsubscribe = connection.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (envelope.kind !== "notification" || envelope.method !== "runtime.session.terminal")
-        return;
-      if (envelope.params.submissionId === SUBMISSION_ID) {
-        report.events.push("terminal");
-        terminalResolve(envelope.params);
+      try {
+        const envelope = parseRpcEnvelope(frame);
+        if (envelope.kind !== "notification") return;
+        if (envelope.method === "runtime.plugin.approval.pending") {
+          assert.equal(retrieve, true, "no plugin effects during projection-only comparison");
+          const approval = envelope.params;
+          assert.equal(approval.selector.packageId, "reducer");
+          assert.ok(["tool.invoke", "original.read"].includes(approval.selector.capability));
+          report.events.push(`human-approved-${approval.selector.capability}`);
+          void peer.decidePluginApproval(approval, "allow-once").catch(terminalReject);
+          return;
+        }
+        if (envelope.method === "runtime.approval.pending") {
+          const approval = envelope.params;
+          assert.equal(approval.operation, "read");
+          assert.equal(approval.path, fixture.path);
+          assert.equal(approval.resourcePath, producerPath);
+          assert.equal(
+            approval.grantId,
+            `consent:sha256:${hash(Buffer.from(JSON.stringify(["read", CALL_ID, producerPath])))}`,
+          );
+          approvals.push(approval);
+          assert.equal(approvals.length, 1, "one exact human approval, never automatic permission");
+          void peer.decideApproval(approval, "allow-once").catch(terminalReject);
+          return;
+        }
+        if (envelope.method !== "runtime.session.terminal") return;
+        if (envelope.params.submissionId === SUBMISSION_ID) {
+          report.events.push("terminal");
+          terminalResolve(envelope.params);
+        }
+      } catch (error) {
+        terminalReject(error);
       }
     });
     report.events.push("submit-start");
@@ -357,10 +503,11 @@ async function run(cancelAt) {
     const completed = await terminal;
     report.timingsNs.submitToTerminal = duration(submittedAt);
     assert.equal(completed.submissionId, SUBMISSION_ID);
-    assert.equal(completed.status, "completed");
+    assert.equal(completed.status, "completed", JSON.stringify(completed));
     assert.deepEqual(completed.identity, identity);
     assert.equal(completed.text, fixture.answer);
-    assert.equal(report.providerCalls.length, 2);
+    assert.equal(report.providerCalls.length, retrieve ? 3 : 2);
+    assert.equal(approvals.length, 1);
     assert.equal(
       producerOpenCount > 0,
       true,
@@ -395,6 +542,16 @@ async function run(cancelAt) {
     assert.ok(stored, "completed read should have a retained original");
     const storedBytes = Buffer.from(JSON.stringify(stored), "utf8");
     assert.ok(storedBytes.length > 8192, "fixture should exercise bounded multi-range retrieval");
+    if (retrieve) {
+      assert.ok(modelRange, "model never received its original range");
+      assert.deepEqual(Buffer.from(modelRange.base64, "base64"), storedBytes.subarray(0, 8192));
+      report.reducer.modelRetrieval = {
+        status: "available",
+        exactBytes: 8192,
+        afterSourceDeletion: true,
+        producerReplayed: false,
+      };
+    }
 
     const sequence = await journal.lastSequence();
     const providerCount = report.providerCalls.length;
@@ -407,7 +564,9 @@ async function run(cancelAt) {
     assert.equal(previewBefore.totalBytes, storedBytes.length);
     assert.equal(previewBefore.reference.submissionId, SUBMISSION_ID);
     assert.equal(previewBefore.reference.effectId, CALL_ID);
-    assert.equal(previewBefore.origin.grantId, GRANT_ID);
+    const consentGrantId = `consent:sha256:${hash(Buffer.from(JSON.stringify(["read", CALL_ID, producerPath])))}`;
+    assert.equal(previewBefore.origin.grantId, consentGrantId);
+    assert.equal(approvals[0].grantId, consentGrantId);
     assert.ok(
       previewBefore.text.includes(
         '"text":"E06 tool output seed 376: é retained; range marker amber.',

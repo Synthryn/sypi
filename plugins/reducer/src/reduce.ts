@@ -1,0 +1,76 @@
+import type { ResultProjectionInput, ResultProjectionOutput } from "sypi/sdk/hooks";
+
+function prefix(text: string, max: number): string {
+  const bytes = Buffer.from(text);
+  if (bytes.length <= max) return text;
+  let end = max;
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
+  return bytes.subarray(0, end).toString("utf8");
+}
+/** Stable source line numbers; diagnostics precede ordinary excerpts from either stream. */
+function lines(text: string): { diagnostics: string[]; ordinary: string[] } {
+  const rows = text.split("\n");
+  const diagnostics: string[] = [];
+  const ordinary: string[] = [];
+  for (const [index, row] of rows.entries()) {
+    const rendered = `${index + 1}: ${row}`;
+    if (/^\s*(?:error|fail|fatal|warn|warning)\b|:\s*(?:fatal\s+)?(?:error|warning)\b/iu.test(row))
+      diagnostics.push(rendered);
+    else if (index < 8 || index >= rows.length - 8) ordinary.push(rendered);
+  }
+  return { diagnostics, ordinary };
+}
+export function reduce(input: ResultProjectionInput): ResultProjectionOutput {
+  if (
+    input.phase !== "tool.after_result" ||
+    !Number.isSafeInteger(input.maxBytes) ||
+    input.maxBytes < 1 ||
+    input.maxBytes > 4096
+  )
+    throw new TypeError("invalid projection budget");
+  const raw: unknown = JSON.parse(input.result.join(""));
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    return { supported: false, text: "", transform: "selectors-v2" };
+  const value = raw as Readonly<Record<string, unknown>>;
+  const budget = input.maxBytes;
+  let text: string;
+  const transform = "selectors-v2";
+  if (
+    input.producer === "command" &&
+    value["operation"] === "command" &&
+    typeof value["stdout"] === "string" &&
+    typeof value["stderr"] === "string"
+  ) {
+    const stderr = lines(value["stderr"]);
+    const stdout = lines(value["stdout"]);
+    text = prefix(
+      [
+        `stderr diagnostics:\n${stderr.diagnostics.join("\n")}`,
+        `stdout diagnostics:\n${stdout.diagnostics.join("\n")}`,
+        `stderr excerpts:\n${stderr.ordinary.join("\n")}`,
+        `stdout excerpts:\n${stdout.ordinary.join("\n")}`,
+      ].join("\n"),
+      budget,
+    );
+  } else if (
+    input.producer === "read" &&
+    value["operation"] === "read" &&
+    typeof value["text"] === "string"
+  ) {
+    const selected = lines(value["text"]);
+    text = prefix([...selected.diagnostics, ...selected.ordinary].join("\n"), budget);
+  } else if (
+    input.producer === "search" &&
+    value["operation"] === "search" &&
+    Array.isArray(value["matches"])
+  ) {
+    text = prefix(
+      JSON.stringify({
+        matches: value["matches"].slice(0, 8),
+        truncated: value["truncated"] ?? null,
+      }),
+      budget,
+    );
+  } else return { supported: false, text: "", transform: "selectors-v2" };
+  return { supported: true, text, transform };
+}

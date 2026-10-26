@@ -2,7 +2,10 @@ import { resolveChildWork } from "../profiles/child-work.ts";
 import type { ChildAdmissionRecord } from "../storage/child-work.ts";
 import type { ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
 import { isDeepStrictEqual } from "node:util";
-import type { PluginCustomizationResolution } from "../profiles/customization.ts";
+import {
+  restorePluginCustomization,
+  type PluginCustomizationResolution,
+} from "../profiles/customization.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -318,6 +321,9 @@ export class RuntimeFileExecutionOwner {
   readonly #skillSettings: SkillSettingsStore | undefined;
   readonly #workspaceIdentity: string | undefined;
   readonly #grants: GrantEnforcement | undefined;
+  readonly #captureCustomization:
+    | ((profile: ProfileAdmissionSnapshot) => PluginCustomizationResolution)
+    | undefined;
   readonly #checkResumeBindings:
     | ((profile: ProfileAdmissionSnapshot) => Promise<boolean>)
     | undefined;
@@ -376,6 +382,7 @@ export class RuntimeFileExecutionOwner {
     this.#workspaceIdentity = input.workspaceIdentity;
     this.#grants = input.grants;
     this.#checkResumeBindings = input.checkResumeBindings;
+    this.#captureCustomization = input.captureCustomization;
     this.#generations = input.generations;
     if (input.skillSettings && (!input.workspaceIdentity || !isAbsolute(input.workspaceIdentity)))
       throw new TypeError("Skill settings require the canonical workspace identity");
@@ -646,7 +653,24 @@ export class RuntimeFileExecutionOwner {
     const result = await this.#admission.rehydrate(scope, (frozen) => this.#revalidate(frozen));
     if (result.status !== "admitted") return result;
     try {
-      return await this.#executeAdmission(result.admission);
+      const executed = await this.#executeAdmission(result.admission);
+      if (executed.status !== "admitted" || !executed.customization?.bindings.length)
+        return executed;
+      let customization: PluginCustomizationResolution | undefined;
+      try {
+        const current = this.#captureCustomization?.(result.admission.profile);
+        if (current) customization = restorePluginCustomization(executed.customization, current);
+      } catch {
+        // Unavailable captured bindings are a refusal, not permission to select new ones.
+      }
+      if (!customization) {
+        result.admission.generationLease?.release();
+        return {
+          status: "invalid",
+          error: "frozen contribution metadata is unavailable or changed",
+        };
+      }
+      return Object.freeze({ ...executed, customization });
     } catch (error) {
       result.admission.generationLease?.release();
       throw error;
