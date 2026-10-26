@@ -293,7 +293,9 @@ await test("user edits scoped MCP preferences without activating or granting ser
       );
       await renderer.user.idle();
       assert.ok(renderer.screen.captureText().includes("Effective later-6: enabled"));
-      await click("Disable preference");
+      await click("Protocol: 2025-11-25");
+      await click("Protocol: 2026-07-28");
+      assertPaintedControl(renderer, "button", "Protocol: 2024-11-05");
       assert.equal(writes, writesBeforeNavigation + 1);
       assert.deepEqual(await peer.getMcpSettings(profileId), afterKeyboardSave);
       assert.equal(requests, 0);
@@ -301,14 +303,19 @@ await test("user edits scoped MCP preferences without activating or granting ser
       await renderer.screen.waitForText(/Preference saved/u);
       const afterPointerSave = await peer.getMcpSettings(profileId);
       assert.equal(afterPointerSave.servers["later-6"]?.source, "project");
-      assert.equal(afterPointerSave.servers["later-6"]?.definition.enabled, false);
-      assert.deepEqual(afterPointerSave.servers["later-6"]?.definition.transport, server.transport);
+      assert.equal(afterPointerSave.servers["later-6"]?.definition.enabled, true);
+      assert.deepEqual(afterPointerSave.servers["later-6"]?.definition.transport, {
+        ...server.transport,
+        protocolVersion: "2024-11-05",
+      });
       assert.equal(afterPointerSave.servers["later-5"]?.definition.enabled, false);
       const input = await renderer.user.clickTarget(
         renderer.screen.getByRole("textbox", { name: "Existing server ID" }),
       );
       assert.equal(input.ok, true);
       assert.equal((await renderer.user.fill("inert")).ok, true);
+      await renderer.user.idle();
+      assertPaintedControl(renderer, "button", "Protocol: 2025-11-25");
       assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
       const globalScope = renderer.screen.getByRole("button", { name: "Scope global" });
       assert.ok(globalScope.nodeId);

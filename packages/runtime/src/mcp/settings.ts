@@ -1,4 +1,4 @@
-import { isMcpProtocolVersion, type McpProtocolVersion } from "./current-lifecycle.ts";
+import { MCP_PROTOCOL_VERSIONS } from "./current-lifecycle.ts";
 import { isAbsolute, join, resolve } from "node:path";
 import {
   openPrivateSubdirectory,
@@ -7,9 +7,15 @@ import {
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
 
-export type McpServerProtocolVersion = McpProtocolVersion | "2026-07-28";
+export const MCP_SERVER_PROTOCOL_VERSIONS = Object.freeze([
+  ...MCP_PROTOCOL_VERSIONS,
+  "2026-07-28",
+] as const);
+export type McpServerProtocolVersion = (typeof MCP_SERVER_PROTOCOL_VERSIONS)[number];
 export function isMcpServerProtocolVersion(value: unknown): value is McpServerProtocolVersion {
-  return value === "2026-07-28" || isMcpProtocolVersion(value);
+  return (
+    typeof value === "string" && MCP_SERVER_PROTOCOL_VERSIONS.some((version) => version === value)
+  );
 }
 
 export type McpSettingsScope = "global" | "project" | "profile";

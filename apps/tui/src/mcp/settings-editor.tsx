@@ -11,10 +11,13 @@ import { legacyReactSlot, renderReactLayout } from "../presentation/react-compat
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
-import type {
-  EffectiveMcpSettings,
-  McpSettingsScope,
+import {
+  MCP_SERVER_PROTOCOL_VERSIONS,
+  type EffectiveMcpSettings,
+  type McpServerProtocolVersion,
+  type McpSettingsScope,
 } from "../../../../packages/runtime/src/mcp/settings.ts";
+import { DEFAULT_MCP_PROTOCOL_VERSION } from "../../../../packages/runtime/src/mcp/current-lifecycle.ts";
 
 export interface McpEditorIdentity {
   readonly profileId: string;
@@ -53,6 +56,7 @@ export function createMcpSettingsEditor(options: {
   let connectionStates: Awaited<ReturnType<RemoteProfilePeer["listMcpConnections"]>> = [];
   let scope: McpSettingsScope = "project";
   let enabled = false;
+  let protocolVersion: McpServerProtocolVersion | undefined;
   let busy = false;
   let disposed = false;
   let closed = false;
@@ -74,6 +78,7 @@ export function createMcpSettingsEditor(options: {
     connect: allocateNodeId(),
     disconnect: allocateNodeId(),
     refreshTools: allocateNodeId(),
+    protocol: allocateNodeId(),
   };
   const scopeIds = {
     global: allocateNodeId(),
@@ -118,6 +123,8 @@ export function createMcpSettingsEditor(options: {
     for (const id of Object.keys(settings?.servers ?? {}))
       Reflect.deleteProperty(actions, `mcp.server.${id}`);
     settings = next;
+    protocolVersion = undefined;
+    enabled = settings?.servers[serverId.snapshot.value]?.definition.enabled ?? false;
     updateRows();
   }
   function reconcile(): void {
@@ -183,6 +190,29 @@ export function createMcpSettingsEditor(options: {
       const columns = context?.viewport.columns ?? 80;
       const compact = columns <= 80 || (context?.viewport.rows ?? 24) <= 24;
       const visibleSettings = settings;
+      const visibleServerId = serverId.snapshot.value;
+      const visibleProtocol = protocolVersion;
+      const visibleScope = scope;
+      const selectedProtocol =
+        protocolVersion ??
+        selected?.definition.transport.protocolVersion ??
+        DEFAULT_MCP_PROTOCOL_VERSION;
+      actions["mcp.protocol"] = bindAction(() => {
+        if (
+          !canSave ||
+          !available() ||
+          busy ||
+          settings !== visibleSettings ||
+          serverId.snapshot.value !== visibleServerId ||
+          protocolVersion !== visibleProtocol ||
+          scope !== visibleScope
+        )
+          return;
+        const index = MCP_SERVER_PROTOCOL_VERSIONS.indexOf(selectedProtocol);
+        protocolVersion =
+          MCP_SERVER_PROTOCOL_VERSIONS[(index + 1) % MCP_SERVER_PROTOCOL_VERSIONS.length];
+        app.invalidate();
+      });
       const items = rows().map((item) => {
         const commandId = `mcp.server.${item.id}`;
         actions[commandId] = bindAction((action) => {
@@ -355,6 +385,7 @@ export function createMcpSettingsEditor(options: {
             <Stack direction="row">
               {scopeOrder.map((value) => (
                 <Button
+                  key={value}
                   id={scopeIds[value]}
                   label={`Scope ${value}`}
                   commandId={`mcp.scope.${value}`}
@@ -364,6 +395,15 @@ export function createMcpSettingsEditor(options: {
                   {`Scope ${value}`}
                 </Button>
               ))}
+              <Button
+                id={controlIds.protocol}
+                label={`Protocol: ${selectedProtocol}`}
+                commandId="mcp.protocol"
+                disabled={!canSave}
+                style={controlStyle}
+              >
+                {`Protocol: ${selectedProtocol}`}
+              </Button>
             </Stack>
             <Stack direction="row">
               <Button
@@ -413,6 +453,8 @@ export function createMcpSettingsEditor(options: {
   });
   const source = createControllerSource({ source: app, controllers: { serverId, selection } });
   const unsubscribe = serverId.subscribe(() => {
+    protocolVersion = undefined;
+    enabled = settings?.servers[serverId.snapshot.value]?.definition.enabled ?? false;
     updateRows();
     app.invalidate();
   });
@@ -435,6 +477,7 @@ export function createMcpSettingsEditor(options: {
     const token = ++sequence;
     const targetScope = scope;
     const targetEnabled = enabled;
+    const targetProtocol = protocolVersion;
     busy = true;
     app.invalidate();
     try {
@@ -445,7 +488,15 @@ export function createMcpSettingsEditor(options: {
                 identity.profileId,
                 targetScope,
                 previous.revision,
-                { ...definition, enabled: targetEnabled },
+                {
+                  ...definition,
+                  enabled: targetEnabled,
+                  ...(targetProtocol === undefined
+                    ? {}
+                    : {
+                        transport: { ...definition.transport, protocolVersion: targetProtocol },
+                      }),
+                },
               )
             : await options.peer.clearMcpSettings(
                 identity.profileId,

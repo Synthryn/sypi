@@ -1399,6 +1399,11 @@ Trusted clients use `listMcpConnections(profileId)`,
 principal can call these routes. Legacy connections require a tools-capable server at the explicitly configured revision:
 `2024-11-05`, `2025-03-26`, `2025-06-18` or `2025-11-25`. Set optional
 `transport.protocolVersion` through the settings API; absence retains `2025-11-25`.
+For an existing server, MCP Settings also offers **Protocol** beside the write scopes.
+Cycle to the exact revision, then explicitly **Save**. The choice is a draft until
+saved; changing server, refreshing or reopening discards it. Editing never connects
+or grants a server, and an untouched implicit default stays implicit. The enabled
+draft starts from the selected server, so a version-only edit preserves its preference.
 Stdio uses the selected wire revision; anonymous literal-loopback HTTP uses legacy
 SSE for `2024-11-05` and the existing stateless adapter for the other three.
 Explicit `2026-07-28` selects the existing current-era HTTP adapter: request-local
@@ -1454,7 +1459,7 @@ results survive peer exit.
 The runtime's admitted-source catalogue accepts an explicit `protocolVersion`
 (default `2025-11-25`). Initialization offers exactly that revision and refuses a
 different server response; it never relabels a connection or silently downgrades.
-This is a lower-level wire-client capability, not automatic activation of saved settings or a claim that every row is selectable through the connection panel.
+This is a lower-level wire-client capability, not automatic activation of saved settings. The connection panel selects the revision for the supported transport/tool paths above; the matrix does not imply first-party integration of every protocol feature.
 Stdio uses a host-owned newline JSON-RPC transport; HTTP uses the bounded runtime
 adapters. Tool listing and calls require the server's `tools` capability.
 
