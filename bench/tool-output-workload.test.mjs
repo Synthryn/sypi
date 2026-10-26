@@ -245,6 +245,9 @@ function verifySample(sample) {
   assert.equal(sample.descendants.status, "unknown");
   assert.equal(measured.case, CASE);
   assert.equal(measured.fixture.seed, 376);
+  assert.equal(measured.fixture.version, "e06-tool-output-v2");
+  assert.ok(measured.fixture.diagnosticOffset > 4096);
+  assert.equal(measured.taskOutcome.diagnosticReachedProvider, true);
   assert.equal(measured.fixture.utf8Bytes, 32_768);
   assert.match(measured.fixture.sha256, /^[a-f0-9]{64}$/u);
   for (const resource of ["application", "connection", "journal"])
@@ -344,6 +347,10 @@ async function runWorkload(outputPath) {
       pluginProcesses: { status: "unknown", reason: "not instrumented" },
       cache: { status: "unknown", reason: "not observed" },
       billing: { status: "unknown", reason: "synthetic provider emits no usage or price evidence" },
+      modelQuality: {
+        status: "unknown",
+        reason: "synthetic provider checks diagnostic delivery, not real-model reasoning",
+      },
     },
   };
   let root, manifest, manifestPath, expectedManifestHash, temporary, output;

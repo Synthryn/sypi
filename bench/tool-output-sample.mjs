@@ -14,10 +14,18 @@ const retrieve = process.env["SYPI_REDUCER_RETRIEVE"] === "1";
 const ORIGINAL_CALL_ID = "e06-model-original-read";
 const line = "E06 tool output seed 376: é retained; range marker amber.\n";
 const lineBytes = Buffer.byteLength(line, "utf8");
+const diagnostic = "source.ts(81,5): error TS2322: task-critical-boundary-sentinel\n";
+const diagnosticOffset = 80 * lineBytes;
+const remainingBytes = OUTPUT_BYTES - diagnosticOffset - Buffer.byteLength(diagnostic);
 const note =
-  line.repeat(Math.floor(OUTPUT_BYTES / lineBytes)) + "x".repeat(OUTPUT_BYTES % lineBytes);
+  line.repeat(80) +
+  diagnostic +
+  line.repeat(Math.floor(remainingBytes / lineBytes)) +
+  "x".repeat(remainingBytes % lineBytes);
 const fixture = Object.freeze({
-  version: "e06-tool-output-v1",
+  version: "e06-tool-output-v2",
+  diagnostic: diagnostic.trimEnd(),
+  diagnosticOffset,
   seed: 376,
   utf8Bytes: Buffer.byteLength(note, "utf8"),
   path: "allowed/tool-output.log",
@@ -127,6 +135,7 @@ async function run(cancelAt) {
     pid: process.pid,
     fixture: { ...fixture, sha256: hash(Buffer.from(note, "utf8")) },
     reducer: { enabled: Boolean(process.env["SYPI_REDUCER_PACKAGE"]), projection: null },
+    taskOutcome: { diagnosticReachedProvider: false },
     failures: [],
     events: [],
     providerCalls: [],
@@ -345,6 +354,14 @@ async function run(cancelAt) {
                 assert.ok(Buffer.byteLength(readResult.projection.text) <= 4096);
                 report.reducer.projection = readResult.projection;
               } else assert.equal(readResult.text, note);
+              const observedText = report.reducer.enabled
+                ? readResult.projection.text
+                : readResult.text;
+              assert.ok(
+                observedText.includes(fixture.diagnostic),
+                "task-critical diagnostic was hidden",
+              );
+              report.taskOutcome.diagnosticReachedProvider = true;
               report.events.push("large-read-result-observed");
             }
             if (round === 3) {
