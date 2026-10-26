@@ -50,16 +50,19 @@ for (const entry of catalog.packages) {
     : spawnSync("npm", ["run", "build"], { cwd, stdio: "inherit" });
   if (build.error) throw build.error;
   if (build.status !== 0) process.exit(build.status ?? 1);
+  const metadata = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
   const files = [
-    "package.json",
-    "sypi-plugin.json",
-    "plugin-manifest.json",
-    "README.md",
-    ...readdirSync(join(cwd, "dist"), { recursive: true })
-      .filter((file) => statSync(join(cwd, "dist", file)).isFile())
-      .map((file) => `dist/${file}`)
-      .toSorted(),
-  ];
+    ...new Set([
+      "package.json",
+      ...metadata.files.flatMap((file) =>
+        statSync(join(cwd, file)).isDirectory()
+          ? readdirSync(join(cwd, file), { recursive: true })
+              .filter((child) => statSync(join(cwd, file, child)).isFile())
+              .map((child) => `${file}/${child}`)
+          : [file],
+      ),
+    ]),
+  ].toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0));
   const artifact = join(output, `sypi-${entry.id}-${entry.version}.tgz`);
   // Stable headers and gzip bytes let users reproduce the exact unsigned artifact pin.
   c(

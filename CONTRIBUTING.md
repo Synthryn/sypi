@@ -60,9 +60,10 @@ node --experimental-strip-types --test --test-reporter=tap --test-concurrency=1 
 Use an outer 120-second deadline for this direct runner too. Each revision and
 transport asserts the exact protocol version offered in the initialize request.
 
-Linux qualification prepares an ordinary JS/JSON closure for the selected tests,
-including the notifications, plan and subagents SDKs' required generated modules,
-not the installed applications' bundled dependencies or native addons. Keep this closure within the
+Linux qualification prepares the official catalog archives and a reviewed selected-test
+closure: public SDK/protocol JS/JSON, required compiler declarations, generated
+optional-package modules, manifests and consumed archives. It excludes unrelated
+installed application dependencies and native addons. Keep this closure within the
 runner's 5000-input bound; native artifacts remain on the named direct runner route.
 Each emitted native shard must report exactly one passing case with no failures,
 cancellations, skips or todos; a zero-exit unmatched name pattern is not a pass.

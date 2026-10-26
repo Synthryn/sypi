@@ -253,7 +253,14 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
       await file(`${installed}/node_modules/unrelated/${index}.js`);
     await file("plugins/notifications/dist/main.js");
     await file("plugins/notifications/dist/main.js.map", "{}");
-    for (const packageName of ["plan", "subagents"]) {
+    for (const packageName of [
+      "goal",
+      "memory",
+      "plan",
+      "subagents",
+      "search-fetch",
+      "code-intelligence",
+    ]) {
       const installedPackage = `plugins/${packageName}/node_modules/sypi`;
       await file(`${installedPackage}/package.json`, "{}");
       await file(`${installedPackage}/dist/packages/plugin-sdk/src/protocol.js`);
@@ -262,6 +269,41 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
       await file(`${installedPackage}/node_modules/unrelated/ignored.js`);
       await file(`plugins/${packageName}/dist/ignored.node`, "native");
     }
+    for (const packageName of [
+      "goal",
+      "memory",
+      "plan",
+      "notifications",
+      "code-intelligence",
+      "subagents",
+      "search-fetch",
+    ]) {
+      await file(`plugins/${packageName}/sypi-plugin.json`, "{}");
+      await file(`plugins/${packageName}/plugin-manifest.json`, "{}");
+      await file(`.cache/catalog/sypi-${packageName}-0.1.0.tgz`, "reviewed archive");
+    }
+    for (const packageName of ["notifications", "plan", "subagents"])
+      await file(`plugins/${packageName}/sypi-${packageName}-0.1.0.tgz`, "reviewed archive");
+    await file(
+      "catalog/packages.json",
+      JSON.stringify({
+        packages: [
+          "goal",
+          "memory",
+          "plan",
+          "notifications",
+          "code-intelligence",
+          "subagents",
+          "search-fetch",
+        ].map((id) => ({ id, version: "0.1.0" })),
+      }),
+    );
+    await file("plugins/code-intelligence/node_modules/typescript/package.json", "{}");
+    await file("plugins/code-intelligence/node_modules/typescript/lib/typescript.js");
+    await file(
+      "plugins/code-intelligence/node_modules/typescript/lib/lib.es2022.d.ts",
+      "declare const example: string;",
+    );
     const result = spawnSync(
       "bash",
       ["-euc", findNamed(workflow, "package", "prepare the selected runner input").run],
@@ -280,6 +322,9 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
     assert.ok(inputs.some(({ id }) => id.endsWith("/notifications/dist/main.js")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/plan/dist/main.js")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/subagents/dist/main.js")));
+    assert.ok(inputs.some(({ id }) => id.endsWith("/search-fetch/dist/main.js")));
+    assert.ok(inputs.some(({ id }) => id.endsWith("/lib.es2022.d.ts")));
+    assert.ok(inputs.some(({ id }) => id.endsWith("/.cache/catalog/sypi-search-fetch-0.1.0.tgz")));
     for (const input of inputs) {
       assert.doesNotMatch(input.id, /\.node$|\/unrelated\/|\.map$/u);
       assert.equal(

@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { expect, it } from "vitest";
-import { c, t } from "tar";
+import { t } from "tar";
 import { createPluginRuntime } from "../../../packages/runtime/src/plugins/runtime.ts";
 import { PrivatePluginManagement } from "../../../packages/runtime/src/service/plugin-management.ts";
 import { createGrantService } from "../../../packages/runtime/src/service/grants.ts";
@@ -15,6 +15,12 @@ import {
   type SelectedPluginTool,
 } from "../../../packages/runtime/src/plugins/tools.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
+import {
+  readBundledPackageCatalog,
+  catalogManifestMatches,
+} from "../../../packages/runtime/src/plugins/catalog.ts";
+import { parseControlValue } from "../../../packages/protocol/src/session-contract.ts";
+import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-contract.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { WebConsumer, configuration, type Configuration } from "../src/consumer.ts";
 const bytes = (tools: readonly SelectedPluginTool[]) =>
@@ -24,13 +30,13 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-web-")));
   const workspace = join(root, "workspace");
   const stateDirectory = join(root, "state");
-  const source = join(root, "source");
   mkdirSync(workspace);
   mkdirSync(stateDirectory, { mode: 0o700 });
-  mkdirSync(join(source, "dist"), { recursive: true });
   const seen: string[] = [];
+  const receivedHeaders: Record<string, string | string[] | undefined>[] = [];
   const server = createServer((req, res) => {
     seen.push(req.url ?? "");
+    receivedHeaders.push(req.headers);
     if (req.url?.startsWith("/search?")) {
       res.setHeader("content-type", "application/json");
       res.end(
@@ -100,18 +106,30 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
   };
   let configured: Configuration = {};
   let currentRevision = "config";
-  const admittedProfile = () => ({
-    profileId: "profile",
-    sections: {
-      pluginConfiguration: {
-        values: {
-          hostSettings: [
-            { origin: "local:sypi-search-fetch", packageId: "search-fetch", value: configured },
-          ],
-        },
-      },
-    },
-  });
+  const admittedProfile = () => {
+    const profile = parseControlValue(
+      Buffer.from(
+        `${JSON.stringify({
+          profileId: "profile",
+          sections: {
+            pluginConfiguration: {
+              values: {
+                hostSettings: [
+                  {
+                    origin: "local:sypi-search-fetch",
+                    packageId: "search-fetch",
+                    value: configured,
+                  },
+                ],
+              },
+            },
+          },
+        })}\n`,
+      ),
+    );
+    if (!isPluginHostJson(profile)) throw new Error("Invalid admitted fixture JSON");
+    return profile;
+  };
   const runtime = createPluginRuntime({
     stateDirectory,
     workspaceDirectory: workspace,
@@ -152,12 +170,6 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
     const manifest = JSON.parse(
       readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8"),
     ) as PluginManifest;
-    writeFileSync(join(source, "plugin-manifest.json"), JSON.stringify(manifest));
-    writeFileSync(join(source, "sypi-plugin.json"), JSON.stringify(manifest));
-    writeFileSync(
-      join(source, "dist/main.js"),
-      readFileSync(new URL("../dist/main.js", import.meta.url)),
-    );
     configured = {
       fetch: { destinationId: fetchDestination.id, destinationRevision: fetchDestination.revision },
       search: {
@@ -166,14 +178,18 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
         endpoint: `${url}search`,
       },
     };
-    const artifactPath = join(root, "web.tgz");
-    c({ cwd: source, gzip: true, sync: true, file: artifactPath }, [
-      "plugin-manifest.json",
-      "sypi-plugin.json",
-      "dist/main.js",
-    ]);
+    const catalogEntry = readBundledPackageCatalog().packages.find(
+      (entry) => entry.id === manifest.identity.id,
+    );
+    if (!catalogEntry || !catalogManifestMatches(catalogEntry, manifest))
+      throw new Error("Catalog manifest mismatch");
+    const artifactPath = resolve(
+      ".cache/catalog",
+      `sypi-${catalogEntry.id}-${catalogEntry.version}.tgz`,
+    );
     const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
-    const reviewed = await management.review("user", artifactPath, sha256);
+    expect(sha256).toBe(catalogEntry.artifactSha256);
+    const reviewed = await management.review("user", artifactPath, catalogEntry.artifactSha256);
     await management.approve("user", reviewed.reviewId, "profile");
     const generation = management.list().generation;
     const scope = {
@@ -201,7 +217,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
           configRevision: "config",
           submissionId: "submission",
           clientId: "user",
-          admittedConfig: structuredClone(admittedProfile()),
+          admittedConfig: admittedProfile(),
           permissionCeiling: runtime.permissions("profile"),
         },
       });
@@ -272,6 +288,12 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       "/large",
       "/search?q=large&format=json",
     ]);
+    for (const headers of receivedHeaders) {
+      expect(headers["authorization"]).toBeUndefined();
+      expect(headers["x-api-key"]).toBeUndefined();
+      expect(headers["api-key"]).toBeUndefined();
+      expect(headers["cookie"]).toBeUndefined();
+    }
     await management.setEnabled(manifest.identity.origin, manifest.identity.id, "project", false);
     expect(select()).toEqual([]);
     expect(bytes(select())).toBe(0);

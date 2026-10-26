@@ -70,6 +70,8 @@ differ from the catalog commit or an archive differs from its pin. Enter the
 resulting absolute archive path in Browse. This is a development operation, never
 startup or onboarding behavior. Ordinary package-local `tar` packs have different
 headers and therefore do not match these reproducible catalog pins.
+Catalog archives include each package's explicit `package.json` file allowlist,
+including runtime configuration files and declared distribution directories.
 
 Maintainers updating the index first review its source commit, version and
 manifest pins, then run `node scripts/catalog.mjs --update` to regenerate archive
