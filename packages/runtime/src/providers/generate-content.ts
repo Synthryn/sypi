@@ -257,7 +257,10 @@ function payloadReflectsCredential(value: ControlValue, apiKey: string): boolean
   return false;
 }
 
-function requestBody(body: ControlObject, apiKey: string): RequestSnapshot {
+export function serializeGenerateContentRequestBody(
+  body: ControlObject,
+  apiKey: string,
+): RequestSnapshot {
   const original = parseRpcEnvelope(
     encodeRpcNotification("provider.generate-content.snapshot", body),
   );
@@ -714,7 +717,7 @@ export async function requestGenerateContent(
   fetcher: typeof fetch = fetch,
 ): Promise<GenerateContentResult> {
   const selection = pinSelection(request.selection);
-  const snapshot = requestBody(request.body, selection.apiKey);
+  const snapshot = serializeGenerateContentRequestBody(request.body, selection.apiKey);
   const signal = request.signal;
   const state: StreamState = {
     selection,

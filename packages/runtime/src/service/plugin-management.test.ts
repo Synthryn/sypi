@@ -2630,3 +2630,131 @@ it("client rejects malformed live registry collision disclosure", async () => {
     });
   });
 });
+
+it.each([true, false])(
+  "installation request review fences changed profile configuration without model calls (model=%s)",
+  async (modelBound) => {
+    await managedFixture(async ({ workspace, artifactPath, sha256 }) => {
+      const transport = vi.fn<typeof fetch>(async () => {
+        throw new Error("install review attempted model transport");
+      });
+      const stateDirectory = join(workspace, "..", "api");
+      mkdirSync(stateDirectory, { mode: 0o700 });
+      const application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory: workspace,
+        ...(modelBound
+          ? {
+              provider: {
+                kind: "messages",
+                label: "Offline model",
+                credentialReference: "credential",
+                modelReference: "model",
+                selection: {
+                  accountId: "account",
+                  apiKey: "synthetic-key",
+                  model: "fixture-model",
+                },
+                maxOutputTokens: 32,
+                fetcher: transport,
+              },
+            }
+          : {}),
+      });
+      let client: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
+      try {
+        const connection = await connectPrivateLocalService({
+          socketPath: application.socketPath,
+          credentialPath: application.credentialPaths.user,
+          clientInstanceId: "request-impact",
+        });
+        client = connection;
+        let sequence = 0;
+        const call = async (method: string, params: ControlObject) => {
+          const reply = parseRpcEnvelope(
+            await connection.sendFrame(encodeRpcRequest(method, `impact-${++sequence}`, params)),
+          );
+          if (reply.kind !== "response" || !("result" in reply))
+            throw new Error(`Private call refused: ${JSON.stringify(reply)}`);
+          return reply.result as ControlObject;
+        };
+        await call("client.runtime.open", {});
+        const created = await call("client.profile.create", {
+          displayName: "Impact",
+          starter: "General",
+        });
+        const result = created["result"] as ControlObject;
+        const profile = result["profile"] as ControlObject;
+        const profileId = profile["id"];
+        if (typeof profileId !== "string") throw new Error("profile creation failed");
+        await call("client.profile.select", { profileId });
+        if (modelBound) {
+          await call("client.profile.authReferences.select", {
+            profileId,
+            credentialReference: "credential",
+            modelReference: "model",
+          });
+        }
+        await call("client.profile.instructions.set", { profileId, text: "base" });
+        await call("client.profile.save", { profileId });
+        const peer = pluginManagementMethods(call);
+        const history = async () => {
+          const snapshot = (await call(
+            "client.runtime.open",
+            {},
+          )) as unknown as PrivateRuntimeSnapshot;
+          const replay = replayEventProjection(new TextEncoder().encode(snapshot.frame), []);
+          if (replay.status !== "applied") throw new Error("runtime snapshot unavailable");
+          return replay.projection.submissions;
+        };
+        const beforeReview = await history();
+        const original = await peer.reviewPlugin(artifactPath, sha256);
+        expect(await history()).toEqual(beforeReview);
+        expect(original.requestImpact.status, JSON.stringify(original.requestImpact)).toBe(
+          modelBound ? "estimated" : "unobservable",
+        );
+        expect(
+          original.requestImpact.status === "estimated" ? original.requestImpact.delta : null,
+        ).toEqual(modelBound ? { bytes: 0, estimatedTokens: 0 } : null);
+        const generation = (await peer.listPlugins()).generation;
+        const nextText = "base" + "x".repeat(1000);
+        await call("client.profile.instructions.set", { profileId, text: nextText });
+        await call("client.profile.save", { profileId });
+        await expect(peer.approvePlugin(original.reviewId)).rejects.toThrow(Error);
+        expect(await peer.listPlugins()).toMatchObject({ generation, packages: [] });
+        const refreshed = await peer.reviewPlugin(artifactPath, sha256);
+        expect(refreshed.requestImpact.status).toBe(modelBound ? "estimated" : "unobservable");
+        const changedBytes =
+          original.requestImpact.status === "estimated" &&
+          refreshed.requestImpact.status === "estimated"
+            ? refreshed.requestImpact.after.bytes - original.requestImpact.after.bytes
+            : null;
+        expect(changedBytes).toBe(modelBound ? 1000 : null);
+        const malformed = pluginManagementMethods(async () => ({
+          ...refreshed,
+          requestImpact: { ...refreshed.requestImpact, delta: { bytes: 999, estimatedTokens: 0 } },
+        }));
+        await expect(malformed.reviewPlugin(artifactPath, sha256)).rejects.toThrow(Error);
+        const other = await call("client.profile.create", {
+          displayName: "Other",
+          starter: "General",
+        });
+        const otherId = ((other["result"] as ControlObject)["profile"] as ControlObject)["id"];
+        if (typeof otherId !== "string") throw new Error("other profile creation failed");
+        await call("client.profile.select", { profileId: otherId });
+        await expect(peer.approvePlugin(refreshed.reviewId)).rejects.toThrow(Error);
+        await call("client.profile.select", { profileId });
+        const fresh = await peer.reviewPlugin(artifactPath, sha256);
+        const installed = await peer.approvePlugin(fresh.reviewId);
+        expect(installed.packages.map(({ binding }) => binding.manifest.identity.id)).toEqual([
+          "managed",
+        ]);
+        expect(transport).not.toHaveBeenCalled();
+      } finally {
+        await client?.close();
+        await application.close();
+      }
+    });
+  },
+  15000,
+);

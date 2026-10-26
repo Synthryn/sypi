@@ -36,6 +36,7 @@ import {
 } from "../context/request-context.ts";
 import {
   assertFileTurnIdentitySecretFree,
+  selectedToolDefinition,
   captureSelectedModelTools,
   filterCurrentModelTools,
   type SelectedModelTool,
@@ -208,7 +209,7 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
   },
 ] satisfies ControlValue[]);
 
-function toolDefinitionsWithDescriptions(
+export function toolDefinitionsWithDescriptions(
   descriptions: FileToolDescriptions,
   allowWrite: boolean,
   allowCommand: boolean,
@@ -251,24 +252,9 @@ function buildToolDefinitions(
 ): readonly ControlValue[] {
   return freezeFileTurnValue([
     ...builtinDefinitions,
-    ...mcpTools.map((tool) => {
-      const schema = tool.entry.descriptor["inputSchema"];
-      const description = tool.entry.descriptor["description"];
-      if (
-        !isObject(schema) ||
-        schema["type"] !== "object" ||
-        (description !== undefined && (typeof description !== "string" || description.length === 0))
-      ) {
-        throw new TypeError("MCP tool declaration is unsupported by Bedrock Converse");
-      }
-      return {
-        toolSpec: {
-          name: tool.alias,
-          ...(description === undefined ? {} : { description }),
-          inputSchema: { json: schema },
-        },
-      };
-    }),
+    ...mcpTools.map((tool) =>
+      selectedToolDefinition("bedrock-converse", tool.alias, tool.entry.descriptor),
+    ),
   ]);
 }
 

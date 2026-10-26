@@ -743,7 +743,10 @@ function validateMetaTools(tools: unknown): void {
   }
 }
 
-function requestBody(body: ControlObject, selection: PinnedSelection): string {
+export function serializeResponsesRequestBody(
+  body: ControlObject,
+  selection: Pick<ResponsesSelection, "model" | "service" | "metaOptions">,
+): string {
   const snapshot = snapshotJson(body);
   const fields = object(snapshot);
   if (!fields || !Object.hasOwn(fields, "input")) {
@@ -1508,7 +1511,7 @@ export async function requestResponses(
   fetcher: typeof fetch = fetch,
 ): Promise<ResponsesResult> {
   const selection = pinSelection(request.selection);
-  const body = requestBody(request.body, selection);
+  const body = serializeResponsesRequestBody(request.body, selection);
   const signal = request.signal;
   const state: StreamState = {
     selection,

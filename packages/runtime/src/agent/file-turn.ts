@@ -39,6 +39,7 @@ import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
   assertFileTurnIdentitySecretFree,
+  selectedToolDefinition,
   captureSelectedModelTools,
   filterCurrentModelTools,
   executeFileToolBatch,
@@ -607,20 +608,9 @@ async function executeTurn(
       advertisedMcpTools = filterCurrentModelTools(mcpTools);
       const toolDefinitions = freezeFileTurnValue([
         ...builtinDefinitions,
-        ...advertisedMcpTools.map((tool) => {
-          const parameters = tool.entry.descriptor["inputSchema"];
-          if (parameters === undefined || !isObject(parameters)) {
-            throw new TypeError("MCP tool input schema must be an object");
-          }
-          return {
-            type: "function",
-            name: tool.alias,
-            ...(typeof tool.entry.descriptor["description"] === "string"
-              ? { description: tool.entry.descriptor["description"] }
-              : {}),
-            parameters,
-          };
-        }),
+        ...advertisedMcpTools.map((tool) =>
+          selectedToolDefinition("responses", tool.alias, tool.entry.descriptor),
+        ),
       ]);
       body = freezeFileTurnValue({ ...context.fields, tools: toolDefinitions });
       const phase = bounded ? (roundNumber === 1 ? "initial" : "continuation") : "loop-round";

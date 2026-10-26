@@ -35,6 +35,7 @@ import {
 } from "../context/request-context.ts";
 import {
   assertFileTurnIdentitySecretFree,
+  selectedToolDefinition,
   captureSelectedModelTools,
   filterCurrentModelTools,
   executeFileToolBatch,
@@ -186,7 +187,7 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
   },
 ] satisfies ControlValue[]);
 
-function toolDefinitionsWithDescriptions(
+export function toolDefinitionsWithDescriptions(
   descriptions: FileToolDescriptions,
   allowWrite: boolean,
   allowCommand: boolean,
@@ -467,13 +468,9 @@ async function executeMessagesFileLoop(
       );
       const requestToolDefinitions = freezeFileTurnValue([
         ...toolDefinitions,
-        ...advertisedMcpTools.map((tool) => ({
-          name: tool.alias,
-          ...(typeof tool.entry.descriptor["description"] === "string"
-            ? { description: tool.entry.descriptor["description"] }
-            : {}),
-          input_schema: tool.entry.descriptor["inputSchema"],
-        })),
+        ...advertisedMcpTools.map((tool) =>
+          selectedToolDefinition("messages", tool.alias, tool.entry.descriptor),
+        ),
       ]);
       body = freezeFileTurnValue({
         max_tokens: maxOutputTokens,

@@ -24,6 +24,7 @@ import {
   withPrivateFileLock,
 } from "../storage/private-files.ts";
 
+import type { PluginRequestImpact } from "../plugins/request-impact.ts";
 import { PrivateEffectState } from "../plugins/effects.ts";
 import type { PluginRemovalResult } from "../plugins/removal.ts";
 export interface PluginManagementHost {
@@ -54,6 +55,7 @@ export interface PluginInstallReview {
   readonly binding: ApprovalBinding;
   readonly impact: InstallationInspectionPreview;
   readonly registry: PluginRegistryInspection;
+  readonly requestImpact: PluginRequestImpact;
   readonly label: string;
 }
 export interface InstalledPlugins {
@@ -73,6 +75,18 @@ export interface InstalledPlugins {
     readonly project: boolean | null;
   }[];
 }
+export interface PluginRequestImpactCapture {
+  readonly value: PluginRequestImpact;
+  isCurrent(): Promise<boolean>;
+}
+export type CapturePluginRequestImpact = (input: {
+  readonly user: string;
+  readonly profileId: string | undefined;
+  readonly before: readonly PluginManifest[];
+  readonly after: readonly PluginManifest[];
+  readonly enabled: readonly { readonly origin: string; readonly packageId: string }[];
+  readonly proposed: PluginManifest["identity"];
+}) => Promise<PluginRequestImpactCapture>;
 interface Enablement {
   global: Record<string, boolean>;
   project: Record<string, boolean>;
@@ -97,8 +111,12 @@ export class PrivatePluginManagement {
       review: ReviewedArtifact;
       base: string;
       registryBase: string;
+      settingsBase: string;
+      profileId: string | undefined;
+      requestContext: PluginRequestImpactCapture | undefined;
     }
   >();
+  private readonly captureRequestImpact: CapturePluginRequestImpact | undefined;
   private pending = false;
   private readonly removed = new Map<string, InstalledPlugins["packages"][number]>();
   private readonly projectIdentity: string;
@@ -107,11 +125,13 @@ export class PrivatePluginManagement {
     stateDirectory: string;
     workspaceDirectory: string;
     host: PluginManagementHost;
+    captureRequestImpact?: CapturePluginRequestImpact;
   }) {
     this.store = new InstallReceiptStore(options);
     this.state = new PrivateEffectState(options.stateDirectory, options.workspaceDirectory);
     this.projectIdentity = realpathSync(options.workspaceDirectory);
     this.host = options.host;
+    this.captureRequestImpact = options.captureRequestImpact;
     this.settingsPath = join(
       openPrivateSubdirectory(
         options.stateDirectory,
@@ -272,7 +292,12 @@ export class PrivatePluginManagement {
       this.pending = false;
     }
   }
-  async review(user: string, artifactPath: string, sha256: string): Promise<PluginInstallReview> {
+  async review(
+    user: string,
+    artifactPath: string,
+    sha256: string,
+    profileId?: string,
+  ): Promise<PluginInstallReview> {
     if (!artifactPath.endsWith(".tgz") || !/^sha256:[a-f0-9]{64}$/u.test(sha256))
       throw new Error("local .tgz and sha256 digest required");
     if (this.reviews.size >= 32) throw new Error("too many pending plugin reviews");
@@ -336,6 +361,7 @@ export class PrivatePluginManagement {
     });
     const current = this.store.currentGraphRevisionForAdmission();
     const registry = this.registrySnapshot();
+    const settings = this.settings();
     const selected = current.packages.filter(
       ({ review: installed }) =>
         installed.manifest.identity.origin !== review.manifest.identity.origin ||
@@ -362,6 +388,25 @@ export class PrivatePluginManagement {
       [],
     );
     if (impact.status === "rejected") throw new Error(`invalid plugin: ${impact.reason}`);
+    const after = impact.declared.manifests;
+    const enabled = after
+      .filter(({ identity }) => {
+        const key = JSON.stringify([identity.origin, identity.id]);
+        return (
+          settings.project[JSON.stringify([this.projectIdentity, key])] ??
+          settings.global[key] ??
+          true
+        );
+      })
+      .map(({ identity }) => ({ origin: identity.origin, packageId: identity.id }));
+    const requestContext = await this.captureRequestImpact?.({
+      user,
+      profileId,
+      before: current.packages.map((item) => item.review.manifest),
+      after,
+      enabled,
+      proposed: manifest.identity,
+    });
     const reviewId = randomUUID();
     this.reviews.set(reviewId, {
       user,
@@ -370,6 +415,9 @@ export class PrivatePluginManagement {
       // Inspection can span another graph publication; retain the graph it actually described.
       base: current.revision,
       registryBase: registry.identity,
+      settingsBase: JSON.stringify(settings),
+      profileId,
+      requestContext,
     });
     return {
       reviewId,
@@ -377,19 +425,31 @@ export class PrivatePluginManagement {
       impact,
       label: LABEL,
       registry: inspectPluginCommandCollisions(manifest, registry.commands),
+      requestImpact: requestContext?.value ?? {
+        status: "unobservable",
+        scope: "first-turn-normal-core-envelope",
+        reason: "profile request snapshot unavailable",
+      },
     };
   }
   async approve(user: string, reviewId: string, profileId?: string) {
     const selected = this.reviews.get(reviewId);
     if (!selected || selected.user !== user || this.pending) throw new Error("review unavailable");
     this.reviews.delete(reviewId);
-    const current = this.store.currentGraphRevisionForAdmission();
-    if (current.revision !== selected.base)
-      throw new Error("installed graph changed; review again");
-    if (this.registrySnapshot().identity !== selected.registryBase)
-      throw new Error("active plugin registry changed; review again");
     this.pending = true;
     try {
+      if (
+        (selected.profileId !== undefined && selected.profileId !== profileId) ||
+        (selected.requestContext && !(await selected.requestContext.isCurrent()))
+      )
+        throw new Error("profile request configuration changed; review again");
+      const current = this.store.currentGraphRevisionForAdmission();
+      if (current.revision !== selected.base)
+        throw new Error("installed graph changed; review again");
+      if (this.registrySnapshot().identity !== selected.registryBase)
+        throw new Error("active plugin registry changed; review again");
+      if (JSON.stringify(this.settings()) !== selected.settingsBase)
+        throw new Error("plugin enablement changed; review again");
       const packages: LocalActivationInput["packages"][number][] = current.packages
         .filter(
           ({ review }) =>

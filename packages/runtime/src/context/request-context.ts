@@ -1186,6 +1186,67 @@ export async function appendAdmittedUserMessage(
   });
 }
 
+export function composeNativeRequestFields(input: {
+  readonly provider: NativeProviderFamily;
+  readonly instructions: string;
+  readonly history: readonly ControlValue[];
+  readonly responsesService?: ResponsesSelection["service"];
+  readonly metaOptions?: MetaResponsesOptions;
+}): ControlObject {
+  const { instructions, history } = input;
+  return input.provider === "responses" && input.responsesService === "meta"
+    ? {
+        ...(instructions.length === 0 ? {} : { instructions }),
+        input: history,
+        store: false,
+        include: ["reasoning.encrypted_content"],
+        ...(input.metaOptions?.reasoning === undefined
+          ? {}
+          : { reasoning: input.metaOptions.reasoning }),
+        ...(input.metaOptions?.maxOutputTokens === undefined
+          ? {}
+          : { max_output_tokens: input.metaOptions.maxOutputTokens }),
+        ...(input.metaOptions?.promptCacheRetention === undefined
+          ? {}
+          : { prompt_cache_retention: input.metaOptions.promptCacheRetention }),
+      }
+    : input.provider === "xai-responses"
+      ? {
+          ...(instructions.length === 0 ? {} : { instructions }),
+          input: history,
+          store: false,
+          include: ["reasoning.encrypted_content"],
+        }
+      : input.provider === "responses" || input.provider === "azure-responses"
+        ? {
+            ...(instructions.length === 0 ? {} : { instructions }),
+            input: history,
+          }
+        : input.provider === "messages"
+          ? {
+              ...(instructions.length === 0 ? {} : { system: instructions }),
+              messages: history,
+            }
+          : input.provider === "generate-content"
+            ? {
+                ...(instructions.length === 0
+                  ? {}
+                  : { systemInstruction: { parts: [{ text: instructions }] } }),
+                contents: history,
+              }
+            : input.provider === "bedrock-converse"
+              ? {
+                  ...(instructions.length === 0 ? {} : { system: [{ text: instructions }] }),
+                  messages: history,
+                }
+              : {
+                  messages:
+                    instructions.length === 0
+                      ? history
+                      : [{ role: "system", content: instructions }, ...history],
+                };
+}
+
 export async function captureProviderRequestContext(input: {
   readonly journal: OpenJournal;
   readonly admitted: AdmittedSubmission;
@@ -1396,58 +1457,13 @@ export async function captureProviderRequestContext(input: {
     );
   }
   checkCredential({ instructions, history }, input.apiKey);
-  const fields: ControlObject =
-    input.provider === "responses" && input.responsesService === "meta"
-      ? {
-          ...(instructions.length === 0 ? {} : { instructions }),
-          input: history,
-          store: false,
-          include: ["reasoning.encrypted_content"],
-          ...(input.metaOptions?.reasoning === undefined
-            ? {}
-            : { reasoning: input.metaOptions.reasoning }),
-          ...(input.metaOptions?.maxOutputTokens === undefined
-            ? {}
-            : { max_output_tokens: input.metaOptions.maxOutputTokens }),
-          ...(input.metaOptions?.promptCacheRetention === undefined
-            ? {}
-            : { prompt_cache_retention: input.metaOptions.promptCacheRetention }),
-        }
-      : input.provider === "xai-responses"
-        ? {
-            ...(instructions.length === 0 ? {} : { instructions }),
-            input: history,
-            store: false,
-            include: ["reasoning.encrypted_content"],
-          }
-        : input.provider === "responses" || input.provider === "azure-responses"
-          ? {
-              ...(instructions.length === 0 ? {} : { instructions }),
-              input: history,
-            }
-          : input.provider === "messages"
-            ? {
-                ...(instructions.length === 0 ? {} : { system: instructions }),
-                messages: history,
-              }
-            : input.provider === "generate-content"
-              ? {
-                  ...(instructions.length === 0
-                    ? {}
-                    : { systemInstruction: { parts: [{ text: instructions }] } }),
-                  contents: history,
-                }
-              : input.provider === "bedrock-converse"
-                ? {
-                    ...(instructions.length === 0 ? {} : { system: [{ text: instructions }] }),
-                    messages: history,
-                  }
-                : {
-                    messages:
-                      instructions.length === 0
-                        ? history
-                        : [{ role: "system", content: instructions }, ...history],
-                  };
+  const fields = composeNativeRequestFields({
+    provider: input.provider,
+    instructions,
+    history,
+    ...(input.responsesService === undefined ? {} : { responsesService: input.responsesService }),
+    ...(input.metaOptions === undefined ? {} : { metaOptions: input.metaOptions }),
+  });
   if (!(await input.admitted.skillInstructions.isCurrent())) {
     throw new ProviderRequestContextError(
       "Selected Skill read authority was revoked; this message was not sent.",

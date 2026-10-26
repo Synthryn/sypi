@@ -277,7 +277,13 @@ import type {
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import { AttachmentContributions } from "./plugin-contributions.ts";
 import { parsePublicRequest } from "../../../protocol/src/public-session-contract.ts";
-import { PrivatePluginManagement } from "./plugin-management.ts";
+import {
+  PrivatePluginManagement,
+  type CapturePluginRequestImpact,
+  type PluginRequestImpactCapture,
+} from "./plugin-management.ts";
+import { comparePluginRequests } from "../plugins/request-impact.ts";
+
 const CLIENT_ID = "private-user";
 const HISTORY_ID = "private-history-v1";
 const MAX_HISTORY_ENTRIES = 32;
@@ -1083,6 +1089,28 @@ function providerBindingIdentity(provider: PrivateRuntimeProvider | undefined): 
       provider.kind === "chat-completions" ? provider.local : null,
     ]),
   );
+}
+
+function unavailableInstallImpact(
+  reason: string,
+  isCurrent: () => Promise<boolean>,
+): PluginRequestImpactCapture {
+  return {
+    value: { status: "unobservable", scope: "first-turn-normal-core-envelope", reason },
+    isCurrent,
+  };
+}
+
+function installProviderIdentity(binding: PrivateRuntimeProvider | undefined) {
+  if (!binding) return null;
+  const { fetcher: _fetcher, subscriptionUsage: _usage, selection, ...metadata } = binding;
+  const { apiKey: _secret, ...selected } = selection;
+  return { ...metadata, selection: selected };
+}
+function installProfileIdentity(value: ReturnType<ProfileDraftCatalog["admit"]>) {
+  return value.status === "admitted"
+    ? { profile: value.snapshot.profile, revisions: value.snapshot.revisions }
+    : value;
 }
 
 function providerBindingFor(
@@ -2361,6 +2389,162 @@ export async function startPrivateRuntimeApplication(
               for (const current of sessions.values()) rememberSession(current.profile.id, current);
           },
         });
+  let installBaselineClient: string | undefined;
+  const captureInstallRequestImpact: CapturePluginRequestImpact = async (input) => {
+    if (input.profileId === undefined)
+      return unavailableInstallImpact("profile request snapshot unavailable", async () => true);
+    const profileId = input.profileId;
+    const user = input.user;
+    const baselineClient = (installBaselineClient ??= randomUUID());
+    const read = () =>
+      skillSettingsStore.withSnapshot((settings) => {
+        const before = profileCatalog.admit(baselineClient, profileId);
+        const after = profileCatalog.admit(user, profileId);
+        const beforeProvider =
+          before.status === "admitted"
+            ? providerBindingFor(before.snapshot.profile, providers)
+            : undefined;
+        const selectedProvider =
+          after.status === "admitted"
+            ? providerBindingFor(after.snapshot.profile, providers)
+            : undefined;
+        return {
+          settings,
+          before,
+          after,
+          beforeProvider,
+          selectedProvider,
+          key: digest(
+            JSON.stringify({
+              before: installProfileIdentity(before),
+              after: installProfileIdentity(after),
+              settingsRevision: settings.revision,
+              beforeProvider: installProviderIdentity(beforeProvider),
+              selectedProvider: installProviderIdentity(selectedProvider),
+            }),
+          ),
+        };
+      });
+    try {
+      const captured = read();
+      const capturedKey = captured.key;
+      const current = async () => {
+        try {
+          return workspaceIdentityIsCurrent() && read().key === capturedKey;
+        } catch {
+          return false;
+        }
+      };
+      if (captured.before.status !== "admitted" || captured.after.status !== "admitted")
+        return unavailableInstallImpact("resolved profile request snapshot unavailable", current);
+      const before = captured.before.snapshot,
+        after = captured.after.snapshot;
+      const effective = (snapshot: ProfileAdmissionSnapshot) => {
+        const revision = snapshot.revisions.find(
+          (item) => item.profileId === profileId && item.status === "available",
+        );
+        if (!revision || revision.status !== "available")
+          throw new Error("profile revision unavailable");
+        const selected = resolveEffectiveSkillSettings({
+          snapshot: captured.settings,
+          workspaceIdentity,
+          profileId,
+          profileRevision: revision.revision,
+          profileSkills: snapshot.profile.sections.skills,
+          ...(cliSkillSelection === undefined ? {} : { cliSelection: cliSkillSelection }),
+        });
+        if (selected.disabledSkillIds.length) throw new Error("selected Skills unavailable");
+        return selected.enabledSkillIds;
+      };
+      const beforeIds = effective(before),
+        afterIds = effective(after);
+      const authority = await grantService.enforcement.capture(profileId);
+      const first = await runtime.capturePreviewSkills(beforeIds, profileId);
+      const second =
+        JSON.stringify(beforeIds) === JSON.stringify(afterIds)
+          ? first
+          : await runtime.capturePreviewSkills(afterIds, profileId);
+      const isCurrent = async () =>
+        first.hasCurrentAuthority() &&
+        (await first.isCurrent()) &&
+        (second === first || (second.hasCurrentAuthority() && (await second.isCurrent()))) &&
+        grantService.enforcement.current(profileId, authority) &&
+        (await current());
+      if (first.status !== "ready" || second.status !== "ready" || !(await isCurrent()))
+        return unavailableInstallImpact("selected Skill request snapshot unavailable", current);
+      const instructions = (snapshot: ProfileAdmissionSnapshot, skills: typeof first) => {
+        const text = snapshot.profile.sections.instructions.values["text"];
+        if (typeof text !== "string") throw new Error("profile instructions unavailable");
+        const result = composeInstructions(text, skills.skills, skills.skills.length > 0);
+        if (
+          providers.some(
+            (binding) =>
+              binding.selection.apiKey.length > 0 &&
+              reflectsSelectedCredential(result, binding.selection.apiKey),
+          )
+        )
+          throw new Error("request instructions unavailable");
+        return result;
+      };
+      const configuration = after.profile.sections.pluginConfiguration;
+      const prospective: ResolvedProfile = {
+        ...after.profile,
+        sections: {
+          ...after.profile.sections,
+          pluginConfiguration: {
+            ...configuration,
+            values: {
+              ...configuration.values,
+              hostPackages: [
+                ...profilePluginPackages(after.profile)
+                  .filter(
+                    (pkg) =>
+                      pkg.origin !== input.proposed.origin || pkg.packageId !== input.proposed.id,
+                  )
+                  .map((pkg) => ({ ...pkg })),
+                { origin: input.proposed.origin, packageId: input.proposed.id, enabled: true },
+              ],
+            },
+          },
+        },
+      };
+      return {
+        value: comparePluginRequests({
+          provider: captured.selectedProvider,
+          beforeProvider: captured.beforeProvider,
+          before: {
+            profile: before.profile,
+            instructions: instructions(before, first),
+            skillResources: first.skills.length > 0,
+            manifests: input.before,
+            enabled: input.enabled,
+          },
+          after: {
+            profile: prospective,
+            instructions: instructions(after, second),
+            skillResources: second.skills.length > 0,
+            manifests: input.after,
+            enabled: input.enabled,
+          },
+          allowWrite: filePolicy.grants.some((grant) => grant.operations.includes("write")),
+          allowCommand:
+            options.commandPolicy !== undefined ||
+            authority.grants.some(
+              (grant) =>
+                grant.profileId === profileId &&
+                grant.status === "active" &&
+                grant.selector.family === "command" &&
+                (grant.scope.kind === "all-workspaces" ||
+                  grant.scope.workspaceId === workspaceIdentity),
+            ),
+          externalTools: selectMcpTools !== undefined,
+        }),
+        isCurrent,
+      };
+    } catch {
+      return unavailableInstallImpact("profile request composition unavailable", async () => false);
+    }
+  };
   if (managedPlugins)
     options = {
       ...options,
@@ -2368,6 +2552,7 @@ export async function startPrivateRuntimeApplication(
         stateDirectory,
         workspaceDirectory,
         host: managedPlugins.host,
+        captureRequestImpact: captureInstallRequestImpact,
       }),
     };
   if (!managedPlugins) setPluginLifecycle(options.pluginRoute !== undefined);
@@ -4762,6 +4947,7 @@ export async function startPrivateRuntimeApplication(
               connectionId,
               params["artifactPath"],
               params["sha256"],
+              session.profile.id,
             ),
           );
         }

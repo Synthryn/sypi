@@ -1065,3 +1065,44 @@ export function runSharedFileTurn<Result>(input: {
   activeTurns.set(admitted.admission, { journal, provider, signature, promise });
   return promise;
 }
+
+/** Inert provider encoding only; this neither selects a tool nor authorizes invocation. */
+export function selectedToolDefinition(
+  provider: "responses" | "messages" | "generate-content" | "bedrock-converse" | "chat-completions",
+  alias: string,
+  descriptor: ControlObject,
+): ControlObject {
+  const schema = descriptor["inputSchema"];
+  const description = descriptor["description"];
+  const described = typeof description === "string" ? { description } : {};
+  if (provider === "responses") {
+    if (schema === null || typeof schema !== "object" || Array.isArray(schema))
+      throw new TypeError("MCP tool input schema must be an object");
+    return { type: "function", name: alias, ...described, parameters: schema };
+  }
+  if (provider === "messages") return { name: alias, ...described, input_schema: schema };
+  if (provider === "generate-content") {
+    if (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(alias))
+      throw new TypeError("Generate Content MCP function name is unsupported");
+    if (
+      schema === null ||
+      typeof schema !== "object" ||
+      Array.isArray(schema) ||
+      (schema as ControlObject)["type"] !== "object"
+    )
+      throw new TypeError("Generate Content MCP parameters must have object type");
+    return { name: alias, ...described, parametersJsonSchema: schema };
+  }
+  if (provider === "bedrock-converse") {
+    if (
+      schema === null ||
+      typeof schema !== "object" ||
+      Array.isArray(schema) ||
+      (schema as ControlObject)["type"] !== "object" ||
+      (description !== undefined && (typeof description !== "string" || description.length === 0))
+    )
+      throw new TypeError("MCP tool declaration is unsupported by Bedrock Converse");
+    return { toolSpec: { name: alias, ...described, inputSchema: { json: schema } } };
+  }
+  return { type: "function", function: { name: alias, ...described, parameters: schema } };
+}

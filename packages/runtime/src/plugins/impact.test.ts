@@ -1,4 +1,9 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { ProfileDraftCatalog } from "../profiles/drafts.ts";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import type { PrivateRuntimeProvider } from "../service/application.ts";
+import { comparePluginRequests, type PluginRequestComparison } from "./request-impact.ts";
 import {
   projectStaticPluginImpact,
   type PluginIdentity,
@@ -158,4 +163,274 @@ it("shared dependencies disclose unknown overhead without authority", () => {
       requested: [identity("overflow", "a"), identity("overflow", "b")],
     }),
   ).toEqual({ status: "rejected", reason: "unsafe-contribution-total" });
+});
+
+const manifestTemplate = JSON.parse(
+  readFileSync(
+    new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
+    "utf8",
+  ),
+) as PluginManifest;
+function requestPackage(id: string, description?: string): PluginManifest {
+  return {
+    ...manifestTemplate,
+    identity: { ...manifestTemplate.identity, origin: "fixture", id },
+    commands: [],
+    hooks: [],
+    tools:
+      description === undefined
+        ? []
+        : [
+            {
+              kind: "tool",
+              contributionId: "inspect",
+              description,
+              handler: {
+                id: "inspect",
+                inputContract: "inspect-input",
+                outputContract: "inspect-output",
+              },
+              inputSchemaRevision: "inspect-input",
+              outputSchemaRevision: "inspect-output",
+              inputSchema: {
+                type: "object",
+                properties: {},
+                required: [],
+                additionalProperties: false,
+              },
+              outputSchema: {
+                type: "object",
+                properties: {},
+                required: [],
+                additionalProperties: false,
+              },
+              consent: { family: "plugin", capability: "tool.invoke" },
+            },
+          ],
+  };
+}
+function requestProfile(packages: readonly PluginManifest[], selected: readonly string[]) {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        "profile",
+        {
+          status: "available",
+          definition: {
+            id: "profile",
+            displayName: "Profile",
+            revision: "profile:1",
+            sections: {
+              pluginConfiguration: {
+                local: {
+                  hostPackages: packages.map(({ identity: owner }) => ({
+                    origin: owner.origin,
+                    packageId: owner.id,
+                    enabled: true,
+                  })),
+                  hostSelections: {
+                    loop: { kind: "core" },
+                    tools: selected.map((packageId) => ({
+                      origin: "fixture",
+                      packageId,
+                      contributionId: "inspect",
+                    })),
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
+    ]),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: {} },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: {},
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  return catalog.resolve("reader", "profile");
+}
+const noTransport = vi.fn<typeof fetch>(async () => {
+  throw new Error("impact inspection attempted transport");
+});
+const impactSelection = { accountId: "account", apiKey: "synthetic-key", model: "fixture-model" };
+const impactBase = {
+  label: "Offline model",
+  credentialReference: "credential",
+  modelReference: "model",
+  fetcher: noTransport,
+};
+const impactResponsesProvider: PrivateRuntimeProvider = {
+  ...impactBase,
+  selection: impactSelection,
+};
+const impactProviders: readonly [string, PrivateRuntimeProvider][] = [
+  ["responses", impactResponsesProvider],
+  [
+    "xai-responses",
+    { ...impactBase, kind: "xai-responses", selection: { ...impactSelection, service: "xai" } },
+  ],
+  [
+    "meta-responses",
+    { ...impactBase, kind: "meta-responses", selection: { ...impactSelection, service: "meta" } },
+  ],
+  [
+    "azure-responses",
+    {
+      ...impactBase,
+      kind: "azure-responses",
+      selection: {
+        ...impactSelection,
+        service: "azure",
+        azureResourceHost: "fixture.openai.azure.com",
+      },
+    },
+  ],
+  [
+    "messages",
+    { ...impactBase, kind: "messages", selection: impactSelection, maxOutputTokens: 32 },
+  ],
+  [
+    "generate-content",
+    { ...impactBase, kind: "generate-content", selection: impactSelection, maxOutputTokens: 32 },
+  ],
+  [
+    "bedrock-converse",
+    {
+      ...impactBase,
+      kind: "bedrock-converse",
+      selection: { ...impactSelection, region: "us-east-1" },
+      maxOutputTokens: 32,
+    },
+  ],
+  ["chat-completions", { ...impactBase, kind: "chat-completions", selection: impactSelection }],
+];
+function requestComparison(
+  provider: PrivateRuntimeProvider,
+  before: readonly PluginManifest[],
+  after: readonly PluginManifest[],
+  selected = ["shared"],
+): PluginRequestComparison {
+  const enabled = after.map(({ identity: owner }) => ({
+    origin: owner.origin,
+    packageId: owner.id,
+  }));
+  return {
+    provider,
+    beforeProvider: provider,
+    allowWrite: false,
+    allowCommand: false,
+    externalTools: false,
+    before: {
+      profile: requestProfile(before, selected),
+      instructions: "",
+      skillResources: false,
+      manifests: before,
+      enabled,
+    },
+    after: {
+      profile: requestProfile(after, selected),
+      instructions: "",
+      skillResources: false,
+      manifests: after,
+      enabled,
+    },
+  };
+}
+it.each(impactProviders)(
+  "known-model %s comparison measures escaped description changes without transport",
+  (_family, provider) => {
+    const oldDescription = "inspect";
+    const nextDescription = 'inspect "quoted" \\ line\n😀';
+    const before = requestPackage("shared", oldDescription),
+      after = requestPackage("shared", nextDescription);
+    const impact = comparePluginRequests(requestComparison(provider, [before], [after]));
+    expect(impact.status).toBe("estimated");
+    if (impact.status !== "estimated") throw new Error(impact.reason);
+    // One changed JSON string, with identical complete surrounding request framing.
+    expect(impact.delta.bytes).toBe(
+      Buffer.byteLength(JSON.stringify(nextDescription)) -
+        Buffer.byteLength(JSON.stringify(oldDescription)),
+    );
+    expect(impact.after.sha256).not.toBe(impact.before.sha256);
+    expect(impact.unobservable).toEqual([expect.stringContaining("fixture/shared")]);
+    expect(noTransport).not.toHaveBeenCalled();
+  },
+);
+it("whole-envelope rounding is not an independently tokenized fragment sum", () => {
+  const provider = impactResponsesProvider;
+  const before = requestPackage("shared", "a"),
+    after = requestPackage("shared", "aa");
+  const deltas: number[] = [];
+  for (const prefix of ["", "x", "xx"]) {
+    const input = requestComparison(provider, [before], [after]);
+    const impact = comparePluginRequests({
+      ...input,
+      before: { ...input.before, instructions: "base" + prefix },
+      after: { ...input.after, instructions: "base" + prefix },
+    });
+    if (impact.status !== "estimated") throw new Error(impact.reason);
+    expect(impact.delta.bytes).toBe(1);
+    deltas.push(impact.delta.estimatedTokens);
+  }
+  // Across three consecutive whole-body byte lengths, a one-byte addition crosses one boundary.
+  expect(deltas.toSorted((a, b) => a - b)).toEqual([0, 0, 1]);
+});
+it("shared dependencies and UI-only packages do not inject additional model schemas", () => {
+  const provider = impactResponsesProvider;
+  const shared = requestPackage("shared", "inspect");
+  const left = { ...requestPackage("left"), dependencies: [shared.identity] };
+  const right = { ...requestPackage("right"), dependencies: [shared.identity] };
+  const theme: PluginManifest = {
+    ...requestPackage("theme"),
+    entry: { kind: "declarative" },
+    runtimes: [],
+    requestedCapabilities: [],
+    impact: {
+      ...manifestTemplate.impact,
+      staticPrompt: ["metadata description, not an injected instruction"],
+    },
+  };
+  const impact = comparePluginRequests(
+    requestComparison(provider, [left, shared], [left, right, shared, theme]),
+  );
+  expect(impact.status).toBe("estimated");
+  if (impact.status !== "estimated") throw new Error(impact.reason);
+  expect(impact.delta).toEqual({ bytes: 0, estimatedTokens: 0 });
+  expect(impact.after.sha256).toBe(impact.before.sha256);
+  const unselected = comparePluginRequests(requestComparison(provider, [], [shared], []));
+  if (unselected.status !== "estimated") throw new Error(unselected.reason);
+  expect(unselected.delta).toEqual({ bytes: 0, estimatedTokens: 0 });
+});
+it("unknown models and unavailable external composition are not zero-request claims", () => {
+  const input = requestComparison(impactResponsesProvider, [], []);
+  expect(comparePluginRequests({ ...input, provider: undefined })).toMatchObject({
+    status: "unobservable",
+  });
+  expect(comparePluginRequests({ ...input, externalTools: true })).toMatchObject({
+    status: "unobservable",
+  });
+  const different: PrivateRuntimeProvider = {
+    ...impactBase,
+    selection: { ...impactSelection, model: "different-model" },
+  };
+  expect(comparePluginRequests({ ...input, provider: different })).toMatchObject({
+    status: "unobservable",
+  });
+  const permitted = comparePluginRequests(input);
+  expect(permitted.status).toBe("estimated");
+  if (permitted.status !== "estimated") throw new Error(permitted.reason);
+  expect(permitted.delta).toEqual({ bytes: 0, estimatedTokens: 0 });
 });

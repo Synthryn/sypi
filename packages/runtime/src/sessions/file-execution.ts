@@ -472,13 +472,30 @@ export class RuntimeFileExecutionOwner {
     });
   }
 
-  capturePreviewSkills(selectedSkillIds: readonly string[]): Promise<CapturedSkillInstructions> {
-    return captureSkillInstructions({
+  async capturePreviewSkills(
+    selectedSkillIds: readonly string[],
+    profileId?: string,
+  ): Promise<CapturedSkillInstructions> {
+    const authority = profileId === undefined ? undefined : await this.#grants?.capture(profileId);
+    const captured = await captureSkillInstructions({
       workspaceRoot: this.#workspaceRoot,
       selectedSkillIds,
       policy: this.#policy,
       owner: this.#owner,
+      ...(this.#grants && authority && profileId !== undefined
+        ? {
+            canRead: (path: string) =>
+              this.#grants?.match(profileId, authority, {
+                family: "file",
+                operation: "read",
+                path,
+              }) !== undefined,
+          }
+        : {}),
     });
+    if (authority && profileId !== undefined && !this.#grants?.current(profileId, authority))
+      return unavailableSkillInstructions();
+    return captured;
   }
 
   submit(

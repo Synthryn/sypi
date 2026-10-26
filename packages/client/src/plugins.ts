@@ -73,6 +73,67 @@ function isRegistryInspection(value: unknown): boolean {
     )
   );
 }
+function impactText(entry: unknown, maximum: number): boolean {
+  return typeof entry === "string" && entry.length > 0 && entry.length <= maximum;
+}
+function impactCount(entry: unknown): boolean {
+  return typeof entry === "number" && Number.isSafeInteger(entry) && entry >= 0;
+}
+function impactObservation(entry: unknown): entry is Record<string, unknown> {
+  return (
+    object(entry) &&
+    exact(entry, ["bytes", "estimatedTokens", "sha256"]) &&
+    impactCount(entry["bytes"]) &&
+    impactCount(entry["estimatedTokens"]) &&
+    typeof entry["sha256"] === "string" &&
+    /^sha256:[a-f0-9]{64}$/u.test(entry["sha256"])
+  );
+}
+function impactNotes(entry: unknown): boolean {
+  return (
+    Array.isArray(entry) &&
+    entry.length <= 256 &&
+    entry.every((note: unknown) => impactText(note, 2048))
+  );
+}
+function isRequestImpact(value: unknown): boolean {
+  if (!object(value) || value["scope"] !== "first-turn-normal-core-envelope") return false;
+  if (value["status"] === "unobservable")
+    return exact(value, ["status", "scope", "reason"]) && impactText(value["reason"], 1024);
+  if (
+    value["status"] !== "estimated" ||
+    !exact(value, [
+      "status",
+      "scope",
+      "model",
+      "family",
+      "comparisonInput",
+      "tokenSource",
+      "before",
+      "after",
+      "delta",
+      "variable",
+      "unobservable",
+    ]) ||
+    !impactText(value["model"], 512) ||
+    !impactText(value["family"], 64) ||
+    !impactText(value["comparisonInput"], 4096) ||
+    !impactText(value["tokenSource"], 1024) ||
+    !impactObservation(value["before"]) ||
+    !impactObservation(value["after"]) ||
+    !object(value["delta"]) ||
+    !exact(value["delta"], ["bytes", "estimatedTokens"]) ||
+    !impactNotes(value["variable"]) ||
+    !impactNotes(value["unobservable"])
+  )
+    return false;
+  return (
+    value["delta"]["bytes"] ===
+      Number(value["after"]["bytes"]) - Number(value["before"]["bytes"]) &&
+    value["delta"]["estimatedTokens"] ===
+      Number(value["after"]["estimatedTokens"]) - Number(value["before"]["estimatedTokens"])
+  );
+}
 function requireIds(...values: unknown[]): void {
   if (!values.every(isPluginHostId)) throw new TypeError("invalid plugin identifier");
 }
@@ -193,8 +254,9 @@ export function pluginManagementMethods(
       const value = structuredClone(await call("client.plugins.review", { artifactPath, sha256 }));
       if (
         !object(value) ||
-        !exact(value, ["reviewId", "label", "binding", "impact", "registry"]) ||
+        !exact(value, ["reviewId", "label", "binding", "impact", "registry", "requestImpact"]) ||
         !isRegistryInspection(value["registry"]) ||
+        !isRequestImpact(value["requestImpact"]) ||
         !isPluginHostId(value["reviewId"]) ||
         typeof value["label"] !== "string" ||
         !isApprovalBinding(value["binding"]) ||

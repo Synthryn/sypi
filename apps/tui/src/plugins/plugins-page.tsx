@@ -37,7 +37,7 @@ import {
   type PackageCatalog,
 } from "../../../../packages/runtime/src/plugins/catalog.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
-import { disclosure, registryDisclosure } from "./impact.tsx";
+import { disclosure, registryDisclosure, requestDisclosure } from "./impact.tsx";
 
 type Action = (context?: UIActionContext) => void | Promise<void>;
 export interface PluginsPage {
@@ -190,7 +190,12 @@ export function createPluginsPage(options: {
                   ]
                 : []),
               review?.label ?? item?.label ?? "",
-              ...(review ? registryDisclosure(review.registry) : []),
+              ...(review
+                ? [
+                    ...registryDisclosure(review.registry),
+                    ...requestDisclosure(review.requestImpact),
+                  ]
+                : []),
               `Package: ${manifest.identity.id}@${manifest.identity.version}`,
               `Origin: ${manifest.identity.origin}`,
               `Artifact digest: ${binding.sha256}`,

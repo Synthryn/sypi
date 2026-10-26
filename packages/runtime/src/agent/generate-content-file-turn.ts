@@ -37,6 +37,7 @@ import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
   assertFileTurnIdentitySecretFree,
+  selectedToolDefinition,
   captureSelectedModelTools,
   executeFileToolBatch,
   filterCurrentModelTools,
@@ -193,7 +194,7 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
   },
 ] satisfies ControlValue[]);
 
-function toolDefinitionsWithDescriptions(
+export function toolDefinitionsWithDescriptions(
   descriptions: FileToolDescriptions,
   allowWrite: boolean,
   allowCommand: boolean,
@@ -329,23 +330,10 @@ export function runAdmittedGenerateContentFileLoop(input: {
     ["read", "edit", "write", "search", "command", "read_skill_resource"],
     [selection.apiKey],
   );
-  const declarations = mcpTools.map((tool) => {
-    if (!/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(tool.alias))
-      throw new TypeError("Generate Content MCP function name is unsupported");
-    const schema = tool.entry.descriptor["inputSchema"];
-    if (!isObject(schema) || schema["type"] !== "object")
-      throw new TypeError("Generate Content MCP parameters must have object type");
-    return {
-      tool,
-      declaration: {
-        name: tool.alias,
-        ...(typeof tool.entry.descriptor["description"] === "string"
-          ? { description: tool.entry.descriptor["description"] }
-          : {}),
-        parametersJsonSchema: schema,
-      },
-    };
-  });
+  const declarations = mcpTools.map((tool) => ({
+    tool,
+    declaration: selectedToolDefinition("generate-content", tool.alias, tool.entry.descriptor),
+  }));
   const captureToolDefinitions = () => {
     const advertisedMcpTools = filterCurrentModelTools(mcpTools);
     const currentTools = new Set(advertisedMcpTools);

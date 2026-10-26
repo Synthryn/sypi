@@ -246,7 +246,10 @@ function payloadReflectsCredential(value: ControlValue, apiKey: string): boolean
   return false;
 }
 
-function requestBody(body: ControlObject, selection: PinnedSelection): string {
+export function serializeBedrockConverseRequestBody(
+  body: ControlObject,
+  selection: Pick<BedrockConverseSelection, "apiKey">,
+): string {
   const original = parseRpcEnvelope(
     encodeRpcNotification("provider.bedrock-converse.snapshot", body),
   );
@@ -1005,7 +1008,7 @@ export async function requestBedrockConverse(
   fetcher: typeof fetch = fetch,
 ): Promise<BedrockConverseResult> {
   const selection = pinSelection(request.selection);
-  const body = requestBody(request.body, selection);
+  const body = serializeBedrockConverseRequestBody(request.body, selection);
   const state: StreamState = {
     selection,
     projectProgress: createSafeProgress(selection.apiKey, request.onProgress),

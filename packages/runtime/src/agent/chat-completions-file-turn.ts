@@ -43,6 +43,7 @@ import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { Journal, JournalScope, OpenJournal } from "../storage/journal.ts";
 import {
   assertFileTurnIdentitySecretFree,
+  selectedToolDefinition,
   captureSelectedModelTools,
   filterCurrentModelTools,
   executeFileToolBatch,
@@ -250,7 +251,7 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
   },
 ] satisfies ControlValue[]);
 
-function toolDefinitionsWithDescriptions(
+export function toolDefinitionsWithDescriptions(
   descriptions: FileToolDescriptions,
   allowWrite: boolean,
   allowCommand: boolean,
@@ -586,16 +587,9 @@ async function executeTurn(
           ? undefined
           : freezeFileTurnValue([
               ...builtinToolDefinitions,
-              ...advertisedMcpTools.map((tool) => ({
-                type: "function",
-                function: {
-                  name: tool.alias,
-                  ...(typeof tool.entry.descriptor["description"] === "string"
-                    ? { description: tool.entry.descriptor["description"] }
-                    : {}),
-                  parameters: tool.entry.descriptor["inputSchema"],
-                },
-              })),
+              ...advertisedMcpTools.map((tool) =>
+                selectedToolDefinition("chat-completions", tool.alias, tool.entry.descriptor),
+              ),
             ]);
       body = freezeFileTurnValue({
         ...context.fields,

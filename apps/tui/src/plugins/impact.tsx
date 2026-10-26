@@ -2,6 +2,7 @@
 
 import { createAppSource, type AppSource, type UIActionContext } from "sytui";
 import { Button, createActionBinding, Panel, RichText, ScrollArea, Stack, Text } from "sytui/ui";
+import type { PluginRequestImpact } from "../../../../packages/runtime/src/plugins/request-impact.ts";
 import type {
   PluginRegistryInspection,
   InstallationInspectionPreview,
@@ -108,6 +109,19 @@ export function disclosure(preview: InstallationInspectionPreview | null): strin
     }
   }
   return lines;
+}
+
+export function requestDisclosure(impact: PluginRequestImpact): string[] {
+  if (impact.status === "unobservable")
+    return [`Model request impact: unobservable (${impact.reason}); not zero.`];
+  return [
+    `Selected model: ${impact.family}/${impact.model}. Complete first-turn normal-core JSON body comparison; no request is sent.`,
+    `Identical comparison input on both sides: ${JSON.stringify(impact.comparisonInput)}. This is not the next message/history or an invoice.`,
+    `Serialized bytes (measured): current ${impact.before.bytes}; proposed ${impact.after.bytes}; change ${impact.delta.bytes}.`,
+    `Input tokens (estimated): current ${impact.before.estimatedTokens}; proposed ${impact.after.estimatedTokens}; change ${impact.delta.estimatedTokens}. ${impact.tokenSource}.`,
+    ...impact.variable.map((note) => `Variable: ${note}`),
+    ...impact.unobservable.map((note) => `Unobservable: ${note}`),
+  ];
 }
 
 export function registryDisclosure(registry: PluginRegistryInspection): string[] {

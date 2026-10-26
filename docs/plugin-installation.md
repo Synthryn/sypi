@@ -30,8 +30,37 @@ changes before confirmation, request a fresh review even when installed archive
 versions did not change. Warnings do not grant permissions or silently resolve
 name conflicts. An unavailable observation is not a report of zero collisions.
 This check covers plugin command names only, not built-in presentation aliases
-or model-tool wire aliases. Whole-request model-aware marginal accounting remains
-unqualified; declaration estimates are not that measurement.
+or model-tool wire aliases.
+
+### Model request comparison
+
+When the current and prospective profile resolve a comparable configured AI model,
+review compares complete first-turn normal-core JSON request bodies using the real
+provider serializers and core tool descriptions. The same disclosed comparison
+input is used on both sides. This is a controlled profile comparison, not the next
+message, existing conversation, provider token count or invoice. No model request
+is sent and no conversation cut is created.
+
+The report measures constructed JSON bytes, estimates input tokens using the
+existing local UTF-8-bytes/3 heuristic, and subtracts the two complete observations.
+It never adds independently tokenized fragments. No named tokenizer is available
+for this estimate. Shared dependency metadata is counted once; only explicitly
+selected, profile-enabled plugin schemas enter the constructed body, assuming
+successful registration and normal core composition. Installing a package alone
+does not select its tools or inject its metadata descriptions as instructions.
+
+Future input/history/results, live availability, callbacks and cache treatment are
+variable; full-user-access packages and external model calls remain unobservable.
+Missing model bindings, incomparable model selections or uncaptured external tool
+composition report **unobservable**, not zero. Installation does not require an
+AI account merely to obtain a numeric estimate. Provider-reported actual usage,
+when a later authorized request runs, remains separate evidence.
+
+The review binds profile/configuration, selected Skill read snapshots, enablement
+and model binding identity. Changing them or switching the approving profile
+requires a fresh review. Credential refresh within the same binding is not a new
+model/account selection; no access-token bytes are persisted in this comparison.
+
 The native Plugins review remains affected by ScrollArea-in-Dialog clipping on
 the current SDK; its complete installation-impact presentation is not qualified.
 

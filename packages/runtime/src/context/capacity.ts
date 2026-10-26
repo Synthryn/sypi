@@ -49,12 +49,17 @@ export function modelContextLimits(value: unknown): ModelContextLimits {
   return Object.freeze({ ...limits });
 }
 /** Includes tools and instructions; local estimate, not a provider count or invoice. */
-export function estimateRequestTokens(body: ControlObject): TokenObservation {
+export function estimateRequestTokensFromBytes(
+  bytes: number,
+): TokenObservation & { readonly tokens: number } {
   return {
     status: "estimated",
-    tokens: Math.ceil(Buffer.byteLength(JSON.stringify(body)) / 3),
+    tokens: Math.ceil(bytes / 3),
     source: "local UTF-8 bytes / 3; media and provider framing approximate",
   };
+}
+export function estimateRequestTokens(body: ControlObject): TokenObservation {
+  return estimateRequestTokensFromBytes(Buffer.byteLength(JSON.stringify(body)));
 }
 export function assessContextCapacity(input: {
   readonly observation: TokenObservation;

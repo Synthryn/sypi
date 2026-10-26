@@ -93,7 +93,7 @@ function registrationKey(
     generation: owner.generation,
   };
 }
-function compareKeys(
+export function compareContributionKeys(
   left: ContributionRegistrationKey,
   right: ContributionRegistrationKey,
 ): number {
@@ -196,7 +196,7 @@ export class ContributionRegistry {
     return immutable(
       [...this.#records.values()]
         .filter((record) => !this.#prepared.has(record.key.generation))
-        .toSorted((left, right) => compareKeys(left.key, right.key)),
+        .toSorted((left, right) => compareContributionKeys(left.key, right.key)),
     );
   }
 
@@ -521,6 +521,11 @@ export class ContributionRegistry {
   }
 }
 
+/** The caller bounds and orders the selected tool set before assigning aliases. */
+export function contributionToolAlias(index: number): string {
+  return `t_${index.toString(36)}`;
+}
+
 export interface ContributionToolBinding {
   readonly alias: string;
   readonly registrationId: string;
@@ -593,7 +598,7 @@ export function captureContributionToolMetadata(
   )
     return undefined;
   const sorted = selectedAuthorizedRecords.toSorted((left, right) =>
-    compareKeys(left.key, right.key),
+    compareContributionKeys(left.key, right.key),
   );
   if (new Set(sorted.map((record) => canonical(record.key))).size !== sorted.length)
     return undefined;
@@ -615,7 +620,7 @@ export function captureContributionToolMetadata(
       record.descriptor.outputSchemaRevision !== record.descriptor.handler.outputContract
     )
       return undefined;
-    const alias = `t_${index.toString(36)}`;
+    const alias = contributionToolAlias(index);
     if (alias.length > policy.maxBytes) return undefined;
     bindings.push({
       alias,

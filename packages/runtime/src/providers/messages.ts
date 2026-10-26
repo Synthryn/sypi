@@ -210,7 +210,11 @@ function pinSelection(selection: MessagesSelection): PinnedSelection {
   return Object.freeze({ accountId, apiKey, model });
 }
 
-function requestBody(body: ControlObject, model: string, apiKey: string): string {
+export function serializeMessagesRequestBody(
+  body: ControlObject,
+  model: string,
+  apiKey: string,
+): string {
   const original = parseRpcEnvelope(encodeRpcNotification("provider.messages.snapshot", body));
   if (original.kind !== "notification" || !object(original.params)) {
     throw new TypeError("Messages request body must be a bounded JSON object");
@@ -783,7 +787,7 @@ export async function requestMessages(
   fetcher: typeof fetch = fetch,
 ): Promise<MessagesResult> {
   const selection = pinSelection(request.selection);
-  const body = requestBody(request.body, selection.model, selection.apiKey);
+  const body = serializeMessagesRequestBody(request.body, selection.model, selection.apiKey);
   const signal = request.signal;
   const state: StreamState = {
     selection,
