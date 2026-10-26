@@ -82,8 +82,10 @@ export class WebConsumer {
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new Error("Invalid input");
     const args = input as { readonly [key: string]: PluginHostJson };
-    if (args["browser"] === true)
-      throw new Error("unsupported capability: browser-backend.v1 is not installed");
+    const field = tool === "web.fetch" ? "url" : tool === "web.search" ? "query" : undefined;
+    if (!field) throw new Error("Unknown tool");
+    if (Object.keys(args).length !== 1 || !Object.hasOwn(args, field))
+      throw new Error("Invalid input");
     let url: URL;
     let destination: NonNullable<Configuration["fetch"]>;
     if (tool === "web.fetch") {

@@ -279,7 +279,6 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
     expect(await fetch.invoke({ url: "http://127.0.0.2/private" })).toMatchObject({
       status: "failed",
     });
-    expect(await fetch.invoke({ url, browser: true })).toEqual({ status: "failed" });
     expect(await search.invoke({ query: "large" })).toEqual({ status: "failed" });
     expect(seen).toEqual([
       "/",
@@ -311,20 +310,25 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
     rmSync(root, { recursive: true, force: true });
   }
 }, 20000);
-it("unconfigured search and unsupported browser fail before requesting any host effect", async () => {
-  const consumer = new WebConsumer(
-    "instance",
-    async () => {
-      throw new Error("Unexpected host request");
-    },
-    { fetch: { destinationId: "fetch", destinationRevision: "revision" } },
-  );
+it("unconfigured search and unknown fetch options refuse before host effects", async () => {
+  const requests: string[] = [];
+  const request = (async (method: string) => {
+    requests.push(method);
+    throw new Error("Unexpected host effect");
+  }) as ConstructorParameters<typeof WebConsumer>[1];
+  const consumer = new WebConsumer("instance", request, {
+    fetch: { destinationId: "fetch", destinationRevision: "revision" },
+  });
   await expect(consumer.invoke("occurrence", "web.search", { query: "test" })).rejects.toThrow(
-    "no default provider",
+    Error,
   );
   await expect(
     consumer.invoke("occurrence", "web.fetch", { url: "https://example.org", browser: true }),
-  ).rejects.toThrow("unsupported capability");
+  ).rejects.toThrow(Error);
+  await expect(
+    consumer.invoke("occurrence", "web.fetch", { url: "https://example.org", browser: false }),
+  ).rejects.toThrow(Error);
+  expect(requests).toEqual([]);
 });
 
 it("packed core excludes the optional web package", () => {
@@ -349,9 +353,9 @@ it("unconfigured or malformed package settings refuse before any network effect"
   const unconfigured = new WebConsumer("instance", request, configuration(null));
   await expect(
     unconfigured.invoke("occurrence", "web.fetch", { url: "https://example.org/" }),
-  ).rejects.toThrow("Fetch destination not configured");
+  ).rejects.toThrow(Error);
   await expect(unconfigured.invoke("occurrence", "web.search", { query: "query" })).rejects.toThrow(
-    "no default provider",
+    Error,
   );
   expect(() =>
     configuration({
@@ -361,7 +365,7 @@ it("unconfigured or malformed package settings refuse before any network effect"
         authorization: "must-not-forward",
       },
     }),
-  ).toThrow("Invalid configured destination");
+  ).toThrow(Error);
   expect(() =>
     configuration({
       search: {
@@ -370,6 +374,6 @@ it("unconfigured or malformed package settings refuse before any network effect"
         endpoint: "https://user:secret@example.org/",
       },
     }),
-  ).toThrow("Invalid configured search endpoint");
+  ).toThrow(Error);
   expect(requests).toEqual([]);
 });

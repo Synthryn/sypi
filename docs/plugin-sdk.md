@@ -29,9 +29,9 @@ and DNS is validated/pinned. GET results report `sourceUrl`, `contentType` and
 `truncated`; bodies are capped at 4096 UTF-8 bytes and the occurrence deadline
 bounds all work. Reaching the cap conservatively reports truncation. Credentialed
 bodies remain withheld by default and credentialed content-type headers are hidden.
-See the [optional web package](../plugins/search-fetch/README.md) for installation,
-provider configuration and the reserved `browser-backend.v1` contract; browser
-requests currently fail explicitly as unsupported.
+See the [optional web package](../plugins/search-fetch/README.md) for installation
+and provider configuration. Alpha v1 includes search/HTTP retrieval, not a browser
+engine or custom browser-control adapter; browser MCPs remain independent third-party choices.
 All network effects require separate destination/revision/method consent, including
 declared-capability packages. Installation's generic `network.request` permission
 does not authorize a destination; a host without a consent service refuses network

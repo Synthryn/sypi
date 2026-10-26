@@ -91,21 +91,11 @@ browser, DOM parser, readability engine or sanitizer. Common named entities are
 decoded; content is untrusted source material, never instructions or authority.
 Text, JSON and XML are supported; binary media is explicitly refused.
 
-## Browser adapter contract
+## Alpha scope
 
-The reserved optional contract is `browser-backend.v1` (major version 1). An
-adapter must accept `{url, remainingMs, maxBytes}` under the same admitted tool
-occurrence, require destination-scoped consent before navigation and every
-cross-origin redirect/subresource, refuse unapproved private addresses, and return
-`{sourceUrl, text, contentType, truncated}` within host frame/deadline limits.
-Browser cookies/credentials, executable content and downloads require separately
-approved authority; they are not implied by fetch consent. Cancellation and
-revocation must close owned browser work. Adapters must advertise this exact
-version and cannot fall back to an ambient browser or silently install one.
-Compatible existing/local engines must be explicitly selected; none is forced or
-silently downloaded. Compatibility is backend-specific, not universal. Site terms,
-permissions and security boundaries still apply. A key-based or paid browser
-service is not a first-party option.
-No browser backend is currently installed or wired by this package: requesting
-`web.fetch` with `browser: true` returns explicit `unsupported capability` without
-network work. This is a documented contract, not a claim of browser support.
+Alpha v1 provides search and HTTP retrieval, not browser automation. No browser
+engine, browser-control backend, browser selector or reserved adapter contract is
+included. Do not install or launch a browser to use these tools. Browser integrations
+remain independently managed third-party MCP choices, outside Alpha acceptance.
+JavaScript-only or authenticated pages may be unavailable to ordinary HTTP fetch;
+there is no hidden headless-browser or alternate-provider fallback.
