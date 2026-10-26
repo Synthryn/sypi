@@ -1,4 +1,5 @@
 import { EventEmitter, once } from "node:events";
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import * as installationPlan from "../plugins/install-plan.ts";
 import { pluginManagementMethods } from "../../../client/src/plugins.ts";
 import {
@@ -12,6 +13,7 @@ import { PrivatePluginManagement } from "./plugin-management.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import {
   existsSync,
+  renameSync,
   mkdtempSync,
   realpathSync,
   rmSync,
@@ -2921,3 +2923,86 @@ it.each(["empty", "disabled"])(
     );
   },
 );
+
+const installReviewSkillDocument = (instructions: string) =>
+  `---\nname: reader\ndescription: reader guidance\n---\n${instructions}\n`;
+
+it("installation review refuses edited selected Skill snapshots and accepts fresh review", async () => {
+  await managedFixture(async ({ workspace, artifactPath, sha256 }) => {
+    const directory = join(workspace, "allowed", "reader");
+    mkdirSync(directory, { recursive: true });
+    const skillFile = join(directory, "SKILL.md");
+    const original = "Use original reader guidance.";
+    writeFileSync(skillFile, installReviewSkillDocument(original));
+    const stateDirectory = join(workspace, "..", "skill-api");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    const transport = vi.fn<typeof fetch>(async () => {
+      throw new Error("review attempted model transport");
+    });
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory: workspace,
+      grants: [{ id: "skill-read", directory: "allowed", operations: ["read"] }],
+      selectedSkillIds: ["reader"],
+      provider: {
+        kind: "messages",
+        label: "Offline model",
+        credentialReference: "credential",
+        modelReference: "model",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "fixture-model" },
+        maxOutputTokens: 32,
+        fetcher: transport,
+      },
+    });
+    let client: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
+    try {
+      const connection = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      client = connection;
+      let sequence = 0;
+      const call = async (method: string, params: ControlObject) => {
+        const reply = parseRpcEnvelope(
+          await connection.sendFrame(
+            encodeRpcRequest(method, `skill-impact-${++sequence}`, params),
+          ),
+        );
+        if (reply.kind !== "response" || !("result" in reply))
+          throw new Error(`private call refused: ${JSON.stringify(reply)}`);
+        return reply.result as ControlObject;
+      };
+      const opened = await call("client.runtime.open", {});
+      const profileId = (opened["profile"] as ControlObject)["id"];
+      if (typeof profileId !== "string") throw new Error("current profile missing");
+      await confirmReadConsent(stateDirectory, workspace, profileId);
+      const peer = pluginManagementMethods(call);
+      const review = await peer.reviewPlugin(artifactPath, sha256);
+      expect(review.requestImpact.status, JSON.stringify(review.requestImpact)).toBe("estimated");
+      if (review.requestImpact.status !== "estimated") throw new Error(review.requestImpact.reason);
+      const generation = (await peer.listPlugins()).generation;
+      writeFileSync(skillFile, installReviewSkillDocument(original + "x".repeat(1000)));
+      await expect(peer.approvePlugin(review.reviewId)).rejects.toThrow(Error);
+      expect(await peer.listPlugins()).toMatchObject({ generation, packages: [] });
+      const fresh = await peer.reviewPlugin(artifactPath, sha256);
+      if (fresh.requestImpact.status !== "estimated") throw new Error(fresh.requestImpact.reason);
+      expect(fresh.requestImpact.after.bytes - review.requestImpact.after.bytes).toBe(1000);
+      const replacement = join(directory, "replacement.md");
+      writeFileSync(replacement, installReviewSkillDocument(original + "x".repeat(1000)));
+      renameSync(replacement, skillFile);
+      await expect(peer.approvePlugin(fresh.reviewId)).rejects.toThrow(Error);
+      const replaced = await peer.reviewPlugin(artifactPath, sha256);
+      if (replaced.requestImpact.status !== "estimated")
+        throw new Error(replaced.requestImpact.reason);
+      expect(replaced.requestImpact.after.bytes).toBe(fresh.requestImpact.after.bytes);
+      const installed = await peer.approvePlugin(replaced.reviewId);
+      expect(installed.packages.map(({ binding }) => binding.manifest.identity.id)).toEqual([
+        "managed",
+      ]);
+      expect(transport).not.toHaveBeenCalled();
+    } finally {
+      await client?.close();
+      await application.close();
+    }
+  });
+}, 15000);

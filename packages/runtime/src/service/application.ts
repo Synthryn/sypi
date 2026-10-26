@@ -2464,12 +2464,36 @@ export async function startPrivateRuntimeApplication(
         JSON.stringify(beforeIds) === JSON.stringify(afterIds)
           ? first
           : await runtime.capturePreviewSkills(afterIds, profileId);
-      const isCurrent = async () =>
-        first.hasCurrentAuthority() &&
-        (await first.isCurrent()) &&
-        (second === first || (second.hasCurrentAuthority() && (await second.isCurrent()))) &&
-        grantService.enforcement.current(profileId, authority) &&
-        (await current());
+      const firstSkillIdentity = digest(JSON.stringify(first.skills));
+      const secondSkillIdentity =
+        second === first ? firstSkillIdentity : digest(JSON.stringify(second.skills));
+      const isCurrent = async () => {
+        if (!first.hasCurrentAuthority() || !second.hasCurrentAuthority() || !(await current()))
+          return false;
+        // Installation evidence describes current files, unlike an admitted run's frozen guidance.
+        const latestFirst = first.skills.length
+          ? await runtime.capturePreviewSkills(beforeIds, profileId)
+          : first;
+        const latestSecond =
+          second === first
+            ? latestFirst
+            : second.skills.length
+              ? await runtime.capturePreviewSkills(afterIds, profileId)
+              : second;
+        return (
+          latestFirst.status === "ready" &&
+          latestSecond.status === "ready" &&
+          digest(JSON.stringify(latestFirst.skills)) === firstSkillIdentity &&
+          (latestSecond === latestFirst ||
+            digest(JSON.stringify(latestSecond.skills)) === secondSkillIdentity) &&
+          latestFirst.hasCurrentAuthority() &&
+          (latestSecond === latestFirst || latestSecond.hasCurrentAuthority()) &&
+          (await latestFirst.isCurrent()) &&
+          (latestSecond === latestFirst || (await latestSecond.isCurrent())) &&
+          grantService.enforcement.current(profileId, authority) &&
+          (await current())
+        );
+      };
       if (first.status !== "ready" || second.status !== "ready" || !(await isCurrent()))
         return unavailableInstallImpact("selected Skill request snapshot unavailable", current);
       const instructions = (snapshot: ProfileAdmissionSnapshot, skills: typeof first) => {

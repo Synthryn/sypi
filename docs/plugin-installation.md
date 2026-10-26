@@ -58,7 +58,10 @@ when a later authorized request runs, remains separate evidence.
 
 The review binds profile/configuration, selected Skill read snapshots, enablement
 and model binding identity. Changing them or switching the approving profile
-requires a fresh review. Credential refresh within the same binding is not a new
+requires a fresh review. Approval re-reads selected Skill instructions through the
+authorized preview reader and checks their captured content and source identity.
+This installation check does not replace an already admitted run's frozen guidance.
+Credential refresh within the same binding is not a new
 model/account selection; no access-token bytes are persisted in this comparison.
 
 The native Plugins review remains affected by ScrollArea-in-Dialog clipping on
