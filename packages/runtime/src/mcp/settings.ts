@@ -7,6 +7,11 @@ import {
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
 
+export type McpServerProtocolVersion = McpProtocolVersion | "2026-07-28";
+export function isMcpServerProtocolVersion(value: unknown): value is McpServerProtocolVersion {
+  return value === "2026-07-28" || isMcpProtocolVersion(value);
+}
+
 export type McpSettingsScope = "global" | "project" | "profile";
 export interface McpServerSetting {
   readonly id: string;
@@ -17,12 +22,12 @@ export interface McpServerSetting {
         readonly kind: "stdio";
         readonly command: string;
         readonly argv: readonly string[];
-        readonly protocolVersion?: McpProtocolVersion;
+        readonly protocolVersion?: McpServerProtocolVersion;
       }
     | {
         readonly kind: "remote";
         readonly url: string;
-        readonly protocolVersion?: McpProtocolVersion;
+        readonly protocolVersion?: McpServerProtocolVersion;
       };
 }
 type Servers = Readonly<Record<string, McpServerSetting>>;
@@ -85,7 +90,7 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
   if (typeof input["enabled"] !== "boolean") throw new TypeError("MCP enabled must be boolean");
   const transport = object(input["transport"]);
   const protocolVersion = transport["protocolVersion"];
-  if (protocolVersion !== undefined && !isMcpProtocolVersion(protocolVersion))
+  if (protocolVersion !== undefined && !isMcpServerProtocolVersion(protocolVersion))
     throw new TypeError("unsupported MCP protocol revision");
   if (transport["kind"] === "stdio") {
     keys(transport, ["kind", "command", "argv", "protocolVersion"]);

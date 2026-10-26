@@ -87,6 +87,10 @@ export class ModernToolCatalogue {
     }
   }
 
+  get isBusy(): boolean {
+    return this.#busy;
+  }
+
   get entries(): readonly CurrentMcpCatalogueEntry<"tools">[] | undefined {
     return this.#current() ? this.#entries : undefined;
   }
@@ -110,6 +114,7 @@ export class ModernToolCatalogue {
         arguments: input.arguments,
         _meta: {
           "io.modelcontextprotocol/protocolVersion": this.#generation.protocolVersion,
+          "io.modelcontextprotocol/clientInfo": this.#generation.clientInfo,
           "io.modelcontextprotocol/clientCapabilities": {},
         },
       });
@@ -178,7 +183,11 @@ export class ModernToolCatalogue {
           if (response.kind !== "response" || response.id !== id || !("result" in response))
             throw new TypeError("Modern MCP invocation requires its correlated result");
           const value = toolCallResult(response.result);
-          if (!value || value["resultType"] !== "complete" || !authorized())
+          if (
+            !value ||
+            (value["resultType"] !== undefined && value["resultType"] !== "complete") ||
+            !authorized()
+          )
             throw new TypeError("Modern MCP invocation has no authorized completed result");
           accepted = value;
           return;

@@ -5,6 +5,48 @@ import { pathToFileURL } from "node:url";
 
 // One wire fixture per selected revision; no protocol version is rewritten by the client.
 export function revisionPeer(version, emit, options = {}) {
+  if (version === "2026-07-28")
+    return (message) => {
+      if (message.method === "server/discover")
+        emit({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            resultType: "complete",
+            supportedVersions: options.supportedVersions ?? [version],
+            capabilities: { tools: {} },
+            _meta: {
+              "io.modelcontextprotocol/serverInfo": { name: "modern-fixture", version: "1" },
+            },
+          },
+        });
+      else if (message.method === "tools/list")
+        emit({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            resultType: "complete",
+            tools: options.tools?.() ?? [{ name: "echo", inputSchema: { type: "object" } }],
+          },
+        });
+      else if (message.method === "tools/call") {
+        options.onToolCall?.(message);
+        emit({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            resultType: "complete",
+            content: [{ type: "text", text: version }],
+            structuredContent: { revision: version },
+          },
+        });
+      } else if (message.id !== undefined)
+        emit({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -32601, message: "Unsupported fixture method" },
+        });
+    };
   let initialized = false;
   return (message) => {
     if (message.method === "initialize") {
@@ -60,12 +102,16 @@ export function revisionPeer(version, emit, options = {}) {
   };
 }
 
-export async function httpRevisionFixture(version) {
+export async function httpRevisionFixture(version, options = {}) {
   let stream;
   let emit;
   const messages = [];
-  const peer = revisionPeer(version, (message) => emit(message));
+  const peer = revisionPeer(version, (message) => emit(message), options);
   const server = createServer(async (request, response) => {
+    if (version === "2026-07-28" && request.method !== "POST") {
+      response.writeHead(405).end();
+      return;
+    }
     if (request.method === "GET" && version === "2024-11-05") {
       stream = response;
       response.writeHead(200, { "content-type": "text/event-stream" });
@@ -76,6 +122,42 @@ export async function httpRevisionFixture(version) {
     for await (const chunk of request) body += chunk;
     const message = JSON.parse(body);
     messages.push(message);
+    if (version === "2026-07-28") {
+      const meta = message.params?.["_meta"];
+      const region = message.params?.arguments?.region;
+      if (
+        meta?.["io.modelcontextprotocol/protocolVersion"] !== version ||
+        !meta?.["io.modelcontextprotocol/clientCapabilities"] ||
+        (options.requireClientInfo &&
+          (typeof meta?.["io.modelcontextprotocol/clientInfo"]?.name !== "string" ||
+            typeof meta?.["io.modelcontextprotocol/clientInfo"]?.version !== "string")) ||
+        request.headers["mcp-protocol-version"] !== version ||
+        request.headers["mcp-method"] !== message.method ||
+        (message.method === "tools/call" && request.headers["mcp-name"] !== message.params.name) ||
+        (region !== undefined && request.headers["mcp-param-region"] !== region)
+      ) {
+        response.writeHead(400, { "content-type": "application/json" }).end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: message.id,
+            error: { code: -32020, message: "Fixture metadata/header mismatch" },
+          }),
+        );
+        return;
+      }
+      emit = (value) => {
+        if (options.omitResultType && value.result) delete value.result.resultType;
+        if (
+          message.method === "tools/call" &&
+          value.result &&
+          Object.hasOwn(options, "toolResultType")
+        )
+          value.result.resultType = options.toolResultType;
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+      };
+      peer(message);
+      return;
+    }
     if (version === "2024-11-05") {
       emit = (value) => stream.write(`event: message\ndata: ${JSON.stringify(value)}\n\n`);
       peer(message);

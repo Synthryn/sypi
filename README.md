@@ -1396,11 +1396,19 @@ Trusted clients use `listMcpConnections(profileId)`,
 `connectMcpServer(profileId, serverId)` and
 `disconnectMcpServer(profileId, serverId)`, corresponding to
 `client.mcp.connection.list`, `.connect` and `.disconnect`. Only the private user
-principal can call these routes. Connect requires a tools-capable server at its explicitly configured revision:
+principal can call these routes. Legacy connections require a tools-capable server at the explicitly configured revision:
 `2024-11-05`, `2025-03-26`, `2025-06-18` or `2025-11-25`. Set optional
 `transport.protocolVersion` through the settings API; absence retains `2025-11-25`.
 Stdio uses the selected wire revision; anonymous literal-loopback HTTP uses legacy
 SSE for `2024-11-05` and the existing stateless adapter for the other three.
+Explicit `2026-07-28` selects the existing current-era HTTP adapter: request-local
+metadata and `server/discover`, not initialize, GET sessions or legacy fallback.
+Current-era stdio is refused before launch. Unsupported parameter-header tool
+schemas are excluded and disclosed in `excludedTools`; valid sibling tools remain
+available. Current-era refresh publishes a new immutable generation only after
+preparation and refuses busy calls; a failed refresh withdraws stale metadata. Subscriptions/MRTR and resources/prompts remain
+unsupported on this connection path.
+
 No mismatch is relabelled or negotiated down. Public/authenticated endpoints,
 resource/prompt integration and a transport-definition editor remain
 unsupported on this first-party path; the lower-level wire matrix below is not
@@ -1475,11 +1483,14 @@ implemented OAuth login**.
 
 **UNVERIFIED-OFFLINE:** revision semantics are implemented from offline knowledge,
 with local stdio/HTTP fixtures, not live specification or server verification.
-The repository also contains a separately selected experimental `2026-07-28`
-discovery/per-request HTTP path (no initialize, no legacy cancellation); its
-revision provenance and specification are UNVERIFIED-OFFLINE and it is not a
-negotiated fallback or a claim of verified newest-standard support. No additional
-newer revision is claimed. Reference specifications for owner verification:
+The explicitly selected `2026-07-28` HTTP tools path was reconciled with the
+official versioning, discovery and Streamable HTTP pages (the official latest
+redirect resolves to that revision). Controlled real HTTP fixtures cover its
+request-local metadata/headers, discovery, tool calls, partial schema exclusion
+and generation replacement. This is not live endpoint/vendor verification or
+complete current-spec support: current stdio, subscriptions, MRTR, resources,
+prompts and remote authorization remain unsupported on this first-party path.
+No automatic version retry/fallback or additional newer revision is claimed. Reference specifications for owner verification:
 <https://modelcontextprotocol.io/specification/2025-11-25>,
 <https://modelcontextprotocol.io/specification/2025-06-18>,
 <https://modelcontextprotocol.io/specification/2025-03-26>,

@@ -90,10 +90,18 @@ export function createMcpSettingsEditor(options: {
   const actions: Record<string, Action> = {};
   const controlStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
   function rows() {
-    return Object.entries(settings?.servers ?? {}).map(([id, value]) => ({
-      id,
-      label: `${id}: ${value.definition.enabled ? "enabled" : "disabled"} · ${value.source}${options.connections ? ` · ${connectionStates.find((entry) => entry.serverId === id)?.commandOutcome === "unknown" ? "disconnected · server command effects unknown" : (connectionStates.find((entry) => entry.serverId === id)?.status ?? "disconnected")}` : ""}`,
-    }));
+    return Object.entries(settings?.servers ?? {}).map(([id, value]) => {
+      const serverState = connectionStates.find((entry) => entry.serverId === id);
+      const state =
+        serverState?.commandOutcome === "unknown"
+          ? "disconnected · server command effects unknown"
+          : (serverState?.status ?? "disconnected");
+      const excluded = serverState?.excludedTools.length ?? 0;
+      return {
+        id,
+        label: `${id}: ${value.definition.enabled ? "enabled" : "disabled"} · ${value.source}${options.connections ? ` · ${state}${excluded ? ` · ${excluded} unsupported tools` : ""}` : ""}`,
+      };
+    });
   }
   function updateRows(): void {
     const items = rows();
@@ -212,8 +220,8 @@ export function createMcpSettingsEditor(options: {
             </Text>
             {options.connections && (
               <Text>
-                Existing tools servers · stdio or anonymous loopback HTTP · configured legacy
-                revision.
+                Existing tools servers · selected protocol · anonymous loopback HTTP or legacy
+                stdio.
               </Text>
             )}
             {options.connections && (

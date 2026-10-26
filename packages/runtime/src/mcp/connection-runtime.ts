@@ -1,9 +1,18 @@
-import { DEFAULT_MCP_PROTOCOL_VERSION, type McpProtocolVersion } from "./current-lifecycle.ts";
+import {
+  prepareModernHttpGeneration,
+  type ModernHttpGeneration,
+} from "./modern-http-generation.ts";
+import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
+import { DEFAULT_MCP_PROTOCOL_VERSION } from "./current-lifecycle.ts";
 import { createHash } from "node:crypto";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import type { OwnedSession } from "../commands/process-runner.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
-import type { EffectiveMcpSettings, McpServerSetting } from "./settings.ts";
+import type {
+  EffectiveMcpSettings,
+  McpServerSetting,
+  McpServerProtocolVersion,
+} from "./settings.ts";
 import { CurrentMcpCatalogue } from "./tool-catalogue.ts";
 import {
   createLegacySseTransport,
@@ -21,17 +30,23 @@ export interface McpConnectionStatus {
   readonly status: "connecting" | "connected" | "disconnected" | "unavailable";
   readonly tools: number;
   readonly commandOutcome: "not-applicable" | "not-started" | "running" | "completed" | "unknown";
-  readonly protocolVersion: McpProtocolVersion;
+  readonly protocolVersion: McpServerProtocolVersion;
+  readonly excludedTools: readonly string[];
 }
 
 interface Connection {
   readonly profileId: string;
   readonly serverId: string;
   readonly transportBinding: string;
-  readonly protocolVersion: McpProtocolVersion;
+  readonly protocolVersion: McpServerProtocolVersion;
   readonly identity: string;
   readonly controller: AbortController;
-  readonly catalogue: CurrentMcpCatalogue<"tools">;
+  readonly transport: McpServerSetting["transport"];
+  catalogue: CurrentMcpCatalogue<"tools"> | ModernToolCatalogue | undefined;
+  modernGeneration?: ModernHttpGeneration;
+  discoveryGeneration: number;
+  refreshing: boolean;
+  excludedTools: readonly string[];
   status: McpConnectionStatus["status"];
   commandOutcome: McpConnectionStatus["commandOutcome"];
   cleanup: Promise<void>;
@@ -54,6 +69,19 @@ interface McpConnectionRuntimeOptions {
     readonly settled: Promise<"completed" | "unknown">;
   }>;
 }
+
+const EMPTY_EXCLUDED_TOOLS: readonly string[] = Object.freeze([]);
+const HTTP_LIMITS = Object.freeze({
+  maxResponseBytes: 4 * 1024 * 1024,
+  maxSseEventBytes: 4 * 1024 * 1024,
+  maxSseLineBytes: 1024 * 1024,
+  maxQueuedFrames: 256,
+  maxQueuedBytes: 8 * 1024 * 1024,
+  maxReceivedFrames: 16384,
+  maxReceivedBytes: 64 * 1024 * 1024,
+  maxActiveRequests: 16,
+  maxLifetimeMs: 30 * 60_000,
+});
 
 /** Only the private user Connect action calls connect. Reading/saving settings never does. */
 export class McpConnectionRuntime {
@@ -88,14 +116,15 @@ export class McpConnectionRuntime {
           status:
             !connection || !current
               ? "disconnected"
-              : connection.status === "connected" && !connection.catalogue.entries
+              : connection.status === "connected" && !connection.catalogue?.entries
                 ? "unavailable"
                 : connection.status,
-          tools: current ? (connection.catalogue.entries?.length ?? 0) : 0,
+          tools: current ? (connection.catalogue?.entries?.length ?? 0) : 0,
           protocolVersion:
             connection?.protocolVersion ??
             definition.transport.protocolVersion ??
             DEFAULT_MCP_PROTOCOL_VERSION,
+          excludedTools: connection?.excludedTools ?? EMPTY_EXCLUDED_TOOLS,
           commandOutcome:
             connection?.commandOutcome ??
             (definition.transport.kind === "stdio" ? "not-started" : "not-applicable"),
@@ -111,7 +140,7 @@ export class McpConnectionRuntime {
       previous &&
       this.#current(previous) &&
       previous.status === "connected" &&
-      previous.catalogue.entries
+      previous.catalogue?.entries
     )
       return;
     if (previous?.status === "connecting") throw new Error("MCP connection is already pending");
@@ -124,6 +153,8 @@ export class McpConnectionRuntime {
     )
       throw new Error("MCP runtime connection capacity is eight");
     const protocolVersion = definition.transport.protocolVersion ?? DEFAULT_MCP_PROTOCOL_VERSION;
+    if (protocolVersion === "2026-07-28" && definition.transport.kind !== "remote")
+      throw new Error("Current-era stdio is not supported; no process was launched");
     const connection: Connection = {
       profileId,
       serverId,
@@ -131,7 +162,11 @@ export class McpConnectionRuntime {
       protocolVersion,
       identity: `sha256:${digest([this.#input.workspaceIdentity, profileId, serverId, definition.transport])}`,
       controller: new AbortController(),
-      catalogue: new CurrentMcpCatalogue("tools"),
+      transport: definition.transport,
+      catalogue: protocolVersion === "2026-07-28" ? undefined : new CurrentMcpCatalogue("tools"),
+      discoveryGeneration: 0,
+      refreshing: false,
+      excludedTools: EMPTY_EXCLUDED_TOOLS,
       status: "connecting",
       commandOutcome: definition.transport.kind === "stdio" ? "not-started" : "not-applicable",
       cleanup: Promise.resolve(),
@@ -146,94 +181,90 @@ export class McpConnectionRuntime {
     if (requestSignal.aborted) cancelRequest();
     const pending = (async () => {
       try {
-        await connection.catalogue.enable({
-          protocolVersion,
-          source: serverId,
-          context: profileId,
-          account: "user-configured",
-          version: protocolVersion,
-          generation: connection.identity,
-          serverIdentity: connection.identity,
-          enabled: true,
-          signal: connection.controller.signal,
-          isCurrentAuthority: current,
-          createTransport: async (signal) => {
-            if (definition.transport.kind === "remote") {
-              const options:
-                | Parameters<typeof createLegacySseTransport>[0]
-                | Parameters<typeof createStatelessHttpTransport>[0] = {
-                protocolVersion,
-                endpoint: definition.transport.url,
-                fetch: (url, init) => fetch(url, init),
-                signal,
-                isCurrentAuthority: current,
-                limits: {
-                  maxResponseBytes: 4 * 1024 * 1024,
-                  maxSseEventBytes: 4 * 1024 * 1024,
-                  maxSseLineBytes: 1024 * 1024,
-                  maxQueuedFrames: 256,
-                  maxQueuedBytes: 8 * 1024 * 1024,
-                  maxReceivedFrames: 16384,
-                  maxReceivedBytes: 64 * 1024 * 1024,
-                  maxActiveRequests: 16,
-                  maxLifetimeMs: 30 * 60_000,
+        if (protocolVersion === "2026-07-28") await this.#loadModern(connection);
+        else {
+          const catalogue = connection.catalogue;
+          if (!(catalogue instanceof CurrentMcpCatalogue))
+            throw new Error("Legacy catalogue is unavailable");
+          await catalogue.enable({
+            protocolVersion,
+            source: serverId,
+            context: profileId,
+            account: "user-configured",
+            version: protocolVersion,
+            generation: connection.identity,
+            serverIdentity: connection.identity,
+            enabled: true,
+            signal: connection.controller.signal,
+            isCurrentAuthority: current,
+            createTransport: async (signal) => {
+              if (definition.transport.kind === "remote") {
+                const options:
+                  | Parameters<typeof createLegacySseTransport>[0]
+                  | Parameters<typeof createStatelessHttpTransport>[0] = {
+                  protocolVersion,
+                  endpoint: definition.transport.url,
+                  fetch: (url, init) => fetch(url, init),
+                  signal,
+                  isCurrentAuthority: current,
+                  limits: HTTP_LIMITS,
+                };
+                return options.protocolVersion === "2024-11-05"
+                  ? createLegacySseTransport(options)
+                  : createStatelessHttpTransport(options);
+              }
+              const transport = openMcpStdioTransport({
+                launch: async (onStdout, launchSignal) => {
+                  const abort = () => transport.close();
+                  signal.addEventListener("abort", abort, { once: true });
+                  try {
+                    if (signal.aborted) throw new Error("MCP connection cancelled");
+                    const owned = await this.#input.launch({
+                      profileId,
+                      server: {
+                        ...definition,
+                        transport: definition.transport as Extract<
+                          McpServerSetting["transport"],
+                          { kind: "stdio" }
+                        >,
+                      },
+                      signal: launchSignal,
+                      isCurrent: current,
+                      onStdout,
+                    });
+                    connection.commandOutcome = "running";
+                    connection.cleanup = Promise.all([
+                      owned.session.completed.then((result) => {
+                        if (result.cleanup.status !== "complete")
+                          throw new Error("MCP process cleanup is incomplete");
+                        return undefined;
+                      }),
+                      owned.settled.then((outcome) => {
+                        connection.commandOutcome = outcome;
+                        return undefined;
+                      }),
+                    ])
+                      .then(() => undefined)
+                      .finally(() => signal.removeEventListener("abort", abort));
+                    void connection.cleanup.catch(() => {});
+                    return owned.session;
+                  } catch (error) {
+                    signal.removeEventListener("abort", abort);
+                    throw error;
+                  }
                 },
-              };
-              return options.protocolVersion === "2024-11-05"
-                ? createLegacySseTransport(options)
-                : createStatelessHttpTransport(options);
-            }
-            const transport = openMcpStdioTransport({
-              launch: async (onStdout, launchSignal) => {
-                const abort = () => transport.close();
-                signal.addEventListener("abort", abort, { once: true });
-                try {
-                  if (signal.aborted) throw new Error("MCP connection cancelled");
-                  const owned = await this.#input.launch({
-                    profileId,
-                    server: {
-                      ...definition,
-                      transport: definition.transport as Extract<
-                        McpServerSetting["transport"],
-                        { kind: "stdio" }
-                      >,
-                    },
-                    signal: launchSignal,
-                    isCurrent: current,
-                    onStdout,
-                  });
-                  connection.commandOutcome = "running";
-                  connection.cleanup = Promise.all([
-                    owned.session.completed.then((result) => {
-                      if (result.cleanup.status !== "complete")
-                        throw new Error("MCP process cleanup is incomplete");
-                      return undefined;
-                    }),
-                    owned.settled.then((outcome) => {
-                      connection.commandOutcome = outcome;
-                      return undefined;
-                    }),
-                  ])
-                    .then(() => undefined)
-                    .finally(() => signal.removeEventListener("abort", abort));
-                  void connection.cleanup.catch(() => {});
-                  return owned.session;
-                } catch (error) {
-                  signal.removeEventListener("abort", abort);
-                  throw error;
-                }
-              },
-            });
-            // Command approval may wait for a person; protocol timeouts start after it.
-            await transport.ready;
-            return transport;
-          },
-        });
+              });
+              // Command approval may wait for a person; protocol timeouts start after it.
+              await transport.ready;
+              return transport;
+            },
+          });
+        }
         if (!current()) throw new Error("MCP configuration changed during connection");
         connection.status = "connected";
       } catch (error) {
         connection.status = "unavailable";
-        connection.catalogue.disable();
+        if (connection.catalogue instanceof CurrentMcpCatalogue) connection.catalogue.disable();
         connection.controller.abort();
         await connection.cleanup;
         throw error;
@@ -248,12 +279,63 @@ export class McpConnectionRuntime {
     }
   }
 
+  async #loadModern(connection: Connection): Promise<void> {
+    if (connection.transport.kind !== "remote") throw new Error("Current-era MCP requires HTTP");
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(new Error("MCP discovery timed out")), 10000);
+    try {
+      const generation = await prepareModernHttpGeneration({
+        protocolVersion: "2026-07-28",
+        endpoint: connection.transport.url,
+        fetch: (url, init) => fetch(url, init),
+        clientInfo: { name: "SyPi", version: "0.5.0" },
+        signal: AbortSignal.any([connection.controller.signal, timeout.signal]),
+        isCurrentAuthority: () => this.#current(connection),
+        limits: HTTP_LIMITS,
+      });
+      if (!generation.toolsSupported) throw new Error("MCP server did not advertise tools");
+      if (!this.#current(connection)) throw new Error("MCP configuration changed during discovery");
+      const revision = connection.discoveryGeneration + 1;
+      const catalogue = new ModernToolCatalogue(generation, {
+        source: connection.serverId,
+        context: connection.profileId,
+        account: "user-configured",
+        version: "2026-07-28",
+        generation: `${connection.identity}:${revision}`,
+        serverIdentity: connection.identity,
+        enabled: true,
+        signal: connection.controller.signal,
+        isCurrentAuthority: () =>
+          this.#current(connection) && connection.modernGeneration === generation,
+      });
+      connection.modernGeneration = generation;
+      connection.catalogue = catalogue;
+      connection.discoveryGeneration = revision;
+      connection.excludedTools = generation.excludedTools;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async refreshTools(profileId: string, serverId: string): Promise<void> {
     const connection = this.#connections.get(key(profileId, serverId));
     if (!connection || connection.status !== "connected" || !this.#current(connection))
       throw new Error("MCP server is not connected or current");
-    // The catalogue refuses a busy invocation without changing that invocation's metadata.
-    await connection.catalogue.refresh();
+    const catalogue = connection.catalogue;
+    if (!catalogue) throw new Error("MCP catalogue is unavailable");
+    if (catalogue instanceof ModernToolCatalogue) {
+      if (catalogue.isBusy || connection.refreshing)
+        throw new Error("MCP discovery or invocation is busy");
+      connection.refreshing = true;
+      try {
+        await this.#loadModern(connection);
+      } catch (error) {
+        delete connection.modernGeneration;
+        throw error;
+      } finally {
+        connection.refreshing = false;
+      }
+    } else await catalogue.refresh();
     if (!this.#current(connection)) throw new Error("MCP configuration changed during discovery");
   }
 
@@ -261,7 +343,7 @@ export class McpConnectionRuntime {
     const references: Record<string, string> = Object.create(null);
     for (const item of this.#connections.values()) {
       if (item.profileId !== profileId || item.status !== "connected") continue;
-      const entries = item.catalogue.entries;
+      const entries = item.catalogue?.entries;
       if (entries === undefined) continue;
       references[`mcp:${item.serverId}`] =
         `${item.identity}:${digest(entries.map((entry) => entry.descriptor))}`;
@@ -278,27 +360,31 @@ export class McpConnectionRuntime {
       .flatMap(([name, binding]) => {
         const serverId = name.slice(4);
         const connection = this.#connections.get(key(execution.profileId, serverId));
+        const catalogue = connection?.catalogue;
+        const entries = catalogue?.entries;
         if (
           !connection ||
+          !catalogue ||
+          !entries ||
           !this.#current(connection) ||
-          !connection.catalogue.entries ||
-          `${connection.identity}:${digest(connection.catalogue.entries.map((entry) => entry.descriptor))}` !==
-            binding
+          `${connection.identity}:${digest(entries.map((entry) => entry.descriptor))}` !== binding
         )
           throw new Error(
             "Admitted MCP binding is unavailable; no connection or effect was replayed",
           );
-        return connection.catalogue.entries.map((entry) => ({
+        return entries.map((entry) => ({
           alias: `mcp_${`${serverId}_${entry.provenance.name}`.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, 19)}_${digest([serverId, entry.provenance.name]).slice(0, 40)}`,
           entry,
-          catalogue: connection.catalogue,
+          catalogue,
           execution,
           authorizeInvocation: (
             input: Parameters<NonNullable<SelectedMcpTool["authorizeInvocation"]>>[0],
           ) =>
             input.execution.profileId === connection.profileId &&
+            !connection.refreshing &&
             this.#current(connection) &&
-            connection.catalogue.entries?.includes(input.entry) === true,
+            connection.catalogue === catalogue &&
+            catalogue.entries?.includes(input.entry) === true,
         }));
       });
   }
@@ -309,7 +395,7 @@ export class McpConnectionRuntime {
     const pending = connection.pending;
     connection.status = "disconnected";
     connection.controller.abort(new Error("User disconnected MCP server"));
-    connection.catalogue.disable();
+    if (connection.catalogue instanceof CurrentMcpCatalogue) connection.catalogue.disable();
     // A canceled acquisition can still be unwinding an approval/journal operation.
     if (pending) await pending.catch(() => {});
     await connection.cleanup;

@@ -1,15 +1,24 @@
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 
+export interface RevisionPeerOptions {
+  readonly tools?: () => readonly ControlObject[];
+  readonly onToolCall?: (message: ControlObject) => void;
+  readonly supportedVersions?: readonly string[];
+  readonly omitResultType?: boolean;
+  readonly toolResultType?: string | null;
+  readonly requireClientInfo?: boolean;
+}
+
 export function revisionPeer(
   version: string,
   emit: (message: ControlObject) => unknown,
-  options?: {
-    readonly tools?: () => readonly ControlObject[];
-    readonly onToolCall?: (message: ControlObject) => void;
-  },
+  options?: RevisionPeerOptions,
 ): (message: ControlObject) => void;
 
-export function httpRevisionFixture(version: string): Promise<{
+export function httpRevisionFixture(
+  version: string,
+  options?: RevisionPeerOptions,
+): Promise<{
   readonly endpoint: string;
   readonly messages: readonly unknown[];
   close(): Promise<void>;

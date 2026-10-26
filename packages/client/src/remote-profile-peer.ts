@@ -1,4 +1,3 @@
-import { isMcpProtocolVersion } from "../../runtime/src/mcp/current-lifecycle.ts";
 import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
 import type { ModelControls } from "../../protocol/src/model-controls.ts";
 import { parseSubscriptionUsage } from "../../protocol/src/subscription-usage.ts";
@@ -88,11 +87,12 @@ import {
   type ProfileTransferWarning,
 } from "../../runtime/src/profiles/import-export.ts";
 import { isAbsolute } from "node:path";
-import type {
-  EffectiveMcpSettings,
-  McpServerSetting,
-  McpSettingsMutation,
-  McpSettingsScope,
+import {
+  isMcpServerProtocolVersion,
+  type EffectiveMcpSettings,
+  type McpServerSetting,
+  type McpSettingsMutation,
+  type McpSettingsScope,
 } from "../../runtime/src/mcp/settings.ts";
 import { randomUUID } from "node:crypto";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
@@ -1641,7 +1641,7 @@ function mcpServer(value: unknown): McpServerSetting {
     throw new Error("private runtime returned an invalid MCP server");
   const raw = resultObject(input["transport"]);
   const protocolVersion = raw["protocolVersion"];
-  if (protocolVersion !== undefined && !isMcpProtocolVersion(protocolVersion))
+  if (protocolVersion !== undefined && !isMcpServerProtocolVersion(protocolVersion))
     throw new Error("private runtime returned an unsupported MCP revision");
   if (raw["kind"] === "stdio") {
     const transport = mcpObject(
@@ -1706,11 +1706,13 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         "tools",
         "protocolVersion",
         "commandOutcome",
+        "excludedTools",
       ]);
       const serverId = entry["serverId"];
       const status = entry["status"];
       const tools = entry["tools"];
       const commandOutcome = entry["commandOutcome"];
+      const excludedTools = entry["excludedTools"];
       if (
         entry["profileId"] !== profileId ||
         !mcpString(serverId) ||
@@ -1724,11 +1726,14 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
           commandOutcome !== "running" &&
           commandOutcome !== "completed" &&
           commandOutcome !== "unknown") ||
+        !Array.isArray(excludedTools) ||
+        excludedTools.length > 500 ||
+        excludedTools.some((name: unknown) => !mcpString(name)) ||
         typeof tools !== "number" ||
         !Number.isSafeInteger(tools) ||
         tools < 0 ||
         tools > 500 ||
-        !isMcpProtocolVersion(entry["protocolVersion"])
+        !isMcpServerProtocolVersion(entry["protocolVersion"])
       )
         throw new Error("private runtime returned invalid MCP connection identity or state");
       ids.add(serverId);
@@ -1738,6 +1743,7 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         status,
         tools,
         commandOutcome,
+        excludedTools: Object.freeze([...excludedTools] as string[]),
         protocolVersion: entry["protocolVersion"],
       });
     }),

@@ -17,6 +17,7 @@ export interface ModernHttpGenerationOptions extends Omit<
 
 export interface ModernHttpGeneration {
   readonly protocolVersion: "2026-07-28";
+  readonly clientInfo: ControlObject;
   readonly capabilities: ControlObject;
   /** Self-reported display data, not identity or authority. */
   readonly serverInfo?: ControlObject;
@@ -118,7 +119,8 @@ export async function prepareModernHttpGeneration(
         response.id !== id ||
         !("result" in response) ||
         !object(response.result) ||
-        response.result["resultType"] !== "complete"
+        (response.result["resultType"] !== undefined &&
+          response.result["resultType"] !== "complete")
       ) {
         throw new TypeError("Modern MCP metadata requires a correlated completed result");
       }
@@ -237,6 +239,7 @@ export async function prepareModernHttpGeneration(
     assertCurrent();
     return Object.freeze({
       protocolVersion: options.protocolVersion,
+      clientInfo,
       capabilities,
       ...(serverInfo === undefined ? {} : { serverInfo }),
       toolsSupported: toolsCapability !== undefined,
