@@ -1,8 +1,21 @@
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+  readFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { InstallReceiptStore } from "./install-receipts.ts";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import {
+  InstallReceiptStore,
+  stagedPackageKey,
+  type ReviewedArtifact,
+} from "./install-receipts.ts";
 
 it("installation recovery refuses substituted private state without selecting a graph", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-install-receipts-")));
@@ -26,6 +39,57 @@ it("installation recovery refuses substituted private state without selecting a 
     symlinkSync(foreign, join(stateDirectory, "plugin-install-receipts", "state.json"));
     expect(() => store.recover()).toThrow(/ELOOP/);
     expect(() => store.currentGraphRevisionForAdmission()).toThrow(/ELOOP/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("repeat withdrawal preserves the selected survivor graph and rejects prepared resurrection", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-withdrawal-")));
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  try {
+    const store = new InstallReceiptStore({
+      stateDirectory: join(root, "state"),
+      workspaceDirectory,
+    });
+    const template = JSON.parse(
+      readFileSync(
+        new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
+        "utf8",
+      ),
+    ) as PluginManifest;
+    const review = (id: string, hash: string, version = "0.1.0"): ReviewedArtifact => ({
+      sha256: `sha256:${hash.repeat(64)}`,
+      manifest: { ...template, identity: { ...template.identity, origin: "fixture", id, version } },
+    });
+    const survivor = review("survivor", "a"),
+      target = review("target", "b"),
+      replacement = review("target", "c", "0.1.1");
+    const staged = (artifact: ReviewedArtifact) => ({
+      review: artifact,
+      directory: join(store.stagingDirectory, stagedPackageKey(artifact), "package"),
+    });
+    store.approve(survivor, "user");
+    const graph = { revision: "survivors", packages: [staged(survivor)] };
+    const selection = store.prepare("initial", graph);
+    store.commit(selection);
+    store.acknowledge(selection);
+    const oldApproval = store.approve(target, "user");
+    store.approve(replacement, "user");
+    const pendingGraph = {
+      revision: "pending-reintroduction",
+      packages: [staged(survivor), staged(replacement)],
+    };
+    const pending = store.prepare(graph.revision, pendingGraph);
+    store.withdraw(target);
+    expect(store.currentGraphRevisionForAdmission()).toEqual(graph);
+    expect(() => store.requireApproval(oldApproval, target)).toThrow(Error);
+    store.approve(replacement, "user");
+    expect(() => store.commit(pending)).toThrow(Error);
+    expect(store.currentGraphRevisionForAdmission()).toEqual(graph);
+    const freshGraph = { ...pendingGraph, revision: "fresh-reintroduction" };
+    expect(store.commit(store.prepare(graph.revision, freshGraph))).toEqual(freshGraph);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

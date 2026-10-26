@@ -272,10 +272,15 @@ export class InstallReceiptStore {
           ([, receipt]) => !isDeepStrictEqual(receipt.binding, approvalBinding(review)),
         ),
       );
-      const graph: GraphRevision = {
-        revision: randomUUID(),
-        packages: state.active.packages.filter((item) => !isDeepStrictEqual(item.review, review)),
-      };
+      // An atomic survivor cutover may already have withdrawn these bytes. Invalidate
+      // old prepared plans without publishing a second, unprepared live generation.
+      for (const transaction of state.transactions)
+        if (transaction.status === "prepared") transaction.status = "interrupted";
+      const packages = state.active.packages.filter(
+        (item) => !isDeepStrictEqual(item.review, review),
+      );
+      if (packages.length === state.active.packages.length) return;
+      const graph: GraphRevision = { revision: randomUUID(), packages };
       const manifests = graph.packages.map((item) => item.review.manifest);
       if (
         validatePluginManifestGraph(

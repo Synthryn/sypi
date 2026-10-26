@@ -419,6 +419,7 @@ export class PluginGenerationRegistry {
     if (this.selected !== undefined) {
       const selected = this.entry(this.selected);
       if (
+        selected.snapshot.graph.packages.some(({ review }) => review.sha256 === digest) &&
         selected.snapshot.bindings.every(({ instance }) => this.withdrawn.has(instance.instanceId))
       ) {
         const empty = { revision: randomUUID(), packages: [] };

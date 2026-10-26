@@ -142,6 +142,11 @@ transaction; the owner acknowledges it separately using `acknowledge`.
 **new admissions only**. Existing work retains its snapshot; this module does not
 rewrite sessions, drafts, or admitted work. Host draining, state migration and
 application admission integration are separate consumers of this private API.
+Managed removal uses the same readiness/atomic generation publication for the
+remaining package cohort. Failed readiness preserves the previous graph and
+unrelated registrations; retained admitted snapshots can still keep the removed
+bytes referenced. Withdrawal of already absent bytes invalidates prepared plans
+but does not manufacture another live graph revision.
 
 ## Archive contract
 

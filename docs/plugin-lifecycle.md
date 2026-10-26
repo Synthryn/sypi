@@ -109,6 +109,18 @@ outcome only after the delegated family confirms quiescence; uncertain retiremen
 keeps removal incomplete. Code-intelligence configuration is read only when its
 own package activates, so corrupt configuration cannot block unrelated packages.
 
+Removal readies and atomically publishes a matching live generation for the
+surviving packages before retiring the removed bytes. A survivor-readiness refusal
+keeps the prior durable graph and unrelated registrations; the removed package's
+new availability is still withdrawn. Other profiles retain their enabled packages.
+Old admitted graph leases continue to protect every referenced artifact and may
+keep uninstall incomplete until their owners release them. A later explicit retry
+can finish without restarting or replaying that work. Repeated withdrawal revokes
+old approvals and interrupts prepared plans without publishing an unprepared
+replacement revision for an already absent package.
+An empty or all-disabled surviving cohort retains the exact committed durable/live
+generation rather than synthesizing a second empty selection.
+
 ## Profile execution order
 
 `pluginConfiguration.hostExecutionOrder` is a SyPi-owned list of

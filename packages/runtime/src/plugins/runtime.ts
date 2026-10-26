@@ -723,6 +723,40 @@ export function createPluginRuntime(input: {
         result.status === "rejected" ? [String(result.reason)] : [],
       );
       if (remaining.length) return { status: "removal-incomplete", remaining };
+      try {
+        const current = store.currentGraphRevisionForAdmission();
+        if (
+          current.packages.some(
+            ({ review }) =>
+              review.manifest.identity.origin === origin && review.manifest.identity.id === id,
+          )
+        ) {
+          const packages = current.packages
+            .filter(
+              ({ review }) =>
+                review.manifest.identity.origin !== origin || review.manifest.identity.id !== id,
+            )
+            .map(({ review, directory }) => ({
+              review,
+              directory,
+              approvalReceipt: store.approve(review, "private-user"),
+            }));
+          // Survivors need a live generation matching the durable graph before byte retirement.
+          const committed = await activateLocalGraph(store, {
+            ...host.activation,
+            packages,
+            requested: packages.map(({ review }) => review.manifest.identity),
+          });
+          store.acknowledge(committed.transactionId);
+        }
+        await settleDrainedRetirements();
+      } catch (error) {
+        activate();
+        return {
+          status: "removal-incomplete",
+          remaining: [`generation transition: ${String(error)}`],
+        };
+      }
       const result = await removal.remove({ review: selected.review, mode, uninstall });
       if (result.status === "removed" && uninstall) {
         removing.delete(key);

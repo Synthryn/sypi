@@ -10,7 +10,15 @@ import { c } from "tar";
 import { createPluginRuntime, portableContributionMode } from "../plugins/runtime.ts";
 import { PrivatePluginManagement } from "./plugin-management.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
-import { mkdtempSync, realpathSync, rmSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2757,4 +2765,159 @@ it.each([true, false])(
     });
   },
   15000,
+);
+
+it.each([false, true])(
+  "uninstalling one package preserves surviving profile registrations (retained=%s)",
+  async (retained) => {
+    await managedFixture(
+      async ({ management, runtime, profiles, artifactPath, sha256, replacement }) => {
+        const other = profiles[1];
+        if (!other) throw new Error("other profile missing");
+        other.packages = [{ origin: "fixture", packageId: "survivor", enabled: true }];
+        const first = await management.review("user", artifactPath, sha256);
+        await management.approve("user", first.reviewId, "profile");
+        const sibling = replacement("survivor");
+        const second = await management.review("user", sibling.artifactPath, sibling.sha256);
+        await management.approve("user", second.reviewId, "other");
+        const graph = runtime.generations.current().graph;
+        const directory = graph.packages.find(
+          ({ review }) => review.manifest.identity.id === "managed",
+        )?.directory;
+        if (!directory) throw new Error("removed artifact directory missing");
+        let lease = retained
+          ? runtime.generations.acquire(graph.revision, "queued-work", "retained existing graph")
+          : undefined;
+        try {
+          const removed = await management.remove("fixture", "managed", "drain", true);
+          expect(removed.status).toBe(retained ? "removal-incomplete" : "removed");
+          expect(
+            runtime.generations
+              .current()
+              .graph.packages.map(({ review }) => review.manifest.identity.id),
+          ).toEqual(["survivor"]);
+          expect(
+            runtime.dispatcher
+              .discover("other")
+              .filter(({ descriptor }) => descriptor.kind === "command")
+              .map(({ key }) => key.packageId),
+          ).toEqual(["survivor"]);
+          expect(
+            management
+              .list()
+              .packages.find(({ binding }) => binding.manifest.identity.id === "survivor")?.state,
+          ).toBe("active");
+          expect(existsSync(directory)).toBe(retained);
+          lease?.release();
+          lease = undefined;
+          const finished =
+            removed.status === "removal-incomplete"
+              ? await management.remove("fixture", "managed", "drain", true)
+              : removed;
+          expect(finished).toEqual({ status: "removed", remaining: [] });
+          expect(existsSync(directory)).toBe(false);
+          expect(
+            management.list().packages.map(({ binding }) => binding.manifest.identity.id),
+          ).toEqual(["survivor"]);
+        } finally {
+          lease?.release();
+        }
+      },
+    );
+  },
+);
+
+it("refused survivor readiness retains the prior graph and unrelated registration", async () => {
+  await managedFixture(
+    async ({ management, runtime, profiles, artifactPath, sha256, replacement }) => {
+      const other = profiles[1];
+      if (!other) throw new Error("other profile missing");
+      other.packages = [{ origin: "fixture", packageId: "survivor", enabled: true }];
+      await management.approve(
+        "user",
+        (await management.review("user", artifactPath, sha256)).reviewId,
+        "profile",
+      );
+      const sibling = replacement("survivor");
+      await management.approve(
+        "user",
+        (await management.review("user", sibling.artifactPath, sibling.sha256)).reviewId,
+        "other",
+      );
+      const generation = management.list().generation;
+      const before = runtime.dispatcher
+        .discover("other")
+        .find(({ descriptor }) => descriptor.kind === "command");
+      if (!before) throw new Error("surviving command unavailable before removal");
+      const original = ProcessPluginHost.start.bind(ProcessPluginHost);
+      const start = vi
+        .spyOn(ProcessPluginHost, "start")
+        .mockImplementation((input) =>
+          input.instance.package.id === "survivor"
+            ? Promise.reject(new Error("fixture survivor startup refused"))
+            : original(input),
+        );
+      try {
+        const removed = await management.remove("fixture", "managed", "drain", true);
+        expect(removed.status).toBe("removal-incomplete");
+        expect(management.list().generation).toBe(generation);
+        expect(
+          runtime.dispatcher
+            .discover("other")
+            .find(({ descriptor }) => descriptor.kind === "command")?.registrationId,
+        ).toBe(before.registrationId);
+      } finally {
+        start.mockRestore();
+      }
+      expect(await management.remove("fixture", "managed", "drain", true)).toEqual({
+        status: "removed",
+        remaining: [],
+      });
+      expect(
+        runtime.dispatcher
+          .discover("other")
+          .filter(({ descriptor }) => descriptor.kind === "command")
+          .map(({ key }) => key.packageId),
+      ).toEqual(["survivor"]);
+    },
+  );
+});
+
+it.each(["empty", "disabled"])(
+  "zero-binding survivor publication preserves durable and live selection (variant=%s)",
+  async (variant) => {
+    await managedFixture(
+      async ({ management, runtime, profiles, artifactPath, sha256, replacement }) => {
+        const other = profiles[1];
+        if (!other) throw new Error("other profile missing");
+        other.packages = [];
+        await management.approve(
+          "user",
+          (await management.review("user", artifactPath, sha256)).reviewId,
+          "profile",
+        );
+        if (variant === "disabled") {
+          other.packages = [{ origin: "fixture", packageId: "survivor", enabled: false }];
+          const sibling = replacement("survivor");
+          await management.approve(
+            "user",
+            (await management.review("user", sibling.artifactPath, sibling.sha256)).reviewId,
+            "other",
+          );
+        }
+        expect(await management.remove("fixture", "managed", "drain", true)).toEqual({
+          status: "removed",
+          remaining: [],
+        });
+        const live = runtime.generations.current().graph;
+        expect(live.revision).toBe(management.list().generation);
+        const expected = variant === "disabled" ? ["survivor"] : [];
+        expect(live.packages.map(({ review }) => review.manifest.identity.id)).toEqual(expected);
+        expect(
+          management.list().packages.map(({ binding }) => binding.manifest.identity.id),
+        ).toEqual(expected);
+        expect(runtime.dispatcher.discover("other")).toEqual([]);
+      },
+    );
+  },
 );
