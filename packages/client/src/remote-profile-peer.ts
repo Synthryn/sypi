@@ -575,6 +575,7 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   listMcpConnections(profileId: string): Promise<readonly McpConnectionStatus[]>;
   connectMcpServer(profileId: string, serverId: string): Promise<readonly McpConnectionStatus[]>;
   disconnectMcpServer(profileId: string, serverId: string): Promise<readonly McpConnectionStatus[]>;
+  refreshMcpTools(profileId: string, serverId: string): Promise<readonly McpConnectionStatus[]>;
   getMcpSettings(profileId: string): Promise<EffectiveMcpSettings>;
   setMcpSettings(
     profileId: string,
@@ -3307,6 +3308,12 @@ export function createRemoteProfilePeer(
     async disconnectMcpServer(profileId, serverId) {
       return mcpConnections(
         await call("client.mcp.connection.disconnect", { profileId, serverId }),
+        profileId,
+      );
+    },
+    async refreshMcpTools(profileId, serverId) {
+      return mcpConnections(
+        await call("client.mcp.connection.refresh", { profileId, serverId }),
         profileId,
       );
     },

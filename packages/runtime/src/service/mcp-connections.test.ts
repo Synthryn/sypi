@@ -244,7 +244,7 @@ it("configured stdio MCP preserves command and tool approval without a model-sco
 
     for (const principal of ["model", "plugin"] as const) {
       const untrustedClient = await connect(principal);
-      for (const operation of ["list", "connect", "disconnect"]) {
+      for (const operation of ["list", "connect", "disconnect", "refresh"]) {
         const result = parseRpcEnvelope(
           await untrustedClient.sendFrame(
             encodeRpcRequest(`client.mcp.connection.${operation}`, `${principal}-${operation}`, {

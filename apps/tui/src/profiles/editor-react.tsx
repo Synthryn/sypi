@@ -132,6 +132,7 @@ export interface ProfileEditorPeer {
   openWorkspace?: RemoteProfilePeer["openWorkspace"];
   previewInstructions?: RemoteProfilePeer["previewInstructions"];
   listReportedModels?: RemoteProfilePeerWithProviderBindings["listReportedModels"];
+  refreshMcpTools?: RemoteProfilePeer["refreshMcpTools"];
   listMcpConnections?: RemoteProfilePeer["listMcpConnections"];
   connectMcpServer?: RemoteProfilePeer["connectMcpServer"];
   disconnectMcpServer?: RemoteProfilePeer["disconnectMcpServer"];
@@ -4691,11 +4692,15 @@ export function createProfileEditor(
           )
       : undefined;
     const mcpConnections =
-      peer.listMcpConnections && peer.connectMcpServer && peer.disconnectMcpServer
+      peer.listMcpConnections &&
+      peer.connectMcpServer &&
+      peer.disconnectMcpServer &&
+      peer.refreshMcpTools
         ? {
             listMcpConnections: peer.listMcpConnections.bind(peer),
             connectMcpServer: peer.connectMcpServer.bind(peer),
             disconnectMcpServer: peer.disconnectMcpServer.bind(peer),
+            refreshMcpTools: peer.refreshMcpTools.bind(peer),
           }
         : undefined;
     const getMcpSettings = peer.getMcpSettings?.bind(peer);

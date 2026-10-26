@@ -233,6 +233,15 @@ export class McpConnectionRuntime {
     }
   }
 
+  async refreshTools(profileId: string, serverId: string): Promise<void> {
+    const connection = this.#connections.get(key(profileId, serverId));
+    if (!connection || connection.status !== "connected" || !this.#current(connection))
+      throw new Error("MCP server is not connected or current");
+    // The catalogue refuses a busy invocation without changing that invocation's metadata.
+    await connection.catalogue.refresh();
+    if (!this.#current(connection)) throw new Error("MCP configuration changed during discovery");
+  }
+
   references(profileId: string): Readonly<Record<string, string>> {
     const references: Record<string, string> = Object.create(null);
     for (const item of this.#connections.values()) {

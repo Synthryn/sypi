@@ -1419,6 +1419,14 @@ on client loss or host shutdown. Once connected, the server is profile/runtime
 owned rather than owned by that UI socket; this does not change model-run detach
 policy.
 
+**Refresh tools** is a separate explicit metadata request, available as
+`refreshMcpTools(profileId, serverId)` / `client.mcp.connection.refresh`. It uses
+only an already connected current server; it never starts/reconnects one. A busy
+tool invocation refuses refresh without stopping that invocation. Changed schemas
+withdraw old selection bindings rather than redirecting an admitted call; a fresh
+selection must pass the normal per-tool consent. Preference Refresh/Save and
+list-changed notifications never fetch discovery automatically.
+
 There are at most eight concurrent runtime connections and one exchange per
 connected catalogue. Existing command limits also apply to stdio, including the
 default 30-second command deadline; there is no first-party connection-lifetime

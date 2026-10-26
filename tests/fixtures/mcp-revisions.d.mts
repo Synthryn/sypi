@@ -3,6 +3,10 @@ import type { ControlObject } from "../../packages/protocol/src/session-contract
 export function revisionPeer(
   version: string,
   emit: (message: ControlObject) => unknown,
+  options?: {
+    readonly tools?: () => readonly ControlObject[];
+    readonly onToolCall?: (message: ControlObject) => void;
+  },
 ): (message: ControlObject) => void;
 
 export function httpRevisionFixture(version: string): Promise<{

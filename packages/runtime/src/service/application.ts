@@ -4470,6 +4470,7 @@ export async function startPrivateRuntimeApplication(
       "client.mcp.connection.list",
       "client.mcp.connection.connect",
       "client.mcp.connection.disconnect",
+      "client.mcp.connection.refresh",
       "client.mcp.settings.get",
       "client.mcp.settings.set",
       "client.mcp.settings.clear",
@@ -5812,7 +5813,8 @@ export async function startPrivateRuntimeApplication(
         }
         case "client.mcp.connection.list":
         case "client.mcp.connection.connect":
-        case "client.mcp.connection.disconnect": {
+        case "client.mcp.connection.disconnect":
+        case "client.mcp.connection.refresh": {
           const list = call.method === "client.mcp.connection.list";
           const params = objectParamsWithOptional(
             call.params,
@@ -5852,7 +5854,9 @@ export async function startPrivateRuntimeApplication(
                 if (owned.size === 0) mcpConnectionRequests.delete(connectionId);
                 updateIdle();
               }
-            } else await mcpConnections.disconnect(profileId, params["serverId"] as string);
+            } else if (call.method === "client.mcp.connection.disconnect")
+              await mcpConnections.disconnect(profileId, params["serverId"] as string);
+            else await mcpConnections.refreshTools(profileId, params["serverId"] as string);
           }
           return response(call, mcpConnections.status(profileId));
         }

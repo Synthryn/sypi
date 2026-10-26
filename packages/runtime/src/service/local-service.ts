@@ -434,6 +434,7 @@ export async function startPrivateLocalService(input: {
           call.kind === "request" &&
           (call.method === "client.session.submit" ||
             call.method === "client.mcp.connection.connect" ||
+            call.method === "client.mcp.connection.refresh" ||
             call.method === "client.plugins.enabled.set" ||
             call.method === "client.plugins.remove")
         ) {

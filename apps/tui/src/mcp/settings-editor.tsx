@@ -41,7 +41,7 @@ export function createMcpSettingsEditor(options: {
   readonly peer: Peer;
   readonly connections?: Pick<
     RemoteProfilePeer,
-    "listMcpConnections" | "connectMcpServer" | "disconnectMcpServer"
+    "listMcpConnections" | "connectMcpServer" | "disconnectMcpServer" | "refreshMcpTools"
   >;
   readonly getIdentity: () => McpEditorIdentity;
   readonly onClose: () => void;
@@ -73,6 +73,7 @@ export function createMcpSettingsEditor(options: {
     clear: allocateNodeId(),
     connect: allocateNodeId(),
     disconnect: allocateNodeId(),
+    refreshTools: allocateNodeId(),
   };
   const scopeIds = {
     global: allocateNodeId(),
@@ -233,6 +234,15 @@ export function createMcpSettingsEditor(options: {
                   style={controlStyle}
                 >
                   Disconnect
+                </Button>
+                <Button
+                  id={controlIds.refreshTools}
+                  label="Refresh tools"
+                  commandId="mcp.refresh-tools"
+                  disabled={!available() || busy || selected?.definition.enabled !== true}
+                  style={controlStyle}
+                >
+                  Refresh tools
                 </Button>
               </Stack>
             )}
@@ -473,7 +483,7 @@ export function createMcpSettingsEditor(options: {
       }
     }
   }
-  async function connection(operation: "connect" | "disconnect"): Promise<void> {
+  async function connection(operation: "connect" | "disconnect" | "refresh-tools"): Promise<void> {
     reconcile();
     const controls = options.connections;
     const id = serverId.snapshot.value;
@@ -482,7 +492,7 @@ export function createMcpSettingsEditor(options: {
       !controls ||
       !available() ||
       !selected ||
-      (operation === "connect" && (busy || !selected.definition.enabled))
+      (operation !== "disconnect" && (busy || !selected.definition.enabled))
     )
       return;
     const identity = captured;
@@ -491,18 +501,26 @@ export function createMcpSettingsEditor(options: {
     status =
       operation === "connect"
         ? "Connecting · review any command approval"
-        : "Disconnecting · waiting for owned cleanup";
+        : operation === "refresh-tools"
+          ? "Refreshing tool metadata"
+          : "Disconnecting · waiting for owned cleanup";
     app.invalidate();
     try {
       const states =
         operation === "connect"
           ? await controls.connectMcpServer(identity.profileId, id)
-          : await controls.disconnectMcpServer(identity.profileId, id);
+          : operation === "refresh-tools"
+            ? await controls.refreshMcpTools(identity.profileId, id)
+            : await controls.disconnectMcpServer(identity.profileId, id);
       if (!current(identity, token)) return;
       connectionStates = states;
       updateRows();
       status =
-        operation === "connect" ? "Connected · tool consent is still separate" : "Disconnected";
+        operation === "connect"
+          ? "Connected · tool consent is still separate"
+          : operation === "refresh-tools"
+            ? "Tool metadata refreshed · older bindings are not redirected"
+            : "Disconnected";
     } catch {
       if (current(identity, token))
         status = "Connection unavailable · Refresh to reconcile; no automatic retry";
@@ -524,6 +542,7 @@ export function createMcpSettingsEditor(options: {
     };
   }
   function bindActions(): void {
+    actions["mcp.refresh-tools"] = bindAction(() => connection("refresh-tools"));
     actions["mcp.connect"] = bindAction(() => connection("connect"));
     actions["mcp.disconnect"] = bindAction(() => connection("disconnect"));
     actions["mcp.refresh"] = bindAction(() => run("refresh"));

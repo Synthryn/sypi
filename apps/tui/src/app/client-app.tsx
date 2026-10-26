@@ -2214,12 +2214,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           setMcpSettings: peer.setMcpSettings.bind(peer),
           clearMcpSettings: peer.clearMcpSettings.bind(peer),
         },
-        ...(peer.listMcpConnections && peer.connectMcpServer && peer.disconnectMcpServer
+        ...(peer.listMcpConnections &&
+        peer.connectMcpServer &&
+        peer.disconnectMcpServer &&
+        peer.refreshMcpTools
           ? {
               connections: {
                 listMcpConnections: peer.listMcpConnections.bind(peer),
                 connectMcpServer: peer.connectMcpServer.bind(peer),
                 disconnectMcpServer: peer.disconnectMcpServer.bind(peer),
+                refreshMcpTools: peer.refreshMcpTools.bind(peer),
               },
             }
           : {}),

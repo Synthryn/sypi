@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
 // One wire fixture per selected revision; no protocol version is rewritten by the client.
-export function revisionPeer(version, emit) {
+export function revisionPeer(version, emit, options = {}) {
   let initialized = false;
   return (message) => {
     if (message.method === "initialize") {
@@ -23,10 +23,11 @@ export function revisionPeer(version, emit) {
         jsonrpc: "2.0",
         id: message.id,
         result: {
-          tools: [{ name: "echo", inputSchema: { type: "object" } }],
+          tools: options.tools?.() ?? [{ name: "echo", inputSchema: { type: "object" } }],
         },
       });
     } else if (message.method === "tools/call" && initialized) {
+      options.onToolCall?.(message);
       if (message.params.arguments.elicit)
         emit({
           jsonrpc: "2.0",
@@ -113,8 +114,32 @@ export async function httpRevisionFixture(version) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv[3]) appendFileSync(process.argv[3], "started\n");
   if (process.argv[4] === "ignore-eof") setInterval(() => {}, 1000);
-  const peer = revisionPeer(process.argv[2], (message) =>
-    process.stdout.write(JSON.stringify(message) + "\n"),
+  let listings = 0;
+  const peer = revisionPeer(
+    process.argv[2],
+    (message) => process.stdout.write(JSON.stringify(message) + "\n"),
+    {
+      ...(process.argv[4] === "refresh"
+        ? {
+            tools: () => [
+              {
+                name: "echo",
+                inputSchema: {
+                  type: "object",
+                  properties: { value: { type: ++listings === 1 ? "string" : "number" } },
+                  required: ["value"],
+                },
+              },
+            ],
+          }
+        : {}),
+      ...(process.argv[5]
+        ? {
+            onToolCall: (message) =>
+              appendFileSync(process.argv[5], JSON.stringify(message.params) + "\n"),
+          }
+        : {}),
+    },
   );
   createInterface({ input: process.stdin }).on("line", (line) => peer(JSON.parse(line)));
 }
