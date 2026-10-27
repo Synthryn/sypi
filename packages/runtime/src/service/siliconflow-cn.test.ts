@@ -1,3 +1,4 @@
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import {
   object,
   result,
@@ -135,6 +136,12 @@ it("private SiliconFlow CN completion preserves receipts and replay", async () =
       credentialPath: application.credentialPaths.user,
     });
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
+    // File reads require explicit consent; configured grants alone do not supply it.
+    await confirmReadConsent(
+      stateDirectory,
+      workspaceDirectory,
+      object(opened["profile"])["id"] as string,
+    );
     executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");

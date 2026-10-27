@@ -159,6 +159,15 @@ it("safe credential prefixes remain unchanged in user binding and profile RPC pr
         label: selected.label,
         credentialReference: selected.credentialReference,
         modelReference: selected.modelReference,
+        contextLimits: {
+          contextWindow: null,
+          maxInputTokens: null,
+          maxOutputTokens: null,
+          source: "model limits unavailable",
+        },
+        // The displayable destination identifies the model, never its credential.
+        family: "responses",
+        model: "model-safe",
       },
     ]);
     const opened = parseRpcEnvelope(

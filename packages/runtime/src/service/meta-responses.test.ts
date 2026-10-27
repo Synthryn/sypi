@@ -1,3 +1,4 @@
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import { object } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -227,6 +228,12 @@ it("private Meta profile keeps stateless tool replay and terminal receipts", asy
       credentialPath: application.credentialPaths.user,
     });
     const initial = object(result(await rpc(client, "client.runtime.open", {})));
+    // File reads require explicit consent; configured grants alone do not supply it.
+    await confirmReadConsent(
+      stateDirectory,
+      workspaceDirectory,
+      object(initial["profile"])["id"] as string,
+    );
     const profileId = object(initial["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("Meta profile identity was missing");
     expect(initial["nextDestination"]).toMatchObject({

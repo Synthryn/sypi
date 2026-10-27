@@ -1,3 +1,4 @@
+import { reduceToLegacyJournalV1 } from "../../../../tests/helpers/legacy-journal.ts";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -181,8 +182,15 @@ it("private admission metadata remains scoped and cannot authorize work", async 
     await journal.admit({ scope: only, payload: { text: "No marker" } });
     expect(await read("journal-only")).toMatchObject({ completion: "unavailable" });
     expect(await read("missing")).toEqual({ status: "unavailable" });
+    // Another client instance of the same authenticated owner shares saved records.
+    const otherInstance = { ...scope, submissionId: "other-instance", clientId: "other" };
+    await journal.admit({ scope: otherInstance, payload: { text: "Other instance" } });
+    expect(await read("other-instance")).toMatchObject({
+      status: "available",
+      submissionId: "other-instance",
+      completion: "unavailable",
+    });
     for (const foreign of [
-      { ...scope, submissionId: "foreign-client", clientId: "other" },
       { ...scope, submissionId: "foreign-runtime", identity: { ...identity, runtimeId: "other" } },
       { ...scope, submissionId: "foreign-history", identity: { ...identity, historyId: "other" } },
       { ...scope, submissionId: "foreign-session", identity: { ...identity, sessionId: "other" } },
@@ -355,11 +363,9 @@ it("private admission metadata remains scoped and cannot authorize work", async 
     const fresh = await openJournal(legacyPath);
     await fresh.admit({ scope, payload: { text: "Legacy fixture" } });
     await fresh.close();
+    reduceToLegacyJournalV1(legacyPath);
     const legacyDatabase = new DatabaseSync(legacyPath);
     try {
-      legacyDatabase.exec(
-        "DROP TABLE conversation_cuts_v1; DROP TABLE conversation_records_v1; DROP TABLE conversation_submissions_v1; DROP TABLE conversation_meta_v1;",
-      );
       const legacy = await openJournal(legacyPath);
       const legacySchema = legacyDatabase
         .prepare("SELECT type, name, sql FROM sqlite_schema ORDER BY name")

@@ -96,6 +96,8 @@ it("filtered recorded-session pages return current latest user metadata only", a
       ["session-t", "request-t", expect.any(String), "saved-t", "terminal"],
       ["session-m", "request-m", expect.any(String), " saved-é ", "completed"],
       ["session-a", "request-new", latestSequence, "latest-profile", "outcome-unknown"],
+      // Another client instance of the same authenticated owner is included.
+      ["foreign-session", "foreign-request", expect.any(String), "foreign-profile", "pending"],
     ]);
     expect(all.sessions.every((row) => row.identity.runtimeId === f.identity.runtimeId)).toBe(true);
     expect(JSON.stringify(all)).not.toContain("private request");
@@ -120,6 +122,7 @@ it("filtered recorded-session pages return current latest user metadata only", a
     ).toEqual([
       ["session-z", "saved-z"],
       ["session-y", null],
+      ["foreign-session", "foreign-profile"],
     ]);
 
     const selected = await f.peer.createProfile("Current profile must not replace saved metadata");
@@ -136,6 +139,7 @@ it("filtered recorded-session pages return current latest user metadata only", a
       ["session-t", "saved-t"],
       ["session-m", " saved-é "],
       ["session-a", "latest-profile"],
+      ["foreign-session", "foreign-profile"],
     ]);
     expect(await f.journal.lastSequence()).toBe(beforeRead);
   } finally {

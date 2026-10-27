@@ -1,3 +1,4 @@
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import {
   mkdtempSync,
   mkdirSync,
@@ -205,6 +206,8 @@ it("private user retrieves captured file reads without reopening the producer", 
     const recent = projection["recent"];
     if (!Array.isArray(recent)) throw new Error("missing ready execution");
     const execution = object(object(object(recent.at(-1))["event"])["execution"]);
+    // File reads require explicit consent; configured grants alone do not supply it.
+    await confirmReadConsent(stateDirectory, workspaceDirectory, text(execution["profileId"]));
     let terminalResolve!: (value: ControlObject) => void;
     const terminal = new Promise<ControlObject>((resolve) => {
       terminalResolve = resolve;
@@ -260,7 +263,8 @@ it("private user retrieves captured file reads without reopening the producer", 
     });
     const captured = object(await retainedStore.read(readReceipt));
     expect(object(captured["result"])).toMatchObject({ operation: "read", text: upstreamText });
-    expect(object(available["origin"])["grantId"]).toBe("read");
+    // The read was authorized by the confirmed persistent consent, not the configured grant.
+    expect(object(available["origin"])["grantId"]).toMatch(/^consent:sha256:[0-9a-f]{64}$/u);
     const rangeReceipt = before?.effects.find((effect) => effect.effectId === "range-once");
     expect(rangeReceipt).toMatchObject({ outcome: "completed" });
     const ranged = await readOriginal("read", "range-once");
@@ -312,15 +316,25 @@ it("private user retrieves captured file reads without reopening the producer", 
       ]),
     ).toEqual(storedBytes);
     expect(readBarrier.producerOpens).toBe(producerOpens);
-    expect(readdirSync(join(stateDirectory, "originals"))).toHaveLength(2);
+    // Each retained original has one lifetime sidecar for retention and pinning.
+    expect(readdirSync(join(stateDirectory, "originals")).toSorted()).toEqual(
+      readdirSync(join(stateDirectory, "originals"))
+        .filter((name) => name.endsWith(".json"))
+        .flatMap((name) => [name, `${name}.lifetime`])
+        .toSorted(),
+    );
+    expect(
+      readdirSync(join(stateDirectory, "originals")).filter((name) => name.endsWith(".json")),
+    ).toHaveLength(2);
     const requestCount = providerRequests;
     expect(requestCount).toBe(3);
     const originalsDirectory = join(stateDirectory, "originals");
     const originalFilename = text(
       readdirSync(originalsDirectory).find(
         (name) =>
+          name.endsWith(".json") &&
           object(JSON.parse(readFileSync(join(originalsDirectory, name), "utf8")))["effectId"] ===
-          "read-once",
+            "read-once",
       ),
     );
     const originalPath = join(originalsDirectory, originalFilename);

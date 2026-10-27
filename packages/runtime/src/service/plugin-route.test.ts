@@ -550,9 +550,10 @@ it.each([false, true])(
       expect(restored["projection"]).toEqual(first["projection"]);
       await rpc("client.profile.select", { profileId: secondId });
       const deleted = await rpc("client.profile.delete", { profileId: secondId });
-      expect(((deleted["snapshot"] as ControlObject)["profile"] as ControlObject)["id"]).toBe(
-        firstId,
-      );
+      // Deleting the selected profile switches to a new unbound fallback, never another profile.
+      const fallback = deleted["snapshot"] as ControlObject;
+      expect(fallback["onboarding"]).toBe("profile-deleted");
+      expect([firstId, secondId]).not.toContain((fallback["profile"] as ControlObject)["id"]);
       await client.close();
       await application.close();
       expect(publish).not.toHaveBeenCalled();
@@ -808,9 +809,9 @@ it.each([false, true])(
       const current = deleteSelected
         ? (await rpc("client.profile.delete", { profileId: secondId }))["snapshot"]
         : second;
-      expect(((current as ControlObject)["profile"] as ControlObject)["id"]).toBe(
-        deleteSelected ? firstId : secondId,
-      );
+      const currentId = ((current as ControlObject)["profile"] as ControlObject)["id"];
+      // Deleting the selected profile switches to a new unbound fallback, never another profile.
+      expect([firstId, secondId].indexOf(currentId)).toBe(deleteSelected ? -1 : 1);
       expect(captures.slice(-2).map(({ event }) => event.phase)).toEqual([
         "session.detached",
         "session.attached",
@@ -818,12 +819,14 @@ it.each([false, true])(
       await client.close();
       await application.close();
       const openings = captures.filter(({ event }) => event.phase === "session.opened");
-      expect(openings).toHaveLength(2);
-      expect(openings.map(({ origin }) => origin.profileId)).toEqual([firstId, secondId]);
-      expect(openings[0]?.event.context).not.toEqual(openings[1]?.event.context);
+      const openedProfiles = deleteSelected ? [firstId, secondId, currentId] : [firstId, secondId];
+      expect(openings.map(({ origin }) => origin.profileId)).toEqual(openedProfiles);
+      expect(new Set(openings.map(({ event }) => JSON.stringify(event.context))).size).toBe(
+        openings.length,
+      );
       for (const [index, opening] of openings.entries()) {
         expect(opening.origin).toEqual({
-          profileId: index === 0 ? firstId : secondId,
+          profileId: openedProfiles[index],
           configRevision: expect.any(String),
           submissionId: null,
         });
@@ -839,18 +842,14 @@ it.each([false, true])(
             opening.event.context.kind === "session" &&
             event.context.sessionId === opening.event.context.sessionId,
         );
-        expect(lifecycle.map(({ event }) => event.phase)).toEqual(
-          deleteSelected && index === 0
-            ? [
-                "session.opened",
-                "session.attached",
-                "session.detached",
-                "session.attached",
-                "session.detached",
-                "session.closed",
-              ]
-            : ["session.opened", "session.attached", "session.detached", "session.closed"],
-        );
+        // Each session is attached once, detached when another is selected or the client
+        // leaves, and closed with the runtime.
+        expect(lifecycle.map(({ event }) => event.phase)).toEqual([
+          "session.opened",
+          "session.attached",
+          "session.detached",
+          "session.closed",
+        ]);
         for (const captured of lifecycle) {
           expect(captured.origin).toEqual(opening.origin);
           expect(captured.event.context).toEqual(opening.event.context);

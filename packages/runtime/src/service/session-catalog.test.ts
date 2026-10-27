@@ -92,6 +92,15 @@ it("private recorded-session pages preserve scope without replay", async () => {
       const created = await peer.createProfile(`Recorded ${index}`);
       if (created.status !== "created") throw new Error("profile was not created");
       profiles.push(created.profile.id);
+      // New profiles do not inherit a credential binding; bind before submitting.
+      rpcResult(
+        await rpc(user, "client.profile.authReferences.select", {
+          profileId: created.profile.id,
+          credentialReference: "offline-account",
+          modelReference: "offline-binding",
+        }),
+      );
+      rpcResult(await rpc(user, "client.profile.save", { profileId: created.profile.id }));
       const selected = await peer.selectProfile(created.profile.id);
       const projection = object(parseControlFrame(selected.snapshotFrame).value);
       const recent = projection["recent"];

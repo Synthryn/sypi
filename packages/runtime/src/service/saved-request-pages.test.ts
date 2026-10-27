@@ -57,7 +57,11 @@ it("saved request pages remain user-only and bind captured profile identity", as
     const first = await f.peer.pageSavedSessionRequests?.(f.identity);
     if (!first?.nextCursor) throw new Error("expected continuation");
     expect(first.requests).toHaveLength(64);
-    expect(first.requests[0]?.submissionId).toBe("saved-65");
+    // Another client instance of the same owner shares the catalog; another session does not.
+    expect(first.requests.slice(0, 2).map((row) => row.submissionId)).toEqual([
+      "foreign-client",
+      "saved-65",
+    ]);
     const changed = await f.peer.createProfile("Changed current profile");
     if (changed.status !== "created") throw new Error("profile unavailable");
     await f.peer.selectProfile(changed.profile.id);
@@ -69,7 +73,11 @@ it("saved request pages remain user-only and bind captured profile identity", as
       cursor: first.nextCursor,
       nextCursor: null,
     });
-    expect(next?.requests.map((row) => row.submissionId)).toEqual(["saved-1", "saved-0"]);
+    expect(next?.requests.map((row) => row.submissionId)).toEqual([
+      "saved-2",
+      "saved-1",
+      "saved-0",
+    ]);
     expect(await f.peer.pageSavedSessionRequests?.(f.identity, first.cursor)).toEqual(first);
     for (const principal of ["model", "plugin"] as const) {
       const denied = await f.rpc(await f.connect(principal), { profileId: "saved" });

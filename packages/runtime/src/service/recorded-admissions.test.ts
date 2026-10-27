@@ -56,8 +56,15 @@ it("recorded admission pages expose only user-verified saved metadata", async ()
       metadataTiming: "current-records",
       nextCursor: null,
     });
-    expect(page?.admissions.map((row) => row.submissionId)).toEqual(["newest", "older"]);
+    // Another client instance of the same authenticated owner is included; other sessions
+    // and journal-only admissions are not.
+    expect(page?.admissions.map((row) => row.submissionId)).toEqual([
+      "foreign-client",
+      "newest",
+      "older",
+    ]);
     expect(page?.admissions.map((row) => [row.profileId, row.completion])).toEqual([
+      ["deleted-profile", "incomplete"],
       ["deleted-profile", "incomplete"],
       ["deleted-profile", "completed"],
     ]);

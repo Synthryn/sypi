@@ -552,11 +552,27 @@ it("headless provider flags preserve configured authority", async () => {
         label: "Primary provider",
         credentialReference: "credential-primary",
         modelReference: "model-primary-ref",
+        contextLimits: {
+          contextWindow: null,
+          maxInputTokens: null,
+          maxOutputTokens: null,
+          source: "model limits unavailable",
+        },
+        family: "responses",
+        model: "model-primary",
       },
       {
         label: "Alternate provider",
         credentialReference: "credential-alternate",
         modelReference: "model-alternate-ref",
+        contextLimits: {
+          contextWindow: null,
+          maxInputTokens: null,
+          maxOutputTokens: null,
+          source: "model limits unavailable",
+        },
+        family: "mistral",
+        model: "model-alternate",
       },
     ]);
     expect(requests).toHaveLength(0);

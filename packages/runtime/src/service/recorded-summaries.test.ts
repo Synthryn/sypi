@@ -37,7 +37,12 @@ it("private summaries page stable identities with current exact admission metada
     if (!first?.nextCursor) throw new Error("expected summary continuation");
     const pending = scopeFor("saved-64", "newest");
     const current = await f.journal.admit({ scope: pending, payload: {} });
-    await f.journal.admit({ scope: scopeFor("saved-64", "foreign-newer", "foreign"), payload: {} });
+    // Another client instance of the same owner would be current, so use another runtime.
+    const foreignRuntime = scopeFor("saved-64", "foreign-newer");
+    await f.journal.admit({
+      scope: { ...foreignRuntime, identity: { ...foreignRuntime.identity, runtimeId: "other" } },
+      payload: {},
+    });
     await save("saved-late", true);
     const before = await f.journal.lastSequence();
     const receipt = await f.journal.readSubmission(pending);

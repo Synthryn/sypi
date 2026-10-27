@@ -1,3 +1,4 @@
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import { object, result } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -223,6 +224,14 @@ it("together service preserves selected identity and bounded tool output", async
     });
 
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
+
+    // File reads require explicit consent; configured grants alone do not supply it.
+
+    await confirmReadConsent(
+      stateDirectory,
+      workspaceDirectory,
+      object(opened["profile"])["id"] as string,
+    );
     executionOf(opened);
     Reflect.set(provider, "kind", "responses");
     Reflect.set(provider, "service", "openai");

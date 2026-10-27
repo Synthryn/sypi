@@ -97,7 +97,15 @@ it("recorded message pages derive user-only saved admission authority", async ()
     await f.save("foreign-client", "private namespace", { clientId: "foreign" });
     await f.save("wrong-profile", "private profile", { viewProfileId: "other-profile" });
     await f.save("missing-view", "not visible", { saveView: false });
-    for (const submissionId of ["foreign-client", "wrong-profile", "missing-view", "absent"]) {
+    // Another client instance of the same authenticated owner shares saved history.
+    expect(
+      await f.peer.pageRecordedMessages?.(f.identity, { submissionId: "foreign-client" }),
+    ).toMatchObject({
+      status: "available",
+      submissionId: "foreign-client",
+      messages: [{ text: "saved request" }, { text: "private namespace" }],
+    });
+    for (const submissionId of ["wrong-profile", "missing-view", "absent"]) {
       expect(await f.peer.pageRecordedMessages?.(f.identity, { submissionId })).toEqual({
         identity: f.identity,
         status: "unavailable",

@@ -1,3 +1,4 @@
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -238,6 +239,12 @@ it("private cerebras selection preserves ownership and non-replay", async () => 
       credentialPath: application.credentialPaths.user,
     });
     const opened = result(await rpc(client, "client.runtime.open", {}));
+    // File reads require explicit consent; configured grants alone do not supply it.
+    await confirmReadConsent(
+      stateDirectory,
+      workspaceDirectory,
+      ((opened as Record<string, unknown>)["profile"] as { id: string }).id,
+    );
     executionOf(opened);
     const submit = {
       sequenceId: "cerebras-private-selection",
@@ -274,6 +281,8 @@ it("private cerebras selection preserves ownership and non-replay", async () => 
     if (!Array.isArray(transcript)) throw new Error("runtime view omitted its transcript");
     expect(transcript).toMatchObject([
       { kind: "user", status: "completed", content: "Read the fixture file." },
+      // The retained read result is shown between the request and the reply.
+      { kind: "tool" },
       { kind: "assistant", status: "completed", content: "The file is unchanged." },
     ]);
     expect(readFileSync(file, "utf8")).toBe(fileText);

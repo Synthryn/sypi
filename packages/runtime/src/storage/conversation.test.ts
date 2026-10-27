@@ -1,3 +1,4 @@
+import { reduceToLegacyJournalV1 } from "../../../../tests/helpers/legacy-journal.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,15 +43,7 @@ it("conversation records preserve exact provenance and immutable request cuts", 
     journal = undefined;
 
     // Model an existing supported journal from before the additive conversation tables existed.
-    const { DatabaseSync } = await import("node:sqlite");
-    const legacy = new DatabaseSync(databasePath);
-    try {
-      legacy.exec(
-        "DROP TABLE conversation_cuts_v1; DROP TABLE conversation_records_v1; DROP TABLE conversation_submissions_v1; DROP TABLE conversation_meta_v1;",
-      );
-    } finally {
-      legacy.close();
-    }
+    reduceToLegacyJournalV1(databasePath);
 
     journal = await openJournal(databasePath);
     expect(await journal.lastSequence()).toBe(priorJournalSequence);
