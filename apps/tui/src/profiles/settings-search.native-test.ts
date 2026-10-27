@@ -12,6 +12,9 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { openPrivateProfileCatalog } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import type { SectionSchemas } from "../../../../packages/runtime/src/profiles/resolve.ts";
+import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
 import { createClientWorkspace } from "../app/client-app.tsx";
@@ -680,17 +683,15 @@ void test(
       assert.ok((await renderer.user.idle()).ok);
     }
     await click("Search profile settings");
-    await query("");
-    await selectWithKeyboard("Profile name");
-    for (let count = 0; count < 5; count++) {
-      const navigation = await renderer.user.keyboard({ key: "ArrowDown" });
-      assert.ok(navigation.ok);
-      assert.ok((await renderer.user.idle()).ok);
-    }
-    const laterField = renderer.screen.getByRole("listitem", { name: "Appearance color canvas" });
+    await query("Appearance color");
+    await selectWithKeyboard("Appearance color canvas");
+    assert.doesNotMatch(renderer.screen.captureText(), /Appearance color border/u);
+    assert.ok((await renderer.user.keyboard({ key: "End" })).ok);
+    assert.ok((await renderer.user.idle()).ok);
+    const laterField = renderer.screen.getByRole("listitem", { name: "Appearance color border" });
     assert.ok((await renderer.user.clickTarget(laterField)).ok);
     assert.ok((await renderer.user.idle()).ok);
-    assert.match(renderer.screen.captureText(), /Appearance color canvas: theme default/u);
+    assert.match(renderer.screen.captureText(), /Appearance color border: theme default/u);
     assert.deepEqual(plainJson(peer.resolveDraft(child.profile.id)), before);
     await query("Dark appearance");
     await selectWithKeyboard("Dark appearance");
@@ -983,5 +984,187 @@ void test(
     assert.equal(renderer.screen.queryFocused(), assertSearchInvoker(renderer));
     assert.deepEqual(plainJson(peer.resolveDraft(created.profile.id)), before);
     assert.deepEqual(plainJson(catalog.loadProfile(created.profile.id)), savedBefore);
+  },
+);
+
+void test(
+  "profile field search exposes Context Skills indicators and sidebar without changing inherited drafts",
+  { timeout: 25_000 },
+  async (context) => {
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-field-families-"));
+    context.after(() => rmSync(temporary, { recursive: true, force: true }));
+    const stateDirectory = join(temporary, "state");
+    const workspaceDirectory = join(temporary, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    const catalog = openPrivateProfileCatalog({
+      profiles: new Map(),
+      schemas: {
+        ...schemas,
+        appearance: {
+          kind: "object",
+          fields: {
+            theme: { kind: "string", required: true },
+            ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS,
+          },
+        },
+      },
+      stateDirectory,
+      workspaceDirectory,
+      builtin: {
+        revision: "builtin-families",
+        sections: {
+          authReferences: {},
+          appearance: { theme: "light" },
+          permissionRequests: {},
+          pluginConfiguration: {},
+        },
+      },
+      bindings: { credential: new Set(), model: new Set() },
+    });
+    const parent = catalog.createProfile(randomUUID(), "Family parent", {
+      appearance: {
+        local: {
+          theme: "dark",
+          contextUsage: "hide",
+          subscriptionUsage: "show",
+          sidebar: {
+            version: 1,
+            modules: [
+              {
+                key: "core.runtime-context",
+                visible: true,
+                side: "right",
+                position: 0,
+                expanded: false,
+              },
+            ],
+          },
+        },
+      },
+      context: {
+        local: {
+          warningThreshold: 83,
+          compaction: "ask",
+          boundary: "next-run",
+          method: "truncate",
+          summaryPrompt: "Private summary text must not become a search preview",
+        },
+      },
+      skills: { local: { selectedSkillIds: ["review"] } },
+    });
+    assert.equal(parent.status, "created");
+    if (parent.status !== "created") throw new Error("family parent unavailable");
+    const child = catalog.createProfile(randomUUID(), "Family child", {
+      appearance: {
+        source: { kind: "follow", profileId: parent.profile.id, section: "appearance" },
+      },
+      context: { source: { kind: "follow", profileId: parent.profile.id, section: "context" } },
+      skills: { source: { kind: "follow", profileId: parent.profile.id, section: "skills" } },
+    });
+    assert.equal(child.status, "created");
+    if (child.status !== "created") throw new Error("family child unavailable");
+    const peer = createProfileEditorPeer(catalog, "family-search-user");
+    peer.openDraft(child.profile.id);
+    await peer.updateDraftName?.(child.profile.id, "Unsaved family name");
+    const editor = createProfileEditor(
+      { id: child.profile.id, label: "Family child" },
+      peer,
+      () => {},
+    );
+    const renderer = testRender(editor.source, {
+      viewport: { columns: 80, rows: 40 },
+      actions: editor.actions,
+    });
+    context.after(() => {
+      assert.ok(renderer.dispose().ok);
+      editor.dispose();
+    });
+    await waitForNativeWorkspace(
+      editor,
+      renderer,
+      () => {
+        const button = renderer.screen.queryByRole("button", { name: "Search profile settings" });
+        return !!button?.node?.bounds && !button.node.state.disabled;
+      },
+      "searchable current profile",
+    );
+    const before = plainJson(peer.resolveDraft(child.profile.id));
+    const savedBefore = plainJson(catalog.loadProfile(child.profile.id));
+    const click = async (name: string) => {
+      assert.ok(
+        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+        renderer.screen.captureText(),
+      );
+      assert.ok((await renderer.user.idle()).ok);
+    };
+    const select = async (name: string, keyboard = false) => {
+      await click("Search profile settings");
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Search fields" }),
+          )
+        ).ok,
+      );
+      assert.ok((await renderer.user.fill(name)).ok);
+      assert.ok((await renderer.user.idle()).ok);
+      const result = renderer.screen.getByRole("listitem", { name });
+      if (keyboard) {
+        assert.ok(result.nodeId);
+        for (let step = 0; step < 20 && renderer.screen.queryFocused() !== result.nodeId; step++) {
+          assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+          assert.ok((await renderer.user.idle()).ok);
+        }
+        renderer.screen.assertFocus(result.nodeId);
+        assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+      } else assert.ok((await renderer.user.clickTarget(result)).ok);
+      assert.ok((await renderer.user.idle()).ok);
+    };
+    const inherited = () =>
+      assert.ok(
+        renderer.screen.captureText().includes(`Source: inherited from ${parent.profile.id}`),
+        renderer.screen.captureText(),
+      );
+    await select("Context warning threshold", true);
+    assert.match(renderer.screen.captureText(), /Context warning threshold: 83/u);
+    inherited();
+    await click("Show section");
+    assert.ok(renderer.screen.getByRole("textbox", { name: "Context warning threshold percent" }));
+    await select("Profile selected Skill IDs");
+    assert.match(renderer.screen.captureText(), /Profile selected Skill IDs: \["review"\]/u);
+    inherited();
+    await click("Show section");
+    assert.equal(
+      renderer.screen.getByRole("textbox", { name: "Profile selected Skill IDs (JSON array)" }).node
+        ?.value,
+      '["review"]',
+    );
+    await select("Context usage indicator");
+    assert.match(renderer.screen.captureText(), /Context usage indicator: hide/u);
+    inherited();
+    await click("Show section");
+    assert.ok(renderer.screen.getByRole("button", { name: "Context usage: hidden" }));
+    await select("Runtime context side");
+    assert.match(renderer.screen.captureText(), /Runtime context side: right/u);
+    inherited();
+    await click("Show section");
+    await click("Sidebar layout");
+    assert.ok(renderer.screen.getByRole("dialog", { name: "Sidebar layout" }));
+    assert.ok(renderer.screen.getByRole("button", { name: "Runtime context" }));
+    await click("Close sidebar layout");
+    await select("Context summary prompt");
+    assert.match(
+      renderer.screen.captureText(),
+      /Context summary prompt: Prompt contents are not shown in search/u,
+    );
+    assert.doesNotMatch(
+      renderer.screen.captureText(),
+      /Private summary text must not become a search preview/u,
+    );
+    await click("Close search");
+    assert.deepEqual(plainJson(peer.resolveDraft(child.profile.id)), before);
+    assert.deepEqual(plainJson(catalog.loadProfile(child.profile.id)), savedBefore);
+    assert.equal(peer.getDraftName?.(child.profile.id), "Unsaved family name");
   },
 );

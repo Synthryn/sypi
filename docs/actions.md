@@ -180,8 +180,15 @@ matches. Bulk edits preserve names and execution and are not an atomic batch.
 Open **Profiles**, then use K/P for every control in the following groups. Field
 editing uses Tab/type or click/type; choice lists support arrows and click.
 All groups are available in both modes; scrolling a settings viewport is
-arrows/PageUp/PageDown or wheel. Search profile settings navigates to the selected
-field's section; exact-field focus is unavailable. Use Tab or click within that section.
+arrows/PageUp/PageDown or wheel. Search profile settings inspects resolved values
+and sources for appearance, Context policy, Skills, indicators and the registered
+Runtime context sidebar. Prompt and instruction bodies are hidden in search.
+Unavailable or invalid projections are identified instead of inventing stored
+values; existing display defaults are labeled.
+The Context follow-source field distinguishes requested input from its currently
+unavailable effective target. Show section does not focus or edit a field; use Tab
+or click within that section. Global `@settings` has no field producer yet: use
+**Profiles → Search profile settings** instead.
 
 | Group                   | Actions and route after Profiles                                                                                                                                                                           | Full keyboard | Full pointer | Minimal keyboard | Minimal pointer |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------------ | ---------------- | --------------- |

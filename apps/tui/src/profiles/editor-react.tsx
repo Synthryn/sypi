@@ -95,7 +95,10 @@ import { createModelBrowser, type ModelDraftState } from "../providers/model-bro
 import { createMcpSettingsEditor, type McpSettingsEditor } from "../mcp/settings-editor.tsx";
 import type { McpContextPeer, McpContextHistory } from "../mcp/context-view.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
-import { contextSettings } from "../../../../packages/runtime/src/profiles/context-settings.ts";
+import {
+  contextSettings,
+  type ContextSettings,
+} from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import { selectSidebarModules } from "../shell/sidebar-layout.ts";
 import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
@@ -267,6 +270,19 @@ interface ProviderBindingChoice {
   readonly label: string;
   readonly binding: ConfiguredProviderBinding;
 }
+
+const CONTEXT_SEARCH_FIELDS = [
+  ["warningThreshold", "Context warning threshold"],
+  ["compaction", "Context compaction policy"],
+  ["boundary", "Context request boundary"],
+  ["method", "Context compaction method"],
+] as const;
+const SIDEBAR_SEARCH_FIELDS = [
+  ["visible", "Runtime context visibility"],
+  ["side", "Runtime context side"],
+  ["expanded", "Runtime context expansion"],
+] as const;
+const INDICATOR_SEARCH_FIELDS = ["contextUsage", "subscriptionUsage"] as const;
 
 function themeValue(profile: ResolvedProfile | null): string {
   const value = profile?.sections.appearance.values["theme"];
@@ -674,12 +690,19 @@ export function createProfileEditor(
   type SearchField = {
     id: string;
     label: string;
-    section: "appearance" | "authReferences" | "pluginConfiguration" | "instructions";
+    section:
+      | "appearance"
+      | "authReferences"
+      | "pluginConfiguration"
+      | "instructions"
+      | "context"
+      | "skills";
     value: string;
     source: string;
     color?: AppearanceColorRole;
   };
-  let searchFields: readonly SearchField[] = [];
+  const emptySearchFields: readonly SearchField[] = [];
+  let searchFields: readonly SearchField[] = emptySearchFields;
   let settingsSearchValue = settingsSearch.snapshot.value;
   const unsubscribeSettingsSearch = settingsSearch.subscribe?.(() => {
     const value = settingsSearch.snapshot.value;
@@ -1512,103 +1535,230 @@ export function createProfileEditor(
           : "Show credential reference provenance";
       const failed = /conflict|failed|invalid|required/u.test(status);
       const searchProfile = resolved?.profileId === identity.id ? resolved : null;
-      searchFields = [
-        {
-          id: "name",
-          label: "Profile name",
-          section: "appearance",
-          value: draftName.snapshot.value,
-          source: "Draft name · effective name provenance unavailable",
-        },
-        ...(
-          [
-            ["theme", "Dark appearance"],
-            ["contrast", "High contrast"],
-            ["spacing", "Compact spacing"],
-            ["textDisplay", "ASCII text"],
-          ] as const
-        ).map(([id, label]) => ({
-          id,
-          label,
-          section: "appearance" as const,
-          value:
-            typeof searchProfile?.sections.appearance.values[id] === "string"
-              ? searchProfile.sections.appearance.values[id]
-              : "unavailable",
-          source: sourceLabel(identity, searchProfile?.sections.appearance.provenance[`/${id}`]),
-        })),
-        ...APPEARANCE_COLOR_ROLES.map((color) => ({
-          id: `color.${color}`,
-          label: `Appearance color ${color}`,
-          section: "appearance" as const,
-          color,
-          value:
-            appearanceColor(searchProfile, color) || "theme default · resolved color unavailable",
-          source: sourceLabel(
-            identity,
-            searchProfile?.sections.appearance.provenance[`/colors/${color}`],
-          ),
-        })),
-        ...(["credentialReference", "modelReference"] as const).map((id) => ({
-          id,
-          label: id === "credentialReference" ? "Credential reference" : "Model reference",
-          section: "authReferences" as const,
-          value:
-            typeof searchProfile?.sections.authReferences.values[id] === "string"
-              ? searchProfile.sections.authReferences.values[id]
-              : "unavailable",
-          source: sourceLabel(
-            identity,
-            searchProfile?.sections.authReferences.provenance[`/${id}`],
-          ),
-        })),
-        {
-          id: "instructions",
-          label: "Profile instructions",
-          section: "instructions",
-          value: "Instruction contents are not shown in search",
-          source: sourceLabel(identity, searchProfile?.sections.instructions.provenance["/text"]),
-        },
-        ...(
-          [
-            [
-              "appearance",
-              "Appearance follow source ID",
-              peer.getAppearanceFollowSourceId?.(identity.id),
-              peer.getAppearanceSourceKind?.(identity.id),
-            ],
-            [
-              "authReferences",
-              "Auth reference follow source ID",
-              peer.getAuthReferencesFollowSourceId?.(identity.id),
-              peer.getAuthReferencesSourceKind?.(identity.id),
-            ],
-            [
-              "pluginConfiguration",
-              "Plugin configuration follow source ID",
-              peer.getPluginConfigurationFollowSourceId?.(identity.id),
-              peer.getPluginConfigurationSourceKind?.(identity.id),
-            ],
-            [
-              "instructions",
-              "Instructions follow source ID",
-              peer.getInstructionsFollowSourceId?.(identity.id),
-              peer.getInstructionsSourceKind?.(identity.id),
-            ],
-          ] as const
-        ).map(([section, label, sourceId, sourceKind]) => ({
-          id: `${section}.source`,
-          label,
-          section,
-          value: sourceId ?? "No follow source / unavailable",
-          source: sectionSourceLabel(sourceKind, sourceId),
-        })),
-      ];
-      const matchingFields = searchFields.filter((field) =>
-        field.label
-          .toLocaleLowerCase()
-          .includes(settingsSearch.snapshot.value.trim().toLocaleLowerCase()),
-      );
+      const searchSidebarState = settingsSearchOpen
+        ? peer.getProfileEditorState?.(identity.id)
+        : undefined;
+      const searchSidebar =
+        searchSidebarState?.profileId === identity.id &&
+        searchSidebarState.sidebar.status === "ready"
+          ? selectSidebarModules(searchSidebarState.sidebar.value?.modules)[0]
+          : undefined;
+      const searchSkills = settingsSearchOpen
+        ? searchProfile?.sections.skills?.values["selectedSkillIds"]
+        : undefined;
+      let searchContext: ContextSettings | undefined;
+      if (settingsSearchOpen && searchProfile?.sections.context) {
+        try {
+          searchContext = contextSettings(searchProfile.sections.context.values);
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+        }
+      }
+      searchFields = settingsSearchOpen
+        ? [
+            {
+              id: "name",
+              label: "Profile name",
+              section: "appearance",
+              value: draftName.snapshot.value,
+              source: "Draft name · effective name provenance unavailable",
+            },
+            ...(
+              [
+                ["theme", "Dark appearance"],
+                ["contrast", "High contrast"],
+                ["spacing", "Compact spacing"],
+                ["textDisplay", "ASCII text"],
+              ] as const
+            ).map(([id, label]) => ({
+              id,
+              label,
+              section: "appearance" as const,
+              value:
+                typeof searchProfile?.sections.appearance.values[id] === "string"
+                  ? searchProfile.sections.appearance.values[id]
+                  : "unavailable",
+              source: sourceLabel(
+                identity,
+                searchProfile?.sections.appearance.provenance[`/${id}`],
+              ),
+            })),
+            ...INDICATOR_SEARCH_FIELDS.map((id) => {
+              const value = searchProfile?.sections.appearance.values[id];
+              return {
+                id,
+                label:
+                  id === "contextUsage"
+                    ? "Context usage indicator"
+                    : "Subscription usage indicator",
+                section: "appearance" as const,
+                value: !searchProfile
+                  ? "unavailable"
+                  : typeof value === "string"
+                    ? value
+                    : id === "contextUsage"
+                      ? "show (default)"
+                      : "hide (default)",
+                source: sourceLabel(
+                  identity,
+                  searchProfile?.sections.appearance.provenance[`/${id}`],
+                ),
+              };
+            }),
+            ...APPEARANCE_COLOR_ROLES.map((color) => ({
+              id: `color.${color}`,
+              label: `Appearance color ${color}`,
+              section: "appearance" as const,
+              color,
+              value:
+                appearanceColor(searchProfile, color) ||
+                "theme default · resolved color unavailable",
+              source: sourceLabel(
+                identity,
+                searchProfile?.sections.appearance.provenance[`/colors/${color}`],
+              ),
+            })),
+            ...(["credentialReference", "modelReference"] as const).map((id) => ({
+              id,
+              label: id === "credentialReference" ? "Credential reference" : "Model reference",
+              section: "authReferences" as const,
+              value:
+                typeof searchProfile?.sections.authReferences.values[id] === "string"
+                  ? searchProfile.sections.authReferences.values[id]
+                  : "unavailable",
+              source: sourceLabel(
+                identity,
+                searchProfile?.sections.authReferences.provenance[`/${id}`],
+              ),
+            })),
+            {
+              id: "instructions",
+              label: "Profile instructions",
+              section: "instructions",
+              value: "Instruction contents are not shown in search",
+              source: sourceLabel(
+                identity,
+                searchProfile?.sections.instructions.provenance["/text"],
+              ),
+            },
+            ...(searchProfile?.sections.context && peer.setContextSettings
+              ? [
+                  ...CONTEXT_SEARCH_FIELDS.map(([key, label]) => ({
+                    id: `context.${key}`,
+                    label,
+                    section: "context" as const,
+                    value: searchContext
+                      ? String(searchContext[key])
+                      : "unavailable (invalid Context policy)",
+                    source: sourceLabel(
+                      identity,
+                      searchProfile.sections.context?.provenance[`/${key}`],
+                    ),
+                  })),
+                  {
+                    id: "context.summaryPrompt",
+                    label: "Context summary prompt",
+                    section: "context" as const,
+                    value: "Prompt contents are not shown in search",
+                    source: sourceLabel(
+                      identity,
+                      searchProfile.sections.context.provenance["/summaryPrompt"],
+                    ),
+                  },
+                  {
+                    id: "context.source",
+                    label: "Context follow source ID",
+                    section: "context" as const,
+                    value: contextSource.snapshot.value
+                      ? `Requested: ${contextSource.snapshot.value}; effective target unavailable`
+                      : "No pending follow source ID; effective target unavailable",
+                    source: "Current follow-target projection unavailable",
+                  },
+                ]
+              : []),
+            ...(searchProfile?.sections.skills && peer.setSkillsSelection
+              ? [
+                  {
+                    id: "skills.selectedSkillIds",
+                    label: "Profile selected Skill IDs",
+                    section: "skills" as const,
+                    value:
+                      Array.isArray(searchSkills) &&
+                      searchSkills.every((value) => typeof value === "string")
+                        ? JSON.stringify(searchSkills)
+                        : "unavailable",
+                    source: sourceLabel(
+                      identity,
+                      searchProfile.sections.skills.provenance["/selectedSkillIds"],
+                    ),
+                  },
+                ]
+              : []),
+            ...(guarded && searchSidebarState?.profileId === identity.id
+              ? SIDEBAR_SEARCH_FIELDS.map(([key, label]) => ({
+                  id: `sidebar.${key}`,
+                  label,
+                  section: "appearance" as const,
+                  value: searchSidebar ? String(searchSidebar.preference[key]) : "unavailable",
+                  source: sourceLabel(
+                    identity,
+                    searchSidebarState.sidebar.status === "ready"
+                      ? (searchSidebarState.sidebar.provenance[`/sidebar/modules/0/${key}`] ??
+                          searchSidebarState.sidebar.provenance["/sidebar/modules"] ??
+                          searchSidebarState.sidebar.provenance["/sidebar"])
+                      : undefined,
+                  ),
+                }))
+              : []),
+            ...(
+              [
+                [
+                  "appearance",
+                  "Appearance follow source ID",
+                  peer.getAppearanceFollowSourceId?.(identity.id),
+                  peer.getAppearanceSourceKind?.(identity.id),
+                ],
+                [
+                  "authReferences",
+                  "Auth reference follow source ID",
+                  peer.getAuthReferencesFollowSourceId?.(identity.id),
+                  peer.getAuthReferencesSourceKind?.(identity.id),
+                ],
+                [
+                  "pluginConfiguration",
+                  "Plugin configuration follow source ID",
+                  peer.getPluginConfigurationFollowSourceId?.(identity.id),
+                  peer.getPluginConfigurationSourceKind?.(identity.id),
+                ],
+                [
+                  "instructions",
+                  "Instructions follow source ID",
+                  peer.getInstructionsFollowSourceId?.(identity.id),
+                  peer.getInstructionsSourceKind?.(identity.id),
+                ],
+                [
+                  "skills",
+                  "Skills follow source ID",
+                  peer.getSkillsFollowSourceId?.(identity.id),
+                  peer.getSkillsSourceKind?.(identity.id),
+                ],
+              ] as const
+            ).map(([section, label, sourceId, sourceKind]) => ({
+              id: `${section}.source`,
+              label,
+              section,
+              value: sourceId ?? "No follow source / unavailable",
+              source: sectionSourceLabel(sourceKind, sourceId),
+            })),
+          ]
+        : emptySearchFields;
+      const matchingFields = settingsSearchOpen
+        ? searchFields.filter((field) =>
+            field.label
+              .toLocaleLowerCase()
+              .includes(settingsSearch.snapshot.value.trim().toLocaleLowerCase()),
+          )
+        : emptySearchFields;
       if (
         settingsSearchResults.snapshot.items.map((item) => item.id).join("\n") !==
         matchingFields.map((field) => field.id).join("\n")
@@ -5362,7 +5512,8 @@ export function createProfileEditor(
         field.section === "appearance" &&
         field.id !== "theme" &&
         field.id !== "name" &&
-        !field.id.endsWith(".source");
+        !field.id.endsWith(".source") &&
+        !field.id.startsWith("sidebar.");
       optionalAppearanceTab = field.color ? "colors" : "modes";
       settingsSearchOpen = false;
       settingsSearchGeneration++;
