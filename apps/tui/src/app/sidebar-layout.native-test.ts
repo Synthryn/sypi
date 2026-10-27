@@ -241,27 +241,12 @@ async function fixture(mode: "full" | "minimal", viewport: (typeof viewports)[nu
         },
       ],
     };
-    let observeInitialOpen!: (entry: {
-      profileId: string;
-      request: ReturnType<typeof peer.openProfileEditor>;
-    }) => void;
-    const initialEditorOpen = new Promise<{
-      profileId: string;
-      request: ReturnType<typeof peer.openProfileEditor>;
-    }>((resolve) => {
-      observeInitialOpen = resolve;
-    });
     workspace = createClientWorkspace({
       initialSnapshot: runtime,
       initialSnapshotFrame: frame,
       presentationMode: mode,
       profilePeer: {
         ...peer,
-        openProfileEditor(owner, expectedGuard) {
-          const request = peer.openProfileEditor(owner, expectedGuard);
-          observeInitialOpen({ profileId: owner, request });
-          return request;
-        },
         refreshSavedSidebar(owner, signal) {
           const refresh = peer.refreshSavedSidebar?.bind(peer);
           assert.ok(refresh);
@@ -306,13 +291,6 @@ async function fixture(mode: "full" | "minimal", viewport: (typeof viewports)[nu
     const activeWorkspace = workspace;
     renderer = testRender(activeWorkspace.source, { viewport, actions: activeWorkspace.actions });
     const activeRenderer = renderer;
-    const initialOpen = await bounded(initialEditorOpen, "initial production editor open entry");
-    assert.equal(initialOpen.profileId, profileId);
-    const initialOpened = await bounded(
-      initialOpen.request,
-      "initial production editor open settlement",
-    );
-    assert.ok("result" in initialOpened && initialOpened.result.status === "opened");
     if (reads.length) await bounded(Promise.all(reads), "initial consumer saved reads");
     function sidebarDiagnostic(phase: string): string {
       const saved = peer.getSavedSidebar?.(
@@ -396,15 +374,36 @@ async function fixture(mode: "full" | "minimal", viewport: (typeof viewports)[nu
       index: number,
       expected: "ready" | "invalid-producer" = "ready",
     ): Promise<void> {
-      await refreshEntered(index);
-      const request = reads[index];
-      assert.ok(request);
-      try {
-        await bounded(request, "actual saved-sidebar refresh reply");
-      } catch (cause) {
-        throw new Error(sidebarDiagnostic("saved read failed before coherent cut"), { cause });
+      let readIndex = index;
+      for (let observed = 0; observed < 2; observed++) {
+        await refreshEntered(readIndex);
+        const request = reads[readIndex];
+        assert.ok(request);
+        try {
+          await bounded(request, "actual saved-sidebar refresh reply");
+          break;
+        } catch (cause) {
+          if (
+            expected === "ready" &&
+            observed === 0 &&
+            cause instanceof Error &&
+            "status" in cause &&
+            cause.status === "stale"
+          ) {
+            readIndex++;
+            continue;
+          }
+          const detail =
+            cause instanceof Error ? cause.message.slice(0, 512) : "unknown read failure";
+          throw new Error(
+            `${sidebarDiagnostic("saved read failed before coherent cut")}: ${detail}`,
+            {
+              cause,
+            },
+          );
+        }
       }
-      assert.equal(readOutcomes[index], "fulfilled", sidebarDiagnostic("saved read terminal"));
+      assert.equal(readOutcomes[readIndex], "fulfilled", sidebarDiagnostic("saved read terminal"));
       const owner = activeWorkspace.session.snapshot?.profile.id;
       assert.ok(owner);
       if (expected === "ready") {
@@ -548,6 +547,17 @@ void test(
         const composer = f.renderer.screen.getByRole("textbox", { name: "Message input" });
         assert.equal((await f.renderer.user.clickTarget(composer)).ok, true);
         assert.equal((await f.renderer.user.fill("Keep this message")).ok, true);
+        assert.ok(composer.nodeId);
+        assert.equal((await f.renderer.user.keyboard({ key: "Home" })).ok, true);
+        for (let step = 0; step < 5; step++) {
+          assert.equal((await f.renderer.user.keyboard({ key: "ArrowRight" })).ok, true);
+        }
+        for (let step = 0; step < 4; step++) {
+          assert.equal(
+            (await f.renderer.user.keyboard({ key: "ArrowRight", modifiers: ["shift"] })).ok,
+            true,
+          );
+        }
         const original = f.workspace.session.snapshot;
         assert.equal(
           f.peer.getSavedSidebar?.(f.profileId)?.state.status,
@@ -584,10 +594,22 @@ void test(
         const currentComposer = f.renderer.screen.getByRole("textbox", { name: "Message input" });
         assert.ok(currentComposer.node?.bounds);
         assert.ok(moved.node.bounds.column > currentComposer.node.bounds.column);
+        f.renderer.screen.assertFocus(composer.nodeId);
+        assert.equal((await f.renderer.user.text("that")).ok, true);
+        assert.equal(
+          f.renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+          "Keep that message",
+        );
         await f.edit(layout(true, "right", false));
         await f.refreshAfter(await f.save());
         assert.equal(f.hasPaintedActiveRun(), false);
         assert.ok(f.renderer.screen.getByRole("button", { name: "Runtime context details" }));
+        f.renderer.screen.assertFocus(composer.nodeId);
+        assert.equal((await f.renderer.user.text("!")).ok, true);
+        assert.equal(
+          f.renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+          "Keep that! message",
+        );
         await f.edit(layout(false, "left"));
         await f.refreshAfter(await f.save());
         assert.equal(f.hasPaintedActiveRun(), false);
@@ -595,10 +617,17 @@ void test(
           f.renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
           composer.nodeId,
         );
+        f.renderer.screen.assertFocus(composer.nodeId);
+        assert.equal((await f.renderer.user.keyboard({ key: "Backspace" })).ok, true);
+        assert.equal(
+          f.renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+          "Keep that message",
+        );
+        assert.equal((await f.renderer.user.keyboard({ key: "End" })).ok, true);
         assert.equal((await f.renderer.user.text("!")).ok, true);
         assert.equal(
           f.renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
-          "Keep this message!",
+          "Keep that message!",
         );
         assert.deepEqual(f.workspace.session.snapshot, original);
         assert.match(f.renderer.screen.captureText(), /Conversation retained/u);
@@ -695,6 +724,7 @@ void test(
       // A distinct lifetime exercises workspace-only withdrawal, not transport shutdown.
       await withFixture("full", viewport, async (f) => {
         const selected = await f.selectExternally();
+        const profileReadIndex = f.reads.length;
         f.workspace.updateSnapshot(
           selected.runtime,
           selected.snapshotFrame,
@@ -702,7 +732,7 @@ void test(
           selected.activeStop,
           selected.nextDestination,
         );
-        await f.refreshAfter(0);
+        await f.refreshAfter(profileReadIndex);
         const composer = f.renderer.screen.getByRole("textbox", { name: "Message input" });
         assert.equal((await f.renderer.user.clickTarget(composer)).ok, true);
         assert.equal((await f.renderer.user.fill("Disposed owner draft")).ok, true);

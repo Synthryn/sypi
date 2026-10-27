@@ -191,13 +191,19 @@ field's section; exact-field focus is unavailable. Use Tab or click within that 
 | Recover draft           | Open profile editor; Read back draft (after an uncertain write)                                                                                                                                            | K             | P            | K                | P               |
 | Settings navigation     | Search profile settings → Search fields → matching field → Show section; Models; MCP preferences; Permissions → Grants; Context settings; section toggles                                                  | K             | P            | K                | P               |
 | Appearance              | Theme/preset; individual color fields; contrast/text display; context/usage indicators; preview; Save ALL profile changes                                                                                  | K             | P            | K                | P               |
-| Sidebar layout          | Sidebar layout → module placement/visibility, widths, collapse state → apply to draft / close                                                                                                              | K             | P            | K                | P               |
+| Sidebar layout          | Sidebar layout → Runtime context: show/hide, left/right, expand/collapse, reset local override → Close sidebar layout → Save ALL profile changes                                                           | K             | P            | K                | P               |
 | Inheritance             | Section source ID → Follow / Freeze / Detach / Inherit; source-order controls; conflict resolution; effective provenance                                                                                   | K             | P            | K                | P               |
 | Provider references     | Credential reference / Model reference; configured binding selection; clear local references; inherited/local detail toggle                                                                                | K             | P            | K                | P               |
 | Instructions and Skills | Edit instructions; follow/freeze/detach/inherit sources; Skill choices; Preview composed instructions → scroll → Back to instructions                                                                      | K             | P            | K                | P               |
 | Context policy          | Warning threshold → Apply warning threshold; Context compaction/boundary/method; Custom summary prompt → Apply summary prompt; Context follow/freeze/detach/inherit                                        | K             | P            | K                | P               |
 | Plugin configuration    | Package namespaces and inheritance; Review plugin execution order → JSON list → Apply plugin order to draft                                                                                                | K             | P            | K                | P               |
 | Grants                  | Permissions → Grants → select grant → Revoke; refresh/close                                                                                                                                                | K             | P            | K                | P               |
+
+Saved layout changes preserve the focused message draft, including its caret and
+selection. After a successful current-profile preference load, the saved sidebar
+refreshes independently; a refused sidebar read never replaces the conversation.
+Only Runtime context is currently configurable. Rail-width editing and additional
+module kinds are not available in this editor.
 
 ## Providers, MCP, approvals and packages
 

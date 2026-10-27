@@ -3731,18 +3731,36 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           ] !== "hide";
       } catch {
         const profileId = runtimeSnapshot.profile.id;
+        const runtimeId = runtimeSnapshot.projection.identity.runtimeId;
         showContextUsage = false;
         // The editor owns draft reads while open; a competing read invalidates its guard reply.
         if (!editorLive && contextAppearanceRead !== profileId) {
           contextAppearanceRead = profileId;
+          let requested = false;
           void Promise.resolve()
             .then(() => {
-              if (!disposed && !editorLive && runtimeSnapshot.profile.id === profileId)
+              if (
+                !disposed &&
+                !editorLive &&
+                runtimeSnapshot.profile.id === profileId &&
+                runtimeSnapshot.projection.identity.runtimeId === runtimeId
+              ) {
+                requested = true;
                 return options.profilePeer.openDraft(profileId);
+              }
               return undefined;
             })
             .then(() => {
-              if (!disposed && runtimeSnapshot.profile.id === profileId) invalidate();
+              if (
+                requested &&
+                !disposed &&
+                runtimeSnapshot.profile.id === profileId &&
+                runtimeSnapshot.projection.identity.runtimeId === runtimeId
+              ) {
+                // The appearance read can supersede an earlier saved-sidebar reply.
+                refreshSavedSidebar();
+                invalidate();
+              }
               return undefined;
             })
             .catch(() => {
