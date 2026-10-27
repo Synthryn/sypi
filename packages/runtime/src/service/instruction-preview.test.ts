@@ -1,3 +1,4 @@
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -188,6 +189,8 @@ it("instruction preview uses actual permitted sources without admitting work", a
     const submissions = object(frame["state"])["submissions"];
     if (!Array.isArray(submissions)) throw new Error("missing submissions");
     object(object(submissions.at(-1))["execution"]);
+    // Selected Skill reads require explicit read consent before model consumption.
+    await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
     editAdmittedProfile = () =>
       rpc(user, "client.profile.instructions.set", { profileId, text: "Later draft." });
     const terminal = new Promise<void>((resolve, reject) => {
@@ -244,6 +247,7 @@ it("instruction preview uses actual permitted sources without admitting work", a
       credentialPath: application.credentialPaths.user,
     });
     clients.push(denied);
+    // The saved profile still names the removed provider binding; opening must still succeed.
     const deniedProfile = object(result(await rpc(denied, "client.runtime.open", {}))["profile"])[
       "id"
     ];

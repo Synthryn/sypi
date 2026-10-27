@@ -2953,21 +2953,24 @@ export async function startPrivateRuntimeApplication(
     }
   }
   function trustedSelection(current: SessionContext, connectionId: string) {
+    const admission = profileCatalog.admit(connectionId, current.profile.id);
     return {
       identity: current.identity,
       clientId: clientInstances.get(connectionId) ?? CLIENT_ID,
       profileDraftClientId: connectionId,
       execution: current.selectionExecution,
-      selectionRevision: digest(
-        JSON.stringify(profileCatalog.admit(connectionId, current.profile.id)),
-      ),
+      selectionRevision: digest(JSON.stringify(admission)),
       selectionReferences: {
         workspace: workspaceIdentity,
         ...(selectMcpTools ? {} : mcpConnections.references(current.profile.id)),
         skills: String(skillSettingsGeneration),
         commandApproval: digest(JSON.stringify(commandApprovalOptionsFor(current.profile.id))),
+        // A saved binding whose account was removed must not make the runtime unopenable;
+        // admission reports it as unavailable instead of throwing.
         providerBinding: providerBindingIdentity(
-          providerBindingFor(profileCatalog.resolve(connectionId, current.profile.id), providers),
+          admission.status === "admitted"
+            ? providerBindingFor(admission.snapshot.profile, providers)
+            : undefined,
         ),
       },
     };
