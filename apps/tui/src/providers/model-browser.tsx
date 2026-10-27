@@ -397,6 +397,7 @@ export function createModelBrowser(
         pendingDrafts.has(profileId)
       )
         return;
+      loadedDraft = updated;
       unknownDrafts.delete(profileId);
       selected = undefined;
       modelIds = [];

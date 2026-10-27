@@ -1832,6 +1832,7 @@ void test(
   { timeout: 8000 },
   async () => {
     let account = "account-a";
+    let loseReply = false;
     const selections: string[] = [];
     const currentDraft = () => {
       const profile = draftView("profile-a", "configured", account).profile;
@@ -1867,6 +1868,10 @@ void test(
           assert.equal(modelReference, "configured");
           selections.push(credentialReference);
           account = credentialReference;
+          if (loseReply) {
+            loseReply = false;
+            throw new Error("Selection response lost");
+          }
           return currentDraft();
         },
       },
@@ -1911,6 +1916,37 @@ void test(
       await choose("a");
       assert.equal(hasWarning(), true);
       assert.deepEqual(selections, ["account-b"]);
+      loseReply = true;
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("button", { name: "Use destination in draft" }),
+          )
+        ).ok,
+      );
+      await browser.source.whenIdle();
+      await renderer.user.idle();
+      assert.deepEqual(selections, ["account-b", "account-a"]);
+      assert.ok(
+        renderer.screen.getByRole("button", { name: "Use destination in draft" }).node?.state
+          .disabled,
+      );
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("button", { name: "Read back draft" }),
+          )
+        ).ok,
+      );
+      await browser.source.whenIdle();
+      await renderer.user.idle();
+      await choose("b");
+      assert.equal(
+        hasWarning(),
+        true,
+        "Recovered account A must warn before choosing B without Refresh",
+      );
+      assert.deepEqual(selections, ["account-b", "account-a"]);
     } finally {
       assert.ok(renderer.dispose().ok);
       browser.dispose();
