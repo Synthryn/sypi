@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { ProfileDraftCatalog } from "./drafts.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "./context-settings.ts";
 import { resolveProfile, type ProfileEntry, type ResolutionInput } from "./resolve.ts";
 
@@ -97,4 +98,51 @@ it("invalid Context choices and thresholds reject without replacing saved settin
     expect(resolved.draftError).toBeDefined();
     expect(resolved.sections.context.values).toEqual(DEFAULT_CONTEXT_SETTINGS);
   }
+});
+
+it("Context source projection follows the current client draft instead of the saved base", () => {
+  const profiles = new Map([
+    ["parent", profile("parent", { context: { local: { warningThreshold: 76 } } })],
+    [
+      "child",
+      profile("child", {
+        context: { source: { kind: "follow", profileId: "parent", section: "context" } },
+      }),
+    ],
+  ]);
+  const catalog = new ProfileDraftCatalog(input(profiles));
+  expect(catalog.resolve("editor", "child").sections.context.values["warningThreshold"]).toBe(76);
+  catalog.openDraft("editor", "child");
+  catalog.updateDraft("editor", "child", { context: {} });
+  expect(catalog.resolve("editor", "child").sections.context.values["warningThreshold"]).toBe(76);
+  expect(catalog.getContextSourceKind("editor", "child")).toBe("follow");
+  expect(catalog.getContextFollowSourceId("editor", "child")).toBe("parent");
+  catalog.updateDraft("editor", "child", { context: { source: { kind: "none" } } });
+  expect(catalog.resolve("editor", "child").sections.context.values["warningThreshold"]).toBe(90);
+  expect(catalog.getContextSourceKind("editor", "child")).toBe("none");
+  expect(catalog.getContextFollowSourceId("editor", "child")).toBeUndefined();
+  expect(catalog.resolve("other", "child").sections.context.values["warningThreshold"]).toBe(76);
+  expect(catalog.getContextFollowSourceId("other", "child")).toBe("parent");
+  catalog.discardDraft("editor", "child");
+  expect(catalog.resolve("editor", "child").sections.context.values["warningThreshold"]).toBe(76);
+  expect(catalog.getContextFollowSourceId("editor", "child")).toBe("parent");
+  catalog.openDraft("editor", "child");
+  catalog.updateDraft("editor", "child", {
+    context: {
+      source: {
+        kind: "snapshot",
+        section: {
+          values: { ...DEFAULT_CONTEXT_SETTINGS, warningThreshold: 64 },
+          provenance: {},
+        },
+      },
+    },
+  });
+  expect(catalog.resolve("editor", "child").sections.context.values["warningThreshold"]).toBe(64);
+  expect(catalog.getContextSourceKind("editor", "child")).toBe("snapshot");
+  expect(catalog.getContextFollowSourceId("editor", "child")).toBeUndefined();
+  expect(catalog.saveDraft("editor", "child").status).toBe("saved");
+  expect(catalog.resolve("fresh", "child").sections.context.values["warningThreshold"]).toBe(64);
+  expect(catalog.getContextSourceKind("fresh", "child")).toBe("snapshot");
+  expect(catalog.getContextFollowSourceId("fresh", "child")).toBeUndefined();
 });

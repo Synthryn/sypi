@@ -262,6 +262,8 @@ export function createProfileEditorPeer(
       catalog.freezeFollowedPluginConfiguration(clientId, profileId),
     detachPluginConfigurationSource: (profileId) =>
       catalog.detachPluginConfigurationSource(clientId, profileId),
+    getContextSourceKind: (profileId) => catalog.getContextSourceKind(clientId, profileId),
+    getContextFollowSourceId: (profileId) => catalog.getContextFollowSourceId(clientId, profileId),
     getSkillsSourceKind: (profileId) => catalog.getSkillsSourceKind(clientId, profileId),
     getSkillsFollowSourceId: (profileId) => catalog.getSkillsFollowSourceId(clientId, profileId),
     setSkillsSelection(profileId, selectedSkillIds) {

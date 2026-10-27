@@ -554,6 +554,8 @@ interface CachedProfileView {
   readonly pluginConfigurationFollowSourceId: string | undefined;
   readonly instructionsSourceKind: "follow" | "snapshot" | "none";
   readonly instructionsFollowSourceId: string | undefined;
+  readonly contextSourceKind?: "follow" | "snapshot" | "none";
+  readonly contextFollowSourceId?: string;
   readonly skillsSourceKind?: "follow" | "snapshot" | "none";
   readonly skillsFollowSourceId?: string;
   readonly draftName: string;
@@ -744,6 +746,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     profileId: string,
   ): CachedProfileView["instructionsSourceKind"] | undefined;
   getInstructionsFollowSourceId(profileId: string): string | undefined;
+  getContextSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
+  getContextFollowSourceId?(profileId: string): string | undefined;
   getSkillsSourceKind?(profileId: string): "follow" | "snapshot" | "none" | undefined;
   getSkillsFollowSourceId?(profileId: string): string | undefined;
   setSkillsSelection?(profileId: string, selectedSkillIds: readonly string[]): Promise<void>;
@@ -2561,6 +2565,17 @@ export function createRemoteProfilePeer(
     ) {
       throw new Error("private runtime returned an invalid profile editor projection");
     }
+    const contextSourceKind = view["contextSourceKind"];
+    const contextFollowSourceId = view["contextFollowSourceId"];
+    if (
+      (contextSourceKind !== undefined || contextFollowSourceId !== undefined) &&
+      !(
+        (contextSourceKind === "follow" && stopIdentifier(contextFollowSourceId)) ||
+        ((contextSourceKind === "snapshot" || contextSourceKind === "none") &&
+          contextFollowSourceId === null)
+      )
+    )
+      throw new Error("private runtime returned invalid Context provenance");
     const skillsSourceKind = view["skillsSourceKind"];
     const skillsFollowSourceId = view["skillsFollowSourceId"];
     if (
@@ -2588,6 +2603,12 @@ export function createRemoteProfilePeer(
       instructionsSourceKind,
       instructionsFollowSourceId:
         typeof instructionsSourceId === "string" ? instructionsSourceId : undefined,
+      ...(contextSourceKind === "follow" ||
+      contextSourceKind === "snapshot" ||
+      contextSourceKind === "none"
+        ? { contextSourceKind }
+        : {}),
+      ...(typeof contextFollowSourceId === "string" ? { contextFollowSourceId } : {}),
       ...(skillsSourceKind === "follow" ||
       skillsSourceKind === "snapshot" ||
       skillsSourceKind === "none"
@@ -3751,6 +3772,8 @@ export function createRemoteProfilePeer(
       cacheView(value);
       return value["result"] as ProfileDraftPluginConfigurationDetachResult;
     },
+    getContextSourceKind: (profileId) => views.get(profileId)?.contextSourceKind,
+    getContextFollowSourceId: (profileId) => views.get(profileId)?.contextFollowSourceId,
     getSkillsSourceKind: (profileId) => views.get(profileId)?.skillsSourceKind,
     getSkillsFollowSourceId: (profileId) => views.get(profileId)?.skillsFollowSourceId,
     async setSkillsSelection(profileId, selectedSkillIds) {

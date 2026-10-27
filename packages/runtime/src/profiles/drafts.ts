@@ -867,6 +867,28 @@ export class ProfileDraftCatalog {
     return source?.kind === "follow" ? source.profileId : undefined;
   }
 
+  getContextSourceKind(clientId: string, profileId: string): SectionSource["kind"] | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const draft = this.#draftRecord(clientId, profileId)?.draft;
+    const entry = this.#profiles.get(profileId);
+    const source =
+      draft?.sections.context?.source ??
+      (entry?.status === "available" ? entry.definition.sections.context?.source : undefined);
+    return draft || entry?.status === "available" ? (source?.kind ?? "none") : undefined;
+  }
+
+  getContextFollowSourceId(clientId: string, profileId: string): string | undefined {
+    this.#checkId(clientId, "client");
+    this.#checkId(profileId, "profile");
+    const draft = this.#draftRecord(clientId, profileId)?.draft;
+    const entry = this.#profiles.get(profileId);
+    const source =
+      draft?.sections.context?.source ??
+      (entry?.status === "available" ? entry.definition.sections.context?.source : undefined);
+    return source?.kind === "follow" ? source.profileId : undefined;
+  }
+
   getSkillsSourceKind(clientId: string, profileId: string): SectionSource["kind"] | undefined {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");

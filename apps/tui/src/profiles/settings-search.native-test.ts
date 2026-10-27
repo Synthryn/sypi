@@ -14,6 +14,8 @@ import { openPrivateProfileCatalog } from "../../../../packages/runtime/src/prof
 import type { SectionSchemas } from "../../../../packages/runtime/src/profiles/resolve.ts";
 import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
+import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
@@ -1166,5 +1168,124 @@ void test(
     assert.deepEqual(plainJson(peer.resolveDraft(child.profile.id)), before);
     assert.deepEqual(plainJson(catalog.loadProfile(child.profile.id)), savedBefore);
     assert.equal(peer.getDraftName?.(child.profile.id), "Unsaved family name");
+  },
+);
+
+void test(
+  "Context source search reflects actual follow state without applying typed targets",
+  { timeout: 15_000 },
+  async () => {
+    const service = await recordedServiceFixture("context-source-search", "client.runtime.open");
+    let disposeUi: (() => void) | undefined;
+    try {
+      const peer = service.peer;
+      const initial = await peer.openWorkspace();
+      const profileId = initial.runtime.profile.id;
+      const parent = await peer.createProfile("Context origin");
+      assert.equal(parent.status, "created");
+      if (parent.status !== "created") throw new Error("Context source profile unavailable");
+      const parentId = parent.profile.id;
+      const setContext = peer.setContextSettings.bind(peer);
+      const setSource = peer.setContextSource.bind(peer);
+      await peer.openDraft(parentId);
+      await setContext(parentId, { updates: { warningThreshold: 76 } });
+      assert.equal((await peer.saveDraft(parentId)).status, "saved");
+      await peer.openDraft(profileId);
+      await setSource(profileId, "follow", parentId);
+      assert.equal((await peer.saveDraft(profileId)).status, "saved");
+      const editor = createProfileEditor({ id: profileId, label: "Context child" }, peer, () => {});
+      disposeUi = () => editor.dispose();
+      const renderer = testRender(editor.source, {
+        viewport: { columns: 110, rows: 42 },
+        actions: editor.actions,
+      });
+      disposeUi = () => {
+        try {
+          assert.ok(renderer.dispose().ok);
+        } finally {
+          editor.dispose();
+        }
+      };
+      await waitForNativeWorkspace(
+        editor,
+        renderer,
+        () => {
+          const button = renderer.screen.queryByRole("button", { name: "Search profile settings" });
+          return !!button?.node?.bounds && !button.node.state.disabled;
+        },
+        "current Context source editor",
+      );
+      const before = plainJson(peer.resolveDraft(profileId));
+      const click = async (name: string) => {
+        assert.ok(
+          (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+        );
+        assert.ok((await renderer.user.idle()).ok);
+      };
+      const inspect = async (keyboard: boolean) => {
+        await click("Search profile settings");
+        assert.ok(
+          (
+            await renderer.user.clickTarget(
+              renderer.screen.getByRole("textbox", { name: "Search fields" }),
+            )
+          ).ok,
+        );
+        assert.ok((await renderer.user.fill("Context follow source ID")).ok);
+        assert.ok((await renderer.user.idle()).ok);
+        const result = renderer.screen.getByRole("listitem", { name: "Context follow source ID" });
+        if (keyboard) {
+          for (let tabs = 0; tabs < 16 && renderer.screen.queryFocused() !== result.nodeId; tabs++)
+            assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+          assert.equal(renderer.screen.queryFocused(), result.nodeId);
+          assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+        } else assert.ok((await renderer.user.clickTarget(result)).ok);
+        assert.ok((await renderer.user.idle()).ok);
+      };
+      await inspect(true);
+      assert.ok(
+        renderer.screen.captureText().includes(`Context follow source ID: ${parentId}`),
+        renderer.screen.captureText(),
+      );
+      assert.equal(peer.resolveDraft(profileId).sections.context.values["warningThreshold"], 76);
+      await click("Show section");
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Context follow source ID" }),
+          )
+        ).ok,
+      );
+      assert.ok((await renderer.user.fill("unapplied-context-target")).ok);
+      await inspect(false);
+      assert.ok(
+        renderer.screen.captureText().includes(`Context follow source ID: ${parentId}`),
+        renderer.screen.captureText(),
+      );
+      assert.deepEqual(plainJson(peer.resolveDraft(profileId)), before);
+      await click("Show section");
+      await click("Context freeze");
+      await waitForNativeWorkspace(
+        editor,
+        renderer,
+        () => peer.getContextSourceKind?.(profileId) === "snapshot",
+        "frozen Context source",
+      );
+      await inspect(false);
+      assert.match(renderer.screen.captureText(), /Context follow source ID: No follow source/u);
+      assert.match(renderer.screen.captureText(), /frozen snapshot/u);
+      assert.equal(peer.resolveDraft(profileId).sections.context.values["warningThreshold"], 76);
+      const other = createRemoteProfilePeer(await service.connect("user"));
+      await other.openDraft(profileId);
+      assert.equal(other.getContextFollowSourceId?.(profileId), parentId);
+      assert.equal(other.getContextSourceKind?.(profileId), "follow");
+      assert.equal(other.resolveDraft(profileId).sections.context.values["warningThreshold"], 76);
+    } finally {
+      try {
+        disposeUi?.();
+      } finally {
+        await service.close();
+      }
+    }
   },
 );

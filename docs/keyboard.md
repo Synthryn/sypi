@@ -128,6 +128,14 @@ At 60 columns or fewer, the profile settings header uses two rows: Preview,
 Search and Close above Models, MCP and Grants. These controls remain available
 by pointer or Tab followed by Enter without publishing or discarding the draft.
 
+The Context section and **Context follow source ID** search result show the
+current draft's actual source: live follow, frozen snapshot or local/configured.
+Typing a different source ID is only a requested target until **Context follow**
+is applied; inspecting or searching never applies it. Freeze retains the current
+resolved policy without continuing to follow the source. Save ALL persists the
+draft; another client's unsaved draft is separate. A peer without source
+provenance reports it unavailable rather than treating typed input as current.
+
 ## Plugin commands and execution order
 
 In **Search**, type `@commands review` or `/review`. Submitting an exact

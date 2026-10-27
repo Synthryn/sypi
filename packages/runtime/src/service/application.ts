@@ -1277,6 +1277,8 @@ function resolvedView(
       catalog.getPluginConfigurationFollowSourceId(clientId, profileId) ?? null,
     instructionsSourceKind: catalog.getInstructionsSourceKind(clientId, profileId) ?? "none",
     instructionsFollowSourceId: catalog.getInstructionsFollowSourceId(clientId, profileId) ?? null,
+    contextSourceKind: catalog.getContextSourceKind(clientId, profileId) ?? "none",
+    contextFollowSourceId: catalog.getContextFollowSourceId(clientId, profileId) ?? null,
     skillsSourceKind: catalog.getSkillsSourceKind(clientId, profileId) ?? "none",
     skillsFollowSourceId: catalog.getSkillsFollowSourceId(clientId, profileId) ?? null,
     hasUnsavedChanges: catalog.hasUnsavedChanges(clientId, profileId),

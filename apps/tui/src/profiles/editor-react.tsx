@@ -131,6 +131,8 @@ export interface ProfileAppearancePreview {
 
 export interface ProfileEditorPeer extends Partial<McpContextPeer> {
   readonly getMcpContextHistory?: () => McpContextHistory;
+  getContextSourceKind?: RemoteProfilePeer["getContextSourceKind"];
+  getContextFollowSourceId?: RemoteProfilePeer["getContextFollowSourceId"];
   setContextSettings?: RemoteProfilePeer["setContextSettings"];
   setContextSource?: RemoteProfilePeer["setContextSource"];
   openProfileEditor?: RemoteProfilePeerWithTransfer["openProfileEditor"];
@@ -1536,6 +1538,13 @@ export function createProfileEditor(
       const searchSkills = settingsSearchOpen
         ? searchProfile?.sections.skills?.values["selectedSkillIds"]
         : undefined;
+      const contextSourceVisible = settingsSearchOpen || compactSection === "context";
+      const contextSourceKind = contextSourceVisible
+        ? peer.getContextSourceKind?.(identity.id)
+        : undefined;
+      const contextFollowSourceId = contextSourceVisible
+        ? peer.getContextFollowSourceId?.(identity.id)
+        : undefined;
       let searchContext: ContextSettings | undefined;
       if (settingsSearchOpen && searchProfile?.sections.context) {
         try {
@@ -1630,10 +1639,11 @@ export function createProfileEditor(
                   },
                   {
                     ...PROFILE_SETTING_FIELDS.contextSource,
-                    value: contextSource.snapshot.value
-                      ? `Requested: ${contextSource.snapshot.value}; effective target unavailable`
-                      : "No pending follow source ID; effective target unavailable",
-                    source: "Current follow-target projection unavailable",
+                    value:
+                      contextSourceKind === undefined
+                        ? "Unavailable"
+                        : (contextFollowSourceId ?? "No follow source"),
+                    source: sectionSourceLabel(contextSourceKind, contextFollowSourceId),
                   },
                 ]
               : []),
@@ -2415,6 +2425,9 @@ export function createProfileEditor(
               >
                 <Stack direction="column" gap={0}>
                   <Text text="Context · changes are drafts until Save ALL profile changes" />
+                  <Text
+                    text={`Current Context source: ${sectionSourceLabel(contextSourceKind, contextFollowSourceId)}`}
+                  />
                   <Text
                     text={`Effective: ${JSON.stringify(contextSettings(resolved?.sections.context?.values ?? {}))}`}
                   />
