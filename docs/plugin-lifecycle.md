@@ -114,7 +114,9 @@ surviving packages before retiring the removed bytes. A survivor-readiness refus
 keeps the prior durable graph and unrelated registrations; the removed package's
 new availability is still withdrawn. Other profiles retain their enabled packages.
 Old admitted graph leases continue to protect every referenced artifact and may
-keep uninstall incomplete until their owners release them. A later explicit retry
+keep uninstall incomplete until their owners release them. A package can belong
+to that graph even when none of its model tools was selected; an empty tool
+selection is not proof that its artifact has no live lease. A later explicit retry
 can finish without restarting or replaying that work. Repeated withdrawal revokes
 old approvals and interrupts prepared plans without publishing an unprepared
 replacement revision for an already absent package.

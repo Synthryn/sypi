@@ -1,0 +1,234 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { expect, it } from "vitest";
+import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
+import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
+import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
+import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
+import { portableContributionMode } from "../../packages/runtime/src/plugins/runtime.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
+import { notification, object, result } from "../helpers/service-provider-rpc.ts";
+import { makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
+
+function optionalSchemas(body: ControlObject): ControlObject[] {
+  const tools = body["tools"];
+  if (!Array.isArray(tools)) throw new Error("Provider request omitted tool catalogue");
+  return tools.map(object).filter((tool) => {
+    const schema = object(tool["input_schema"]);
+    const properties = object(schema["properties"]);
+    return (
+      Object.hasOwn(properties, "progressNote") ||
+      (Object.hasOwn(properties, "source") &&
+        Object.hasOwn(properties, "text") &&
+        Object.hasOwn(properties, "id"))
+    );
+  });
+}
+
+it("one admitted optional composition preserves run ownership", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-workflow-composition-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  for (const id of ["composition", "plain"]) {
+    expect(
+      store.create(
+        {
+          id,
+          displayName: id,
+          revision: "initial",
+          sections: {
+            authReferences: { local: { credentialReference: "account", modelReference: "model" } },
+            pluginConfiguration: {
+              local: {
+                hostSelections: {
+                  loop: { kind: "core" },
+                  tools:
+                    id === "plain"
+                      ? []
+                      : [
+                          {
+                            origin: "local:sypi-goal",
+                            packageId: "goal",
+                            contributionId: "goal-checkpoint",
+                          },
+                          {
+                            origin: "local:sypi-memory",
+                            packageId: "memory",
+                            contributionId: "memory.write",
+                          },
+                        ],
+                },
+              },
+            },
+          },
+        },
+        [],
+      ),
+    ).toEqual([]);
+  }
+  let holdNext = false;
+  let entered: (() => void) | undefined;
+  let release: (() => void) | undefined;
+  const started = new Promise<void>((accept) => {
+    entered = accept;
+  });
+  const held = new Promise<void>((accept) => {
+    release = accept;
+  });
+  const requests: ControlObject[] = [];
+  const app = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    provider: {
+      kind: "messages",
+      label: "Offline composition",
+      credentialReference: "account",
+      modelReference: "model",
+      selection: {
+        accountId: "account",
+        apiKey: "synthetic-composition-key",
+        model: "synthetic-model",
+      },
+      maxOutputTokens: 64,
+      fetcher: async (_url, init) => {
+        if (typeof init?.body !== "string") throw new Error("Missing provider request body");
+        requests.push(object(JSON.parse(init.body)));
+        if (holdNext) {
+          holdNext = false;
+          entered?.();
+          await held;
+        }
+        const events = [
+          {
+            type: "message_start",
+            message: {
+              id: "composition-response",
+              type: "message",
+              role: "assistant",
+              model: "synthetic-model",
+              content: [],
+              usage: { input_tokens: 1, output_tokens: 0 },
+            },
+          },
+          {
+            type: "message_delta",
+            delta: { stop_reason: "end_turn", stop_sequence: null },
+            usage: { output_tokens: 0 },
+          },
+          { type: "message_stop" },
+        ];
+        return new Response(
+          events
+            .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      },
+    },
+  });
+  const client = await connectPrivateLocalService({
+    socketPath: app.socketPath,
+    credentialPath: app.credentialPaths.user,
+  });
+  const peer = createRemoteProfilePeer(client);
+  const plugins = createPluginClient(client, portableContributionMode);
+  let sequence = 0;
+  let latestSubmissionId = "";
+  const rpc = async (method: string, params: ControlObject) =>
+    object(
+      result(
+        parseRpcEnvelope(
+          await client.sendFrame(encodeRpcRequest(method, `composition-${++sequence}`, params)),
+        ),
+      ),
+    );
+  const submit = async () => {
+    const opened = await rpc("client.runtime.open", {});
+    latestSubmissionId = `turn-${++sequence}`;
+    return rpc("client.session.submit", {
+      sequenceId: latestSubmissionId,
+      selectionRevision: opened["selectionRevision"],
+      payload: { text: "Composition control" },
+    });
+  };
+  const complete = async () => {
+    const terminal = notification(client, "runtime.session.terminal");
+    expect(await submit()).toMatchObject({ status: "admitted" });
+    expect(await terminal).toMatchObject({ params: { status: "completed" } });
+  };
+  try {
+    await peer.openWorkspace();
+    await peer.selectProfile("plain");
+    await complete();
+    expect(requests).toHaveLength(1);
+    expect(optionalSchemas(requests[0] ?? {})).toEqual([]);
+    await peer.selectProfile("composition");
+    const artifacts: Record<string, string> = {};
+    for (const name of ["goal", "memory", "plan"]) {
+      const artifactPath = resolve(".cache", "catalog", `sypi-${name}-0.1.0.tgz`);
+      const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
+      artifacts[name] = sha256;
+      const review = await rpc("client.plugins.review", { artifactPath, sha256 });
+      await rpc("client.plugins.approve", { reviewId: review["reviewId"] });
+    }
+    expect(requests).toHaveLength(1);
+    // Installation changed profile/package revisions; explicitly reopen this fixture's draft.
+    await peer.discardDraft("composition");
+    await peer.loadDraft("composition");
+    holdNext = true;
+    const terminal = notification(client, "runtime.session.terminal");
+    expect(await submit()).toMatchObject({ status: "admitted" });
+    await started;
+    const admitted = requests[1];
+    expect(admitted).toBeDefined();
+    if (!admitted) throw new Error("Composition was not dispatched");
+    const schemas = optionalSchemas(admitted);
+    expect(schemas).toHaveLength(2);
+    const heldSubmissionId = latestSubmissionId;
+    await peer.selectProfile("plain");
+    const removal = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
+    expect(removal.status).toBe("removal-incomplete");
+    expect(removal.remaining.length).toBeGreaterThan(0);
+    expect(removal.remaining.every((reason) => reason.startsWith("generation lease "))).toBe(true);
+    release?.();
+    expect(await terminal).toMatchObject({ params: { status: "completed" } });
+    expect(await plugins.removePlugin("local:sypi-plan", "plan", "drain", true)).toMatchObject({
+      status: "removed",
+      remaining: [],
+    });
+    await peer.discardDraft("plain");
+    await peer.loadDraft("plain");
+    await complete();
+    expect(requests).toHaveLength(3);
+    expect(optionalSchemas(requests[2] ?? {})).toEqual([]);
+    await peer.selectProfile("composition");
+    expect(await peer.getAdmissionMetadata?.(heldSubmissionId)).toMatchObject({
+      profileId: "composition",
+      completion: "completed",
+    });
+    process.stdout.write(
+      JSON.stringify({
+        evidence: "optional-composition",
+        artifacts,
+        selectedToolSchemas: schemas.length,
+        optionalSchemaBytes: Buffer.byteLength(JSON.stringify(schemas)),
+        providerCalls: requests.length,
+        profileAfterSwitch: "plain",
+      }) + "\n",
+    );
+  } finally {
+    release?.();
+    await client.close();
+    await app.waitForActiveDispatches();
+    await app.close();
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 40000);
