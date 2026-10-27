@@ -2424,7 +2424,7 @@ export function createProfileEditor(
                 style={{ layout: { height: { kind: "cells", value: Math.max(5, rows - 16) } } }}
               >
                 <Stack direction="column" gap={0}>
-                  <Text text="Context · changes are drafts until Save ALL profile changes" />
+                  <Text text="Context · changes are drafts used by this client's next message; Save ALL shares them" />
                   <Text
                     text={`Current Context source: ${sectionSourceLabel(contextSourceKind, contextFollowSourceId)}`}
                   />
@@ -4060,7 +4060,7 @@ export function createProfileEditor(
             revisionLines && revisionLines.every((line) => line !== null)
               ? `\nProfile revisions (in returned order):\n${revisionLines.join("\n")}`
               : "\nProfile revisions unavailable";
-          instructionPreviewMetadata = `Settings revision ${result["settingsRevision"]}`;
+          instructionPreviewMetadata = `Settings revision ${result["settingsRevision"]} · used by this client's next message; sent and queued messages keep their captured instructions`;
           instructionPreviewStatus = "Snapshot only · server checks each read";
         } else instructionPreviewStatus = "Instruction preview unavailable";
       } catch {

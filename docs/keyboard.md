@@ -128,6 +128,13 @@ At 60 columns or fewer, the profile settings header uses two rows: Preview,
 Search and Close above Models, MCP and Grants. These controls remain available
 by pointer or Tab followed by Enter without publishing or discarding the draft.
 
+Profile edits are drafts for the client that made them. That client's next
+message already uses its unsaved draft, which **Preview composed instructions**
+shows exactly. Other clients and later sessions keep using the saved profile
+until **Save ALL profile changes**. Messages already sent or queued keep the
+instructions and settings captured when they were admitted; editing never
+rewrites running work.
+
 The Context section and **Context follow source ID** search result show the
 current draft's actual source: live follow, frozen snapshot or local/configured.
 Typing a different source ID is only a requested target until **Context follow**

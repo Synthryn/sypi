@@ -261,3 +261,96 @@ it("instruction preview uses actual permitted sources without admitting work", a
     rmSync(directory, { recursive: true, force: true });
   }
 }, 10_000);
+
+it("unsaved instruction drafts apply to that client's next admission only", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-instruction-boundary-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const sent: unknown[] = [];
+  let application: PrivateRuntimeApplication | undefined;
+  const clients: PrivateLocalConnection[] = [];
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider: {
+        kind: "responses",
+        label: "Boundary control",
+        credentialReference: "credential",
+        modelReference: "model-reference",
+        selection: { accountId: "account", apiKey: "dummy-key", model: "model" },
+        fetcher: async (_url, init) => {
+          if (typeof init?.body !== "string") throw new Error("provider request body is not text");
+          sent.push(object(JSON.parse(init.body))["instructions"]);
+          return new Response(
+            'event: response.completed\ndata: {"type":"response.completed","response":{"id":"boundary","status":"completed","output":[]}}\n\n',
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        },
+      },
+    });
+    const started = application;
+    const connect = async () => {
+      const connection = await connectPrivateLocalService({
+        clientInstanceId: "private-user",
+        socketPath: started.socketPath,
+        credentialPath: started.credentialPaths.user,
+      });
+      clients.push(connection);
+      return connection;
+    };
+    const editor = await connect();
+    const observer = await connect();
+    const profileId = object(result(await rpc(editor, "client.runtime.open", {}))["profile"])["id"];
+    if (typeof profileId !== "string") throw new Error("missing profile");
+    await rpc(editor, "client.profile.instructions.set", { profileId, text: "Saved guidance." });
+    expect(result(await rpc(editor, "client.profile.save", { profileId }))["result"]).toMatchObject(
+      {
+        status: "saved",
+      },
+    );
+    await rpc(editor, "client.profile.instructions.set", { profileId, text: "Unsaved guidance." });
+    const submit = async (connection: PrivateLocalConnection, sequenceId: string) => {
+      const terminal = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("terminal unavailable")), 2500);
+        const unsubscribe = connection.onFrame((bytes) => {
+          const notice = parseRpcEnvelope(bytes);
+          if (notice.kind === "notification" && notice.method === "runtime.session.terminal") {
+            clearTimeout(timer);
+            unsubscribe();
+            resolve();
+          }
+        });
+      });
+      expect(
+        result(
+          await rpc(connection, "client.session.submit", {
+            sequenceId,
+            payload: { text: "Apply guidance." },
+            selectionRevision: result(await rpc(connection, "client.runtime.open", {}))[
+              "selectionRevision"
+            ],
+          }),
+        ),
+      ).toMatchObject({ status: "admitted" });
+      await terminal;
+    };
+    await submit(observer, "boundary-observer");
+    await submit(editor, "boundary-editor");
+    const editorPreview = result(
+      await rpc(editor, "client.profile.instructions.preview", { profileId }),
+    );
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toContain("Saved guidance.");
+    expect(sent[0]).not.toContain("Unsaved guidance.");
+    expect(sent[1]).toBe(editorPreview["instructions"]);
+    expect(sent[1]).toContain("Unsaved guidance.");
+  } finally {
+    for (const client of clients) await client.close();
+    await application?.waitForActiveDispatches();
+    await application?.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 10_000);
