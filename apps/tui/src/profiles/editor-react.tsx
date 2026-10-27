@@ -100,6 +100,11 @@ import {
   type ContextSettings,
 } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import { selectSidebarModules } from "../shell/sidebar-layout.ts";
+import {
+  PROFILE_SETTING_FIELDS,
+  profileSettingDefinition,
+  type ProfileSettingDefinition,
+} from "./setting-catalogue.ts";
 import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
@@ -270,19 +275,6 @@ interface ProviderBindingChoice {
   readonly label: string;
   readonly binding: ConfiguredProviderBinding;
 }
-
-const CONTEXT_SEARCH_FIELDS = [
-  ["warningThreshold", "Context warning threshold"],
-  ["compaction", "Context compaction policy"],
-  ["boundary", "Context request boundary"],
-  ["method", "Context compaction method"],
-] as const;
-const SIDEBAR_SEARCH_FIELDS = [
-  ["visible", "Runtime context visibility"],
-  ["side", "Runtime context side"],
-  ["expanded", "Runtime context expansion"],
-] as const;
-const INDICATOR_SEARCH_FIELDS = ["contextUsage", "subscriptionUsage"] as const;
 
 function themeValue(profile: ResolvedProfile | null): string {
   const value = profile?.sections.appearance.values["theme"];
@@ -680,6 +672,14 @@ export function createProfileEditor(
     | "skills" = "appearance";
   let optionalAppearanceOpen = false;
   let settingsSearchOpen = false;
+  let pendingSettingInspection:
+    | Readonly<{
+        field: ProfileSettingDefinition;
+        profileId: string;
+        revision: number;
+        current: () => boolean;
+      }>
+    | undefined;
   let settingsSearchGeneration = 0;
   let settingsSearchQueryRevision = 0;
   let settingsSearchSelection: string | undefined;
@@ -687,19 +687,9 @@ export function createProfileEditor(
   const settingsSearch = new TextInputController({ maxLength: 128 });
   const settingsSearchAttachment = createInputAttachment(settingsSearch);
   const settingsSearchResults = new ListController({ items: [], controlled: true });
-  type SearchField = {
-    id: string;
-    label: string;
-    section:
-      | "appearance"
-      | "authReferences"
-      | "pluginConfiguration"
-      | "instructions"
-      | "context"
-      | "skills";
-    value: string;
-    source: string;
-    color?: AppearanceColorRole;
+  type SearchField = ProfileSettingDefinition & {
+    readonly value: string;
+    readonly source: string;
   };
   const emptySearchFields: readonly SearchField[] = [];
   let searchFields: readonly SearchField[] = emptySearchFields;
@@ -1557,84 +1547,61 @@ export function createProfileEditor(
       searchFields = settingsSearchOpen
         ? [
             {
-              id: "name",
-              label: "Profile name",
-              section: "appearance",
+              ...PROFILE_SETTING_FIELDS.name,
               value: draftName.snapshot.value,
               source: "Draft name · effective name provenance unavailable",
             },
-            ...(
-              [
-                ["theme", "Dark appearance"],
-                ["contrast", "High contrast"],
-                ["spacing", "Compact spacing"],
-                ["textDisplay", "ASCII text"],
-              ] as const
-            ).map(([id, label]) => ({
-              id,
-              label,
-              section: "appearance" as const,
-              value:
-                typeof searchProfile?.sections.appearance.values[id] === "string"
-                  ? searchProfile.sections.appearance.values[id]
-                  : "unavailable",
-              source: sourceLabel(
-                identity,
-                searchProfile?.sections.appearance.provenance[`/${id}`],
-              ),
-            })),
-            ...INDICATOR_SEARCH_FIELDS.map((id) => {
-              const value = searchProfile?.sections.appearance.values[id];
+            ...PROFILE_SETTING_FIELDS.appearance.map((field) => {
+              const value = searchProfile?.sections.appearance.values[field.id];
               return {
-                id,
-                label:
-                  id === "contextUsage"
-                    ? "Context usage indicator"
-                    : "Subscription usage indicator",
-                section: "appearance" as const,
+                ...field,
+                value: typeof value === "string" ? value : "unavailable",
+                source: sourceLabel(
+                  identity,
+                  searchProfile?.sections.appearance.provenance[`/${field.id}`],
+                ),
+              };
+            }),
+            ...PROFILE_SETTING_FIELDS.indicators.map((field) => {
+              const value = searchProfile?.sections.appearance.values[field.id];
+              return {
+                ...field,
                 value: !searchProfile
                   ? "unavailable"
                   : typeof value === "string"
                     ? value
-                    : id === "contextUsage"
+                    : field.id === "contextUsage"
                       ? "show (default)"
                       : "hide (default)",
                 source: sourceLabel(
                   identity,
-                  searchProfile?.sections.appearance.provenance[`/${id}`],
+                  searchProfile?.sections.appearance.provenance[`/${field.id}`],
                 ),
               };
             }),
-            ...APPEARANCE_COLOR_ROLES.map((color) => ({
-              id: `color.${color}`,
-              label: `Appearance color ${color}`,
-              section: "appearance" as const,
-              color,
+            ...PROFILE_SETTING_FIELDS.colors.map((field) => ({
+              ...field,
               value:
-                appearanceColor(searchProfile, color) ||
+                appearanceColor(searchProfile, field.color) ||
                 "theme default · resolved color unavailable",
               source: sourceLabel(
                 identity,
-                searchProfile?.sections.appearance.provenance[`/colors/${color}`],
+                searchProfile?.sections.appearance.provenance[`/colors/${field.color}`],
               ),
             })),
-            ...(["credentialReference", "modelReference"] as const).map((id) => ({
-              id,
-              label: id === "credentialReference" ? "Credential reference" : "Model reference",
-              section: "authReferences" as const,
-              value:
-                typeof searchProfile?.sections.authReferences.values[id] === "string"
-                  ? searchProfile.sections.authReferences.values[id]
-                  : "unavailable",
-              source: sourceLabel(
-                identity,
-                searchProfile?.sections.authReferences.provenance[`/${id}`],
-              ),
-            })),
+            ...PROFILE_SETTING_FIELDS.authReferences.map((field) => {
+              const value = searchProfile?.sections.authReferences.values[field.id];
+              return {
+                ...field,
+                value: typeof value === "string" ? value : "unavailable",
+                source: sourceLabel(
+                  identity,
+                  searchProfile?.sections.authReferences.provenance[`/${field.id}`],
+                ),
+              };
+            }),
             {
-              id: "instructions",
-              label: "Profile instructions",
-              section: "instructions",
+              ...PROFILE_SETTING_FIELDS.instructions,
               value: "Instruction contents are not shown in search",
               source: sourceLabel(
                 identity,
@@ -1643,22 +1610,18 @@ export function createProfileEditor(
             },
             ...(searchProfile?.sections.context && peer.setContextSettings
               ? [
-                  ...CONTEXT_SEARCH_FIELDS.map(([key, label]) => ({
-                    id: `context.${key}`,
-                    label,
-                    section: "context" as const,
+                  ...PROFILE_SETTING_FIELDS.context.map((field) => ({
+                    ...field,
                     value: searchContext
-                      ? String(searchContext[key])
+                      ? String(searchContext[field.key])
                       : "unavailable (invalid Context policy)",
                     source: sourceLabel(
                       identity,
-                      searchProfile.sections.context?.provenance[`/${key}`],
+                      searchProfile.sections.context?.provenance[`/${field.key}`],
                     ),
                   })),
                   {
-                    id: "context.summaryPrompt",
-                    label: "Context summary prompt",
-                    section: "context" as const,
+                    ...PROFILE_SETTING_FIELDS.contextPrompt,
                     value: "Prompt contents are not shown in search",
                     source: sourceLabel(
                       identity,
@@ -1666,9 +1629,7 @@ export function createProfileEditor(
                     ),
                   },
                   {
-                    id: "context.source",
-                    label: "Context follow source ID",
-                    section: "context" as const,
+                    ...PROFILE_SETTING_FIELDS.contextSource,
                     value: contextSource.snapshot.value
                       ? `Requested: ${contextSource.snapshot.value}; effective target unavailable`
                       : "No pending follow source ID; effective target unavailable",
@@ -1679,9 +1640,7 @@ export function createProfileEditor(
             ...(searchProfile?.sections.skills && peer.setSkillsSelection
               ? [
                   {
-                    id: "skills.selectedSkillIds",
-                    label: "Profile selected Skill IDs",
-                    section: "skills" as const,
+                    ...PROFILE_SETTING_FIELDS.skills,
                     value:
                       Array.isArray(searchSkills) &&
                       searchSkills.every((value) => typeof value === "string")
@@ -1695,15 +1654,15 @@ export function createProfileEditor(
                 ]
               : []),
             ...(guarded && searchSidebarState?.profileId === identity.id
-              ? SIDEBAR_SEARCH_FIELDS.map(([key, label]) => ({
-                  id: `sidebar.${key}`,
-                  label,
-                  section: "appearance" as const,
-                  value: searchSidebar ? String(searchSidebar.preference[key]) : "unavailable",
+              ? PROFILE_SETTING_FIELDS.sidebar.map((field) => ({
+                  ...field,
+                  value: searchSidebar
+                    ? String(searchSidebar.preference[field.key])
+                    : "unavailable",
                   source: sourceLabel(
                     identity,
                     searchSidebarState.sidebar.status === "ready"
-                      ? (searchSidebarState.sidebar.provenance[`/sidebar/modules/0/${key}`] ??
+                      ? (searchSidebarState.sidebar.provenance[`/sidebar/modules/0/${field.key}`] ??
                           searchSidebarState.sidebar.provenance["/sidebar/modules"] ??
                           searchSidebarState.sidebar.provenance["/sidebar"])
                       : undefined,
@@ -1713,40 +1672,33 @@ export function createProfileEditor(
             ...(
               [
                 [
-                  "appearance",
-                  "Appearance follow source ID",
+                  PROFILE_SETTING_FIELDS.sources.appearance,
                   peer.getAppearanceFollowSourceId?.(identity.id),
                   peer.getAppearanceSourceKind?.(identity.id),
                 ],
                 [
-                  "authReferences",
-                  "Auth reference follow source ID",
+                  PROFILE_SETTING_FIELDS.sources.authReferences,
                   peer.getAuthReferencesFollowSourceId?.(identity.id),
                   peer.getAuthReferencesSourceKind?.(identity.id),
                 ],
                 [
-                  "pluginConfiguration",
-                  "Plugin configuration follow source ID",
+                  PROFILE_SETTING_FIELDS.sources.pluginConfiguration,
                   peer.getPluginConfigurationFollowSourceId?.(identity.id),
                   peer.getPluginConfigurationSourceKind?.(identity.id),
                 ],
                 [
-                  "instructions",
-                  "Instructions follow source ID",
+                  PROFILE_SETTING_FIELDS.sources.instructions,
                   peer.getInstructionsFollowSourceId?.(identity.id),
                   peer.getInstructionsSourceKind?.(identity.id),
                 ],
                 [
-                  "skills",
-                  "Skills follow source ID",
+                  PROFILE_SETTING_FIELDS.sources.skills,
                   peer.getSkillsFollowSourceId?.(identity.id),
                   peer.getSkillsSourceKind?.(identity.id),
                 ],
               ] as const
-            ).map(([section, label, sourceId, sourceKind]) => ({
-              id: `${section}.source`,
-              label,
-              section,
+            ).map(([field, sourceId, sourceKind]) => ({
+              ...field,
               value: sourceId ?? "No follow source / unavailable",
               source: sectionSourceLabel(sourceKind, sourceId),
             })),
@@ -3708,7 +3660,14 @@ export function createProfileEditor(
     },
   });
 
-  async function loadProfile(statusAfterLoad?: string): Promise<void> {
+  let profileRead: Promise<void> | undefined;
+  function loadProfile(statusAfterLoad?: string): Promise<void> {
+    const pending = readProfile(statusAfterLoad);
+    profileRead = pending;
+    return pending;
+  }
+
+  async function readProfile(statusAfterLoad?: string): Promise<void> {
     clearInstructionPreview();
     if (profileState !== "available") {
       resolved = null;
@@ -4983,6 +4942,22 @@ export function createProfileEditor(
     initialState: null,
     render: (_state, context) => {
       reconcileSettings();
+      const inspection = pendingSettingInspection;
+      pendingSettingInspection = undefined;
+      if (
+        inspection &&
+        inspection.current() &&
+        inspection.profileId === identity.id &&
+        inspection.revision === selectionRevision &&
+        !settingsSearchOpen &&
+        canSearchSettings()
+      ) {
+        // Consume a user navigation only after the host has adopted this presentation.
+        settingsSearchGeneration++;
+        settingsSearch.setValue(inspection.field.label);
+        settingsSearchSelection = inspection.field.id;
+        settingsSearchOpen = true;
+      }
       reconcileProfileOrigins();
       settingsColumns = context?.viewport.columns ?? 80;
       const editor = source.render(source.getSnapshot(), context);
@@ -5151,6 +5126,22 @@ export function createProfileEditor(
         refresh();
       }
     }
+  }
+
+  function canSearchSettings(): boolean {
+    return (
+      !disposed &&
+      !closed &&
+      !editorMutationBlocked() &&
+      !saving &&
+      !closePromptOpen &&
+      !deletePromptOpen &&
+      !profilesOpen &&
+      !appearanceColorRoleOpen &&
+      isConnected() &&
+      resolved?.profileId === identity.id &&
+      profileState === "available"
+    );
   }
 
   const settingsActions: Record<string, SettingsAction> = {
@@ -5471,19 +5462,7 @@ export function createProfileEditor(
       }
     },
     "profile.search.open": () => {
-      if (
-        editorMutationBlocked() ||
-        saving ||
-        closePromptOpen ||
-        deletePromptOpen ||
-        profilesOpen ||
-        appearanceColorRoleOpen ||
-        !isConnected() ||
-        !resolved ||
-        resolved.profileId !== identity.id ||
-        profileState !== "available"
-      )
-        return;
+      if (!canSearchSettings()) return;
       settingsSearchGeneration++;
       settingsSearchSelection = undefined;
       settingsSearch.setValue("");
@@ -6089,6 +6068,40 @@ export function createProfileEditor(
       refresh();
     },
     // Native hosts validate each supplied command/node/route against this live projection.
+    get profileId(): string {
+      return identity.id;
+    },
+    settingsSearchAvailable: canSearchSettings,
+    async whenReady(expectedProfileId: string): Promise<boolean> {
+      const pending = profileRead;
+      const revision = selectionRevision;
+      if (pending) await pending;
+      return (
+        pending === profileRead &&
+        revision === selectionRevision &&
+        identity.id === expectedProfileId &&
+        canSearchSettings()
+      );
+    },
+    inspectSetting(fieldId: string, expectedProfileId: string, current: () => boolean): boolean {
+      const field = profileSettingDefinition(fieldId);
+      if (!field || identity.id !== expectedProfileId || settingsSearchOpen || !canSearchSettings())
+        return false;
+      if (
+        (field.capability === "context" && !peer.setContextSettings) ||
+        (field.capability === "skills" && !peer.setSkillsSelection) ||
+        (field.capability === "sidebar" && !guarded)
+      )
+        return false;
+      pendingSettingInspection = {
+        field,
+        profileId: identity.id,
+        revision: selectionRevision,
+        current,
+      };
+      refresh();
+      return true;
+    },
     getActionOrigins(): readonly Readonly<{ commandId: string; nodeId: string }>[] {
       reconcileSettings();
       reconcileProfileOrigins();
@@ -7617,6 +7630,7 @@ export function createProfileEditor(
     },
     dispose(): void {
       clearInstructionPreview();
+      pendingSettingInspection = undefined;
       disposed = true;
       deletionPreparation = undefined;
       selectionRevision++;

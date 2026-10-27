@@ -28,6 +28,14 @@ import {
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import type { ProfileEditorPeer } from "../profiles/editor.tsx";
 
+export interface GlobalSearchSettingField {
+  readonly id: string;
+  readonly label: string;
+  readonly section: string;
+  readonly available: boolean;
+  readonly navigate: () => void | Promise<void>;
+}
+
 export interface GlobalSearchContext {
   readonly connectionId: string;
   readonly profileId: string;
@@ -51,13 +59,7 @@ export function createGlobalSearch(options: {
     readonly navigate: () => void | Promise<void>;
     readonly invokeWithText?: (text: string) => void | Promise<void>;
   }[];
-  readonly getSettingsFields?: () => readonly {
-    readonly id: string;
-    readonly label: string;
-    readonly section: string;
-    readonly available: boolean;
-    readonly navigate: () => void | Promise<void>;
-  }[];
+  readonly getSettingsFields?: () => readonly GlobalSearchSettingField[];
   readonly onSelectSetting?: (
     navigate: () => void | Promise<void>,
     context: GlobalSearchContext,

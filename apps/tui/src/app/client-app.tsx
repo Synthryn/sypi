@@ -23,7 +23,15 @@ import {
   type TextProps,
 } from "sytui/ui";
 import { collectSceneNodeIds, resolveViewportTree } from "@sytui/jsx";
-import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
+import {
+  createGlobalSearch,
+  type GlobalSearchContext,
+  type GlobalSearchSettingField,
+} from "./global-search.tsx";
+import {
+  PROFILE_SETTING_DEFINITIONS,
+  type ProfileSettingDefinition,
+} from "../profiles/setting-catalogue.ts";
 import type {
   RecordedSessionLibrary,
   RecordedLibraryContext,
@@ -1078,6 +1086,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let globalSearch: ReturnType<typeof createGlobalSearch> | undefined;
   let unsubscribeGlobalSearch: (() => void) | undefined;
   let globalSearchGeneration = 0;
+  let globalSettingFields: readonly GlobalSearchSettingField[] | undefined;
+  let globalSettingsAvailable = false;
+  let globalSettingsLookup: { owner: GlobalSearchContext } | undefined;
+  let globalSettingsFailure: Readonly<{ owner: GlobalSearchContext; message: string }> | undefined;
   let globalSearchCommands: string[] = [];
   let globalSearchInvokerNodes: ReadonlySet<string> = new Set();
   let selectingSearchProfile = false;
@@ -2858,6 +2870,89 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     return pluginPaletteCommands;
   }
 
+  function supportsGlobalSetting(field: ProfileSettingDefinition): boolean {
+    const peer = options.profilePeer;
+    if (field.capability === "context") return typeof peer.setContextSettings === "function";
+    if (field.capability === "skills") return typeof peer.setSkillsSelection === "function";
+    if (field.capability === "sidebar")
+      return (
+        typeof peer.openProfileEditor === "function" &&
+        typeof peer.setSidebarLayout === "function" &&
+        typeof peer.saveProfileEditor === "function" &&
+        typeof peer.discardProfileEditor === "function" &&
+        typeof peer.getProfileEditorState === "function"
+      );
+    return true;
+  }
+
+  function currentGlobalSettingFields(): readonly GlobalSearchSettingField[] {
+    globalSettingsAvailable =
+      globalSearchContext().connected &&
+      (!editorCreated || editorClosed || editor.settingsSearchAvailable());
+    globalSettingFields ??= PROFILE_SETTING_DEFINITIONS.map((field) => ({
+      id: field.id,
+      label: field.label,
+      section: field.section,
+      get available() {
+        return globalSettingsAvailable && supportsGlobalSetting(field);
+      },
+      navigate: () => {
+        void inspectProfileSetting(field.id);
+      },
+    }));
+    return globalSettingFields;
+  }
+
+  async function inspectProfileSetting(fieldId: string): Promise<void> {
+    const captured = globalSearchContext();
+    if (!captured.connected) return;
+    const lookup = { owner: captured };
+    globalSettingsLookup = lookup;
+    globalSettingsFailure = undefined;
+    invalidate();
+    try {
+      await prepareProfileEditor();
+      if (globalSettingsLookup !== lookup || !sameSearchContext(captured)) return;
+      if (editorClosed) createEditor();
+      const instance = editor;
+      if (instance.profileId !== captured.profileId)
+        instance.updateSelectedProfile(runtimeSnapshot.profile);
+      lookup.owner = globalSearchContext();
+      const ready = await instance.whenReady(captured.profileId);
+      if (
+        globalSettingsLookup !== lookup ||
+        instance !== editor ||
+        !sameSearchContext(lookup.owner)
+      )
+        return;
+      closeGlobalSearch();
+      detachSavedUsage();
+      returnToSessionWhenSettled = false;
+      view = "profiles";
+      if (ready) {
+        const presentationOwner = globalSearchContext();
+        instance.inspectSetting(
+          fieldId,
+          captured.profileId,
+          () =>
+            instance === editor && !globalSearch?.isOpen() && sameSearchContext(presentationOwner),
+        );
+      }
+      invalidate();
+    } catch {
+      if (globalSettingsLookup === lookup && sameSearchContext(lookup.owner))
+        globalSettingsFailure = {
+          owner: lookup.owner,
+          message: "Profile settings could not be opened; no settings were saved.",
+        };
+    } finally {
+      if (globalSettingsLookup === lookup) {
+        globalSettingsLookup = undefined;
+        invalidate();
+      }
+    }
+  }
+
   function showGlobalSearch(
     input?: UIActionContext,
     initialQuery?: string,
@@ -2873,6 +2968,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       selectingSearchProfile
     )
       return;
+    globalSearchGeneration++;
     if (!globalSearch) {
       globalSearch = createGlobalSearch({
         invokerId: globalSearchInvokerId,
@@ -2882,6 +2978,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         },
         getContext: globalSearchContext,
         getNavigationCommands: searchNavigationCommands,
+        getSettingsFields: currentGlobalSettingFields,
+        onSelectSetting: (navigate, captured) => {
+          if (!sameSearchContext(captured)) return;
+          return navigate();
+        },
         getCapturedEntries: () => runtimeSnapshot.transcript,
         onSelectCapturedEntry: (entry, captured) => {
           if (!sameSearchContext(captured) || !runtimeSnapshot.transcript.includes(entry)) return;
@@ -3084,7 +3185,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     );
     editorCreated = true;
     unsubscribeEditor = editor.source.subscribe(() => {
-      closeGlobalSearch();
+      // Only an open palette needs withdrawal; hidden load progress is not a new navigation.
+      if (globalSearch?.isOpen()) closeGlobalSearch();
       invalidate();
     });
     refreshProfileActions();
@@ -3936,21 +4038,31 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               </Stack>
             );
           };
-          if (
-            view !== "session" ||
-            recordedLibrary ||
-            admissionPreview ||
-            modelBrowser ||
-            mcpSettingsOpen ||
-            !visibleUsage
-          ) {
+          const usageForView =
+            view === "session" &&
+            !recordedLibrary &&
+            !admissionPreview &&
+            !modelBrowser &&
+            !mcpSettingsOpen
+              ? visibleUsage
+              : undefined;
+          const settingsStatus = globalSettingsLookup
+            ? sameSearchContext(globalSettingsLookup.owner)
+              ? "Opening profile settings"
+              : "Discarding earlier settings lookup"
+            : globalSettingsFailure && sameSearchContext(globalSettingsFailure.owner)
+              ? globalSettingsFailure.message
+              : undefined;
+          if (!usageForView && !settingsStatus) {
             contentSnapshot = renderView(childContext);
             return contentSnapshot;
           }
-
-          const usageLines = visibleUsage.calls.map((call) =>
-            displayAppearanceText(transientUsageLine(call), selectedPalette?.textDisplay),
-          );
+          const usageLines = usageForView
+            ? usageForView.calls.map((call) =>
+                displayAppearanceText(transientUsageLine(call), selectedPalette?.textDisplay),
+              )
+            : [];
+          if (settingsStatus) usageLines.unshift(settingsStatus);
           const usageRows = usageLines.reduce(
             (rows, line) =>
               rows + Math.max(1, Math.ceil(line.length / Math.max(1, childViewport.columns))),

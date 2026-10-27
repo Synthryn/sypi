@@ -187,8 +187,12 @@ Unavailable or invalid projections are identified instead of inventing stored
 values; existing display defaults are labeled.
 The Context follow-source field distinguishes requested input from its currently
 unavailable effective target. Show section does not focus or edit a field; use Tab
-or click within that section. Global `@settings` has no field producer yet: use
-**Profiles → Search profile settings** instead.
+or click within that section. **Search → @settings** finds these same supported
+profile fields and opens their value/source inspector without saving or submitting.
+Full and Minimal share this route. Loading remains responsive; navigation or an
+owner change discards a pending lookup. Dynamic model, MCP, grant and reviewer
+settings are not yet individual global field results; use their named settings
+pages instead.
 
 | Group                   | Actions and route after Profiles                                                                                                                                                                           | Full keyboard | Full pointer | Minimal keyboard | Minimal pointer |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------------ | ---------------- | --------------- |
