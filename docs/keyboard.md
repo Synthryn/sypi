@@ -135,6 +135,14 @@ until **Save ALL profile changes**. Messages already sent or queued keep the
 instructions and settings captured when they were admitted; editing never
 rewrites running work.
 
+Appearance settings expose **Previous/Next registered layout** for currently
+eligible plugin layouts. **Place layout left/right**, **Move layout earlier/later**
+and **Hide layout** edit this profile draft through the same controls for pointer
+and keyboard. Save ALL publishes; Discard restores saved preferences. Retired or
+replaced registrations must be selected again before editing. Hiding a layout
+never uninstalls its package or grants authority. The JSON control remains for
+advanced placement; independent rail sizing is separate.
+
 The Context section and **Context follow source ID** search result show the
 current draft's actual source: live follow, frozen snapshot or local/configured.
 Typing a different source ID is only a requested target until **Context follow**

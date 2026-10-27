@@ -1,5 +1,13 @@
 /** @jsxImportSource @sytui/react */
 import { isPluginSlotSelections } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
+import type {
+  ContributionSnapshot,
+  ContributionRecord,
+} from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
+import {
+  changeLayoutPreference,
+  type LayoutPreferenceAction,
+} from "./plugin-layout-preferences.ts";
 
 import {
   createControllerSource,
@@ -130,6 +138,7 @@ export interface ProfileAppearancePreview {
 }
 
 export interface ProfileEditorPeer extends Partial<McpContextPeer> {
+  getLayoutSnapshot?(profileId: string): ContributionSnapshot | undefined;
   readonly getMcpContextHistory?: () => McpContextHistory;
   getContextSourceKind?: RemoteProfilePeer["getContextSourceKind"];
   getContextFollowSourceId?: RemoteProfilePeer["getContextFollowSourceId"];
@@ -727,6 +736,8 @@ export function createProfileEditor(
   const contextPrompt = new TextInputController({ multiline: true, maxLength: 16384 });
   const contextSource = new TextInputController({ maxLength: 256 });
   const layoutSelection = new TextInputController();
+  let selectedLayout: ContributionRecord | undefined;
+  let layoutRecords: readonly ContributionRecord[] = [];
   const authReferencesSourceId = new TextInputController();
   const pluginConfigurationSourceId = new TextInputController();
   const instructionsSourceId = new TextInputController();
@@ -1538,6 +1549,12 @@ export function createProfileEditor(
       const searchSkills = settingsSearchOpen
         ? searchProfile?.sections.skills?.values["selectedSkillIds"]
         : undefined;
+      const layoutSnapshot = showAppearanceControls
+        ? peer.getLayoutSnapshot?.(identity.id)
+        : undefined;
+      layoutRecords = (layoutSnapshot?.records ?? []).filter(
+        (record) => record.state === "eligible" && record.descriptor.kind === "layout",
+      );
       const contextSourceVisible = settingsSearchOpen || compactSection === "context";
       const contextSourceKind = contextSourceVisible
         ? peer.getContextSourceKind?.(identity.id)
@@ -2608,6 +2625,56 @@ export function createProfileEditor(
                       ]}
                       {...compactInputProps}
                     />
+                    <Text text="Registered plugin layouts · placement only, never installation or permission" />
+                    <Stack direction="row" gap={1}>
+                      <Button
+                        id={profileActionId("profile.layout.previous")}
+                        commandId="profile.layout.previous"
+                        label="Previous registered layout"
+                        disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
+                      />
+                      <Button
+                        id={profileActionId("profile.layout.next")}
+                        commandId="profile.layout.next"
+                        label="Next registered layout"
+                        disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
+                      />
+                    </Stack>
+                    <Text
+                      text={
+                        selectedLayout
+                          ? `Selected layout: ${selectedLayout.key.origin}/${selectedLayout.key.packageId}/${selectedLayout.key.contributionId}`
+                          : "Select a registered layout to place or reorder it"
+                      }
+                    />
+                    <Stack direction="row" gap={1}>
+                      {(
+                        [
+                          ["left", "Place layout left"],
+                          ["right", "Place layout right"],
+                          ["earlier", "Move layout earlier"],
+                          ["later", "Move layout later"],
+                          ["remove", "Hide layout"],
+                        ] as const
+                      ).map(([action, label]) => (
+                        <Button
+                          key={action}
+                          id={profileActionId(`profile.layout.${action}`)}
+                          commandId={`profile.layout.${action}`}
+                          label={label}
+                          disabled={
+                            !canUpdateAppearanceSettings ||
+                            !selectedLayout ||
+                            !layoutRecords.some(
+                              (record) =>
+                                record.registrationId === selectedLayout?.registrationId &&
+                                record.revision === selectedLayout?.revision &&
+                                record.key.generation === selectedLayout?.key.generation,
+                            )
+                          }
+                        />
+                      ))}
+                    </Stack>
                     <Text
                       text={`Plugin layout (SyPi-owned): ${JSON.stringify(resolved?.sections.appearance.values["hostLayout"] ?? [])}`}
                     />
@@ -6314,6 +6381,59 @@ export function createProfileEditor(
         "Appearance color reset · Save to publish",
       );
     },
+    choosePluginLayout(direction: "previous" | "next"): void {
+      if (editorMutationBlocked() || saving || !layoutRecords.length) return;
+      const selected = selectedLayout;
+      const index = layoutRecords.findIndex(
+        (record) =>
+          record.registrationId === selected?.registrationId &&
+          record.revision === selected?.revision &&
+          record.key.generation === selected?.key.generation,
+      );
+      const next =
+        index < 0
+          ? direction === "next"
+            ? 0
+            : layoutRecords.length - 1
+          : (index + (direction === "next" ? 1 : -1) + layoutRecords.length) % layoutRecords.length;
+      selectedLayout = layoutRecords[next];
+      refresh();
+    },
+    async changePluginLayout(action: LayoutPreferenceAction): Promise<void> {
+      if (editorMutationBlocked() || saving || !selectedLayout) return;
+      const selected = selectedLayout;
+      const live = peer
+        .getLayoutSnapshot?.(identity.id)
+        ?.records.find(
+          (record) =>
+            record.state === "eligible" &&
+            record.descriptor.kind === "layout" &&
+            record.registrationId === selected.registrationId &&
+            record.revision === selected.revision &&
+            record.key.generation === selected.key.generation,
+        );
+      if (!live) {
+        status = "Selected layout was retired or changed; select a current registration";
+        refresh();
+        return;
+      }
+      const current: unknown = resolved?.sections.appearance.values["hostLayout"] ?? [];
+      if (!isPluginSlotSelections(current)) {
+        status = "Invalid plugin layout preferences; draft kept";
+        refresh();
+        return;
+      }
+      try {
+        const next = changeLayoutPreference(current, live.key, action);
+        await updateOptionalAppearance(
+          { updates: { hostLayout: next } },
+          "Plugin layout updated · Save to publish",
+        );
+      } catch (error) {
+        status = error instanceof Error ? error.message : "Plugin layout update failed";
+        refresh();
+      }
+    },
     async applyPluginLayout(): Promise<void> {
       let value: unknown;
       try {
@@ -7595,6 +7715,8 @@ export function createProfileEditor(
     },
     updateSelectedProfile(next: ProfileEditorIdentity): void {
       if (disposed || closed) return;
+      selectedLayout = undefined;
+      layoutRecords = [];
       closeSettings();
       sidebarOpen = false;
       sidebarMenuOpen = false;

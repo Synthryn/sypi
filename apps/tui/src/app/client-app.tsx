@@ -868,6 +868,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const editorPeer: ProfileEditorPeer = {
     ...options.profilePeer,
     getMcpContextHistory,
+    getLayoutSnapshot(profileId) {
+      return !disposed &&
+        transportAvailable &&
+        runtimeSnapshot.connection === "connected" &&
+        profileId === runtimeSnapshot.profile.id
+        ? contributionReplacement?.snapshot
+        : undefined;
+    },
     saveDraft(profileId) {
       requireKnownDestinationDraft(profileId);
       return options.profilePeer.saveDraft(profileId);
@@ -4844,6 +4852,33 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       if (!disposed) editor.followAuthReferencesSource();
     },
     "profile.layout.apply": () => (disposed ? undefined : editor.applyPluginLayout()),
+    ...Object.fromEntries(
+      (["previous", "next"] as const).map((direction) => [
+        `profile.layout.${direction}`,
+        (input?: UIActionContext) => {
+          if (
+            !disposed &&
+            input &&
+            currentProfileInput(editor, `profile.layout.${direction}`, input)
+          )
+            editor.choosePluginLayout(direction);
+        },
+      ]),
+    ),
+    ...Object.fromEntries(
+      (["left", "right", "earlier", "later", "remove"] as const).map((operation) => [
+        `profile.layout.${operation}`,
+        (input?: UIActionContext) => {
+          if (
+            !disposed &&
+            input &&
+            currentProfileInput(editor, `profile.layout.${operation}`, input)
+          )
+            return editor.changePluginLayout(operation);
+          return undefined;
+        },
+      ]),
+    ),
     "profile.authReferences.binding.choose": (context?: UIActionContext) =>
       !disposed && context ? editor.selectProviderBindingChoice(context) : undefined,
     "profile.authReferences.binding.use": () =>

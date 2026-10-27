@@ -6708,6 +6708,8 @@ export async function startPrivateRuntimeApplication(
             if (value !== undefined) local[name] = value;
             if (patch.clear?.includes(name)) Reflect.deleteProperty(local, name);
           }
+          if (updates?.hostLayout !== undefined)
+            local["hostLayout"] = updates.hostLayout as unknown as PatchValue;
           const nextAppearance = { ...appearance };
           if (Object.keys(local).length === 0) Reflect.deleteProperty(nextAppearance, "local");
           else nextAppearance.local = local;
