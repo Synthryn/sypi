@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import {
   encodeRpcResponse,
@@ -48,7 +49,11 @@ async function bounded<T>(request: Promise<T>, phase: string, deadlineMs = 5000)
   }
 }
 
-async function fixture(mode: "full" | "minimal", viewport: (typeof viewports)[number]) {
+async function fixture(
+  mode: "full" | "minimal",
+  viewport: (typeof viewports)[number],
+  capturedCount = 1,
+) {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-main-sidebar-"));
   let application: Awaited<ReturnType<typeof startPrivateRuntimeApplication>> | undefined;
   let raw: PrivateLocalConnection | undefined;
@@ -231,15 +236,24 @@ async function fixture(mode: "full" | "minimal", viewport: (typeof viewports)[nu
     const runtime = {
       ...initial.runtime,
       projection: projection.projection,
-      transcript: [
-        {
-          id: "layout-history",
-          kind: "assistant" as const,
-          status: "running" as const,
-          title: "assistant",
-          content: "Conversation retained across saved sidebar changes",
-        },
-      ],
+      transcript:
+        capturedCount === 1
+          ? [
+              {
+                id: "layout-history",
+                kind: "assistant" as const,
+                status: "running" as const,
+                title: "assistant",
+                content: "Conversation retained across saved sidebar changes",
+              },
+            ]
+          : Array.from({ length: capturedCount }, (_, index) => ({
+              id: `layout-history-${index}`,
+              kind: "assistant" as const,
+              status: index === capturedCount - 1 ? ("running" as const) : ("completed" as const),
+              title: "assistant",
+              content: `Captured entry ${String(index).padStart(2, "0")}`,
+            })),
     };
     workspace = createClientWorkspace({
       initialSnapshot: runtime,
@@ -509,8 +523,9 @@ async function withFixture(
   mode: "full" | "minimal",
   viewport: (typeof viewports)[number],
   run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>,
+  capturedCount = 1,
 ): Promise<void> {
-  const f = await fixture(mode, viewport);
+  const f = await fixture(mode, viewport, capturedCount);
   let failed = false;
   let primaryFailure: unknown;
   try {
@@ -844,6 +859,83 @@ void test(
         );
         assert.ok(f.renderer.screen.getByRole("button", { name: "Approvals" }).node?.bounds);
       });
+    }
+  },
+);
+
+void test(
+  "saved sidebar and workspace navigation preserve the transcript reading anchor",
+  { timeout: 15_000 },
+  async () => {
+    for (const viewport of viewports) {
+      await withFixture(
+        "full",
+        viewport,
+        async (f) => {
+          const click = async (name: string) => {
+            const result = await f.renderer.user.clickTarget(
+              f.renderer.screen.getByRole("button", { name }),
+            );
+            assert.equal(result.ok, true, `${name}\n${f.renderer.screen.captureText()}`);
+            await f.renderer.user.idle();
+          };
+          const firstPaintedEntry = () => {
+            const painted = f.renderer.screen.captureText();
+            const match = painted.match(/Captured entry \d{2}/u);
+            assert.ok(match, painted);
+            return match[0];
+          };
+          const composer = f.renderer.screen.getByRole("textbox", { name: "Message input" });
+          assert.equal((await f.renderer.user.clickTarget(composer)).ok, true);
+          assert.equal((await f.renderer.user.fill("Keep my place in this conversation")).ok, true);
+          await click("Earlier entries");
+          const beforeKeyboard = firstPaintedEntry();
+          assert.equal((await f.renderer.user.keyboard({ key: "Enter" })).ok, true);
+          await f.renderer.user.idle();
+          assert.notEqual(firstPaintedEntry(), beforeKeyboard);
+          assert.match(f.renderer.screen.captureText(), /Reading /u);
+          assert.doesNotMatch(f.renderer.screen.captureText(), /Captured entry 09/u);
+          const anchor = firstPaintedEntry();
+          const owner = f.workspace.session.snapshot;
+          assert.ok(owner);
+
+          await f.edit(layout(true, "right"));
+          await f.refreshAfter(await f.save());
+          assert.equal(firstPaintedEntry(), anchor);
+          await click("Profiles");
+          await waitForNativeWorkspace(
+            f.workspace,
+            f.renderer,
+            () => {
+              const field = f.renderer.screen.queryByRole("textbox", { name: "Profile name" });
+              return !!field?.node?.bounds && !field.node.state.disabled;
+            },
+            "current profile editor field",
+          );
+          await click("Session");
+          await waitForNativeWorkspace(
+            f.workspace,
+            f.renderer,
+            () =>
+              !!f.renderer.screen.queryByRole("textbox", { name: "Message input" })?.node?.bounds &&
+              f.renderer.screen.captureText().includes(anchor),
+            "retained transcript reading page",
+          );
+          await f.edit(layout(false, "left"));
+          await f.refreshAfter(await f.save());
+          assert.equal(firstPaintedEntry(), anchor);
+          assert.match(f.renderer.screen.captureText(), /Reading /u);
+          assert.equal(
+            f.renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+            "Keep my place in this conversation",
+          );
+          assert.deepEqual(f.workspace.session.snapshot, owner);
+          await click("Follow live tail");
+          assert.match(f.renderer.screen.captureText(), /Live /u);
+          assert.match(f.renderer.screen.captureText(), /Captured entry 09/u);
+        },
+        10,
+      );
     }
   },
 );
