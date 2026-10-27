@@ -8114,12 +8114,16 @@ export async function startPrivateRuntimeApplication(
           const submissionId = params["submissionId"];
           const effectId = params["effectId"];
           return serializeQueue(async () => {
+            // The pin must target the session whose original was authorized, even if the
+            // user switches profiles while the lookup awaits.
+            const owner = session;
             const original = await readRetainedOriginal(submissionId, effectId);
-            if (!original) return response(call, { status: "unavailable" });
+            if (!original || session !== owner) return response(call, { status: "unavailable" });
             if (original.expired) return response(call, { status: "expired" });
-            const submission = await journal.readUserSubmission(session.identity, submissionId);
+            const submission = await journal.readUserSubmission(owner.identity, submissionId);
             const effect = submission?.effects.find((item) => item.effectId === effectId);
-            if (!submission || !effect) return response(call, { status: "unavailable" });
+            if (!submission || !effect || session !== owner)
+              return response(call, { status: "unavailable" });
             const store = createOriginalStore({
               directory: join(stateDirectory, "originals"),
               scope: submission.scope,
