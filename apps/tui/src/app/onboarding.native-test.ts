@@ -10,6 +10,7 @@ import { connectPrivateLocalService } from "../../../../packages/client/src/loca
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 import { createOnboarding } from "./onboarding.tsx";
 
 for (const presentation of ["full", "minimal"] as const) {
@@ -713,6 +714,64 @@ void test(
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
+    }
+  },
+);
+
+void test(
+  "first run never repeats a profile creation whose outcome is unknown",
+  { timeout: 20_000 },
+  async () => {
+    const service = await recordedServiceFixture("onboarding-unknown", "client.runtime.open");
+    let onboarding: ReturnType<typeof createOnboarding> | undefined;
+    let renderer: ReturnType<typeof testRender> | undefined;
+    try {
+      const initial = await service.peer.openWorkspace();
+      let creates = 0;
+      const createProfile = service.peer.createProfile.bind(service.peer);
+      const peer = Object.assign(Object.create(service.peer) as typeof service.peer, {
+        async createProfile(...args: Parameters<typeof createProfile>) {
+          creates++;
+          await createProfile(...args);
+          // The runtime created it, but the acknowledgment is lost.
+          throw new Error("transport closed");
+        },
+      });
+      onboarding = createOnboarding({
+        initial,
+        peer,
+        commandPeer: {
+          setCommandApprovalMode: async () => {
+            throw new Error("unexpected");
+          },
+        },
+        onFinish: () => {},
+      });
+      renderer = testRender(onboarding.source, {
+        viewport: { columns: 100, rows: 40 },
+        actions: onboarding.actions,
+      });
+      const view = renderer;
+      await view.user.idle();
+      assert.ok(
+        (await view.user.clickTarget(view.screen.getByRole("button", { name: "General" }))).ok,
+      );
+      await waitForNativeWorkspace(
+        onboarding,
+        view,
+        () => view.screen.captureText().includes("outcome unknown"),
+        "unknown creation outcome",
+      );
+      assert.equal(creates, 1);
+      for (const name of ["General", "Review", "Planning", "Blank", "Import file"])
+        assert.equal(view.screen.queryByRole("button", { name }), null, name);
+      assert.ok(view.screen.queryByRole("button", { name: /^Use / }));
+      assert.ok(view.screen.getByRole("button", { name: "Skip this step" }));
+      assert.equal(creates, 1);
+    } finally {
+      if (renderer) assert.equal(renderer.dispose().ok, true);
+      onboarding?.dispose();
+      await service.close();
     }
   },
 );

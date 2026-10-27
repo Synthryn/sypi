@@ -42,6 +42,10 @@ export function createOnboarding(options: {
   let pending = false;
   let disposed = false;
   let generation = 0;
+  // A failed create/import call may still have created a profile; never repeat it blindly.
+  let creationUnknown = false;
+  const creationUnknownMessage =
+    "Profile creation outcome unknown: a profile may have been created. Choose an existing profile below or check Profiles; SyPi did not retry.";
   let status = "";
   let importPreview: ExternalImportPreview | undefined;
   let importScrollRow = 0;
@@ -121,7 +125,14 @@ export function createOnboarding(options: {
     status = "";
   }
   async function choose(starter?: Starter) {
-    const result = await peer.createProfile(starter ?? "Blank", starter);
+    if (creationUnknown) return;
+    let result: Awaited<ReturnType<typeof peer.createProfile>>;
+    try {
+      result = await peer.createProfile(starter ?? "Blank", starter);
+    } catch {
+      creationUnknown = true;
+      throw new Error(creationUnknownMessage);
+    }
     if (result.status !== "created")
       throw new Error("Profile creation was refused; choose a different name in Profiles.");
     profileId = result.profile.id;
@@ -193,8 +204,15 @@ export function createOnboarding(options: {
   }
   async function confirmImport() {
     const preview = importPreview;
-    if (!preview) return;
-    const imported = await peer.importProfile(preview.document, "Imported", preview.servers);
+    if (!preview || creationUnknown) return;
+    let imported: Awaited<ReturnType<typeof peer.importProfile>>;
+    try {
+      imported = await peer.importProfile(preview.document, "Imported", preview.servers);
+    } catch {
+      creationUnknown = true;
+      importPreview = undefined;
+      throw new Error(creationUnknownMessage);
+    }
     profileId = imported.profile.id;
     // Servers remain disabled until separately reviewed in MCP settings.
     for (const server of preview.servers) {
@@ -279,7 +297,7 @@ export function createOnboarding(options: {
                   ? "Your last-used profile was deleted. The fallback has no credential binding. Select a profile or create a new one; no other profile's credentials are borrowed."
                   : "Choose your first profile. Starters do not grant permissions without your confirmation. Profile configuration isolation is not OS filesystem isolation.",
               )}
-              {options.initial.onboarding === "profile-deleted"
+              {options.initial.onboarding === "profile-deleted" || creationUnknown
                 ? profiles.map((profile) =>
                     button(
                       `Use ${profile.label}${profiles.some((other) => other.id !== profile.id && other.label === profile.label) ? ` (${profile.id})` : ""}`,
@@ -293,16 +311,20 @@ export function createOnboarding(options: {
                     ),
                   )
                 : null}
-              {(["General", "Review", "Planning"] as const).map((starter) =>
-                button(starter, () => choose(starter)),
-              )}
-              {button("Blank", () => choose())}
-              {paragraph("Import file path")}
-              <Input label="Import file path" controller={path} disabled={pending} />
-              {button("Import file", () => importFile())}
-              {button("Preview external configuration", () => importFile(true))}
-              {paragraph(
-                "External formats: instruction text file, MCP JSON (mcpServers), or skills directory. Skill text is copied into instructions; scripts and assets are unsupported. Secrets are referenced, never copied.",
+              {creationUnknown ? null : (
+                <>
+                  {(["General", "Review", "Planning"] as const).map((starter) =>
+                    button(starter, () => choose(starter)),
+                  )}
+                  {button("Blank", () => choose())}
+                  {paragraph("Import file path")}
+                  <Input label="Import file path" controller={path} disabled={pending} />
+                  {button("Import file", () => importFile())}
+                  {button("Preview external configuration", () => importFile(true))}
+                  {paragraph(
+                    "External formats: instruction text file, MCP JSON (mcpServers), or skills directory. Skill text is copied into instructions; scripts and assets are unsupported. Secrets are referenced, never copied.",
+                  )}
+                </>
               )}
             </>
           ) : null}
