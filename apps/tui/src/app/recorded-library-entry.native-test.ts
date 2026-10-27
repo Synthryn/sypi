@@ -1,6 +1,8 @@
+import { sessionCatalogFixture } from "../../../../tests/helpers/session-catalog.ts";
+import type { SessionCatalogQuery } from "../../../../packages/protocol/src/session-catalog.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { testRender, type ComponentTestRenderer } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
 import type {
   RemoteProfilePeer,
@@ -129,10 +131,10 @@ function fixture(
       ...(pageRecordedAdmissions ? { pageRecordedAdmissions } : {}),
       ...(paging
         ? {
-            pageRecordedSessions: (cursor?: string) =>
+            pageSessionCatalog: (_query: SessionCatalogQuery, cursor?: string) =>
               new Promise<RemoteRecordedSessionPage>((resolve) =>
                 requests.push({ cursor, resolve }),
-              ),
+              ).then(sessionCatalogFixture),
           }
         : {}),
       listReportedModels: async () => {
@@ -159,7 +161,7 @@ function fixture(
       },
     },
   });
-  let renderer: ReturnType<typeof testRender>;
+  let renderer: ComponentTestRenderer;
   try {
     renderer = testRender(workspace.source, {
       viewport: { columns: 120, rows: 44 },
@@ -380,10 +382,13 @@ void test("workspace recorded identities preserve drafts and current task cancel
       await current.click("button", "Previous");
       assert.equal(requests[2]?.cursor, undefined);
       await current.settle(2, "first");
-      await current.click("textbox", "Filter identities on this page");
+      await current.click("textbox", "Search session titles");
       assert.ok((await renderer.user.fill("absent")).ok);
       await current.idle();
-      assert.match(renderer.screen.captureText(), /No identities match on this page/u);
+      assert.equal(
+        renderer.screen.queryByRole("listitem", { name: /stored-runtime.*first/u }),
+        null,
+      );
       assert.equal(requests.length, 3);
       workspace.receiveNotification(
         encodeRpcNotification("runtime.session.progress", {
@@ -415,7 +420,7 @@ void test("workspace recorded identities preserve drafts and current task cancel
       assert.equal(requests.length, 4, "owner replacement must not auto-refresh");
       await current.click("button", "Refresh");
       await current.settle(4, "current-owner");
-      await current.click("textbox", "Filter identities on this page");
+      await current.click("textbox", "Search session titles");
       assert.ok((await renderer.user.fill("current")).ok);
       await current.idle();
       if (mode === "full") {
@@ -437,8 +442,7 @@ void test("workspace recorded identities preserve drafts and current task cancel
       ]);
       assert.match(renderer.screen.captureText(), /Stop pending/u);
       assert.equal(
-        renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }).node
-          ?.value,
+        renderer.screen.getByRole("textbox", { name: "Search session titles" }).node?.value,
         "current",
       );
       assert.deepEqual(current.effects, []);

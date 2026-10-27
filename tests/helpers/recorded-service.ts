@@ -6,31 +6,36 @@ import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
 } from "../../packages/client/src/local-connection.ts";
-import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
-import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
+import {
+  createRemoteProfilePeer,
+  type RemoteProfilePeerWithTransfer,
+} from "../../packages/client/src/remote-profile-peer.ts";
+import {
+  encodeRpcRequest,
+  parseRpcEnvelope,
+  type RpcEnvelope,
+} from "../../packages/protocol/src/rpc-envelope.ts";
 import type { EventHistoryIdentity } from "../../packages/protocol/src/event-contract.ts";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
-import { openJournal } from "../../packages/runtime/src/storage/journal.ts";
+import { openJournal, type PrivateJournal } from "../../packages/runtime/src/storage/journal.ts";
 
 // Real sockets and persistence are intentional: these readers must enforce caller authority
 // without launching provider work. Keep feature-specific records and expectations in each test.
+export interface RecordedServiceFixture {
+  readonly stateDirectory: string;
+  readonly workspaceDirectory: string;
+  readonly identity: EventHistoryIdentity;
+  readonly peer: RemoteProfilePeerWithTransfer;
+  readonly journal: PrivateJournal;
+  readonly connect: (principal: "user" | "model" | "plugin") => Promise<PrivateLocalConnection>;
+  readonly rpc: (connection: PrivateLocalConnection, params: ControlObject) => Promise<RpcEnvelope>;
+  close(): Promise<void>;
+}
 export async function recordedServiceFixture(
   name: string,
   method: string,
-): Promise<{
-  stateDirectory: string;
-  workspaceDirectory: string;
-  identity: EventHistoryIdentity;
-  peer: ReturnType<typeof createRemoteProfilePeer>;
-  journal: Awaited<ReturnType<typeof openJournal>>;
-  connect: (principal: "user" | "model" | "plugin") => Promise<PrivateLocalConnection>;
-  rpc: (
-    connection: PrivateLocalConnection,
-    params: ControlObject,
-  ) => Promise<ReturnType<typeof parseRpcEnvelope>>;
-  close(): Promise<void>;
-}> {
+): Promise<RecordedServiceFixture> {
   const root = mkdtempSync(join(realpathSync(tmpdir()), `sypi-${name}-`));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");

@@ -1,3 +1,5 @@
+import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
+import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../protocol/src/session-catalog.ts";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -196,5 +198,125 @@ it("private recorded-session pages preserve scope without replay", async () => {
     for (const client of clients) await client.close();
     await application.close();
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("private user session metadata cannot be changed by model or plugin principals", async () => {
+  const f = await recordedServiceFixture("session-metadata", "client.session.metadata.update");
+  try {
+    if (!f.peer.pageSessionCatalog || !f.peer.updateSessionMetadata || !f.peer.getSessionMetadata)
+      throw new Error("session catalogue peer unavailable");
+    const identity = { ...f.identity, sessionId: "recorded-metadata" };
+    const target = {
+      identity,
+      clientId: "original-client",
+      submissionId: "saved",
+      profileId: "saved-profile",
+    };
+    await f.journal.admit({ scope: target, payload: { text: "do not send this to a provider" } });
+    await f.journal.conversation.appendRecord({
+      ...target,
+      recordId: "user",
+      kind: "user-message",
+      content: { text: "retained private content" },
+    });
+    await f.journal.recordIntent(target, "unknown", { operation: "never replay" });
+    const sequence = await f.journal.lastSequence();
+    const before = await f.journal.readSubmission(target);
+    const params = {
+      sessionId: identity.sessionId,
+      expectedRevision: "0",
+      values: { title: "Named session", pinned: true, archived: false },
+    };
+    for (const principal of ["model", "plugin"] as const) {
+      const connection = await f.connect(principal);
+      expect(await f.rpc(connection, params)).toMatchObject({
+        kind: "response",
+        error: { code: -32001 },
+      });
+      expect(
+        parseRpcEnvelope(
+          await connection.sendFrame(
+            encodeRpcRequest("client.session.catalog.page", `catalogue-${principal}`, {
+              query: { ...DEFAULT_SESSION_CATALOG_QUERY },
+            }),
+          ),
+        ),
+      ).toMatchObject({ kind: "response", error: { code: -32001 } });
+    }
+    for (const principal of ["model", "plugin"] as const) {
+      const connection = await f.connect(principal);
+      expect(
+        parseRpcEnvelope(
+          await connection.sendFrame(
+            encodeRpcRequest("client.session.metadata.get", `metadata-read-${principal}`, {
+              sessionId: identity.sessionId,
+            }),
+          ),
+        ),
+      ).toMatchObject({ kind: "response", error: { code: -32001 } });
+    }
+    const first = await f.peer.pageSessionCatalog(DEFAULT_SESSION_CATALOG_QUERY);
+    expect(
+      first.sessions.map((row) => ({ identity: row.identity, metadata: row.metadata })),
+    ).toEqual([
+      { identity, metadata: { title: null, pinned: false, archived: false, revision: "0" } },
+    ]);
+    const user = await f.connect("user");
+    expect(await f.rpc(user, { ...params, runtimeId: "foreign" })).toMatchObject({
+      kind: "response",
+      error: { code: -32602 },
+    });
+    expect(await f.peer.updateSessionMetadata(identity.sessionId, "0", params.values)).toEqual({
+      status: "updated",
+      metadata: { title: "Named session", pinned: true, archived: false, revision: "1" },
+    });
+    expect(
+      await f.peer.updateSessionMetadata(identity.sessionId, "0", {
+        title: "Overwrite",
+        pinned: false,
+        archived: true,
+      }),
+    ).toEqual({
+      status: "conflict",
+      metadata: { title: "Named session", pinned: true, archived: false, revision: "1" },
+    });
+    const named = await f.peer.pageSessionCatalog({
+      ...DEFAULT_SESSION_CATALOG_QUERY,
+      title: "NAMED",
+      pinnedOnly: true,
+    });
+    expect(named.sessions.map((row) => row.identity)).toEqual([identity]);
+    expect(JSON.stringify(named)).not.toContain("retained private content");
+    const archived = await f.peer.updateSessionMetadata(identity.sessionId, "1", {
+      title: "Named session",
+      pinned: true,
+      archived: true,
+    });
+    expect(archived.status).toBe("updated");
+    expect((await f.peer.pageSessionCatalog(DEFAULT_SESSION_CATALOG_QUERY)).sessions).toEqual([]);
+    expect(
+      (
+        await f.peer.pageSessionCatalog({ ...DEFAULT_SESSION_CATALOG_QUERY, view: "archived" })
+      ).sessions.map((row) => row.identity),
+    ).toEqual([identity]);
+    expect(await f.peer.getSessionMetadata(identity.sessionId)).toEqual({
+      title: "Named session",
+      pinned: true,
+      archived: true,
+      revision: "2",
+    });
+    expect(await f.journal.lastSequence()).toBe(sequence);
+    expect(await f.journal.readSubmission(target)).toEqual(before);
+    expect(
+      (
+        await f.journal.pageSessionCatalog(
+          { runtimeId: identity.runtimeId, historyId: identity.historyId, clientId: null },
+          { ...DEFAULT_SESSION_CATALOG_QUERY, view: "archived" },
+        )
+      ).sessions[0]?.metadata,
+    ).toEqual({ title: "Named session", pinned: true, archived: true, revision: "2" });
+  } finally {
+    await f.close();
   }
 });

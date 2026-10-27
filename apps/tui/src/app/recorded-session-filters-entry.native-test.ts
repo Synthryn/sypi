@@ -1,3 +1,4 @@
+import { sessionCatalogFixture } from "../../../../tests/helpers/session-catalog.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as eventHandoff } from "node:timers/promises";
@@ -101,8 +102,8 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
       presentationMode: mode,
       profilePeer: {
         ...createProfileEditorPeer(catalog, "saved-session-filter-entry"),
-        async pageRecordedSessions() {
-          return { sessions: [stored], nextCursor: null, truncated: false };
+        async pageSessionCatalog() {
+          return sessionCatalogFixture({ sessions: [stored], nextCursor: null, truncated: false });
         },
         pageFilteredRecordedSessions(filter) {
           return new Promise<FilterPage>((resolve) => requests.push({ filter, resolve }));

@@ -1,4 +1,18 @@
 import {
+  getSessionMetadata,
+  createSessionCatalogSchema,
+  SESSION_CATALOG_SCHEMA_OBJECTS,
+  querySessionCatalog,
+  sessionCatalogRevision,
+  updateSessionMetadata,
+  type SessionCatalogCohort,
+  type SessionCatalogPosition,
+} from "./session-catalog.ts";
+import type {
+  SessionCatalogQuery,
+  SessionMetadataValues,
+} from "../../../protocol/src/session-catalog.ts";
+import {
   createChildSchema,
   recoverChildren,
   insertChildAdmission,
@@ -63,7 +77,8 @@ const CHILD_FORMAT = "journal-candidate-v7-child-work";
 const CONVERSATION_FORMAT = "conversation-records-v1";
 const MAX_SEQUENCE_DIGITS = 128;
 export const MAX_JOURNAL_DISCOVERY_RESULTS = 64;
-const JOURNAL_SCHEMA_VERSION = 7;
+const CATALOG_FORMAT = "journal-candidate-v8-session-catalogue";
+const JOURNAL_SCHEMA_VERSION = 8;
 const LATEST_ADMISSION_INDEX = "journal_submissions_session_latest_v1";
 
 /** Reuse journal_meta's format gate: binary rollback never authorizes a store downgrade. */
@@ -86,7 +101,9 @@ export function assertJournalSchemaVersion(
                 ? 6
                 : format === CHILD_FORMAT
                   ? 7
-                  : undefined;
+                  : format === CATALOG_FORMAT
+                    ? 8
+                    : undefined;
   if (version === undefined || version > supported)
     throw new Error(
       `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
@@ -100,7 +117,7 @@ export function upgradeJournalSchema(database: Database): void {
       | { value: string }
       | undefined;
     const version = assertJournalSchemaVersion(row?.value);
-    if (version === 7) return;
+    if (version === 8) return;
     if (version === 1)
       database.exec(`CREATE INDEX ${LATEST_ADMISSION_INDEX} ON journal_submissions(
       runtime_id, history_id, client_id, session_id,
@@ -136,8 +153,9 @@ export function upgradeJournalSchema(database: Database): void {
     if (version < 4) createGrantSchema(database);
     if (version < 5) createGrantSettingsSchema(database);
     if (version < 6) createCompactionSchema(database);
-    createChildSchema(database);
-    database.exec(`UPDATE journal_meta SET value = '${CHILD_FORMAT}' WHERE key = 'format'`);
+    if (version < 7) createChildSchema(database);
+    createSessionCatalogSchema(database);
+    database.exec(`UPDATE journal_meta SET value = '${CATALOG_FORMAT}' WHERE key = 'format'`);
   });
 }
 
@@ -321,6 +339,24 @@ export interface JournalTransition {
 }
 
 export type JournalCommand =
+  | {
+      readonly type: "session-metadata-read";
+      readonly scope: JournalSessionDiscoveryScope;
+      readonly identity: EventHistoryIdentity;
+    }
+  | {
+      readonly type: "session-catalog-page";
+      readonly scope: JournalSessionDiscoveryScope;
+      readonly query: SessionCatalogQuery;
+      readonly position: SessionCatalogPosition | null;
+    }
+  | {
+      readonly type: "session-metadata-update";
+      readonly scope: JournalSessionDiscoveryScope;
+      readonly identity: EventHistoryIdentity;
+      readonly expectedRevision: string;
+      readonly values: SessionMetadataValues;
+    }
   | { readonly type: "child-store"; readonly command: ChildStoreCommand }
   | { readonly type: "grant-store"; readonly command: GrantStoreCommand }
   | {
@@ -880,17 +916,15 @@ function pageSessions(
 const invalidFilteredSessionIdentifierSQL = (column: string) =>
   `(typeof(${column}) <> 'text' OR sypi_session_filter_identifier_v1(CAST(${column} AS BLOB)) <> 1)`;
 
-function pageFilteredSessions(
+function sessionCatalogCohort(
   database: Database,
   scope: JournalSessionDiscoveryScope,
-  unverifiedFilter: SessionFilter,
   sequenceCut: string | null,
-  afterSessionId: string | null,
-) {
+  afterSessionId: string | null = null,
+): SessionCatalogCohort {
   checkSessionDiscoveryScope(scope);
   if (Object.values(scope).some((id) => id !== null && !filterIdentifier(id)))
     throw new TypeError("invalid session filter scope");
-  const filter = prepareSessionFilter(unverifiedFilter);
   const cut = sequenceCut ?? sequenceValue(database);
   if (
     !validSequence(cut) ||
@@ -970,6 +1004,22 @@ function pageFilteredSessions(
     OR (canonical_id IS NOT NULL AND (canonical_sequence IS NOT admission_sequence OR ${invalidFilteredSessionIdentifierSQL("profile_id")})) LIMIT 1`)
     .get(...args, scope.clientId, cut.length, cut);
   if (invalid) throw new Error("invalid filtered session metadata");
+  return { sql: latest, args: [...args, scope.clientId, cut.length, cut], sequenceCut: cut };
+}
+
+function pageFilteredSessions(
+  database: Database,
+  scope: JournalSessionDiscoveryScope,
+  unverifiedFilter: SessionFilter,
+  sequenceCut: string | null,
+  afterSessionId: string | null,
+) {
+  const filter = prepareSessionFilter(unverifiedFilter);
+  const {
+    sql: latest,
+    args,
+    sequenceCut: cut,
+  } = sessionCatalogCohort(database, scope, sequenceCut, afterSessionId);
   const rows = database
     .prepare(`${latest}
     SELECT session_id AS sessionId, submission_id AS submissionId, admission_sequence AS admissionSequence,
@@ -979,9 +1029,6 @@ function pageFilteredSessions(
     ORDER BY session_id COLLATE BINARY DESC LIMIT 33`)
     .all(
       ...args,
-      scope.clientId,
-      cut.length,
-      cut,
       filter.profileId,
       filter.profileId,
       filter.recovery,
@@ -2650,6 +2697,18 @@ async function openDatabase(
       ...COMPACTION_SCHEMA_OBJECTS,
       ...CHILD_SCHEMA_OBJECTS,
     ]);
+    const catalogSchema = isExactSchema(objects, [
+      ...currentConversationSchemaObjects,
+      LATEST_ADMISSION_INDEX,
+      "journal_queue_v3",
+      "journal_queue_events_v3",
+      "journal_approvals_v3",
+      ...GRANT_TABLES,
+      GRANT_SETTINGS_TABLE,
+      ...COMPACTION_SCHEMA_OBJECTS,
+      ...CHILD_SCHEMA_OBJECTS,
+      ...SESSION_CATALOG_SCHEMA_OBJECTS,
+    ]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
         | { readonly journal_mode: string }
@@ -2713,7 +2772,8 @@ async function openDatabase(
         !authoritySchema &&
         !settingsSchema &&
         !compactionSchema &&
-        !childSchema
+        !childSchema &&
+        !catalogSchema
       ) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
@@ -2731,7 +2791,8 @@ async function openDatabase(
         (schemaVersion === 4) !== authoritySchema ||
         (schemaVersion === 5) !== settingsSchema ||
         (schemaVersion === 6) !== compactionSchema ||
-        (schemaVersion === 7) !== childSchema
+        (schemaVersion === 7) !== childSchema ||
+        (schemaVersion === 8) !== catalogSchema
       )
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");
@@ -2761,6 +2822,7 @@ async function openDatabase(
       }
     }
     if (schemaVersion < JOURNAL_SCHEMA_VERSION) upgradeJournalSchema(database);
+    sessionCatalogRevision(database);
     suspendQueuedAdmissions(database);
     transaction(database, () => recoverChildren(database));
 
@@ -2810,6 +2872,37 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "grant-store":
             value = transaction(database, () => applyGrantCommand(database, message.command));
+            break;
+          case "session-catalog-page":
+            value = transaction(database, () =>
+              querySessionCatalog(
+                database,
+                message.scope,
+                message.query,
+                sessionCatalogCohort(
+                  database,
+                  message.scope,
+                  message.position?.sequenceCut ?? null,
+                ),
+                message.position,
+              ),
+            );
+            break;
+          case "session-metadata-read":
+            value = transaction(database, () =>
+              getSessionMetadata(database, message.scope, message.identity),
+            );
+            break;
+          case "session-metadata-update":
+            value = transaction(database, () =>
+              updateSessionMetadata(
+                database,
+                message.scope,
+                message.identity,
+                message.expectedRevision,
+                message.values,
+              ),
+            );
             break;
           case "session-filter-page":
             value = pageFilteredSessions(

@@ -1,12 +1,29 @@
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { UIActionContext } from "sytui";
+import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { sessionCatalogFixture } from "../../../../tests/helpers/session-catalog.ts";
+import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
+import type {
+  SessionCatalogQuery,
+  SessionMetadataValues,
+} from "../../../../packages/protocol/src/session-catalog.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { testRender, type ComponentTestRenderer } from "@sytui/testing";
 import type { RemoteRecordedSessionPage } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { parseRecordedAdmissionPage } from "../../../../packages/runtime/src/sessions/recorded-admissions.ts";
 import { parseRecordedMessageSearchPage } from "../../../../packages/runtime/src/sessions/recorded-message-search.ts";
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
-import { createRecordedSessionLibrary, type RecordedLibraryContext } from "./library.tsx";
+import {
+  createRecordedSessionLibrary,
+  type RecordedLibraryContext,
+  type RecordedLibraryState,
+  type RecordedSessionLibrary,
+} from "./library.tsx";
 
 const identity = (id: string) => ({
   runtimeId: "recorded-runtime",
@@ -19,7 +36,7 @@ const page = (id: string, nextCursor: string | null = null): RemoteRecordedSessi
   truncated: false,
 });
 const replyPreview = (
-  selected: ReturnType<typeof identity>,
+  selected: EventHistoryIdentity,
   text: string | null,
   overrides: Partial<RecordedReplyPreview> = {},
 ): RecordedReplyPreview => ({
@@ -38,9 +55,9 @@ void test("recorded React graph repeatedly mounts, resizes and retires child rou
     const library = createRecordedSessionLibrary(
       { connectionId: "connection", profileId: "current", generation: mount, connected: true },
       {
-        async pageRecordedSessions() {
+        async pageSessionCatalog() {
           catalogs++;
-          return page("retained");
+          return sessionCatalogFixture(page("retained"));
         },
       },
       () => {},
@@ -92,9 +109,9 @@ void test("Library message search returns to its retained recorded selection", a
     const library = createRecordedSessionLibrary(
       { connectionId: "connection", profileId: "current", generation: 1, connected: true },
       {
-        async pageRecordedSessions() {
+        async pageSessionCatalog() {
           catalogs++;
-          return page("selected");
+          return sessionCatalogFixture(page("selected"));
         },
         async searchRecordedMessages(query) {
           searches.push(query);
@@ -158,9 +175,10 @@ void test("Library message search returns to its retained recorded selection", a
     const { click } = createNativeJourney(renderer, idle);
     try {
       await click("button", "Refresh");
-      await click("textbox", "Filter identities on this page");
+      await click("textbox", "Search session titles");
       assert.ok((await renderer.user.fill("selected")).ok);
       await idle();
+      await click("button", "Refresh");
       await click("listitem", "recorded-runtime / recorded-history / selected");
       await click("button", "Search saved messages");
       assert.deepEqual(searches, []);
@@ -184,8 +202,7 @@ void test("Library message search returns to its retained recorded selection", a
       );
       await click("button", "Close");
       assert.equal(
-        renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }).node
-          ?.value,
+        renderer.screen.getByRole("textbox", { name: "Search session titles" }).node?.value,
         "selected",
       );
       assert.ok(renderer.screen.getByRole("button", { name: "Read messages" }));
@@ -243,9 +260,9 @@ void test("Library chooses an older admission and returns without refetching met
   const library = createRecordedSessionLibrary(
     { connectionId: "connection", profileId: "current", generation: 1, connected: true },
     {
-      async pageRecordedSessions() {
+      async pageSessionCatalog() {
         catalogs++;
-        return page("chosen-session");
+        return sessionCatalogFixture(page("chosen-session"));
       },
       async previewRecordedReply() {
         previews++;
@@ -309,9 +326,10 @@ void test("Library chooses an older admission and returns without refetching met
   const { click } = createNativeJourney(renderer, idle);
   try {
     await click("button", "Refresh");
-    await click("textbox", "Filter identities on this page");
+    await click("textbox", "Search session titles");
     assert.ok((await renderer.user.fill("chosen")).ok);
     await idle();
+    await click("button", "Refresh");
     await click("listitem", "recorded-runtime / recorded-history / chosen-session");
     await click("button", "Choose saved admission");
     assert.deepEqual(metadata, []);
@@ -344,7 +362,7 @@ void test("Library chooses an older admission and returns without refetching met
     assert.deepEqual(metadata, [undefined, "older-cut", "first-cut"]);
     await click("button", "Close");
     assert.equal(
-      renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }).node?.value,
+      renderer.screen.getByRole("textbox", { name: "Search session titles" }).node?.value,
       "chosen",
     );
     assert.ok(renderer.screen.getByRole("button", { name: "Choose saved admission" }));
@@ -372,10 +390,10 @@ void test("user browses recorded identity pages without replay or stale publicat
   let effects = 0;
   let closes = 0;
   const peer = {
-    pageRecordedSessions(cursor?: string) {
+    pageSessionCatalog(_query: SessionCatalogQuery, cursor?: string) {
       return new Promise<RemoteRecordedSessionPage>((resolve, reject) =>
         requests.push({ cursor, resolve, reject }),
-      );
+      ).then(sessionCatalogFixture);
     },
     async openWorkspace() {
       effects++;
@@ -461,13 +479,18 @@ void test("user browses recorded identity pages without replay or stale publicat
     assert.equal(previousRequest.cursor, undefined);
     await settle(2, page("first", "second-cursor"));
     await renderer.user.clickTarget(
-      renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }),
+      renderer.screen.getByRole("textbox", { name: "Search session titles" }),
     );
     const filled = await renderer.user.fill("second");
     assert.ok(filled.ok);
     await idle();
-    assert.match(renderer.screen.captureText(), /No identities match on this page/u);
-    assert.equal(requests.length, 3, "page-local filtering must not query the runtime");
+    assert.equal(
+      renderer.screen.queryByRole("listitem", {
+        name: "recorded-runtime / recorded-history / first",
+      }),
+      null,
+    );
+    assert.equal(requests.length, 3, "drafting a title query must not submit it");
     await renderer.user.fill("");
     await idle();
     await click("Refresh", "library.refresh");
@@ -476,7 +499,6 @@ void test("user browses recorded identity pages without replay or stale publicat
       nextCursor: "more",
       truncated: true,
     });
-    assert.match(renderer.screen.captureText(), /64 identities on this page/u);
     const firstBounded = await renderer.user.clickTarget(
       renderer.screen.getByRole("listitem", {
         name: "recorded-runtime / recorded-history / bounded-0",
@@ -496,16 +518,16 @@ void test("user browses recorded identity pages without replay or stale publicat
     assert.equal(end.value.command?.commandId, "selection.last");
     await idle();
     const lastBounded = renderer.screen.getByRole("listitem", {
-      name: "recorded-runtime / recorded-history / bounded-63",
+      name: "recorded-runtime / recorded-history / bounded-31",
     });
     assert.ok(lastBounded.node?.bounds);
     const lastSelection = await renderer.user.clickTarget(lastBounded);
     assert.ok(lastSelection.ok);
     await idle();
-    assert.match(renderer.screen.captureText(), /Selected identity:.*bounded-63/u);
+    assert.match(renderer.screen.captureText(), /Selected identity:.*bounded-31/u);
     assert.equal(
       renderer.screen.queryByRole("listitem", {
-        name: "recorded-runtime / recorded-history / bounded-64",
+        name: "recorded-runtime / recorded-history / bounded-32",
       }),
       null,
     );
@@ -537,7 +559,7 @@ void test("user browses recorded identity pages without replay or stale publicat
     assert.doesNotMatch(renderer.screen.captureText(), /private backend diagnostic/u);
     await click("Refresh", "library.refresh");
     await settle(8, { sessions: [], nextCursor: null, truncated: false });
-    assert.match(renderer.screen.captureText(), /No recorded identities/u);
+    assert.equal(renderer.screen.queryByRole("listitem", { name: /recorded-runtime/u }), null);
 
     // More than 64 forward pages cannot accumulate an unbounded back stack.
     const restart = library.actions["library.refresh"]();
@@ -566,13 +588,18 @@ void test("user browses recorded identity pages without replay or stale publicat
 
     await click("Refresh", "library.refresh");
     await settle(requests.length - 1, page("keyboard-control"));
-    for (
-      let tabs = 0;
-      tabs < 6 &&
+    const focusCycle = new Set<string | null>();
+    while (
       renderer.screen.queryFocused() !==
-        renderer.screen.getByRole("button", { name: "Refresh" }).nodeId;
-      tabs++
+      renderer.screen.getByRole("button", { name: "Refresh" }).nodeId
     ) {
+      const focused = renderer.screen.queryFocused();
+      assert.equal(
+        focusCycle.has(focused),
+        false,
+        "Refresh must be reachable before focus repeats",
+      );
+      focusCycle.add(focused);
       const tab = await renderer.user.keyboard({ key: "Tab" });
       assert.ok(tab.ok);
       await idle();
@@ -600,14 +627,6 @@ void test("user browses recorded identity pages without replay or stale publicat
       nextCursor: null,
       truncated: false,
     });
-    await renderer.user.clickTarget(
-      renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }),
-    );
-    const beforeLongFilter = requests.length;
-    const longFilter = await renderer.user.fill(longIdentity.historyId);
-    assert.ok(longFilter.ok);
-    await idle();
-    assert.equal(requests.length, beforeLongFilter);
     const longSelection = await renderer.user.clickTarget(
       renderer.screen.getByRole("listitem", {
         name: /^r+…r+ \/ h+…h+ \/ s+…s+$/u,
@@ -617,13 +636,6 @@ void test("user browses recorded identity pages without replay or stale publicat
     assert.equal(longSelection.value.command?.commandId, "library.select");
     await idle();
     assert.match(renderer.screen.captureText(), /Selected identity: r{40}/u);
-    await renderer.user.clickTarget(
-      renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }),
-    );
-    const clearedLongFilter = await renderer.user.fill("");
-    assert.ok(clearedLongFilter.ok);
-    await idle();
-
     await click("Refresh", "library.refresh");
     const closingRequest = requests.length - 1;
     await click("Close", "library.close");
@@ -685,16 +697,18 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     resolve: (value: RemoteRecordedSessionPage) => void;
   }[] = [];
   const previews: {
-    selected: ReturnType<typeof identity>;
+    selected: EventHistoryIdentity;
     resolve: (value: RecordedReplyPreview) => void;
     reject: (cause: Error) => void;
   }[] = [];
   let effects = 0;
   const peer = {
-    pageRecordedSessions(cursor?: string) {
-      return new Promise<RemoteRecordedSessionPage>((resolve) => pages.push({ cursor, resolve }));
+    pageSessionCatalog(_query: SessionCatalogQuery, cursor?: string) {
+      return new Promise<RemoteRecordedSessionPage>((resolve) =>
+        pages.push({ cursor, resolve }),
+      ).then(sessionCatalogFixture);
     },
-    previewRecordedReply(selected: ReturnType<typeof identity>) {
+    previewRecordedReply(selected: EventHistoryIdentity) {
       return new Promise<RecordedReplyPreview>((resolve, reject) =>
         previews.push({ selected, resolve, reject }),
       );
@@ -803,7 +817,7 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     assert.equal(previews.length, 0);
 
     await renderer.user.clickTarget(
-      renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }),
+      renderer.screen.getByRole("textbox", { name: "Search session titles" }),
     );
     const filtered = await renderer.user.fill("first");
     assert.ok(filtered.ok);
@@ -832,7 +846,7 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     assert.equal(previews.length, 2);
     assert.deepEqual(previews[1]?.selected, identity("second"));
     await renderer.user.clickTarget(
-      renderer.screen.getByRole("textbox", { name: "Filter identities on this page" }),
+      renderer.screen.getByRole("textbox", { name: "Search session titles" }),
     );
     const filterWhilePending = await renderer.user.fill("second");
     assert.ok(filterWhilePending.ok);
@@ -962,15 +976,15 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
     let messageReads = 0;
     let admissionReads = 0;
     const peer = {
-      async pageRecordedSessions() {
+      async pageSessionCatalog() {
         pageReads++;
-        return {
+        return sessionCatalogFixture({
           sessions: [identity("selected"), identity("unavailable")],
           nextCursor: null,
           truncated: false,
-        };
+        });
       },
-      async previewRecordedReply(selected: ReturnType<typeof identity>) {
+      async previewRecordedReply(selected: EventHistoryIdentity) {
         replyReads++;
         return selected.sessionId === "unavailable"
           ? replyPreview(selected, null)
@@ -1103,8 +1117,8 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
   }
 
   const legacyPeer = {
-    async pageRecordedSessions() {
-      return page("legacy");
+    async pageSessionCatalog() {
+      return sessionCatalogFixture(page("legacy"));
     },
   };
   const legacy = createRecordedSessionLibrary(context, legacyPeer, () => {});
@@ -1161,8 +1175,8 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
   const pending: ((value: RecordedReplyPreview) => void)[] = [];
   let closes = 0;
   const peer = {
-    async pageRecordedSessions() {
-      return page("selected");
+    async pageSessionCatalog() {
+      return sessionCatalogFixture(page("selected"));
     },
     previewRecordedReply() {
       return new Promise<RecordedReplyPreview>((resolve) => pending.push(resolve));
@@ -1223,10 +1237,10 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
 
   let reopenedCalls = 0;
   const reopenedPeer = {
-    async pageRecordedSessions() {
-      return page("selected");
+    async pageSessionCatalog() {
+      return sessionCatalogFixture(page("selected"));
     },
-    async previewRecordedReply(selected: ReturnType<typeof identity>) {
+    async previewRecordedReply(selected: EventHistoryIdentity) {
       reopenedCalls++;
       return replyPreview(selected, "fresh explicit preview");
     },
@@ -1274,8 +1288,8 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
 
   const disposedPending: ((value: RecordedReplyPreview) => void)[] = [];
   const disposalPeer = {
-    async pageRecordedSessions() {
-      return page("selected");
+    async pageSessionCatalog() {
+      return sessionCatalogFixture(page("selected"));
     },
     previewRecordedReply() {
       return new Promise<RecordedReplyPreview>((resolve) => disposedPending.push(resolve));
@@ -1337,8 +1351,8 @@ void test("Library explicitly opens canonical saved admission messages", async (
   const library = createRecordedSessionLibrary(
     context,
     {
-      async pageRecordedSessions() {
-        return { sessions: [selected], nextCursor: null, truncated: false };
+      async pageSessionCatalog() {
+        return sessionCatalogFixture({ sessions: [selected], nextCursor: null, truncated: false });
       },
       async pageRecordedMessages(requestIdentity, selection) {
         assert.deepEqual(requestIdentity, selected);
@@ -1431,9 +1445,9 @@ void test("Library filtered sessions return to their retained selection", async 
     const library = createRecordedSessionLibrary(
       { connectionId: "connection", profileId: "current", generation: 1, connected: true },
       {
-        async pageRecordedSessions() {
+        async pageSessionCatalog() {
           catalogs++;
-          return page("selected");
+          return sessionCatalogFixture(page("selected"));
         },
         async pageFilteredRecordedSessions(filter) {
           queries.push(filter);
@@ -1494,7 +1508,7 @@ void test("Library filtered sessions return to their retained selection", async 
     }
     try {
       await click("button", "Refresh");
-      await click("textbox", "Filter identities on this page");
+      await click("textbox", "Search session titles");
       assert.ok((await renderer.user.fill("selected")).ok);
       await idle();
       await click("listitem", "recorded-runtime / recorded-history / selected");
@@ -1528,7 +1542,7 @@ void test("Library filtered sessions return to their retained selection", async 
       await click("button", "Close");
       assert.equal(
         renderer.screen.getByRole("textbox", {
-          name: "Filter identities on this page",
+          name: "Search session titles",
         }).node?.value,
         "selected",
       );
@@ -1543,5 +1557,324 @@ void test("Library filtered sessions return to their retained selection", async 
       renderer.dispose();
       library.dispose();
     }
+  }
+});
+
+void test("session library names pins and archives recorded sessions without replay or stale publication", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-library-catalogue-"));
+  const journal = await openJournal(join(directory, "journal.sqlite"));
+  const collection = {
+    runtimeId: "recorded-runtime",
+    historyId: "recorded-history",
+    clientId: "source-client",
+  };
+  const state: RecordedLibraryState = { names: new Map(), queries: new Map(), pending: new Map() };
+  const context: RecordedLibraryContext = {
+    connectionId: "catalogue-ui",
+    profileId: "profile-a",
+    generation: 1,
+    connected: true,
+  };
+  let loseResponse = false;
+  let writes = 0;
+  const peer = {
+    pageSessionCatalog: (query: SessionCatalogQuery, cursor?: string) =>
+      journal.pageSessionCatalog(collection, query, cursor),
+    getSessionMetadata: (sessionId: string) =>
+      journal.getSessionMetadata(collection, identity(sessionId)),
+    async updateSessionMetadata(
+      sessionId: string,
+      revision: string,
+      values: SessionMetadataValues,
+    ) {
+      writes++;
+      const result = await journal.updateSessionMetadata(
+        collection,
+        identity(sessionId),
+        revision,
+        values,
+      );
+      if (loseResponse) {
+        loseResponse = false;
+        throw new Error("injected lost response after commit");
+      }
+      return result;
+    },
+  };
+  interface MountedLibrary {
+    readonly library: RecordedSessionLibrary;
+    readonly renderer: ComponentTestRenderer<null>;
+  }
+  function mount(columns: number): MountedLibrary {
+    const library = createRecordedSessionLibrary(context, peer, () => {}, state);
+    return {
+      library,
+      renderer: testRender(library.source, {
+        viewport: { columns, rows: 24 },
+        actions: library.actions,
+      }),
+    };
+  }
+  let mounted: MountedLibrary | undefined;
+  async function click(role: "button" | "textbox" | "listitem", name: string) {
+    if (!mounted) throw new Error("library not mounted");
+    const { library, renderer } = mounted;
+    const target = renderer.screen.getByRole(role, { name });
+    const bounds = target.node?.bounds;
+    assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
+    assert.ok(
+      bounds.column >= 0 &&
+        bounds.row >= 0 &&
+        bounds.column + bounds.width <= renderer.frame.columns &&
+        bounds.row + bounds.height <= renderer.frame.rows,
+    );
+    assert.ok((await renderer.user.clickTarget(target)).ok);
+    await library.source.whenIdle();
+    assert.ok((await renderer.user.idle()).ok);
+  }
+  async function waitForRow(name: string) {
+    if (!mounted) throw new Error("library not mounted");
+    await waitForNativeWorkspace(
+      mounted.library,
+      mounted.renderer,
+      () =>
+        mounted !== undefined && mounted.renderer.screen.queryByRole("listitem", { name }) !== null,
+      `catalogue row ${name}`,
+    );
+  }
+  async function search(text: string, expected: string) {
+    if (!mounted) throw new Error("library not mounted");
+    await click("textbox", "Search session titles");
+    assert.ok((await mounted.renderer.user.fill(text)).ok);
+    await click("button", "Refresh");
+    await waitForRow(expected);
+  }
+  async function details(name: string) {
+    await click("listitem", name);
+    await click("button", "Session details");
+  }
+  function retire() {
+    if (!mounted) return;
+    assert.ok(mounted.renderer.dispose().ok);
+    mounted.library.dispose();
+    mounted = undefined;
+  }
+  try {
+    for (let index = 0; index < 300; index++) {
+      const target = {
+        identity: identity(`session-${String(index).padStart(3, "0")}`),
+        clientId: collection.clientId,
+        submissionId: "saved",
+        profileId: index % 2 ? "profile-b" : "profile-a",
+      };
+      await journal.admit({ scope: target, payload: { text: "private admission" } });
+      await journal.conversation.appendRecord({
+        ...target,
+        recordId: "user",
+        kind: "user-message",
+        content: { text: "retained content, never a title" },
+      });
+    }
+    const target = {
+      identity: identity("session-001"),
+      clientId: collection.clientId,
+      submissionId: "saved",
+      profileId: "profile-b",
+    };
+    await journal.recordIntent(target, "unknown", { operation: "must not replay" });
+    const before = await journal.readSubmission(target);
+    const sequence = await journal.lastSequence();
+    mounted = mount(80);
+    await click("button", "Refresh");
+    await waitForRow("recorded-runtime / recorded-history / session-299");
+    assert.ok(
+      mounted.renderer.output.interaction.commandTargets.filter(
+        (entry) => entry.semanticCommandId === "library.select",
+      ).length <= 32,
+    );
+    await search("session-001", "recorded-runtime / recorded-history / session-001");
+    await details("recorded-runtime / recorded-history / session-001");
+    await click("textbox", "Session name");
+    assert.ok((await mounted.renderer.user.fill("Alpha session")).ok);
+    await mounted.renderer.user.idle();
+    assert.equal(writes, 0);
+    assert.equal(state.names.size, 1);
+    retire();
+    mounted = mount(80);
+    await click("button", "Refresh");
+    await waitForRow("recorded-runtime / recorded-history / session-001");
+    await details("recorded-runtime / recorded-history / session-001");
+    assert.equal(
+      mounted.renderer.screen.getByRole("textbox", { name: "Session name" }).node?.value,
+      "Alpha session",
+    );
+    const oldNode = mounted.renderer.screen.getByRole("button", { name: "Save name" }).nodeId;
+    assert.ok(oldNode);
+    const stale: UIActionContext = {
+      nodeId: oldNode,
+      actionId: "stale-save",
+      commandId: "library.metadata.save",
+      inputRoute: "pointer",
+    };
+    await journal.updateSessionMetadata(collection, target.identity, "0", {
+      title: "Other editor",
+      pinned: false,
+      archived: false,
+    });
+    await click("button", "Read back details");
+    await waitForNativeWorkspace(
+      mounted.library,
+      mounted.renderer,
+      () =>
+        mounted !== undefined &&
+        mounted.renderer.screen.queryByRole("button", { name: "Use current revision" }) !== null,
+      "conflict readback",
+    );
+    await mounted.library.actions["library.metadata.save"](stale);
+    assert.equal(writes, 0);
+    assert.equal(
+      (await journal.getSessionMetadata(collection, target.identity))?.title,
+      "Other editor",
+    );
+    assert.equal(
+      mounted.renderer.screen.getByRole("textbox", { name: "Session name" }).node?.value,
+      "Alpha session",
+    );
+    await click("button", "Use current revision");
+    loseResponse = true;
+    await click("button", "Save name");
+    await waitForNativeWorkspace(
+      mounted.library,
+      mounted.renderer,
+      () =>
+        state.pending.size === 1 &&
+        mounted?.renderer.screen.getByRole("button", { name: "Read back details" }).node?.state
+          .disabled === false,
+      "uncertain save reconciliation control",
+    );
+    assert.equal(writes, 1);
+    assert.equal(
+      (await journal.getSessionMetadata(collection, target.identity))?.title,
+      "Alpha session",
+    );
+    assert.equal(state.names.size, 1);
+    retire();
+    mounted = mount(40);
+    await search("Alpha", "Alpha session");
+    await details("Alpha session");
+    assert.equal(
+      mounted.renderer.screen.getByRole("textbox", { name: "Session name" }).node?.value,
+      "Alpha session",
+    );
+    assert.equal(
+      mounted.renderer.screen.getByRole("button", { name: "Save name" }).node?.state.disabled,
+      true,
+    );
+    await click("button", "Read back details");
+    await waitForNativeWorkspace(
+      mounted.library,
+      mounted.renderer,
+      () => state.pending.size === 0 && state.names.size === 0,
+      "exact metadata readback",
+    );
+    assert.equal(writes, 1);
+    await click("button", "Pin session");
+    await waitForNativeWorkspace(
+      mounted.library,
+      mounted.renderer,
+      () =>
+        mounted !== undefined &&
+        mounted.renderer.screen.queryByRole("button", { name: "Unpin session" }) !== null,
+      "pin acknowledgement",
+    );
+    await click("button", "Back to library");
+    await waitForRow("Pinned · Alpha session");
+    await search("", "Pinned · Alpha session");
+    const pinned = mounted.renderer.screen.getByRole("listitem", { name: "Pinned · Alpha session" })
+      .node?.bounds;
+    const recent = mounted.renderer.screen.getByRole("listitem", {
+      name: "recorded-runtime / recorded-history / session-299",
+    }).node?.bounds;
+    assert.ok(pinned && recent && pinned.row < recent.row);
+    await click("button", "Pinned: any");
+    await waitForRow("Pinned · Alpha session");
+    assert.equal(
+      mounted.renderer.screen.queryByRole("listitem", {
+        name: "recorded-runtime / recorded-history / session-299",
+      }),
+      null,
+    );
+    await details("Pinned · Alpha session");
+    await click("button", "Archive session");
+    await waitForNativeWorkspace(
+      mounted.library,
+      mounted.renderer,
+      () =>
+        mounted !== undefined &&
+        mounted.renderer.screen.queryByRole("button", { name: "Restore session" }) !== null,
+      "archive acknowledgement",
+    );
+    await click("button", "Back to library");
+    await waitForNativeWorkspace(
+      mounted.library,
+      mounted.renderer,
+      () =>
+        mounted !== undefined &&
+        mounted.renderer.screen.queryByRole("listitem", { name: "Pinned · Alpha session" }) ===
+          null &&
+        mounted.renderer.screen.getByRole("button", { name: "Refresh" }).node?.state.disabled ===
+          false,
+      "active-view archive exclusion",
+    );
+    await click("button", "View: active");
+    await waitForRow("Pinned · Archived · Alpha session");
+    await details("Pinned · Archived · Alpha session");
+    await click("button", "Restore session");
+    await waitForNativeWorkspace(
+      mounted.library,
+      mounted.renderer,
+      () =>
+        mounted !== undefined &&
+        mounted.renderer.screen.queryByRole("button", { name: "Archive session" }) !== null,
+      "restore acknowledgement",
+    );
+    await click("button", "Back to library");
+    await click("button", "View: archived");
+    await waitForRow("Pinned · Alpha session");
+    await click("button", "Profiles: all");
+    await waitForNativeWorkspace(
+      mounted.library,
+      mounted.renderer,
+      () =>
+        mounted !== undefined &&
+        mounted.renderer.screen.queryByRole("listitem", { name: "Pinned · Alpha session" }) ===
+          null &&
+        mounted.renderer.screen.getByRole("button", { name: "Refresh" }).node?.state.disabled ===
+          false,
+      "actual saved-profile filtering",
+    );
+    await click("button", "Profile: current");
+    await waitForRow("Pinned · Alpha session");
+    await click("button", "State: all");
+    await waitForNativeWorkspace(
+      mounted.library,
+      mounted.renderer,
+      () =>
+        mounted !== undefined &&
+        mounted.renderer.screen.queryByRole("listitem", { name: "Pinned · Alpha session" }) ===
+          null &&
+        mounted.renderer.screen.getByRole("button", { name: "Refresh" }).node?.state.disabled ===
+          false,
+      "pending-state filtering",
+    );
+    await click("button", "State: pending");
+    await waitForRow("Pinned · Alpha session");
+    assert.equal(writes, 4);
+    assert.equal(await journal.lastSequence(), sequence);
+    assert.deepEqual(await journal.readSubmission(target), before);
+  } finally {
+    retire();
+    await journal.close();
+    rmSync(directory, { recursive: true, force: true });
   }
 });

@@ -24,7 +24,11 @@ import {
 } from "sytui/ui";
 import { collectSceneNodeIds, resolveViewportTree } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
-import type { createRecordedSessionLibrary, RecordedLibraryContext } from "../sessions/library.tsx";
+import type {
+  RecordedSessionLibrary,
+  RecordedLibraryContext,
+  RecordedLibraryState,
+} from "../sessions/library.tsx";
 import type { createAdmissionPreview, AdmissionPreviewSelection } from "../sessions/preview.tsx";
 import { createSavedUsageView, type SavedUsageContext } from "../usage/receipts.tsx";
 import type { SavedSessionRequest } from "../../../../packages/runtime/src/usage/saved-requests.ts";
@@ -120,6 +124,9 @@ export interface ClientWorkspaceOptions {
       RemoteProfilePeer,
       | "getAdmissionMetadata"
       | "pageRecordedSessions"
+      | "pageSessionCatalog"
+      | "getSessionMetadata"
+      | "updateSessionMetadata"
       | "previewRecordedReply"
       | "pageRecordedMessages"
       | "pageRecordedAdmissions"
@@ -1070,7 +1077,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let globalSearchCommands: string[] = [];
   let globalSearchInvokerNodes: ReadonlySet<string> = new Set();
   let selectingSearchProfile = false;
-  let recordedLibrary: ReturnType<typeof createRecordedSessionLibrary> | undefined;
+  let recordedLibrary: RecordedSessionLibrary | undefined;
+  let recordedLibraryState: RecordedLibraryState | undefined;
   let unsubscribeRecordedLibrary: (() => void) | undefined;
   let recordedLibraryGeneration = 0;
   let modelBrowser: ReturnType<typeof createModelBrowser> | undefined;
@@ -2702,10 +2710,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       view !== "session"
     )
       return;
+    recordedLibraryState ??= { names: new Map(), queries: new Map(), pending: new Map() };
     recordedLibrary = createRecordedSessionLibrary(
       recordedLibraryContext(),
       options.profilePeer,
       showSession,
+      recordedLibraryState,
     );
     unsubscribeRecordedLibrary = recordedLibrary.source.subscribe(invalidate);
     invalidate();

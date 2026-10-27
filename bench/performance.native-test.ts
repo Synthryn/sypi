@@ -1,3 +1,7 @@
+import {
+  DEFAULT_SESSION_CATALOG_QUERY,
+  type SessionCatalogPage,
+} from "../packages/protocol/src/session-catalog.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -181,7 +185,8 @@ await test(
     });
     const peer = createRemoteProfilePeer(connection);
     record("clientConnectMs", performance.now() - runtimeReady);
-    assert.ok(typeof peer.pageRecordedSessions === "function");
+    assert.ok(typeof peer.pageSessionCatalog === "function");
+    assert.ok(typeof peer.updateSessionMetadata === "function");
     assert.ok(typeof peer.searchRecordedMessages === "function");
     assert.ok(typeof peer.mutateQueue === "function");
     const mutateQueue = peer.mutateQueue.bind(peer);
@@ -255,6 +260,16 @@ await test(
             "admitted",
           );
           assert.equal((await terminal)["status"], "completed");
+          assert.equal(
+            (
+              await peer.updateSessionMetadata(opened.runtime.projection.identity.sessionId, "0", {
+                title: `Benchmark ${index}`,
+                pinned: false,
+                archived: false,
+              })
+            ).status,
+            "updated",
+          );
         }
         await peer.selectProfile(defaultProfile);
         const library = createRecordedSessionLibrary(
@@ -277,7 +292,7 @@ await test(
             let count = 0;
             let cursor: string | undefined;
             do {
-              const page = await peer.pageRecordedSessions(cursor);
+              const page = await peer.pageSessionCatalog(DEFAULT_SESSION_CATALOG_QUERY, cursor);
               count += page.sessions.length;
               cursor = page.nextCursor ?? undefined;
             } while (cursor);
@@ -306,11 +321,18 @@ await test(
             );
             record("libraryNextFrameMs", performance.now() - nextPage);
             await click("button", "Previous");
-            await click("textbox", "Filter identities on this page");
+            await click("textbox", "Search session titles");
             const filter = performance.now();
             assert.ok((await renderer.user.fill("Benchmark")).ok);
             await idle();
-            record("libraryPageFilterFrameMs", performance.now() - filter);
+            record("libraryTitleDraftFrameMs", performance.now() - filter);
+            const titleQuery = performance.now();
+            const named: SessionCatalogPage = await peer.pageSessionCatalog({
+              ...DEFAULT_SESSION_CATALOG_QUERY,
+              title: "Benchmark",
+            });
+            assert.ok(named.sessions.length > 0);
+            record("libraryTitleSearch300RpcMs", performance.now() - titleQuery);
             const search = performance.now();
             const page: { readonly hits: readonly unknown[] } =
               await peer.searchRecordedMessages("needle");

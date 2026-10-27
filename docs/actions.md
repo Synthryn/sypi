@@ -149,12 +149,21 @@ is always explicit. See [keyboard details](keyboard.md).
 | Select profile, setting or command result | Tab to results; arrows/Home/End; Enter                                                                                                                          | Click result         | Same             | Same            |
 | Opt in to captured-text search            | K → @sessions → Search captured assistant entries                                                                                                               | P → same             | Same             | Same            |
 | Close search                              | Escape or K → Close search                                                                                                                                      | P → Close search     | Same             | Same            |
-| Browse recorded identities                | Search: Recorded identities → Filter identities on this page; Refresh / Previous / Next / Close                                                                 | P through same route | Same             | Same            |
+| Browse recorded identities                | Search: Recorded identities → Search session titles; Refresh / Previous / Next / Close                                                                          | P through same route | Same             | Same            |
 | Read saved messages                       | Recorded identities → select identity → Read messages; Previous / Next / Close                                                                                  | P through same route | Same             | Same            |
 | Choose saved admission                    | Recorded identities → select identity → Choose saved admission → select admission → Preview; Close                                                              | P through same route | Same             | Same            |
 | Search saved messages                     | Recorded identities → Search saved messages → Saved text query → Search → select result → Read selected; Previous page / Next page / Close                      | P through same route | Same             | Same            |
 | Filter saved sessions                     | Recorded identities → Filter recorded sessions → Saved profile ID / Recovery → Apply/Refresh; Clear All; select result → Read selected; Previous / Next / Close | P through same route | Same             | Same            |
 | Preview saved reply                       | Recorded identities → select reply → Preview saved reply                                                                                                        | P through same route | Same             | Same            |
+
+Catalogue preferences are separate from execution: select a recorded session →
+**Session details** → **Save name / Discard name**, **Pin session / Unpin session**,
+**Archive session / Restore session**, or **Read back details**. Tab/Enter and
+pointer activation use the same host-owned, identity/revision-bound operations.
+**Use current revision** resolves an inspected name conflict; an uncertain save
+blocks another change until explicit readback. **Back to library** preserves the
+name draft. **Profiles / State / View / Pinned / Order** controls query stored
+metadata; pins and archive flags do not authorize, stop, resume or delete work.
 
 ## Profile and settings actions
 

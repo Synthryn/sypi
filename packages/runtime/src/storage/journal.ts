@@ -1,3 +1,21 @@
+import {
+  SESSION_CATALOG_PAGE_SIZE,
+  catalogRecord,
+  catalogSequence,
+  compareSessionCatalogRows,
+  parseSessionCatalogRow,
+  parseSessionMetadata,
+  type SessionMetadata,
+  parseSessionMetadataResult,
+  prepareSessionCatalogQuery,
+  prepareSessionMetadataValues,
+  sessionTitleKey,
+  type SessionCatalogPage,
+  type SessionCatalogQuery,
+  type SessionMetadataResult,
+  type SessionMetadataValues,
+} from "../../../protocol/src/session-catalog.ts";
+import { readSessionCatalogCursor, signSessionCatalogCursor } from "./session-catalog.ts";
 import type { ChildWorkStore } from "./child-work.ts";
 import type { CompactionStore, CompactionCheckpoint, CompactionAttempt } from "./compaction.ts";
 import type { GrantStore, AuthoritySnapshot, ConsentReceipt } from "../permissions/grants.ts";
@@ -893,52 +911,67 @@ function checkedJournalSubmissionPageRead(
   };
 }
 
+export interface PrivateJournal extends QueueJournal {
+  readonly children: ChildWorkStore;
+  readonly grants: GrantStore;
+  /** Owner-only read across client instances within the exact runtime/history/session. */
+  readUserSubmission(
+    identity: EventHistoryIdentity,
+    submissionId: string,
+  ): Promise<JournalSubmission | undefined>;
+  pageConversationAdmissions(
+    identity: EventHistoryIdentity,
+    clientId: string | null,
+    cursor?: string,
+  ): Promise<ConversationAdmissionPage>;
+  pageConversationText(
+    scope: ConversationScope,
+    cursor?: string,
+  ): Promise<ConversationTextPage | undefined>;
+  readAdmissionMetadata(scope: ConversationScope): Promise<AdmissionMetadata | undefined>;
+  readLatestAdmission(
+    identity: EventHistoryIdentity,
+    clientId: string | null,
+  ): Promise<RecordedSessionSummary | undefined>;
+  discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
+  pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
+  pageSessionCatalog(
+    scope: JournalSessionDiscoveryScope,
+    query: SessionCatalogQuery,
+    cursor?: string,
+  ): Promise<SessionCatalogPage>;
+  getSessionMetadata(
+    scope: JournalSessionDiscoveryScope,
+    identity: EventHistoryIdentity,
+  ): Promise<SessionMetadata | null>;
+  updateSessionMetadata(
+    scope: JournalSessionDiscoveryScope,
+    identity: EventHistoryIdentity,
+    expectedRevision: string,
+    values: SessionMetadataValues,
+  ): Promise<SessionMetadataResult>;
+  pageFilteredSessions(
+    scope: JournalSessionDiscoveryScope,
+    filter: SessionFilter,
+    cursor?: string,
+  ): Promise<FilteredSessionPage>;
+  searchConversationMessages(
+    scope: JournalSessionDiscoveryScope,
+    query: string,
+    cursor?: string,
+  ): Promise<ConversationSearchPage>;
+  pageSubmissions(
+    identity: EventHistoryIdentity,
+    clientId: string | null,
+    cursor?: string,
+  ): Promise<JournalSubmissionPage>;
+}
+
 /**
  * Opens the internal journal candidate. The caller must supply a local-filesystem path;
  * WAL does not support network filesystems, and this candidate makes no power-loss claim.
  */
-export async function openJournal(databasePath: string): Promise<
-  QueueJournal & {
-    readonly children: ChildWorkStore;
-    readonly grants: GrantStore;
-    /** Owner-only read across client instances within the exact runtime/history/session. */
-    readUserSubmission(
-      identity: EventHistoryIdentity,
-      submissionId: string,
-    ): Promise<JournalSubmission | undefined>;
-    pageConversationAdmissions(
-      identity: EventHistoryIdentity,
-      clientId: string | null,
-      cursor?: string,
-    ): Promise<ConversationAdmissionPage>;
-    pageConversationText(
-      scope: ConversationScope,
-      cursor?: string,
-    ): Promise<ConversationTextPage | undefined>;
-    readAdmissionMetadata(scope: ConversationScope): Promise<AdmissionMetadata | undefined>;
-    readLatestAdmission(
-      identity: EventHistoryIdentity,
-      clientId: string | null,
-    ): Promise<RecordedSessionSummary | undefined>;
-    discoverSessions(scope: JournalSessionDiscoveryScope): Promise<JournalSessionDiscoveryBatch>;
-    pageSessions(scope: JournalSessionDiscoveryScope, cursor?: string): Promise<JournalSessionPage>;
-    pageFilteredSessions(
-      scope: JournalSessionDiscoveryScope,
-      filter: SessionFilter,
-      cursor?: string,
-    ): Promise<FilteredSessionPage>;
-    searchConversationMessages(
-      scope: JournalSessionDiscoveryScope,
-      query: string,
-      cursor?: string,
-    ): Promise<ConversationSearchPage>;
-    pageSubmissions(
-      identity: EventHistoryIdentity,
-      clientId: string | null,
-      cursor?: string,
-    ): Promise<JournalSubmissionPage>;
-  }
-> {
+export async function openJournal(databasePath: string): Promise<PrivateJournal> {
   if (!isAbsolute(databasePath) || databasePath.includes("\0")) {
     throw new TypeError("journal database path must be an absolute file path");
   }
@@ -1524,6 +1557,122 @@ export async function openJournal(databasePath: string): Promise<
       const scope = checkedSessionDiscoveryScope(unverifiedScope);
       const value = await request<unknown>({ type: "discover-sessions", scope });
       return checkedSessionDiscoveryBatch(value, scope);
+    },
+    pageSessionCatalog: async (unverifiedScope, unverifiedQuery, cursor) => {
+      if (phase !== "open") throw failure ?? new Error("journal worker is not open");
+      const scope = checkedSessionDiscoveryScope(unverifiedScope);
+      const query = prepareSessionCatalogQuery(unverifiedQuery);
+      const position =
+        cursor === undefined
+          ? null
+          : readSessionCatalogCursor(cursor, scope, query, sessionPageCursorKey);
+      const value = await request<unknown>({
+        type: "session-catalog-page",
+        scope,
+        query,
+        position,
+      });
+      if (phase !== "open") throw failure ?? new Error("journal worker is not open");
+      if (
+        !catalogRecord(value, ["sequenceCut", "revision", "sessions"]) ||
+        !catalogSequence(value["sequenceCut"]) ||
+        !catalogSequence(value["revision"]) ||
+        !Array.isArray(value["sessions"]) ||
+        value["sessions"].length > SESSION_CATALOG_PAGE_SIZE + 1 ||
+        (position !== null &&
+          (position.sequenceCut !== value["sequenceCut"] ||
+            position.revision !== value["revision"]))
+      )
+        throw new Error("invalid session catalogue response");
+      const rows = value["sessions"].map(parseSessionCatalogRow);
+      const title = sessionTitleKey(query.title);
+      const seen = new Set<string>();
+      let previous: (typeof rows)[number] | undefined;
+      for (const row of rows) {
+        if (
+          row.identity.runtimeId !== scope.runtimeId ||
+          row.identity.historyId !== scope.historyId ||
+          seen.has(row.identity.sessionId) ||
+          BigInt(row.admissionSequence) > BigInt(value["sequenceCut"]) ||
+          BigInt(row.metadata.revision) > BigInt(value["revision"]) ||
+          (query.profileId !== null && row.profileId !== query.profileId) ||
+          (query.recovery !== null && row.recovery !== query.recovery) ||
+          (query.view !== "all" && row.metadata.archived !== (query.view === "archived")) ||
+          (query.pinnedOnly && !row.metadata.pinned) ||
+          !sessionTitleKey(row.metadata.title ?? row.identity.sessionId).includes(title) ||
+          (previous !== undefined && compareSessionCatalogRows(query.order, previous, row) >= 0)
+        )
+          throw new Error("inconsistent session catalogue response");
+        seen.add(row.identity.sessionId);
+        previous = row;
+      }
+      const current = {
+        sequenceCut: value["sequenceCut"],
+        revision: value["revision"],
+        after: position?.after ?? null,
+      };
+      const last = rows[SESSION_CATALOG_PAGE_SIZE - 1];
+      const nextCursor =
+        rows.length > SESSION_CATALOG_PAGE_SIZE && last
+          ? signSessionCatalogCursor(
+              scope,
+              query,
+              {
+                ...current,
+                after: {
+                  pinned: last.metadata.pinned,
+                  sessionId: last.identity.sessionId,
+                  key:
+                    query.order === "title"
+                      ? sessionTitleKey(last.metadata.title ?? last.identity.sessionId)
+                      : last.admissionSequence,
+                },
+              },
+              sessionPageCursorKey,
+            )
+          : null;
+      return Object.freeze({
+        schemaVersion: 1 as const,
+        sessions: Object.freeze(rows.slice(0, SESSION_CATALOG_PAGE_SIZE)),
+        sequenceCut: current.sequenceCut,
+        revision: current.revision,
+        cursor: signSessionCatalogCursor(scope, query, current, sessionPageCursorKey),
+        nextCursor,
+        truncated: nextCursor !== null,
+      });
+    },
+    getSessionMetadata: async (unverifiedScope, identity) => {
+      const scope = checkedSessionDiscoveryScope(unverifiedScope);
+      checkedDiscoveryTarget(identity, scope.clientId);
+      if (identity.runtimeId !== scope.runtimeId || identity.historyId !== scope.historyId)
+        throw new TypeError("invalid session metadata target");
+      const value = await request<unknown>({ type: "session-metadata-read", scope, identity });
+      return value === null ? null : parseSessionMetadata(value);
+    },
+    updateSessionMetadata: async (
+      unverifiedScope,
+      identity,
+      expectedRevision,
+      unverifiedValues,
+    ) => {
+      const scope = checkedSessionDiscoveryScope(unverifiedScope);
+      checkedDiscoveryTarget(identity, scope.clientId);
+      if (
+        identity.runtimeId !== scope.runtimeId ||
+        identity.historyId !== scope.historyId ||
+        !catalogSequence(expectedRevision)
+      )
+        throw new TypeError("invalid session metadata target");
+      const values = prepareSessionMetadataValues(unverifiedValues);
+      return parseSessionMetadataResult(
+        await request<unknown>({
+          type: "session-metadata-update",
+          scope,
+          identity,
+          expectedRevision,
+          values,
+        }),
+      );
     },
     pageFilteredSessions: async (unverifiedScope, unverifiedFilter, cursor) => {
       if (phase !== "open") throw failure ?? new Error("journal worker is not open");

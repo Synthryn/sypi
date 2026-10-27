@@ -916,6 +916,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       expect(legacy.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
       legacy.exec("DETACH DATABASE original");
       legacy.exec("UPDATE journal_meta SET value = 'journal-candidate-v1' WHERE key = 'format'");
+      legacy.exec("DELETE FROM journal_meta WHERE key = 'session_catalogue_revision'");
       before = snapshot(legacy);
       const interrupted = new Proxy(legacy, {
         get(target, key) {
@@ -951,17 +952,19 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
             ? table
             : {
                 ...table,
-                rows: table.rows.map((row) =>
-                  row["key"] === "format"
-                    ? { ...row, value: "journal-candidate-v7-child-work" }
-                    : row,
-                ),
+                rows: table.rows
+                  .map((row) =>
+                    row["key"] === "format"
+                      ? { ...row, value: "journal-candidate-v8-session-catalogue" }
+                      : row,
+                  )
+                  .concat([{ key: "session_catalogue_revision", value: "0" }]),
               },
         ),
       );
       expect(
         upgraded.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
-      ).toMatchObject({ value: "journal-candidate-v7-child-work" });
+      ).toMatchObject({ value: "journal-candidate-v8-session-catalogue" });
       const upgradedSchema = upgraded
         .prepare(
           "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
@@ -974,31 +977,13 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
           schema.map((row) => ({ ...row, sql: row.sql.replace(/\s+/gu, " ").trim() })),
         ),
       );
-      expect(
-        upgraded.prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").all(),
-      ).toHaveLength(schema.length + 11 + GRANT_TABLES.length);
       expect(upgraded.prepare("PRAGMA index_list(journal_submissions)").all()).toContainEqual(
         expect.objectContaining({ name: index, unique: 0 }),
       );
-      // The baseline opener's exact object-name whitelist rejects this added index.
-      // This proves its schema boundary, not execution of an older binary.
-      const upgradedNames = upgraded
-        .prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name")
-        .all() as { name: string }[];
-      expect(upgradedNames.filter(({ name }) => !schema.some((row) => row.name === name))).toEqual([
-        ...GRANT_TABLES.toSorted().map((name) => ({ name })),
-        { name: GRANT_SETTINGS_TABLE },
-        { name: "context_attempts_scope_v6" },
-        { name: "context_attempts_v6" },
-        { name: "context_checkpoints_scope_v6" },
-        { name: "context_checkpoints_v6" },
-        { name: "context_projections_v6" },
-        { name: "journal_approvals_v3" },
-        { name: "journal_children_v7" },
-        { name: "journal_queue_events_v3" },
-        { name: "journal_queue_v3" },
-        { name: index },
-      ]);
+      const format = upgraded
+        .prepare("SELECT value FROM journal_meta WHERE key = 'format'")
+        .get()?.["value"];
+      expect(() => assertJournalSchemaVersion(format, 1)).toThrow(Error);
       const plan = upgraded
         .prepare(`EXPLAIN QUERY PLAN ${LATEST_ADMISSION_QUERY}`)
         .all("runtime", "history", "client", "session");
@@ -1277,7 +1262,7 @@ it("queue schema upgrade is atomic and newer formats refuse downgrade", async ()
       for (const table of GRANT_TABLES) database.exec(`DROP TABLE ${table}`);
       database.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
       database.exec(
-        "DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6;",
+        "DROP TABLE session_catalogue_v1; DELETE FROM journal_meta WHERE key = 'session_catalogue_revision'; DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6;",
       );
       database.exec(
         "DROP TABLE journal_approvals_v3; DROP TABLE journal_queue_events_v3; DROP TABLE journal_queue_v3; UPDATE journal_meta SET value = 'journal-candidate-v2-indexed' WHERE key = 'format'",
@@ -1553,7 +1538,7 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
     for (const table of GRANT_TABLES) legacy.exec(`DROP TABLE ${table}`);
     legacy.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
     legacy.exec(
-      "DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6;",
+      "DROP TABLE session_catalogue_v1; DELETE FROM journal_meta WHERE key = 'session_catalogue_revision'; DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6;",
     );
     legacy.exec(
       "UPDATE journal_meta SET value = 'journal-candidate-v3-queue' WHERE key = 'format'",

@@ -1,7 +1,12 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
 import { renderReactLayout } from "../presentation/react-compat.ts";
-import { createAppSource, createControllerSource, type UIActionContext } from "sytui";
+import {
+  createAppSource,
+  createControllerSource,
+  type UIActionContext,
+  type SytuiControllerSource,
+} from "sytui";
 import {
   ListController,
   TextInputController,
@@ -9,10 +14,18 @@ import {
   dispatchControllerAction,
   wrapRichTextLines,
 } from "sytui/ui";
-import type {
-  RemoteProfilePeer,
-  RemoteRecordedSessionPage,
-} from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { createHash } from "node:crypto";
+import {
+  DEFAULT_SESSION_CATALOG_QUERY,
+  SESSION_CATALOG_RECOVERIES,
+  prepareSessionMetadataValues,
+  type SessionCatalogPage,
+  type SessionCatalogQuery,
+  type SessionCatalogRow,
+  type SessionMetadata,
+  type SessionMetadataValues,
+} from "../../../../packages/protocol/src/session-catalog.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import {
   parseRecordedReplyPreview,
@@ -30,7 +43,9 @@ import { allocateNodeId } from "../presentation/node-id.ts";
 
 type RecordedSessionPeer = Pick<
   RemoteProfilePeer,
-  | "pageRecordedSessions"
+  | "pageSessionCatalog"
+  | "getSessionMetadata"
+  | "updateSessionMetadata"
   | "previewRecordedReply"
   | "pageRecordedMessages"
   | "pageRecordedAdmissions"
@@ -60,6 +75,79 @@ export interface RecordedLibraryContext {
   readonly connected: boolean;
 }
 
+export interface RecordedLibraryNameDraft {
+  readonly text: string;
+  readonly baseline: SessionMetadata;
+}
+export interface RecordedLibraryPendingMetadata {
+  readonly revision: string;
+  readonly values: SessionMetadataValues;
+  readonly unknown: boolean;
+}
+export interface RecordedLibraryState {
+  readonly names: Map<string, RecordedLibraryNameDraft>;
+  readonly queries: Map<string, SessionCatalogQuery>;
+  readonly pending: Map<string, RecordedLibraryPendingMetadata>;
+}
+export type RecordedLibraryAction = (action?: UIActionContext) => void | Promise<void>;
+export type RecordedLibraryCommand =
+  | "library.refresh"
+  | "library.next"
+  | "library.previous"
+  | "library.close"
+  | "library.select"
+  | "library.preview"
+  | "library.messages"
+  | "library.admissions"
+  | "library.message-search"
+  | "library.session-filters"
+  | "library.scroll"
+  | "selection.previous"
+  | "selection.next"
+  | "selection.first"
+  | "selection.last"
+  | "recordedMessages.load"
+  | "recordedMessages.next"
+  | "recordedMessages.previous"
+  | "recordedMessages.close"
+  | "recordedMessages.up"
+  | "recordedMessages.down"
+  | "recordedMessages.scroll"
+  | "library.details"
+  | "library.metadata.save"
+  | "library.metadata.discard"
+  | "library.metadata.rebase"
+  | "library.metadata.pin"
+  | "library.metadata.archive"
+  | "library.metadata.reload"
+  | "library.metadata.back"
+  | "library.query.profile"
+  | "library.query.recovery"
+  | "library.query.view"
+  | "library.query.pinned"
+  | "library.query.order";
+export interface RecordedLibraryActions extends Readonly<
+  Record<RecordedLibraryCommand, RecordedLibraryAction>
+> {
+  readonly [command: string]: RecordedLibraryAction;
+  readonly "library.preview": () => void;
+  readonly "library.close": () => void;
+}
+
+export interface RecordedSessionLibrary {
+  readonly source: SytuiControllerSource<null>;
+  readonly actions: RecordedLibraryActions;
+  updateContext(context: RecordedLibraryContext, peer: RecordedSessionPeer | undefined): void;
+  dispose(): void;
+}
+const metadataKinds = ["save", "discard", "rebase", "pin", "archive", "reload"] as const;
+type MetadataKind = (typeof metadataKinds)[number];
+interface MetadataTarget {
+  readonly row: SessionCatalogRow;
+  readonly context: RecordedLibraryContext;
+  readonly ids: Readonly<Record<MetadataKind, string>>;
+  readonly draft: RecordedLibraryNameDraft | undefined;
+}
 const label = (identity: EventHistoryIdentity) =>
   `${identity.runtimeId} / ${identity.historyId} / ${identity.sessionId}`;
 // List selection titles are bounded; retain complete identities outside row labels.
@@ -85,12 +173,13 @@ function displayLine(text: string, columns: number) {
 }
 const rowStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
 
-/** Private read-only view; the caller supplies live connection identity updates. */
+/** Execution remains read-only; user-owned catalogue preferences use separate CAS operations. */
 export function createRecordedSessionLibrary(
   initialContext: RecordedLibraryContext,
   initialPeer: RecordedSessionPeer | undefined,
   onClose: () => void,
-) {
+  state: RecordedLibraryState = { names: new Map(), queries: new Map(), pending: new Map() },
+): RecordedSessionLibrary {
   const listId = allocateNodeId();
   let context = initialContext;
   let peer = initialPeer;
@@ -100,7 +189,21 @@ export function createRecordedSessionLibrary(
   let previewRevision = 0;
   let loading = false;
   let status = "Use Refresh to browse recorded identities";
-  let page: RemoteRecordedSessionPage | undefined;
+  let page: SessionCatalogPage | undefined;
+  let query = state.queries.get(initialContext.connectionId) ?? DEFAULT_SESSION_CATALOG_QUERY;
+  let visibleRows: readonly {
+    id: string;
+    identity: EventHistoryIdentity;
+    row: SessionCatalogRow;
+  }[] = [];
+  let metadataRow: SessionCatalogRow | undefined;
+  let metadataBusy = false;
+  let metadataMissing = false;
+  let metadataTouched = false;
+  let publishedMetadata: MetadataTarget | undefined;
+  let metadataControls: { key: string; ids: Record<MetadataKind, string> } | undefined;
+  const nameInput = new TextInputController({ maxLength: 512 });
+  const detailsId = allocateNodeId();
   let cursor: string | undefined;
   let previous: (string | undefined)[] = [];
   let selected: EventHistoryIdentity | undefined;
@@ -135,7 +238,8 @@ export function createRecordedSessionLibrary(
     instance?.dispose();
     if (!disposed) appSource.invalidate();
   }
-  function forwardFilters(command: string, action: UIActionContext) {
+  function forwardFilters(command: string, action: UIActionContext | undefined) {
+    if (!action) return;
     if (!sessionFilters || disposed || closed) return;
     sessionFilters.actions[command]?.(action);
   }
@@ -150,7 +254,8 @@ export function createRecordedSessionLibrary(
     instance?.dispose();
     if (!disposed) appSource.invalidate();
   }
-  function forwardSearch(command: string, action: UIActionContext) {
+  function forwardSearch(command: string, action: UIActionContext | undefined) {
+    if (!action) return;
     if (!messageSearch || disposed || closed) return;
     messageSearch.actions[command]?.(action);
   }
@@ -179,8 +284,9 @@ export function createRecordedSessionLibrary(
   }
   function forwardMessages(
     command: keyof ReturnType<typeof createRecordedMessagesViewer>["actions"],
-    action: UIActionContext,
+    action: UIActionContext | undefined,
   ) {
+    if (!action) return;
     if (sessionFilters) {
       forwardFilters(command, action);
       return;
@@ -192,13 +298,14 @@ export function createRecordedSessionLibrary(
     if (!messages || disposed || closed) return;
     messages.actions[command](action);
   }
-  function forwardAdmissions(command: string, action: UIActionContext) {
+  function forwardAdmissions(command: string, action: UIActionContext | undefined) {
+    if (!action) return;
     if (!admissions || messages || messageSearch || sessionFilters || disposed || closed) return;
     admissions.actions[command]?.(action);
   }
   // Register the bounded row commands before any child render or host action-map copy.
-  const admissionActions: Record<string, (action: UIActionContext) => void> = {};
-  const filtersActions: Record<string, (action: UIActionContext) => void> = {};
+  const admissionActions: Record<string, RecordedLibraryAction> = {};
+  const filtersActions: Record<string, RecordedLibraryAction> = {};
   for (const command of [
     "apply",
     "clear",
@@ -214,7 +321,7 @@ export function createRecordedSessionLibrary(
     const commandId = `recordedSessionFilters.${command}`;
     filtersActions[commandId] = (action) => forwardFilters(commandId, action);
   }
-  const searchActions: Record<string, (action: UIActionContext) => void> = {};
+  const searchActions: Record<string, RecordedLibraryAction> = {};
   for (const command of [
     "search",
     "previous",
@@ -240,6 +347,7 @@ export function createRecordedSessionLibrary(
     admissionActions[commandId] = (action) => forwardAdmissions(commandId, action);
   }
   const filter = new TextInputController({ maxLength: 256 });
+  filter.setValue(query.title);
   const selection = new ListController({
     items: [],
     activeId: null,
@@ -247,19 +355,182 @@ export function createRecordedSessionLibrary(
     controlled: true,
   });
   const available = () =>
-    !disposed && !closed && context.connected && Boolean(peer?.pageRecordedSessions);
-  const visible = () =>
-    (page?.sessions.slice(0, 64) ?? [])
-      .map((identity, index) => ({ id: `recorded-${index}`, identity }))
-      .filter(({ identity }) =>
-        label(identity).toLowerCase().includes(filter.snapshot.value.toLowerCase()),
-      );
+    !disposed && !closed && context.connected && Boolean(peer?.pageSessionCatalog);
+  const visible = () => visibleRows;
+  const nameKey = (identity: EventHistoryIdentity) =>
+    JSON.stringify([
+      context.connectionId,
+      identity.runtimeId,
+      identity.historyId,
+      identity.sessionId,
+    ]);
+  function titleLabel(row: SessionCatalogRow): string {
+    return `${row.metadata.pinned ? "Pinned · " : ""}${row.metadata.archived ? "Archived · " : ""}${row.metadata.title ?? rowLabel(row.identity)}`;
+  }
   function updateRows() {
+    visibleRows = (page?.sessions ?? []).map((row) => ({
+      id: `recorded-${createHash("sha256")
+        .update(
+          JSON.stringify([
+            context.connectionId,
+            row.identity.runtimeId,
+            row.identity.historyId,
+            row.identity.sessionId,
+          ]),
+        )
+        .digest("hex")}`,
+      identity: row.identity,
+      row,
+    }));
     selection.setItemsAndState(
-      visible().map(({ id, identity }) => ({ id, label: rowLabel(identity) })),
+      visibleRows.map(({ id, row }) => ({ id, label: titleLabel(row) })),
       { activeId: null, selectedIds: [] },
     );
     appSource.invalidate();
+  }
+  function loadName(): void {
+    if (!metadataRow) return;
+    nameInput.setValue(
+      state.names.get(nameKey(metadataRow.identity))?.text ?? metadataRow.metadata.title ?? "",
+    );
+  }
+  function metadataTarget(
+    action: UIActionContext | undefined,
+    kind: MetadataKind,
+  ): MetadataTarget | undefined {
+    const target = publishedMetadata;
+    if (
+      !action ||
+      !target ||
+      !metadataRow ||
+      metadataBusy ||
+      !available() ||
+      (action.inputRoute !== "keyboard" && action.inputRoute !== "pointer") ||
+      action.commandId !== `library.metadata.${kind}` ||
+      action.nodeId !== target.ids[kind] ||
+      target.context.connectionId !== context.connectionId ||
+      target.context.profileId !== context.profileId ||
+      target.context.generation !== context.generation ||
+      !sameIdentity(target.row.identity, metadataRow.identity) ||
+      target.row.metadata.revision !== metadataRow.metadata.revision
+    )
+      return undefined;
+    return target;
+  }
+  function metadataCurrent(
+    captured: RecordedLibraryContext,
+    request: number,
+    identity: EventHistoryIdentity,
+  ): boolean {
+    return (
+      request === revision &&
+      available() &&
+      metadataRow !== undefined &&
+      sameIdentity(metadataRow.identity, identity) &&
+      captured.connectionId === context.connectionId &&
+      captured.profileId === context.profileId &&
+      captured.generation === context.generation
+    );
+  }
+  async function changeMetadata(
+    action: UIActionContext | undefined,
+    kind: "save" | "pin" | "archive",
+  ) {
+    const target = metadataTarget(action, kind);
+    const requestPeer = peer;
+    if (!target || !requestPeer?.updateSessionMetadata || metadataMissing) return;
+    const key = nameKey(target.row.identity);
+    if (state.pending.has(key) || (kind === "save" && !target.draft)) return;
+    let values: SessionMetadataValues;
+    try {
+      values = prepareSessionMetadataValues({
+        title: kind === "save" ? (target.draft?.text ?? null) : target.row.metadata.title,
+        pinned: kind === "pin" ? !target.row.metadata.pinned : target.row.metadata.pinned,
+        archived: kind === "archive" ? !target.row.metadata.archived : target.row.metadata.archived,
+      });
+    } catch {
+      status = "Invalid name · use at most512 UTF-8 bytes without control characters";
+      appSource.invalidate();
+      return;
+    }
+    const expectedRevision =
+      kind === "save"
+        ? (target.draft?.baseline.revision ?? target.row.metadata.revision)
+        : target.row.metadata.revision;
+    const pending = { revision: expectedRevision, values, unknown: false };
+    state.pending.set(key, pending);
+    const request = ++revision;
+    metadataBusy = true;
+    status = "Saving session preferences";
+    appSource.invalidate();
+    try {
+      const result = await requestPeer.updateSessionMetadata(
+        target.row.identity.sessionId,
+        expectedRevision,
+        values,
+      );
+      if (state.pending.get(key) === pending) state.pending.delete(key);
+      if (result.status !== "not-found" && result.status !== "conflict") {
+        const draft = state.names.get(key);
+        if (kind === "save" && draft === target.draft) state.names.delete(key);
+        else if (draft?.baseline.revision === target.row.metadata.revision)
+          state.names.set(key, { ...draft, baseline: result.metadata });
+      }
+      if (!metadataCurrent(target.context, request, target.row.identity)) return;
+      if (result.status === "not-found") {
+        metadataMissing = true;
+        status = "Recorded session unavailable · name draft retained";
+      } else {
+        metadataRow = { ...target.row, metadata: result.metadata };
+        metadataTouched = true;
+        status =
+          result.status === "conflict"
+            ? "Conflict · current saved values shown; name draft kept. Use current revision or discard."
+            : "Session preferences saved · execution and retention unchanged";
+        loadName();
+      }
+    } catch {
+      if (state.pending.get(key) === pending) state.pending.set(key, { ...pending, unknown: true });
+      if (metadataCurrent(target.context, request, target.row.identity))
+        status = "Save outcome unknown · draft retained. Read back details before another change.";
+    } finally {
+      if (metadataCurrent(target.context, request, target.row.identity)) {
+        metadataBusy = false;
+        appSource.invalidate();
+      }
+    }
+  }
+  async function readMetadata(action: UIActionContext | undefined) {
+    const target = metadataTarget(action, "reload");
+    const requestPeer = peer;
+    if (!target || !requestPeer?.getSessionMetadata) return;
+    const key = nameKey(target.row.identity);
+    const request = ++revision;
+    metadataBusy = true;
+    status = "Reading current session preferences";
+    appSource.invalidate();
+    try {
+      const metadata = await requestPeer.getSessionMetadata(target.row.identity.sessionId);
+      if (!metadataCurrent(target.context, request, target.row.identity)) return;
+      state.pending.delete(key);
+      metadataMissing = metadata === null;
+      if (metadata === null) status = "Recorded session unavailable · name draft retained";
+      else {
+        metadataRow = { ...target.row, metadata };
+        const draft = state.names.get(key);
+        if (draft && (draft.text.trim() || null) === metadata.title) state.names.delete(key);
+        loadName();
+        status = "Current preferences read · earlier write outcome is not inferred";
+      }
+    } catch {
+      if (metadataCurrent(target.context, request, target.row.identity))
+        status = "Readback failed · draft and uncertain outcome retained";
+    } finally {
+      if (metadataCurrent(target.context, request, target.row.identity)) {
+        metadataBusy = false;
+        appSource.invalidate();
+      }
+    }
   }
   const appSource = createAppSource({
     initialState: null,
@@ -275,12 +546,143 @@ export function createRecordedSessionLibrary(
         return admissions.source.render(admissions.source.getSnapshot(), renderContext);
       const columns = renderContext?.viewport.columns ?? 80;
       const rows = renderContext?.viewport.rows ?? 24;
+      if (metadataRow) {
+        const row = metadataRow;
+        const key = nameKey(row.identity);
+        const draft = state.names.get(key);
+        const targetKey = JSON.stringify([
+          key,
+          context.profileId,
+          context.generation,
+          row.metadata.revision,
+        ]);
+        if (metadataControls?.key !== targetKey) {
+          metadataControls = {
+            key: targetKey,
+            ids: {
+              save: allocateNodeId(),
+              discard: allocateNodeId(),
+              rebase: allocateNodeId(),
+              pin: allocateNodeId(),
+              archive: allocateNodeId(),
+              reload: allocateNodeId(),
+            },
+          };
+        }
+        publishedMetadata = { row, context: { ...context }, ids: metadataControls.ids, draft };
+        const blocked = metadataBusy || metadataMissing || state.pending.has(key) || !available();
+        const stale = draft !== undefined && draft.baseline.revision !== row.metadata.revision;
+        return renderReactLayout(
+          <Stack direction="column" gap={0} className="grow min-h-0">
+            <Text text="Session details" className="bold" style={rowStyle} />
+            <Text
+              text={displayLine(`Stored: ${label(row.identity)}`, columns).text}
+              style={rowStyle}
+            />
+            <Text
+              text={
+                displayLine(`Saved name: ${row.metadata.title ?? "(identity fallback)"}`, columns)
+                  .text
+              }
+              style={rowStyle}
+            />
+            <Input
+              label="Session name"
+              controller={nameInput}
+              disabled={metadataBusy || metadataMissing || !available()}
+              style={rowStyle}
+            />
+            <Text
+              text={draft ? "Name draft not saved" : "Name matches saved preference"}
+              style={rowStyle}
+            />
+            <Stack direction="row" gap={1} style={rowStyle}>
+              <Button
+                id={metadataControls.ids.save}
+                label="Save name"
+                commandId="library.metadata.save"
+                disabled={blocked || !draft || stale || !peer?.updateSessionMetadata}
+                style={rowStyle}
+              >
+                Save name
+              </Button>
+              <Button
+                id={metadataControls.ids.discard}
+                label="Discard name"
+                commandId="library.metadata.discard"
+                disabled={metadataBusy || !draft}
+                style={rowStyle}
+              >
+                Discard name
+              </Button>
+            </Stack>
+            {stale ? (
+              <Button
+                id={metadataControls.ids.rebase}
+                label="Use current revision"
+                commandId="library.metadata.rebase"
+                disabled={blocked}
+                style={rowStyle}
+              >
+                Use current revision
+              </Button>
+            ) : null}
+            <Stack direction="row" gap={1} style={rowStyle}>
+              <Button
+                id={metadataControls.ids.pin}
+                label={row.metadata.pinned ? "Unpin session" : "Pin session"}
+                commandId="library.metadata.pin"
+                disabled={blocked || !peer?.updateSessionMetadata}
+                style={rowStyle}
+              >
+                {row.metadata.pinned ? "Unpin session" : "Pin session"}
+              </Button>
+              <Button
+                id={metadataControls.ids.archive}
+                label={row.metadata.archived ? "Restore session" : "Archive session"}
+                commandId="library.metadata.archive"
+                disabled={blocked || !peer?.updateSessionMetadata}
+                style={rowStyle}
+              >
+                {row.metadata.archived ? "Restore session" : "Archive session"}
+              </Button>
+            </Stack>
+            <Button
+              id={metadataControls.ids.reload}
+              label="Read back details"
+              commandId="library.metadata.reload"
+              disabled={metadataBusy || !available() || !peer?.getSessionMetadata}
+              style={rowStyle}
+            >
+              Read back details
+            </Button>
+            <Text
+              text={`Pinned: ${row.metadata.pinned ? "yes" : "no"} · archived: ${row.metadata.archived ? "yes" : "no"} · revision: ${row.metadata.revision}`}
+              style={rowStyle}
+            />
+            <Text text="Library preferences only; no run or grant change." style={rowStyle} />
+            <Text text="Archive does not delete; pin does not change retention." style={rowStyle} />
+            <Text text={displayLine(status, columns).text} style={rowStyle} />
+            <Stack direction="row" gap={1} style={rowStyle}>
+              <Button label="Back to library" commandId="library.metadata.back" style={rowStyle}>
+                Back to library
+              </Button>
+              <Button label="Close" commandId="library.close" style={rowStyle}>
+                Close
+              </Button>
+            </Stack>
+          </Stack>,
+          {},
+        );
+      }
+      publishedMetadata = undefined;
       const compact = columns < 80 || rows <= 24;
       const toolbarRows = columns < 60 ? 4 : 1;
+      const queryRows = columns < 80 ? 3 : 1;
       const hasList = Boolean(page && !loading && available());
       const hasSelection = Boolean(selected && available());
       const searchNotice = hasList && !recordedReply;
-      const boundedResults = hasList && (page?.truncated || (page?.sessions.length ?? 0) > 64);
+      const boundedResults = hasList && (page?.truncated || (page?.sessions.length ?? 0) > 32);
       const previewResult = recordedReply?.kind === "result" ? recordedReply.value : undefined;
       const previewLines =
         previewResult?.status === "available"
@@ -328,6 +730,7 @@ export function createRecordedSessionLibrary(
         2 + // heading and read-only notice
         1 + // filter
         toolbarRows +
+        queryRows +
         1 + // paging status
         Number(searchNotice) +
         (hasSelection ? 3 + previewStatusRows + provenance.length : 0) +
@@ -346,7 +749,7 @@ export function createRecordedSessionLibrary(
         previewStatusRows + provenance.length + excerptLines.length + Number(excerptTruncated);
       const maxVisibleItems = Math.max(
         1,
-        Math.min(64, rows - fixedRows - excerptLines.length - Number(excerptTruncated)),
+        Math.min(32, rows - fixedRows - excerptLines.length - Number(excerptTruncated)),
       );
       if (rows < 10) {
         entryOrigins = [];
@@ -415,13 +818,63 @@ export function createRecordedSessionLibrary(
             {searchButton}
             {filtersButton}
           </Stack>
-          <Text text="Read-only metadata. No attach, resume or replay." style={rowStyle} />
+          <Text text="Saved-session preferences; no attach, resume or replay." style={rowStyle} />
           <Input
             style={rowStyle}
             controller={filter}
-            label="Filter identities on this page"
+            label="Search session titles"
             disabled={!available() || loading}
           />
+          <Stack direction={columns < 80 ? "column" : "row"} gap={0}>
+            <Stack direction="row" gap={1} style={rowStyle}>
+              <Button
+                label={
+                  query.profileId === null
+                    ? "Profiles: all"
+                    : query.profileId === context.profileId
+                      ? "Profile: current"
+                      : "Profile: saved"
+                }
+                commandId="library.query.profile"
+                disabled={!available() || loading}
+                style={rowStyle}
+              >
+                {query.profileId === null
+                  ? "Profiles: all"
+                  : query.profileId === context.profileId
+                    ? "Profile: current"
+                    : "Profile: saved"}
+              </Button>
+              <Button
+                label={`State: ${query.recovery === null ? "all" : query.recovery === "outcome-unknown" ? "unknown" : query.recovery}`}
+                commandId="library.query.recovery"
+                disabled={!available() || loading}
+                style={rowStyle}
+              >{`State: ${query.recovery === null ? "all" : query.recovery === "outcome-unknown" ? "unknown" : query.recovery}`}</Button>
+            </Stack>
+            <Stack direction="row" gap={1} style={rowStyle}>
+              <Button
+                label={`View: ${query.view}`}
+                commandId="library.query.view"
+                disabled={!available() || loading}
+                style={rowStyle}
+              >{`View: ${query.view}`}</Button>
+              <Button
+                label={query.pinnedOnly ? "Pinned: only" : "Pinned: any"}
+                commandId="library.query.pinned"
+                disabled={!available() || loading}
+                style={rowStyle}
+              >
+                {query.pinnedOnly ? "Pinned: only" : "Pinned: any"}
+              </Button>
+            </Stack>
+            <Button
+              label={`Order: ${query.order}`}
+              commandId="library.query.order"
+              disabled={!available() || loading}
+              style={rowStyle}
+            >{`Order: ${query.order}`}</Button>
+          </Stack>
           <Stack direction={columns < 60 ? "column" : "row"} gap={compact ? 0 : 1}>
             <Button
               label="Refresh"
@@ -465,7 +918,10 @@ export function createRecordedSessionLibrary(
               }
             />
             {searchNotice ? (
-              <Text text="Page filter is not title or message search" style={rowStyle} />
+              <Text
+                text="Title search spans stored sessions; messages stay explicit."
+                style={rowStyle}
+              />
             ) : null}
           </Stack>
           {selected && available() ? (
@@ -475,14 +931,25 @@ export function createRecordedSessionLibrary(
               style={{ layout: { height: { kind: "cells", value: 3 + previewRows }, padding: 0 } }}
             >
               <Text text={selectedLine?.text ?? "Selected identity"} style={rowStyle} />
-              <Button
-                style={rowStyle}
-                label="Preview saved reply"
-                commandId="library.preview"
-                disabled={recordedReply?.kind === "pending"}
-              >
-                Preview saved reply
-              </Button>
+              <Stack direction="row" gap={1} style={rowStyle}>
+                <Button
+                  style={rowStyle}
+                  label="Preview saved reply"
+                  commandId="library.preview"
+                  disabled={recordedReply?.kind === "pending"}
+                >
+                  Preview saved reply
+                </Button>
+                <Button
+                  id={detailsId}
+                  style={rowStyle}
+                  label="Session details"
+                  commandId="library.details"
+                  disabled={!peer?.getSessionMetadata || !peer?.updateSessionMetadata}
+                >
+                  Session details
+                </Button>
+              </Stack>
               <Stack direction="row" gap={1} style={rowStyle}>
                 {readButton}
                 {admissionButton}
@@ -573,8 +1040,8 @@ export function createRecordedSessionLibrary(
                 text={
                   visible().length === 0
                     ? page.sessions.length === 0
-                      ? "No recorded identities"
-                      : "No identities match on this page"
+                      ? "No saved sessions match"
+                      : "No saved sessions match"
                     : `${visible().length} identities on this page`
                 }
               />
@@ -585,9 +1052,9 @@ export function createRecordedSessionLibrary(
                 maxVisibleItems={maxVisibleItems}
                 scrollCommandId="library.scroll"
                 focusAllItems
-                items={visible().map(({ id, identity }) => ({
+                items={visible().map(({ id, row }) => ({
                   id,
-                  label: rowLabel(identity),
+                  label: titleLabel(row),
                   commandId: "library.select",
                 }))}
                 style={{
@@ -621,15 +1088,37 @@ export function createRecordedSessionLibrary(
       return root;
     },
   });
-  const source = createControllerSource({ controllers: { filter, selection }, source: appSource });
+  const source = createControllerSource({
+    controllers: { filter, selection, nameInput },
+    source: appSource,
+  });
   let filterValue = filter.snapshot.value;
   const unsubscribe = filter.subscribe(() => {
     const nextValue = filter.snapshot.value;
     if (nextValue === filterValue) return;
     filterValue = nextValue;
+    query = { ...query, title: nextValue };
+    state.queries.set(context.connectionId, query);
+    revision++;
+    loading = false;
+    page = undefined;
+    previous = [];
+    cursor = undefined;
     clearPreview();
     selected = undefined;
+    status = "Title query changed · Refresh to search";
     updateRows();
+  });
+  const unsubscribeName = nameInput.subscribe(() => {
+    if (!metadataRow) return;
+    const key = nameKey(metadataRow.identity);
+    const text = nameInput.snapshot.value;
+    const previousDraft = state.names.get(key);
+    if (!state.pending.has(key) && text === (metadataRow.metadata.title ?? ""))
+      state.names.delete(key);
+    else if (text !== (metadataRow.metadata.title ?? "") || previousDraft)
+      state.names.set(key, { text, baseline: previousDraft?.baseline ?? metadataRow.metadata });
+    appSource.invalidate();
   });
   function clearPreview() {
     closeAdmissions();
@@ -711,7 +1200,7 @@ export function createRecordedSessionLibrary(
       sessionFilters ||
       admissions ||
       !requestPeer ||
-      !requestPeer.pageRecordedSessions
+      !requestPeer.pageSessionCatalog
     )
       return;
     const request = ++revision;
@@ -720,16 +1209,16 @@ export function createRecordedSessionLibrary(
     selected = undefined;
     appSource.invalidate();
     try {
-      const result = await requestPeer.pageRecordedSessions(target);
+      const result = await requestPeer.pageSessionCatalog(query, target);
       if (request !== revision || !available()) return;
       page = {
         ...result,
-        sessions: result.sessions.slice(0, 64),
-        truncated: result.truncated || result.sessions.length > 64,
+        sessions: result.sessions.slice(0, 32),
+        truncated: result.truncated || result.sessions.length > 32,
       };
       cursor = target;
       previous = history.slice(-64);
-      status = "Identity filter applies only to this page";
+      status = "Saved-session catalogue loaded · title search is not message search";
       loading = false;
       updateRows();
     } catch {
@@ -750,11 +1239,28 @@ export function createRecordedSessionLibrary(
     previous = [];
     cursor = undefined;
     selected = undefined;
-    filter.setValue("");
-    status = "Use Refresh to browse recorded identities";
+    metadataRow = undefined;
+    metadataBusy = false;
+    publishedMetadata = undefined;
+    query = state.queries.get(context.connectionId) ?? DEFAULT_SESSION_CATALOG_QUERY;
+    filter.setValue(query.title);
+    status = "Use Refresh to browse saved sessions";
     updateRows();
   }
-  function navigate(action: UIActionContext, commandId: string) {
+  function changeQuery(next: SessionCatalogQuery) {
+    if (!available() || loading || metadataRow) return;
+    query = next;
+    state.queries.set(context.connectionId, query);
+    page = undefined;
+    previous = [];
+    cursor = undefined;
+    selected = undefined;
+    clearPreview();
+    updateRows();
+    return read(undefined, []);
+  }
+  function navigate(action: UIActionContext | undefined, commandId: string) {
+    if (!action) return;
     if (sessionFilters) {
       forwardFilters(commandId, action);
       return;
@@ -774,10 +1280,72 @@ export function createRecordedSessionLibrary(
   return {
     source,
     actions: {
+      "library.details": () => {
+        if (!available() || loading || !selected) return;
+        const identity = selected;
+        const row = page?.sessions.find((entry) => sameIdentity(entry.identity, identity));
+        if (!row) return;
+        metadataRow = row;
+        metadataMissing = false;
+        metadataTouched = false;
+        status = state.pending.has(nameKey(row.identity))
+          ? "Unconfirmed change · Read back details before another change"
+          : "Session preference draft · Save name is explicit";
+        loadName();
+        appSource.invalidate();
+      },
+      "library.metadata.save": (action) => changeMetadata(action, "save"),
+      "library.metadata.pin": (action) => changeMetadata(action, "pin"),
+      "library.metadata.archive": (action) => changeMetadata(action, "archive"),
+      "library.metadata.reload": (action) => readMetadata(action),
+      "library.metadata.discard": (action) => {
+        const target = metadataTarget(action, "discard");
+        if (!target) return;
+        state.names.delete(nameKey(target.row.identity));
+        loadName();
+        appSource.invalidate();
+      },
+      "library.metadata.rebase": (action) => {
+        const target = metadataTarget(action, "rebase");
+        if (!target?.draft || state.pending.has(nameKey(target.row.identity))) return;
+        state.names.set(nameKey(target.row.identity), {
+          text: target.draft.text,
+          baseline: target.row.metadata,
+        });
+        status = "Name draft retained against displayed current revision; Save remains explicit";
+        appSource.invalidate();
+      },
+      "library.metadata.back": async () => {
+        metadataRow = undefined;
+        publishedMetadata = undefined;
+        metadataBusy = false;
+        revision++;
+        if (metadataTouched) {
+          metadataTouched = false;
+          await read(undefined, []);
+        } else appSource.invalidate();
+      },
+      "library.query.profile": () =>
+        changeQuery({ ...query, profileId: query.profileId === null ? context.profileId : null }),
+      "library.query.recovery": () => {
+        const choices = [null, ...SESSION_CATALOG_RECOVERIES];
+        return changeQuery({
+          ...query,
+          recovery: choices[(choices.indexOf(query.recovery) + 1) % choices.length] ?? null,
+        });
+      },
+      "library.query.view": () =>
+        changeQuery({
+          ...query,
+          view: query.view === "active" ? "archived" : query.view === "archived" ? "all" : "active",
+        }),
+      "library.query.pinned": () => changeQuery({ ...query, pinnedOnly: !query.pinnedOnly }),
+      "library.query.order": () =>
+        changeQuery({ ...query, order: query.order === "recent" ? "title" : "recent" }),
       ...admissionActions,
       ...searchActions,
       ...filtersActions,
-      "library.session-filters": (action: UIActionContext) => {
+      "library.session-filters": (action: UIActionContext | undefined) => {
         if (
           disposed ||
           closed ||
@@ -815,7 +1383,7 @@ export function createRecordedSessionLibrary(
         unsubscribeSessionFilters = instance.source.subscribe(() => appSource.invalidate());
         appSource.invalidate();
       },
-      "library.message-search": (action: UIActionContext) => {
+      "library.message-search": (action: UIActionContext | undefined) => {
         if (
           disposed ||
           closed ||
@@ -853,7 +1421,7 @@ export function createRecordedSessionLibrary(
         unsubscribeMessageSearch = instance.source.subscribe(() => appSource.invalidate());
         appSource.invalidate();
       },
-      "library.admissions": (action: UIActionContext) => {
+      "library.admissions": (action: UIActionContext | undefined) => {
         if (
           !available() ||
           loading ||
@@ -914,7 +1482,7 @@ export function createRecordedSessionLibrary(
         unsubscribeAdmissions = admissions.source.subscribe(() => appSource.invalidate());
         appSource.invalidate();
       },
-      "library.messages": (action: UIActionContext) => {
+      "library.messages": (action: UIActionContext | undefined) => {
         if (
           !available() ||
           loading ||
@@ -943,25 +1511,28 @@ export function createRecordedSessionLibrary(
         unsubscribeMessages = messages.source.subscribe(() => appSource.invalidate());
         appSource.invalidate();
       },
-      "recordedMessages.load": (action: UIActionContext) =>
+      "recordedMessages.load": (action: UIActionContext | undefined) =>
         forwardMessages("recordedMessages.load", action),
-      "recordedMessages.next": (action: UIActionContext) =>
+      "recordedMessages.next": (action: UIActionContext | undefined) =>
         forwardMessages("recordedMessages.next", action),
-      "recordedMessages.previous": (action: UIActionContext) =>
+      "recordedMessages.previous": (action: UIActionContext | undefined) =>
         forwardMessages("recordedMessages.previous", action),
-      "recordedMessages.close": (action: UIActionContext) =>
+      "recordedMessages.close": (action: UIActionContext | undefined) =>
         forwardMessages("recordedMessages.close", action),
-      "recordedMessages.up": (action: UIActionContext) =>
+      "recordedMessages.up": (action: UIActionContext | undefined) =>
         forwardMessages("recordedMessages.up", action),
-      "recordedMessages.down": (action: UIActionContext) =>
+      "recordedMessages.down": (action: UIActionContext | undefined) =>
         forwardMessages("recordedMessages.down", action),
-      "recordedMessages.scroll": (action: UIActionContext) =>
+      "recordedMessages.scroll": (action: UIActionContext | undefined) =>
         forwardMessages("recordedMessages.scroll", action),
-      "selection.previous": (action: UIActionContext) => navigate(action, "selection.previous"),
-      "selection.next": (action: UIActionContext) => navigate(action, "selection.next"),
-      "selection.first": (action: UIActionContext) => navigate(action, "selection.first"),
-      "selection.last": (action: UIActionContext) => navigate(action, "selection.last"),
-      "library.scroll": (action: UIActionContext) => {
+      "selection.previous": (action: UIActionContext | undefined) =>
+        navigate(action, "selection.previous"),
+      "selection.next": (action: UIActionContext | undefined) => navigate(action, "selection.next"),
+      "selection.first": (action: UIActionContext | undefined) =>
+        navigate(action, "selection.first"),
+      "selection.last": (action: UIActionContext | undefined) => navigate(action, "selection.last"),
+      "library.scroll": (action: UIActionContext | undefined) => {
+        if (!action) return;
         const delta = action.pointer?.deltaRow ?? action.pointer?.dy ?? 0;
         if (delta !== 0) navigate(action, delta > 0 ? "selection.next" : "selection.previous");
       },
@@ -972,8 +1543,16 @@ export function createRecordedSessionLibrary(
         previous.length
           ? read(previous[previous.length - 1], previous.slice(0, -1))
           : Promise.resolve(),
-      "library.select": (action: UIActionContext) => {
-        if (!available() || loading || messages || admissions || messageSearch || sessionFilters)
+      "library.select": (action: UIActionContext | undefined) => {
+        if (
+          !action ||
+          !available() ||
+          loading ||
+          messages ||
+          admissions ||
+          messageSearch ||
+          sessionFilters
+        )
           return;
         const result = dispatchControllerAction(selection, action, {
           commandId: "selection.select",
@@ -1011,7 +1590,9 @@ export function createRecordedSessionLibrary(
       closeMessageSearch();
       clearPreview();
       unsubscribe();
+      unsubscribeName();
       source.dispose();
+      nameInput.dispose();
       filter.dispose();
       selection.dispose();
     },

@@ -64,6 +64,44 @@ then run `node scripts/catalog.mjs` to build reproducible pinned archives under
 [`docs/plugin-installation.md`](docs/plugin-installation.md) in the source checkout
 for the archive and approval contracts.
 
+## Recorded session library
+
+Open **Search → Recorded identities**. **Search session titles** is a draft until
+**Refresh**; it searches stored session names, not message contents or only the
+loaded page. Untitled sessions use their stored session ID. Names are manual—no
+model call generates them. Results are bounded to32 per page with explicit
+Previous/Next, pin-first recent/title order, active/archived/all views, pinned-only,
+current-profile and stored-recovery filters. A recovery marker is not live work
+or permission to Resume. Message search and retained previews remain explicit.
+
+Select a session and open **Session details** to **Save name**, **Discard name**,
+**Pin session / Unpin session**, or **Archive session / Restore session**. Names
+allow512 UTF-8 bytes without control characters; surrounding whitespace is
+trimmed and an empty name restores the identity fallback. Title queries allow256
+UTF-8 bytes and match literal NFKC-normalized, case-insensitive text.
+
+Unsaved names stay with their source/identity across in-client view changes.
+Conflicts keep the draft and show the current saved revision; **Use current
+revision** is an explicit choice before another Save. An uncertain save requires
+**Read back details**, not automatic retry. Pins affect library ordering only,
+not original-output retention. Archiving is a reversible preference: it does not
+delete records/outputs, stop work, replay effects, change grants or add model
+context. There is no implied Attach, Resume, Delete or Fork operation.
+
+These preferences use SQLite journal format8. Opening a supported older journal
+upgrades it transactionally; an older SyPi binary then refuses the newer format.
+Do not treat a binary rollback as a store downgrade. Conversations, admitted
+execution and original-output ownership remain separate from catalogue edits.
+
+Trusted clients use `pageSessionCatalog(query, cursor?)`,
+`getSessionMetadata(sessionId)` and
+`updateSessionMetadata(sessionId, expectedRevision, values)`. Their private routes
+are `client.session.catalog.page`, `client.session.metadata.get` and
+`client.session.metadata.update`; only the authenticated user principal may use
+them. A changed catalogue invalidates old page cursors instead of mixing revisions.
+The existing identity-only, message and filtered-history operations keep their
+separate contracts.
+
 ## Development checks
 
 Use Node.js 22.23.2 or newer in the Node 22 line, with SQLite 3.51.3. Prepare

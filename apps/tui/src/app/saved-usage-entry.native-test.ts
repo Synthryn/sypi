@@ -759,6 +759,15 @@ function fixture(
       ...(remote.getAdmissionMetadata
         ? { getAdmissionMetadata: remote.getAdmissionMetadata.bind(remote) }
         : {}),
+      ...(remote.pageSessionCatalog
+        ? { pageSessionCatalog: remote.pageSessionCatalog.bind(remote) }
+        : {}),
+      ...(remote.getSessionMetadata
+        ? { getSessionMetadata: remote.getSessionMetadata.bind(remote) }
+        : {}),
+      ...(remote.updateSessionMetadata
+        ? { updateSessionMetadata: remote.updateSessionMetadata.bind(remote) }
+        : {}),
       ...(remote.pageRecordedSessions
         ? { pageRecordedSessions: remote.pageRecordedSessions.bind(remote) }
         : {}),

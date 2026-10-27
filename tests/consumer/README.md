@@ -120,7 +120,13 @@ no independently prepared, hash-bound historical baseline package or baseline
 artifact input. This case therefore remains local-only; using the candidate twice
 would not prove forward compatibility.
 
-The baseline for same-format v6 forward reopen is dev revision
+Current session preferences advance the journal to format8. Temporary-store
+migration and catalogue evidence does not qualify a historical packed forward
+reopen or Linux distribution. Older binaries must refuse format8; no automatic
+store downgrade is supported. A new hash-bound baseline/candidate proof is needed
+before extending the historical qualification below.
+
+The historical baseline for same-format v6 forward reopen is dev revision
 `09cdada3560616cfba65757387430641b2076729`. This qualification preserves
 existing v6 state across the customization cutover; it does not prove v5 migration.
 Prepare the baseline in a separate detached worktree, install its pinned offline

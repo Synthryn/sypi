@@ -1,3 +1,4 @@
+import { sessionCatalogFixture } from "../../../../tests/helpers/session-catalog.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as eventHandoff } from "node:timers/promises";
@@ -96,8 +97,8 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
       presentationMode: mode,
       profilePeer: {
         ...createProfileEditorPeer(catalog, "saved-message-search-entry"),
-        async pageRecordedSessions() {
-          return { sessions: [stored], nextCursor: null, truncated: false };
+        async pageSessionCatalog() {
+          return sessionCatalogFixture({ sessions: [stored], nextCursor: null, truncated: false });
         },
         searchRecordedMessages(query) {
           return new Promise<SearchPage>((resolve) => requests.push({ query, resolve }));

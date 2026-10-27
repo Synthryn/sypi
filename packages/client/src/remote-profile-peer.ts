@@ -1,3 +1,19 @@
+import {
+  catalogIdentifier,
+  catalogSequence,
+  compareSessionCatalogRows,
+  parseSessionCatalogPage,
+  parseSessionMetadata,
+  type SessionMetadata,
+  parseSessionMetadataResult,
+  prepareSessionCatalogQuery,
+  prepareSessionMetadataValues,
+  sessionTitleKey,
+  type SessionCatalogPage,
+  type SessionCatalogQuery,
+  type SessionMetadataResult,
+  type SessionMetadataValues,
+} from "../../protocol/src/session-catalog.ts";
 import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
 import type { ModelControls } from "../../protocol/src/model-controls.ts";
 import { parseSubscriptionUsage } from "../../protocol/src/subscription-usage.ts";
@@ -523,6 +539,13 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     cursor?: string,
   ): Promise<RecordedAdmissionPage>;
   getAdmissionMetadata?(submissionId: string): Promise<ControlObject>;
+  pageSessionCatalog?(query: SessionCatalogQuery, cursor?: string): Promise<SessionCatalogPage>;
+  getSessionMetadata?(sessionId: string): Promise<SessionMetadata | null>;
+  updateSessionMetadata?(
+    sessionId: string,
+    expectedRevision: string,
+    values: SessionMetadataValues,
+  ): Promise<SessionMetadataResult>;
   pageRecordedSessions?(cursor?: string): Promise<RemoteRecordedSessionPage>;
   /**
    * Private user-only metadata, at most 64 identities per page. Membership uses the
@@ -3133,6 +3156,62 @@ export function createRemoteProfilePeer(
         });
       }
       return { summaries, nextCursor, truncated, metadataTiming: "current-records" };
+    },
+    async pageSessionCatalog(unverifiedQuery, cursor): Promise<SessionCatalogPage> {
+      const query = prepareSessionCatalogQuery(unverifiedQuery);
+      if (
+        cursor !== undefined &&
+        (typeof cursor !== "string" || cursor.length === 0 || cursor.length > 16384)
+      )
+        throw new TypeError("invalid session catalogue cursor");
+      const page = parseSessionCatalogPage(
+        resultObject(
+          await call("client.session.catalog.page", {
+            query: { ...query },
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+        ),
+      );
+      const title = sessionTitleKey(query.title);
+      let previous: (typeof page.sessions)[number] | undefined;
+      for (const row of page.sessions) {
+        if (
+          (query.profileId !== null && row.profileId !== query.profileId) ||
+          (query.recovery !== null && row.recovery !== query.recovery) ||
+          (query.view !== "all" && row.metadata.archived !== (query.view === "archived")) ||
+          (query.pinnedOnly && !row.metadata.pinned) ||
+          !sessionTitleKey(row.metadata.title ?? row.identity.sessionId).includes(title) ||
+          (previous !== undefined && compareSessionCatalogRows(query.order, previous, row) >= 0)
+        )
+          throw new Error("private runtime returned inconsistent session catalogue");
+        previous = row;
+      }
+      return page;
+    },
+    async getSessionMetadata(sessionId): Promise<SessionMetadata | null> {
+      if (!catalogIdentifier(sessionId)) throw new TypeError("invalid session metadata target");
+      const value = resultObject(await call("client.session.metadata.get", { sessionId }));
+      if (Object.keys(value).length !== 1 || !Object.hasOwn(value, "metadata"))
+        throw new Error("private runtime returned invalid session metadata readback");
+      return value["metadata"] === null ? null : parseSessionMetadata(value["metadata"]);
+    },
+    async updateSessionMetadata(
+      sessionId,
+      expectedRevision,
+      unverifiedValues,
+    ): Promise<SessionMetadataResult> {
+      if (!catalogIdentifier(sessionId) || !catalogSequence(expectedRevision))
+        throw new TypeError("invalid session metadata target");
+      const values = prepareSessionMetadataValues(unverifiedValues);
+      return parseSessionMetadataResult(
+        resultObject(
+          await call("client.session.metadata.update", {
+            sessionId,
+            expectedRevision,
+            values: { ...values },
+          }),
+        ),
+      );
     },
     async pageRecordedSessions(cursor): Promise<RemoteRecordedSessionPage> {
       const value = resultObject(

@@ -1,3 +1,11 @@
+import {
+  catalogIdentifier,
+  catalogSequence,
+  prepareSessionCatalogQuery,
+  prepareSessionMetadataValues,
+  type SessionCatalogQuery,
+  type SessionMetadataValues,
+} from "../../../protocol/src/session-catalog.ts";
 import { bindResultProjection } from "../plugins/result-projection.ts";
 import { withModelControls, providerFamily } from "../providers/model-controls.ts";
 import { validateModelControls, type ModelControls } from "../../../protocol/src/model-controls.ts";
@@ -184,6 +192,7 @@ import {
   MAX_JOURNAL_DISCOVERY_RESULTS,
   openJournal,
   type Journal,
+  type PrivateJournal,
   type JournalQueueReceipt,
   type JournalScope,
   type JournalApprovalReceipt,
@@ -1923,7 +1932,7 @@ export async function startPrivateRuntimeApplication(
   } catch {
     /* Usage storage is optional evidence, never producer authority. */
   }
-  let journal: Awaited<ReturnType<typeof openJournal>>;
+  let journal: PrivateJournal;
   try {
     journal = await openJournal(join(stateDirectory, "journal.sqlite"));
   } catch (error) {
@@ -4541,6 +4550,9 @@ export async function startPrivateRuntimeApplication(
       "client.session.usage.get",
       "client.session.usage.requests.list",
       "client.session.usage.requests.page",
+      "client.session.catalog.page",
+      "client.session.metadata.update",
+      "client.session.metadata.get",
       "client.session.recorded.page",
       "client.session.recorded.summaries.page",
       "client.session.recorded.preview",
@@ -7671,6 +7683,68 @@ export async function startPrivateRuntimeApplication(
             truncated: page.truncated,
             metadataTiming: "current-records",
           });
+        }
+        case "client.session.catalog.page": {
+          const params = objectParamsWithOptional(call.params, ["query"], ["cursor"]);
+          const cursor = params?.["cursor"];
+          if (
+            !params ||
+            (Object.hasOwn(params, "cursor") &&
+              (typeof cursor !== "string" || cursor.length === 0 || cursor.length > 16384))
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          let query: SessionCatalogQuery;
+          try {
+            query = prepareSessionCatalogQuery(params["query"]);
+          } catch {
+            return rpcError(call, -32602, "invalid session catalogue query");
+          }
+          const { runtimeId } = sessionIdentity(stateDirectory, session.profile.id);
+          return response(
+            call,
+            await journal.pageSessionCatalog(
+              { runtimeId, historyId: HISTORY_ID, clientId: null },
+              query,
+              typeof cursor === "string" ? cursor : undefined,
+            ),
+          );
+        }
+        case "client.session.metadata.get": {
+          const params = objectParams(call.params, ["sessionId"]);
+          if (!params || !catalogIdentifier(params["sessionId"]))
+            return rpcError(call, -32602, "invalid session metadata target");
+          const { runtimeId } = sessionIdentity(stateDirectory, session.profile.id);
+          return response(call, {
+            metadata: await journal.getSessionMetadata(
+              { runtimeId, historyId: HISTORY_ID, clientId: null },
+              { runtimeId, historyId: HISTORY_ID, sessionId: params["sessionId"] },
+            ),
+          });
+        }
+        case "client.session.metadata.update": {
+          const params = objectParams(call.params, ["sessionId", "expectedRevision", "values"]);
+          if (
+            !params ||
+            !catalogIdentifier(params["sessionId"]) ||
+            !catalogSequence(params["expectedRevision"])
+          )
+            return rpcError(call, -32602, "invalid session metadata target");
+          let values: SessionMetadataValues;
+          try {
+            values = prepareSessionMetadataValues(params["values"]);
+          } catch {
+            return rpcError(call, -32602, "invalid session metadata");
+          }
+          const { runtimeId } = sessionIdentity(stateDirectory, session.profile.id);
+          return response(
+            call,
+            await journal.updateSessionMetadata(
+              { runtimeId, historyId: HISTORY_ID, clientId: null },
+              { runtimeId, historyId: HISTORY_ID, sessionId: params["sessionId"] },
+              params["expectedRevision"],
+              values,
+            ),
+          );
         }
         case "client.session.recorded.page": {
           const params = objectParamsWithOptional(call.params, [], ["cursor"]);
