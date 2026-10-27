@@ -43,7 +43,8 @@ import type { ManagedFileUserPolicy } from "../../../packages/runtime/src/tools/
 import {
   createClientWorkspace,
   workspaceKeymap,
-  type WorkspaceShortcutOptions,
+  composerMaximumRows,
+  type WorkspaceUiOptions,
 } from "./app/client-app.tsx";
 import type { MultilineComposerOptions } from "./composer/composer.tsx";
 import {
@@ -411,7 +412,7 @@ async function settlePendingCommandApprovalsBeforeQuit(
 
 export type PrivateNativeWorkspace = ReturnType<typeof createClientWorkspace>;
 
-export interface PrivateNativeApplicationOptions extends WorkspaceShortcutOptions {
+export interface PrivateNativeApplicationOptions extends WorkspaceUiOptions {
   readonly stateDirectory?: string;
   readonly workspaceDirectory?: string;
   readonly provider?: PrivateRuntimeProvider;
@@ -419,7 +420,6 @@ export interface PrivateNativeApplicationOptions extends WorkspaceShortcutOption
   readonly commandPolicy?: RuntimeCommandPolicy;
   readonly attach?: { readonly socketPath: string; readonly userCredentialPath: string };
   readonly presentation?: PresentationMode;
-  readonly submitKey?: MultilineComposerOptions["submitKey"];
   /** Used by the compiled native consumer test; production uses the public SyTUI runner. */
   readonly runUi?: (
     workspace: PrivateNativeWorkspace,
@@ -427,9 +427,8 @@ export interface PrivateNativeApplicationOptions extends WorkspaceShortcutOption
   ) => Promise<unknown>;
 }
 
-interface ParsedApplicationCommand extends WorkspaceShortcutOptions {
+interface ParsedApplicationCommand extends WorkspaceUiOptions {
   readonly presentation: PresentationMode;
-  readonly submitKey?: MultilineComposerOptions["submitKey"];
   readonly runtime:
     | {
         readonly stateDirectory: string;
@@ -459,6 +458,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
   let submitKey: MultilineComposerOptions["submitKey"];
   let stopContinueKey: string | undefined;
   let searchKey: string | undefined;
+  let composerHeight: number | undefined;
   const commandExecutables: string[] = [];
   let commandMode: CommandApprovalMode | undefined;
   let reviewerProvider: CommandReviewerSelection["providerReference"] | undefined;
@@ -474,6 +474,11 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
       if (stopContinueKey !== undefined || !value || value.startsWith("--"))
         throw new Error("--stop-continue-key requires one keymap shortcut");
       stopContinueKey = value;
+      index++;
+    } else if (option === "--composer-max-rows") {
+      if (composerHeight !== undefined || !value || value.startsWith("--"))
+        throw new Error("--composer-max-rows requires one positive safe integer");
+      composerHeight = composerMaximumRows(Number(value));
       index++;
     } else if (option === "--search-key") {
       if (searchKey !== undefined || !value || value.startsWith("--"))
@@ -545,7 +550,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
       fixtureProvider = true;
     } else {
       throw new Error(
-        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--submit-key enter|control-enter] [--search-key <shortcut>] [--stop-continue-key <shortcut>] [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal] [--submit-key enter|control-enter] [--search-key <shortcut>] [--stop-continue-key <shortcut>]",
+        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--submit-key enter|control-enter] [--composer-max-rows <positive-integer>] [--search-key <shortcut>] [--stop-continue-key <shortcut>] [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal] [--submit-key enter|control-enter] [--composer-max-rows <positive-integer>] [--search-key <shortcut>] [--stop-continue-key <shortcut>]",
       );
     }
   }
@@ -576,6 +581,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
       ...(submitKey === undefined ? {} : { submitKey }),
       ...(stopContinueKey === undefined ? {} : { stopContinueKey }),
       ...(searchKey === undefined ? {} : { searchKey }),
+      ...(composerHeight === undefined ? {} : { composerHeight }),
       runtime: { socketPath, userCredentialPath },
       fixtureProvider: false,
     };
@@ -655,6 +661,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
     ...(submitKey === undefined ? {} : { submitKey }),
     ...(stopContinueKey === undefined ? {} : { stopContinueKey }),
     ...(searchKey === undefined ? {} : { searchKey }),
+    ...(composerHeight === undefined ? {} : { composerHeight }),
     runtime: {
       stateDirectory,
       workspaceDirectory,
@@ -886,6 +893,7 @@ export async function runPrivateNativeApplication(
         ? {}
         : { stopContinueKey: options.stopContinueKey }),
       ...(options.searchKey === undefined ? {} : { searchKey: options.searchKey }),
+      ...(options.composerHeight === undefined ? {} : { composerHeight: options.composerHeight }),
       presentation,
       ...(initial.pendingApproval === undefined
         ? {}
@@ -1179,6 +1187,7 @@ async function main(): Promise<void> {
           ? {}
           : { stopContinueKey: parsed.stopContinueKey }),
         ...(parsed.searchKey === undefined ? {} : { searchKey: parsed.searchKey }),
+        ...(parsed.composerHeight === undefined ? {} : { composerHeight: parsed.composerHeight }),
       }),
     );
     return;
@@ -1191,6 +1200,7 @@ async function main(): Promise<void> {
       ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
       ...(parsed.stopContinueKey === undefined ? {} : { stopContinueKey: parsed.stopContinueKey }),
       ...(parsed.searchKey === undefined ? {} : { searchKey: parsed.searchKey }),
+      ...(parsed.composerHeight === undefined ? {} : { composerHeight: parsed.composerHeight }),
     }),
   );
 }

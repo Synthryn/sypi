@@ -21,6 +21,18 @@ normal focused-button activation of **Send** remain available. Pasting or
 expanding and collapsing a long draft never submits it. The choice is local to
 that UI launch; it does not persist to profiles or change later launches.
 
+## Composer height
+
+`--composer-max-rows 6` lets the message editor grow to at most six rows before
+scrolling its draft. The default remains three rows. The limit is a positive
+safe integer, local to this UI launch in both Full and Minimal, including when
+attaching to a runtime; it is not saved to a profile. The editor grows only as
+wrapped draft content needs it. Reserve enough terminal space for conversation
+and controls; large limits do not guarantee space in short terminals.
+
+This does not change the draft character limit, large-draft expansion/collapse,
+submission key, admitted work or runtime permissions.
+
 ## Global search
 
 Ctrl+P opens the same global Search chooser in Full and Minimal without submitting

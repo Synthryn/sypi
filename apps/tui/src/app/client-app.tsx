@@ -131,7 +131,12 @@ export interface WorkspaceShortcutOptions {
   readonly searchKey?: string;
 }
 
-export interface ClientWorkspaceOptions extends WorkspaceShortcutOptions {
+export interface WorkspaceUiOptions extends WorkspaceShortcutOptions {
+  readonly submitKey?: MultilineComposerOptions["submitKey"];
+  readonly composerHeight?: number;
+}
+
+export interface ClientWorkspaceOptions extends WorkspaceUiOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
   readonly initialSnapshotFrame: Uint8Array;
   readonly pluginClient?: PluginContributionClient;
@@ -204,7 +209,6 @@ export interface ClientWorkspaceOptions extends WorkspaceShortcutOptions {
     Partial<Pick<RemoteProfilePeer, "getCommandApprovalOffers">>;
   readonly presentationMode?: PresentationMode;
   readonly presentation?: WorkspacePresentation;
-  readonly submitKey?: MultilineComposerOptions["submitKey"];
   readonly queuePeer?: Pick<RemoteProfilePeer, "mutateQueue" | "stopAndContinue">;
 }
 
@@ -757,6 +761,12 @@ function currentProfileInput(
   );
 }
 
+export function composerMaximumRows(rows = 3): number {
+  if (!Number.isSafeInteger(rows) || rows < 1)
+    throw new RangeError("--composer-max-rows requires a positive safe integer");
+  return rows;
+}
+
 export function workspaceKeymap(options: WorkspaceShortcutOptions = {}) {
   const bindings = [
     {
@@ -794,6 +804,7 @@ export function workspaceKeymap(options: WorkspaceShortcutOptions = {}) {
 /** Owns one runtime session and its persistent session/profile presentations. */
 export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const keymap = workspaceKeymap(options);
+  const composerHeight = composerMaximumRows(options.composerHeight);
   const presentation =
     options.presentation ?? selectPresentation(options.presentationMode ?? "full");
   let disposed = false;
@@ -901,7 +912,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     options.presentationMode === "full",
     currentPalette,
     options.presentationMode ?? "full",
-    options.submitKey,
+    {
+      height: composerHeight,
+      ...(options.submitKey === undefined ? {} : { submitKey: options.submitKey }),
+    },
     () => {
       if (
         disposed ||

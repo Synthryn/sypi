@@ -118,13 +118,15 @@ function shortId(id: string): string {
     : id;
 }
 
+export type ComposerPreferences = Pick<MultilineComposerOptions, "height" | "submitKey">;
+
 export function createRuntimeClientShell(
   initial: RuntimeClientSnapshot,
   sendFrame: RuntimeClientPeer,
   fullBranding = false,
   getPalette: () => PresentationPalette | undefined = () => undefined,
   presentation: "full" | "minimal" = "full",
-  submitKey?: MultilineComposerOptions["submitKey"],
+  composerPreferences: ComposerPreferences = {},
   getSavedSidebar?: () => PrivateSavedSidebarRead | undefined,
   onUserAdmitted?: (admitted: RuntimeUserAdmission) => void,
   getSelectionRevision?: () => string | undefined,
@@ -181,8 +183,10 @@ export function createRuntimeClientShell(
   const composer = composerFactory({
     controller: draft,
     editorId: composerId,
-    height: 3,
-    ...(submitKey === undefined ? {} : { submitKey }),
+    height: composerPreferences.height ?? 3,
+    ...(composerPreferences.submitKey === undefined
+      ? {}
+      : { submitKey: composerPreferences.submitKey }),
     submit: () => submit(),
     getState: () => {
       const selectedPalette = getPalette();

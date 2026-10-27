@@ -5,7 +5,8 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
-import { createClientWorkspace } from "./client-app.tsx";
+import { createClientWorkspace, type WorkspaceUiOptions } from "./client-app.tsx";
+import { parsePrivateNativeArguments } from "../main.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 import {
   encodeRpcNotification,
@@ -608,62 +609,73 @@ for (const presentation of ["full", "minimal"] as const) {
   });
 }
 
+function composerWorkspace(
+  presentationMode: "full" | "minimal",
+  preferences: Pick<WorkspaceUiOptions, "submitKey" | "composerHeight"> = {},
+) {
+  const initial = capture();
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        execution.profileId,
+        {
+          status: "available" as const,
+          definition: {
+            id: execution.profileId,
+            displayName: "Work",
+            revision: "1",
+            sections: {},
+          },
+        },
+      ],
+    ]),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "1",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const sent: Uint8Array[] = [];
+  const workspace = createClientWorkspace({
+    initialSnapshot: initial.snapshot,
+    initialSnapshotFrame: initial.frame,
+    profilePeer: {
+      ...createProfileEditorPeer(catalog, `submit-key-${presentationMode}`),
+      async listReportedModels(): Promise<never> {
+        assert.fail("composer interaction must not discover provider models");
+      },
+    },
+    sendFrame: async (frame) => {
+      sent.push(frame.slice());
+    },
+    requestResync: (reason) => assert.fail(reason),
+    presentationMode,
+    submitKey: preferences.submitKey ?? "control-enter",
+    ...(preferences.composerHeight === undefined
+      ? {}
+      : { composerHeight: preferences.composerHeight }),
+  });
+  const renderer = testRender(workspace.source, {
+    viewport: { columns: 120, rows: 40 },
+    actions: workspace.actions,
+  });
+  return { workspace, renderer, sent };
+}
+
 void test("submission key option reaches both presentation composers", async () => {
   for (const presentationMode of ["full", "minimal"] as const) {
-    const initial = capture();
-    const catalog = new ProfileDraftCatalog({
-      profiles: new Map([
-        [
-          execution.profileId,
-          {
-            status: "available" as const,
-            definition: {
-              id: execution.profileId,
-              displayName: "Work",
-              revision: "1",
-              sections: {},
-            },
-          },
-        ],
-      ]),
-      schemas: {
-        authReferences: { kind: "object", fields: {} },
-        appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
-        permissionRequests: { kind: "object", fields: {} },
-        pluginConfiguration: { kind: "namespaces" },
-      },
-      builtin: {
-        revision: "1",
-        sections: {
-          authReferences: {},
-          appearance: { theme: "light" },
-          permissionRequests: {},
-          pluginConfiguration: {},
-        },
-      },
-      bindings: { credential: new Set(), model: new Set() },
-    });
-    const sent: Uint8Array[] = [];
-    const workspace = createClientWorkspace({
-      initialSnapshot: initial.snapshot,
-      initialSnapshotFrame: initial.frame,
-      profilePeer: {
-        ...createProfileEditorPeer(catalog, `submit-key-${presentationMode}`),
-        async listReportedModels(): Promise<never> {
-          assert.fail("composer interaction must not discover provider models");
-        },
-      },
-      sendFrame: async (frame) => {
-        sent.push(frame.slice());
-      },
-      requestResync: (reason) => assert.fail(reason),
-      presentationMode,
-      submitKey: "control-enter",
-    });
-    const renderer = testRender(workspace.source, {
-      viewport: { columns: 120, rows: 40 },
-      actions: workspace.actions,
-    });
+    const { workspace, renderer, sent } = composerWorkspace(presentationMode);
     const idle = async (): Promise<void> => {
       await Promise.resolve();
       await renderer.user.idle();
@@ -778,3 +790,90 @@ void test("queued acknowledgment clears only the submitted draft and permits ano
     shell.dispose();
   }
 });
+
+void test("composer row cap rejects invalid launch values", () => {
+  const base = ["--state-directory", "/tmp/sypi-composer-cap-state"];
+  for (const value of ["0", "-1", "1.5", "NaN", "Infinity", "9007199254740992", "rows"])
+    assert.throws(() => parsePrivateNativeArguments([...base, "--composer-max-rows", value]));
+  assert.throws(() => parsePrivateNativeArguments([...base, "--composer-max-rows"]));
+  assert.throws(() =>
+    parsePrivateNativeArguments([...base, "--composer-max-rows", "2", "--composer-max-rows", "6"]),
+  );
+});
+
+void test(
+  "configured composer row caps preserve drafts across narrow resize in both modes",
+  { timeout: 10_000 },
+  async () => {
+    for (const [mode, cap] of [
+      ["full", 2],
+      ["minimal", 6],
+    ] as const) {
+      const preferences = parsePrivateNativeArguments([
+        "--state-directory",
+        "/tmp/sypi-composer-cap-state",
+        "--submit-key",
+        "control-enter",
+        "--composer-max-rows",
+        String(cap),
+      ]);
+      const { workspace, renderer, sent } = composerWorkspace(mode, preferences);
+      const draft =
+        "draft row 1\ndraft row 2\ndraft row 3\ndraft row 4\ndraft row 5\ndraft row 6\ndraft row 7\ndraft row 8";
+      try {
+        await renderer.user.idle();
+        assert.equal(
+          (
+            await renderer.user.clickTarget(
+              renderer.screen.getByRole("textbox", { name: "Message input" }),
+            )
+          ).ok,
+          true,
+        );
+        assert.equal((await renderer.dispatchPaste(draft)).ok, true);
+        await renderer.user.idle();
+        for (const viewport of [
+          { columns: 120, rows: 40 },
+          { columns: 50, rows: 30 },
+          { columns: 120, rows: 40 },
+        ]) {
+          assert.equal((await renderer.dispatchResize(viewport)).ok, true);
+          await renderer.user.idle();
+          const editor = renderer.screen.getByRole("textbox", { name: "Message input" });
+          assert.equal(editor.node?.value, draft);
+          const editorBounds = editor.node?.bounds;
+          assert.ok(editorBounds);
+          assert.equal(editorBounds.height, cap, renderer.screen.captureText());
+          assert.ok(editorBounds.row + editorBounds.height <= viewport.rows);
+          assert.equal((await renderer.user.clickTarget(editor)).ok, true);
+          assert.equal(
+            (await renderer.user.keyboard({ key: "End", modifiers: ["ctrl"] })).ok,
+            true,
+          );
+          await renderer.user.idle();
+          assert.match(renderer.screen.captureText(), /draft row 8/u);
+          assert.equal(
+            (await renderer.user.keyboard({ key: "Home", modifiers: ["ctrl"] })).ok,
+            true,
+          );
+          await renderer.user.idle();
+          assert.match(renderer.screen.captureText(), /draft row 1/u);
+          const send = renderer.screen.getByRole("button", { name: "send" });
+          const sendBounds = send.node?.bounds;
+          assert.ok(sendBounds && sendBounds.row + sendBounds.height <= viewport.rows);
+          for (let tabs = 0; tabs < 12 && renderer.screen.queryFocused() !== send.nodeId; tabs++)
+            assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
+          assert.equal(renderer.screen.queryFocused(), send.nodeId);
+          assert.equal(
+            renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+            draft,
+          );
+          assert.deepEqual(sent, []);
+        }
+      } finally {
+        assert.equal(renderer.dispose().ok, true);
+        workspace.source.dispose();
+      }
+    }
+  },
+);

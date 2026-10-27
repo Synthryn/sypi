@@ -2,7 +2,13 @@ import { fork } from "node:child_process";
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const UI_FLAGS = ["--ui", "--submit-key", "--stop-continue-key", "--search-key"];
+const UI_FLAGS = [
+  "--ui",
+  "--submit-key",
+  "--stop-continue-key",
+  "--search-key",
+  "--composer-max-rows",
+];
 
 /** The CLI's runtime owns a separate session, so closing a terminal cannot kill admitted work. */
 export async function attachOrStartRuntime(stateDirectory: string, args: readonly string[]) {
