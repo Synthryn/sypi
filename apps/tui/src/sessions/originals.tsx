@@ -5,18 +5,34 @@ import {
   createInputRef,
   type UIActionContext,
 } from "sytui";
-import { Button, CodeBlock, Dialog, Input, Stack, Text, TextInputController } from "sytui/ui";
+import {
+  Button,
+  CodeBlock,
+  Dialog,
+  Input,
+  ScrollArea,
+  Stack,
+  Text,
+  TextInputController,
+} from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 
 type Peer = Pick<
   RemoteProfilePeer,
   | "getSessionOriginal"
+  | "getSessionOriginalRange"
   | "pinSessionOriginal"
   | "getSessionOriginalLifetime"
   | "getOriginalRetentionSettings"
   | "setOriginalRetentionSettings"
 >;
+
+const WINDOW_BYTES = 8192;
+
+function windowMessage(start: number, end: number, total: number): string {
+  return `Bytes ${start}–${end} of ${total} · one stored JSON window · producer not rerun`;
+}
 
 /** Stored bytes only: opening, pinning and changing retention never runs the producer. */
 export function createOriginalOutputs(peer: Peer, getContext: () => string | undefined) {
@@ -38,6 +54,11 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
   let selected: { submissionId: string; effectId: string; pinned: boolean } | undefined;
   let message = "Enter the request and tool-call IDs to retrieve stored original bytes.";
   let text = "";
+  let encodingNote = "";
+  /** One displayed byte window of a partial original; never accumulated. */
+  let window:
+    | { submissionId: string; effectId: string; start: number; end: number; total: number }
+    | undefined;
   const ids = new Map<string, string>();
   function node(command: string) {
     let id = ids.get(command);
@@ -55,6 +76,8 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       pending = false;
       selected = undefined;
       text = "";
+      window = undefined;
+      encodingNote = "";
       revision++;
       ids.clear();
     }
@@ -81,13 +104,44 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
               disabled={pending || !context}
             />
             <Text text={message} />
+            {encodingNote ? <Text text={encodingNote} /> : null}
             {text ? (
-              <CodeBlock
-                code={text}
-                columns={Math.max(1, (renderContext?.viewport.columns ?? 80) - 4)}
-                wrap
-                showLineNumbers={false}
-              />
+              // A stored window can be taller than the dialog; bound it so controls stay reachable.
+              <ScrollArea
+                id={node("content")}
+                label="Stored original content"
+                style={{
+                  layout: {
+                    height: {
+                      kind: "cells",
+                      value: Math.max(3, (renderContext?.viewport.rows ?? 24) - 24),
+                    },
+                  },
+                }}
+              >
+                <CodeBlock
+                  code={text}
+                  columns={Math.max(1, (renderContext?.viewport.columns ?? 80) - 6)}
+                  wrap
+                  showLineNumbers={false}
+                />
+              </ScrollArea>
+            ) : null}
+            {window && peer.getSessionOriginalRange ? (
+              <Stack direction="row" gap={1}>
+                <Button
+                  id={node("previous")}
+                  label="Previous byte window"
+                  commandId="originals.previous"
+                  disabled={pending || window.start === 0}
+                />
+                <Button
+                  id={node("next")}
+                  label="Next byte window"
+                  commandId="originals.next"
+                  disabled={pending || window.end >= window.total}
+                />
+              </Stack>
             ) : null}
             {selected ? (
               <Button
@@ -136,6 +190,8 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
         message = "Original output action failed. Refresh before retrying.";
         text = "";
         selected = undefined;
+        window = undefined;
+        encodingNote = "";
       }
     } finally {
       if (current()) {
@@ -165,6 +221,8 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
         pending = false;
         text = "";
         selected = undefined;
+        window = undefined;
+        encodingNote = "";
         source.invalidate();
       }
     },
@@ -175,6 +233,8 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       const effectId = effect.snapshot.value;
       text = "";
       selected = undefined;
+      window = undefined;
+      encodingNote = "";
       await run(async (current) => {
         const value = await read(submissionId, effectId);
         if (!current()) return;
@@ -189,12 +249,24 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
         }
         if (typeof value["text"] !== "string") throw new Error("invalid original text");
         text = value["text"];
-        message = value["truncated"] ? "Stored original preview (partial)." : "Stored original.";
+        const total = value["totalBytes"];
+        if (
+          value["truncated"] === true &&
+          typeof total === "number" &&
+          Number.isSafeInteger(total)
+        ) {
+          const end = Buffer.byteLength(text, "utf8");
+          window = { submissionId, effectId, start: 0, end, total };
+          message = windowMessage(0, end, total);
+        } else
+          message = value["truncated"] ? "Stored original preview (partial)." : "Stored original.";
         const lifetime = await peer.getSessionOriginalLifetime?.(submissionId, effectId);
         if (current() && lifetime?.["status"] === "available")
           selected = { submissionId, effectId, pinned: lifetime["pinned"] === true };
       });
     },
+    "originals.previous": (action) => moveWindow(action, "previous"),
+    "originals.next": (action) => moveWindow(action, "next"),
     "originals.pin": async (action) => {
       if (!trusted(action, "pin") || !open || pending || !selected || !peer.pinSessionOriginal)
         return;
@@ -241,6 +313,46 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       });
     },
   };
+  async function moveWindow(action: UIActionContext | undefined, direction: "previous" | "next") {
+    if (!trusted(action, direction) || !open || pending || !window || !peer.getSessionOriginalRange)
+      return;
+    const range = peer.getSessionOriginalRange.bind(peer);
+    const from = window;
+    const start = direction === "next" ? from.end : Math.max(0, from.start - WINDOW_BYTES);
+    if (start >= from.total || (direction === "previous" && from.start === 0)) return;
+    const length = Math.min(WINDOW_BYTES, from.total - start);
+    await run(async (current) => {
+      const value = await range(from.submissionId, from.effectId, start, length);
+      if (!current()) return;
+      if (value["status"] !== "available") {
+        window = undefined;
+        encodingNote = "";
+        text = "";
+        selected = undefined;
+        message =
+          value["status"] === "expired"
+            ? "Original expired. Stored bytes were removed; history and receipts remain. The producer was not rerun."
+            : "Original unavailable.";
+        return;
+      }
+      const base64 = value["base64"];
+      const byteLength = value["byteLength"];
+      if (typeof base64 !== "string" || typeof byteLength !== "number" || byteLength < 1)
+        throw new Error("invalid original range");
+      const bytes = Buffer.from(base64, "base64");
+      window = { ...from, start, end: start + byteLength };
+      encodingNote = "";
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        message = windowMessage(start, start + byteLength, from.total);
+      } catch {
+        // Window edges can split a multi-byte character; show the exact stored bytes instead.
+        text = base64;
+        message = windowMessage(start, start + byteLength, from.total);
+        encodingNote = "Window splits a UTF-8 character · showing base64 of stored bytes";
+      }
+    });
+  }
   return {
     source,
     actions,

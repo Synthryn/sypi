@@ -104,24 +104,25 @@ pointer preserve the same command, arguments, profile and configuration binding.
 
 Both modes use K/P above unless a more specific route is given.
 
-| Operation                             | Full keyboard                                                      | Full pointer                        | Minimal keyboard | Minimal pointer |
-| ------------------------------------- | ------------------------------------------------------------------ | ----------------------------------- | ---------------- | --------------- |
-| Edit draft, multiline, paste          | Tab to Message input; type/paste; Shift+Enter newline              | Click Message input; type/paste     | Same             | Same            |
-| Submit / queue message                | Enter (default), Ctrl+Enter, or K → send                           | P → send                            | Same             | Same            |
-| Expand/collapse long draft            | F4 or K → Expand/Collapse message draft                            | P → Expand/Collapse message draft   | Same             | Same            |
-| Read earlier/later transcript entries | K → Earlier entries / Later entries; focused transcript navigation | P → Earlier entries / Later entries | Same             | Same            |
-| Follow latest transcript              | K → Live                                                           | P → Live                            | Same             | Same            |
-| Open retained result/diff             | K → Expand result tool-call ID                                     | P → Expand result tool-call ID      | Same             | Same            |
-| Page retained result/diff             | K → Previous result page / Next result page                        | P → same                            | Same             | Same            |
-| Close result                          | Escape or K → Close result                                         | P → Close result                    | Same             | Same            |
-| Inspect runtime context               | K → Runtime context details                                        | P → Runtime context details         | Same             | Same            |
-| Close runtime context                 | Escape or K → Close runtime context details                        | P → Close runtime context details   | Same             | Same            |
-| Read original                         | K → Original outputs → Request ID / Tool-call ID → Read original   | P → same                            | Same             | Same            |
-| Pin/unpin original                    | K → Pin original / Unpin original                                  | P → same                            | Same             | Same            |
-| Set original retention                | K → Original retention days → Save retention days                  | P → same                            | Same             | Same            |
-| Close originals                       | Escape or K → Close originals                                      | P → Close originals                 | Same             | Same            |
-| Inspect current admission             | Search: Current admission metadata → Preview; Close                | P through same Search route         | Same             | Same            |
-| Inspect request usage                 | K → Usage → Previous / Next → Open request; Close                  | P → same                            | Same             | Same            |
+| Operation                             | Full keyboard                                                                                      | Full pointer                        | Minimal keyboard | Minimal pointer |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------- | ---------------- | --------------- |
+| Edit draft, multiline, paste          | Tab to Message input; type/paste; Shift+Enter newline                                              | Click Message input; type/paste     | Same             | Same            |
+| Submit / queue message                | Enter (default), Ctrl+Enter, or K → send                                                           | P → send                            | Same             | Same            |
+| Expand/collapse long draft            | F4 or K → Expand/Collapse message draft                                                            | P → Expand/Collapse message draft   | Same             | Same            |
+| Read earlier/later transcript entries | K → Earlier entries / Later entries; focused transcript navigation                                 | P → Earlier entries / Later entries | Same             | Same            |
+| Follow latest transcript              | K → Live                                                                                           | P → Live                            | Same             | Same            |
+| Open retained result/diff             | K → Expand result tool-call ID                                                                     | P → Expand result tool-call ID      | Same             | Same            |
+| Page retained result/diff             | K → Previous result page / Next result page                                                        | P → same                            | Same             | Same            |
+| Close result                          | Escape or K → Close result                                                                         | P → Close result                    | Same             | Same            |
+| Inspect runtime context               | K → Runtime context details                                                                        | P → Runtime context details         | Same             | Same            |
+| Close runtime context                 | Escape or K → Close runtime context details                                                        | P → Close runtime context details   | Same             | Same            |
+| Read original                         | K → Original outputs → Request ID / Tool-call ID → Read original                                   | P → same                            | Same             | Same            |
+| Page a partial original               | K → Previous byte window / Next byte window (one 8 KiB stored window; split UTF-8 shown as base64) | P → same                            | Same             | Same            |
+| Pin/unpin original                    | K → Pin original / Unpin original                                                                  | P → same                            | Same             | Same            |
+| Set original retention                | K → Original retention days → Save retention days                                                  | P → same                            | Same             | Same            |
+| Close originals                       | Escape or K → Close originals                                                                      | P → Close originals                 | Same             | Same            |
+| Inspect current admission             | Search: Current admission metadata → Preview; Close                                                | P through same Search route         | Same             | Same            |
+| Inspect request usage                 | K → Usage → Previous / Next → Open request; Close                                                  | P → same                            | Same             | Same            |
 
 ## Queue, stop and exit
 

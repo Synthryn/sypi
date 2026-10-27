@@ -98,3 +98,90 @@ void test("original controls show expiry honestly and pin only the displayed ori
     view.dispose();
   }
 });
+
+void test("partial originals page one bounded byte window at a time", async () => {
+  const bytes = Buffer.alloc(30_000);
+  bytes.fill("a", 0, 8192);
+  bytes.fill("b", 8192, 16_384);
+  bytes.fill("c", 16_384, 24_576);
+  bytes.fill("d", 24_576);
+  Buffer.from("é").copy(bytes, 24_575); // split across the third and fourth windows
+  const ranges: [number, number][] = [];
+  let expired = false;
+  const view = createOriginalOutputs(
+    {
+      async getSessionOriginal() {
+        return {
+          status: "available",
+          text: bytes.subarray(0, 8192).toString("utf8"),
+          truncated: true,
+          totalBytes: bytes.length,
+        };
+      },
+      async getSessionOriginalRange(_submission, _effect, offset, length) {
+        ranges.push([offset, length]);
+        if (expired) return { status: "expired" };
+        const part = bytes.subarray(offset, offset + length);
+        return { status: "available", base64: part.toString("base64"), byteLength: part.length };
+      },
+      async getSessionOriginalLifetime() {
+        return { status: "available", pinned: false };
+      },
+      async getOriginalRetentionSettings() {
+        return { revision: 0, retentionDays: 7 };
+      },
+    },
+    () => "session-a",
+  );
+  const source = createAppSource({
+    initialState: null,
+    render: (_state, context) =>
+      Stack({
+        direction: "column",
+        children: [view.entry(), view.source.render(view.source.getSnapshot(), context)],
+      }),
+  });
+  const unsubscribe = view.source.subscribe(() => source.invalidate());
+  const renderer = testRender(source, {
+    viewport: { columns: 110, rows: 60 },
+    actions: view.actions,
+  });
+  const button = (name: string) => renderer.screen.getByRole("button", { name });
+  async function click(name: string) {
+    const clicked = await renderer.user.clickTarget(button(name));
+    assert.equal(clicked.ok, true, JSON.stringify(clicked.ok ? null : clicked.error));
+    await renderer.user.idle();
+    await view.source.whenIdle();
+  }
+  const screen = () => renderer.screen.captureText();
+  try {
+    await click("Original outputs");
+    await click("Read original");
+    assert.match(screen(), /Bytes 0–8192 of 30000/u);
+    assert.equal(button("Previous byte window").node?.state.disabled, true);
+    assert.deepEqual(ranges, []);
+    await click("Next byte window");
+    assert.deepEqual(ranges, [[8192, 8192]]);
+    assert.match(screen(), /Bytes 8192–16384 of 30000/u);
+    assert.match(screen(), /bbbbbbbb/u);
+    assert.doesNotMatch(screen(), /aaaaaaaa/u);
+    await click("Next byte window");
+    assert.match(screen(), /splits a UTF-8 character/u);
+    assert.doesNotMatch(screen(), /bbbbbbbb|cccccccc/u);
+    await click("Next byte window");
+    assert.deepEqual(ranges.at(-1), [24_576, 30_000 - 24_576]);
+    assert.equal(button("Next byte window").node?.state.disabled, true);
+    await click("Previous byte window");
+    assert.deepEqual(ranges.at(-1), [16_384, 8192]);
+    expired = true;
+    await click("Previous byte window");
+    assert.match(screen(), /Original expired/u);
+    assert.equal(renderer.screen.queryByRole("button", { name: "Next byte window" }), null);
+    assert.equal(ranges.length, 5);
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    unsubscribe();
+    source.dispose();
+    view.dispose();
+  }
+});
