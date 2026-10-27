@@ -139,7 +139,9 @@ npm run build
 `setup` verifies the bundle and copies only the pinned runtime and consumer-test
 archives into ignored `.cache/`; it does not install or build anything. Setup
 refuses nonregular input files, including FIFOs, without waiting for a writer;
-symlinks to regular input files remain supported. `build`
+symlinks to regular input files remain supported. Prepared archives are published
+exclusively from checksum-verified byte snapshots; changed input or conflicting
+prepared bytes are refused without overwriting the existing destination. `build`
 emits production JavaScript and creates `.cache/package/sypi-0.5.0.tgz`. The
 archive includes the compiled client, protocol, runtime, TUI UI, and their
 required private runtime dependency closure, including license notices. Tests,

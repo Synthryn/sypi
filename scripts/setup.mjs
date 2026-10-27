@@ -5,14 +5,18 @@ import { createHash } from "node:crypto";
 import {
   constants as fsConstants,
   closeSync,
-  copyFileSync,
+  fchmodSync,
   existsSync,
   fstatSync,
   lstatSync,
+  linkSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readFileSync,
   realpathSync,
+  rmSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,14 +51,19 @@ function isSetupMain() {
   }
 }
 
-export function readSetupInput(path, encoding) {
+function readSetupSnapshot(path, encoding) {
   const fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
   try {
-    if (!fstatSync(fd).isFile()) fail(`refusing non-regular setup input: ${path}`);
-    return readFileSync(fd, encoding);
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) fail(`refusing non-regular setup input: ${path}`);
+    return { bytes: readFileSync(fd, encoding), mode: stat.mode };
   } finally {
     closeSync(fd);
   }
+}
+
+export function readSetupInput(path, encoding) {
+  return readSetupSnapshot(path, encoding).bytes;
 }
 
 function sha256(bytes) {
@@ -135,7 +144,7 @@ function verifyBundle(bundle) {
   return manifest;
 }
 
-function materialize(bundle, manifest) {
+export function materialize(bundle, manifest) {
   const target = join(ROOT, ".cache", "sytui", SOURCE_REVISION, "packages");
   mkdirSync(target, { recursive: true });
   for (const entry of manifest.packages) {
@@ -150,7 +159,24 @@ function materialize(bundle, manifest) {
       }
       continue;
     }
-    copyFileSync(source, destination, fsConstants.COPYFILE_EXCL);
+    const snapshot = readSetupSnapshot(source);
+    if (snapshot.bytes.byteLength !== entry.bytes || sha256(snapshot.bytes) !== entry.sha256) {
+      fail(`SyTUI archive does not match manifest: ${entry.archive}`);
+    }
+    const staging = mkdtempSync(join(target, ".prepare-"));
+    const temporary = join(staging, "archive");
+    try {
+      const fd = openSync(temporary, "wx", snapshot.mode);
+      try {
+        writeFileSync(fd, snapshot.bytes);
+        fchmodSync(fd, snapshot.mode);
+      } finally {
+        closeSync(fd);
+      }
+      linkSync(temporary, destination);
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
   }
   return target;
 }
