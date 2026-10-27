@@ -2052,9 +2052,15 @@ function expectTranscriptTurn(
   userContent: string,
   assistantContent: string,
   assistantStatus: "completed" | "cancelled" = "completed",
+  // Retained tool results are shown between the user message and the reply.
+  toolResults = 0,
 ): void {
   const entries = transcript(snapshot);
-  expect(entries.map((entry) => object(entry)["kind"])).toEqual(["user", "assistant"]);
+  expect(entries.map((entry) => object(entry)["kind"])).toEqual([
+    "user",
+    ...Array.from({ length: toolResults }, () => "tool"),
+    "assistant",
+  ]);
   expect(entries).toContainEqual(
     expect.objectContaining({ kind: "user", status: "completed", content: userContent }),
   );
@@ -3148,6 +3154,8 @@ it("private runtime binds selected native provider and approved file continuatio
         object(terminal["snapshot"]),
         "Read and update the selected file.",
         finalText,
+        "completed",
+        2,
       );
       expect(readFileSync(file, "utf8")).toBe(after);
       expect(result(parseRpcEnvelope(await submit))).toMatchObject({ status: "admitted" });
@@ -3160,6 +3168,8 @@ it("private runtime binds selected native provider and approved file continuatio
         object(result(await rpc(approvalClient, "client.runtime.open", {}))),
         "Read and update the selected file.",
         finalText,
+        "completed",
+        2,
       );
       expect(requests).toHaveLength(3);
     } finally {
@@ -4008,6 +4018,15 @@ it("deleting an active profile preserves fallback stopped text after late settle
     const profileB = object(created["profile"])["id"];
     if (typeof profileA !== "string" || typeof profileB !== "string")
       throw new Error("profile control did not create both identities");
+    // New profiles do not inherit a credential binding; choose one explicitly.
+    result(
+      await rpc(controlClient, "client.profile.authReferences.select", {
+        profileId: profileB,
+        credentialReference: provider.credentialReference,
+        modelReference: provider.modelReference,
+      }),
+    );
+    result(await rpc(controlClient, "client.profile.save", { profileId: profileB }));
     const selectedB = object(
       result(await rpc(client, "client.profile.select", { profileId: profileB })),
     );
@@ -4267,12 +4286,18 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       const initialExecution = executionOf(opened);
       const createProfile = async (displayName: string): Promise<string> => {
         const created = object(
-          object(result(await rpc(profileConnection, "client.profile.create", { displayName })))[
-            "result"
-          ],
+          // Copy the bound default profile: new blank profiles do not inherit credentials.
+          object(
+            result(
+              await rpc(profileConnection, "client.profile.copy", {
+                profileId: object(opened["profile"])["id"] as string,
+                displayName,
+              }),
+            ),
+          )["result"],
         );
         const id = object(created["profile"])["id"];
-        if (created["status"] !== "created" || typeof id !== "string")
+        if (created["status"] !== "copied" || typeof id !== "string")
           throw new Error("runtime did not create the stop test profile");
         return id;
       };
@@ -4666,6 +4691,8 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
         "edit before the stopped provider request",
         progress,
         "cancelled",
+        // The completed edit stays visible after the stop.
+        1,
       );
       expect(
         savedViews
@@ -4934,7 +4961,13 @@ it("private profile copies and save conflicts survive runtime reopen", async () 
     id: "profile-copy-source",
     displayName: "Profile copy source",
     revision: "saved:profile-copy-source",
-    sections: { appearance: { local: { theme: "sepia" } } },
+    // Built-in credentials are not inherited; this fixture submits work, so bind it.
+    sections: {
+      authReferences: {
+        local: { credentialReference: "credential-responses", modelReference: "model-responses" },
+      },
+      appearance: { local: { theme: "sepia" } },
+    },
   };
   expect(
     openPrivateProfileStore({ stateDirectory, workspaceDirectory }).create(initialProfile, []),
@@ -5821,14 +5854,10 @@ it("configured auth inheritance preserves binding authority and section isolatio
     expect(initialFollow["authReferencesFollowSourceId"]).toBe(authSourceId);
     expect(initialFollow["appearanceSourceKind"]).toBe("none");
     const initialProfile = profileAt(initialFollow);
-    expect(valuesAt(initialProfile, "authReferences")).toMatchObject({
-      credentialReference: "credential-responses",
+    // The source has no binding and built-in credentials are never inherited, so only
+    // the local model override remains.
+    expect(valuesAt(initialProfile, "authReferences")).toEqual({
       modelReference: "model-responses",
-    });
-    expect(provenanceAt(initialProfile, "authReferences", "/credentialReference")).toMatchObject({
-      profileId: null,
-      revision: "private-runtime-v1",
-      kind: "builtin",
     });
 
     const appearanceFollow = object(
@@ -5997,8 +6026,8 @@ it("configured auth inheritance preserves binding authority and section isolatio
     );
     expect(detached["result"]).toMatchObject({ status: "detached" });
     expect(detached["authReferencesSourceKind"]).toBe("none");
-    expect(valuesAt(profileAt(detached), "authReferences")).toMatchObject({
-      credentialReference: "credential-responses",
+    // Detaching keeps only local overrides; no built-in credential fills the gap.
+    expect(valuesAt(profileAt(detached), "authReferences")).toEqual({
       modelReference: "model-responses",
     });
     expect(detached["appearanceFollowSourceId"]).toBe(appearanceSourceId);
@@ -6682,6 +6711,8 @@ it("private profile binding selection preserves admitted requests and saved choi
         label: "Synthetic responses",
         credentialReference: "credential-responses",
         modelReference: "model-responses",
+        family: "responses",
+        model: "model-responses",
         contextLimits: {
           contextWindow: null,
           maxInputTokens: null,
@@ -6693,6 +6724,8 @@ it("private profile binding selection preserves admitted requests and saved choi
         label: "Synthetic messages",
         credentialReference: "credential-messages",
         modelReference: "model-messages",
+        family: "messages",
+        model: "model-messages",
         contextLimits: {
           contextWindow: null,
           maxInputTokens: null,
@@ -7183,7 +7216,26 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
     [liveProfileId, "Fresh live control"],
   ] as const) {
     expect(
-      profileStore.create({ id, displayName, revision: `saved:${id}`, sections: {} }, []),
+      profileStore.create(
+        {
+          id,
+          displayName,
+          revision: `saved:${id}`,
+          // Only the live control submits; built-in credentials are not inherited.
+          sections:
+            id === liveProfileId
+              ? {
+                  authReferences: {
+                    local: {
+                      credentialReference: "credential-responses",
+                      modelReference: "model-responses",
+                    },
+                  },
+                }
+              : {},
+        },
+        [],
+      ),
     ).toEqual([]);
   }
 
