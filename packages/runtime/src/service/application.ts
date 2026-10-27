@@ -7460,16 +7460,19 @@ export async function startPrivateRuntimeApplication(
               return rpcError(call, -32005, "unbound fallback profile could not be created");
             await persistedProfileChanged();
             generatedConversationProfiles.add(result.profile.id);
-            selectedId = result.profile.id;
-            onboarding = "profile-deleted";
-            const entry = profileCatalog.loadProfile(selectedId);
-            if (entry?.status !== "available")
-              return rpcError(call, -32004, "fallback profile unavailable");
-            session =
-              sessions.get(selectedId) ??
-              initialSession(stateDirectory, entry.definition, providers.length > 0);
-            rememberSession(selectedId, session);
-            await refreshAssistantWindow(session);
+            // A profile selected while the fallback was being saved keeps its selection.
+            if (selectedId === params["profileId"]) {
+              selectedId = result.profile.id;
+              onboarding = "profile-deleted";
+              const entry = profileCatalog.loadProfile(selectedId);
+              if (entry?.status !== "available")
+                return rpcError(call, -32004, "fallback profile unavailable");
+              session =
+                sessions.get(selectedId) ??
+                initialSession(stateDirectory, entry.definition, providers.length > 0);
+              rememberSession(selectedId, session);
+              await refreshAssistantWindow(session);
+            }
           }
           const outgoing = response(call, {
             deleted: true,
