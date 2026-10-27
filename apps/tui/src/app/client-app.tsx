@@ -27,6 +27,7 @@ import {
   createGlobalSearch,
   type GlobalSearchContext,
   type GlobalSearchSettingField,
+  type GlobalSessionSelection,
 } from "./global-search.tsx";
 import {
   PROFILE_SETTING_DEFINITIONS,
@@ -36,6 +37,7 @@ import type {
   RecordedSessionLibrary,
   RecordedLibraryContext,
   RecordedLibraryState,
+  RecordedLibrarySelection,
 } from "../sessions/library.tsx";
 import type { createAdmissionPreview, AdmissionPreviewSelection } from "../sessions/preview.tsx";
 import { createSavedUsageView, type SavedUsageContext } from "../usage/receipts.tsx";
@@ -2708,7 +2710,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
   }
 
-  async function showRecordedLibrary(): Promise<void> {
+  async function showRecordedLibrary(selection?: RecordedLibrarySelection): Promise<void> {
     if (disposed) return;
     closeGlobalSearch();
     detachSavedUsage();
@@ -2736,6 +2738,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       recordedLibraryState,
     );
     unsubscribeRecordedLibrary = recordedLibrary.source.subscribe(invalidate);
+    if (selection) void recordedLibrary.openSelection(selection);
     invalidate();
   }
 
@@ -2983,6 +2986,21 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           if (!sameSearchContext(captured)) return;
           return navigate();
         },
+        ...(options.profilePeer.pageSessionCatalog
+          ? {
+              searchSessionTitles: options.profilePeer.pageSessionCatalog.bind(options.profilePeer),
+              onSelectSavedSession: (
+                selection: GlobalSessionSelection,
+                captured: GlobalSearchContext,
+              ) => {
+                if (!sameSearchContext(captured)) return;
+                void showRecordedLibrary({
+                  query: selection.query,
+                  identity: selection.row.identity,
+                });
+              },
+            }
+          : {}),
         getCapturedEntries: () => runtimeSnapshot.transcript,
         onSelectCapturedEntry: (entry, captured) => {
           if (!sameSearchContext(captured) || !runtimeSnapshot.transcript.includes(entry)) return;
@@ -4639,7 +4657,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.session": showSession,
     "workspace.saved-usage": showSavedUsage,
     "workspace.admission-preview": showAdmissionPreview,
-    "workspace.recorded-identities": showRecordedLibrary,
+    "workspace.recorded-identities": () => showRecordedLibrary(),
     "workspace.models": showModelBrowser,
     "workspace.mcp-settings": showMcpSettings,
     "workspace.plugins": showPlugins,

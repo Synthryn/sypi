@@ -27,6 +27,18 @@ import {
 } from "sytui/ui";
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import type { ProfileEditorPeer } from "../profiles/editor.tsx";
+import {
+  DEFAULT_SESSION_CATALOG_QUERY,
+  prepareSessionCatalogQuery,
+  type SessionCatalogPage,
+  type SessionCatalogQuery,
+  type SessionCatalogRow,
+} from "../../../../packages/protocol/src/session-catalog.ts";
+
+export interface GlobalSessionSelection {
+  readonly query: SessionCatalogQuery;
+  readonly row: SessionCatalogRow;
+}
 
 export interface GlobalSearchSettingField {
   readonly id: string;
@@ -64,6 +76,11 @@ export function createGlobalSearch(options: {
     navigate: () => void | Promise<void>,
     context: GlobalSearchContext,
   ) => void | Promise<void>;
+  readonly searchSessionTitles?: (query: SessionCatalogQuery) => Promise<SessionCatalogPage>;
+  readonly onSelectSavedSession?: (
+    selection: GlobalSessionSelection,
+    context: GlobalSearchContext,
+  ) => void;
   readonly getCapturedEntries?: () => readonly RuntimeTranscriptEntry[];
   readonly onSelectCapturedEntry?: (
     entry: RuntimeTranscriptEntry,
@@ -94,6 +111,15 @@ export function createGlobalSearch(options: {
   let searchCaptured = false;
   let capturedEntries: readonly RuntimeTranscriptEntry[] | undefined;
   let captureDisclosure = "";
+  let titleDisclosure = "";
+  let titleReadActive = false;
+  let pendingTitleRead:
+    | Readonly<{
+        epoch: number;
+        context: GlobalSearchContext;
+        query: SessionCatalogQuery;
+      }>
+    | undefined;
   let composerCommandText: string | undefined;
   let items: readonly CommandPaletteItem[] = [];
   let resultCommands: string[] = [];
@@ -132,6 +158,8 @@ export function createGlobalSearch(options: {
 
   function clearResults(): void {
     epoch++;
+    pendingTitleRead = undefined;
+    titleDisclosure = "";
     for (const command of resultCommands) Reflect.deleteProperty(actions, command);
     resultCommands = [];
     resultBindings = [];
@@ -246,6 +274,60 @@ export function createGlobalSearch(options: {
     }
     if (dialog.snapshot.open && current()) remember(list);
     return list;
+  }
+
+  function startTitleRead(): void {
+    if (titleReadActive || !pendingTitleRead || !options.searchSessionTitles) return;
+    const request = pendingTitleRead;
+    pendingTitleRead = undefined;
+    titleReadActive = true;
+    const eligible = () =>
+      epoch === request.epoch &&
+      dialog.snapshot.open &&
+      scope === "sessions" &&
+      !searchCaptured &&
+      current(request.context);
+    void Promise.resolve()
+      .then(() => (eligible() ? options.searchSessionTitles?.(request.query) : undefined))
+      .then(
+        (page) => {
+          if (!eligible() || !page) return;
+          titleDisclosure =
+            page.nextCursor || page.truncated
+              ? "First 32 matching saved sessions only; open Library for more. Titles only, not message contents."
+              : "Saved-session titles only, not message contents. Selection opens read-only history navigation.";
+          items = page.sessions.slice(0, 32).map((row, index) => {
+            const commandId = `global-search.result.${request.epoch}.${index}`;
+            resultCommands.push(commandId);
+            actions[commandId] = () => {
+              if (!eligible()) return;
+              close();
+              if (current(request.context))
+                options.onSelectSavedSession?.({ query: request.query, row }, request.context);
+            };
+            return {
+              id: JSON.stringify(row.identity),
+              label: row.metadata.title ?? row.identity.sessionId,
+              description: `Saved ${row.recovery} · ${row.profileId ?? "profile unavailable"} · ${row.identity.sessionId}`,
+              keywords: ["@sessions", request.query.title],
+              commandId,
+            };
+          });
+          prepareResults();
+          appSource.updateState((revision) => revision + 1);
+          return undefined;
+        },
+        () => {
+          if (!eligible()) return;
+          titleDisclosure = "Saved-session titles unavailable; change query or reopen to retry.";
+          appSource.updateState((revision) => revision + 1);
+          return undefined;
+        },
+      )
+      .finally(() => {
+        titleReadActive = false;
+        startTitleRead();
+      });
   }
 
   function refresh(): void {
@@ -404,6 +486,27 @@ export function createGlobalSearch(options: {
     if (
       scope === "sessions" &&
       !unknownScope &&
+      !searchCaptured &&
+      options.searchSessionTitles &&
+      options.onSelectSavedSession &&
+      context
+    ) {
+      const title = prefix ? value.slice(prefix[0].length) : value;
+      try {
+        const catalogQuery = prepareSessionCatalogQuery({
+          ...DEFAULT_SESSION_CATALOG_QUERY,
+          title,
+        });
+        pendingTitleRead = { epoch, context, query: catalogQuery };
+        titleDisclosure = "Loading saved-session titles";
+        startTitleRead();
+      } catch {
+        titleDisclosure = "Invalid saved-session title query; use at most 256 UTF8 bytes.";
+      }
+    }
+    if (
+      scope === "sessions" &&
+      !unknownScope &&
       searchCaptured &&
       options.getCapturedEntries &&
       options.onSelectCapturedEntry
@@ -553,7 +656,11 @@ export function createGlobalSearch(options: {
                     ? "No matching available settings"
                     : scope === "sessions" && searchCaptured
                       ? "No matching captured assistant entries"
-                      : `@${scope} search unavailable`,
+                      : scope === "sessions" &&
+                          options.searchSessionTitles &&
+                          options.onSelectSavedSession
+                        ? "No matching saved-session titles"
+                        : `@${scope} search unavailable`,
             )}
             <Stack
               direction="row"
@@ -573,6 +680,9 @@ export function createGlobalSearch(options: {
             <Button label="Close search" commandId="global-search.close">
               Close
             </Button>
+            {scope === "sessions" && !searchCaptured && titleDisclosure ? (
+              <Text text={titleDisclosure} />
+            ) : null}
             {scope === "sessions" && options.getCapturedEntries && options.onSelectCapturedEntry ? (
               <>
                 <Button
@@ -585,13 +695,15 @@ export function createGlobalSearch(options: {
                   text={
                     searchCaptured
                       ? captureDisclosure
-                      : "Explicitly opt in to search current captured assistant entries. Session titles and stored history are not searched."
+                      : options.searchSessionTitles
+                        ? "Opt in separately to search current captured assistant text instead of saved titles."
+                        : "Explicitly opt in to search current captured assistant entries. Session titles and stored history are not searched."
                   }
                 />
               </>
             ) : null}
             <Text
-              text={`Profiles: cached names and ids. ${options.getNavigationCommands ? "Commands: available workspace navigation. " : "Commands: unavailable. "}${options.getSettingsFields && options.onSelectSetting ? "Settings: field names and section navigation. " : "Settings: unavailable. "}${options.getCapturedEntries && options.onSelectCapturedEntry ? "Sessions: current captured assistant entries by explicit opt-in only." : "Sessions: unavailable."}`}
+              text={`Profiles: cached names and ids. ${options.getNavigationCommands ? "Commands: available workspace navigation. " : "Commands: unavailable. "}${options.getSettingsFields && options.onSelectSetting ? "Settings: field names and section navigation. " : "Settings: unavailable. "}${options.searchSessionTitles && options.onSelectSavedSession ? "Sessions: indexed saved titles; captured text requires separate opt-in." : options.getCapturedEntries && options.onSelectCapturedEntry ? "Sessions: current captured assistant entries by explicit opt-in only." : "Sessions: unavailable."}`}
             />
           </Stack>
         </Popover>

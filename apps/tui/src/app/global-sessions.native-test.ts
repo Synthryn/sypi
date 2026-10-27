@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { testRender } from "@sytui/testing";
+import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
+import { createClientWorkspace } from "./client-app.tsx";
+import { prepareFullPresentation } from "../presentation/select.ts";
+import type { SessionCatalogQuery } from "../../../../packages/protocol/src/session-catalog.ts";
+await prepareFullPresentation();
+
+async function fixture(hold = false) {
+  const service = await recordedServiceFixture("global-titles", "client.session.catalog.page");
+  for (const [id, savedTitle] of [
+    ["alpha", "Alpha saved work"],
+    ["beta", "Beta saved work"],
+  ] as const) {
+    await service.journal.admit({
+      scope: {
+        identity: { ...service.identity, sessionId: id },
+        clientId: "saved-client",
+        submissionId: `saved-${id}`,
+      },
+      payload: { text: "Never submit this retained record" },
+    });
+    const result = await service.peer.updateSessionMetadata?.(id, "0", {
+      title: savedTitle,
+      pinned: false,
+      archived: false,
+    });
+    assert.equal(result?.status, "updated");
+  }
+  const initial = await service.peer.openWorkspace();
+  const reads: SessionCatalogQuery[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let readDone!: () => void;
+  const firstCompleted = new Promise<void>((resolve) => {
+    readDone = resolve;
+  });
+  let readsActive = 0;
+  let maximumActive = 0;
+  let sends = 0;
+  const workspace = createClientWorkspace({
+    initialSnapshot: initial.runtime,
+    initialSnapshotFrame: initial.snapshotFrame,
+    profilePeer: {
+      ...service.peer,
+      async pageSessionCatalog(catalogQuery, cursor) {
+        reads.push(catalogQuery);
+        readsActive++;
+        maximumActive = Math.max(maximumActive, readsActive);
+        try {
+          if (!service.peer.pageSessionCatalog) throw new Error("session catalogue unavailable");
+          const result = await service.peer.pageSessionCatalog(catalogQuery, cursor);
+          if (hold) {
+            hold = false;
+            await held;
+          }
+          return result;
+        } finally {
+          readsActive--;
+          readDone();
+        }
+      },
+    },
+    requestResync: (reason) => {
+      throw new Error(reason);
+    },
+    sendFrame: async () => {
+      sends++;
+      throw new Error("title search must not submit");
+    },
+  });
+  const renderer = testRender(workspace.source, {
+    viewport: { columns: 100, rows: 40 },
+    actions: workspace.actions,
+  });
+  const journey = createNativeJourney(renderer);
+  async function query(value: string) {
+    await journey.click("textbox", "Scoped search");
+    assert.ok((await renderer.user.fill(value)).ok);
+    await journey.idle();
+  }
+  async function title(name: string) {
+    await waitForNativeWorkspace(
+      workspace,
+      renderer,
+      () => !!renderer.screen.queryByRole("listitem", { name })?.node?.bounds,
+      "saved title result",
+    );
+  }
+  return {
+    service,
+    initial,
+    workspace,
+    renderer,
+    journey,
+    query,
+    title,
+    reads,
+    release,
+    firstCompleted,
+    sends: () => sends,
+    maximumActive: () => maximumActive,
+    async close() {
+      release();
+      try {
+        assert.ok(renderer.dispose().ok);
+      } finally {
+        workspace.source.dispose();
+        await service.close();
+      }
+    },
+  };
+}
+
+void test(
+  "global saved-session search reads only selected titles and opens a retained record",
+  { timeout: 15000 },
+  async () => {
+    const f = await fixture();
+    try {
+      await f.journey.click("textbox", "Message input");
+      assert.ok((await f.renderer.user.fill("Unsent current draft")).ok);
+      await f.journey.click("button", "Search");
+      await f.query("@profiles Default");
+      assert.equal(f.reads.length, 0);
+      await f.query("@sessions Alpha");
+      await f.title("Alpha saved work");
+      assert.ok(f.reads.length > 0);
+      assert.ok(f.reads.every((query) => query.title === "Alpha"));
+      assert.equal(f.renderer.screen.queryByRole("listitem", { name: "Beta saved work" }), null);
+      await f.journey.click("listitem", "Alpha saved work");
+      await waitForNativeWorkspace(
+        f.workspace,
+        f.renderer,
+        () =>
+          f.renderer.screen.captureText().includes("Selected identity:") &&
+          !!f.renderer.screen.queryByRole("button", { name: "Read messages" }),
+        "selected retained Library record",
+      );
+      assert.equal(
+        f.renderer.screen.getByRole("textbox", { name: "Search session titles" }).node?.value,
+        "Alpha",
+      );
+      assert.match(f.renderer.screen.captureText(), /alpha/u);
+      assert.equal(f.workspace.session.snapshot?.profile.id, f.initial.runtime.profile.id);
+      assert.equal(f.sends(), 0);
+      assert.equal((await f.service.peer.getSessionMetadata?.("alpha"))?.revision, "1");
+      await f.journey.click("button", "Close");
+      await waitForNativeWorkspace(
+        f.workspace,
+        f.renderer,
+        () =>
+          f.renderer.screen.queryByRole("textbox", { name: "Message input" })?.node?.value ===
+          "Unsent current draft",
+        "retained current message draft",
+      );
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+void test(
+  "global saved-session search discards replaced queries and closed owners",
+  { timeout: 15000 },
+  async () => {
+    const f = await fixture(true);
+    try {
+      await f.journey.click("button", "Search");
+      await f.query("@sessions Alpha");
+      await waitForNativeWorkspace(
+        f.workspace,
+        f.renderer,
+        () => f.reads.length === 1,
+        "actual title read entry",
+      );
+      await f.query("@sessions Beta");
+      assert.equal(f.reads.length, 1);
+      await f.journey.click("button", "Close search");
+      f.release();
+      await f.firstCompleted;
+      await f.journey.idle();
+      assert.equal(f.renderer.screen.queryByRole("textbox", { name: "Scoped search" }), null);
+      assert.equal(f.reads.length, 1);
+      await f.journey.click("button", "Search");
+      await f.query("@sessions Beta");
+      await f.title("Beta saved work");
+      assert.equal(f.renderer.screen.queryByRole("listitem", { name: "Alpha saved work" }), null);
+      assert.equal(f.maximumActive(), 1);
+      assert.equal(f.sends(), 0);
+      await f.journey.click("button", "Close search");
+    } finally {
+      await f.close();
+    }
+  },
+);

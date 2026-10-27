@@ -20,6 +20,7 @@ import {
   DEFAULT_SESSION_CATALOG_QUERY,
   SESSION_CATALOG_RECOVERIES,
   prepareSessionMetadataValues,
+  prepareSessionCatalogQuery,
   type SessionCatalogPage,
   type SessionCatalogQuery,
   type SessionCatalogRow,
@@ -136,9 +137,15 @@ export interface RecordedLibraryActions extends Readonly<
   readonly "library.close": () => void;
 }
 
+export interface RecordedLibrarySelection {
+  readonly query: SessionCatalogQuery;
+  readonly identity: EventHistoryIdentity;
+}
+
 export interface RecordedSessionLibrary {
   readonly source: SytuiControllerSource<null>;
   readonly actions: RecordedLibraryActions;
+  openSelection(selection: RecordedLibrarySelection): Promise<void>;
   updateContext(context: RecordedLibraryContext, peer: RecordedSessionPeer | undefined): void;
   dispose(): void;
 }
@@ -1338,6 +1345,51 @@ export function createRecordedSessionLibrary(
   }
   return {
     source,
+    async openSelection(requested: RecordedLibrarySelection): Promise<void> {
+      if (
+        !available() ||
+        loading ||
+        metadataRow ||
+        bulk ||
+        messages ||
+        admissions ||
+        messageSearch ||
+        sessionFilters
+      )
+        return;
+      const owner = context;
+      const ownerPeer = peer;
+      const requestedQuery = prepareSessionCatalogQuery(requested.query);
+      filter.setValue(requestedQuery.title);
+      await changeQuery(requestedQuery);
+      if (
+        !available() ||
+        peer !== ownerPeer ||
+        context.connectionId !== owner.connectionId ||
+        context.profileId !== owner.profileId ||
+        context.generation !== owner.generation ||
+        context.connected !== owner.connected ||
+        query !== requestedQuery ||
+        loading ||
+        !page
+      )
+        return;
+      const row = visibleRows.find((candidate) =>
+        sameIdentity(candidate.identity, requested.identity),
+      );
+      if (!row) {
+        status =
+          "Selected saved session is no longer on this result page; choose a current record.";
+        appSource.invalidate();
+        return;
+      }
+      selected = row.identity;
+      selection.setItemsAndState(
+        visibleRows.map(({ id, row: entry }) => ({ id, label: titleLabel(entry) })),
+        { activeId: row.id, selectedIds: [row.id] },
+      );
+      appSource.invalidate();
+    },
     actions: {
       ...bulkActions,
       "library.bulk": () => {

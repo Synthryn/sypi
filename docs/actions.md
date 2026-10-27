@@ -175,6 +175,15 @@ closing stops unstarted calls, not a dispatched call or completed siblings.
 **Back to library** discards selection; page changes never extend it to unloaded
 matches. Bulk edits preserve names and execution and are not an atomic batch.
 
+Global **@sessions** searches saved-session titles through the existing catalogue,
+not message bodies. Only the selected category queries its source. The first page
+contains at most 32 matches; selecting a result re-reads that query in Library and
+selects only the same still-present identity. Missing results remain unselected.
+Query changes and closing withdraw pending publication, not remote work already
+sent; at most one catalogue read runs with only the newest query queued. Captured
+assistant-text search remains a separate explicit opt-in. Neither route attaches,
+resumes, submits or replays a saved session.
+
 ## Profile and settings actions
 
 Open **Profiles**, then use K/P for every control in the following groups. Field
