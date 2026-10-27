@@ -2356,7 +2356,9 @@ export async function startPrivateRuntimeApplication(
         return {
           ...item,
           enabled,
-          state: enabled ? item.state : ("disabled" as const),
+          // Only a running package reads as disabled for a profile that does not enable it;
+          // failed or unfinished cleanup must stay visible.
+          state: enabled || item.state !== "active" ? item.state : ("disabled" as const),
           label: `${item.label}. Current profile: ${enabled ? "enabled" : "inactive"}.`,
         };
       }),
