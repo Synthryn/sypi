@@ -2076,7 +2076,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 binding.credentialReference === refs["credentialReference"] &&
                 binding.modelReference === refs["modelReference"],
             );
-            return `Current profile account observation (not this saved request): ${subscriptionUsageText(selectedBinding?.subscriptionUsage)}`;
+            return `Current profile account ${typeof refs["credentialReference"] === "string" ? refs["credentialReference"] : "unknown"} observation (not this saved request): ${subscriptionUsageText(selectedBinding?.subscriptionUsage)}`;
           } catch {
             return subscriptionUsageText(undefined);
           }

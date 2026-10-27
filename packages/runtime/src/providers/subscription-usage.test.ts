@@ -55,7 +55,16 @@ test("timestamped subscription headers report independent windows without token 
     },
   ]);
   expect(parseSubscriptionUsage(codex)).toEqual(codex);
-  expect(subscriptionUsageText(codex)).toContain("42% used; reset 2026-10-23T13:00:00.000Z");
+  expect(subscriptionUsageText(codex, now)).toContain("42% used; reset 2026-10-23T13:00:00.000Z");
+  const later = subscriptionUsageText(codex, Date.parse("2026-10-23T13:00:00Z"));
+  expect(later).toContain(
+    "primary: reset 2026-10-23T13:00:00.000Z has passed; current usage unknown",
+  );
+  expect(later).toContain("secondary: reset 2026-10-23T13:00:00.000Z has passed");
+  expect(later).not.toMatch(/% used/u);
+  expect(subscriptionUsageText(codex, Date.parse("2026-10-23T12:59:59Z"))).toContain(
+    "secondary: 17% used",
+  );
 });
 test("missing malformed and untimestamped quotas are explicitly unavailable", () => {
   for (const provider of ["anthropic", "openai-codex", "responses"]) {
@@ -79,5 +88,5 @@ test("missing malformed and untimestamped quotas are explicitly unavailable", ()
     now,
   );
   expect(malformed?.windows[0]?.usedPercent).toBeNull();
-  expect(subscriptionUsageText(malformed)).toContain("utilization unavailable");
+  expect(subscriptionUsageText(malformed, now)).toContain("utilization unavailable");
 });

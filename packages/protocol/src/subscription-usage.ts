@@ -44,8 +44,22 @@ export function parseSubscriptionUsage(value: unknown): SubscriptionUsage | unde
   }
   return structuredClone(value) as SubscriptionUsage;
 }
-export function subscriptionUsageText(usage: SubscriptionUsage | undefined): string {
+/** A window whose reset time has passed no longer describes current usage, so its percent is withheld. */
+export function subscriptionUsageText(
+  usage: SubscriptionUsage | undefined,
+  now: number = Date.now(),
+): string {
   return usage?.windows.length
-    ? `Subscription usage · UNVERIFIED-OFFLINE · observed ${usage.observedAt}: ${usage.windows.map((window) => `${window.name}: ${window.usedPercent === null ? "utilization unavailable" : `${window.usedPercent}% used`}; reset ${window.resetsAt}${window.windowMinutes === null ? "" : `; window ${window.windowMinutes} min`}`).join(" · ")}`
+    ? `Subscription usage · UNVERIFIED-OFFLINE · observed ${usage.observedAt}: ${usage.windows
+        .map((window) => {
+          const minutes =
+            window.windowMinutes === null ? "" : `; window ${window.windowMinutes} min`;
+          if (Date.parse(window.resetsAt) <= now)
+            return `${window.name}: reset ${window.resetsAt} has passed; current usage unknown until a new observation${minutes}`;
+          const used =
+            window.usedPercent === null ? "utilization unavailable" : `${window.usedPercent}% used`;
+          return `${window.name}: ${used}; reset ${window.resetsAt}${minutes}`;
+        })
+        .join(" · ")}`
     : "Subscription usage unavailable · no timestamped quota reported (not inferred from tokens).";
 }

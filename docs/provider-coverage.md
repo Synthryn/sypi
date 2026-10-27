@@ -93,7 +93,10 @@ this client sent in the current conversation since it started.
 Enable **Subscription usage** under profile Appearance and Save to include the
 current selected account's last timestamped quota observation when refreshing
 Usage. This is explicitly separate from the historical request's saved token
-receipts. The model browser's destination details also show this observation.
+receipts. The model browser's destination details also show this observation. The
+line names the profile's account reference. Reset times are UTC; once a window's
+reset time has passed, its old percentage is withheld and shown as unknown until
+a new observation arrives.
 OAuth inference responses capture Anthropic five-hour/seven-day and Codex
 primary/secondary reset/utilization headers defined beside each provider's
 subscription endpoints. No additional account/usage network calls are made.
