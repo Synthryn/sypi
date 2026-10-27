@@ -39,6 +39,19 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
   const submission = new TextInputController({ maxLength: 256 });
   const effect = new TextInputController({ maxLength: 256 });
   const days = new TextInputController({ maxLength: 5 });
+  let referenceRevision = 0;
+  let requestValue = submission.snapshot.value;
+  let effectValue = effect.snapshot.value;
+  const referenceChanged = () => {
+    const request = submission.snapshot.value;
+    const call = effect.snapshot.value;
+    if (request === requestValue && call === effectValue) return;
+    requestValue = request;
+    effectValue = call;
+    referenceRevision++;
+  };
+  const unsubscribeSubmission = submission.subscribe(referenceChanged);
+  const unsubscribeEffect = effect.subscribe(referenceChanged);
   const inputs = { submission, effect, days };
   const refs = {
     submission: createInputRef(submission),
@@ -231,6 +244,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       const read = peer.getSessionOriginal.bind(peer);
       const submissionId = submission.snapshot.value;
       const effectId = effect.snapshot.value;
+      const reference = referenceRevision;
       text = "";
       selected = undefined;
       window = undefined;
@@ -238,6 +252,10 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       await run(async (current) => {
         const value = await read(submissionId, effectId);
         if (!current()) return;
+        if (reference !== referenceRevision) {
+          message = "Reference changed; read the current reference explicitly.";
+          return;
+        }
         if (value["status"] === "expired") {
           message =
             "Original expired. Stored bytes were removed; history and receipts remain. The producer was not rerun.";
@@ -261,7 +279,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
         } else
           message = value["truncated"] ? "Stored original preview (partial)." : "Stored original.";
         const lifetime = await peer.getSessionOriginalLifetime?.(submissionId, effectId);
-        if (current() && lifetime?.["status"] === "available")
+        if (current() && reference === referenceRevision && lifetime?.["status"] === "available")
           selected = { submissionId, effectId, pinned: lifetime["pinned"] === true };
       });
     },
@@ -370,6 +388,8 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
     dispose() {
       disposed = true;
       revision++;
+      unsubscribeSubmission();
+      unsubscribeEffect();
       source.dispose();
       for (const controller of Object.values(inputs)) controller.dispose();
     },

@@ -172,6 +172,12 @@ restores the saved order. New admissions use the edited draft for that client;
 already admitted work keeps its captured order. Reordering grants no authority
 and does not enable missing packages.
 
+Editing the Request ID or Tool-call ID while an original read is pending
+invalidates that read, even if the text is changed back. It never triggers a
+replacement read automatically; choose **Read original** again. Pinning an
+already displayed original remains bound to that displayed original, not newly
+typed input.
+
 ## Retained tool results and file diffs
 
 Full and Minimal show file edits collapsed in the transcript with the file name
