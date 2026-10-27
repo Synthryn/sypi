@@ -893,6 +893,26 @@ it("replacement digest requires fresh approval and truthful live state follows e
   });
 });
 
+it("artifact bytes changed after review cannot be approved and install nothing", async () => {
+  await managedFixture(async ({ management, runtime, artifactPath, sha256, replacement }) => {
+    const review = await management.review("user", artifactPath, sha256);
+    const reviewed = readFileSync(artifactPath);
+    writeFileSync(artifactPath, readFileSync(replacement().artifactPath));
+    await expect(management.approve("user", review.reviewId)).rejects.toThrow(
+      "artifact digest mismatch",
+    );
+    expect(management.list().packages).toEqual([]);
+    expect(runtime.dispatcher.discover("profile")).toEqual([]);
+    // The consumed review cannot be retried; restored bytes need a fresh review.
+    writeFileSync(artifactPath, reviewed);
+    await expect(management.approve("user", review.reviewId)).rejects.toThrow("review unavailable");
+    const fresh = await management.review("user", artifactPath, sha256);
+    expect((await management.approve("user", fresh.reviewId)).packages[0]).toMatchObject({
+      state: "active",
+    });
+  });
+});
+
 it("profile activation is explicit and project disable still wins", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
     const other = profiles[1];
