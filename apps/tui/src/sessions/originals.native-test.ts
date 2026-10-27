@@ -186,93 +186,112 @@ void test("partial originals page one bounded byte window at a time", async () =
   }
 });
 
-void test(
-  "reference edits fence a pending original read without replay",
-  { timeout: 10000 },
-  async () => {
-    let release: ((value: ControlObject) => void) | undefined;
-    let requestStarted: (() => void) | undefined;
-    const started = new Promise<void>((accept) => {
-      requestStarted = accept;
-    });
-    const delayed = new Promise<ControlObject>((accept) => {
-      release = accept;
-    });
-    const reads: string[] = [];
-    const view = createOriginalOutputs(
-      {
-        getSessionOriginal: async (submissionId) => {
-          reads.push(submissionId);
-          if (reads.length === 1) {
-            requestStarted?.();
-            return delayed;
-          }
-          return { status: "available", text: "FRESH ORIGINAL", truncated: false };
+for (const boundary of ["body", "lifetime"] as const)
+  void test(
+    boundary === "body"
+      ? "reference edits fence a pending original read without replay"
+      : "reference edits fence pending original lifetime metadata",
+    { timeout: 10000 },
+    async () => {
+      let release: ((value: ControlObject) => void) | undefined;
+      let requestStarted: (() => void) | undefined;
+      const started = new Promise<void>((accept) => {
+        requestStarted = accept;
+      });
+      const delayed = new Promise<ControlObject>((accept) => {
+        release = accept;
+      });
+      const reads: string[] = [];
+      const view = createOriginalOutputs(
+        {
+          getSessionOriginal: async (submissionId) => {
+            reads.push(submissionId);
+            if (reads.length === 1 && boundary === "body") {
+              requestStarted?.();
+              return delayed;
+            }
+            return {
+              status: "available",
+              text: reads.length === 1 ? "STALE ORIGINAL" : "FRESH ORIGINAL",
+              truncated: false,
+            };
+          },
+          getSessionOriginalLifetime: async () => {
+            if (reads.length === 1 && boundary === "lifetime") {
+              requestStarted?.();
+              return delayed;
+            }
+            return { status: "available", pinned: false };
+          },
+          getOriginalRetentionSettings: async () => ({ revision: 0, retentionDays: 7 }),
         },
-        getOriginalRetentionSettings: async () => ({ revision: 0, retentionDays: 7 }),
-      },
-      () => "session-a",
-    );
-    const source = createAppSource({
-      initialState: null,
-      render: (_state, context) =>
-        Stack({
-          direction: "column",
-          children: [view.entry(), view.source.render(view.source.getSnapshot(), context)],
-        }),
-    });
-    const unsubscribe = view.source.subscribe(() => source.invalidate());
-    const pending = { promise: Promise.resolve() };
-    const renderer = testRender(source, {
-      viewport: { columns: 110, rows: 32 },
-      actions: {
-        ...view.actions,
-        "originals.read": (input) => {
-          pending.promise = Promise.resolve(view.actions["originals.read"]?.(input));
+        () => "session-a",
+      );
+      const source = createAppSource({
+        initialState: null,
+        render: (_state, context) =>
+          Stack({
+            direction: "column",
+            children: [view.entry(), view.source.render(view.source.getSnapshot(), context)],
+          }),
+      });
+      const unsubscribe = view.source.subscribe(() => source.invalidate());
+      const pending = { promise: Promise.resolve() };
+      const renderer = testRender(source, {
+        viewport: { columns: 110, rows: 32 },
+        actions: {
+          ...view.actions,
+          "originals.read": (input) => {
+            pending.promise = Promise.resolve(view.actions["originals.read"]?.(input));
+          },
         },
-      },
-    });
-    const click = async (name: string) => {
-      assert.ok(
-        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
-      );
-      await renderer.user.idle();
-    };
-    const fill = async (value: string) => {
-      assert.ok(
-        (
-          await renderer.user.clickTarget(
-            renderer.screen.getByRole("textbox", { name: "Request ID" }),
-          )
-        ).ok,
-      );
-      assert.ok((await renderer.user.fill(value)).ok);
-      await renderer.user.idle();
-    };
-    try {
-      await click("Original outputs");
-      await fill("request-a");
-      await click("Read original");
-      await started;
-      await fill("request-b");
-      await fill("request-a");
-      assert.deepEqual(reads, ["request-a"]);
-      release?.({ status: "available", text: "STALE ORIGINAL", truncated: false });
-      await pending.promise;
-      await renderer.user.idle();
-      assert.doesNotMatch(renderer.screen.captureText(), /STALE ORIGINAL/u);
-      await click("Read original");
-      await pending.promise;
-      await renderer.user.idle();
-      assert.match(renderer.screen.captureText(), /FRESH ORIGINAL/u);
-      assert.deepEqual(reads, ["request-a", "request-a"]);
-    } finally {
-      release?.({ status: "unavailable" });
-      await pending.promise;
-      assert.ok(renderer.dispose().ok);
-      unsubscribe();
-      source.dispose();
-      view.dispose();
-    }
-  },
-);
+      });
+      const click = async (name: string) => {
+        assert.ok(
+          (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+        );
+        await renderer.user.idle();
+      };
+      const fill = async (value: string) => {
+        assert.ok(
+          (
+            await renderer.user.clickTarget(
+              renderer.screen.getByRole("textbox", { name: "Request ID" }),
+            )
+          ).ok,
+        );
+        assert.ok((await renderer.user.fill(value)).ok);
+        await renderer.user.idle();
+      };
+      try {
+        await click("Original outputs");
+        await fill("request-a");
+        await click("Read original");
+        await started;
+        await fill("request-b");
+        await fill("request-a");
+        assert.deepEqual(reads, ["request-a"]);
+        assert.doesNotMatch(renderer.screen.captureText(), /STALE ORIGINAL/u);
+        release?.(
+          boundary === "body"
+            ? { status: "available", text: "STALE ORIGINAL", truncated: false }
+            : { status: "available", pinned: false },
+        );
+        await pending.promise;
+        await renderer.user.idle();
+        assert.doesNotMatch(renderer.screen.captureText(), /STALE ORIGINAL/u);
+        await click("Read original");
+        await pending.promise;
+        await renderer.user.idle();
+        assert.match(renderer.screen.captureText(), /FRESH ORIGINAL/u);
+        assert.deepEqual(reads, ["request-a", "request-a"]);
+      } finally {
+        release?.({ status: "unavailable" });
+        await pending.promise;
+        assert.ok(renderer.dispose().ok);
+        unsubscribe();
+        source.dispose();
+        view.dispose();
+      }
+    },
+  );

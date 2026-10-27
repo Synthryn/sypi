@@ -266,20 +266,22 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
           return;
         }
         if (typeof value["text"] !== "string") throw new Error("invalid original text");
-        text = value["text"];
+        const stagedText = value["text"];
         const total = value["totalBytes"];
-        if (
-          value["truncated"] === true &&
-          typeof total === "number" &&
-          Number.isSafeInteger(total)
-        ) {
+        const truncated = value["truncated"] === true;
+        const lifetime = await peer.getSessionOriginalLifetime?.(submissionId, effectId);
+        if (!current()) return;
+        if (reference !== referenceRevision) {
+          message = "Reference changed; read the current reference explicitly.";
+          return;
+        }
+        text = stagedText;
+        if (truncated && typeof total === "number" && Number.isSafeInteger(total)) {
           const end = Buffer.byteLength(text, "utf8");
           window = { submissionId, effectId, start: 0, end, total };
           message = windowMessage(0, end, total);
-        } else
-          message = value["truncated"] ? "Stored original preview (partial)." : "Stored original.";
-        const lifetime = await peer.getSessionOriginalLifetime?.(submissionId, effectId);
-        if (current() && reference === referenceRevision && lifetime?.["status"] === "available")
+        } else message = truncated ? "Stored original preview (partial)." : "Stored original.";
+        if (lifetime?.["status"] === "available")
           selected = { submissionId, effectId, pinned: lifetime["pinned"] === true };
       });
     },
