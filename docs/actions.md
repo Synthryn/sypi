@@ -13,8 +13,10 @@ buttons). Focus text fields with Tab, type the value; lists use Up/Down,
 Home/End and Enter. **P**: click each named control; click fields and type;
 scroll lists/details with the wheel. `Search: X` means open Search/Menu, type
 `@commands X` in **Scoped search**, then select **X**. These routes do not need
-an undocumented global shortcut. Disabled actions require their displayed
-prerequisite; keyboard or mouse does not bypass runtime permission checks.
+an undocumented global shortcut. Ctrl+P also opens global Search in both modes;
+`--search-key` configures that UI-launch shortcut (see [keyboard](keyboard.md#global-search)).
+Disabled actions require their displayed prerequisite; keyboard or mouse does not
+bypass runtime permission checks.
 
 The table is consumed by `apps/tui/src/app/actions.native-test.ts`: it walks
 each route in each mode against a private runtime, asserting a visible result.

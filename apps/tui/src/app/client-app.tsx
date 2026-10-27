@@ -126,7 +126,12 @@ import { createOriginalOutputs } from "../sessions/originals.tsx";
 import { createResultView } from "../transcript/result-view.tsx";
 import { createContextView } from "../context/view.tsx";
 
-export interface ClientWorkspaceOptions {
+export interface WorkspaceShortcutOptions {
+  readonly stopContinueKey?: string;
+  readonly searchKey?: string;
+}
+
+export interface ClientWorkspaceOptions extends WorkspaceShortcutOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
   readonly initialSnapshotFrame: Uint8Array;
   readonly pluginClient?: PluginContributionClient;
@@ -201,7 +206,6 @@ export interface ClientWorkspaceOptions {
   readonly presentation?: WorkspacePresentation;
   readonly submitKey?: MultilineComposerOptions["submitKey"];
   readonly queuePeer?: Pick<RemoteProfilePeer, "mutateQueue" | "stopAndContinue">;
-  readonly stopContinueKey?: string;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -753,16 +757,24 @@ function currentProfileInput(
   );
 }
 
-export function stopContinueKeymap(keys = "Shift+Escape") {
-  const binding = {
-    id: "workspace.stop-continue",
-    title: "Stop and continue queue",
-    source: "explicit-user" as const,
-    keys,
-  };
+export function workspaceKeymap(options: WorkspaceShortcutOptions = {}) {
+  const bindings = [
+    {
+      id: "workspace.stop-continue",
+      title: "Stop and continue queue",
+      source: "explicit-user" as const,
+      keys: options.stopContinueKey ?? "Shift+Escape",
+    },
+    {
+      id: "workspace.global-search-key",
+      title: "Open global search",
+      source: "explicit-user" as const,
+      keys: options.searchKey ?? "Control+P",
+    },
+  ];
   const compiled = compileKeymap(
     [
-      binding,
+      ...bindings,
       ...["Escape", "Enter", "Control+Enter", "Tab", "Shift+Tab", "F4"].map((key, index) => ({
         id: `reserved.${index}`,
         title: `Reserved composer or navigation shortcut ${key}`,
@@ -774,14 +786,14 @@ export function stopContinueKeymap(keys = "Shift+Escape") {
   );
   if (!compiled.ok)
     throw new Error(
-      "Invalid --stop-continue-key: conflicts with a composer/navigation shortcut or is not a valid key sequence",
+      "Invalid --search-key or --stop-continue-key: conflicts with a composer/navigation shortcut or is not a valid key sequence",
     );
-  return [binding];
+  return bindings;
 }
 
 /** Owns one runtime session and its persistent session/profile presentations. */
 export function createClientWorkspace(options: ClientWorkspaceOptions) {
-  const keymap = stopContinueKeymap(options.stopContinueKey);
+  const keymap = workspaceKeymap(options);
   const presentation =
     options.presentation ?? selectPresentation(options.presentationMode ?? "full");
   let disposed = false;
@@ -4654,6 +4666,18 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       invalidate();
     },
     "workspace.global-search": showGlobalSearch,
+    "workspace.global-search-key": (input?: UIActionContext) => {
+      if (
+        !input ||
+        input.inputRoute !== "keyboard" ||
+        input.signal?.aborted ||
+        workspaceDialogOpen ||
+        globalSearch?.isOpen() ||
+        input.commandId !== "workspace.global-search-key"
+      )
+        return;
+      showGlobalSearch(undefined, "");
+    },
     "workspace.session": showSession,
     "workspace.saved-usage": showSavedUsage,
     "workspace.admission-preview": showAdmissionPreview,

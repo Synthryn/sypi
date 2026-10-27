@@ -21,6 +21,21 @@ normal focused-button activation of **Send** remain available. Pasting or
 expanding and collapsing a long draft never submits it. The choice is local to
 that UI launch; it does not persist to profiles or change later launches.
 
+## Global search
+
+Ctrl+P opens the same global Search chooser in Full and Minimal without submitting
+or clearing the message draft. Use `--search-key 'Control+G'` to select a different
+SyTUI keymap shortcut for this UI launch, including when attaching to a runtime.
+It does not persist to profiles. The terminal must deliver the chosen keys;
+Search remains available by pointer and focused-button activation.
+
+Search and `--stop-continue-key` are validated together. Duplicate, malformed,
+reserved composer/navigation shortcuts and key-sequence prefixes are rejected
+before workspace startup, independent of option order. For example,
+`--search-key 'Control+G' --stop-continue-key 'Control+P'` moves Search to Ctrl+G
+and deliberately assigns Ctrl+P to Stop and continue. A search shortcut does not
+approve commands or run a selected result automatically.
+
 ## Quitting
 
 In Full and Minimal, Ctrl+C or **Quit** exits immediately when no work is active

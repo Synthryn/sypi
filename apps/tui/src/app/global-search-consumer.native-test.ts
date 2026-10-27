@@ -6,9 +6,11 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
-import { createClientWorkspace } from "./client-app.tsx";
-import { prepareFullPresentation } from "../presentation/select.ts";
+import { createClientWorkspace, type WorkspaceShortcutOptions } from "./client-app.tsx";
+import { parsePrivateNativeArguments } from "../main.tsx";
+import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 await prepareFullPresentation();
+await prepareMinimalPresentation();
 
 const identity = {
   runtimeId: "search-runtime",
@@ -68,7 +70,7 @@ function capture(profileId = "work") {
   return { snapshot, frame };
 }
 
-function fixture() {
+function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcutOptions = {}) {
   const initial = capture();
   const catalog = new ProfileDraftCatalog({
     profiles: new Map(
@@ -109,9 +111,15 @@ function fixture() {
   const selectedProfiles: string[] = [];
   const draftOperations: string[] = [];
   const stops: unknown[][] = [];
+  const continuations: unknown[][] = [];
   const decisions: unknown[][] = [];
   const sent: Uint8Array[] = [];
   const workspace = createClientWorkspace({
+    ...(shortcuts.searchKey === undefined ? {} : { searchKey: shortcuts.searchKey }),
+    ...(shortcuts.stopContinueKey === undefined
+      ? {}
+      : { stopContinueKey: shortcuts.stopContinueKey }),
+    presentationMode: mode,
     initialSnapshot: initial.snapshot,
     initialSnapshotFrame: initial.frame,
     initialStopTarget: stop,
@@ -149,6 +157,14 @@ function fixture() {
     sendFrame: async (frame) => {
       sent.push(frame.slice());
     },
+    queuePeer: {
+      stopAndContinue: async (...args) => {
+        continuations.push(args);
+      },
+      mutateQueue: async () => {
+        throw new Error("Unexpected search queue mutation");
+      },
+    },
     approvalPeer: {
       stopSession: async (...args) => {
         stops.push(args);
@@ -163,6 +179,7 @@ function fixture() {
     renderer = testRender(workspace.source, {
       viewport: { columns: 120, rows: 44 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     });
   } catch (cause) {
     workspace.source.dispose();
@@ -204,6 +221,7 @@ function fixture() {
     selectedProfiles,
     draftOperations,
     stops,
+    continuations,
     decisions,
     sent,
     click,
@@ -403,3 +421,99 @@ void test("workspace captured search selects originals without starting work", a
     current.dispose();
   }
 });
+
+void test("search shortcut conflicts fail before workspace startup", () => {
+  const base = ["--state-directory", "/tmp/sypi-search-key-state"];
+  for (const key of ["Escape", "Enter", "Ctrl+Enter", "Tab", "Shift+Tab", "F4", "Shift+Escape"])
+    assert.throws(() => parsePrivateNativeArguments([...base, "--search-key", key]), /conflicts/u);
+  for (const args of [
+    ["--search-key"],
+    ["--search-key", "Control+G", "--search-key", "Control+H"],
+    ["--search-key", "NotARealModifier+G"],
+    ["--stop-continue-key", "Control+P"],
+    ["--search-key", "Control+G", "--stop-continue-key", "Ctrl+G"],
+    ["--search-key", "Control+G", "--stop-continue-key", "Control+G Control+H"],
+  ])
+    assert.throws(() => parsePrivateNativeArguments([...base, ...args]));
+});
+
+void test(
+  "configured global search shortcut preserves draft in Full and Minimal",
+  { timeout: 15_000 },
+  async () => {
+    for (const mode of ["full", "minimal"] as const) {
+      for (const custom of [false, true]) {
+        const search = ["--search-key", "Control+G"];
+        const stopShortcut = ["--stop-continue-key", "Control+P"];
+        const parsed = parsePrivateNativeArguments([
+          "--state-directory",
+          "/tmp/sypi-search-key-state",
+          ...(custom
+            ? mode === "full"
+              ? [...search, ...stopShortcut]
+              : [...stopShortcut, ...search]
+            : []),
+        ]);
+        const f = fixture(mode, parsed);
+        try {
+          await f.renderer.user.idle();
+          const command = f.workspace.actions["workspace.global-search-key"];
+          assert.ok(command);
+          await command();
+          await f.renderer.user.idle();
+          assert.equal(f.renderer.screen.queryByRole("textbox", { name: "Scoped search" }), null);
+          await f.click("textbox", "Message input");
+          assert.equal((await f.renderer.user.text("retained search draft")).ok, true);
+          await f.renderer.user.idle();
+          assert.equal(
+            (await f.renderer.user.keyboard({ key: custom ? "g" : "p", modifiers: ["ctrl"] })).ok,
+            true,
+          );
+          await f.renderer.user.idle();
+          assert.ok(f.renderer.screen.getByRole("textbox", { name: "Scoped search" }));
+          assert.ok(f.renderer.screen.getByRole("listitem", { name: "Work" }));
+          await f.click("textbox", "Scoped search");
+          assert.equal((await f.renderer.user.text("Work")).ok, true);
+          assert.equal(
+            (await f.renderer.user.keyboard({ key: custom ? "g" : "p", modifiers: ["ctrl"] })).ok,
+            true,
+          );
+          await f.renderer.user.idle();
+          assert.equal(
+            f.renderer.screen.getByRole("textbox", { name: "Scoped search" }).node?.value,
+            "Work",
+          );
+          await f.click("button", "Close search");
+          assert.equal(f.renderer.screen.queryByRole("textbox", { name: "Scoped search" }), null);
+          assert.equal(
+            f.renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+            "retained search draft",
+          );
+          if (custom) {
+            await f.click("textbox", "Message input");
+            assert.equal(
+              (await f.renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok,
+              true,
+            );
+            await f.renderer.user.idle();
+            assert.equal(f.renderer.screen.queryByRole("textbox", { name: "Scoped search" }), null);
+            assert.deepEqual(f.continuations, [[stop.identity, stop.submissionId, stop.execution]]);
+          } else assert.deepEqual(f.continuations, []);
+          assert.deepEqual(f.stops, []);
+          await f.click("button", "Search");
+          assert.ok(f.renderer.screen.getByRole("textbox", { name: "Scoped search" }));
+          await f.click("button", "Close search");
+          assert.equal(
+            f.renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
+            "retained search draft",
+          );
+          assert.deepEqual(f.sent, []);
+          assert.deepEqual(f.draftOperations, []);
+          assert.deepEqual(f.decisions, []);
+        } finally {
+          f.dispose();
+        }
+      }
+    }
+  },
+);

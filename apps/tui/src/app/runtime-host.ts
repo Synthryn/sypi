@@ -2,6 +2,8 @@ import { fork } from "node:child_process";
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
+const UI_FLAGS = ["--ui", "--submit-key", "--stop-continue-key", "--search-key"];
+
 /** The CLI's runtime owns a separate session, so closing a terminal cannot kill admitted work. */
 export async function attachOrStartRuntime(stateDirectory: string, args: readonly string[]) {
   const socketPath = resolve(stateDirectory, "runtime.sock");
@@ -13,8 +15,7 @@ export async function attachOrStartRuntime(stateDirectory: string, args: readonl
   });
   if (socket) return { socketPath, userCredentialPath };
   const runtimeArgs = args.filter((_arg, index) => {
-    const uiFlags = ["--ui", "--submit-key", "--stop-continue-key"];
-    return !uiFlags.includes(args[index] ?? "") && !uiFlags.includes(args[index - 1] ?? "");
+    return !UI_FLAGS.includes(args[index] ?? "") && !UI_FLAGS.includes(args[index - 1] ?? "");
   });
   const child = fork(
     new URL("../../../../packages/runtime/src/main.js", import.meta.url),

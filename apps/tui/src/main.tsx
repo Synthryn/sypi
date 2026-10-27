@@ -40,7 +40,11 @@ import type {
   PrivateRuntimeCommandApprovalTarget,
 } from "../../../packages/runtime/src/service/application.ts";
 import type { ManagedFileUserPolicy } from "../../../packages/runtime/src/tools/managed-files.ts";
-import { createClientWorkspace, stopContinueKeymap } from "./app/client-app.tsx";
+import {
+  createClientWorkspace,
+  workspaceKeymap,
+  type WorkspaceShortcutOptions,
+} from "./app/client-app.tsx";
 import type { MultilineComposerOptions } from "./composer/composer.tsx";
 import {
   parsePresentationArguments,
@@ -407,7 +411,7 @@ async function settlePendingCommandApprovalsBeforeQuit(
 
 export type PrivateNativeWorkspace = ReturnType<typeof createClientWorkspace>;
 
-export interface PrivateNativeApplicationOptions {
+export interface PrivateNativeApplicationOptions extends WorkspaceShortcutOptions {
   readonly stateDirectory?: string;
   readonly workspaceDirectory?: string;
   readonly provider?: PrivateRuntimeProvider;
@@ -416,7 +420,6 @@ export interface PrivateNativeApplicationOptions {
   readonly attach?: { readonly socketPath: string; readonly userCredentialPath: string };
   readonly presentation?: PresentationMode;
   readonly submitKey?: MultilineComposerOptions["submitKey"];
-  readonly stopContinueKey?: string;
   /** Used by the compiled native consumer test; production uses the public SyTUI runner. */
   readonly runUi?: (
     workspace: PrivateNativeWorkspace,
@@ -424,10 +427,9 @@ export interface PrivateNativeApplicationOptions {
   ) => Promise<unknown>;
 }
 
-interface ParsedApplicationCommand {
+interface ParsedApplicationCommand extends WorkspaceShortcutOptions {
   readonly presentation: PresentationMode;
   readonly submitKey?: MultilineComposerOptions["submitKey"];
-  readonly stopContinueKey?: string;
   readonly runtime:
     | {
         readonly stateDirectory: string;
@@ -456,6 +458,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
   let fixtureProvider = false;
   let submitKey: MultilineComposerOptions["submitKey"];
   let stopContinueKey: string | undefined;
+  let searchKey: string | undefined;
   const commandExecutables: string[] = [];
   let commandMode: CommandApprovalMode | undefined;
   let reviewerProvider: CommandReviewerSelection["providerReference"] | undefined;
@@ -470,8 +473,12 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
     } else if (option === "--stop-continue-key") {
       if (stopContinueKey !== undefined || !value || value.startsWith("--"))
         throw new Error("--stop-continue-key requires one keymap shortcut");
-      stopContinueKeymap(value);
       stopContinueKey = value;
+      index++;
+    } else if (option === "--search-key") {
+      if (searchKey !== undefined || !value || value.startsWith("--"))
+        throw new Error("--search-key requires one keymap shortcut");
+      searchKey = value;
       index++;
     } else if (option === "--submit-key") {
       if (submitKey !== undefined) throw new Error("--submit-key may be specified only once");
@@ -538,10 +545,14 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
       fixtureProvider = true;
     } else {
       throw new Error(
-        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--submit-key enter|control-enter] [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal] [--submit-key enter|control-enter]",
+        "usage: node dist/apps/tui/src/main.js --state-directory <pre-created-private-dir> [--ui full|minimal] [--submit-key enter|control-enter] [--search-key <shortcut>] [--stop-continue-key <shortcut>] [--workspace <dir>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] OR --socket-path <runtime.sock> --user-credential <runtime-user.token> [--ui full|minimal] [--submit-key enter|control-enter] [--search-key <shortcut>] [--stop-continue-key <shortcut>]",
       );
     }
   }
+  workspaceKeymap({
+    ...(stopContinueKey === undefined ? {} : { stopContinueKey }),
+    ...(searchKey === undefined ? {} : { searchKey }),
+  });
   if (socketPath || userCredentialPath) {
     if (
       !socketPath ||
@@ -564,6 +575,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
       presentation,
       ...(submitKey === undefined ? {} : { submitKey }),
       ...(stopContinueKey === undefined ? {} : { stopContinueKey }),
+      ...(searchKey === undefined ? {} : { searchKey }),
       runtime: { socketPath, userCredentialPath },
       fixtureProvider: false,
     };
@@ -642,6 +654,7 @@ export function parsePrivateNativeArguments(args: readonly string[]): ParsedAppl
     presentation,
     ...(submitKey === undefined ? {} : { submitKey }),
     ...(stopContinueKey === undefined ? {} : { stopContinueKey }),
+    ...(searchKey === undefined ? {} : { searchKey }),
     runtime: {
       stateDirectory,
       workspaceDirectory,
@@ -872,6 +885,7 @@ export async function runPrivateNativeApplication(
       ...(options.stopContinueKey === undefined
         ? {}
         : { stopContinueKey: options.stopContinueKey }),
+      ...(options.searchKey === undefined ? {} : { searchKey: options.searchKey }),
       presentation,
       ...(initial.pendingApproval === undefined
         ? {}
@@ -1164,6 +1178,7 @@ async function main(): Promise<void> {
         ...(parsed.stopContinueKey === undefined
           ? {}
           : { stopContinueKey: parsed.stopContinueKey }),
+        ...(parsed.searchKey === undefined ? {} : { searchKey: parsed.searchKey }),
       }),
     );
     return;
@@ -1175,6 +1190,7 @@ async function main(): Promise<void> {
       presentation: parsed.presentation,
       ...(parsed.submitKey === undefined ? {} : { submitKey: parsed.submitKey }),
       ...(parsed.stopContinueKey === undefined ? {} : { stopContinueKey: parsed.stopContinueKey }),
+      ...(parsed.searchKey === undefined ? {} : { searchKey: parsed.searchKey }),
     }),
   );
 }
