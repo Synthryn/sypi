@@ -77,6 +77,12 @@ the effort levels, thinking switches and budget range in the centralized
 per-provider [model definitions](../packages/protocol/src/model-controls.ts).
 Select a configured destination, open **Destination details** on short screens,
 stage controls, then **Use destination in draft** and Save the profile.
+Selecting an account different from the loaded profile shows a warning before
+**Use destination in draft**: the next message carries conversation history to
+that account, while admitted work retains its captured account. The warning
+compares already loaded user-only account references; it adds no account or
+credential fields to the restricted next-destination projection.
+
 Changing destination resets staged controls to provider defaults. Unknown models
 and families without a documented control have no editable effort/thinking values.
 Forced unsupported controls are rejected before transport, not silently dropped.

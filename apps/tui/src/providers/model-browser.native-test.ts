@@ -1826,3 +1826,94 @@ for (const presentation of ["Full", "Minimal"] as const) {
     }
   });
 }
+
+void test(
+  "account switch disclosure precedes draft selection and follows confirmed readback",
+  { timeout: 8000 },
+  async () => {
+    let account = "account-a";
+    const selections: string[] = [];
+    const currentDraft = () => {
+      const profile = draftView("profile-a", "configured", account).profile;
+      return {
+        ...profile,
+        sections: {
+          ...profile.sections,
+          context: { values: {}, provenance: {} },
+          skills: { values: {}, provenance: {} },
+        },
+      };
+    };
+    const context: ModelBrowserContext = {
+      profileId: "profile-a",
+      sessionId: "session-a",
+      generation: 1,
+      open: true,
+      connected: true,
+    };
+    const browser = createModelBrowser(
+      {
+        listProviderBindings: async () =>
+          ["a", "b"].map((id) => ({
+            label: `Account ${id}`,
+            credentialReference: `account-${id}`,
+            modelReference: "configured",
+            family: "responses" as const,
+            model: "gpt-5",
+          })),
+        loadDraft: async () => currentDraft(),
+        selectProviderBinding: async (profileId, credentialReference, modelReference) => {
+          assert.equal(profileId, "profile-a");
+          assert.equal(modelReference, "configured");
+          selections.push(credentialReference);
+          account = credentialReference;
+          return currentDraft();
+        },
+      },
+      () => context,
+      () => {},
+      invokerId,
+    );
+    const renderer = testRender(withOpener(browser.source), {
+      viewport: { columns: 110, rows: 40 },
+      actions: browser.actions,
+    });
+    const choose = async (id: string) => {
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("listitem", {
+              name: `Account ${id} · account-${id} / configured`,
+            }),
+          )
+        ).ok,
+      );
+      await renderer.user.idle();
+    };
+    const hasWarning = () => renderer.screen.captureText().includes("Different account selected");
+    try {
+      await browser.refreshBindings();
+      await renderer.user.idle();
+      await choose("a");
+      assert.equal(hasWarning(), false);
+      await choose("b");
+      assert.equal(hasWarning(), true);
+      assert.deepEqual(selections, []);
+      const use = renderer.screen.getByRole("button", { name: "Use destination in draft" });
+      for (let count = 0; count < 20 && renderer.screen.queryFocused() !== use.nodeId; count++)
+        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+      assert.equal(renderer.screen.queryFocused(), use.nodeId);
+      assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+      await browser.source.whenIdle();
+      await renderer.user.idle();
+      assert.deepEqual(selections, ["account-b"]);
+      assert.equal(hasWarning(), false);
+      await choose("a");
+      assert.equal(hasWarning(), true);
+      assert.deepEqual(selections, ["account-b"]);
+    } finally {
+      assert.ok(renderer.dispose().ok);
+      browser.dispose();
+    }
+  },
+);

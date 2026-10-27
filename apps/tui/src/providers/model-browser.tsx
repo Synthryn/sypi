@@ -355,7 +355,10 @@ export function createModelBrowser(
           references["modelReference"] !== binding.modelReference
         )
           throw new Error("destination preview mismatch");
-        if (current()) unknownDrafts.delete(context.profileId);
+        if (current()) {
+          loadedDraft = updated;
+          unknownDrafts.delete(context.profileId);
+        }
       } catch {
         if (current()) status = "Destination update failed · draft outcome unknown";
         return;
@@ -582,6 +585,14 @@ export function createModelBrowser(
       const compact = (context?.viewport.rows ?? 24) <= 24;
       destinationSurfaceVisible = !compact || section === "destinations";
       const selectedForUse = selected;
+      const currentAccount =
+        loadedDraft?.profileId === identity.profileId
+          ? loadedDraft.sections.authReferences.values["credentialReference"]
+          : undefined;
+      const changingAccount =
+        !!selected &&
+        typeof currentAccount === "string" &&
+        currentAccount !== selected.credentialReference;
       const effortCommands =
         capabilities.efforts?.map((effort) => ({
           effort,
@@ -830,6 +841,19 @@ export function createModelBrowser(
                   />
                 ) : null}
               </Stack>
+            ) : null}
+            {changingAccount ? (
+              <RichText
+                columns={columns}
+                wrap
+                gap={0}
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    text: "Different account selected. The next message carries conversation history to it; admitted work keeps its account.",
+                  },
+                ]}
+              />
             ) : null}
             <Stack direction="row" gap={1}>
               <Button
