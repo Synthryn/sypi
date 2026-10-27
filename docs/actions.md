@@ -165,6 +165,16 @@ blocks another change until explicit readback. **Back to library** preserves the
 name draft. **Profiles / State / View / Pinned / Order** controls query stored
 metadata; pins and archive flags do not authorize, stop, resume or delete work.
 
+**Select sessions** opens the current page only (at most32), initially with no
+selection. Click checkboxes or use arrows and Enter/Space; **Select page / Clear
+selection**, **Previous row / Next row**, then explicit **Pin selected / Unpin
+selected / Archive selected / Restore selected** are shared keyboard/pointer
+controls. Completed rows are unselected; conflicts or unknown results require
+**Read back selected** before another explicit change. **Cancel remaining** or
+closing stops unstarted calls, not a dispatched call or completed siblings.
+**Back to library** discards selection; page changes never extend it to unloaded
+matches. Bulk edits preserve names and execution and are not an atomic batch.
+
 ## Profile and settings actions
 
 Open **Profiles**, then use K/P for every control in the following groups. Field

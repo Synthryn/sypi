@@ -88,6 +88,20 @@ not original-output retention. Archiving is a reversible preference: it does not
 delete records/outputs, stop work, replay effects, change grants or add model
 context. There is no implied Attach, Resume, Delete or Fork operation.
 
+**Select sessions** opens checkbox selection for only the current page (at most32
+records), initially empty. Click a row or use arrows and Enter/Space; **Select
+page / Clear selection** never select unloaded matches. Choose **Pin selected /
+Unpin selected / Archive selected / Restore selected** explicitly. Each row uses
+its captured revision; successful rows are unselected. Conflicts and unknown
+outcomes require **Read back selected** before a new explicit change. Readback
+never retries a write or proves an unknown earlier outcome.
+
+Bulk edits are sequential, not atomic: completed rows remain changed if another
+row conflicts, the view closes, or **Cancel remaining** stops later calls. An
+already dispatched call may still finish. **Back to library** discards selection;
+a changed page starts a fresh selection. Names, other flags, conversations and
+active work remain unchanged.
+
 These preferences use SQLite journal format8. Opening a supported older journal
 upgrades it transactionally; an older SyPi binary then refuses the newer format.
 Do not treat a binary rollback as a store downgrade. Conversations, admitted

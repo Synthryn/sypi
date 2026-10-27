@@ -40,6 +40,7 @@ import {
   type RecordedAdmissionSelection,
 } from "./recorded-admissions.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { createBulkSessionMetadata, type BulkSessionMetadataView } from "./bulk-metadata.tsx";
 
 type RecordedSessionPeer = Pick<
   RemoteProfilePeer,
@@ -91,6 +92,7 @@ export interface RecordedLibraryState {
 }
 export type RecordedLibraryAction = (action?: UIActionContext) => void | Promise<void>;
 export type RecordedLibraryCommand =
+  | "library.bulk"
   | "library.refresh"
   | "library.next"
   | "library.previous"
@@ -197,6 +199,9 @@ export function createRecordedSessionLibrary(
     row: SessionCatalogRow;
   }[] = [];
   let metadataRow: SessionCatalogRow | undefined;
+  let bulk: BulkSessionMetadataView | undefined;
+  let unsubscribeBulk: (() => void) | undefined;
+  let bulkGeneration = 0;
   let metadataBusy = false;
   let metadataMissing = false;
   let metadataTouched = false;
@@ -227,6 +232,19 @@ export function createRecordedSessionLibrary(
   let filtersEntryId = allocateNodeId();
   let filtersEntryOrigins: readonly string[] = [];
   let filtersGeneration = 0;
+  function closeBulk() {
+    bulkGeneration++;
+    unsubscribeBulk?.();
+    unsubscribeBulk = undefined;
+    const instance = bulk;
+    bulk = undefined;
+    instance?.dispose();
+    if (!disposed) appSource.invalidate();
+  }
+  function forwardBulk(command: string, action: UIActionContext | undefined) {
+    if (!action || !bulk || disposed || closed) return;
+    return bulk.actions[command]?.(action);
+  }
   function closeSessionFilters() {
     filtersGeneration++;
     unsubscribeSessionFilters?.();
@@ -346,6 +364,24 @@ export function createRecordedSessionLibrary(
     const commandId = `recordedAdmissions.${command}`;
     admissionActions[commandId] = (action) => forwardAdmissions(commandId, action);
   }
+  const bulkActions: Record<string, RecordedLibraryAction> = {};
+  for (const command of [
+    "select-page",
+    "clear",
+    "pin",
+    "unpin",
+    "archive",
+    "restore",
+    "readback",
+    "cancel",
+    "close",
+    "previous",
+    "next",
+    ...Array.from({ length: 32 }, (_, index) => `row.${index}`),
+  ]) {
+    const id = `bulkMetadata.${command}`;
+    bulkActions[id] = (action) => forwardBulk(id, action);
+  }
   const filter = new TextInputController({ maxLength: 256 });
   filter.setValue(query.title);
   const selection = new ListController({
@@ -402,6 +438,7 @@ export function createRecordedSessionLibrary(
     if (
       !action ||
       !target ||
+      bulk ||
       !metadataRow ||
       metadataBusy ||
       !available() ||
@@ -535,6 +572,7 @@ export function createRecordedSessionLibrary(
   const appSource = createAppSource({
     initialState: null,
     render: (_state, renderContext) => {
+      if (bulk) return bulk.source.render(bulk.source.getSnapshot(), renderContext);
       if (sessionFilters) {
         return sessionFilters.source.render(sessionFilters.source.getSnapshot(), renderContext);
       }
@@ -677,7 +715,7 @@ export function createRecordedSessionLibrary(
       }
       publishedMetadata = undefined;
       const compact = columns < 80 || rows <= 24;
-      const toolbarRows = columns < 60 ? 4 : 1;
+      const toolbarRows = columns < 60 ? 5 : 1;
       const queryRows = columns < 80 ? 3 : 1;
       const hasList = Boolean(page && !loading && available());
       const hasSelection = Boolean(selected && available());
@@ -902,6 +940,20 @@ export function createRecordedSessionLibrary(
             </Button>
             <Button label="Close" commandId="library.close" style={rowStyle}>
               Close
+            </Button>
+            <Button
+              label="Select sessions"
+              commandId="library.bulk"
+              disabled={
+                !available() ||
+                loading ||
+                !page?.sessions.length ||
+                !peer?.getSessionMetadata ||
+                !peer?.updateSessionMetadata
+              }
+              style={rowStyle}
+            >
+              Select sessions
             </Button>
           </Stack>
           <Stack direction="column" gap={0}>
@@ -1146,6 +1198,7 @@ export function createRecordedSessionLibrary(
     if (
       !available() ||
       loading ||
+      bulk ||
       messages ||
       messageSearch ||
       sessionFilters ||
@@ -1195,6 +1248,7 @@ export function createRecordedSessionLibrary(
     if (
       !available() ||
       loading ||
+      bulk ||
       messages ||
       messageSearch ||
       sessionFilters ||
@@ -1231,6 +1285,7 @@ export function createRecordedSessionLibrary(
   }
   function clear() {
     revision++;
+    closeBulk();
     closeSessionFilters();
     closeMessageSearch();
     clearPreview();
@@ -1248,7 +1303,7 @@ export function createRecordedSessionLibrary(
     updateRows();
   }
   function changeQuery(next: SessionCatalogQuery) {
-    if (!available() || loading || metadataRow) return;
+    if (!available() || loading || metadataRow || bulk) return;
     query = next;
     state.queries.set(context.connectionId, query);
     page = undefined;
@@ -1261,6 +1316,10 @@ export function createRecordedSessionLibrary(
   }
   function navigate(action: UIActionContext | undefined, commandId: string) {
     if (!action) return;
+    if (bulk) {
+      void forwardBulk(commandId, action);
+      return;
+    }
     if (sessionFilters) {
       forwardFilters(commandId, action);
       return;
@@ -1280,8 +1339,45 @@ export function createRecordedSessionLibrary(
   return {
     source,
     actions: {
+      ...bulkActions,
+      "library.bulk": () => {
+        const requestPeer = peer;
+        if (
+          !available() ||
+          loading ||
+          !page?.sessions.length ||
+          !requestPeer?.getSessionMetadata ||
+          !requestPeer.updateSessionMetadata ||
+          messages ||
+          admissions ||
+          sessionFilters ||
+          messageSearch ||
+          bulk
+        )
+          return;
+        clearPreview();
+        const generation = bulkGeneration;
+        const instance = createBulkSessionMetadata({
+          rows: page.sessions,
+          peer: requestPeer,
+          pending: state.pending,
+          getContext: () => ({
+            ...context,
+            connected: available(),
+            open: !closed && !disposed && generation === bulkGeneration,
+          }),
+          onClose: (refresh) => {
+            if (bulk !== instance) return;
+            closeBulk();
+            if (refresh) void read(undefined, []);
+          },
+        });
+        bulk = instance;
+        unsubscribeBulk = instance.source.subscribe(() => appSource.invalidate());
+        appSource.invalidate();
+      },
       "library.details": () => {
-        if (!available() || loading || !selected) return;
+        if (!available() || loading || bulk || !selected) return;
         const identity = selected;
         const row = page?.sessions.find((entry) => sameIdentity(entry.identity, identity));
         if (!row) return;
@@ -1347,6 +1443,7 @@ export function createRecordedSessionLibrary(
       ...filtersActions,
       "library.session-filters": (action: UIActionContext | undefined) => {
         if (
+          bulk ||
           disposed ||
           closed ||
           !context.connected ||
@@ -1385,6 +1482,7 @@ export function createRecordedSessionLibrary(
       },
       "library.message-search": (action: UIActionContext | undefined) => {
         if (
+          bulk ||
           disposed ||
           closed ||
           !context.connected ||
@@ -1423,6 +1521,7 @@ export function createRecordedSessionLibrary(
       },
       "library.admissions": (action: UIActionContext | undefined) => {
         if (
+          bulk ||
           !available() ||
           loading ||
           messages ||
@@ -1484,6 +1583,7 @@ export function createRecordedSessionLibrary(
       },
       "library.messages": (action: UIActionContext | undefined) => {
         if (
+          bulk ||
           !available() ||
           loading ||
           !selected ||
@@ -1545,6 +1645,7 @@ export function createRecordedSessionLibrary(
           : Promise.resolve(),
       "library.select": (action: UIActionContext | undefined) => {
         if (
+          bulk ||
           !action ||
           !available() ||
           loading ||
@@ -1586,6 +1687,7 @@ export function createRecordedSessionLibrary(
       if (disposed) return;
       disposed = true;
       revision++;
+      closeBulk();
       closeSessionFilters();
       closeMessageSearch();
       clearPreview();
