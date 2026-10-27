@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "vitest";
 import {
   catalogManifestMatches,
@@ -11,7 +11,11 @@ import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manife
 
 test("bundled catalog pins the exact shipped source manifests without approving artifacts", () => {
   const catalog = readBundledPackageCatalog();
-  assert.equal(catalog.packages.length, 7);
+  // Every shipped optional package is catalogued exactly once.
+  assert.deepEqual(
+    catalog.packages.map((entry) => entry.id).toSorted(),
+    readdirSync(new URL("../../../../plugins/", import.meta.url)).toSorted(),
+  );
   for (const entry of catalog.packages) {
     const manifest = JSON.parse(
       readFileSync(

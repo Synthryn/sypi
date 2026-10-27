@@ -18,8 +18,9 @@ const schemas: SectionSchemas = {
   authReferences: {
     kind: "object",
     fields: {
-      credentialReference: { kind: "string", required: true, binding: "credential" },
-      modelReference: { kind: "string", required: true, binding: "model" },
+      // Bindings are optional as in the runtime: built-in credentials are never inherited.
+      credentialReference: { kind: "string", binding: "credential" },
+      modelReference: { kind: "string", binding: "model" },
     },
   },
   appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
@@ -343,8 +344,9 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
     localizedCatalog.resolve("localized-client", "localized").sections.authReferences.values,
   ).toEqual(localizedPreview.sections.authReferences.values);
   localizedCatalog.openDraft("localized-client", "localized");
+  // An override naming an unavailable binding is invalid and keeps the saved value.
   localizedCatalog.updateDraft("localized-client", "localized", {
-    authReferences: { local: {} },
+    authReferences: { local: { credentialReference: "unknown-credential" } },
   });
   const removedOverride = localizedCatalog.resolve("localized-client", "localized");
   expect(removedOverride.draftError).toBeDefined();
@@ -356,7 +358,7 @@ it("concurrent drafts preserve revision cuts and admitted profiles", () => {
   expect(localizedCatalog.saveDraft("localized-client", "localized").status).toBe("invalid");
   expect(
     localizedCatalog.getDraft("localized-client", "localized")?.sections.authReferences?.local,
-  ).toEqual({});
+  ).toEqual({ credentialReference: "unknown-credential" });
   expect(localizedCatalog.resolve("observer", "localized").sections.authReferences.values).toEqual(
     localizedPreview.sections.authReferences.values,
   );
@@ -557,10 +559,8 @@ it("profile copies preserve sources and reject reused identities", () => {
   expect(blankCreation.profile.sections).toEqual({});
   const blank = catalog.resolve("reader", "blank");
   expect(blank.sections.appearance.values["theme"]).toBe("day");
-  expect(blank.sections.authReferences.values).toEqual({
-    credentialReference: "default-credential",
-    modelReference: "default-model",
-  });
+  // Built-in appearance applies, but built-in credentials are never inherited.
+  expect(blank.sections.authReferences.values).toEqual({});
 
   const configuredCreation = catalog.createProfile("configured", "Configured profile", {
     appearance: { local: { theme: "custom theme" } },
@@ -690,6 +690,7 @@ it("profile copies preserve sources and reject reused identities", () => {
     { profileId: "retired-id", section: "pluginConfiguration", reason: "deleted-source" },
     { profileId: "retired-id", section: "instructions", reason: "deleted-source" },
     { profileId: "retired-id", section: "skills", reason: "deleted-source" },
+    { profileId: "retired-id", section: "context", reason: "deleted-source" },
   ]);
   expect(retired.sections.appearance.values["theme"]).toBe("day");
   expect(retired.sections.instructions.values["text"]).toBe("");

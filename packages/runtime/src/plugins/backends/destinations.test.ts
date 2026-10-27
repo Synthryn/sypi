@@ -51,9 +51,11 @@ it("user destination edits revoke old revisions and retain private ownership", (
         "invalid destination URL or policy",
       );
     }
-    expect(() => store.setFromUser({ ...input, method: "GET" as "POST" })).toThrow(
+    // GET is supported for read-only fetch destinations; other methods are refused.
+    expect(() => store.setFromUser({ ...input, method: "PUT" as "POST" })).toThrow(
       "invalid destination",
     );
+    expect(() => store.setFromUser({ ...input, urlPrefix: true })).toThrow("invalid destination");
     for (const ca of ["", 42, "x".repeat(16385)]) {
       expect(() => store.setFromUser({ ...input, ca: ca as string })).toThrow(
         "invalid destination",

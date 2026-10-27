@@ -28,8 +28,9 @@ const schemas: SectionSchemas = {
   authReferences: {
     kind: "object",
     fields: {
-      credentialReference: { kind: "string", required: true, binding: "credential" },
-      modelReference: { kind: "string", required: true, binding: "model" },
+      // Bindings are optional as in the runtime: built-in credentials are never inherited.
+      credentialReference: { kind: "string", binding: "credential" },
+      modelReference: { kind: "string", binding: "model" },
     },
   },
   appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
