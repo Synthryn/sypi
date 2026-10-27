@@ -123,7 +123,9 @@ function verifyBundle(bundle) {
     if (bytes.byteLength !== entry.bytes || sha256(bytes) !== entry.sha256) {
       fail(`SyTUI archive does not match manifest: ${entry.archive}`);
     }
-    const packageJson = execFileSync("tar", ["-xOf", archivePath, "package/package.json"], {
+    // Metadata must come from the hashed snapshot, not a second open of the mutable source.
+    const packageJson = execFileSync("tar", ["-xOf", "-", "package/package.json"], {
+      input: bytes,
       encoding: "utf8",
       maxBuffer: 1_048_576,
     });

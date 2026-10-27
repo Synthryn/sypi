@@ -139,7 +139,8 @@ npm run build
 `setup` verifies the bundle and copies only the pinned runtime and consumer-test
 archives into ignored `.cache/`; it does not install or build anything. Setup
 refuses nonregular input files, including FIFOs, without waiting for a writer;
-symlinks to regular input files remain supported. Prepared archives are published
+symlinks to regular input files remain supported. Package metadata is extracted from the checksum-verified byte snapshot, not a
+second open of the source path. Prepared archives are published
 exclusively from checksum-verified byte snapshots; changed input or conflicting
 prepared bytes are refused without overwriting the existing destination. `build`
 emits production JavaScript and creates `.cache/package/sypi-0.5.0.tgz`. The
