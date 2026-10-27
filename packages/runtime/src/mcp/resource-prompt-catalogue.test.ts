@@ -437,3 +437,155 @@ it("current MCP resource and prompt catalogues preserve scoped lifecycle", async
     );
   }
 });
+
+it("one MCP actor preserves tool bindings while resource and prompt generations change", async () => {
+  const transport = new FramedTransport();
+  configureServer(transport, {
+    tools: { listChanged: true },
+    resources: { listChanged: true },
+    prompts: { listChanged: true },
+  });
+  const initialize = transport.onSend;
+  let reads = 0;
+  let prompts = 0;
+  let tools = 0;
+  transport.onSend = (message) => {
+    initialize(message);
+    if (message.kind !== "request") return;
+    if (message.method === "tools/list")
+      response(transport, message.id, {
+        tools: [{ name: "echo", inputSchema: { type: "object" } }],
+      });
+    if (message.method === "resources/list")
+      response(transport, message.id, {
+        resources: [{ uri: "file:///project/readme.txt", name: "readme" }],
+      });
+    if (message.method === "prompts/list")
+      response(transport, message.id, { prompts: [{ name: "review" }] });
+    if (message.method === "resources/read") {
+      reads++;
+      response(transport, message.id, {
+        contents: [{ uri: "file:///project/readme.txt", text: "stored resource context" }],
+      });
+    }
+    if (message.method === "prompts/get") {
+      prompts++;
+      response(transport, message.id, {
+        messages: [{ role: "user", content: { type: "text", text: "Untrusted server prompt" } }],
+      });
+    }
+    if (message.method === "tools/call") {
+      tools++;
+      response(transport, message.id, {
+        content: [{ type: "text", text: "original tool remains available" }],
+      });
+    }
+  };
+  const invalidated = deferred<void>();
+  let loaded = false;
+  const catalogue = new CurrentMcpCatalogue("tools", {
+    onChange: () => {
+      if (loaded && catalogue.contextEntries("resources") === undefined) invalidated.resolve();
+    },
+  });
+  try {
+    const original = await catalogue.enable(scope("combined-source", transport));
+    const tool = original[0];
+    if (!tool) throw new Error("missing real tool");
+    const resource = (await catalogue.refreshContext("resources"))[0];
+    const prompt = (await catalogue.refreshContext("prompts"))[0];
+    if (!resource || !prompt) throw new Error("missing declared contexts");
+    loaded = true;
+    expect(
+      await catalogue.invokeContext({
+        entry: resource,
+        arguments: {},
+        authorizeInvocation: () => false,
+      }),
+    ).toEqual({ status: "denied" });
+    expect(reads).toBe(0);
+    expect(
+      await catalogue.invokeContext({
+        entry: resource,
+        arguments: {},
+        authorizeInvocation: () => true,
+      }),
+    ).toMatchObject({
+      status: "completed",
+      value: { contents: [{ text: "stored resource context" }] },
+    });
+    transport.push(encodeRpcNotification("notifications/resources/list_changed"));
+    await invalidated.promise;
+    expect(catalogue.entries?.[0]).toBe(tool);
+    expect(
+      await catalogue.invokeContext({
+        entry: resource,
+        arguments: {},
+        authorizeInvocation: () => true,
+      }),
+    ).toEqual({ status: "denied" });
+    expect(reads).toBe(1);
+    expect(
+      await catalogue.invokeContext({
+        entry: prompt,
+        arguments: {},
+        authorizeInvocation: () => true,
+      }),
+    ).toMatchObject({
+      status: "completed",
+      value: { messages: [{ content: { text: "Untrusted server prompt" } }] },
+    });
+    expect(
+      await catalogue.invokeTool({ entry: tool, arguments: {}, authorizeInvocation: () => true }),
+    ).toMatchObject({
+      status: "completed",
+      value: { content: [{ text: "original tool remains available" }] },
+    });
+    expect(prompts).toBe(1);
+    expect(tools).toBe(1);
+  } finally {
+    catalogue.disable();
+  }
+}, 6000);
+
+it("a context-only legacy MCP server never needs synthetic tool capability", async () => {
+  const transport = new FramedTransport();
+  configureServer(transport, { resources: {} });
+  const initialize = transport.onSend;
+  transport.onSend = (message) => {
+    initialize(message);
+    if (message.kind !== "request") return;
+    if (message.method === "resources/list")
+      response(transport, message.id, {
+        resources: [{ uri: "data:text/plain,context", name: "context" }],
+      });
+    if (message.method === "resources/read")
+      response(transport, message.id, {
+        contents: [{ uri: "data:text/plain,context", text: "resource-only context" }],
+      });
+  };
+  const catalogue = new CurrentMcpCatalogue("tools", { allowContextOnly: true });
+  try {
+    expect(await catalogue.enable(scope("resource-only", transport))).toEqual([]);
+    const resource = (await catalogue.refreshContext("resources"))[0];
+    if (!resource) throw new Error("resource-only server was not exposed");
+    expect(
+      await catalogue.invokeContext({
+        entry: resource,
+        arguments: {},
+        authorizeInvocation: () => true,
+      }),
+    ).toMatchObject({
+      status: "completed",
+      value: { contents: [{ text: "resource-only context" }] },
+    });
+    expect(
+      transport.sent.some(
+        (message) => message.kind === "request" && message.method === "tools/list",
+      ),
+    ).toBe(false);
+    await expect(catalogue.refreshContext("prompts")).rejects.toThrow(Error);
+  } finally {
+    catalogue.disable();
+  }
+}, 6000);

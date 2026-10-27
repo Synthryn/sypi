@@ -3,8 +3,33 @@ import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
+const CONTEXT_METHODS = Object.freeze({
+  "resources/list": true,
+  "resources/read": true,
+  "prompts/list": true,
+  "prompts/get": true,
+});
+
 // One wire fixture per selected revision; no protocol version is rewritten by the client.
 export function revisionPeer(version, emit, options = {}) {
+  const context = (message) => {
+    if (!Object.hasOwn(CONTEXT_METHODS, message.method) || !options.contextReply) return false;
+    const result = options.contextReply(message);
+    emit(
+      result === undefined
+        ? {
+            jsonrpc: "2.0",
+            id: message.id,
+            error: { code: -32601, message: "Unsupported context method" },
+          }
+        : {
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { ...(version === "2026-07-28" ? { resultType: "complete" } : {}), ...result },
+          },
+    );
+    return true;
+  };
   if (version === "2026-07-28")
     return (message) => {
       if (message.method === "server/discover")
@@ -14,7 +39,7 @@ export function revisionPeer(version, emit, options = {}) {
           result: {
             resultType: "complete",
             supportedVersions: options.supportedVersions ?? [version],
-            capabilities: { tools: {} },
+            capabilities: options.capabilities ?? { tools: {} },
             _meta: {
               "io.modelcontextprotocol/serverInfo": { name: "modern-fixture", version: "1" },
             },
@@ -40,7 +65,7 @@ export function revisionPeer(version, emit, options = {}) {
             structuredContent: { revision: version },
           },
         });
-      } else if (message.id !== undefined)
+      } else if (message.id !== undefined && !context(message))
         emit({
           jsonrpc: "2.0",
           id: message.id,
@@ -56,7 +81,7 @@ export function revisionPeer(version, emit, options = {}) {
         result: {
           protocolVersion: version,
           serverInfo: { name: "revision-fixture", version: "1" },
-          capabilities: { tools: {} },
+          capabilities: options.capabilities ?? { tools: {} },
         },
       });
     } else if (message.method === "notifications/initialized") initialized = true;
@@ -98,7 +123,7 @@ export function revisionPeer(version, emit, options = {}) {
               : {}),
           },
         });
-    }
+    } else if (initialized) context(message);
   };
 }
 
@@ -124,7 +149,8 @@ export async function httpRevisionFixture(version, options = {}) {
     messages.push(message);
     if (version === "2026-07-28") {
       const meta = message.params?.["_meta"];
-      const region = message.params?.arguments?.region;
+      const region =
+        message.method === "tools/call" ? message.params?.arguments?.region : undefined;
       if (
         meta?.["io.modelcontextprotocol/protocolVersion"] !== version ||
         !meta?.["io.modelcontextprotocol/clientCapabilities"] ||
@@ -133,7 +159,11 @@ export async function httpRevisionFixture(version, options = {}) {
             typeof meta?.["io.modelcontextprotocol/clientInfo"]?.version !== "string")) ||
         request.headers["mcp-protocol-version"] !== version ||
         request.headers["mcp-method"] !== message.method ||
-        (message.method === "tools/call" && request.headers["mcp-name"] !== message.params.name) ||
+        ((message.method === "tools/call" ||
+          message.method === "prompts/get" ||
+          message.method === "resources/read") &&
+          request.headers["mcp-name"] !==
+            message.params[message.method === "resources/read" ? "uri" : "name"]) ||
         (region !== undefined && request.headers["mcp-param-region"] !== region)
       ) {
         response.writeHead(400, { "content-type": "application/json" }).end(

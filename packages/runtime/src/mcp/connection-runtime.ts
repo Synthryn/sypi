@@ -4,7 +4,12 @@ import {
 } from "./modern-http-generation.ts";
 import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
 import { DEFAULT_MCP_PROTOCOL_VERSION } from "./current-lifecycle.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
+import type { McpContextEntry, McpContextPage } from "../../../protocol/src/mcp-context.ts";
+import { ModernContextCatalogue } from "./modern-context-catalogue.ts";
+import { mcpContextDeclarationBinding } from "./context-consent.ts";
+import type { SelectedMcpContext } from "./context-operation.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import type { OwnedSession } from "../commands/process-runner.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";
@@ -13,7 +18,11 @@ import type {
   McpServerSetting,
   McpServerProtocolVersion,
 } from "./settings.ts";
-import { CurrentMcpCatalogue } from "./tool-catalogue.ts";
+import {
+  CurrentMcpCatalogue,
+  type CurrentMcpCatalogueEntry,
+  type CurrentMcpContextFamily,
+} from "./tool-catalogue.ts";
 import {
   createLegacySseTransport,
   createStatelessHttpTransport,
@@ -34,6 +43,20 @@ export interface McpConnectionStatus {
   readonly excludedTools: readonly string[];
 }
 
+const CONTEXT_FAMILIES = ["resources", "prompts"] as const;
+interface CachedContextEntry {
+  readonly view: McpContextEntry;
+  readonly raw: CurrentMcpCatalogueEntry<CurrentMcpContextFamily>;
+  readonly bytes: number;
+}
+interface ContextSnapshot {
+  readonly binding: string;
+  readonly sources: Partial<
+    Record<CurrentMcpContextFamily, readonly CurrentMcpCatalogueEntry<CurrentMcpContextFamily>[]>
+  >;
+  readonly entries: readonly CachedContextEntry[];
+}
+
 interface Connection {
   readonly profileId: string;
   readonly serverId: string;
@@ -44,6 +67,9 @@ interface Connection {
   readonly transport: McpServerSetting["transport"];
   catalogue: CurrentMcpCatalogue<"tools"> | ModernToolCatalogue | undefined;
   modernGeneration?: ModernHttpGeneration;
+  contextCatalogue?: ModernContextCatalogue;
+  contexts?: ContextSnapshot;
+  contextPending: boolean;
   discoveryGeneration: number;
   refreshing: boolean;
   excludedTools: readonly string[];
@@ -110,13 +136,17 @@ export class McpConnectionRuntime {
       ([serverId, { definition }]) => {
         const connection = this.#connections.get(key(profileId, serverId));
         const current = connection !== undefined && this.#current(connection);
+        const contexts = connection === undefined ? undefined : this.#contextCatalogue(connection);
         return {
           profileId,
           serverId,
           status:
             !connection || !current
               ? "disconnected"
-              : connection.status === "connected" && !connection.catalogue?.entries
+              : connection.status === "connected" &&
+                  !connection.catalogue?.entries &&
+                  !contexts?.supportsFamily("resources") &&
+                  !contexts?.supportsFamily("prompts")
                 ? "unavailable"
                 : connection.status,
           tools: current ? (connection.catalogue?.entries?.length ?? 0) : 0,
@@ -163,9 +193,13 @@ export class McpConnectionRuntime {
       identity: `sha256:${digest([this.#input.workspaceIdentity, profileId, serverId, definition.transport])}`,
       controller: new AbortController(),
       transport: definition.transport,
-      catalogue: protocolVersion === "2026-07-28" ? undefined : new CurrentMcpCatalogue("tools"),
+      catalogue:
+        protocolVersion === "2026-07-28"
+          ? undefined
+          : new CurrentMcpCatalogue("tools", { allowContextOnly: true }),
       discoveryGeneration: 0,
       refreshing: false,
+      contextPending: false,
       excludedTools: EMPTY_EXCLUDED_TOOLS,
       status: "connecting",
       commandOutcome: definition.transport.kind === "stdio" ? "not-started" : "not-applicable",
@@ -293,10 +327,19 @@ export class McpConnectionRuntime {
         isCurrentAuthority: () => this.#current(connection),
         limits: HTTP_LIMITS,
       });
-      if (!generation.toolsSupported) throw new Error("MCP server did not advertise tools");
+      if (
+        !generation.toolsSupported &&
+        !CONTEXT_FAMILIES.some((family) => {
+          const capability = generation.capabilities[family];
+          return (
+            capability !== null && typeof capability === "object" && !Array.isArray(capability)
+          );
+        })
+      )
+        throw new Error("MCP server did not advertise tools resources or prompts");
       if (!this.#current(connection)) throw new Error("MCP configuration changed during discovery");
       const revision = connection.discoveryGeneration + 1;
-      const catalogue = new ModernToolCatalogue(generation, {
+      const scope = {
         source: connection.serverId,
         context: connection.profileId,
         account: "user-configured",
@@ -307,9 +350,13 @@ export class McpConnectionRuntime {
         signal: connection.controller.signal,
         isCurrentAuthority: () =>
           this.#current(connection) && connection.modernGeneration === generation,
-      });
+      };
+      const catalogue = new ModernToolCatalogue(generation, scope);
+      const contexts = new ModernContextCatalogue(generation, scope);
       connection.modernGeneration = generation;
       connection.catalogue = catalogue;
+      connection.contextCatalogue = contexts;
+      delete connection.contexts;
       connection.discoveryGeneration = revision;
       connection.excludedTools = generation.excludedTools;
     } finally {
@@ -323,6 +370,7 @@ export class McpConnectionRuntime {
       throw new Error("MCP server is not connected or current");
     const catalogue = connection.catalogue;
     if (!catalogue) throw new Error("MCP catalogue is unavailable");
+    if (connection.contextPending) throw new Error("MCP context discovery or invocation is busy");
     if (catalogue instanceof ModernToolCatalogue) {
       if (catalogue.isBusy || connection.refreshing)
         throw new Error("MCP discovery or invocation is busy");
@@ -337,6 +385,167 @@ export class McpConnectionRuntime {
       }
     } else await catalogue.refresh();
     if (!this.#current(connection)) throw new Error("MCP configuration changed during discovery");
+  }
+
+  #contextCatalogue(
+    connection: Connection,
+  ): CurrentMcpCatalogue<"tools"> | ModernContextCatalogue | undefined {
+    return connection.catalogue instanceof CurrentMcpCatalogue
+      ? connection.catalogue
+      : connection.contextCatalogue;
+  }
+
+  #connected(profileId: string, serverId: string): Connection {
+    const connection = this.#connections.get(key(profileId, serverId));
+    if (!connection || connection.status !== "connected" || !this.#current(connection))
+      throw new Error("MCP server is not connected or current");
+    return connection;
+  }
+
+  #contextCurrent(
+    connection: Connection,
+    snapshot: ContextSnapshot,
+    entry: CachedContextEntry,
+  ): boolean {
+    const catalogue = this.#contextCatalogue(connection);
+    return (
+      connection.status === "connected" &&
+      !connection.refreshing &&
+      this.#current(connection) &&
+      connection.contexts === snapshot &&
+      catalogue?.contextEntries(entry.raw.provenance.family) ===
+        snapshot.sources[entry.raw.provenance.family]
+    );
+  }
+
+  async pageContexts(
+    profileId: string,
+    serverId: string,
+    cursor?: string,
+  ): Promise<McpContextPage> {
+    const connection = this.#connected(profileId, serverId);
+    const catalogue = this.#contextCatalogue(connection);
+    if (!catalogue) throw new Error("MCP context catalogue is unavailable");
+    let offset = 0;
+    if (cursor === undefined) {
+      if (
+        connection.contextPending ||
+        connection.refreshing ||
+        connection.catalogue?.isBusy ||
+        catalogue.isBusy
+      )
+        throw new Error("MCP discovery or invocation is busy");
+      connection.contextPending = true;
+      delete connection.contexts;
+      try {
+        const rawEntries: CurrentMcpCatalogueEntry<CurrentMcpContextFamily>[] = [];
+        const sources: ContextSnapshot["sources"] = {};
+        for (const family of CONTEXT_FAMILIES) {
+          if (catalogue.supportsFamily(family)) {
+            const entries = await catalogue.refreshContext(family);
+            sources[family] = entries;
+            rawEntries.push(...entries);
+          }
+        }
+        if (!this.#current(connection))
+          throw new Error("MCP configuration changed during context discovery");
+        const binding = digest([connection.identity, randomUUID()]);
+        const entries = rawEntries.map((raw): CachedContextEntry => {
+          const family = raw.provenance.family;
+          const target = family === "resources" ? raw.provenance.uri : raw.provenance.name;
+          const view: McpContextEntry = Object.freeze({
+            reference: digest([binding, family, target]),
+            family,
+            target,
+            descriptor: raw.descriptor,
+            provenance: Object.freeze({
+              serverIdentity: connection.identity,
+              protocolVersion: connection.protocolVersion,
+              declarationBinding: mcpContextDeclarationBinding(
+                raw.descriptor,
+                connection.protocolVersion,
+              ),
+              generation: String(raw.provenance.generation),
+            }),
+          });
+          return { raw, view, bytes: Buffer.byteLength(JSON.stringify(view), "utf8") };
+        });
+        connection.contexts = { binding, sources, entries: Object.freeze(entries) };
+      } finally {
+        connection.contextPending = false;
+      }
+    } else {
+      const matched = /^([a-f0-9]{64}):([0-9]{1,4})$/u.exec(cursor);
+      if (!matched || matched[1] !== connection.contexts?.binding)
+        throw new Error("MCP context page cursor is stale");
+      offset = Number(matched[2]);
+    }
+    const snapshot = connection.contexts;
+    if (
+      !snapshot ||
+      offset > snapshot.entries.length ||
+      !this.#current(connection) ||
+      catalogue.contextEntries("resources") !== snapshot.sources.resources ||
+      catalogue.contextEntries("prompts") !== snapshot.sources.prompts
+    )
+      throw new Error("MCP context metadata changed; refresh before selecting");
+    const entries: McpContextEntry[] = [];
+    let bytes = 2048;
+    let index = offset;
+    while (index < snapshot.entries.length && entries.length < 32) {
+      const entry = snapshot.entries[index];
+      if (!entry) break;
+      if (bytes + entry.bytes > MAX_CONTROL_FRAME_BYTES - 2048) break;
+      entries.push(entry.view);
+      bytes += entry.bytes;
+      index++;
+    }
+    if (!entries.length && index < snapshot.entries.length)
+      throw new RangeError("MCP context declaration exceeds private preview bounds");
+    return {
+      profileId,
+      serverId,
+      binding: snapshot.binding,
+      entries: Object.freeze(entries),
+      ...(index < snapshot.entries.length ? { nextCursor: `${snapshot.binding}:${index}` } : {}),
+    };
+  }
+
+  selectContext(profileId: string, serverId: string, reference: string): SelectedMcpContext {
+    const connection = this.#connected(profileId, serverId);
+    const catalogue = this.#contextCatalogue(connection);
+    const snapshot = connection.contexts;
+    const entry = snapshot?.entries.find((candidate) => candidate.view.reference === reference);
+    if (!catalogue || !snapshot || !entry || !this.#contextCurrent(connection, snapshot, entry))
+      throw new Error("Selected MCP context declaration is stale; no request was replayed");
+    const current = () => this.#contextCurrent(connection, snapshot, entry);
+    return {
+      serverId,
+      entry: entry.view,
+      signal: connection.controller.signal,
+      current,
+      invoke: async (input) => {
+        if (
+          !current() ||
+          connection.contextPending ||
+          connection.refreshing ||
+          connection.catalogue?.isBusy ||
+          catalogue.isBusy
+        )
+          return { status: "denied" };
+        connection.contextPending = true;
+        try {
+          return await catalogue.invokeContext({
+            entry: entry.raw,
+            arguments: input.arguments,
+            authorizeInvocation: () => current() && input.authorizeInvocation(),
+            ...(input.signal === undefined ? {} : { signal: input.signal }),
+          });
+        } finally {
+          connection.contextPending = false;
+        }
+      },
+    };
   }
 
   references(profileId: string): Readonly<Record<string, string>> {
@@ -382,6 +591,7 @@ export class McpConnectionRuntime {
           ) =>
             input.execution.profileId === connection.profileId &&
             !connection.refreshing &&
+            !connection.contextPending &&
             this.#current(connection) &&
             connection.catalogue === catalogue &&
             catalogue.entries?.includes(input.entry) === true,

@@ -92,7 +92,8 @@ import {
 } from "../presentation/select.ts";
 import { NAMED_APPEARANCE_PRESETS, type NamedAppearancePresetName } from "../presentation/full.tsx";
 import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
-import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
+import { createMcpSettingsEditor, type McpSettingsEditor } from "../mcp/settings-editor.tsx";
+import type { McpContextPeer, McpContextHistory } from "../mcp/context-view.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { contextSettings } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import { selectSidebarModules } from "../shell/sidebar-layout.ts";
@@ -120,7 +121,8 @@ export interface ProfileAppearancePreview {
   readonly settings: OptionalAppearanceSettings;
 }
 
-export interface ProfileEditorPeer {
+export interface ProfileEditorPeer extends Partial<McpContextPeer> {
+  readonly getMcpContextHistory?: () => McpContextHistory;
   setContextSettings?: RemoteProfilePeer["setContextSettings"];
   setContextSource?: RemoteProfilePeer["setContextSource"];
   openProfileEditor?: RemoteProfilePeerWithTransfer["openProfileEditor"];
@@ -486,7 +488,8 @@ export function createProfileEditor(
   let settingsSessionId = "";
   let settingsOwner: string | undefined;
   let models: ReturnType<typeof createModelBrowser> | undefined;
-  let mcp: ReturnType<typeof createMcpSettingsEditor> | undefined;
+  let mcp: McpSettingsEditor | undefined;
+  let mcpContextHistory: McpContextHistory | undefined;
   let grants: ProfileGrantsView | undefined;
   let unsubscribeGrants: (() => void) | undefined;
   let unsubscribeModels: (() => void) | undefined;
@@ -4797,6 +4800,9 @@ export function createProfileEditor(
             clearMcpSettings,
           },
           ...(mcpConnections ? { connections: mcpConnections } : {}),
+          contexts: peer,
+          getContextHistory: () =>
+            peer.getMcpContextHistory?.() ?? (mcpContextHistory ??= new Map()),
           getIdentity: () => settingsContext("mcp"),
           onClose: closeSettings,
           invokerId: settingsControlIds.mcp,

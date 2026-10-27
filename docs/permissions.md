@@ -204,6 +204,37 @@ remembering MCP consent therefore does not invalidate an unrelated empty Skill
 snapshot. Actual file effects and selected Skill content retain their original
 grant guards.
 
+## MCP resource and prompt consent
+
+Private-user context retrieval uses the separate `mcp-context` selector. It binds
+configured server identity, `resource.read` versus `prompt.get`, exact URI/name,
+argument digest, reviewed declaration binding and selected protocol revision.
+A tool grant, a server annotation, another profile, changed arguments or an old
+declaration cannot substitute for that selector. Deny, Once, Workspace and Always
+use the existing issued-offer/epoch/revocation machinery; no extra authority
+store or permissive default is introduced.
+
+`runtime.mcp.context.approval.pending` belongs only to the authenticated requesting
+connection and its original operation/source reference. It does not manufacture
+an active model/child Stop target or enter the model tool-approval queue.
+The UI uses `getMcpContextApprovalOffers` and `decideMcpContextApproval`; their
+private MCP offer/decision routes still admit only the exact pending target.
+Only the initiating connection can cancel that pending context operation.
+
+Intent/result receipts and original bytes retain the admitted profile/source.
+Before send, both the current grant and source are checked; cancellation,
+disable/config replacement and stale UI callbacks cannot retarget new calls.
+Known completion is not rollback, and unknown outcomes are never retried
+implicitly. Original reads require the same current retained-consent policy as
+other stored effects. They never call the server, and revocation/unavailable or
+expired data is not silently replaced with a new read.
+
+Returned resource text, binary data, links and prompt `user`/`assistant` roles
+remain untrusted server data in the preview; none is automatically promoted to
+user instructions, model context, commands or follow-on permission. Loading
+metadata and selecting a row do not retrieve resource/prompt content. There is
+no automatic subscription, input-required continuation or link/icon fetch.
+
 ## Plugin effect consent
 
 Inherit-profile effects use the same original-profile grant store and four choices.

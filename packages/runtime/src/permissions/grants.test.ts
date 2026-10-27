@@ -6,6 +6,7 @@ import {
   type GrantSelector,
   type GrantOperation,
   type GrantScope,
+  type McpContextGrantSelector,
 } from "./grants.ts";
 
 function record(
@@ -174,4 +175,60 @@ it("grant selectors match only their profile workspace family and exact admitted
   expect(() => validateGrantSelector({ ...mcp, extra: true } as GrantSelector, workspace)).toThrow(
     "invalid grant authority record",
   );
+});
+
+it("MCP context grants bind resource prompt and declared inputs independently of tools", () => {
+  const scope: GrantScope = { kind: "workspace", workspaceId: "w1" };
+  const resource: McpContextGrantSelector = {
+    family: "mcp-context",
+    serverIdentity: "configured-server:1",
+    operation: "resource.read",
+    target: "file:///project/readme.txt",
+    protocolVersion: "2026-07-28",
+    declarationBinding: "a".repeat(64),
+    argumentsDigest: "b".repeat(64),
+  };
+  validateGrantSelector(resource, scope);
+  const allowed = record(resource);
+  expect(matchesGrant(allowed, "p1", "w1", resource)).toBe(true);
+  const prompt: McpContextGrantSelector = {
+    ...resource,
+    operation: "prompt.get",
+    target: "review",
+  };
+  validateGrantSelector(prompt, scope);
+  expect(matchesGrant(record(prompt), "p1", "w1", prompt)).toBe(true);
+  expect(matchesGrant(allowed, "p1", "w1", prompt)).toBe(false);
+  const tool: GrantSelector = {
+    family: "mcp",
+    serverIdentity: resource.serverIdentity,
+    tool: resource.target,
+    schemaBinding: resource.declarationBinding,
+    argumentsDigest: resource.argumentsDigest,
+  };
+  expect(matchesGrant(record(tool), "p1", "w1", resource)).toBe(false);
+  expect(matchesGrant(allowed, "p1", "w1", tool)).toBe(false);
+  for (const changed of [
+    { serverIdentity: "configured-server:2" },
+    { target: "file:///another/project/readme.txt" },
+    { protocolVersion: "2025-11-25" },
+    { declarationBinding: "c".repeat(64) },
+    { argumentsDigest: "d".repeat(64) },
+  ])
+    expect(matchesGrant(allowed, "p1", "w1", { ...resource, ...changed })).toBe(false);
+  expect(matchesGrant(allowed, "other-profile", "w1", resource)).toBe(false);
+  expect(matchesGrant(allowed, "p1", "other-workspace", resource)).toBe(false);
+  expect(matchesGrant({ ...allowed, status: "revoked" }, "p1", "w1", resource)).toBe(false);
+  expect(
+    matchesGrant(record(resource, { kind: "all-workspaces" }), "p1", "other-workspace", resource),
+  ).toBe(true);
+  for (const invalid of [
+    { ...resource, operation: "tools.call" },
+    { ...resource, extra: true },
+    { ...resource, declarationBinding: "" },
+    { ...resource, argumentsDigest: "wildcard" },
+  ])
+    expect(() => validateGrantSelector(invalid as GrantSelector, scope)).toThrow(
+      "invalid grant authority record",
+    );
 });

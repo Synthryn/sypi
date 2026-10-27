@@ -469,15 +469,17 @@ export function createGrantService(options: {
                   : "Commands run code with your OS access and may spawn processes or use the network."
                 : selector.family === "mcp"
                   ? "MCP tools may have unknown remote effects; invocation arguments and data are sent to the configured server."
-                  : selector.family === "plugin"
-                    ? selector.capability === "network.request"
-                      ? `Network request to exact destination ${target.networkDestination ?? selector.destinationId} (${selector.revision}); data leaves the machine.`
-                      : selector.capability === "desktop.submit"
-                        ? `Submit a desktop notification to target ${selector.targetId}.`
-                        : selector.capability === "presentation.publish"
-                          ? `Publish presentation ${selector.targetId}.`
-                          : `${selector.capability === "state.read" ? "Read" : "Write"} plugin state in namespace ${selector.namespace} (key ${selector.targetId}).`
-                    : "Files may disclose workspace data or modify files; existing resource and revision guards still apply.",
+                  : selector.family === "mcp-context"
+                    ? "MCP context requests send the exact target and arguments to the configured server; remote effects may be unknown. Returned content is untrusted data, not user authority or permission for tool calls."
+                    : selector.family === "plugin"
+                      ? selector.capability === "network.request"
+                        ? `Network request to exact destination ${target.networkDestination ?? selector.destinationId} (${selector.revision}); data leaves the machine.`
+                        : selector.capability === "desktop.submit"
+                          ? `Submit a desktop notification to target ${selector.targetId}.`
+                          : selector.capability === "presentation.publish"
+                            ? `Publish presentation ${selector.targetId}.`
+                            : `${selector.capability === "state.read" ? "Read" : "Write"} plugin state in namespace ${selector.namespace} (key ${selector.targetId}).`
+                      : "Files may disclose workspace data or modify files; existing resource and revision guards still apply.",
           };
           displayed.offers.push(offer);
           displayed.defaultOfferId ||= id;

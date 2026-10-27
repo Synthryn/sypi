@@ -8,6 +8,16 @@ export type ArgumentConstraint =
   | { kind: "literal"; value: string }
   | { kind: "enum"; values: readonly string[] }
   | { kind: "workspace-path"; pattern: PathSelector };
+export interface McpContextGrantSelector {
+  readonly family: "mcp-context";
+  readonly serverIdentity: string;
+  readonly operation: "resource.read" | "prompt.get";
+  readonly target: string;
+  readonly protocolVersion: string;
+  readonly declarationBinding: string;
+  readonly argumentsDigest: string;
+}
+
 export type GrantSelector =
   | { family: "file"; operations: readonly ("read" | "write" | "edit")[]; resource: PathSelector }
   | {
@@ -50,7 +60,8 @@ export type GrantSelector =
       tool: string;
       schemaBinding: string;
       argumentsDigest: string;
-    };
+    }
+  | McpContextGrantSelector;
 export type GrantOperation =
   | { family: "file"; operation: "read" | "write" | "edit"; path: string }
   | {
@@ -60,7 +71,7 @@ export type GrantOperation =
       environmentDigest: string;
       argv: readonly string[];
     }
-  | Extract<GrantSelector, { family: "plugin" | "mcp" }>;
+  | Extract<GrantSelector, { family: "plugin" | "mcp" | "mcp-context" }>;
 export interface GrantRecord {
   id: string;
   schemaVersion: 1;
@@ -275,6 +286,21 @@ export function validateGrantSelector(selector: GrantSelector, scope: GrantScope
         "revision",
       ]);
       check(Object.values(selector).every(text));
+      break;
+    case "mcp-context":
+      keys(selector, [
+        "family",
+        "serverIdentity",
+        "operation",
+        "target",
+        "protocolVersion",
+        "declarationBinding",
+        "argumentsDigest",
+      ]);
+      check(Object.values(selector).every(text));
+      check(selector.operation === "resource.read" || selector.operation === "prompt.get");
+      check(/^[a-f0-9]{64}$/u.test(selector.declarationBinding));
+      check(/^[a-f0-9]{64}$/u.test(selector.argumentsDigest));
       break;
     case "mcp":
       keys(selector, ["family", "serverIdentity", "tool", "schemaBinding", "argumentsDigest"]);

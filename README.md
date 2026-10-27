@@ -1463,12 +1463,12 @@ metadata and `server/discover`, not initialize, GET sessions or legacy fallback.
 Current-era stdio is refused before launch. Unsupported parameter-header tool
 schemas are excluded and disclosed in `excludedTools`; valid sibling tools remain
 available. Current-era refresh publishes a new immutable generation only after
-preparation and refuses busy calls; a failed refresh withdraws stale metadata. Subscriptions/MRTR and resources/prompts remain
-unsupported on this connection path.
+preparation and refuses busy calls; a failed refresh withdraws stale metadata.
+Subscriptions and multi-round-trip input continuation remain unsupported; an
+input-required result never causes an automatic retry.
 
-No mismatch is relabelled or negotiated down. Public/authenticated endpoints,
-resource/prompt integration and a transport-definition editor remain
-unsupported on this first-party path; the lower-level wire matrix below is not
+No mismatch is relabelled or negotiated down. Public/authenticated endpoints and
+a transport-definition editor remain unsupported on this first-party path; the lower-level wire matrix below is not
 broader CLI support. No additional service key or paid service is a prerequisite.
 
 Stdio uses the existing exact command grant, WHY/context review, approval mode,
@@ -1505,6 +1505,54 @@ even when its process group is empty: `commandOutcome` reports that separately,
 and re-enabling preferences does not replay the command. This is not rollback or
 certification of detached descendants. Previously accepted complete protocol
 results survive peer exit.
+
+#### Explicit resources and prompts
+
+In **MCP preferences**, choose an existing configured server and explicitly
+**Connect**, then **Browse contexts → Load contexts**. Loading reads declared
+metadata only. Choose a resource or prompt; prompts accept a JSON object of
+string arguments. **Read selected resource / Get selected prompt** is a separate
+private-user operation, never a tool grant or model submission. Resource-only
+and prompt-only servers need not advertise synthetic tools.
+
+The runtime offers **Deny / Allow Once / Workspace / Always** for the exact
+configured server, resource URI or prompt name, arguments, declaration and
+protocol version. Tool consent cannot authorize context retrieval. Metadata,
+icons, descriptions and server prompt roles are untrusted data, not user
+instructions or permission. No link/icon is fetched automatically and nothing
+is added to a model conversation or slash list automatically. No paid service,
+extra service API key, server installation or browser is required or recommended.
+
+Use **Previous/Next contexts** for bounded declaration pages and
+**Previous/Next details** to read all metadata, approval details and stored text.
+**Read stored context output** uses its operation UUID, never the remote producer;
+**Previous/Next stored chunk** reads bounded UTF-8 ranges. Completed results use
+the existing original store/retention and current retained-consent checks.
+Revoked, unavailable, expired or unconfirmed output is not an empty success.
+An earlier binary without the `mcp-context` selector cannot interpret that grant
+record; this is not a downgrade or rollback compatibility promise.
+
+**Cancel context request**, closing or changing the view fences unstarted work;
+a dispatched request may still finish and is not rolled back. Unknown outcomes
+are not automatically retried. The current workspace remembers the last operation
+per source; a known stored UUID can also be entered explicitly. Replies retain
+the admitted profile/server/source, not the later UI selection. At most eight
+private context operations may be pending at once.
+
+Trusted clients use `pageMcpContexts(profileId, serverId, cursor?)`,
+`invokeMcpContext(request)`, `cancelMcpContext(reference)` and
+`getMcpContextOriginal(reference, offset?)`. The closed private routes are
+`client.mcp.context.page`, `.invoke`, `.cancel` and `.original.get`, user-only.
+The requesting connection receives `runtime.mcp.context.approval.pending`;
+`getMcpContextApprovalOffers` / `decideMcpContextApproval` reuse runtime-issued
+MCP consent routes with a separate selector family. Stored reads still require
+current retained permission; an old UUID never grants a fresh remote effect.
+
+Concrete listed resources and prompt retrieval are supported on the explicitly
+selected legacy revisions and anonymous literal-loopback `2026-07-28` HTTP path.
+URI-template instantiation, subscriptions/listen, input-required continuation,
+automatic model-context inclusion and custom prompt-command mappings are not
+implemented by this viewer. There is no version fallback.
 
 #### MCP wire compatibility (offline)
 
@@ -1544,9 +1592,12 @@ The explicitly selected `2026-07-28` HTTP tools path was reconciled with the
 official versioning, discovery and Streamable HTTP pages (the official latest
 redirect resolves to that revision). Controlled real HTTP fixtures cover its
 request-local metadata/headers, discovery, tool calls, partial schema exclusion
-and generation replacement. This is not live endpoint/vendor verification or
-complete current-spec support: current stdio, subscriptions, MRTR, resources,
-prompts and remote authorization remain unsupported on this first-party path.
+and generation replacement. The official resource/prompt pages also informed the
+explicit context workflow and its controlled permitted/refused HTTP fixtures.
+This is not live endpoint/vendor verification or
+complete current-spec support: current stdio, subscriptions, MRTR and remote
+authorization remain unsupported. Explicit resource/prompt reads use the separate
+consent/preview workflow above; no automatic context or command expansion is claimed.
 No automatic version retry/fallback or additional newer revision is claimed. Reference specifications for owner verification:
 <https://modelcontextprotocol.io/specification/2025-11-25>,
 <https://modelcontextprotocol.io/specification/2025-06-18>,

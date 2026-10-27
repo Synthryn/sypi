@@ -33,7 +33,8 @@ import type { createAdmissionPreview, AdmissionPreviewSelection } from "../sessi
 import { createSavedUsageView, type SavedUsageContext } from "../usage/receipts.tsx";
 import type { SavedSessionRequest } from "../../../../packages/runtime/src/usage/saved-requests.ts";
 import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
-import { createMcpSettingsEditor } from "../mcp/settings-editor.tsx";
+import { createMcpSettingsEditor, type McpSettingsEditor } from "../mcp/settings-editor.tsx";
+import type { McpContextHistory } from "../mcp/context-view.tsx";
 import { createPluginsPage, type PluginsPage } from "../plugins/plugins-page.tsx";
 import { randomUUID } from "node:crypto";
 import type { PluginContributionClient } from "../../../../packages/client/src/plugin-client.ts";
@@ -812,8 +813,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const notice = destinationPublicationNotice(profileId);
     if (notice) throw new Error(notice);
   }
+  let mcpContextHistory: McpContextHistory | undefined;
+  const getMcpContextHistory = () => (mcpContextHistory ??= new Map());
   const editorPeer: ProfileEditorPeer = {
     ...options.profilePeer,
+    getMcpContextHistory,
     saveDraft(profileId) {
       requireKnownDestinationDraft(profileId);
       return options.profilePeer.saveDraft(profileId);
@@ -1085,7 +1089,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let unsubscribeModelBrowser: (() => void) | undefined;
   let modelBrowserGeneration = 0;
   const modelBrowserActions = new Map<string, (input?: UIActionContext) => void>();
-  let mcpSettings: ReturnType<typeof createMcpSettingsEditor> | undefined;
+  let mcpSettings: McpSettingsEditor | undefined;
   let mcpSettingsOpen = false;
   let mcpSettingsGeneration = 0;
   let mcpSettingsIdentity = "";
@@ -2235,6 +2239,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               },
             }
           : {}),
+        contexts: peer,
+        getContextHistory: getMcpContextHistory,
         getIdentity: mcpSettingsContext,
         onClose: () => {
           closeMcpSettings();

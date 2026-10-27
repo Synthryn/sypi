@@ -1,6 +1,8 @@
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 
 export interface RevisionPeerOptions {
+  readonly capabilities?: ControlObject;
+  readonly contextReply?: (message: ControlObject) => ControlObject | undefined;
   readonly tools?: () => readonly ControlObject[];
   readonly onToolCall?: (message: ControlObject) => void;
   readonly supportedVersions?: readonly string[];

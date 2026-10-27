@@ -57,6 +57,18 @@ import type {
 import type { PluginConsentTarget } from "../../runtime/src/plugins/dispatch.ts";
 
 import type { McpConsentTarget } from "../../runtime/src/mcp/tool-consent.ts";
+import type { McpContextApproval } from "../../runtime/src/mcp/context-consent.ts";
+import {
+  parseMcpContextPage,
+  parseMcpContextRequest,
+  parseMcpContextResult,
+  parseMcpContextOriginal,
+  type McpContextPage,
+  type McpContextRequest,
+  type McpContextResult,
+  type McpContextReference,
+  type McpContextOriginal,
+} from "../../protocol/src/mcp-context.ts";
 
 import {
   parseRecordedAdmissionPage,
@@ -200,6 +212,41 @@ export function parseMcpApprovalPending(value: unknown): McpApproval {
     throw new Error("invalid MCP approval selector");
   return structuredClone(value) as unknown as McpApproval;
 }
+export function parseMcpContextApprovalPending(value: unknown): McpContextApproval {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 11 ||
+    !text(value["approvalId"]) ||
+    !text(value["operationId"]) ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u.test(value["operationId"]) ||
+    !text(value["reference"]) ||
+    !/^[a-f0-9]{64}$/u.test(value["reference"]) ||
+    !text(value["grantId"]) ||
+    !text(value["binding"]) ||
+    !text(value["serverId"]) ||
+    !text(value["target"]) ||
+    (value["operation"] !== "resource.read" && value["operation"] !== "prompt.get") ||
+    !record(value["execution"]) ||
+    Object.keys(value["execution"]).length !== 4 ||
+    !text(value["execution"]["profileId"]) ||
+    !text(value["execution"]["runId"]) ||
+    !text(value["execution"]["generation"]) ||
+    !text(value["execution"]["configRevision"]) ||
+    !record(value["arguments"]) ||
+    Object.values(value["arguments"]).some((argument) => typeof argument !== "string") ||
+    !record(value["selector"])
+  )
+    throw new Error("invalid MCP context approval");
+  validateGrantSelector(value["selector"] as unknown as GrantSelector, { kind: "all-workspaces" });
+  if (
+    value["selector"]["family"] !== "mcp-context" ||
+    value["selector"]["operation"] !== value["operation"] ||
+    value["selector"]["target"] !== value["target"]
+  )
+    throw new Error("invalid MCP context approval selector");
+  return structuredClone(value) as unknown as McpContextApproval;
+}
+
 export type PluginApproval = PluginConsentTarget["target"];
 export function parsePluginApproval(value: unknown): PluginApproval {
   if (
@@ -596,6 +643,20 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     expectedRevision: number,
     clear: { readonly selectedSkillIds?: true; readonly enabledSkillIds?: readonly string[] },
   ): Promise<RemoteSkillSettingsMutation>;
+  pageMcpContexts?(profileId: string, serverId: string, cursor?: string): Promise<McpContextPage>;
+  invokeMcpContext?(request: McpContextRequest): Promise<McpContextResult>;
+  cancelMcpContext?(reference: McpContextReference): Promise<void>;
+  getMcpContextOriginal?(
+    reference: McpContextReference,
+    offset?: number,
+  ): Promise<McpContextOriginal>;
+  onMcpContextApproval?(listener: (approval: McpContextApproval) => void): () => void;
+  getMcpContextApprovalOffers?(approval: McpContextApproval): Promise<ApprovalOffers>;
+  decideMcpContextApproval?(
+    approval: McpContextApproval,
+    decision: GrantDecision,
+    choice?: DisplayedGrantChoice,
+  ): Promise<void>;
   listMcpConnections(profileId: string): Promise<readonly McpConnectionStatus[]>;
   connectMcpServer(profileId: string, serverId: string): Promise<readonly McpConnectionStatus[]>;
   disconnectMcpServer(profileId: string, serverId: string): Promise<readonly McpConnectionStatus[]>;
@@ -2016,6 +2077,7 @@ export function createRemoteProfilePeer(
   connection: PrivateLocalConnection,
 ): RemoteProfilePeerWithTransfer {
   const views = new Map<string, CachedProfileView>();
+  const mcpContextRequests = new Map<string, McpContextRequest>();
   const selectionTokens = new Map<string, string>();
   const commandIds = new Map<string, string>();
   let profiles: readonly PrivateRuntimeProfileSummary[] = Object.freeze([]);
@@ -2139,6 +2201,43 @@ export function createRemoteProfilePeer(
     constructor() {
       super("profile reply superseded; explicit readback required");
     }
+  }
+
+  async function decideMcpConsent(
+    approval: McpApproval | McpContextApproval,
+    decision: GrantDecision,
+    choice?: DisplayedGrantChoice,
+  ): Promise<void> {
+    if (!["deny", "allow-once", "always-workspace", "always-all"].includes(decision))
+      throw new Error("invalid consent decision");
+    if (!choice) {
+      if (decision !== "deny" && decision !== "allow-once")
+        throw new Error("persistent consent requires displayed offers");
+      const displayed = parseApprovalOffers(
+        await call("client.mcp.approval.offers.get", { approval }),
+        approval.approvalId,
+        approval.execution.profileId,
+        approval.selector.family,
+      );
+      choice = { displayed, offerId: displayed.defaultOfferId, highRiskConfirmed: false };
+    }
+    if (
+      choice.displayed.approvalId !== approval.approvalId ||
+      choice.displayed.profileId !== approval.execution.profileId
+    )
+      throw new Error("displayed approval changed");
+    parseGrantDecision(
+      await call("client.mcp.approval.decide", {
+        approval,
+        decision,
+        offerId: choice.offerId,
+        revision: choice.displayed.revision,
+        expectedEpoch: choice.displayed.epoch,
+        highRiskConfirmed: choice.highRiskConfirmed,
+      }),
+      decision,
+      choice,
+    );
   }
 
   async function call(method: string, params: Record<string, unknown>): Promise<unknown> {
@@ -3407,6 +3506,114 @@ export function createRemoteProfilePeer(
         expectedRevision,
       );
     },
+    async pageMcpContexts(profileId, serverId, cursor) {
+      const page = parseMcpContextPage(
+        wireParams(
+          await call("client.mcp.context.page", {
+            profileId,
+            serverId,
+            ...(cursor === undefined ? {} : { cursor }),
+          }),
+        ),
+      );
+      if (page.profileId !== profileId || page.serverId !== serverId)
+        throw new Error("MCP context page changed owner");
+      return page;
+    },
+    async invokeMcpContext(request) {
+      const params: ControlObject = {
+        operationId: request.operationId,
+        profileId: request.profileId,
+        serverId: request.serverId,
+        reference: request.reference,
+        arguments: Object.freeze({ ...request.arguments }),
+      };
+      const captured = parseMcpContextRequest(params);
+      if (mcpContextRequests.has(captured.operationId))
+        throw new Error("MCP context operation is already pending");
+      Object.freeze(params);
+      mcpContextRequests.set(captured.operationId, captured);
+      try {
+        const result = parseMcpContextResult(
+          wireParams(await call("client.mcp.context.invoke", params)),
+        );
+        if (
+          result.reference.operationId !== captured.operationId ||
+          result.reference.profileId !== captured.profileId
+        )
+          throw new Error("MCP context response changed owner");
+        return result;
+      } finally {
+        mcpContextRequests.delete(captured.operationId);
+      }
+    },
+    async cancelMcpContext(reference) {
+      const result = wireParams(
+        await call("client.mcp.context.cancel", {
+          operationId: reference.operationId,
+          profileId: reference.profileId,
+        }),
+      );
+      if (Object.keys(result).length !== 1 || typeof result["requested"] !== "boolean")
+        throw new Error("invalid MCP context cancellation response");
+    },
+    async getMcpContextOriginal(reference, offset = 0) {
+      if (!Number.isSafeInteger(offset) || offset < 0)
+        throw new TypeError("invalid MCP context original offset");
+      const value = parseMcpContextOriginal(
+        wireParams(
+          await call("client.mcp.context.original.get", {
+            operationId: reference.operationId,
+            profileId: reference.profileId,
+            offset,
+          }),
+        ),
+      );
+      if (
+        value.status === "available" &&
+        (value.reference.operationId !== reference.operationId ||
+          value.reference.profileId !== reference.profileId ||
+          value.offset !== offset)
+      )
+        throw new Error("MCP original changed owner or range");
+      return value;
+    },
+    onMcpContextApproval(listener) {
+      return connection.onFrame((frame) => {
+        const envelope = parseRpcEnvelope(frame);
+        if (
+          envelope.kind !== "notification" ||
+          envelope.method !== "runtime.mcp.context.approval.pending"
+        )
+          return;
+        let approval: McpContextApproval;
+        try {
+          approval = parseMcpContextApprovalPending(envelope.params);
+        } catch {
+          return;
+        }
+        const owner = mcpContextRequests.get(approval.operationId);
+        if (
+          owner &&
+          owner.profileId === approval.execution.profileId &&
+          owner.serverId === approval.serverId &&
+          owner.reference === approval.reference
+        )
+          listener(approval);
+      });
+    },
+    async getMcpContextApprovalOffers(approval) {
+      approval = parseMcpContextApprovalPending(approval);
+      return parseApprovalOffers(
+        await call("client.mcp.approval.offers.get", { approval }),
+        approval.approvalId,
+        approval.execution.profileId,
+        "mcp-context",
+      );
+    },
+    async decideMcpContextApproval(approval, decision, choice) {
+      await decideMcpConsent(parseMcpContextApprovalPending(approval), decision, choice);
+    },
     async listMcpConnections(profileId) {
       return mcpConnections(await call("client.mcp.connection.list", { profileId }), profileId);
     },
@@ -3847,37 +4054,7 @@ export function createRemoteProfilePeer(
       );
     },
     async decideMcpApproval(approval, decision, choice) {
-      approval = parseMcpApprovalPending(approval);
-      if (!["deny", "allow-once", "always-workspace", "always-all"].includes(decision))
-        throw new Error("invalid consent decision");
-      if (!choice) {
-        if (decision !== "deny" && decision !== "allow-once")
-          throw new Error("persistent consent requires displayed offers");
-        const displayed = parseApprovalOffers(
-          await call("client.mcp.approval.offers.get", { approval }),
-          approval.approvalId,
-          approval.execution.profileId,
-          "mcp",
-        );
-        choice = { displayed, offerId: displayed.defaultOfferId, highRiskConfirmed: false };
-      }
-      if (
-        choice.displayed.approvalId !== approval.approvalId ||
-        choice.displayed.profileId !== approval.execution.profileId
-      )
-        throw new Error("displayed approval changed");
-      parseGrantDecision(
-        await call("client.mcp.approval.decide", {
-          approval,
-          decision,
-          offerId: choice.offerId,
-          revision: choice.displayed.revision,
-          expectedEpoch: choice.displayed.epoch,
-          highRiskConfirmed: choice.highRiskConfirmed,
-        }),
-        decision,
-        choice,
-      );
+      await decideMcpConsent(parseMcpApprovalPending(approval), decision, choice);
     },
     onPluginApproval(listener) {
       return connection.onFrame((frame) => {

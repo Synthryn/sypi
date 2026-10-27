@@ -1,3 +1,4 @@
+import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import {
   catalogIdentifier,
   catalogSequence,
@@ -54,6 +55,19 @@ import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-tur
 import { createPluginRuntime } from "../plugins/runtime.ts";
 import { PrivateNetworkDestinations } from "../plugins/backends/destinations.ts";
 import { consentMcpTools, type McpConsentTarget } from "../mcp/tool-consent.ts";
+import type { McpContextConsentTarget } from "../mcp/context-consent.ts";
+import {
+  executeMcpContextOperation,
+  readMcpContextOriginal,
+  mcpContextScope,
+  type SelectedMcpContext,
+} from "../mcp/context-operation.ts";
+import {
+  parseMcpContextRequest,
+  parseMcpContextReference,
+  type McpContextRequest,
+  type McpContextReference,
+} from "../../../protocol/src/mcp-context.ts";
 import {
   createOriginalStore,
   createOriginalCollector,
@@ -495,6 +509,13 @@ export interface PrivateRuntimeCommandApprovalTarget {
   readonly callId: string;
   readonly execution: PrivateRuntimeCommandApproval["execution"];
   readonly binding: string;
+}
+
+interface McpContextOperationOwner {
+  readonly connectionId: string;
+  readonly profileId: string;
+  readonly controller: AbortController;
+  readonly scope: JournalScope;
 }
 
 export interface PrivateRuntimeApplication {
@@ -1499,13 +1520,18 @@ function initialSession(
   profile: ProfileDefinition,
   canSubmit: boolean,
   identity: EventHistoryIdentity = sessionIdentity(stateDirectory, profile.id),
+  capturedExecution?: ExecutionIdentity,
 ): SessionContext {
-  const execution = Object.freeze({
-    profileId: profile.id,
-    runId: randomUUID(),
-    generation: randomUUID(),
-    configRevision: `sha256:${digest(profile.revision)}`,
-  });
+  if (capturedExecution && capturedExecution.profileId !== profile.id)
+    throw new Error("control execution profile mismatch");
+  const execution =
+    capturedExecution ??
+    Object.freeze({
+      profileId: profile.id,
+      runId: randomUUID(),
+      generation: randomUUID(),
+      configRevision: `sha256:${digest(profile.revision)}`,
+    });
   const readyId = `ready-${randomUUID()}`;
   const accepted: LifecycleEvent = {
     kind: "submission.accepted",
@@ -2198,6 +2224,7 @@ export async function startPrivateRuntimeApplication(
       throw new Error("could not enumerate durable queue admissions", { cause: error });
     }
   }
+  const mcpContextOperations = new Map<string, McpContextOperationOwner>();
   const retentionSettingsPath = join(stateDirectory, "original-retention.json");
   const originalCollector = createOriginalCollector({
     directory: join(stateDirectory, "originals"),
@@ -2205,16 +2232,25 @@ export async function startPrivateRuntimeApplication(
     ...(options.originalRetentionClock ? { now: options.originalRetentionClock } : {}),
     retentionDays: () => originalRetentionSettings(retentionSettingsPath).retentionDays,
     // A queued conversation can reference any predecessor, including across a restart.
-    protectedNow: (scope) =>
-      [...visibleQueue.values()].some(
-        (receipt) =>
-          receipt.scope.identity.runtimeId === scope.identity.runtimeId &&
-          receipt.scope.identity.historyId === scope.identity.historyId &&
-          receipt.scope.identity.sessionId === scope.identity.sessionId,
-      ) ||
-      [...activeTurns.values()].some(
-        (turn) => turn.identity.sessionId === scope.identity.sessionId,
-      ),
+    protectedNow: (scope) => {
+      const context = mcpContextOperations.get(scope.identity.sessionId);
+      if (
+        context?.scope.identity.runtimeId === scope.identity.runtimeId &&
+        context.scope.identity.historyId === scope.identity.historyId
+      )
+        return true;
+      return (
+        [...visibleQueue.values()].some(
+          (receipt) =>
+            receipt.scope.identity.runtimeId === scope.identity.runtimeId &&
+            receipt.scope.identity.historyId === scope.identity.historyId &&
+            receipt.scope.identity.sessionId === scope.identity.sessionId,
+        ) ||
+        [...activeTurns.values()].some(
+          (turn) => turn.identity.sessionId === scope.identity.sessionId,
+        )
+      );
+    },
   });
   const queueEpoch = randomUUID();
   let queueCursor = 0n;
@@ -3079,7 +3115,7 @@ export async function startPrivateRuntimeApplication(
   const pendingApprovals = new Map<string, PendingApproval>();
   const pendingCommandApprovals = new Map<string, PendingCommandApproval>();
   const commandConsentActions = new Map<string, CommandAction>();
-  const pendingMcpApprovals = new Map<string, McpConsentTarget>();
+  const pendingMcpApprovals = new Map<string, McpConsentTarget | McpContextConsentTarget>();
   const pendingPluginApprovals = new Map<
     string,
     {
@@ -3205,7 +3241,8 @@ export async function startPrivateRuntimeApplication(
         entry &&
         isRecord(entry.target) &&
         isRecord(entry.target["selector"]) &&
-        entry.target["selector"]["family"] === "mcp" &&
+        (entry.target["selector"]["family"] === "mcp" ||
+          entry.target["selector"]["family"] === "mcp-context") &&
         !pendingMcpApprovals.has(approvalId)
       )
         return false;
@@ -3411,6 +3448,12 @@ export async function startPrivateRuntimeApplication(
       if (connectionId !== undefined && owner !== connectionId) continue;
       for (const controller of controllers)
         controller.abort(new Error("MCP connection requester closed or runtime is shutting down"));
+    }
+    for (const operation of mcpContextOperations.values()) {
+      if (connectionId === undefined || operation.connectionId === connectionId)
+        operation.controller.abort(
+          new Error("MCP context requester closed or runtime is shutting down"),
+        );
     }
   }
   const mcpCommandOperations = new Map<
@@ -4570,7 +4613,9 @@ export async function startPrivateRuntimeApplication(
       "client.command.state.get",
     ]);
     if (
-      (userOnly.has(call.method) || call.method.startsWith("client.profile.context.")) &&
+      (userOnly.has(call.method) ||
+        call.method.startsWith("client.profile.context.") ||
+        call.method.startsWith("client.mcp.context.")) &&
       principal !== "user"
     )
       return rpcError(call, -32001, "user principal required");
@@ -5871,6 +5916,256 @@ export async function startPrivateRuntimeApplication(
             else await mcpConnections.refreshTools(profileId, params["serverId"] as string);
           }
           return response(call, mcpConnections.status(profileId));
+        }
+        case "client.mcp.context.page": {
+          const params = objectParamsWithOptional(
+            call.params,
+            ["profileId", "serverId"],
+            ["cursor"],
+          );
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            !identifier(params["serverId"]) ||
+            (Object.hasOwn(params, "cursor") && typeof params["cursor"] !== "string")
+          )
+            return rpcError(call, -32602, "invalid MCP context page parameters");
+          if (
+            !workspaceIdentityIsCurrent() ||
+            profileCatalog.loadProfile(params["profileId"])?.status !== "available"
+          )
+            return rpcError(call, -32004, "MCP context profile or workspace is unavailable");
+          return response(
+            call,
+            controlValue(
+              await mcpConnections.pageContexts(
+                params["profileId"],
+                params["serverId"],
+                typeof params["cursor"] === "string" ? params["cursor"] : undefined,
+              ),
+            ),
+          );
+        }
+        case "client.mcp.context.cancel": {
+          const params = objectParams(call.params, ["operationId", "profileId"]);
+          if (!params) return rpcError(call, -32602, "invalid MCP context cancellation");
+          let reference: McpContextReference;
+          try {
+            reference = parseMcpContextReference(controlValue(params));
+          } catch {
+            return rpcError(call, -32602, "invalid MCP context cancellation");
+          }
+          const owned = mcpContextOperations.get(reference.operationId);
+          const requested =
+            owned?.connectionId === connectionId && owned.profileId === reference.profileId;
+          if (requested) owned.controller.abort(new Error("User cancelled MCP context operation"));
+          return response(call, { requested });
+        }
+        case "client.mcp.context.original.get": {
+          const params = objectParamsWithOptional(
+            call.params,
+            ["operationId", "profileId"],
+            ["offset"],
+          );
+          if (
+            !params ||
+            (Object.hasOwn(params, "offset") &&
+              (typeof params["offset"] !== "number" ||
+                !Number.isSafeInteger(params["offset"]) ||
+                params["offset"] < 0))
+          )
+            return rpcError(call, -32602, "invalid MCP context original range");
+          let reference: McpContextReference;
+          try {
+            reference = parseMcpContextReference(
+              controlValue({
+                operationId: params["operationId"],
+                profileId: params["profileId"],
+              }),
+            );
+          } catch {
+            return rpcError(call, -32602, "invalid MCP context original reference");
+          }
+          return response(
+            call,
+            controlValue(
+              await readMcpContextOriginal({
+                runtimeId: session.identity.runtimeId,
+                reference,
+                offset: typeof params["offset"] === "number" ? params["offset"] : 0,
+                directory: join(stateDirectory, "originals"),
+                journal,
+                grants: grantService.enforcement,
+              }),
+            ),
+          );
+        }
+        case "client.mcp.context.invoke": {
+          if (call.params === undefined)
+            return rpcError(call, -32602, "invalid MCP context request");
+          let request: McpContextRequest;
+          try {
+            request = parseMcpContextRequest(call.params);
+          } catch {
+            return rpcError(call, -32602, "invalid MCP context request");
+          }
+          if (!workspaceIdentityIsCurrent())
+            return rpcError(call, -32004, "runtime workspace identity changed");
+          const loaded = profileCatalog.loadProfile(request.profileId);
+          if (loaded?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          const reference = { operationId: request.operationId, profileId: request.profileId };
+          if (mcpContextOperations.has(request.operationId) || mcpContextOperations.size >= 8)
+            return response(call, {
+              status: "unavailable",
+              reference,
+              reason: "context-operation-capacity",
+            });
+          let selected: SelectedMcpContext;
+          try {
+            selected = mcpConnections.selectContext(
+              request.profileId,
+              request.serverId,
+              request.reference,
+            );
+          } catch {
+            return response(call, {
+              status: "unavailable",
+              reference,
+              reason: "stale-source-refresh-required",
+            });
+          }
+          const scope = mcpContextScope(session.identity.runtimeId, reference);
+          const controller = new AbortController();
+          const abortSource = () =>
+            controller.abort(new Error("MCP context source disconnected or changed"));
+          selected.signal.addEventListener("abort", abortSource, { once: true });
+          if (selected.signal.aborted) abortSource();
+          mcpContextOperations.set(request.operationId, {
+            connectionId,
+            profileId: request.profileId,
+            controller,
+            scope,
+          });
+          try {
+            if (controller.signal.aborted)
+              return response(call, { status: "denied", reference, reason: "source-unavailable" });
+            if (await journal.readSubmission(scope))
+              return response(call, {
+                status: "unknown",
+                reference,
+                reason: "prior-operation-read-stored-output",
+              });
+            const message: ControlObject = {
+              text: `Retrieve configured MCP context from ${request.serverId}; no model request.`,
+              context: { reference: request.reference, arguments: { ...request.arguments } },
+            };
+            const admission = await new RuntimeSubmissionAdmission({
+              profiles: profileCatalog,
+              journal,
+            }).admit({
+              scope,
+              profileId: request.profileId,
+              message,
+              selectionReferences: { [`mcp-context:${request.serverId}`]: request.reference },
+            });
+            if (admission.status !== "admitted")
+              return response(call, {
+                status: "unavailable",
+                reference,
+                reason: "control-admission-unavailable",
+              });
+            const execution: ExecutionIdentity = Object.freeze({
+              profileId: request.profileId,
+              runId: randomUUID(),
+              generation: randomUUID(),
+              configRevision: `sha256:${digest(JSON.stringify({ profile: admission.admission.profile, context: selected.entry.provenance }))}`,
+            });
+            const control = initialSession(
+              stateDirectory,
+              loaded.definition,
+              false,
+              scope.identity,
+              execution,
+            );
+            const conversation = { ...scope, profileId: request.profileId };
+            await journal.conversation.appendRecord({
+              ...conversation,
+              recordId: "context-request",
+              kind: "user-message",
+              content: message,
+            });
+            appendEvent(control, {
+              kind: "submission.accepted",
+              submissionId: scope.submissionId,
+              clientId: scope.clientId,
+              disposition: "started",
+              execution,
+            });
+            const result = await executeMcpContextOperation({
+              reference,
+              scope,
+              execution,
+              selected,
+              arguments: request.arguments,
+              authority: await grantService.enforcement.capture(request.profileId),
+              grants: grantService.enforcement,
+              journal,
+              originals: createOriginalStore({
+                directory: join(stateDirectory, "originals"),
+                scope,
+                journal,
+              }),
+              signal: controller.signal,
+              request: (target) =>
+                new Promise<boolean>((resolveConsent) => {
+                  if (controller.signal.aborted) {
+                    resolveConsent(false);
+                    return;
+                  }
+                  let settled = false;
+                  const finish = (allowed: boolean) => {
+                    if (settled) return;
+                    settled = true;
+                    controller.signal.removeEventListener("abort", abort);
+                    pendingMcpApprovals.delete(target.approvalId);
+                    resolveConsent(allowed);
+                  };
+                  const abort = () => {
+                    approvalRecords.delete(target.approvalId);
+                    finish(false);
+                  };
+                  pendingMcpApprovals.set(target.approvalId, target);
+                  controller.signal.addEventListener("abort", abort, { once: true });
+                  approvalRecords.set(target.approvalId, {
+                    scope,
+                    session: control,
+                    execution,
+                    target: controlValue(target.target),
+                    settle: (decision) => finish(decision === "approved"),
+                  });
+                  appendEvent(control, {
+                    kind: "approval.waiting",
+                    approvalId: target.approvalId,
+                    submissionId: scope.submissionId,
+                    clientId: scope.clientId,
+                    execution,
+                  });
+                  try {
+                    notify(sendFrame, "runtime.mcp.context.approval.pending", target.target);
+                  } catch {
+                    abort();
+                  }
+                }),
+            });
+            if (result.status !== "unknown")
+              await journal.conversation.completeSubmission(conversation);
+            return response(call, controlValue(result));
+          } finally {
+            selected.signal.removeEventListener("abort", abortSource);
+            controller.abort(new Error("MCP context operation settled"));
+            mcpContextOperations.delete(request.operationId);
+          }
         }
         case "client.mcp.settings.get":
         case "client.mcp.settings.set":

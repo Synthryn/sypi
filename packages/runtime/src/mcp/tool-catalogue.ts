@@ -36,8 +36,21 @@ const URI_TEMPLATE_PREFIX = /^[1-9][0-9]{0,3}$/;
 type CatalogueResponse = Extract<RpcResponseEnvelope, { readonly kind: "response" }>;
 
 export type CurrentMcpCatalogueFamily = "tools" | "resources" | "resourceTemplates" | "prompts";
+export type CurrentMcpContextFamily = "resources" | "prompts";
+export interface CurrentMcpInvocationInput<F extends "tools" | CurrentMcpContextFamily> {
+  readonly entry: CurrentMcpCatalogueEntry<F>;
+  readonly arguments: ControlObject;
+  readonly authorizeInvocation?: () => boolean;
+  readonly signal?: AbortSignal;
+}
+export type CurrentMcpToolInvocation = CurrentMcpInvocationInput<"tools">;
+export type CurrentMcpContextInvocation = CurrentMcpInvocationInput<CurrentMcpContextFamily>;
+export type CurrentMcpInvocationResult =
+  | { readonly status: "denied" }
+  | { readonly status: "completed"; readonly value: ControlObject }
+  | { readonly status: "unknown" };
 
-interface CatalogueProvenance {
+export interface CurrentMcpCatalogueProvenance {
   readonly source: unknown;
   readonly context: unknown;
   readonly account: unknown;
@@ -55,7 +68,8 @@ type CatalogueIdentity =
 interface CatalogueEntryFor<F extends CurrentMcpCatalogueFamily> {
   /** Peer-supplied JSON metadata. Extensions remain untrusted and are never executed. */
   readonly descriptor: ControlObject;
-  readonly provenance: CatalogueProvenance & Extract<CatalogueIdentity, { readonly family: F }>;
+  readonly provenance: CurrentMcpCatalogueProvenance &
+    Extract<CatalogueIdentity, { readonly family: F }>;
 }
 
 export type CurrentMcpCatalogueEntry<
@@ -90,8 +104,8 @@ interface Deferred<T> {
 interface PendingRequest {
   readonly id: RpcId;
   readonly result: Deferred<CatalogueResponse>;
-  readonly toolCall?: boolean;
-  acceptedToolResult?: ControlObject;
+  readonly invocationFamily?: "tools" | "resources" | "prompts";
+  acceptedInvocationResult?: ControlObject;
 }
 
 interface DiscoveryBudget {
@@ -101,21 +115,26 @@ interface DiscoveryBudget {
   bytes: number;
 }
 
-interface ActiveCatalogue {
+interface CatalogueState {
+  supported: boolean;
+  listChanged: boolean;
+  revision: number;
+  entries?: readonly CurrentMcpCatalogueEntry[];
+}
+interface ActiveCatalogue extends CatalogueState {
   readonly scope: CurrentMcpCatalogueScope;
   readonly controller: AbortController;
   readonly timeoutMs: number;
-  readonly provenance: CatalogueProvenance;
+  readonly provenance: CurrentMcpCatalogueProvenance;
   ready: boolean;
   transport?: CurrentMcpTransport;
   closeTransport?: () => void;
   abortListener?: () => void;
-  listChanged: boolean;
-  revision: number;
-  entries?: readonly CurrentMcpCatalogueEntry[];
+  readonly catalogues: Partial<Record<CurrentMcpCatalogueFamily, CatalogueState>>;
   pending?: PendingRequest;
   refresh?: Promise<readonly CurrentMcpCatalogueEntry[]>;
   refreshRevision?: number;
+  refreshFamily?: CurrentMcpCatalogueFamily;
   discovery?: DiscoveryBudget;
   invocation?: DiscoveryBudget;
 }
@@ -482,7 +501,7 @@ function catalogueDescriptor(
 
 function catalogueEntry(
   descriptor: ControlObject,
-  provenance: CatalogueProvenance,
+  provenance: CurrentMcpCatalogueProvenance,
   identity: CatalogueIdentity,
 ): CurrentMcpCatalogueEntry {
   switch (identity.family) {
@@ -596,6 +615,62 @@ function validToolContent(value: ControlValue): boolean {
   }
 }
 
+export function captureMcpCatalogueEntry<F extends CurrentMcpCatalogueFamily>(
+  family: F,
+  value: ControlValue,
+  provenance: CurrentMcpCatalogueProvenance,
+): CurrentMcpCatalogueEntry<F> {
+  const parsed = catalogueDescriptor(family, value);
+  return catalogueEntry(
+    freezeMetadata(parsed.descriptor) as ControlObject,
+    provenance,
+    parsed.identity,
+  ) as CurrentMcpCatalogueEntry<F>;
+}
+
+export function contextCallResult(
+  family: CurrentMcpContextFamily,
+  value: ControlValue,
+): ControlObject | undefined {
+  const result = object(value);
+  if (!result || (Object.hasOwn(result, "resultType") && result["resultType"] !== "complete"))
+    return undefined;
+  if (family === "resources") {
+    const contents = result["contents"];
+    if (
+      !Array.isArray(contents) ||
+      !contents.every((candidate) => {
+        const resource = object(candidate);
+        return (
+          resource !== undefined &&
+          validResourceUri(resource["uri"]) &&
+          optionalString(resource, "mimeType") &&
+          ((typeof resource["text"] === "string" && !Object.hasOwn(resource, "blob")) ||
+            (typeof resource["blob"] === "string" && !Object.hasOwn(resource, "text")))
+        );
+      })
+    )
+      return undefined;
+  } else {
+    const messages = result["messages"];
+    if (
+      !optionalString(result, "description") ||
+      !Array.isArray(messages) ||
+      !messages.every((candidate) => {
+        const message = object(candidate);
+        return (
+          message !== undefined &&
+          (message["role"] === "user" || message["role"] === "assistant") &&
+          message["content"] !== undefined &&
+          validToolContent(message["content"])
+        );
+      })
+    )
+      return undefined;
+  }
+  return result;
+}
+
 export function toolCallResult(value: ControlValue): ControlObject | undefined {
   const result = object(value);
   if (
@@ -621,6 +696,7 @@ function validTimeout(value: number | undefined): number {
 /** Owns one selected source connection and its metadata and invocation exchanges. */
 export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMcpCatalogueFamily> {
   readonly #family: F;
+  readonly #allowContextOnly: boolean;
   readonly #onChange: (entries: readonly CurrentMcpCatalogueEntry<F>[] | undefined) => void;
   readonly #onError: (error: Error) => void;
   #active: ActiveCatalogue | undefined;
@@ -630,12 +706,14 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     options: {
       readonly onChange?: (entries: readonly CurrentMcpCatalogueEntry<F>[] | undefined) => void;
       readonly onError?: (error: Error) => void;
+      readonly allowContextOnly?: boolean;
     } = {},
   ) {
     if (!Object.hasOwn(CATALOGUE_FAMILIES, family)) {
       throw new TypeError("MCP catalogue family is not supported");
     }
     this.#family = family;
+    this.#allowContextOnly = options.allowContextOnly === true;
     this.#onChange = options.onChange ?? (() => {});
     this.#onError = options.onError ?? (() => {});
   }
@@ -647,22 +725,68 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       : undefined;
   }
 
-  async invokeTool(input: {
-    readonly entry: CurrentMcpCatalogueEntry<"tools">;
-    readonly arguments: ControlObject;
-    readonly authorizeInvocation?: () => boolean;
-    readonly signal?: AbortSignal;
-  }): Promise<
-    | { readonly status: "denied" }
-    | { readonly status: "completed"; readonly value: ControlObject }
-    | { readonly status: "unknown" }
-  > {
+  #state(active: ActiveCatalogue, family: CurrentMcpCatalogueFamily): CatalogueState {
+    if (family === this.#family) return active;
+    const state = active.catalogues[family];
+    if (!state) throw new Error("MCP catalogue family state is unavailable");
+    return state;
+  }
+
+  get isBusy(): boolean {
+    const active = this.#active;
+    return Boolean(active && (active.pending || active.refresh || active.invocation));
+  }
+
+  supportsFamily(family: CurrentMcpCatalogueFamily): boolean {
+    const active = this.#active;
+    return (
+      active !== undefined &&
+      active.ready &&
+      this.#isCurrent(active) &&
+      this.#state(active, family).supported
+    );
+  }
+
+  contextEntries(
+    family: CurrentMcpContextFamily,
+  ): readonly CurrentMcpCatalogueEntry<CurrentMcpContextFamily>[] | undefined {
+    const active = this.#active;
+    return active && this.#isCurrent(active)
+      ? (this.#state(active, family).entries as
+          | readonly CurrentMcpCatalogueEntry<CurrentMcpContextFamily>[]
+          | undefined)
+      : undefined;
+  }
+
+  refreshContext(
+    family: CurrentMcpContextFamily,
+  ): Promise<readonly CurrentMcpCatalogueEntry<CurrentMcpContextFamily>[]> {
+    const active = this.#active;
+    if (!active || !this.supportsFamily(family))
+      return Promise.reject(new Error("MCP context family is not advertised or current"));
+    return this.#refresh(active, family) as Promise<
+      readonly CurrentMcpCatalogueEntry<CurrentMcpContextFamily>[]
+    >;
+  }
+
+  invokeTool(input: CurrentMcpToolInvocation): Promise<CurrentMcpInvocationResult> {
+    return this.#invoke("tools", input);
+  }
+
+  invokeContext(input: CurrentMcpContextInvocation): Promise<CurrentMcpInvocationResult> {
+    return this.#invoke(input.entry.provenance.family, input);
+  }
+
+  async #invoke(
+    family: "tools" | CurrentMcpContextFamily,
+    input: CurrentMcpToolInvocation | CurrentMcpContextInvocation,
+  ): Promise<CurrentMcpInvocationResult> {
     const active = this.#active;
     const current = () =>
-      this.#family === "tools" &&
+      input.entry.provenance.family === family &&
       active !== undefined &&
       this.#isCurrent(active) &&
-      active.entries?.includes(input.entry) === true &&
+      this.#state(active, family).entries?.includes(input.entry) === true &&
       !input.signal?.aborted;
     if (
       !active ||
@@ -674,14 +798,24 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     )
       return { status: "denied" };
     const id = randomUUID();
-    const frame = encodeRpcRequest("tools/call", id, {
-      name: input.entry.provenance.name,
-      arguments: input.arguments,
-    });
+    if (
+      family !== "tools" &&
+      (Object.values(input.arguments).some((value) => typeof value !== "string") ||
+        (family === "resources" && Object.keys(input.arguments).length !== 0))
+    )
+      return { status: "denied" };
+    const provenance = input.entry.provenance;
+    const method =
+      family === "tools" ? "tools/call" : family === "resources" ? "resources/read" : "prompts/get";
+    const params: ControlObject =
+      provenance.family === "resources"
+        ? { uri: provenance.uri }
+        : { name: provenance.name, arguments: input.arguments };
+    const frame = encodeRpcRequest(method, id, params);
     const result = deferred<CatalogueResponse>();
-    const pending: PendingRequest = { id, result, toolCall: true };
+    const pending: PendingRequest = { id, result, invocationFamily: family };
     const budget: DiscoveryBudget = {
-      method: "tools/call",
+      method,
       deadline: performance.now() + active.timeoutMs,
       frames: 0,
       bytes: 0,
@@ -721,7 +855,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       active.pending = pending;
       // No asynchronous boundary separates live authorization from the effect send.
       const send = active.transport.send(frame);
-      await this.#withTimeout(active, Promise.all([send, result.promise]), "tools/call");
+      await this.#withTimeout(active, Promise.all([send, result.promise]), method);
     } catch {
       this.#stop(active, new Error("MCP invocation outcome is unknown"));
     } finally {
@@ -730,8 +864,8 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       if (active.invocation === budget) delete active.invocation;
     }
     // Completion knowledge survives later revocation, cancellation, and send failure.
-    return pending.acceptedToolResult
-      ? { status: "completed", value: pending.acceptedToolResult }
+    return pending.acceptedInvocationResult
+      ? { status: "completed", value: pending.acceptedInvocationResult }
       : { status: "unknown" };
   }
 
@@ -779,9 +913,15 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
           : { serverIdentity: selectedScope.serverIdentity }),
       }),
       ready: false,
+      supported: false,
+      catalogues: {},
       listChanged: false,
       revision: 0,
     };
+    for (const family of Object.keys(CATALOGUE_FAMILIES) as CurrentMcpCatalogueFamily[]) {
+      if (family !== this.#family)
+        active.catalogues[family] = { supported: false, listChanged: false, revision: 0 };
+    }
     this.#active = active;
     active.abortListener = () => {
       const error =
@@ -818,11 +958,25 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         timeoutMs: active.timeoutMs,
       });
       this.#assertCurrent(active);
-      const contract = CATALOGUE_FAMILIES[this.#family];
-      const capability = object(initialization.capabilities[contract.capability]);
-      if (!capability)
-        throw new Error(`MCP server did not advertise ${contract.capability} capability`);
-      active.listChanged = capability["listChanged"] === true;
+      for (const family of Object.keys(CATALOGUE_FAMILIES) as CurrentMcpCatalogueFamily[]) {
+        const state = this.#state(active, family);
+        const capability = object(
+          initialization.capabilities[CATALOGUE_FAMILIES[family].capability],
+        );
+        state.supported = capability !== undefined;
+        state.listChanged = capability?.["listChanged"] === true;
+      }
+      if (
+        !active.supported &&
+        !(
+          this.#family === "tools" &&
+          this.#allowContextOnly &&
+          (this.#state(active, "resources").supported || this.#state(active, "prompts").supported)
+        )
+      )
+        throw new Error(
+          `MCP server did not advertise ${CATALOGUE_FAMILIES[this.#family].capability} capability`,
+        );
       active.ready = true;
       void this.#readLoop(active);
       return await this.refresh();
@@ -847,7 +1001,10 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     return this.#refresh(active) as Promise<readonly CurrentMcpCatalogueEntry<F>[]>;
   }
 
-  #refresh(active: ActiveCatalogue): Promise<readonly CurrentMcpCatalogueEntry[]> {
+  #refresh(
+    active: ActiveCatalogue,
+    family: CurrentMcpCatalogueFamily = this.#family,
+  ): Promise<readonly CurrentMcpCatalogueEntry[]> {
     if (this.#active !== active || !active.ready || !this.#isCurrent(active) || !active.transport) {
       return Promise.reject(
         new Error(
@@ -855,23 +1012,30 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         ),
       );
     }
+    const state = this.#state(active, family);
     if (active.invocation) {
       return Promise.reject(new Error("MCP catalogue already has an invocation exchange"));
     }
     if (active.refresh) {
-      if (active.refreshRevision === active.revision) return active.refresh;
-      return active.refresh.catch(() => undefined).then(() => this.#refresh(active));
+      if (active.refreshFamily !== family)
+        return Promise.reject(new Error("MCP catalogue discovery is busy"));
+      if (active.refreshRevision === state.revision) return active.refresh;
+      return active.refresh.catch(() => undefined).then(() => this.#refresh(active, family));
     }
 
-    const revision = active.revision;
+    if (!state.supported) {
+      state.entries = Object.freeze([]);
+      return Promise.resolve(state.entries);
+    }
+    const revision = state.revision;
     const discovery: DiscoveryBudget = {
-      method: CATALOGUE_FAMILIES[this.#family].method,
+      method: CATALOGUE_FAMILIES[family].method,
       deadline: performance.now() + active.timeoutMs,
       frames: 0,
       bytes: 0,
     };
     active.discovery = discovery;
-    const work = this.#loadEntries(active, revision, discovery);
+    const work = this.#loadEntries(active, family, revision, discovery);
     let request: Promise<readonly CurrentMcpCatalogueEntry[]>;
     request = this.#withTimeout(active, work)
       .catch((error: unknown) => {
@@ -884,11 +1048,13 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         if (active.refresh === request) {
           delete active.refresh;
           delete active.refreshRevision;
+          delete active.refreshFamily;
         }
         if (active.discovery === discovery) delete active.discovery;
       });
     active.refresh = request;
     active.refreshRevision = revision;
+    active.refreshFamily = family;
     return request;
   }
 
@@ -899,9 +1065,11 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
 
   async #loadEntries(
     active: ActiveCatalogue,
+    family: CurrentMcpCatalogueFamily,
     revision: number,
     discovery: DiscoveryBudget,
   ): Promise<readonly CurrentMcpCatalogueEntry[]> {
+    const state = this.#state(active, family);
     const entries: CurrentMcpCatalogueEntry[] = [];
     const identities = new Set<string>();
     const cursors = new Set<string>();
@@ -913,11 +1081,11 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       const response = await this.#requestPage(active, cursor, discovery);
       this.#assertCurrent(active);
       this.#checkDiscovery(discovery);
-      if (active.revision !== revision)
+      if (state.revision !== revision)
         throw new CatalogueInvalidatedError(
-          `MCP ${CATALOGUE_FAMILIES[this.#family].label} list changed during refresh`,
+          `MCP ${CATALOGUE_FAMILIES[family].label} list changed during refresh`,
         );
-      const contract = CATALOGUE_FAMILIES[this.#family];
+      const contract = CATALOGUE_FAMILIES[family];
       if ("error" in response)
         throw new Error(`MCP ${contract.method} failed: ${response.error.message}`);
 
@@ -931,16 +1099,16 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       }
       for (const value of pageEntries) {
         this.#checkDiscovery(discovery);
-        const { descriptor, identity, key } = catalogueDescriptor(this.#family, value);
+        const { descriptor, identity, key } = catalogueDescriptor(family, value);
         if (
-          this.#family === "tools" &&
+          family === "tools" &&
           ["2024-11-05", "2025-03-26"].includes(active.scope.protocolVersion ?? "") &&
           Object.hasOwn(descriptor, "outputSchema")
         )
           throw new TypeError("Structured MCP tool output requires revision 2025-06-18 or newer");
         if (identities.has(key)) {
           throw new TypeError(
-            this.#family === "tools"
+            family === "tools"
               ? "MCP server returned duplicate tool names"
               : `MCP server returned duplicate ${contract.label} identities`,
           );
@@ -965,18 +1133,18 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
 
     this.#assertCurrent(active);
     this.#checkDiscovery(discovery);
-    if (active.revision !== revision)
+    if (state.revision !== revision)
       throw new CatalogueInvalidatedError(
-        `MCP ${CATALOGUE_FAMILIES[this.#family].label} list changed during refresh`,
+        `MCP ${CATALOGUE_FAMILIES[family].label} list changed during refresh`,
       );
-    active.entries = Object.freeze(entries);
+    state.entries = Object.freeze(entries);
     this.#notify(active.entries);
     this.#assertCurrent(active);
-    if (active.revision !== revision)
+    if (state.revision !== revision)
       throw new CatalogueInvalidatedError(
-        `MCP ${CATALOGUE_FAMILIES[this.#family].label} list changed during refresh`,
+        `MCP ${CATALOGUE_FAMILIES[family].label} list changed during refresh`,
       );
-    return active.entries;
+    return state.entries;
   }
 
   async #requestPage(
@@ -990,7 +1158,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       throw new Error("MCP catalogue already has a pending request");
     const id = randomUUID();
     const frame = encodeRpcRequest(
-      CATALOGUE_FAMILIES[this.#family].method,
+      discovery.method,
       id,
       cursor === undefined ? undefined : { cursor },
     );
@@ -1037,8 +1205,9 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
           if (message.id !== pending.id || typeof message.id !== typeof pending.id) {
             throw new TypeError("JSON-RPC response ID mismatch");
           }
-          if (pending.toolCall && !("error" in message)) {
+          if (pending.invocationFamily && !("error" in message)) {
             if (
+              pending.invocationFamily === "tools" &&
               ["2024-11-05", "2025-03-26"].includes(active.scope.protocolVersion ?? "") &&
               object(message.result) &&
               Object.hasOwn(message.result as ControlObject, "structuredContent")
@@ -1046,9 +1215,12 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
               throw new TypeError(
                 "Structured MCP tool output requires revision 2025-06-18 or newer",
               );
-            const value = toolCallResult(message.result);
+            const value =
+              pending.invocationFamily === "tools"
+                ? toolCallResult(message.result)
+                : contextCallResult(pending.invocationFamily, message.result);
             if (discovery) this.#checkDiscovery(discovery);
-            if (value) pending.acceptedToolResult = value;
+            if (value) pending.acceptedInvocationResult = value;
           }
           delete active.pending;
           pending.result.resolve(message);
@@ -1079,14 +1251,16 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
           continue;
         }
         if (message.kind === "notification") {
-          if (
-            message.method === CATALOGUE_FAMILIES[this.#family].listChanged &&
-            active.listChanged
-          ) {
-            active.revision++;
-            delete active.entries;
-            this.#notify(undefined);
+          let changed = false;
+          for (const family of Object.keys(CATALOGUE_FAMILIES) as CurrentMcpCatalogueFamily[]) {
+            const state = this.#state(active, family);
+            if (message.method === CATALOGUE_FAMILIES[family].listChanged && state.listChanged) {
+              state.revision++;
+              delete state.entries;
+              changed = true;
+            }
           }
+          if (changed) this.#notify(active.entries);
           continue;
         }
         throw new TypeError("MCP server sent an unmatched JSON-RPC error");

@@ -11,12 +11,16 @@ import type {
 import { allocateNodeId } from "../presentation/node-id.ts";
 
 /** Only runtime-issued selectors are selectable; controls retain their displayed revision. */
-export interface ConsentControlsOptions<T> {
+export interface ConsentControlsOptions<T, Command extends string = "consent.activate"> {
+  readonly commandId?: Command;
   load(target: T): Promise<ApprovalOffers>;
   decide(target: T, decision: GrantDecision, choice: DisplayedGrantChoice): Promise<void>;
   invalidate(): void;
 }
-export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
+export function createConsentControls<T, Command extends string = "consent.activate">(
+  options: ConsentControlsOptions<T, Command>,
+) {
+  const commandId = (options.commandId ?? "consent.activate") as Command;
   let identity = "";
   let target: T | null = null;
   let displayed: ApprovalOffers | null = null;
@@ -50,7 +54,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
       <Button
         id={id}
         label={label}
-        commandId="consent.activate"
+        commandId={commandId}
         disabled={disabled || pending}
         style={compact}
       >
@@ -250,15 +254,15 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
       );
     },
     actions: {
-      "consent.activate": async (context: UIActionContext) => {
+      [commandId]: async (context: UIActionContext) => {
         if (
-          context.commandId !== "consent.activate" ||
+          context.commandId !== commandId ||
           (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer")
         )
           return;
         await nodes.get(context.nodeId)?.();
       },
-    },
+    } as Record<Command, (context: UIActionContext) => Promise<void>>,
     dispose() {
       generation++;
       target = null;

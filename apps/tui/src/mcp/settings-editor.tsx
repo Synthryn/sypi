@@ -4,6 +4,7 @@ import {
   createControllerSource,
   type UIActionContext,
   type UIElement,
+  type SytuiControllerSource,
 } from "sytui";
 import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
 import { Dialog, ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
@@ -18,6 +19,14 @@ import {
   type McpSettingsScope,
 } from "../../../../packages/runtime/src/mcp/settings.ts";
 import { DEFAULT_MCP_PROTOCOL_VERSION } from "../../../../packages/runtime/src/mcp/current-lifecycle.ts";
+import type { McpConnectionStatus } from "../../../../packages/runtime/src/mcp/connection-runtime.ts";
+import {
+  createMcpContextView,
+  supportsMcpContextPeer,
+  type McpContextPeer,
+  type McpContextView,
+  type McpContextHistory,
+} from "./context-view.tsx";
 
 export interface McpEditorIdentity {
   readonly profileId: string;
@@ -29,6 +38,15 @@ export interface McpEditorIdentity {
 const scopeOrder = ["global", "project", "profile"] as const;
 type Peer = Pick<RemoteProfilePeer, "getMcpSettings" | "setMcpSettings" | "clearMcpSettings">;
 type Action = (action?: UIActionContext) => void | Promise<void>;
+
+export interface McpSettingsEditor {
+  readonly source: SytuiControllerSource<null>;
+  readonly actions: Readonly<Record<string, Action>>;
+  getActionOrigins(): readonly Readonly<{ commandId: string; nodeId: string }>[];
+  reopen(): void;
+  invalidate(): void;
+  dispose(): void;
+}
 
 function same(left: McpEditorIdentity, right: McpEditorIdentity): boolean {
   return (
@@ -46,14 +64,16 @@ export function createMcpSettingsEditor(options: {
     RemoteProfilePeer,
     "listMcpConnections" | "connectMcpServer" | "disconnectMcpServer" | "refreshMcpTools"
   >;
+  readonly contexts?: Partial<McpContextPeer>;
+  readonly getContextHistory?: () => McpContextHistory;
   readonly getIdentity: () => McpEditorIdentity;
   readonly onClose: () => void;
   readonly invokerId: string;
   readonly renderTaskControls?: (columns: number) => UIElement;
-}) {
+}): McpSettingsEditor {
   let captured = { ...options.getIdentity() };
   let settings: EffectiveMcpSettings | undefined;
-  let connectionStates: Awaited<ReturnType<RemoteProfilePeer["listMcpConnections"]>> = [];
+  let connectionStates: readonly McpConnectionStatus[] = [];
   let scope: McpSettingsScope = "project";
   let enabled = false;
   let protocolVersion: McpServerProtocolVersion | undefined;
@@ -63,6 +83,10 @@ export function createMcpSettingsEditor(options: {
   let sequence = 0;
   let openEpoch = 0;
   let status = "Refresh to read preferences";
+  let contextView: McpContextView | undefined;
+  let unsubscribeContext: (() => void) | undefined;
+  let contextGeneration = 0;
+  let contextHistory: McpContextHistory | undefined;
   const serverId = new TextInputController({ maxLength: 128 });
   const listId = allocateNodeId();
   const controlIds = {
@@ -78,6 +102,7 @@ export function createMcpSettingsEditor(options: {
     connect: allocateNodeId(),
     disconnect: allocateNodeId(),
     refreshTools: allocateNodeId(),
+    contexts: allocateNodeId(),
     protocol: allocateNodeId(),
   };
   const scopeIds = {
@@ -94,6 +119,67 @@ export function createMcpSettingsEditor(options: {
   });
   const actions: Record<string, Action> = {};
   const controlStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+  function closeContext(): void {
+    contextGeneration++;
+    unsubscribeContext?.();
+    unsubscribeContext = undefined;
+    const previous = contextView;
+    contextView = undefined;
+    previous?.dispose();
+    if (!disposed) app.invalidate();
+  }
+  function openContext(): void {
+    const peer = options.contexts;
+    const id = serverId.snapshot.value;
+    if (
+      !available() ||
+      busy ||
+      contextView ||
+      !settings?.servers[id] ||
+      !supportsMcpContextPeer(peer) ||
+      connectionStates.find((value) => value.serverId === id)?.status !== "connected"
+    )
+      return;
+    const generation = contextGeneration;
+    const view = createMcpContextView({
+      peer,
+      serverId: id,
+      invokerId: controlIds.contexts,
+      history: options.getContextHistory?.() ?? (contextHistory ??= new Map()),
+      getIdentity: () => ({
+        ...options.getIdentity(),
+        open:
+          !closed && !disposed && options.getIdentity().open && generation === contextGeneration,
+        connected: available() && serverId.snapshot.value === id,
+      }),
+      onClose: () => {
+        if (contextView === view) closeContext();
+      },
+      ...(options.renderTaskControls ? { renderTaskControls: options.renderTaskControls } : {}),
+    });
+    contextView = view;
+    unsubscribeContext = view.source.subscribe(() => app.invalidate());
+    app.invalidate();
+  }
+  for (const command of [
+    "consent",
+    "refresh",
+    "previous",
+    "next",
+    "retrieve",
+    "cancel",
+    "stored",
+    "chunk-next",
+    "chunk-back",
+    "details-back",
+    "details-next",
+    "consent-reload",
+    "close",
+    ...Array.from({ length: 32 }, (_, index) => `row.${index}`),
+  ]) {
+    const commandId = `mcpContext.${command}`;
+    actions[commandId] = (action) => contextView?.actions[commandId]?.(action);
+  }
   function rows() {
     return Object.entries(settings?.servers ?? {}).map(([id, value]) => {
       const serverState = connectionStates.find((entry) => entry.serverId === id);
@@ -131,6 +217,7 @@ export function createMcpSettingsEditor(options: {
     if (disposed || closed) return;
     const next = options.getIdentity();
     if (!same(captured, next)) {
+      closeContext();
       captured = { ...next };
       openEpoch++;
       sequence++;
@@ -179,6 +266,11 @@ export function createMcpSettingsEditor(options: {
     initialState: null,
     render: (_state, context) => {
       reconcile();
+      if (contextView) {
+        const root = contextView.source.render(contextView.source.getSnapshot(), context);
+        captureActionOrigins(root);
+        return root;
+      }
       const selected = settings?.servers[serverId.snapshot.value];
       const canSave =
         available() &&
@@ -282,6 +374,22 @@ export function createMcpSettingsEditor(options: {
                   style={controlStyle}
                 >
                   Refresh tools
+                </Button>
+                <Button
+                  id={controlIds.contexts}
+                  label="Browse contexts"
+                  commandId="mcp.contexts"
+                  disabled={
+                    !available() ||
+                    busy ||
+                    !selected ||
+                    !supportsMcpContextPeer(options.contexts) ||
+                    connectionStates.find((entry) => entry.serverId === visibleServerId)?.status !==
+                      "connected"
+                  }
+                  style={controlStyle}
+                >
+                  Browse contexts
                 </Button>
               </Stack>
             )}
@@ -453,6 +561,7 @@ export function createMcpSettingsEditor(options: {
   });
   const source = createControllerSource({ source: app, controllers: { serverId, selection } });
   const unsubscribe = serverId.subscribe(() => {
+    if (contextView) closeContext();
     protocolVersion = undefined;
     enabled = settings?.servers[serverId.snapshot.value]?.definition.enabled ?? false;
     updateRows();
@@ -460,7 +569,7 @@ export function createMcpSettingsEditor(options: {
   });
   async function run(operation: "refresh" | "save" | "clear"): Promise<void> {
     reconcile();
-    if (!available() || busy) return;
+    if (!available() || busy || contextView) return;
     const previous = settings;
     const id = serverId.snapshot.value;
     const selected = previous?.servers[id];
@@ -544,6 +653,7 @@ export function createMcpSettingsEditor(options: {
     }
   }
   async function connection(operation: "connect" | "disconnect" | "refresh-tools"): Promise<void> {
+    if (contextView) return;
     reconcile();
     const controls = options.connections;
     const id = serverId.snapshot.value;
@@ -602,6 +712,7 @@ export function createMcpSettingsEditor(options: {
     };
   }
   function bindActions(): void {
+    actions["mcp.contexts"] = bindAction(openContext);
     actions["mcp.refresh-tools"] = bindAction(() => connection("refresh-tools"));
     actions["mcp.connect"] = bindAction(() => connection("connect"));
     actions["mcp.disconnect"] = bindAction(() => connection("disconnect"));
@@ -609,6 +720,7 @@ export function createMcpSettingsEditor(options: {
     actions["mcp.save"] = bindAction(() => run("save"));
     actions["mcp.clear"] = bindAction(() => run("clear"));
     actions["mcp.close"] = bindAction(() => {
+      closeContext();
       closed = true;
       sequence++;
       replaceSettings(undefined);
@@ -634,6 +746,7 @@ export function createMcpSettingsEditor(options: {
       "selection.last",
     ])
       actions[commandId] = bindAction((action) => {
+        if (contextView) return contextView.actions[commandId]?.(action);
         if (!action || !available() || busy) return;
         const result = selection.dispatch({ kind: "command", commandId });
         if (!result.ok) return;
@@ -651,6 +764,7 @@ export function createMcpSettingsEditor(options: {
   bindActions();
   function reopen(): void {
     if (disposed) return;
+    closeContext();
     const next = options.getIdentity();
     if (!next.open || !next.connected) return;
     if (!same(captured, next)) {
@@ -680,6 +794,7 @@ export function createMcpSettingsEditor(options: {
     },
     dispose: () => {
       if (disposed) return;
+      closeContext();
       disposed = true;
       sequence++;
       unsubscribe();

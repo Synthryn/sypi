@@ -19,7 +19,11 @@ import type {
   EffectiveMcpSettings,
   McpSettingsMutation,
 } from "../../../../packages/runtime/src/mcp/settings.ts";
-import { createMcpSettingsEditor, type McpEditorIdentity } from "./settings-editor.tsx";
+import {
+  createMcpSettingsEditor,
+  type McpEditorIdentity,
+  type McpSettingsEditor,
+} from "./settings-editor.tsx";
 
 const invokerId = "mcp-settings-opener";
 
@@ -85,7 +89,7 @@ function assertCompactControls(renderer: ReturnType<typeof testRender>): void {
 }
 
 function requiredAction(
-  actions: ReturnType<typeof createMcpSettingsEditor>["actions"],
+  actions: McpSettingsEditor["actions"],
   name: string,
 ): () => void | Promise<void> {
   const run = actions[name];
@@ -93,7 +97,7 @@ function requiredAction(
   return run;
 }
 
-function renderEditor(editor: ReturnType<typeof createMcpSettingsEditor>) {
+function renderEditor(editor: McpSettingsEditor) {
   try {
     return testRender(
       {
@@ -117,10 +121,7 @@ function renderEditor(editor: ReturnType<typeof createMcpSettingsEditor>) {
   }
 }
 
-function disposeEditor(
-  renderer: ReturnType<typeof testRender>,
-  editor: ReturnType<typeof createMcpSettingsEditor>,
-): void {
+function disposeEditor(renderer: ReturnType<typeof testRender>, editor: McpSettingsEditor): void {
   try {
     assert.equal(renderer.dispose().ok, true);
   } finally {
