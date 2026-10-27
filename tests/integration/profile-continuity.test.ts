@@ -149,13 +149,12 @@ it("keeps old work on its recorded profile and admits the next selection while i
     assert.equal(await peer.discardDraft(copyId), true);
     const restored = await peer.loadDraft(copyId);
     assert.equal(restored.sections.appearance.values["theme"], "light");
-    assert.deepEqual(
-      { ...restored.sections.authReferences.values },
-      {
-        credentialReference: "credential-b",
-        modelReference: "model-b",
-      },
-    );
+    // Selecting a binding also records which configured core binding was chosen.
+    expect({ ...restored.sections.authReferences.values }).toEqual({
+      credentialReference: "credential-b",
+      modelReference: "model-b",
+      providerChoice: { kind: "core", bindingId: expect.stringMatching(/^[0-9a-f]{64}$/u) },
+    });
     const restoredSource = await peer.loadDraft(sourceId);
     // Discard starts a fresh draft lifetime; only its ephemeral revision changes.
     for (const [name, section] of Object.entries(savedSource.sections)) {

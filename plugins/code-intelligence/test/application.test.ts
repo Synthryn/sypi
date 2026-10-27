@@ -103,7 +103,17 @@ it("installed language tools require separate consent, propose managed edits, an
     stateDirectory,
     workspaceDirectory: workspace,
     runtimeId: "runtime",
-    profiles: () => [{ profileId: "profile", configRevision: "config", config: {} }],
+    // Installed packages run only for profiles that enable them.
+    profiles: () => [
+      {
+        profileId: "profile",
+        configRevision: "config",
+        config: {},
+        packages: [
+          { origin: "local:sypi-code-intelligence", packageId: "code-intelligence", enabled: true },
+        ],
+      },
+    ],
     grants: journal.grants,
     consent: request,
     activate() {},
