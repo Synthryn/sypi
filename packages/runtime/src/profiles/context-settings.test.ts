@@ -167,3 +167,23 @@ it("open Context draft reports its own source after another client saves a follo
   expect(catalog.resolve("fresh", "child").sections.context.values["warningThreshold"]).toBe(76);
   expect(catalog.getContextFollowSourceId("fresh", "child")).toBe("parent");
 });
+
+it("invalid open Context draft reports the saved source its resolution falls back to", () => {
+  const profiles = new Map([
+    ["parent", profile("parent", { context: { local: { warningThreshold: 76 } } })],
+    ["child", profile("child", {})],
+  ]);
+  const catalog = new ProfileDraftCatalog(input(profiles));
+  catalog.openDraft("editor", "child");
+  catalog.updateDraft("editor", "child", { context: { local: { warningThreshold: 0 } } });
+  catalog.openDraft("other", "child");
+  catalog.updateDraft("other", "child", {
+    context: { source: { kind: "follow", profileId: "parent", section: "context" } },
+  });
+  expect(catalog.saveDraft("other", "child").status).toBe("saved");
+  const resolved = catalog.resolve("editor", "child");
+  expect(resolved.draftError).toBeDefined();
+  expect(resolved.sections.context.values["warningThreshold"]).toBe(76);
+  expect(catalog.getContextSourceKind("editor", "child")).toBe("follow");
+  expect(catalog.getContextFollowSourceId("editor", "child")).toBe("parent");
+});

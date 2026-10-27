@@ -885,7 +885,7 @@ export class ProfileDraftCatalog {
     return source?.kind === "follow" ? source.profileId : undefined;
   }
 
-  /** Mirrors #resolve: an open draft replaces the saved sections instead of falling back to them. */
+  /** Mirrors #resolve: a valid open draft replaces the saved sections; an invalid one resolves as saved. */
   #effectiveSource(
     clientId: string,
     profileId: string,
@@ -895,11 +895,9 @@ export class ProfileDraftCatalog {
     this.#checkId(profileId, "profile");
     const draft = this.#draftRecord(clientId, profileId)?.draft;
     const entry = this.#profiles.get(profileId);
-    const sections = draft
-      ? draft.sections
-      : entry?.status === "available"
-        ? entry.definition.sections
-        : undefined;
+    const saved = entry?.status === "available" ? entry.definition.sections : undefined;
+    const sections =
+      draft && !(saved && this.#resolve(profileId, draft).draftError) ? draft.sections : saved;
     return sections ? (sections[section]?.source ?? { kind: "none" }) : undefined;
   }
 
