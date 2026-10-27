@@ -29,6 +29,20 @@ function optionalSchemas(body: ControlObject): ControlObject[] {
   });
 }
 
+function toolIdentities(body: ControlObject): string[] {
+  const tools = body["tools"];
+  if (!Array.isArray(tools)) throw new Error("Provider request omitted tool catalogue");
+  const names = tools
+    .map((tool) => {
+      const name = object(tool)["name"];
+      if (typeof name !== "string") throw new Error("Provider tool omitted its identity");
+      return name;
+    })
+    .toSorted();
+  expect(new Set(names).size).toBe(names.length);
+  return names;
+}
+
 it("one admitted optional composition preserves run ownership", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-workflow-composition-")));
   const stateDirectory = join(root, "state");
@@ -140,7 +154,12 @@ it("one admitted optional composition preserves run ownership", async () => {
   const peer = createRemoteProfilePeer(client);
   const plugins = createPluginClient(client, portableContributionMode);
   let sequence = 0;
-  let latestSubmissionId = "";
+  const terminals: ControlObject[] = [];
+  const unsubscribeTerminals = client.onFrame((frame) => {
+    const notice = parseRpcEnvelope(frame);
+    if (notice.kind === "notification" && notice.method === "runtime.session.terminal")
+      terminals.push(object(notice.params));
+  });
   const rpc = async (method: string, params: ControlObject) =>
     object(
       result(
@@ -149,18 +168,22 @@ it("one admitted optional composition preserves run ownership", async () => {
         ),
       ),
     );
-  const submit = async () => {
+  const submit = async (submissionId: string) => {
     const opened = await rpc("client.runtime.open", {});
-    latestSubmissionId = `turn-${++sequence}`;
     return rpc("client.session.submit", {
-      sequenceId: latestSubmissionId,
+      sequenceId: submissionId,
       selectionRevision: opened["selectionRevision"],
       payload: { text: "Composition control" },
     });
   };
   const complete = async () => {
-    const terminal = notification(client, "runtime.session.terminal");
-    expect(await submit()).toMatchObject({ status: "admitted" });
+    const submissionId = `turn-${++sequence}`;
+    const terminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === submissionId,
+    );
+    expect(await submit(submissionId)).toMatchObject({ status: "admitted" });
     expect(await terminal).toMatchObject({ params: { status: "completed" } });
   };
   try {
@@ -169,6 +192,7 @@ it("one admitted optional composition preserves run ownership", async () => {
     await complete();
     expect(requests).toHaveLength(1);
     expect(optionalSchemas(requests[0] ?? {})).toEqual([]);
+    const bareTools = toolIdentities(requests[0] ?? {});
     await peer.selectProfile("composition");
     const artifacts: Record<string, string> = {};
     for (const name of ["goal", "memory", "plan"]) {
@@ -183,15 +207,22 @@ it("one admitted optional composition preserves run ownership", async () => {
     await peer.discardDraft("composition");
     await peer.loadDraft("composition");
     holdNext = true;
-    const terminal = notification(client, "runtime.session.terminal");
-    expect(await submit()).toMatchObject({ status: "admitted" });
+    const heldSubmissionId = `turn-${++sequence}`;
+    const terminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === heldSubmissionId,
+    );
+    expect(await submit(heldSubmissionId)).toMatchObject({ status: "admitted" });
     await started;
     const admitted = requests[1];
     expect(admitted).toBeDefined();
     if (!admitted) throw new Error("Composition was not dispatched");
     const schemas = optionalSchemas(admitted);
     expect(schemas).toHaveLength(2);
-    const heldSubmissionId = latestSubmissionId;
+    expect(toolIdentities(admitted).filter((name) => !bareTools.includes(name))).toEqual(
+      toolIdentities({ tools: schemas }),
+    );
     await peer.selectProfile("plain");
     const removal = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
     expect(removal.status).toBe("removal-incomplete");
@@ -207,12 +238,15 @@ it("one admitted optional composition preserves run ownership", async () => {
     await peer.loadDraft("plain");
     await complete();
     expect(requests).toHaveLength(3);
-    expect(optionalSchemas(requests[2] ?? {})).toEqual([]);
+    expect(toolIdentities(requests[2] ?? {})).toEqual(bareTools);
     await peer.selectProfile("composition");
     expect(await peer.getAdmissionMetadata?.(heldSubmissionId)).toMatchObject({
       profileId: "composition",
       completion: "completed",
     });
+    const heldTerminals = terminals.filter((notice) => notice["submissionId"] === heldSubmissionId);
+    expect(heldTerminals).toHaveLength(1);
+    expect(heldTerminals[0]).toMatchObject({ submissionId: heldSubmissionId, status: "completed" });
     process.stdout.write(
       JSON.stringify({
         evidence: "optional-composition",
@@ -225,6 +259,7 @@ it("one admitted optional composition preserves run ownership", async () => {
     );
   } finally {
     release?.();
+    unsubscribeTerminals();
     await client.close();
     await app.waitForActiveDispatches();
     await app.close();
