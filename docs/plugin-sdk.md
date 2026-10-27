@@ -391,7 +391,11 @@ status, exit/signal, omission flags and canonical provenance. Core read/search/
 command results with readable retained originals are supported, not extension/MCP
 or independently admitted child outputs. A malformed/failed/oversized hook falls
 back to a bounded ordinary view; it cannot invent a successful producer outcome.
-Existing frame/storage bounds still apply. Explicit Resume checks the admitted
+Existing frame/storage bounds still apply. The manifest contract also accepts
+`message.before_request`, `model.before_request` and `tool.before_effect`
+transforming hooks, but the current host does not invoke them: they never change a
+message, model request or tool operation. Do not rely on them for policy or
+redaction. Explicit Resume checks the admitted
 artifact digest and canonical descriptor fingerprint before replacing runtime-local
 registration IDs; missing/changed proof refuses. Older receipts are not rewritten.
 
