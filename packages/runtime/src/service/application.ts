@@ -7540,8 +7540,9 @@ export async function startPrivateRuntimeApplication(
           ) {
             return rpcError(call, -32602, "invalid command approval mode");
           }
-          await journal.grants.setMode(session.profile.id, mode);
-          commandModes.set(session.profile.id, mode);
+          const profileId = session.profile.id;
+          await journal.grants.setMode(profileId, mode);
+          commandModes.set(profileId, mode);
           const settings = commandApprovalSettingsSnapshot();
           notify(sendFrame, "runtime.command.settings.changed", { settings });
           return response(call, { settings });

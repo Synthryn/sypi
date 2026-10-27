@@ -71,6 +71,9 @@ a successful selector match does not bypass hard denials or manual-only gates.
 Persistent human consent is an explicit exception to Always ask for matching
 commands; Auto-approve still independently reviews them. Manual-only requirements,
 hard denials and unavailable enforcement override every mode and remembered grant.
+A command-mode change belongs to the profile selected when it was requested.
+Switching profiles while that change is being saved does not transfer its mode to
+the newly selected profile.
 
 Legacy configured command sources are recorded by stable source id, executable,
 directory, manual-approval flag and configured/revoked/migrated status. Recording

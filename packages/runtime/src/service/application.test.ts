@@ -306,6 +306,91 @@ it("command exposure follows admitted configured or persistent authority and sti
     }
   }
 }, 20_000);
+it("command mode persistence remains bound to the requested profile during a switch", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-mode-owner-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  let releaseMode!: () => void;
+  const modeGate = new Promise<void>((resolve) => (releaseMode = resolve));
+  let signalMode!: () => void;
+  const modeCommitted = new Promise<void>((resolve) => (signalMode = resolve));
+  const originalOpenJournal = journalModule.openJournal;
+  const journalSpy = vi.spyOn(journalModule, "openJournal").mockImplementation(async (path) => {
+    const journal = await originalOpenJournal(path);
+    return {
+      ...journal,
+      grants: {
+        ...journal.grants,
+        setMode: async (profileId, mode) => {
+          await journal.grants.setMode(profileId, mode);
+          signalMode();
+          await modeGate;
+        },
+      },
+    };
+  });
+  let application: PrivateRuntimeApplication | undefined;
+  const clients: PrivateLocalConnection[] = [];
+  let pending: Promise<RpcEnvelope> | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    const user = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    clients.push(user);
+    const control = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    clients.push(control);
+    const opened = object(result(await rpc(user, "client.runtime.open", {})));
+    const profileA = object(opened["profile"])["id"];
+    const created = object(
+      object(result(await rpc(user, "client.profile.create", { displayName: "Other profile" })))[
+        "result"
+      ],
+    );
+    expect(created["status"]).toBe("created");
+    const profileB = object(created["profile"])["id"];
+    if (typeof profileA !== "string" || typeof profileB !== "string")
+      throw new Error("profile identities unavailable");
+    pending = rpc(user, "client.command.approval.mode.set", { mode: "approve-all" });
+    await waitForBarrier(modeCommitted, "command mode committed");
+    result(await rpc(control, "client.profile.select", { profileId: profileB }));
+    releaseMode();
+    result(await pending);
+    const settings = async (client: PrivateLocalConnection) =>
+      object(result(await rpc(client, "client.command.state.get", {})))["settings"];
+    expect(await settings(control)).toMatchObject({ mode: "always-ask" });
+    result(await rpc(control, "client.profile.select", { profileId: profileA }));
+    expect(await settings(control)).toMatchObject({ mode: "approve-all" });
+    for (const client of clients.splice(0)) await client.close();
+    await application.close();
+    application = undefined;
+    journalSpy.mockRestore();
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    const reopened = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    clients.push(reopened);
+    result(await rpc(reopened, "client.profile.select", { profileId: profileA }));
+    expect(await settings(reopened)).toMatchObject({ mode: "approve-all" });
+    result(await rpc(reopened, "client.profile.select", { profileId: profileB }));
+    expect(await settings(reopened)).toMatchObject({ mode: "always-ask" });
+  } finally {
+    releaseMode();
+    await pending?.catch(() => undefined);
+    for (const client of clients) await client.close();
+    await application?.close();
+    journalSpy.mockRestore();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
+
 it("starter authority requires explicit confirmation by the authenticated user", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-starter-user-"));
   mkdirSync(join(temporary, "state"), { mode: 0o700 });
