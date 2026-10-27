@@ -1,5 +1,11 @@
 /** @jsxImportSource @sytui/react */
 import { isPluginSlotSelections } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
+import {
+  modelCapabilities,
+  validateModelControls,
+  type ModelControls,
+  type ModelCapabilities,
+} from "../../../../packages/protocol/src/model-controls.ts";
 import type {
   ContributionSnapshot,
   ContributionRecord,
@@ -1562,6 +1568,38 @@ export function createProfileEditor(
       const contextFollowSourceId = contextSourceVisible
         ? peer.getContextFollowSourceId?.(identity.id)
         : undefined;
+      let requestedModelControls: ModelControls | undefined;
+      let requestedModelCapabilities: ModelCapabilities | undefined;
+      if (
+        settingsSearchOpen &&
+        searchProfile &&
+        providerBindingChoicesState === "ready" &&
+        providerBindingChoicesProfileId === identity.id &&
+        providerBindingChoicesSelectionRevision === selectionRevision
+      ) {
+        const references = searchProfile.sections.authReferences.values;
+        const configuredModel = providerBindingChoices.find(
+          ({ binding }) =>
+            binding.credentialReference === references["credentialReference"] &&
+            binding.modelReference === references["modelReference"],
+        )?.binding;
+        if (configuredModel?.family && configuredModel.model) {
+          requestedModelCapabilities = modelCapabilities(
+            configuredModel.family,
+            configuredModel.model,
+          );
+          try {
+            const raw = references["modelControls"];
+            requestedModelControls = validateModelControls(
+              configuredModel.family,
+              configuredModel.model,
+              raw === undefined ? {} : typeof raw === "string" ? JSON.parse(raw) : raw,
+            );
+          } catch {
+            /* Invalid requested values are not previewed as applied controls. */
+          }
+        }
+      }
       let searchContext: ContextSettings | undefined;
       if (settingsSearchOpen && searchProfile?.sections.context) {
         try {
@@ -1626,6 +1664,20 @@ export function createProfileEditor(
                 ),
               };
             }),
+            ...PROFILE_SETTING_FIELDS.modelControls.map((field) => ({
+              ...field,
+              value: !requestedModelCapabilities
+                ? "Unavailable (configured model not loaded)"
+                : !requestedModelCapabilities[field.capabilityKey]
+                  ? "Unsupported for configured model"
+                  : !requestedModelControls
+                    ? "Unavailable (invalid requested controls)"
+                    : String(requestedModelControls[field.key] ?? "Provider default (no override)"),
+              source: sourceLabel(
+                identity,
+                searchProfile?.sections.authReferences.provenance["/modelControls"],
+              ),
+            })),
             {
               ...PROFILE_SETTING_FIELDS.instructions,
               value: "Instruction contents are not shown in search",
@@ -5566,7 +5618,9 @@ export function createProfileEditor(
       if (!settingsSearchOpen || !field) return;
       compactSection = field.section;
       compactAuthReferenceDetail =
-        field.id === "modelReference" ? "modelReference" : "credentialReference";
+        field.id === "modelReference" || field.id.startsWith("modelControls.")
+          ? "modelReference"
+          : "credentialReference";
       optionalAppearanceOpen =
         field.section === "appearance" &&
         field.id !== "theme" &&

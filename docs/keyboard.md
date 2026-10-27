@@ -135,6 +135,14 @@ until **Save ALL profile changes**. Messages already sent or queued keep the
 instructions and settings captured when they were admitted; editing never
 rewrites running work.
 
+Settings search includes **Requested model effort**, **Requested model thinking**
+and **Requested thinking budget**. Values come from the current profile draft
+and its provenance, validated against already loaded configured-model metadata.
+They are requested settings, not proof of provider application or entitlement.
+Unsupported controls and missing/invalid metadata remain explicit. Inspection
+does not query a provider or change the draft; exact-field focus is still
+unavailable, and **Show section** opens the existing model-reference section.
+
 Appearance settings expose **Previous/Next registered layout** for currently
 eligible plugin layouts. **Place layout left/right**, **Move layout earlier/later**
 and **Hide layout** edit this profile draft through the same controls for pointer

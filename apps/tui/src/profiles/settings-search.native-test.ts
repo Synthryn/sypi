@@ -1289,3 +1289,136 @@ void test(
     }
   },
 );
+
+void test(
+  "requested model settings search preserves inherited values without provider effects",
+  { timeout: 8000 },
+  async () => {
+    const catalog = new ProfileDraftCatalog({
+      profiles: new Map(),
+      schemas: {
+        ...schemas,
+        authReferences: {
+          kind: "object",
+          fields: {
+            credentialReference: { kind: "string", binding: "credential", required: true },
+            modelReference: { kind: "string", binding: "model", required: true },
+            modelControls: { kind: "string" },
+          },
+        },
+      },
+      builtin: {
+        revision: "builtin",
+        sections: {
+          authReferences: { credentialReference: "account", modelReference: "model" },
+          appearance: { theme: "light" },
+          permissionRequests: {},
+          pluginConfiguration: {},
+        },
+      },
+      bindings: { credential: new Set(["account"]), model: new Set(["model"]) },
+    });
+    assert.equal(
+      catalog.createProfile("parent", "Parent", {
+        authReferences: {
+          local: {
+            credentialReference: "account",
+            modelReference: "model",
+            modelControls: JSON.stringify({ effort: "high" }),
+          },
+        },
+      }).status,
+      "created",
+    );
+    assert.equal(
+      catalog.createProfile("child", "Child", {
+        authReferences: {
+          source: { kind: "follow", profileId: "parent", section: "authReferences" },
+        },
+      }).status,
+      "created",
+    );
+    const base = createProfileEditorPeer(catalog, "model-search");
+    const effects: string[] = [];
+    let metadataRead = false;
+    const peer = {
+      ...base,
+      listProviderBindings: async () => {
+        metadataRead = true;
+        return [
+          {
+            label: "Configured",
+            credentialReference: "account",
+            modelReference: "model",
+            family: "responses" as const,
+            model: "gpt-5",
+          },
+        ];
+      },
+      selectProviderBinding: async () => {
+        effects.push("selection");
+        return base.resolveDraft("child");
+      },
+      listReportedModels: async () => {
+        effects.push("provider-query");
+        throw new Error("Search must not query a provider");
+      },
+    };
+    const editor = createProfileEditor({ id: "child", label: "Child" }, peer, () => {});
+    const renderer = testRender(editor.source, {
+      viewport: { columns: 110, rows: 50 },
+      actions: editor.actions,
+    });
+    const click = async (name: string) => {
+      assert.ok(
+        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+        name,
+      );
+      await renderer.user.idle();
+    };
+    try {
+      await waitForNativeWorkspace(
+        editor,
+        renderer,
+        () => {
+          const button = renderer.screen.queryByRole("button", { name: "Search profile settings" });
+          return !!button?.node && !button.node.state.disabled && metadataRead;
+        },
+        "configured model metadata",
+      );
+      const before = plainJson(base.resolveDraft("child"));
+      await click("Search profile settings");
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Search fields" }),
+          )
+        ).ok,
+      );
+      assert.ok((await renderer.user.fill("Requested")).ok);
+      await renderer.user.idle();
+      for (const [label, expected] of [
+        ["Requested model effort", "Requested model effort: high"],
+        ["Requested model thinking", "Requested model thinking: Unsupported for configured model"],
+        [
+          "Requested thinking budget",
+          "Requested thinking budget: Unsupported for configured model",
+        ],
+      ] as const) {
+        assert.ok(
+          (await renderer.user.clickTarget(renderer.screen.getByRole("listitem", { name: label })))
+            .ok,
+        );
+        await renderer.user.idle();
+        assert.ok(renderer.screen.captureText().includes(expected), renderer.screen.captureText());
+        assert.deepEqual(plainJson(base.resolveDraft("child")), before);
+      }
+      await click("Close search");
+      assert.deepEqual(effects, []);
+      assert.equal(base.hasUnsavedChanges("child"), false);
+    } finally {
+      assert.ok(renderer.dispose().ok);
+      editor.dispose();
+    }
+  },
+);

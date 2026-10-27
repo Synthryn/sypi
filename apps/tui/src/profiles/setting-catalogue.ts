@@ -42,6 +42,29 @@ export const PROFILE_SETTING_FIELDS = {
     { id: "credentialReference", label: "Credential reference", section: "authReferences" },
     { id: "modelReference", label: "Model reference", section: "authReferences" },
   ],
+  modelControls: [
+    {
+      id: "modelControls.effort",
+      key: "effort",
+      capabilityKey: "efforts",
+      label: "Requested model effort",
+      section: "authReferences",
+    },
+    {
+      id: "modelControls.thinking",
+      key: "thinking",
+      capabilityKey: "thinking",
+      label: "Requested model thinking",
+      section: "authReferences",
+    },
+    {
+      id: "modelControls.budget",
+      key: "budget",
+      capabilityKey: "budget",
+      label: "Requested thinking budget",
+      section: "authReferences",
+    },
+  ],
   instructions: {
     id: "instructions",
     label: "Profile instructions",
@@ -154,6 +177,7 @@ export const PROFILE_SETTING_DEFINITIONS: readonly ProfileSettingDefinition[] = 
   ...PROFILE_SETTING_FIELDS.indicators,
   ...PROFILE_SETTING_FIELDS.colors,
   ...PROFILE_SETTING_FIELDS.authReferences,
+  ...PROFILE_SETTING_FIELDS.modelControls,
   PROFILE_SETTING_FIELDS.instructions,
   ...PROFILE_SETTING_FIELDS.context,
   PROFILE_SETTING_FIELDS.contextPrompt,
