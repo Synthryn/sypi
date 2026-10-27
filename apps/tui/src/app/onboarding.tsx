@@ -8,11 +8,12 @@ import {
 } from "sytui";
 import { Button, Input, RichText, ScrollArea, Stack } from "@sytui/react";
 import { TextInputController, createActionBinding } from "sytui/ui";
-import type {
-  RemoteProfilePeerWithTransfer,
-  RemoteProfilePeerWithProviderBindings,
-  RemoteWorkspaceSnapshot,
-  RemoteProfilePeer,
+import {
+  PrivateRuntimeRpcError,
+  type RemoteProfilePeerWithTransfer,
+  type RemoteProfilePeerWithProviderBindings,
+  type RemoteWorkspaceSnapshot,
+  type RemoteProfilePeer,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { parsePortableCoreProfile } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import {
@@ -25,6 +26,11 @@ import { allocateNodeId } from "../presentation/node-id.ts";
 import { createModelBrowser } from "../providers/model-browser.tsx";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
 import { createPluginsPage, type PluginsPage } from "../plugins/plugins-page.tsx";
+
+// Invalid-params refusals are validated before anything is created, so they stay actionable.
+function refusedBeforeCreation(error: unknown): error is PrivateRuntimeRpcError {
+  return error instanceof PrivateRuntimeRpcError && error.code === -32602;
+}
 
 /** First-run presentation uses the same profile, model and authority APIs as Settings. */
 export function createOnboarding(options: {
@@ -129,9 +135,13 @@ export function createOnboarding(options: {
     let result: Awaited<ReturnType<typeof peer.createProfile>>;
     try {
       result = await peer.createProfile(starter ?? "Blank", starter);
-    } catch {
+    } catch (error) {
+      if (refusedBeforeCreation(error))
+        throw new Error(`Profile creation refused: ${error.message}. Nothing was created.`, {
+          cause: error,
+        });
       creationUnknown = true;
-      throw new Error(creationUnknownMessage);
+      throw new Error(creationUnknownMessage, { cause: error });
     }
     if (result.status !== "created")
       throw new Error("Profile creation was refused; choose a different name in Profiles.");
@@ -208,10 +218,15 @@ export function createOnboarding(options: {
     let imported: Awaited<ReturnType<typeof peer.importProfile>>;
     try {
       imported = await peer.importProfile(preview.document, "Imported", preview.servers);
-    } catch {
+    } catch (error) {
+      if (refusedBeforeCreation(error))
+        throw new Error(
+          `Import refused: ${error.message}. Nothing was created; cancel or fix the source.`,
+          { cause: error },
+        );
       creationUnknown = true;
       importPreview = undefined;
-      throw new Error(creationUnknownMessage);
+      throw new Error(creationUnknownMessage, { cause: error });
     }
     profileId = imported.profile.id;
     // Servers remain disabled until separately reviewed in MCP settings.

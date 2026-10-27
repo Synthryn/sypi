@@ -919,6 +919,15 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** The runtime answered with a JSON-RPC error, so the request's outcome is not a lost reply. */
+export class PrivateRuntimeRpcError extends Error {
+  readonly code: number;
+  constructor(message: string, code: number) {
+    super(message);
+    this.code = code;
+  }
+}
+
 export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSnapshot["queue"]> {
   if (
     !record(value) ||
@@ -2339,8 +2348,9 @@ export function createRemoteProfilePeer(
         assertCallFence();
         if (savedGeneration === savedCut && savedReadOrder === savedOrder) savedSidebar.clear();
       }
-      throw new Error(
+      throw new PrivateRuntimeRpcError(
         workspaceRequest ? "private runtime workspace unavailable" : envelope.error.message,
+        envelope.error.code,
       );
     }
     if (

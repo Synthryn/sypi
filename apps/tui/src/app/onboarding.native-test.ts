@@ -7,7 +7,10 @@ import test from "node:test";
 import { testRender } from "@sytui/testing";
 import { runPrivateNativeApplication } from "../main.tsx";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
-import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import {
+  createRemoteProfilePeer,
+  PrivateRuntimeRpcError,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
@@ -772,6 +775,97 @@ void test(
       if (renderer) assert.equal(renderer.dispose().ok, true);
       onboarding?.dispose();
       await service.close();
+    }
+  },
+);
+
+void test(
+  "first run keeps a definitive import refusal actionable",
+  { timeout: 20_000 },
+  async () => {
+    const service = await recordedServiceFixture("onboarding-refused", "client.runtime.open");
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-onboarding-refused-"));
+    let onboarding: ReturnType<typeof createOnboarding> | undefined;
+    let renderer: ReturnType<typeof testRender> | undefined;
+    try {
+      const file = join(root, "profile.json");
+      writeFileSync(
+        file,
+        JSON.stringify({
+          format: "sypi-core-profile",
+          version: 1,
+          appearance: { theme: "dark" },
+          instructions: { text: "Refused import" },
+          skills: {},
+        }),
+      );
+      const initial = await service.peer.openWorkspace();
+      let imports = 0;
+      const peer = Object.assign(Object.create(service.peer) as typeof service.peer, {
+        async importProfile() {
+          imports++;
+          throw new PrivateRuntimeRpcError("profile import revalidation failed", -32602);
+        },
+      });
+      onboarding = createOnboarding({
+        initial,
+        peer,
+        commandPeer: {
+          setCommandApprovalMode: async () => {
+            throw new Error("unexpected");
+          },
+        },
+        onFinish: () => {},
+      });
+      renderer = testRender(onboarding.source, {
+        viewport: { columns: 100, rows: 40 },
+        actions: onboarding.actions,
+      });
+      const view = renderer;
+      const click = async (name: string) =>
+        assert.ok(
+          (await view.user.clickTarget(view.screen.getByRole("button", { name }))).ok,
+          name,
+        );
+      await view.user.idle();
+      assert.ok(
+        (
+          await view.user.clickTarget(
+            view.screen.getByRole("textbox", { name: "Import file path" }),
+          )
+        ).ok,
+      );
+      assert.ok((await view.user.fill(file)).ok);
+      await click("Import file");
+      await waitForNativeWorkspace(
+        onboarding,
+        view,
+        () => view.screen.captureText().includes("Nothing committed"),
+        "import preview",
+      );
+      await click("Confirm import");
+      await waitForNativeWorkspace(
+        onboarding,
+        view,
+        () => view.screen.captureText().includes("Import refused"),
+        "import refusal",
+      );
+      assert.doesNotMatch(view.screen.captureText(), /outcome unknown/u);
+      await click("Cancel import");
+      await waitForNativeWorkspace(
+        onboarding,
+        view,
+        () => !!view.screen.queryByRole("button", { name: "General" }),
+        "choices restored",
+      );
+      for (const name of ["Blank", "Import file"])
+        assert.ok(view.screen.getByRole("button", { name }));
+      assert.equal(imports, 1);
+    } finally {
+      if (renderer) assert.equal(renderer.dispose().ok, true);
+      onboarding?.dispose();
+      await service.close();
+      rmSync(root, { recursive: true, force: true });
     }
   },
 );
