@@ -868,47 +868,39 @@ export class ProfileDraftCatalog {
   }
 
   getContextSourceKind(clientId: string, profileId: string): SectionSource["kind"] | undefined {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    const draft = this.#draftRecord(clientId, profileId)?.draft;
-    const entry = this.#profiles.get(profileId);
-    const source =
-      draft?.sections.context?.source ??
-      (entry?.status === "available" ? entry.definition.sections.context?.source : undefined);
-    return draft || entry?.status === "available" ? (source?.kind ?? "none") : undefined;
+    return this.#effectiveSource(clientId, profileId, "context")?.kind;
   }
 
   getContextFollowSourceId(clientId: string, profileId: string): string | undefined {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    const draft = this.#draftRecord(clientId, profileId)?.draft;
-    const entry = this.#profiles.get(profileId);
-    const source =
-      draft?.sections.context?.source ??
-      (entry?.status === "available" ? entry.definition.sections.context?.source : undefined);
+    const source = this.#effectiveSource(clientId, profileId, "context");
     return source?.kind === "follow" ? source.profileId : undefined;
   }
 
   getSkillsSourceKind(clientId: string, profileId: string): SectionSource["kind"] | undefined {
-    this.#checkId(clientId, "client");
-    this.#checkId(profileId, "profile");
-    const draft = this.#draftRecord(clientId, profileId)?.draft;
-    const entry = this.#profiles.get(profileId);
-    const source =
-      draft?.sections.skills?.source ??
-      (entry?.status === "available" ? entry.definition.sections.skills?.source : undefined);
-    return draft || entry?.status === "available" ? (source?.kind ?? "none") : undefined;
+    return this.#effectiveSource(clientId, profileId, "skills")?.kind;
   }
 
   getSkillsFollowSourceId(clientId: string, profileId: string): string | undefined {
+    const source = this.#effectiveSource(clientId, profileId, "skills");
+    return source?.kind === "follow" ? source.profileId : undefined;
+  }
+
+  /** Mirrors #resolve: an open draft replaces the saved sections instead of falling back to them. */
+  #effectiveSource(
+    clientId: string,
+    profileId: string,
+    section: "context" | "skills",
+  ): SectionSource | undefined {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     const draft = this.#draftRecord(clientId, profileId)?.draft;
     const entry = this.#profiles.get(profileId);
-    const source =
-      draft?.sections.skills?.source ??
-      (entry?.status === "available" ? entry.definition.sections.skills?.source : undefined);
-    return source?.kind === "follow" ? source.profileId : undefined;
+    const sections = draft
+      ? draft.sections
+      : entry?.status === "available"
+        ? entry.definition.sections
+        : undefined;
+    return sections ? (sections[section]?.source ?? { kind: "none" }) : undefined;
   }
 
   setAppearanceFollowSource(

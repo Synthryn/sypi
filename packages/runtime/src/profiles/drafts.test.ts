@@ -847,3 +847,44 @@ it("profile instructions follow freeze detach and remain captured at admission",
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it("open Skills draft reports its own source after another client saves a follow source", () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        "parent",
+        available("parent", "Parent", "saved:parent", {
+          skills: { local: { selectedSkillIds: ["review"] } },
+        }),
+      ],
+      ["child", available("child", "Child", "saved:child", {})],
+    ]),
+    schemas: { ...schemas, authReferences: { kind: "object", fields: {} } },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  catalog.openDraft("editor", "child");
+  catalog.openDraft("other", "child");
+  catalog.updateDraft("other", "child", {
+    skills: { source: { kind: "follow", profileId: "parent", section: "skills" } },
+  });
+  expect(catalog.saveDraft("other", "child").status).toBe("saved");
+  expect(
+    catalog.resolve("editor", "child").sections.skills.values["selectedSkillIds"],
+  ).toBeUndefined();
+  expect(catalog.getSkillsSourceKind("editor", "child")).toBe("none");
+  expect(catalog.getSkillsFollowSourceId("editor", "child")).toBeUndefined();
+  expect(catalog.resolve("fresh", "child").sections.skills.values["selectedSkillIds"]).toEqual([
+    "review",
+  ]);
+  expect(catalog.getSkillsSourceKind("fresh", "child")).toBe("follow");
+  expect(catalog.getSkillsFollowSourceId("fresh", "child")).toBe("parent");
+});

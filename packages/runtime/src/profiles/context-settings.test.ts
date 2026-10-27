@@ -146,3 +146,24 @@ it("Context source projection follows the current client draft instead of the sa
   expect(catalog.getContextSourceKind("fresh", "child")).toBe("snapshot");
   expect(catalog.getContextFollowSourceId("fresh", "child")).toBeUndefined();
 });
+
+it("open Context draft reports its own source after another client saves a follow source", () => {
+  const profiles = new Map([
+    ["parent", profile("parent", { context: { local: { warningThreshold: 76 } } })],
+    ["child", profile("child", {})],
+  ]);
+  const catalog = new ProfileDraftCatalog(input(profiles));
+  catalog.openDraft("editor", "child");
+  expect(catalog.getContextSourceKind("editor", "child")).toBe("none");
+  catalog.openDraft("other", "child");
+  catalog.updateDraft("other", "child", {
+    context: { source: { kind: "follow", profileId: "parent", section: "context" } },
+  });
+  expect(catalog.saveDraft("other", "child").status).toBe("saved");
+  // An open draft resolves from its own sections; the newer saved source is not effective for it.
+  expect(catalog.resolve("editor", "child").sections.context.values["warningThreshold"]).toBe(90);
+  expect(catalog.getContextSourceKind("editor", "child")).toBe("none");
+  expect(catalog.getContextFollowSourceId("editor", "child")).toBeUndefined();
+  expect(catalog.resolve("fresh", "child").sections.context.values["warningThreshold"]).toBe(76);
+  expect(catalog.getContextFollowSourceId("fresh", "child")).toBe("parent");
+});
