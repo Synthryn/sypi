@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -213,3 +213,65 @@ it("trusted profile transfer persists copies without activating bindings", async
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 15_000);
+
+function findProfilesDirectory(directory: string): string | undefined {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const path = join(directory, entry.name);
+    if (entry.name === "profiles") return path;
+    const nested = findProfilesDirectory(path);
+    if (nested) return nested;
+  }
+  return undefined;
+}
+
+it("import persistence failures are reported as uncertain, not refused", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-transfer-uncertain-"));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  let application: PrivateRuntimeApplication | undefined;
+  let connection: PrivateLocalConnection | undefined;
+  let locked: string | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+    const opened = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    connection = opened;
+    const rpc = async (method: string, params: Record<string, unknown>) =>
+      parseRpcEnvelope(
+        await opened.sendFrame(encodeRpcRequest(method, `uncertain-${method}`, params as never)),
+      );
+    await rpc("client.runtime.open", {});
+    const document = {
+      format: "sypi-core-profile",
+      version: 1,
+      appearance: { theme: "dark" },
+      instructions: { text: "Uncertain import" },
+      skills: {},
+    };
+    // Control: a malformed document is refused before any persistence.
+    expect(
+      await rpc("client.profile.import", { document: { format: "other" }, displayName: "Bad" }),
+    ).toMatchObject({
+      error: { code: -32602 },
+    });
+    const profiles = findProfilesDirectory(stateDirectory);
+    if (!profiles) throw new Error("profile store directory unavailable");
+    locked = profiles;
+    chmodSync(profiles, 0o500);
+    expect(await rpc("client.profile.import", { document, displayName: "Imported" })).toMatchObject(
+      {
+        error: { code: -32010 },
+      },
+    );
+  } finally {
+    if (locked) chmodSync(locked, 0o700);
+    await connection?.close();
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

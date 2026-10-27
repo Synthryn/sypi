@@ -7316,6 +7316,9 @@ export async function startPrivateRuntimeApplication(
             if (!importing) return response(call, { status: "ready", ...preview });
             if (typeof displayName !== "string")
               return rpcError(call, -32602, "invalid profile transfer request");
+            // Persistence can publish the profile and still throw during cleanup, so any
+            // exception from here on leaves the outcome uncertain rather than refused.
+            committedImport = true;
             const result = profileCatalog.createProfile(
               randomUUID(),
               displayName,
@@ -7323,7 +7326,6 @@ export async function startPrivateRuntimeApplication(
             );
             if (result.status !== "created")
               return rpcError(call, -32602, "profile import unavailable");
-            committedImport = true;
             await persistedProfileChanged();
             generatedConversationProfiles.add(result.profile.id);
             return response(call, {
