@@ -898,8 +898,10 @@ void test("next message destination change is disclosed before history is sent",
       family: "messages",
       model: "model-b",
     };
-    let current = destination;
+    const unknown: PrivateNextDestination = { profileId: execution.profileId, status: "unknown" };
+    let current: PrivateNextDestination = destination;
     const submitted: string[] = [];
+    let release: (() => void) | undefined;
     const { workspace, renderer } = composerWorkspace(
       mode,
       {},
@@ -909,24 +911,22 @@ void test("next message destination change is disclosed before history is sent",
         sendFrame: async (frame) => {
           const params = request(frame);
           submitted.push(params.payload.text);
+          if (params.payload.text === "delayed")
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
           return { status: "admitted", sequenceId: params.sequenceId };
         },
       },
     );
     const notice =
       /Next message switches from Responses · model-a to Messages · model-b; this conversation's history is sent to it/u;
+    const flat = () => renderer.screen.captureText().replace(/\s+/gu, " ");
     const rerender = async () => {
       assert.equal((await renderer.dispatchResize({ columns: 160, rows: 40 })).ok, true);
       await renderer.user.idle();
     };
-    try {
-      await rerender();
-      current = switched;
-      await rerender();
-      // No admission from this client yet: there is no prior destination to compare.
-      assert.doesNotMatch(renderer.screen.captureText(), /Next message switches/u);
-      current = destination;
-      await rerender();
+    const send = async (text: string) => {
       assert.equal(
         (
           await renderer.user.clickTarget(
@@ -935,20 +935,49 @@ void test("next message destination change is disclosed before history is sent",
         ).ok,
         true,
       );
-      assert.equal((await renderer.user.text("first request")).ok, true);
+      assert.equal((await renderer.user.text(text)).ok, true);
       assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
       await Promise.resolve();
       await renderer.user.idle();
-      assert.deepEqual(submitted, ["first request"]);
-      await rerender();
-      assert.doesNotMatch(renderer.screen.captureText(), /Next message switches/u);
+    };
+    try {
       current = switched;
       await rerender();
-      assert.match(renderer.screen.captureText().replace(/\s+/gu, " "), notice);
+      // No admission from this client yet: there is no prior destination to compare.
+      assert.doesNotMatch(flat(), /Next message switches/u);
       current = destination;
       await rerender();
-      assert.doesNotMatch(renderer.screen.captureText(), /Next message switches/u);
-      assert.deepEqual(submitted, ["first request"]);
+      await send("first request");
+      await rerender();
+      assert.doesNotMatch(flat(), /Next message switches/u);
+      current = switched;
+      await rerender();
+      assert.match(flat(), notice);
+      // Other workspace pages do not describe this conversation's next request.
+      await workspace.actions["workspace.recorded-identities"]?.();
+      await rerender();
+      assert.doesNotMatch(flat(), /Next message switches/u);
+      await workspace.actions["workspace.session"]?.();
+      await rerender();
+      assert.match(flat(), notice);
+      // The destination used is the one shown at submission, even if it changes before acknowledgment.
+      current = destination;
+      await rerender();
+      await send("delayed");
+      current = switched;
+      release?.();
+      await Promise.resolve();
+      await renderer.user.idle();
+      await rerender();
+      assert.match(flat(), notice);
+      // An admission whose destination was unknown leaves nothing truthful to compare.
+      current = unknown;
+      await rerender();
+      await send("unknown destination");
+      current = switched;
+      await rerender();
+      assert.doesNotMatch(flat(), /Next message switches/u);
+      assert.deepEqual(submitted, ["first request", "delayed", "unknown destination"]);
     } finally {
       assert.equal(renderer.dispose().ok, true);
       workspace.source.dispose();

@@ -913,6 +913,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let continuationNotice = activeStop ? continuationStatus(activeStop) : undefined;
   // Destinations used by this client's own admissions, per conversation history.
   const admittedDestinations = new Map<string, PrivateNextDestination>();
+  // Destination shown when each submission was sent; admission acknowledgments arrive later.
+  const submittedDestinations = new Map<string, PrivateNextDestination | undefined>();
   let stopRequest: StopRequest | undefined;
   let approvalTarget: StopTarget | undefined =
     approval && activeStop && approvalBelongsToStop(approval.execution, activeStop)
@@ -927,7 +929,24 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const mutateQueue = options.queuePeer?.mutateQueue;
   const shell = createRuntimeClientShell(
     options.initialSnapshot,
-    options.sendFrame,
+    (frame) => {
+      try {
+        const envelope = parseRpcEnvelope(frame);
+        if (envelope.kind === "request" && envelope.method === "client.session.submit") {
+          const params = envelope.params as Record<string, unknown> | undefined;
+          const sequenceId = params?.["sequenceId"];
+          if (typeof sequenceId === "string") {
+            submittedDestinations.set(sequenceId, currentNextDestination());
+            // Refused submissions are never acknowledged; keep only recent ones.
+            if (submittedDestinations.size > 64)
+              submittedDestinations.delete(submittedDestinations.keys().next().value ?? "");
+          }
+        }
+      } catch {
+        // Unparseable frames are the transport's to reject; they carry no destination.
+      }
+      return options.sendFrame(frame);
+    },
     options.presentationMode === "full",
     currentPalette,
     options.presentationMode ?? "full",
@@ -948,15 +967,20 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       return read?.state.profileId === runtimeSnapshot.profile.id ? read : undefined;
     },
     (admitted) => {
+      if (disposed) return;
+      if (submittedDestinations.has(admitted.submissionId)) {
+        const used = submittedDestinations.get(admitted.submissionId);
+        submittedDestinations.delete(admitted.submissionId);
+        // An unknown destination leaves nothing truthful to compare against.
+        if (used?.status === "configured")
+          admittedDestinations.set(historyKey(admitted.identity), used);
+        else admittedDestinations.delete(historyKey(admitted.identity));
+      }
       if (
-        disposed ||
         admitted.profileId !== runtimeSnapshot.profile.id ||
         !sameHistoryIdentity(admitted.identity, runtimeSnapshot.projection.identity)
       )
         return;
-      const admittedDestination = currentNextDestination();
-      if (admittedDestination?.status === "configured")
-        admittedDestinations.set(historyKey(admitted.identity), admittedDestination);
       const id = `user-${admitted.submissionId}`;
       if (runtimeSnapshot.transcript.some((entry) => entry.id === id)) return;
       const user = {
@@ -3868,13 +3892,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !pluginsPage &&
         !mcpSettingsOpen;
       const shownDestination = currentNextDestination();
-      const destinationNotice =
-        view === "session"
-          ? destinationChangeNotice(
-              admittedDestinations.get(historyKey(runtimeSnapshot.projection.identity)),
-              shownDestination,
-            )
-          : undefined;
+      const destinationNotice = sessionViewSelected
+        ? destinationChangeNotice(
+            admittedDestinations.get(historyKey(runtimeSnapshot.projection.identity)),
+            shownDestination,
+          )
+        : undefined;
       const selectedPalette = currentPalette();
       const showToolbarUsage = view === "session" && !recordedLibrary;
       const preferredToolbarGap =
