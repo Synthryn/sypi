@@ -83,6 +83,13 @@ Forced unsupported controls are rejected before transport, not silently dropped.
 An Anthropic thinking budget must also be below the configured output limit.
 These conservative definitions are UNVERIFIED-OFFLINE, not entitlement claims.
 
+The session toolbar shows the next message's destination (**Next: family · model**).
+After this client sends a message in a conversation, changing to a different
+family or model shows **Next message switches from … to …; this conversation's
+history is sent to it** until it is sent or the original destination returns.
+SyPi never switches destination silently; the comparison covers only messages
+this client sent in the current conversation since it started.
+
 Enable **Subscription usage** under profile Appearance and Save to include the
 current selected account's last timestamped quota observation when refreshing
 Usage. This is explicitly separate from the historical request's saved token

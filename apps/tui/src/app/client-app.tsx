@@ -739,6 +739,23 @@ function nextDestinationLabel(destination: PrivateNextDestination | undefined): 
   }
 }
 
+/**
+ * The runtime sends this conversation's history to whichever destination admits the next
+ * message, so a change from the destination this client last used here must be visible.
+ */
+export function destinationChangeNotice(
+  previous: PrivateNextDestination | undefined,
+  next: PrivateNextDestination | undefined,
+): string | undefined {
+  if (previous?.status !== "configured" || next?.status !== "configured") return undefined;
+  if (previous.family === next.family && previous.model === next.model) return undefined;
+  return `Next message switches from ${nextDestinationLabel(previous).slice(6)} to ${nextDestinationLabel(next).slice(6)}; this conversation's history is sent to it`;
+}
+
+function historyKey(identity: RuntimeClientSnapshot["projection"]["identity"]): string {
+  return JSON.stringify([identity.runtimeId, identity.historyId, identity.sessionId]);
+}
+
 function destinationForProfile(
   destination: PrivateNextDestination | undefined,
   profileId: string,
@@ -894,6 +911,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let lastCommandApprovalViewKey: string | undefined;
   let activeStop = options.initialStopTarget;
   let continuationNotice = activeStop ? continuationStatus(activeStop) : undefined;
+  // Destinations used by this client's own admissions, per conversation history.
+  const admittedDestinations = new Map<string, PrivateNextDestination>();
   let stopRequest: StopRequest | undefined;
   let approvalTarget: StopTarget | undefined =
     approval && activeStop && approvalBelongsToStop(approval.execution, activeStop)
@@ -935,6 +954,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !sameHistoryIdentity(admitted.identity, runtimeSnapshot.projection.identity)
       )
         return;
+      const admittedDestination = currentNextDestination();
+      if (admittedDestination?.status === "configured")
+        admittedDestinations.set(historyKey(admitted.identity), admittedDestination);
       const id = `user-${admitted.submissionId}`;
       if (runtimeSnapshot.transcript.some((entry) => entry.id === id)) return;
       const user = {
@@ -3287,6 +3309,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     return profile ? `${profile.label} (${profile.id})` : profileId;
   }
 
+  function currentNextDestination(): PrivateNextDestination | undefined {
+    if (!transportAvailable || runtimeSnapshot.connection !== "connected") return undefined;
+    const cached = options.nextDestinationForProfile?.(runtimeSnapshot.profile.id);
+    return options.nextDestinationForProfile && cached !== undefined
+      ? (cached ?? undefined)
+      : nextDestination;
+  }
   function continuationStatus(target: RemoteActiveStopTarget): string | undefined {
     if (sameHistoryIdentity(target.identity, runtimeSnapshot.projection.identity)) return undefined;
     return `Work continues under ${continuedProfileLabel(target.execution.profileId)}`;
@@ -3838,15 +3867,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !modelBrowser &&
         !pluginsPage &&
         !mcpSettingsOpen;
-      const cachedDestination = options.nextDestinationForProfile?.(runtimeSnapshot.profile.id);
-      const currentDestination = options.nextDestinationForProfile
-        ? cachedDestination === undefined
-          ? nextDestination
-          : (cachedDestination ?? undefined)
-        : nextDestination;
-      const shownDestination =
-        transportAvailable && runtimeSnapshot.connection === "connected"
-          ? currentDestination
+      const shownDestination = currentNextDestination();
+      const destinationNotice =
+        view === "session"
+          ? destinationChangeNotice(
+              admittedDestinations.get(historyKey(runtimeSnapshot.projection.identity)),
+              shownDestination,
+            )
           : undefined;
       const selectedPalette = currentPalette();
       const showToolbarUsage = view === "session" && !recordedLibrary;
@@ -3955,6 +3982,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         if (stopStatus)
           rows.push([toolbarText("stopStatus", displayAppearanceText(stopStatus, textDisplay))]);
         if (continuationNotice) rows.push([toolbarText("continuation", continuationNotice)]);
+        if (destinationNotice)
+          rows.push([
+            toolbarText("destinationChange", displayAppearanceText(destinationNotice, textDisplay)),
+          ]);
         if (
           view === "session" &&
           showContextUsage &&
@@ -4358,6 +4389,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               <Text
                 text={displayAppearanceText(stopStatus, palette.textDisplay)}
                 {...stopStatusPaint}
+              />
+            ) : null,
+            destinationChange: destinationNotice ? (
+              <Text
+                text={displayAppearanceText(destinationNotice, palette.textDisplay)}
+                tone="accent"
+                {...(mode === "full" ? { style: { layout: toolbarButtonLayout } } : {})}
               />
             ) : null,
             continuation: continuationNotice ? (

@@ -5,7 +5,12 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
-import { createClientWorkspace, type WorkspaceUiOptions } from "./client-app.tsx";
+import type { PrivateNextDestination } from "../../../../packages/protocol/src/provider-destination.ts";
+import {
+  createClientWorkspace,
+  type ClientWorkspaceOptions,
+  type WorkspaceUiOptions,
+} from "./client-app.tsx";
 import { parsePrivateNativeArguments } from "../main.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 import {
@@ -612,6 +617,7 @@ for (const presentation of ["full", "minimal"] as const) {
 function composerWorkspace(
   presentationMode: "full" | "minimal",
   preferences: Pick<WorkspaceUiOptions, "submitKey" | "composerHeight"> = {},
+  overrides: Partial<Pick<ClientWorkspaceOptions, "sendFrame" | "nextDestinationForProfile">> = {},
 ) {
   const initial = capture();
   const catalog = new ProfileDraftCatalog({
@@ -665,6 +671,7 @@ function composerWorkspace(
     ...(preferences.composerHeight === undefined
       ? {}
       : { composerHeight: preferences.composerHeight }),
+    ...overrides,
   });
   const renderer = testRender(workspace.source, {
     viewport: { columns: 120, rows: 40 },
@@ -877,3 +884,74 @@ void test(
     }
   },
 );
+
+void test("next message destination change is disclosed before history is sent", async () => {
+  for (const mode of ["full", "minimal"] as const) {
+    const destination: PrivateNextDestination = {
+      profileId: execution.profileId,
+      status: "configured",
+      family: "responses",
+      model: "model-a",
+    };
+    const switched: PrivateNextDestination = {
+      ...destination,
+      family: "messages",
+      model: "model-b",
+    };
+    let current = destination;
+    const submitted: string[] = [];
+    const { workspace, renderer } = composerWorkspace(
+      mode,
+      {},
+      {
+        nextDestinationForProfile: (profileId) =>
+          profileId === execution.profileId ? current : undefined,
+        sendFrame: async (frame) => {
+          const params = request(frame);
+          submitted.push(params.payload.text);
+          return { status: "admitted", sequenceId: params.sequenceId };
+        },
+      },
+    );
+    const notice =
+      /Next message switches from Responses · model-a to Messages · model-b; this conversation's history is sent to it/u;
+    const rerender = async () => {
+      assert.equal((await renderer.dispatchResize({ columns: 160, rows: 40 })).ok, true);
+      await renderer.user.idle();
+    };
+    try {
+      await rerender();
+      current = switched;
+      await rerender();
+      // No admission from this client yet: there is no prior destination to compare.
+      assert.doesNotMatch(renderer.screen.captureText(), /Next message switches/u);
+      current = destination;
+      await rerender();
+      assert.equal(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Message input" }),
+          )
+        ).ok,
+        true,
+      );
+      assert.equal((await renderer.user.text("first request")).ok, true);
+      assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
+      await Promise.resolve();
+      await renderer.user.idle();
+      assert.deepEqual(submitted, ["first request"]);
+      await rerender();
+      assert.doesNotMatch(renderer.screen.captureText(), /Next message switches/u);
+      current = switched;
+      await rerender();
+      assert.match(renderer.screen.captureText().replace(/\s+/gu, " "), notice);
+      current = destination;
+      await rerender();
+      assert.doesNotMatch(renderer.screen.captureText(), /Next message switches/u);
+      assert.deepEqual(submitted, ["first request"]);
+    } finally {
+      assert.equal(renderer.dispose().ok, true);
+      workspace.source.dispose();
+    }
+  }
+});
