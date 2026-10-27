@@ -4,11 +4,15 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   constants as fsConstants,
+  closeSync,
   copyFileSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  realpathSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +36,25 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 function fail(message) {
   throw new Error(message);
+}
+
+function isSetupMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+export function readSetupInput(path, encoding) {
+  const fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK);
+  try {
+    if (!fstatSync(fd).isFile()) fail(`refusing non-regular setup input: ${path}`);
+    return readFileSync(fd, encoding);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function sha256(bytes) {
@@ -62,10 +85,10 @@ function bundleArgument(args) {
 
 function verifyBundle(bundle) {
   const manifestPath = join(bundle, "manifest.json");
-  const manifestBytes = readFileSync(manifestPath);
+  const manifestBytes = readSetupInput(manifestPath);
   if (sha256(manifestBytes) !== MANIFEST_SHA256) fail("manifest.json SHA-256 does not match pin");
   if (
-    readFileSync(`${manifestPath}.sha256`, "utf8").trim() !== `${MANIFEST_SHA256}  manifest.json`
+    readSetupInput(`${manifestPath}.sha256`, "utf8").trim() !== `${MANIFEST_SHA256}  manifest.json`
   ) {
     fail("manifest.json.sha256 does not match pin");
   }
@@ -87,7 +110,7 @@ function verifyBundle(bundle) {
     seen.add(entry.name);
 
     const archivePath = join(bundle, entry.archive);
-    const bytes = readFileSync(archivePath);
+    const bytes = readSetupInput(archivePath);
     if (bytes.byteLength !== entry.bytes || sha256(bytes) !== entry.sha256) {
       fail(`SyTUI archive does not match manifest: ${entry.archive}`);
     }
@@ -121,7 +144,7 @@ function materialize(bundle, manifest) {
     const destination = join(target, entry.archive.slice("packages/".length));
     if (existsSync(destination)) {
       if (!lstatSync(destination).isFile()) fail(`refusing to overwrite non-file: ${destination}`);
-      const existing = readFileSync(destination);
+      const existing = readSetupInput(destination);
       if (existing.byteLength !== entry.bytes || sha256(existing) !== entry.sha256) {
         fail(`refusing to overwrite a different prepared archive: ${destination}`);
       }
@@ -132,16 +155,18 @@ function materialize(bundle, manifest) {
   return target;
 }
 
-try {
-  checkRuntime();
-  const bundle = bundleArgument(process.argv.slice(2));
-  const manifest = verifyBundle(bundle);
-  const target = materialize(bundle, manifest);
-  console.log(
-    `setup: verified SyTUI ${SOURCE_REVISION}; prepared ${MATERIALIZED.size} pinned archives`,
-  );
-  console.log(`setup: ${resolve(target)}`);
-} catch (error) {
-  console.error(`setup: ${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = 1;
+if (isSetupMain()) {
+  try {
+    checkRuntime();
+    const bundle = bundleArgument(process.argv.slice(2));
+    const manifest = verifyBundle(bundle);
+    const target = materialize(bundle, manifest);
+    console.log(
+      `setup: verified SyTUI ${SOURCE_REVISION}; prepared ${MATERIALIZED.size} pinned archives`,
+    );
+    console.log(`setup: ${resolve(target)}`);
+  } catch (error) {
+    console.error(`setup: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
 }
