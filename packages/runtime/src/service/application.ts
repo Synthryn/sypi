@@ -3370,10 +3370,12 @@ export async function startPrivateRuntimeApplication(
     return undefined;
   };
   const fileApprovalCeiling = (
-    target: Pick<ManagedFileApprovalRequest, "grantId" | "resourcePath">,
+    target: Pick<ManagedFileApprovalRequest, "grantId" | "resourcePath" | "ceilingGrantId">,
     operation: PrivateRuntimeApprovalOperation,
   ): string | undefined => {
     if (!target.grantId.startsWith("consent:")) return target.grantId;
+    // The tool names the grant it actually used (e.g. a Skill's admitting grant).
+    if (target.ceilingGrantId !== undefined) return target.ceilingGrantId;
     const permission = operation === "read" ? "read" : operation === "edit" ? "edit" : "write";
     return filePolicy.grants.find((grant) => {
       const directory = resolve(workspaceDirectory, grant.directory);

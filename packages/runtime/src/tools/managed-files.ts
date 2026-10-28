@@ -47,6 +47,8 @@ export interface ManagedFileApprovalRequest {
   readonly callId: string;
   readonly execution: ManagedFileExecution;
   readonly grantId: string;
+  /** Configured grant that bounds a consent request; revoking it settles the approval. */
+  readonly ceilingGrantId?: string;
   readonly path: string;
   readonly workspaceRoot: string;
   readonly resourcePath: string;
@@ -1617,6 +1619,7 @@ export async function createManagedFileTools(input: {
             callId,
             execution,
             grantId: grant.id,
+            ceilingGrantId: consentGrants.get(grant.id)?.base.id ?? grant.id,
             path: resource.relativePath,
             workspaceRoot: root,
             resourcePath: resource.path,
