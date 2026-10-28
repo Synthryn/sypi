@@ -3930,8 +3930,18 @@ export async function startPrivateRuntimeApplication(
               registrationId: binding.registrationId,
               expectedRevision: binding.revision,
             });
-            if (!descriptor) throw new Error("captured child customization is unavailable");
-            return descriptor.kind === "transforming-hook" &&
+            // Layout selections are presentation only and are not retained for execution.
+            const layout = admitted.customization?.layout.some((slot) =>
+              slot.contents.some(
+                (selector) =>
+                  selector.origin === binding.key.origin &&
+                  selector.packageId === binding.key.packageId &&
+                  selector.contributionId === binding.key.contributionId,
+              ),
+            );
+            if (!descriptor && !layout)
+              throw new Error("captured child customization is unavailable");
+            return descriptor?.kind === "transforming-hook" &&
               descriptor.phase !== "tool.after_result"
               ? [reference]
               : [];
