@@ -290,6 +290,46 @@ it("staged activation reuses only reviewed bytes from the current graph", async 
   }
 });
 
+it("same-digest executable refresh fences non-concurrent old writers", async () => {
+  const f = fixture();
+  const registry = new PluginGenerationRegistry();
+  try {
+    Object.assign(f.manifest, { entry: { kind: "process", command: "node", args: [] } });
+    writeFileSync(join(f.workspaceDirectory, "plugin-manifest.json"), JSON.stringify(f.manifest));
+    const input = f.input();
+    const generations = {
+      registry,
+      bindings: () => [],
+      stateIdentity: () => join(f.root, "state"),
+    };
+    const first = await activateLocalGraph(f.store, { ...input, generations });
+    const installed = first.graph.packages[0];
+    const approval = input.packages[0];
+    if (!installed || !approval) throw new Error("installed package missing");
+    const writer = registry.acquire(
+      first.graph.revision,
+      "state-writer",
+      "old executable",
+      generations.stateIdentity(),
+    );
+    const refresh = {
+      ...input,
+      packages: [{ ...installed, approvalReceipt: approval.approvalReceipt }],
+      generations,
+    };
+    try {
+      await expect(activateLocalGraph(f.store, refresh)).rejects.toThrow("old executable");
+      expect(registry.current().graph.revision).toBe(first.graph.revision);
+    } finally {
+      writer.release();
+    }
+    const next = await activateLocalGraph(f.store, refresh);
+    expect(next.graph.revision).not.toBe(first.graph.revision);
+  } finally {
+    f.cleanup();
+  }
+});
+
 it("old invocation retains generation while new admission selects its replacement", async () => {
   const f = fixture();
   try {

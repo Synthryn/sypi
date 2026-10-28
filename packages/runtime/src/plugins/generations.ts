@@ -109,7 +109,8 @@ export class PluginGenerationRegistry {
     for (const binding of this.prepared.get(generation)?.bindings ?? [])
       this.frozenInstances.delete(binding.instance.instanceId);
     this.prepared.delete(generation);
-    this.preparedWriters.delete(generation);
+    const writers = this.preparedWriters.get(generation);
+    if (writers && writers.leases.size === 0) this.preparedWriters.delete(generation);
     this.contracts.delete(generation);
   }
   freeze(instance: PluginHostInstance, descriptors: readonly ContributionDescriptor[]): void {
@@ -291,6 +292,12 @@ export class PluginGenerationRegistry {
       }
     }
     if (!entry) throw new Error("unknown generation");
+    if (
+      purpose === "state-writer" &&
+      !this.entries.has(generation) &&
+      !this.prepared.has(generation)
+    )
+      throw new Error("generation discarded with unresolved writers");
     if (entry.retired) throw new Error("generation retired");
     if (stateIdentity) stateIdentity = resolvePath(stateIdentity);
     if (purpose === "state-writer" && !stateIdentity)
@@ -318,6 +325,8 @@ export class PluginGenerationRegistry {
         entry.references.set(purpose, (entry.references.get(purpose) ?? 1) - 1);
         if (purpose === "state-writer") for (const resolve of entry.writerWaiters) resolve();
         for (const resolve of entry.drainWaiters) resolve();
+        if (!entry.leases.size && !this.prepared.has(generation))
+          this.preparedWriters.delete(generation);
       },
     };
   }
@@ -381,9 +390,13 @@ export class PluginGenerationRegistry {
     stateIdentity = resolvePath(stateIdentity);
     if (this.fences.has(stateIdentity)) throw new Error("state migration in progress");
     this.migrating++;
-    const entries = [...this.entries.entries()].filter(([, entry]) => !entry.retired);
+    const entries = [...this.entries, ...this.preparedWriters].filter(
+      ([, entry]) => !entry.retired,
+    );
     this.fences.set(stateIdentity, new Set(entries.map(([id]) => id)));
-    const retained = entries.map(([id]) => this.acquire(id, "resource", "state migration"));
+    const retained = entries
+      .filter(([id]) => this.entries.has(id))
+      .map(([id]) => this.acquire(id, "resource", "state migration"));
     let released = false;
     const release = (published = false) => {
       if (released) return;

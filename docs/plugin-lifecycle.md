@@ -56,6 +56,9 @@ quiescence refuses the update, releases the fence and leaves the old graph usabl
 Private document publication (including legacy ownership attribution) holds a
 writer lease through publication. An executable can write its state directory at
 any time, so it holds a writer lease until its owned process tree is reconciled.
+The same rule applies when refreshing an executable with unchanged bytes: a fresh
+instance is still a new writer. Failed candidate cleanup retains its writer
+ownership and blocks quiescence and new readiness until cleanup is reconciled.
 Consequently a running executable normally prevents a non-concurrent replacement;
 SyPi does not stop admitted work or migrate data to force that update through.
 Initial installs and packages without a previous state declaration need no fence.
@@ -82,8 +85,15 @@ they never free reservations merely to make the next graph fit.
 Declared-mode installation consent creates exact capability grants for the approving
 session's original profile in the canonical runtime-home journal. Effects require
 both a manifest declaration and a current grant, within any explicit profile
-ceiling; epoch changes invalidate already admitted actions. Another profile does
-not inherit install consent.
+ceiling. Adding replacement grants preserves already authorized declared state
+actions; explicit revocation still fences admitted actions even when their own
+grant remains active. Another profile does not inherit install consent.
+Approval stages the originating profile's enablement for readiness without
+persisting it. After readiness, capability grants publish in one journal transaction,
+then profile enablement publishes. Refused publication restores the original profile
+configuration and withdraws only this approval's grants; compensating revocations
+retain their audit receipts. This is failure consistency, not cross-file power-loss
+atomicity or rollback of arbitrary plugin effects.
 Inherit-profile installation creates no grants. Eligible effects without a matching
 remembered grant prepare without side effects and raise
 `runtime.plugin.approval.pending` for the original admitted profile. Only a trusted

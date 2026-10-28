@@ -45,6 +45,7 @@ import {
 } from "../plugins/effects.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
 import { pluginStateWriterIdentity } from "../plugins/state-migration.ts";
+import { InstallReceiptStore } from "../plugins/install-receipts.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";
 import {
   activatePluginFixture,
@@ -339,6 +340,7 @@ async function managedFixture(
   lifecycleObservers = false,
   consentEffects = false,
   modelTools = false,
+  profileEnablement = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-management-")));
   const workspace = join(root, "workspace");
@@ -485,6 +487,22 @@ async function managedFixture(
       request: (target) => new Promise((settle) => consentRequests.push({ target, settle })),
     },
     profiles: () => profiles,
+    ...(profileEnablement
+      ? {
+          enableProfile: (profileId: string, origin: string, packageId: string) => {
+            const profile = profiles.find((item) => item.profileId === profileId);
+            if (!profile) throw new Error("profile missing");
+            const previous = profile.packages;
+            profile.packages = [
+              ...previous.filter((item) => item.origin !== origin || item.packageId !== packageId),
+              { origin, packageId, enabled: true },
+            ];
+            return () => {
+              profile.packages = previous;
+            };
+          },
+        }
+      : {}),
     activate() {},
   });
   const management = new PrivatePluginManagement({
@@ -609,12 +627,10 @@ it.each([
           const artifact = replacement("managed", { schema, concurrentGenerationWrites });
           const update = await management.review("user", artifact.artifactPath, artifact.sha256);
           try {
-            const outcome = await management
-              .approve("user", update.reviewId, refusal ? "profile" : undefined)
-              .then(
-                () => null,
-                (error: unknown) => (error instanceof Error ? error.message : String(error)),
-              );
+            const outcome = await management.approve("user", update.reviewId, "profile").then(
+              () => null,
+              (error: unknown) => (error instanceof Error ? error.message : String(error)),
+            );
             expect(outcome === null).toBe(refusal === null);
             expect(outcome ?? "").toContain(refusal ?? "");
             expect(management.list().generation === oldGeneration).toBe(refusal !== null);
@@ -674,6 +690,79 @@ it.each([
     } finally {
       started.mockRestore();
     }
+  },
+);
+
+it.each(["readiness", "second capability", "publication"] as const)(
+  "refused approval leaves permissions and profile enablement unchanged after %s failure",
+  async (failure) => {
+    await managedFixture(
+      async ({ management, journal, profiles, artifactPath, sha256 }) => {
+        const profile = profiles[0];
+        if (!profile) throw new Error("profile missing");
+        const configured = profile.packages[0];
+        if (!configured) throw new Error("profile package missing");
+        configured.enabled = false;
+        const previousPackages = structuredClone(profile.packages);
+        const previousAuthority = await journal.grants.read(profile.profileId);
+        const review = await management.review("user", artifactPath, sha256);
+        const generation = management.list().generation;
+        const approve = journal.grants.approve.bind(journal.grants);
+        const batch = vi.spyOn(journal.grants, "approve");
+        const publication = vi.spyOn(InstallReceiptStore.prototype, "commit");
+        if (failure === "publication")
+          publication.mockImplementation(() => {
+            throw new Error("publication injection");
+          });
+        const start = ProcessPluginHost.start.bind(ProcessPluginHost);
+        let started = 0;
+        const hosts = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (input) => {
+          if (failure === "readiness" && ++started === 2) throw new Error("readiness injection");
+          return start(input);
+        });
+        if (failure === "second capability")
+          batch.mockImplementation((offers, createdAt) => {
+            const second = offers[1];
+            if (!second) throw new Error("second capability missing");
+            return approve(
+              offers.map((offer, index) => (index === 1 ? { ...second, grantId: "" } : offer)),
+              createdAt,
+            );
+          });
+        try {
+          await expect(
+            management.approve("user", review.reviewId, profile.profileId),
+          ).rejects.toThrow(
+            failure === "second capability"
+              ? "invalid grant authority record"
+              : `${failure} injection`,
+          );
+          const authority = await journal.grants.read(profile.profileId);
+          expect(authority.grants.filter((grant) => grant.status === "active")).toEqual(
+            previousAuthority.grants,
+          );
+          expect(authority.grants).toHaveLength(
+            failure === "publication" ? (batch.mock.calls[0]?.[0].length ?? -1) : 0,
+          );
+          expect(authority.epoch).toBe(
+            failure === "publication" ? authority.grants.length * 2 : previousAuthority.epoch,
+          );
+          expect(authority.incarnation).toBe(previousAuthority.incarnation);
+          expect(profile.packages).toEqual(previousPackages);
+          expect(management.list().generation).toBe(generation);
+          expect(batch).toHaveBeenCalledTimes(failure === "readiness" ? 0 : 1);
+        } finally {
+          publication.mockRestore();
+          batch.mockRestore();
+          hosts.mockRestore();
+        }
+      },
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
   },
 );
 it("three sequential installs and repeated enable save refreshes retire drained hosts within capacity", async () => {
@@ -1957,6 +2046,7 @@ it("production lifecycle observations deliver activation and deactivation with t
       const unlisten = runtime.events.listen((event) => captured.push(event));
       try {
         const profile = profiles[0];
+        profiles.splice(1);
         if (!profile) throw new Error("profile missing");
         profile.config = { admitted: true };
         const review = await management.review("user", artifactPath, sha256);

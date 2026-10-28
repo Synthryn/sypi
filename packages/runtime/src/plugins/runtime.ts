@@ -8,6 +8,8 @@ import {
   type AuthoritySnapshot,
   type GrantStore,
   type GrantSelector,
+  type ConsentOffer,
+  type ConsentReceipt,
 } from "../permissions/grants.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type {
@@ -105,12 +107,14 @@ const selector = (
   destinationId: "install",
   revision: digest,
 });
+// Every persistent grant adds one epoch; only revocations advance the remainder.
+const revocationEpoch = (snapshot: AuthoritySnapshot) => snapshot.epoch - snapshot.grants.length;
 /** Starts only user-approved staged entries; no optional package imports or ambient environment. */
 export function createPluginRuntime(input: {
   stateDirectory: string;
   workspaceDirectory: string;
   runtimeId: string;
-  enableProfile?(profileId: string, origin: string, packageId: string): void;
+  enableProfile?(profileId: string, origin: string, packageId: string): () => void;
   profiles(): readonly PluginRuntimeProfile[];
   grants?: GrantStore;
   credentials?: NetworkCredentialResolver;
@@ -155,6 +159,10 @@ export function createPluginRuntime(input: {
   const endedHosts = new WeakSet<ProcessPluginHost>();
   const disabled = new Set<string>();
   const disableFailures = new Map<string, string[]>();
+  const approvingProfiles = new Map<
+    string,
+    { profileId: string; origin: string; packageId: string }
+  >();
   const retirementFailures = new Map<string, { instance: PluginHostInstance; failure: string }>();
   const removing = new Map<string, GraphRevision["packages"][number]>();
   const enabled = (instance: PluginHostInstance) =>
@@ -216,6 +224,24 @@ export function createPluginRuntime(input: {
                 if (args[0].kind === "model.request" || args[0].kind === "tool.call")
                   return Promise.resolve({ epoch: args[2], current: () => true });
                 if (!consent) throw new EffectRefusal("not-authorized");
+                const [effect, context] = args;
+                if (
+                  context.occurrence.permissionMode === "declared" &&
+                  effect.kind !== "network.request"
+                ) {
+                  const profileId = context.occurrence.instance.profileId;
+                  const snapshot = authority(profileId);
+                  return Promise.resolve({
+                    epoch: revocationEpoch(snapshot),
+                    current: () => {
+                      const fresh = authority(profileId);
+                      return (
+                        fresh.incarnation === snapshot.incarnation &&
+                        revocationEpoch(fresh) === revocationEpoch(snapshot)
+                      );
+                    },
+                  });
+                }
                 return pluginConsentPreparation(
                   consent.enforcement,
                   (request, signal) => consent.request(request, signal),
@@ -239,7 +265,10 @@ export function createPluginRuntime(input: {
             .profiles()
             .find((item) => item.profileId === occurrence.instance.profileId);
           return {
-            epoch: snapshot.epoch,
+            epoch:
+              occurrence.permissionMode === "declared" && effect.kind !== "network.request"
+                ? revocationEpoch(snapshot)
+                : snapshot.epoch,
             allowed:
               (enabled(occurrence.instance) ||
                 dispatcher.retainsLoop(occurrence.instance.instanceId)) &&
@@ -322,17 +351,28 @@ export function createPluginRuntime(input: {
       ({ instance }) => instance.generation === graph.revision,
     );
     for (const { host } of targets) host.fence();
-    await Promise.all(
+    const results = await Promise.allSettled(
       targets.map(async ({ host, instance }) => {
-        await host.shutdown("failed");
+        const result = await host.shutdown("failed");
+        if (!["complete", "not_started"].includes(result.cleanup.status)) {
+          const failure = `candidate host cleanup ${result.cleanup.status}`;
+          retirementFailures.set(instance.instanceId, { instance, failure });
+          throw new Error(failure);
+        }
         hosts.delete(instance.instanceId);
         dispatcher.unbind(instance.instanceId);
         removal.unbind(instance.instanceId);
       }),
     );
     generations.discard(graph.revision);
+    const failures = results.flatMap((result) =>
+      result.status === "rejected" ? [result.reason] : [],
+    );
+    if (failures.length) throw new AggregateError(failures, "candidate cleanup incomplete");
   };
   const ready = async (graph: GraphRevision, resources: ActivationResources) => {
+    if (retirementFailures.size)
+      throw new Error([...retirementFailures.values()].map(({ failure }) => failure).join("; "));
     // Process supervision is unused until an installed graph needs readiness.
     const [{ ProcessPluginHost }, { PluginHostReservationModel, PLUGIN_HOST_MODEL_CAPACITY }] =
       await Promise.all([import("./process-host.ts"), import("./host-state.ts")]);
@@ -352,13 +392,18 @@ export function createPluginRuntime(input: {
       .flatMap(({ review }) =>
         input
           .profiles()
-          .filter((profile) =>
-            profile.packages.some(
-              (item) =>
-                item.origin === review.manifest.identity.origin &&
-                item.packageId === review.manifest.identity.id &&
-                item.enabled,
-            ),
+          .filter(
+            (profile) =>
+              profile.profileId ===
+                approvingProfiles.get(
+                  packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                )?.profileId ||
+              profile.packages.some(
+                (item) =>
+                  item.origin === review.manifest.identity.origin &&
+                  item.packageId === review.manifest.identity.id &&
+                  item.enabled,
+              ),
           )
           .map((profile) => ({
             instance: {
@@ -492,7 +537,12 @@ export function createPluginRuntime(input: {
             contributionMode: portableContributionMode,
             contributions: {
               registry,
-              eligible: () => enabled(binding.instance),
+              eligible: () =>
+                enabled(binding.instance) ||
+                (generations.isPrepared(binding.instance.generation) &&
+                  approvingProfiles.get(
+                    packageKey(binding.instance.package.origin, binding.instance.package.id),
+                  )?.profileId === binding.instance.profileId),
               associated: () => true,
             },
             captureOccurrence: (scope, deadline) =>
@@ -564,42 +614,66 @@ export function createPluginRuntime(input: {
       );
     },
     async approvePermissions(review, receipt, user, profileId) {
-      input.enableProfile?.(
-        profileId,
-        review.manifest.identity.origin,
-        review.manifest.identity.id,
-      );
-      if (review.manifest.permissionMode === "inherit-profile") return;
-      if (!input.grants) throw new Error("grant store unavailable");
       const profile = input.profiles().find((item) => item.profileId === profileId);
       if (!profile) throw new Error("approving profile unavailable");
-      for (const capability of review.manifest.requestedCapabilities) {
-        const snapshot = await input.grants.read(profileId);
-        const offer = {
-          approvalId: randomUUID(),
-          consentId: receipt,
-          profileId,
-          workspaceId,
-          incarnation: snapshot.incarnation,
-          expectedEpoch: snapshot.epoch,
-          userOrigin: user,
-          executionId: receipt,
-          configRevision: profile.configRevision,
-          operationDigest: review.sha256,
-          riskRevision: review.sha256,
-          scope: { kind: "workspace" as const, workspaceId },
-          selector: selector(
-            review.manifest.identity.origin,
-            review.manifest.identity.id,
-            review.sha256,
-            capability,
-          ),
-          grantId: randomUUID(),
-          highRiskConfirmed: true,
-        };
-        await input.grants.offer(offer);
-        await input.grants.resolve(offer, "workspace", new Date().toISOString());
+      const grants = input.grants;
+      const offers: ConsentOffer[] = [];
+      if (review.manifest.permissionMode !== "inherit-profile") {
+        if (!grants) throw new Error("grant store unavailable");
+        const snapshot = await grants.read(profileId);
+        for (const capability of review.manifest.requestedCapabilities)
+          offers.push({
+            approvalId: randomUUID(),
+            consentId: receipt,
+            profileId,
+            workspaceId,
+            incarnation: snapshot.incarnation,
+            expectedEpoch: snapshot.epoch,
+            userOrigin: user,
+            executionId: receipt,
+            configRevision: profile.configRevision,
+            operationDigest: review.sha256,
+            riskRevision: review.sha256,
+            scope: { kind: "workspace", workspaceId },
+            selector: selector(
+              review.manifest.identity.origin,
+              review.manifest.identity.id,
+              review.sha256,
+              capability,
+            ),
+            grantId: randomUUID(),
+            highRiskConfirmed: true,
+          });
       }
+      const key = packageKey(review.manifest.identity.origin, review.manifest.identity.id);
+      const approving = {
+        profileId,
+        origin: review.manifest.identity.origin,
+        packageId: review.manifest.identity.id,
+      };
+      if (input.enableProfile) approvingProfiles.set(key, approving);
+      let receipts: ConsentReceipt[] = [];
+      let restoreProfile: (() => void) | undefined;
+      const finish = () => {
+        approvingProfiles.delete(key);
+      };
+      return {
+        publish: async () => {
+          if (offers.length && grants)
+            receipts = await grants.approve(offers, new Date().toISOString());
+          restoreProfile = input.enableProfile?.(profileId, approving.origin, approving.packageId);
+        },
+        rollback: async () => {
+          try {
+            restoreProfile?.();
+          } finally {
+            finish();
+            if (receipts.length && grants)
+              await grants.withdrawApproval(receipts, new Date().toISOString());
+          }
+        },
+        finish,
+      };
     },
     activation: {
       qualification: {

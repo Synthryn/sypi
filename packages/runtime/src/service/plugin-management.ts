@@ -27,6 +27,11 @@ import {
 import type { PluginRequestImpact } from "../plugins/request-impact.ts";
 import { PrivateEffectState } from "../plugins/effects.ts";
 import type { PluginRemovalResult } from "../plugins/removal.ts";
+export interface PluginPermissionPublication {
+  publish(): Promise<void>;
+  rollback(): Promise<void>;
+  finish(): void;
+}
 export interface PluginManagementHost {
   activeCommands?(): readonly ActivePluginCommand[];
   readonly activation: Omit<LocalActivationInput, "packages" | "requested">;
@@ -35,7 +40,7 @@ export interface PluginManagementHost {
     receipt: string,
     user: string,
     profileId: string,
-  ): Promise<void>;
+  ): Promise<PluginPermissionPublication>;
   /** Withdraw discovery, callbacks and observers; wait for unretained hosts to finish cleanup. */
   disable(origin: string, packageId: string): void | Promise<void>;
   enable(origin: string, packageId: string): Promise<void>;
@@ -467,14 +472,32 @@ export class PrivatePluginManagement {
         review: selected.review,
         approvalReceipt,
       });
+      let permissions: PluginPermissionPublication | undefined;
       const result = await activateLocalGraph(this.store, {
         ...this.host.activation,
         packages,
         requested: packages.map(({ review }) => review.manifest.identity),
         ready: async (graph, resources) => {
           if (profileId !== undefined)
-            await this.host.approvePermissions?.(selected.review, approvalReceipt, user, profileId);
+            permissions = await this.host.approvePermissions?.(
+              selected.review,
+              approvalReceipt,
+              user,
+              profileId,
+            );
           await this.host.activation.ready(graph, resources);
+          await permissions?.publish();
+        },
+        refused: async (graph) => {
+          try {
+            await permissions?.rollback();
+          } finally {
+            await this.host.activation.refused?.(graph);
+          }
+        },
+        committed: (graph) => {
+          permissions?.finish();
+          this.host.activation.committed?.(graph);
         },
       });
       this.store.acknowledge(result.transactionId);

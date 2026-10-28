@@ -114,7 +114,7 @@ export async function activateLocalGraph(
           )?.review;
           if (
             !previous ||
-            previous.sha256 === review.sha256 ||
+            (previous.sha256 === review.sha256 && review.manifest.entry.kind !== "process") ||
             !previous.manifest.state ||
             !review.manifest.state ||
             (previous.manifest.state.concurrentGenerationWrites &&

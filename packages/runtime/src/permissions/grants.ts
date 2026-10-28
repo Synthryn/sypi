@@ -148,9 +148,13 @@ export type GrantStoreCommand =
       choice: "workspace" | "all-workspaces";
       createdAt: string;
     }
-  | { kind: "starter"; offers: ConsentOffer[]; createdAt: string };
+  | { kind: "starter"; offers: ConsentOffer[]; createdAt: string }
+  | { kind: "approve"; offers: ConsentOffer[]; createdAt: string }
+  | { kind: "withdraw-approval"; receipts: ConsentReceipt[]; revokedAt: string };
 export interface GrantStore {
   read(profileId: string): Promise<AuthoritySnapshot>;
+  approve(offers: ConsentOffer[], createdAt: string): Promise<ConsentReceipt[]>;
+  withdrawApproval(receipts: ConsentReceipt[], revokedAt: string): Promise<void>;
   offer(offer: ConsentOffer): Promise<void>;
   resolve(offer: ConsentOffer, choice: ConsentChoice, createdAt: string): Promise<ConsentReceipt>;
   revoke(
@@ -520,6 +524,37 @@ function validateOffer(offer: ConsentOffer) {
 }
 /** Called only inside the owning journal worker transaction; never dispatches effects. */
 export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCommand): unknown {
+  if (command.kind === "withdraw-approval") {
+    for (const receipt of command.receipts) {
+      const current = snapshot(database, receipt.offer.profileId);
+      if (current.incarnation !== receipt.offer.incarnation) conflict();
+      const grant = current.grants.find((item) => item.id === receipt.grant?.id);
+      if (!grant || grant.status === "revoked") continue;
+      if (!isDeepStrictEqual(grant, receipt.grant)) conflict();
+      applyGrantCommand(database, {
+        kind: "revoke",
+        profileId: grant.profileId,
+        incarnation: current.incarnation,
+        expectedEpoch: current.epoch,
+        grantId: grant.id,
+        expectedRevision: grant.revision,
+        revokedAt: command.revokedAt,
+      });
+    }
+    return;
+  }
+  if (command.kind === "approve") {
+    return command.offers.map((offer, index) => {
+      const issued = { ...offer, expectedEpoch: offer.expectedEpoch + index };
+      applyGrantCommand(database, { kind: "offer", offer: issued });
+      return applyGrantCommand(database, {
+        kind: "resolve",
+        offer: issued,
+        choice: "workspace",
+        createdAt: command.createdAt,
+      });
+    });
+  }
   if (command.kind === "starter") {
     return command.offers.map((offer, index) => {
       const issued = { ...offer, expectedEpoch: offer.expectedEpoch + index };

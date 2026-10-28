@@ -1134,6 +1134,16 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
     grants: {
       read: (profileId) =>
         request<AuthoritySnapshot>({ type: "grant-store", command: { kind: "read", profileId } }),
+      approve: (offers, createdAt) =>
+        request<ConsentReceipt[]>({
+          type: "grant-store",
+          command: { kind: "approve", offers, createdAt },
+        }),
+      withdrawApproval: (receipts, revokedAt) =>
+        request<void>({
+          type: "grant-store",
+          command: { kind: "withdraw-approval", receipts, revokedAt },
+        }),
       offer: (offer) => request<void>({ type: "grant-store", command: { kind: "offer", offer } }),
       resolve: (offer, choice, createdAt) =>
         request<ConsentReceipt>({

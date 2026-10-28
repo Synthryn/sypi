@@ -53,6 +53,31 @@ it("failed publication leaves the old selection and leases intact", () => {
   lease.release();
 });
 
+it("discarded candidate writers block quiescence until owned cleanup reconciles", async () => {
+  const registry = new PluginGenerationRegistry();
+  const selected = { revision: "selected", packages: [] };
+  registry.commit(selected, [], () => selected);
+  const candidate = { revision: "candidate", packages: [] };
+  registry.prepare(candidate, []);
+  const writer = registry.acquire(
+    candidate.revision,
+    "state-writer",
+    "unreconciled process",
+    "/state",
+  );
+  registry.discard(candidate.revision);
+  expect(() =>
+    registry.acquire(candidate.revision, "state-writer", "new process", "/state"),
+  ).toThrow(/discarded|unknown generation/u);
+  await expect(registry.quiesceWriters(selected.revision, "/state", 0)).rejects.toThrow(
+    "unreconciled process",
+  );
+  writer.release();
+  const release = await registry.quiesceWriters(selected.revision, "/state", 0);
+  release();
+  expect(registry.current().graph.revision).toBe(selected.revision);
+});
+
 it("prepared registration is manifest bounded frozen and invisible until commit", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-prepared-")));
   const registry = new PluginGenerationRegistry();

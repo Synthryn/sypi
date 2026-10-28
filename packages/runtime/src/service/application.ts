@@ -2313,7 +2313,7 @@ export async function startPrivateRuntimeApplication(
     origin: string,
     packageId: string,
     enabled: boolean | null,
-  ): void {
+  ): () => void {
     const editor = `plugin-enablement-${randomUUID()}`;
     const draft = profileCatalog.openDraft(editor, profileId);
     try {
@@ -2337,6 +2337,22 @@ export async function startPrivateRuntimeApplication(
       profileCatalog.discardDraft(editor, profileId);
       profileCatalog.rebaseUnchangedDrafts(profileId);
       publishSavedChange();
+      return () => {
+        const restoring = profileCatalog.openDraft(editor, profileId);
+        try {
+          const sections = { ...restoring.sections };
+          const previous = draft.sections.pluginConfiguration;
+          if (previous) sections.pluginConfiguration = previous;
+          else Reflect.deleteProperty(sections, "pluginConfiguration");
+          profileCatalog.updateDraft(editor, profileId, sections);
+          if (profileCatalog.saveDraft(editor, profileId).status !== "saved")
+            throw new Error("profile enablement restore failed");
+          profileCatalog.rebaseUnchangedDrafts(profileId);
+          publishSavedChange();
+        } finally {
+          profileCatalog.discardDraft(editor, profileId);
+        }
+      };
     } finally {
       profileCatalog.discardDraft(editor, profileId);
     }
