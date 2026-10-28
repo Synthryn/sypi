@@ -3092,6 +3092,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           if (!sameSearchContext(captured)) return;
           if (editorClosed) createEditor();
           const instance = editor;
+          const owner = globalSearchContext();
+          if (!(await instance.whenReady(captured.profileId))) return;
+          if (instance !== editor || !sameSearchContext(owner)) return;
           selectingSearchProfile = true;
           try {
             await instance.selectProfile(profileId);

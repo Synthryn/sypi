@@ -48,6 +48,10 @@ before workspace startup, independent of option order. For example,
 and deliberately assigns Ctrl+P to Stop and continue. A search shortcut does not
 approve commands or run a selected result automatically.
 
+Choosing a profile waits for its editor draft to load before switching; it does
+not save or discard profile changes or clear the message draft. `@settings`
+lists available profile fields for inspection without applying edits.
+
 ## Quitting
 
 In Full and Minimal, Ctrl+C or **Quit** exits immediately when no work is active

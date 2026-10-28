@@ -4,6 +4,7 @@ import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { createClientWorkspace, type WorkspaceShortcutOptions } from "./client-app.tsx";
@@ -249,6 +250,12 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
     await current.query("@profiles personal");
     const stale = current.retainResult();
     await current.click("listitem", "Personal");
+    await waitForNativeWorkspace(
+      workspace,
+      renderer,
+      () => workspace.session.snapshot?.profile.id === "personal",
+      "selected search profile",
+    );
     assert.deepEqual(current.selectedProfiles, ["personal"]);
     assert.equal(workspace.session.snapshot?.profile.id, "personal");
     assert.equal(
@@ -288,7 +295,8 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
     await stale();
     assert.deepEqual(current.selectedProfiles, ["personal"]);
     await current.click("button", "@settings");
-    assert.match(renderer.screen.captureText(), /@settings search unavailable/u);
+    assert.ok(renderer.screen.getByRole("listitem", { name: "Profile name" }));
+    assert.deepEqual(current.draftOperations, []);
     await current.click("button", "@commands");
     await current.query("workspace.profiles");
     const replaced = current.retainResult();
