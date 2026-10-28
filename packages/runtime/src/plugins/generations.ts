@@ -90,9 +90,10 @@ export class PluginGenerationRegistry {
   private readonly entries = new Map<string, Entry>();
   private selected: string | undefined;
   private migrating = 0;
-  private readonly fences = new Set<string>();
+  private readonly fences = new Map<string, ReadonlySet<string>>();
   private readonly withdrawn = new Set<string>();
   private readonly prepared = new Map<string, PluginGeneration>();
+  private readonly preparedWriters = new Map<string, Entry>();
   private readonly contracts = new Map<string, Map<string, ContributionDescriptor>>();
   private readonly frozenInstances = new Set<string>();
 
@@ -108,6 +109,7 @@ export class PluginGenerationRegistry {
     for (const binding of this.prepared.get(generation)?.bindings ?? [])
       this.frozenInstances.delete(binding.instance.instanceId);
     this.prepared.delete(generation);
+    this.preparedWriters.delete(generation);
     this.contracts.delete(generation);
   }
   freeze(instance: PluginHostInstance, descriptors: readonly ContributionDescriptor[]): void {
@@ -191,14 +193,16 @@ export class PluginGenerationRegistry {
     publish();
     this.prepared.delete(graph.revision);
     if (this.selected !== undefined) this.entry(this.selected).selected = false;
+    const writers = this.preparedWriters.get(graph.revision);
+    this.preparedWriters.delete(graph.revision);
     this.entries.set(graph.revision, {
       snapshot,
       selected: true,
       retired: false,
-      references: new Map(),
-      leases: new Map(),
-      writerWaiters: new Set(),
-      drainWaiters: new Set(),
+      references: writers?.references ?? new Map(),
+      leases: writers?.leases ?? new Map(),
+      writerWaiters: writers?.writerWaiters ?? new Set(),
+      drainWaiters: writers?.drainWaiters ?? new Set(),
       incompatibleStores: new Set(),
     });
     this.selected = graph.revision;
@@ -267,12 +271,35 @@ export class PluginGenerationRegistry {
     owner = generation,
     stateIdentity?: string,
   ): GenerationLease {
-    const entry = this.entry(generation);
+    let entry =
+      this.entries.get(generation) ??
+      (purpose === "state-writer" ? this.preparedWriters.get(generation) : undefined);
+    if (!entry && purpose === "state-writer") {
+      const snapshot = this.prepared.get(generation);
+      if (snapshot) {
+        entry = {
+          snapshot,
+          selected: false,
+          retired: false,
+          references: new Map(),
+          leases: new Map(),
+          writerWaiters: new Set(),
+          drainWaiters: new Set(),
+          incompatibleStores: new Set(),
+        };
+        this.preparedWriters.set(generation, entry);
+      }
+    }
+    if (!entry) throw new Error("unknown generation");
     if (entry.retired) throw new Error("generation retired");
     if (stateIdentity) stateIdentity = resolvePath(stateIdentity);
     if (purpose === "state-writer" && !stateIdentity)
       throw new Error("state writer requires a state identity");
-    if (purpose === "state-writer" && stateIdentity && this.fences.has(stateIdentity))
+    if (
+      purpose === "state-writer" &&
+      stateIdentity &&
+      this.fences.get(stateIdentity)?.has(generation)
+    )
       throw new Error("state writers fenced for migration");
     if (purpose === "state-writer" && stateIdentity && entry.incompatibleStores.has(stateIdentity))
       throw new Error("generation incompatible with migrated state");
@@ -290,8 +317,7 @@ export class PluginGenerationRegistry {
         entry.leases.delete(id);
         entry.references.set(purpose, (entry.references.get(purpose) ?? 1) - 1);
         if (purpose === "state-writer") for (const resolve of entry.writerWaiters) resolve();
-        if ([...entry.references.values()].every((count) => count === 0))
-          for (const resolve of entry.drainWaiters) resolve();
+        for (const resolve of entry.drainWaiters) resolve();
       },
     };
   }
@@ -312,14 +338,23 @@ export class PluginGenerationRegistry {
       drained: [...entry.references.values()].every((count) => count === 0),
     };
   }
-  async whenDrained(generation: string): Promise<void> {
-    if (this.drainStatus(generation).drained) return;
+  async whenDrained(
+    generation: string,
+    stateDirectoryOwners: readonly string[] = [],
+  ): Promise<void> {
     const entry = this.entry(generation);
+    const drained = () =>
+      [...entry.leases.values()].every(
+        (lease) => lease.purpose === "state-writer" && stateDirectoryOwners.includes(lease.owner),
+      );
+    if (drained()) return;
     // ES2022 does not expose Promise.withResolvers.
     let settled!: () => void;
     await new Promise<void>((resolve) => {
-      settled = resolve;
-      entry.drainWaiters.add(resolve);
+      settled = () => {
+        if (drained()) resolve();
+      };
+      entry.drainWaiters.add(settled);
     });
     entry.drainWaiters.delete(settled);
   }
@@ -345,9 +380,9 @@ export class PluginGenerationRegistry {
     if (!Number.isFinite(waitMs) || waitMs < 0) throw new Error("invalid writer wait");
     stateIdentity = resolvePath(stateIdentity);
     if (this.fences.has(stateIdentity)) throw new Error("state migration in progress");
-    this.fences.add(stateIdentity);
     this.migrating++;
     const entries = [...this.entries.entries()].filter(([, entry]) => !entry.retired);
+    this.fences.set(stateIdentity, new Set(entries.map(([id]) => id)));
     const retained = entries.map(([id]) => this.acquire(id, "resource", "state migration"));
     let released = false;
     const release = (published = false) => {

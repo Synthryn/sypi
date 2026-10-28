@@ -44,6 +44,22 @@ Approval belongs to the reviewing connection and current graph and is single-use
 Updating requires reviewing and approving the **new digest**; new admissions select
 the next committed generation while admitted work retains its original leases.
 
+Managed state compatibility is declared by `state.schema` and
+`state.concurrentGenerationWrites`. A replacement with the same schema and both
+old and new concurrent-write flags true activates without waiting for old work;
+both generations share the existing state, including late writes (no one-time copy).
+A schema change is refused before candidate code starts: the current manifest has
+no supported migration declaration. The error names the old and new schemas.
+For an unchanged schema with either concurrent-write flag false, activation fences
+old writers and waits at most one second for their leases. A blocked/timed-out
+quiescence refuses the update, releases the fence and leaves the old graph usable.
+Private document publication (including legacy ownership attribution) holds a
+writer lease through publication. An executable can write its state directory at
+any time, so it holds a writer lease until its owned process tree is reconciled.
+Consequently a running executable normally prevents a non-concurrent replacement;
+SyPi does not stop admitted work or migrate data to force that update through.
+Initial installs and packages without a previous state declaration need no fence.
+
 Enable belongs to the profile selected when the operation starts, even if the user
 switches profiles while it completes. Successful profile Save (including guarded
 editor Save), Copy, and inheritance changes reconcile executable discovery without

@@ -21,6 +21,8 @@ import {
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 
 import { admittedPackageConfiguration } from "../profiles/plugin-packages.ts";
+import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
+import { pluginStateWriterIdentity } from "./state-migration.ts";
 
 type Admit = PluginHostMethodMap["host.effect.admit"];
 type Execute = PluginHostMethodMap["host.effect.execute"];
@@ -551,7 +553,16 @@ export class PrivateEffectState implements EffectBackend {
   readonly capMs = 120000;
   private readonly directory: string;
   private readonly publish: typeof writePrivateJsonAtomic;
-  constructor(stateRoot: string, workspace: string, publish = writePrivateJsonAtomic) {
+  private readonly stateRoot: string;
+  private readonly generations: PluginGenerationRegistry | undefined;
+  constructor(
+    stateRoot: string,
+    workspace: string,
+    publish = writePrivateJsonAtomic,
+    generations?: PluginGenerationRegistry,
+  ) {
+    this.stateRoot = stateRoot;
+    this.generations = generations;
     this.publish = publish;
     this.directory = openPrivateSubdirectory(stateRoot, workspace, "plugin-effects");
   }
@@ -615,7 +626,14 @@ export class PrivateEffectState implements EffectBackend {
     return {
       dispatch: async (): Promise<PluginHostJson> => {
         let publishing = false;
+        let writer: GenerationLease | undefined;
         try {
+          writer = this.generations?.acquire(
+            instance.generation,
+            "state-writer",
+            context.occurrenceId,
+            pluginStateWriterIdentity(this.stateRoot, instance.package),
+          );
           return withPrivateFileLock(path, () => {
             context.assertCurrent();
             const snapshot = readPrivateJson(path, attributedStateBytes) as
@@ -693,6 +711,8 @@ export class PrivateEffectState implements EffectBackend {
         } catch (error) {
           if (publishing || error instanceof EffectRefusal) throw error;
           throw new EffectRefusal("unavailable");
+        } finally {
+          writer?.release();
         }
       },
       release() {},

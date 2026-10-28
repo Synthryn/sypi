@@ -45,6 +45,7 @@ import {
 import { PluginRemovalController } from "./removal.ts";
 import type { PluginManagementHost } from "../service/plugin-management.ts";
 import { activateLocalGraph } from "./activation.ts";
+import { pluginStateWriterIdentity } from "./state-migration.ts";
 
 export interface PluginRuntimeProfile {
   readonly profileId: string;
@@ -196,6 +197,7 @@ export function createPluginRuntime(input: {
     (effects ??= createPluginEffectLedger({
       ...input,
       mode: portableContributionMode,
+      generations,
       turns: dispatcher.turns,
       children: dispatcher.children,
       presentation,
@@ -258,7 +260,11 @@ export function createPluginRuntime(input: {
   const settleDrainedRetirements = () =>
     Promise.all(
       [...retirements.entries()]
-        .filter(([generation]) => generations.drainStatus(generation).drained)
+        .filter(([generation]) =>
+          generations
+            .drainStatus(generation)
+            .leases.every((lease) => lease.purpose === "state-writer" && hosts.has(lease.owner)),
+        )
         .map(([, retirement]) => retirement),
     );
   const retireObsolete = (current: string) => {
@@ -276,7 +282,10 @@ export function createPluginRuntime(input: {
         await Promise.all(
           targets.map((target) => events.settleConnection(target.instance.instanceId)),
         );
-        await generations.whenDrained(generation);
+        await generations.whenDrained(
+          generation,
+          targets.map((target) => target.instance.instanceId),
+        );
         const failures: string[] = [];
         for (const target of targets) {
           const { instance: retiredInstance } = target;
@@ -601,6 +610,7 @@ export function createPluginRuntime(input: {
       generations: {
         registry: generations,
         bindings: (graph) => generations.preparedBindings(graph.revision),
+        stateIdentity: (identity) => pluginStateWriterIdentity(input.stateDirectory, identity),
       },
       committed: (graph) => {
         retireObsolete(graph.revision);

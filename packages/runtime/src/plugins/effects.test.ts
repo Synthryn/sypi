@@ -22,6 +22,7 @@ import { applyGrantCommand, type AuthoritySnapshot } from "../permissions/grants
 import { createGrantService, type GrantDecision } from "../service/grants.ts";
 import { pluginConsentPreparation, type PluginConsentTarget } from "./dispatch.ts";
 import { PluginTurnBackend } from "./turn-service.ts";
+import { PluginGenerationRegistry } from "./generations.ts";
 
 const input: EffectOccurrenceInput = {
   instance: {
@@ -467,10 +468,19 @@ it("namespaced state compare exchange preserves revision and unknown publication
   const root = mkdtempSync(join(tmpdir(), "sypi-effect-state-"));
   const workspace = mkdtempSync(join(tmpdir(), "sypi-effect-work-"));
   let uncertain = false;
-  const store = new PrivateEffectState(root, workspace, (path, value, maximum) => {
-    writePrivateJsonAtomic(path, value, maximum);
-    if (uncertain) throw new Error("publication acknowledgement lost");
-  });
+  const generations = new PluginGenerationRegistry();
+  const graph = { revision: "g1", packages: [] };
+  generations.commit(graph, [], () => graph);
+  const store = new PrivateEffectState(
+    root,
+    workspace,
+    (path, value, maximum) => {
+      expect(generations.drainStatus("g1").references["state-writer"]).toBe(1);
+      writePrivateJsonAtomic(path, value, maximum);
+      if (uncertain) throw new Error("publication acknowledgement lost");
+    },
+    generations,
+  );
   const ledger = new PluginEffectLedger(
     { current: () => ({ epoch: 0, allowed: true }) },
     { "state.read": store, "state.compare-exchange": store },

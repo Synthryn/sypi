@@ -83,6 +83,8 @@ it("prepared registration is manifest bounded frozen and invisible until commit"
     const graph = { ...registry.current().graph, revision: "prepared" };
     const prepared = { ...instance, instanceId: "prepared-instance", generation: graph.revision };
     registry.prepare(graph, [{ instance: prepared, handlers: [], config: {} }]);
+    const writer = registry.acquire(graph.revision, "state-writer", prepared.instanceId, root);
+    expect(() => registry.acquire(graph.revision, "invocation")).toThrow("unknown generation");
     expect(() => registry.freeze(prepared, [{ ...descriptor, name: "undeclared" }])).toThrow(
       "reviewed manifest",
     );
@@ -125,6 +127,9 @@ it("prepared registration is manifest bounded frozen and invisible until commit"
     expect(contributions.discover()).toEqual([]);
     expect(registry.current().graph.revision).toBe(instance.generation);
     registry.commit(graph, registry.preparedBindings(graph.revision), () => graph);
+    expect(registry.drainStatus(graph.revision).references["state-writer"]).toBe(1);
+    writer.release();
+    expect(registry.drainStatus(graph.revision).drained).toBe(true);
     contributions.publish(graph.revision);
     expect(contributions.discover()).toHaveLength(1);
     expect(registry.current().graph.revision).toBe(graph.revision);

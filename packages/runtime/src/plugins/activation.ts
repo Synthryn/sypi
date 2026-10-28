@@ -27,6 +27,7 @@ export interface LocalActivationInput {
   readonly generations?: {
     readonly registry: PluginGenerationRegistry;
     readonly bindings: (graph: GraphRevision) => readonly GenerationBinding[];
+    readonly stateIdentity?: (identity: PluginManifestIdentity) => string;
   };
   readonly events?: PluginEventPublisher;
 }
@@ -55,6 +56,23 @@ export async function activateLocalGraph(
     const { stageLocalArtifact } = await import("./installer.ts");
     const current = store.currentGraphRevisionForAdmission();
     const base = current.revision;
+    for (const { review } of packages) {
+      const previous = current.packages.find(
+        (item) =>
+          item.review.manifest.identity.origin === review.manifest.identity.origin &&
+          item.review.manifest.identity.id === review.manifest.identity.id,
+      )?.review;
+      if (
+        previous &&
+        previous.sha256 !== review.sha256 &&
+        previous.manifest.state &&
+        review.manifest.state &&
+        previous.manifest.state.schema !== review.manifest.state.schema
+      )
+        throw new Error(
+          `plugin state schema change ${previous.manifest.state?.schema} -> ${review.manifest.state?.schema}: no supported migration declaration`,
+        );
+    }
     const graph: GraphRevision = {
       revision: randomUUID(),
       packages: packages.map((item) => ({
@@ -85,8 +103,33 @@ export async function activateLocalGraph(
     let cleanupFailure: unknown;
     let cleanupFailed = false;
     let result: { transactionId: string; graph: GraphRevision };
+    const writerFences: ((published?: boolean) => void)[] = [];
     try {
       result = await withStateMigrationPublication(async (publish) => {
+        for (const { review } of packages) {
+          const previous = current.packages.find(
+            (item) =>
+              item.review.manifest.identity.origin === review.manifest.identity.origin &&
+              item.review.manifest.identity.id === review.manifest.identity.id,
+          )?.review;
+          if (
+            !previous ||
+            previous.sha256 === review.sha256 ||
+            !previous.manifest.state ||
+            !review.manifest.state ||
+            (previous.manifest.state.concurrentGenerationWrites &&
+              review.manifest.state.concurrentGenerationWrites)
+          )
+            continue;
+          if (!generations?.stateIdentity)
+            throw new Error("plugin state writers cannot be quiesced by this host");
+          writerFences.push(
+            await generations.registry.quiesceWriters(
+              current.revision,
+              generations.stateIdentity(review.manifest.identity),
+            ),
+          );
+        }
         // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
         await input.ready(structuredClone(graph), resources);
         for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
@@ -121,6 +164,7 @@ export async function activateLocalGraph(
       if (!didPublish) await input.refused?.(structuredClone(graph));
       throw error;
     } finally {
+      for (const release of writerFences) release(didPublish);
       for (const { instance, config } of activated)
         input.events?.lifecycle(instance, "activated", config);
     }

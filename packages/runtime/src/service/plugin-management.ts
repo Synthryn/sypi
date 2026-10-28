@@ -467,12 +467,15 @@ export class PrivatePluginManagement {
         review: selected.review,
         approvalReceipt,
       });
-      if (profileId !== undefined)
-        await this.host.approvePermissions?.(selected.review, approvalReceipt, user, profileId);
       const result = await activateLocalGraph(this.store, {
         ...this.host.activation,
         packages,
         requested: packages.map(({ review }) => review.manifest.identity),
+        ready: async (graph, resources) => {
+          if (profileId !== undefined)
+            await this.host.approvePermissions?.(selected.review, approvalReceipt, user, profileId);
+          await this.host.activation.ready(graph, resources);
+        },
       });
       this.store.acknowledge(result.transactionId);
       this.removed.delete(

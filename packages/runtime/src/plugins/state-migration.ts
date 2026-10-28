@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { renameSync, unlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
@@ -31,6 +31,20 @@ interface MigrationTransaction {
   closed: boolean;
 }
 const activation = new AsyncLocalStorage<MigrationTransaction>();
+
+/** One writer fence covers all profiles, document keys and executable-owned state. */
+export function pluginStateWriterIdentity(
+  stateRoot: string,
+  identity: Pick<PluginManifest["identity"], "origin" | "id">,
+): string {
+  return resolve(
+    stateRoot,
+    "plugin-state-writers",
+    createHash("sha256")
+      .update(JSON.stringify([identity.origin, identity.id]))
+      .digest("hex"),
+  );
+}
 
 /** Readiness stages private files; the synchronous receipt publication either keeps all states or restores them.
  * Like private-file writes, this does not promise multi-file power-loss atomicity.

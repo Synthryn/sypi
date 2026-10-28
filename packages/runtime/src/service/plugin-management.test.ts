@@ -44,6 +44,7 @@ import {
   type EffectCapability,
 } from "../plugins/effects.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
+import { pluginStateWriterIdentity } from "../plugins/state-migration.ts";
 import { PluginEventPublisher, type CommittedPluginEvent } from "../plugins/hooks.ts";
 import {
   activatePluginFixture,
@@ -320,7 +321,11 @@ async function managedFixture(
     }[];
     artifactPath: string;
     sha256: string;
-    replacement(this: void, packageId?: string): { artifactPath: string; sha256: string };
+    replacement(
+      this: void,
+      packageId?: string,
+      state?: PluginManifest["state"],
+    ): { artifactPath: string; sha256: string };
   }) => Promise<void>,
   inheritProfile = false,
   lifecycleObservers = false,
@@ -491,11 +496,12 @@ async function managedFixture(
       profiles,
       artifactPath,
       sha256,
-      replacement(packageId = "managed") {
+      replacement(packageId = "managed", state = reviewed.state) {
         writeFileSync(
           join(source, "plugin-manifest.json"),
           JSON.stringify({
             ...reviewed,
+            state,
             identity: { ...reviewed.identity, id: packageId, version: "0.1.1" },
           }),
         );
@@ -521,6 +527,147 @@ async function managedFixture(
   }
 }
 
+it.each([
+  { schema: 1, concurrentGenerationWrites: false, refusal: "state migration blocked by lease" },
+  { schema: 2, concurrentGenerationWrites: true, refusal: "plugin state schema change 1 -> 2" },
+  { schema: 1, concurrentGenerationWrites: true, refusal: null },
+])(
+  "managed replacement preserves a held old write with state $schema/$concurrentGenerationWrites",
+  async ({ schema, concurrentGenerationWrites, refusal }) => {
+    const hosts: ProcessPluginHost[] = [];
+    const start = ProcessPluginHost.start.bind(ProcessPluginHost);
+    const started = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (input) => {
+      const host = await start(input);
+      hosts.push(host);
+      return host;
+    });
+    try {
+      await managedFixture(
+        async ({
+          management,
+          runtime,
+          artifactPath,
+          sha256,
+          replacement,
+          stateDirectory,
+          workspace,
+        }) => {
+          const review = await management.review("user", artifactPath, sha256);
+          await management.approve("user", review.reviewId, "profile");
+          const oldGeneration = management.list().generation;
+          const oldHost = hosts[0];
+          const record = runtime.dispatcher
+            .discover("profile")
+            .find(({ descriptor }) => descriptor.kind === "command");
+          if (!oldHost || !record) throw new Error("old command missing");
+          const invoked = vi.spyOn(oldHost, "invoke");
+          let serial = 0;
+          const invoke = (input: Parameters<PluginCommandDispatcher["invoke"]>[1]) =>
+            runtime.dispatcher.invoke(
+              { registrationId: record.registrationId, expectedRevision: record.revision },
+              input,
+              {
+                identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+                profileId: "profile",
+                configRevision: "config",
+                submissionId: `state-${++serial}`,
+                clientId: "user",
+                admittedConfig: {},
+                permissionCeiling: ["state.read", "state.write"],
+              },
+            ).completed;
+          const late = invoke({
+            request: {
+              method: "host.effect.admit",
+              holdEffect: "late",
+              params: {
+                remainingMs: 10000,
+                effect: {
+                  kind: "state.compare-exchange",
+                  key: "late",
+                  expectedRevision: null,
+                  value: "old late write",
+                },
+              },
+            },
+          });
+          const barrier = await invoke({ effectBarrier: "late" });
+          expect(barrier).toMatchObject({
+            status: "completed",
+            output: { actionId: expect.any(String) },
+          });
+          const originalScope = invoked.mock.calls[0]?.[1];
+          if (!originalScope) throw new Error("held invocation scope missing");
+          const artifact = replacement("managed", { schema, concurrentGenerationWrites });
+          const update = await management.review("user", artifact.artifactPath, artifact.sha256);
+          try {
+            const outcome = await management
+              .approve("user", update.reviewId, refusal ? "profile" : undefined)
+              .then(
+                () => null,
+                (error: unknown) => (error instanceof Error ? error.message : String(error)),
+              );
+            expect(outcome === null).toBe(refusal === null);
+            expect(outcome ?? "").toContain(refusal ?? "");
+            expect(management.list().generation === oldGeneration).toBe(refusal !== null);
+            expect(hosts).toHaveLength(refusal ? 2 : 4);
+            // Old executables retain writable directories, even during compatible overlap.
+            const quiescence = runtime.generations
+              .quiesceWriters(
+                oldGeneration,
+                pluginStateWriterIdentity(stateDirectory, { origin: "fixture", id: "managed" }),
+                0,
+              )
+              .then((release) => {
+                release();
+                return null;
+              });
+            await expect(quiescence).rejects.toThrow("state migration blocked by lease");
+          } finally {
+            await oldHost.invoke(
+              "release-late",
+              originalScope,
+              { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
+              { arguments: { releaseEffect: "late" } },
+            );
+            await late;
+          }
+          expect(await late).toMatchObject({
+            status: "completed",
+            output: { result: { status: "completed", effects: "known" } },
+          });
+          const readRecord = runtime.dispatcher
+            .discover("profile")
+            .find(({ descriptor }) => descriptor.kind === "command");
+          if (!readRecord) throw new Error("selected command missing");
+          const read = await runtime.dispatcher.invoke(
+            { registrationId: readRecord.registrationId, expectedRevision: readRecord.revision },
+            {},
+            {
+              identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+              profileId: "profile",
+              configRevision: "config",
+              submissionId: "read-late",
+              clientId: "user",
+              admittedConfig: {},
+              permissionCeiling: ["state.read"],
+            },
+          ).completed;
+          expect(read).toMatchObject({ status: "completed" });
+          const state = new PrivateEffectState(stateDirectory, workspace);
+          const file = state.packageData("fixture", "managed").files[0];
+          if (!file) throw new Error("late state document missing");
+          expect(JSON.parse(readFileSync(file.path, "utf8"))).toMatchObject({
+            value: "old late write",
+            mutation: { generation: oldGeneration },
+          });
+        },
+      );
+    } finally {
+      started.mockRestore();
+    }
+  },
+);
 it("three sequential installs and repeated enable save refreshes retire drained hosts within capacity", async () => {
   await managedFixture(
     async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {

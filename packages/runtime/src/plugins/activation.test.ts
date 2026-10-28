@@ -328,7 +328,7 @@ it("old invocation retains generation while new admission selects its replacemen
     const nextInput = f.input(f.pack(["plugin-manifest.json", "replacement"]));
     const second = await activateLocalGraph(f.store, {
       ...nextInput,
-      generations: { registry, bindings },
+      generations: { registry, bindings, stateIdentity: () => join(f.root, "state") },
       ready: async (graph) => {
         expect(registry.current().graph.revision).toBe(first.graph.revision);
         await nextInput.ready(graph);

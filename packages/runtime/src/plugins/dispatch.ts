@@ -1075,10 +1075,16 @@ export async function createPluginEffectLedger(input: {
   readonly credentials: NetworkCredentialResolver;
   readonly turns?: PluginTurnBackend;
   readonly children?: PluginChildBackend;
+  readonly generations?: PluginGenerationRegistry;
 }): Promise<PluginEffectLedger> {
   // Node's HTTP module initializes its web stack; no network backend is needed in core startup.
   const { NetworkRequestBackend } = await import("./backends/network.ts");
-  const state = new PrivateEffectState(input.stateDirectory, input.workspaceDirectory);
+  const state = new PrivateEffectState(
+    input.stateDirectory,
+    input.workspaceDirectory,
+    undefined,
+    input.generations,
+  );
   return new PluginEffectLedger(
     input.authority,
     {

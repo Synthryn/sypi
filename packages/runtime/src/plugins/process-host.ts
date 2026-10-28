@@ -29,6 +29,7 @@ import {
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
 import { PluginCallbackGuard, type PluginEventPublisher } from "./hooks.ts";
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
+import { pluginStateWriterIdentity } from "./state-migration.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import {
   startOwnedSession,
@@ -150,8 +151,25 @@ export class ProcessPluginHost {
       )
       .digest("hex");
     const directory = join(await realpath(input.stateRoot), key);
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    return new ProcessPluginHost(input, await realpath(directory));
+    const writer = input.generations?.acquire(
+      input.instance.generation,
+      "state-writer",
+      input.instance.instanceId,
+      pluginStateWriterIdentity(input.stateRoot, input.instance.package),
+    );
+    try {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      const host = new ProcessPluginHost(input, await realpath(directory));
+      void host.completed.then((result) => {
+        if (result.cleanup.status === "complete" || result.cleanup.status === "not_started")
+          writer?.release();
+        return result;
+      });
+      return host;
+    } catch (error) {
+      writer?.release();
+      throw error;
+    }
   }
   private readonly input: ProcessPluginHostInput;
   private constructor(input: ProcessPluginHostInput, directory: string) {
