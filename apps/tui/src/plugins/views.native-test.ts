@@ -48,6 +48,7 @@ void test("portable forms and choices dispatch attachment bound actions and deta
           selectedId: "blue",
         },
         { kind: "button", nodeId: "save", label: "Save" },
+        { kind: "button", nodeId: "later", label: "Later" },
       ],
     },
   };
@@ -55,7 +56,7 @@ void test("portable forms and choices dispatch attachment bound actions and deta
     target: view.target,
     execution: view.execution,
     scope: view.scope,
-    actions: ["name", "color", "save"].map((nodeId) => ({
+    actions: ["name", "color", "save", "later"].map((nodeId) => ({
       nodeId,
       handle: { actionId: `action-${nodeId}`, actionNonce: `nonce-${nodeId}` },
     })),
@@ -71,6 +72,7 @@ void test("portable forms and choices dispatch attachment bound actions and deta
     },
   });
   let captured: UIActionContext | undefined;
+  let captureOnly = false;
   const renderer = testRender(portable.source, {
     viewport: { columns: 36, rows: 24 },
     actions: new Proxy(portable.actions, {
@@ -78,7 +80,7 @@ void test("portable forms and choices dispatch attachment bound actions and deta
         target[command]
           ? async (context: UIActionContext) => {
               captured = context;
-              await target[command]?.(context);
+              if (!captureOnly) await target[command]?.(context);
             }
           : undefined,
     }),
@@ -105,11 +107,20 @@ void test("portable forms and choices dispatch attachment bound actions and deta
     );
     await renderer.user.idle();
     assert.deepEqual(sent[2]?.value, { kind: "press" });
+    const consumedCommandId = captured?.commandId;
+    captureOnly = true;
+    assert.ok(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Later" }))).ok,
+    );
+    await renderer.user.idle();
+    assert.equal(sent.length, 3, "Later callback has not been consumed");
     assert.ok(captured);
+    assert.notEqual(captured.commandId, consumedCommandId, "Capture a fresh, unconsumed command");
     const stale = portable.actions[captured.commandId];
+    assert.ok(stale);
     portable.dispose();
-    await stale?.(captured);
-    assert.equal(sent.length, 3, "Detached actions must not dispatch again");
+    await stale(captured);
+    assert.equal(sent.length, 3, "Detached unconsumed actions must not dispatch");
   } finally {
     renderer.dispose();
     portable.dispose();

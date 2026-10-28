@@ -947,7 +947,10 @@ export interface PresentationDelivery {
 /** Runtime delivery records; attachment-local bindings and rendering belong to the client join. */
 export class PluginPresentationBackend implements EffectBackend {
   readonly capMs = 30000;
-  private readonly records = new Map<string, PresentationDelivery>();
+  private readonly records = new Map<
+    string,
+    { readonly registrationRevision: string; readonly presentation: PresentationDelivery }
+  >();
   private readonly listeners = new Set<() => void>();
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -969,9 +972,31 @@ export class PluginPresentationBackend implements EffectBackend {
     this.registry = registry;
     this.mode = mode;
     this.eligible = eligible;
+    registry.subscribe(() => this.retire());
+  }
+  retire(): void {
+    if (this.records.size === 0) return;
+    const records = this.registry.discover();
+    let changed = false;
+    for (const [key, { registrationRevision, presentation }] of this.records) {
+      const record = records.find(
+        (item) =>
+          item.registrationId === presentation.registrationId &&
+          item.revision === registrationRevision &&
+          this.registry.ownedBy(item.registrationId, presentation.occurrence.instance.instanceId) &&
+          item.key.generation === presentation.occurrence.instance.generation &&
+          item.package.digest === presentation.occurrence.instance.package.digest,
+      );
+      if (!record || !this.eligible(record, presentation.occurrence)) {
+        this.records.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) for (const listener of this.listeners) queueMicrotask(listener);
   }
   snapshot(): readonly PresentationDelivery[] {
-    return structuredClone([...this.records.values()]);
+    this.retire();
+    return structuredClone([...this.records.values()].map(({ presentation }) => presentation));
   }
   async prepare(
     effect: Parameters<EffectBackend["prepare"]>[0],
@@ -989,6 +1014,7 @@ export class PluginPresentationBackend implements EffectBackend {
       occurrence.identity,
     ]);
     const check = () => {
+      this.retire();
       const record = this.registry
         .discover()
         .find(
@@ -998,7 +1024,7 @@ export class PluginPresentationBackend implements EffectBackend {
             item.package.digest === occurrence.instance.package.digest,
         );
       if (!record || !this.eligible(record, occurrence)) throw new EffectRefusal("not-authorized");
-      const previous = this.records.get(key);
+      const previous = this.records.get(key)?.presentation;
       if (effect.expectedRevision !== (previous?.revision ?? record.revision))
         throw new EffectRefusal("revision-conflict");
       const target = delivery.kind === "notification" ? delivery.target : delivery.view.target;
@@ -1033,11 +1059,12 @@ export class PluginPresentationBackend implements EffectBackend {
       )
         throw new EffectRefusal("undeclared-contribution");
       if (!previous && this.records.size >= 128) throw new EffectRefusal("limit-exceeded");
+      return record;
     };
     check();
     return {
       dispatch: async (): Promise<PluginHostJson> => {
-        check();
+        const record = check();
         const deliveryId = randomUUID();
         const revision = randomUUID();
         const captured: ContributionDelivery =
@@ -1051,11 +1078,14 @@ export class PluginPresentationBackend implements EffectBackend {
                 },
               };
         this.records.set(key, {
-          deliveryId,
-          registrationId: effect.registrationId,
-          revision,
-          occurrence: structuredClone(occurrence),
-          delivery: captured,
+          registrationRevision: record.revision,
+          presentation: {
+            deliveryId,
+            registrationId: effect.registrationId,
+            revision,
+            occurrence: structuredClone(occurrence),
+            delivery: captured,
+          },
         });
         for (const listener of this.listeners) queueMicrotask(listener);
         return { deliveryId, revision, status: "accepted" };

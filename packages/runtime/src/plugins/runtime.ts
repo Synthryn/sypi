@@ -184,7 +184,8 @@ export function createPluginRuntime(input: {
     registry,
     portableContributionMode,
     (record, occurrence) =>
-      (enabled(occurrence.instance) || dispatcher.retainsLoop(occurrence.instance.instanceId)) &&
+      enabled(occurrence.instance) &&
+      generations.current().graph.revision === occurrence.instance.generation &&
       registry.ownedBy(record.registrationId, occurrence.instance.instanceId) &&
       generations.declares(occurrence.instance, record.descriptor),
   );
@@ -268,6 +269,7 @@ export function createPluginRuntime(input: {
         .map(([, retirement]) => retirement),
     );
   const retireObsolete = (current: string) => {
+    presentation.retire();
     for (const { instance } of hosts.values()) {
       const generation = instance.generation;
       if (generation === current || retirements.has(generation)) continue;
@@ -659,6 +661,7 @@ export function createPluginRuntime(input: {
     },
     async disable(origin, id) {
       disabled.add(packageKey(origin, id));
+      presentation.retire();
       const selected = [...hosts.values()].filter(
         ({ instance }) => instance.package.origin === origin && instance.package.id === id,
       );
@@ -713,6 +716,7 @@ export function createPluginRuntime(input: {
       if (!selected) throw new Error("package not installed");
       removing.set(key, selected);
       disabled.add(key);
+      presentation.retire();
       for (const target of hosts.values())
         if (
           target.instance.package.origin === origin &&

@@ -357,6 +357,134 @@ it.each([
   },
 );
 
+it("presentation releases withdrawn owners beyond capacity and notifies subscribers", async () => {
+  const mode: ContributionMode = {
+    protocol: { major: 1, minor: 1 },
+    features: ["contribution.registry.v1", "contribution.portable.v1"],
+    interactions: ["text"],
+    limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
+  };
+  const registry = new ContributionRegistry("retirement", mode);
+  let eligible = true;
+  const backend = new PluginPresentationBackend(registry, mode, () => eligible);
+  let changes = 0;
+  backend.subscribe(() => changes++);
+  const descriptor: ContributionDescriptor = {
+    kind: "notification",
+    contributionId: "notice",
+    severity: "info",
+    fallback: { kind: "text", text: "Notice" },
+  };
+  for (let cycle = 0; cycle < 130; cycle++) {
+    eligible = true;
+    const instance = {
+      runtimeId: "runtime",
+      instanceId: `instance-${cycle}`,
+      profileId: "profile",
+      configRevision: "config",
+      generation: `generation-${cycle}`,
+      stateNamespace: "state",
+      package: {
+        origin: "fixture",
+        id: "presentation",
+        digest: "digest",
+        version: { major: 1, minor: 0, patch: 0 },
+      },
+    };
+    const owner = {
+      instanceId: instance.instanceId,
+      generation: instance.generation,
+      package: instance.package,
+    };
+    expect(
+      registry.describe(owner, [descriptor], {
+        instanceId: instance.instanceId,
+        expectedRegistryRevision: registry.revision,
+        mutations: [{ kind: "add", descriptor }],
+      }).status,
+    ).toBe("described");
+    const record = registry.discover()[0];
+    if (!record) throw new Error("missing registration");
+    const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+    const slot = await backend.prepare(
+      {
+        kind: "presentation.publish",
+        registrationId: record.registrationId,
+        expectedRevision: record.revision,
+        delivery: {
+          kind: "notification",
+          target: { identity, operationId: null },
+          execution: {
+            profileId: "profile",
+            configRevision: "config",
+            generation: instance.generation,
+            runId: null,
+          },
+          key: record.key,
+          severity: "info",
+          text: "Notice",
+        },
+      },
+      {
+        occurrence: {
+          instance,
+          identity,
+          operationId: null,
+          runId: null,
+          permissionMode: "declared",
+          requestedCapabilities: ["presentation.publish"],
+          permissionCeiling: ["presentation.publish"],
+          deadline: 10000,
+          purpose: "invocation",
+          admittedConfig: {},
+          registryLease: "lease",
+        },
+        occurrenceId: "occurrence",
+        actionId: "action",
+        actionRevision: "revision",
+        signal: new AbortController().signal,
+        deadline: 10000,
+        assertCurrent() {},
+      },
+    );
+    expect(await slot.dispatch()).toMatchObject({ status: "accepted" });
+    await Promise.resolve();
+    expect(backend.snapshot()).toHaveLength(1);
+    const before = changes;
+    const withdrawal = cycle % 5;
+    if (withdrawal === 0) registry.detachOwner(owner);
+    else if (withdrawal === 4) {
+      eligible = false;
+      backend.retire();
+    } else {
+      const replacement = { ...descriptor, fallback: { kind: "text" as const, text: "Replaced" } };
+      const kind = withdrawal === 1 ? "remove" : withdrawal === 2 ? "dispose" : "replace";
+      const result = registry.describe(owner, [replacement], {
+        instanceId: instance.instanceId,
+        expectedRegistryRevision: registry.revision,
+        mutations: [
+          {
+            kind,
+            registrationId: record.registrationId,
+            expectedRevision: record.revision,
+            ...(kind === "replace" ? { descriptor: replacement } : {}),
+          },
+        ],
+      });
+      if (result.status !== "described") throw new Error(result.reason);
+    }
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(changes).toBeGreaterThan(before);
+    expect(backend.snapshot()).toEqual([]);
+    await expect(slot.dispatch()).rejects.toThrow(
+      withdrawal === 3 ? "revision-conflict" : "not-authorized",
+    );
+    registry.detachOwner(owner);
+    slot.release();
+  }
+});
+
 it.each(["undeclared command", "handler contract", "generation label"] as const)(
   "dispatch refuses forged %s beside a committed installer control",
   async (forgery) => {

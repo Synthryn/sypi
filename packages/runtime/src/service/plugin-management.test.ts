@@ -244,7 +244,8 @@ it("portable action consumes current attachment binding and fences replaced view
       ).toMatchObject({ status: "completed" });
     };
     await publish(record.revision);
-    joiner.attach("connection", "attachment", identity, "profile", () => true);
+    const send = vi.fn<() => boolean>(() => true);
+    joiner.attach("connection", "attachment", identity, "profile", send);
     expect(() => joiner.attach("connection", "attachment", identity, "other", () => true)).toThrow(
       "attachment identity changed",
     );
@@ -275,12 +276,19 @@ it("portable action consumes current attachment binding and fences replaced view
     await publish(previous.revision);
     await expect(joiner.action("connection", replaced)).rejects.toThrow("stale-target");
     expect(await joiner.action("connection", actionFor())).toMatchObject({ status: "accepted" });
+    const withdrawn = actionFor();
+    joiner.subscribe("connection", "attachment");
+    const noticesBeforeWithdrawal = send.mock.calls.length;
     registry.detachOwner({
       instanceId: instance.instanceId,
       generation: instance.generation,
       package: instance.package,
     });
     expect(joiner.snapshot("connection", "attachment").snapshot.records).toEqual([]);
+    expect(presentation.snapshot()).toEqual([]);
+    await expect(joiner.action("connection", withdrawn)).rejects.toThrow("stale-target");
+    await Promise.resolve();
+    expect(send.mock.calls.length).toBeGreaterThan(noticesBeforeWithdrawal);
   } catch (error) {
     const result = await host?.shutdown("failed");
     throw new Error(
@@ -829,12 +837,39 @@ async function commandBarrier(dispatcher: PluginCommandDispatcher) {
 it("disable withdraws commands views and observers before acknowledgement", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
     const review = await management.review("user", artifactPath, sha256);
-    await management.approve("user", review.reviewId);
+    await management.approve("user", review.reviewId, "profile");
     await commandBarrier(runtime.dispatcher);
     expect(runtime.dispatcher.discover("profile").map(({ descriptor }) => descriptor.kind)).toEqual(
       ["observer", "command", "view"],
     );
     expect(runtime.events.hasConsumers).toBe(true);
+    const installed = management.list();
+    runtime.events.publish({
+      origin: { profileId: "profile", configRevision: "config", submissionId: "operation" },
+      admittedConfig: {},
+      event: {
+        phase: "run.settled",
+        eventId: "before-disable",
+        revision: "1",
+        outcome: "completed",
+        relatedId: "publish-config",
+        subject: { kind: "none" },
+        context: {
+          kind: "operation",
+          scope: {
+            runtimeId: "runtime",
+            historyId: "history",
+            sessionId: "session",
+            profileId: "profile",
+            configRevision: "config",
+            generation: installed.generation,
+            operationId: "operation",
+            runId: "run",
+          },
+        },
+      },
+    });
+    await vi.waitFor(() => expect(runtime.contributions.presentation.snapshot()).toHaveLength(1));
     const acknowledgement = management.setEnabled("fixture", "managed", "project", false);
     expect(runtime.dispatcher.discover("profile")).toEqual([]);
     expect(runtime.dispatcher.registry.discover()).toEqual([]);
