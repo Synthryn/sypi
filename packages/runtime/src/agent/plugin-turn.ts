@@ -1,3 +1,4 @@
+import { hasRequestTransforms } from "../plugins/request-transforms.ts";
 import { projectToolResult } from "../plugins/result-projection.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { randomUUID } from "node:crypto";
@@ -40,6 +41,7 @@ import type { CapturedChatCompletionsOptions } from "../providers/chat-completio
 import {
   appendAdmittedUserMessage,
   captureProviderRequestContext,
+  ProviderRequestContextError,
   completeConversationSubmission,
   closeStoppedConversation,
   validateProviderRequestCapacity,
@@ -230,6 +232,15 @@ export async function runPluginTurn(
             "plugin" in tool ? tool.plugin.registrationRevision : admitted.execution.configRevision,
         });
       }
+      // Extension loops rebuild the request themselves, so request hooks could not affect
+      // what is sent; refuse instead of reporting a transform that was not applied.
+      if (
+        hasRequestTransforms(admitted, "message.before_request") ||
+        hasRequestTransforms(admitted, "model.before_request")
+      )
+        throw new ProviderRequestContextError(
+          "Request transforming hooks are not supported with an extension loop or provider; disable them or use the core loop.",
+        );
       const context = await captureProviderRequestContext({
         journal,
         admitted,

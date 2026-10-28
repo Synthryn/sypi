@@ -481,6 +481,7 @@ async function executeGenerateContentFileLoop(
     try {
       const context = await captureProviderRequestContext({
         planning: true,
+        ...(signal === undefined ? {} : { signal: signal }),
         journal,
         admitted,
         requestId,

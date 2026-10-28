@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { c } from "tar";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
 import { notification, object } from "../../../../tests/helpers/service-provider-rpc.ts";
@@ -20,6 +20,7 @@ import { createPluginClient } from "../../../client/src/plugin-client.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { ProcessPluginHost } from "../plugins/process-host.ts";
 import { portableContributionMode } from "../plugins/runtime.ts";
 import { openPrivateProfileStore } from "../profiles/private-store.ts";
 import { openJournal } from "../storage/journal.ts";
@@ -124,6 +125,16 @@ it("installed request transforms shape the sent request and run the transformed 
   ]);
 
   const requests: ControlObject[] = [];
+  let invocations = 0;
+  // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
+  const invoke = ProcessPluginHost.prototype.invoke;
+  const observe = vi.spyOn(ProcessPluginHost.prototype, "invoke").mockImplementation(function (
+    this: ProcessPluginHost,
+    ...args
+  ) {
+    if (["tag-a", "tag-b", "redirect"].includes(args[2].id)) invocations++;
+    return invoke.apply(this, args);
+  });
   const app = await startPrivateRuntimeApplication({
     stateDirectory,
     workspaceDirectory,
@@ -194,6 +205,27 @@ it("installed request transforms shape the sent request and run the transformed 
     const followup = JSON.stringify(requests[1]);
     expect(followup).toContain("redirected bytes");
     expect(followup).not.toContain("original bytes");
+    // Instructions containing the provider credential are refused before any plugin sees them.
+    const invokedBefore = invocations;
+    await rpc("client.profile.instructions.set", {
+      profileId: "profile",
+      text: "Use synthetic-key carefully.",
+    });
+    await rpc("client.profile.save", { profileId: "profile" });
+    const leaked = await rpc("client.runtime.open");
+    const leakTerminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === "credential",
+    );
+    await rpc("client.session.submit", {
+      sequenceId: "credential",
+      selectionRevision: leaked["selectionRevision"],
+      payload: { text: "hello" },
+    });
+    expect(object((await leakTerminal).params)["status"]).not.toBe("completed");
+    expect(invocations).toBe(invokedBefore);
+    expect(requests).toHaveLength(2);
     const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
     try {
       const submission = await journal.readUserSubmission(
@@ -211,6 +243,7 @@ it("installed request transforms shape the sent request and run the transformed 
   } finally {
     await client.close();
     await app.close();
+    observe.mockRestore();
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }

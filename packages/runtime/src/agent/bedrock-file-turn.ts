@@ -448,6 +448,7 @@ async function executeFileLoop(
     try {
       const context = await captureProviderRequestContext({
         planning: true,
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
         journal,
         admitted,
         requestId,

@@ -3908,19 +3908,40 @@ export async function startPrivateRuntimeApplication(
       const releaseChildTools = route?.dispatcher.retainCustomizationRun(
         admitted.execution.runId,
         admitted.execution.profileId,
-        narrowed.flatMap((tool) =>
-          "plugin" in tool
-            ? [
-                {
-                  registrationId: tool.plugin.registrationId,
-                  revision: tool.plugin.registrationRevision,
-                },
-              ]
-            : [],
-        ),
+        [
+          ...narrowed.flatMap((tool) =>
+            "plugin" in tool
+              ? [
+                  {
+                    registrationId: tool.plugin.registrationId,
+                    revision: tool.plugin.registrationRevision,
+                  },
+                ]
+              : [],
+          ),
+          // The child's captured request/tool transforms run as they would for its parent.
+          ...(admitted.customization?.bindings ?? []).flatMap((binding) => {
+            const reference = {
+              registrationId: binding.registrationId,
+              revision: binding.revision,
+            };
+            const descriptor =
+              parentRunId === undefined
+                ? undefined
+                : route?.dispatcher.customizationDescriptor(parentRunId, {
+                    registrationId: binding.registrationId,
+                    expectedRevision: binding.revision,
+                  });
+            return descriptor?.kind === "transforming-hook" &&
+              descriptor.phase !== "tool.after_result"
+              ? [reference]
+              : [];
+          }),
+        ],
         undefined,
         parentRunId,
       );
+      if (route) bindRequestTransforms(admitted, route.dispatcher);
       try {
         const childTools: SelectedModelTool[] = [
           ...narrowed

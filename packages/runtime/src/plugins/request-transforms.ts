@@ -1,5 +1,6 @@
 import {
   capturePluginHookOutput,
+  isPluginHookInput,
   type PluginHookTool,
   type PluginTextMessage,
   type PluginTransformInput,
@@ -112,7 +113,11 @@ async function apply<T>(
   const list = transforms.get(admitted)?.[phase] ?? [];
   let current = initial;
   for (const transform of list) {
+    // A stopped turn starts no further hooks; the dispatcher cancels the one in flight.
+    if (signal?.aborted) throw new RequestTransformRefusal(phase, "failed");
     const request = input(scopeOf(admitted, operationId), current);
+    // Values outside the hook contract (for example oversized text) are never delivered.
+    if (!isPluginHookInput(request)) throw new RequestTransformRefusal(phase, "failed");
     let output: unknown;
     try {
       output = capturePluginHookOutput(request, await transform(request, signal));

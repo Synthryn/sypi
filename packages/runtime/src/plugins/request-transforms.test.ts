@@ -162,3 +162,19 @@ it("tool transforms run the transformed operation and refusals or failures run n
   await executeFileToolBatch(untouched.admitted, [call]);
   expect(untouched.reads).toEqual([{ callId: "call", path: "a.txt" }]);
 });
+
+it("a stopped turn starts no transform and oversized input is never delivered", async () => {
+  const tagging = fixture([{ id: "a", phase: "model.before_request", handle: append("A") }]);
+  const stopped = new AbortController();
+  stopped.abort();
+  await expect(
+    transformRequestInstructions(tagging.admitted, "request", ["base"], stopped.signal),
+  ).rejects.toEqual(new RequestTransformRefusal("model.before_request", "failed"));
+  await expect(
+    transformRequestInstructions(tagging.admitted, "request", ["é".repeat(4097)]),
+  ).rejects.toEqual(new RequestTransformRefusal("model.before_request", "failed"));
+  expect(tagging.invoked).toEqual([]);
+  expect(await transformRequestInstructions(tagging.admitted, "request", ["base"])).toEqual([
+    "base A",
+  ]);
+});

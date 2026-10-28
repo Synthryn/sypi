@@ -1271,6 +1271,8 @@ export async function captureProviderRequestContext(input: {
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly projection?: ConversationRequestCut;
   readonly planning?: boolean;
+  /** Stop for the owning turn; it also cancels in-flight request transforms. */
+  readonly signal?: AbortSignal;
 }): Promise<{
   readonly providerId: string;
   readonly fields: ControlObject;
@@ -1338,13 +1340,20 @@ export async function captureProviderRequestContext(input: {
     input.bedrockMaxOutputTokens,
   );
   const coreInstructions = await instructionsOf(input.admitted);
-  let instructions: string;
+  let instructions = coreInstructions;
   try {
-    instructions = hasRequestTransforms(input.admitted, "model.before_request")
-      ? (
-          await transformRequestInstructions(input.admitted, input.requestId, [coreInstructions])
-        ).join("\n\n")
-      : coreInstructions;
+    if (hasRequestTransforms(input.admitted, "model.before_request")) {
+      // Plugins never receive the selected provider credential, even transiently.
+      checkCredential(coreInstructions, input.apiKey);
+      instructions = (
+        await transformRequestInstructions(
+          input.admitted,
+          input.requestId,
+          [coreInstructions],
+          input.signal,
+        )
+      ).join("\n\n");
+    }
   } catch (error) {
     if (error instanceof RequestTransformRefusal)
       throw new ProviderRequestContextError(error.message);
@@ -1387,6 +1396,9 @@ export async function captureProviderRequestContext(input: {
       ? "responses"
       : input.provider;
   const contributors: RequestContributor[] = [];
+  // Content replaced by a transform is no longer the identified source's contribution.
+  const instructionsTransformed = instructions !== coreInstructions;
+  const changedSequences = new Set<string>();
   const profileInstructions =
     input.admitted.admission.profile.profile.sections.instructions.values["text"];
   if (typeof profileInstructions === "string" && profileInstructions.length > 0)
@@ -1395,7 +1407,7 @@ export async function captureProviderRequestContext(input: {
         "profile-instructions",
         format,
         contributors.length,
-        includedProfileInstructionSourceId(input.admitted),
+        instructionsTransformed ? "unknown" : includedProfileInstructionSourceId(input.admitted),
       ),
     );
   for (const skill of input.admitted.skillInstructions.skills)
@@ -1404,7 +1416,7 @@ export async function captureProviderRequestContext(input: {
         "selected-skill",
         format,
         contributors.length,
-        selectedSkillSnapshotSourceId(skill),
+        instructionsTransformed ? "unknown" : selectedSkillSnapshotSourceId(skill),
       ),
     );
   const included = (record: ConversationRecord) =>
@@ -1413,7 +1425,9 @@ export async function captureProviderRequestContext(input: {
         record.kind,
         format,
         contributors.length,
-        includedConversationSourceId(input.admitted, record),
+        changedSequences.has(record.sequence)
+          ? "unknown"
+          : includedConversationSourceId(input.admitted, record),
       ),
     );
   let records = cut.records;
@@ -1430,14 +1444,20 @@ export async function captureProviderRequestContext(input: {
     );
     let replaced: readonly { readonly id: string; readonly text: string }[];
     try {
+      const messages = offered.map((record) => ({
+        id: record.sequence,
+        role: record.kind === "user-message" ? ("user" as const) : ("assistant" as const),
+        text: recordText(record),
+      }));
+      checkCredential(
+        messages.map(({ text }) => text),
+        input.apiKey,
+      );
       replaced = await transformRequestMessages(
         input.admitted,
         input.requestId,
-        offered.map((record) => ({
-          id: record.sequence,
-          role: record.kind === "user-message" ? "user" : "assistant",
-          text: recordText(record),
-        })),
+        messages,
+        input.signal,
       );
     } catch (error) {
       if (error instanceof RequestTransformRefusal)
@@ -1447,9 +1467,9 @@ export async function captureProviderRequestContext(input: {
     const text = new Map(replaced.map((message) => [message.id, message.text]));
     records = records.map((record) => {
       const next = text.get(record.sequence);
-      return next === undefined || next === recordText(record)
-        ? record
-        : Object.freeze({ ...record, content: Object.freeze({ text: next }) });
+      if (next === undefined || next === recordText(record)) return record;
+      changedSequences.add(record.sequence);
+      return Object.freeze({ ...record, content: Object.freeze({ text: next }) });
     });
   }
   let history: ControlValue[];
