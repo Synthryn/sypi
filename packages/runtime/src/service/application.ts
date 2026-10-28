@@ -8137,11 +8137,13 @@ export async function startPrivateRuntimeApplication(
               scope: submission.scope,
               journal,
             });
+            // Selection and live authority are rechecked after the store's final await.
+            const stillCurrent = () => session === owner && original.isCurrent();
             if (pin)
               return response(call, {
-                status: await store.pin(effect, params["pinned"] as boolean),
+                status: await store.pin(effect, params["pinned"] as boolean, stillCurrent),
               });
-            const lifetime = await store.lifetime(effect);
+            const lifetime = await store.lifetime(effect, stillCurrent);
             return response(
               call,
               lifetime

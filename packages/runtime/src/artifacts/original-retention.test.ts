@@ -134,10 +134,28 @@ it("expires only original bytes at seven days, retaining durable pins, queued ro
       revision: 1,
       retentionDays: 14,
     });
+    // Ownership/authority changing during the store's final journal read refuses the change.
+    let current = true;
+    const changingJournal = {
+      ...journal,
+      readSubmission: async (...args: Parameters<typeof journal.readSubmission>) => {
+        const read = await journal.readSubmission(...args);
+        current = false;
+        return read;
+      },
+    };
+    const fenced = createOriginalStore({ directory, scope: pinnedScope, journal: changingJournal });
+    expect(await fenced.pin(pinnedEffect, false, () => current)).toBe("unavailable");
+    current = true;
+    expect(await fenced.lifetime(pinnedEffect, () => current)).toBeUndefined();
+    expect(
+      await createOriginalStore({ directory, scope: pinnedScope, journal }).lifetime(pinnedEffect),
+    ).toMatchObject({ pinned: true });
     expect(
       await createOriginalStore({ directory, scope: pinnedScope, journal }).pin(
         pinnedEffect,
         false,
+        () => true,
       ),
     ).toBe("unpinned");
     active = false;

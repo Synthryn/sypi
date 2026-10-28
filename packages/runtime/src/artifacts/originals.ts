@@ -28,12 +28,15 @@ export interface OriginalStore {
   capture(effect: JournalEffect, result: ControlValue): Promise<void>;
   /** Returns an original only after the same journal effect has a completed receipt. */
   read(effect: JournalEffect): Promise<ControlValue | undefined>;
+  /** `isCurrent` is rechecked after the last await, immediately before the change. */
   pin(
     effect: JournalEffect,
     pinned: boolean,
+    isCurrent?: () => boolean,
   ): Promise<"pinned" | "unpinned" | "expired" | "unavailable">;
   lifetime(
     effect: JournalEffect,
+    isCurrent?: () => boolean,
   ): Promise<
     { readonly createdAt: number; readonly pinned: boolean; readonly expired: boolean } | undefined
   >;
@@ -388,10 +391,10 @@ export function createOriginalStore(input: {
         ? encodedResult.value
         : undefined;
     },
-    lifetime: async (unverifiedEffect) => {
+    lifetime: async (unverifiedEffect, isCurrent) => {
       const effect = checkedEffect(unverifiedEffect);
       const current = await receiptFor(effect);
-      if (current?.receipt.outcome !== "completed") return undefined;
+      if (current?.receipt.outcome !== "completed" || isCurrent?.() === false) return undefined;
       try {
         return originalLifetime(pathFor(effect.effectId));
       } catch (error) {
@@ -399,11 +402,11 @@ export function createOriginalStore(input: {
         throw error;
       }
     },
-    pin: async (unverifiedEffect, pinned) => {
+    pin: async (unverifiedEffect, pinned, isCurrent) => {
       if (typeof pinned !== "boolean") throw new TypeError("pinned must be a boolean");
       const effect = checkedEffect(unverifiedEffect);
       const current = await receiptFor(effect);
-      if (current?.receipt.outcome !== "completed") return "unavailable";
+      if (current?.receipt.outcome !== "completed" || isCurrent?.() === false) return "unavailable";
       try {
         return pinOriginal(pathFor(effect.effectId), pinned);
       } catch (error) {
