@@ -72,7 +72,7 @@ const check = (control: Control) => {
     };
   }
 };
-it("packed SDK data consumer and Python peer preserve canonical framing", () => {
+it("source SDK codecs preserve the shared control corpus framing", () => {
   const controls = JSON.parse(
     readFileSync(
       new URL("../../../tests/fixtures/protocol-peer/control-values.json", import.meta.url),

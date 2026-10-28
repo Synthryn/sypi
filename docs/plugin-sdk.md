@@ -48,6 +48,23 @@ The same rule covers persistent file-read consent inside a command's read-only
 Only its consecutive grants can refresh result release; revocation fences remain
 in force even when a later grant exists.
 
+## Test-only language peers
+
+The Python and stdlib-only Rust peers in `tests/fixtures/protocol-peer/` are
+test fixtures, not distributed SDKs or production protocol validators. They
+consume the shared `control-values.json` corpus and exercise the same
+`ProcessPluginHost` lifecycle as the Node peer.
+
+Run the separate Rust cell explicitly with Node 22 and `rustc` on `PATH`:
+
+```sh
+node --test --test-concurrency=1 tests/consumer/rust-peer.test.mjs
+```
+
+It compiles the fixture into a temporary directory, checks the shared corpus,
+and covers registration/readiness, invocation, cancellation, failure and cleanup.
+Missing `rustc` fails the cell; Rust is not required by default tests or CI.
+
 ## Reviewed contributions
 
 `PluginManifest` is exported from `sypi/sdk/contributions`. Manifest version 1
