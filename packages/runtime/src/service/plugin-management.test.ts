@@ -314,7 +314,7 @@ async function managedFixture(
       permissions(profileId: string): readonly EffectCapability[];
       contributions: { presentation: PluginPresentationBackend };
       close(): Promise<void>;
-      refresh(): Promise<void>;
+      refresh(options?: { retainUnchangedHosts?: boolean }): Promise<void>;
     };
     journal: QueueJournal & { grants: GrantStore };
     consent: GrantService;
@@ -334,6 +334,7 @@ async function managedFixture(
       this: void,
       packageId?: string,
       state?: PluginManifest["state"],
+      version?: string,
     ): { artifactPath: string; sha256: string };
   }) => Promise<void>,
   inheritProfile = false,
@@ -554,13 +555,13 @@ async function managedFixture(
       profiles,
       artifactPath,
       sha256,
-      replacement(packageId = "managed", state = reviewed.state) {
+      replacement(packageId = "managed", state = reviewed.state, version = "0.1.1") {
         writeFileSync(
           join(source, "plugin-manifest.json"),
           JSON.stringify({
             ...reviewed,
             state,
-            identity: { ...reviewed.identity, id: packageId, version: "0.1.1" },
+            identity: { ...reviewed.identity, id: packageId, version },
           }),
         );
         const next = join(root, `${packageId}-replacement.tgz`);
@@ -584,6 +585,132 @@ async function managedFixture(
     }
   }
 }
+
+it("unrelated enablement retains a non-concurrent executable and its lifetime writer", async () => {
+  await managedFixture(async ({ management, runtime, profiles, replacement }) => {
+    profiles.splice(1);
+    const profile = profiles[0];
+    if (!profile) throw new Error("profile missing");
+    const started = vi.spyOn(ProcessPluginHost, "start");
+    try {
+      const artifact = replacement("managed", { schema: 1, concurrentGenerationWrites: false });
+      const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+      await management.approve("user", review.reviewId, profile.profileId);
+      const original = runtime.generations.current().bindings[0]?.instance;
+      const record = runtime.dispatcher
+        .discover("profile")
+        .find(({ descriptor }) => descriptor.kind === "command");
+      if (!original || !record) throw new Error("original host missing");
+      expect(runtime.generations.drainStatus(original.generation).leases).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ owner: original.instanceId, purpose: "state-writer" }),
+        ]),
+      );
+      const unrelated = replacement("memory");
+      const next = await management.review("user", unrelated.artifactPath, unrelated.sha256);
+      await management.approve("user", next.reviewId, profile.profileId);
+      expect(started).toHaveBeenCalledTimes(1);
+      const memoryBinding = { origin: "fixture", packageId: "memory", enabled: true };
+      profiles.push({
+        profileId: "other",
+        configRevision: "other-config",
+        config: {},
+        packages: [memoryBinding],
+      });
+      await runtime.refresh();
+      expect(started).toHaveBeenCalledTimes(2);
+      expect(
+        runtime.dispatcher
+          .discover("profile")
+          .filter(({ descriptor }) => descriptor.kind === "command"),
+      ).toHaveLength(1);
+      expect(
+        runtime.dispatcher
+          .discover("other")
+          .filter(({ descriptor }) => descriptor.kind === "command"),
+      ).toHaveLength(1);
+      const result = await runtime.dispatcher.invoke(
+        { registrationId: record.registrationId, expectedRevision: record.revision },
+        {},
+        {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+          profileId: "profile",
+          configRevision: "saved-bindings",
+          submissionId: "retained-host",
+          clientId: "user",
+          admittedConfig: { saved: true },
+          permissionCeiling: ["state.read"],
+        },
+      ).completed;
+      expect(result).toMatchObject({
+        status: "completed",
+        output: { scope: { generation: original.generation, configRevision: "saved-bindings" } },
+      });
+      memoryBinding.enabled = false;
+      await runtime.refresh({ retainUnchangedHosts: true });
+      memoryBinding.enabled = true;
+      profile.configRevision = "saved-bindings";
+      await runtime.refresh({ retainUnchangedHosts: true });
+      await management.setEnabled("fixture", "memory", "project", true);
+      expect(started).toHaveBeenCalledTimes(3);
+      expect(runtime.generations.current().bindings).toEqual(
+        expect.arrayContaining([expect.objectContaining({ instance: original })]),
+      );
+      const update = replacement(
+        "managed",
+        { schema: 1, concurrentGenerationWrites: false },
+        "0.1.2",
+      );
+      const replacementReview = await management.review("user", update.artifactPath, update.sha256);
+      await expect(
+        management.approve("user", replacementReview.reviewId, profile.profileId),
+      ).rejects.toThrow("state migration blocked by lease");
+      expect(started).toHaveBeenCalledTimes(3);
+      expect(runtime.dispatcher.discover("profile")).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ registrationId: record.registrationId }),
+        ]),
+      );
+    } finally {
+      started.mockRestore();
+    }
+  });
+}, 15000);
+
+it("a retained writer withdrawn during readiness cannot start an unfenced replacement", async () => {
+  await managedFixture(async ({ management, runtime, profiles, replacement }) => {
+    profiles.splice(1);
+    const started = vi.spyOn(ProcessPluginHost, "start");
+    try {
+      const artifact = replacement("managed", { schema: 1, concurrentGenerationWrites: false });
+      const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+      await management.approve("user", review.reviewId, "profile");
+      const originalHost = await started.mock.results[0]?.value;
+      if (!originalHost) throw new Error("original host missing");
+      const generation = runtime.generations.current().graph.revision;
+      // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
+      const prepare = InstallReceiptStore.prototype.prepare;
+      const preparing = vi
+        .spyOn(InstallReceiptStore.prototype, "prepare")
+        .mockImplementation(function (this: InstallReceiptStore, ...args) {
+          const result = prepare.call(this, ...args);
+          queueMicrotask(() => originalHost.fence());
+          return result;
+        });
+      try {
+        await expect(runtime.refresh()).rejects.toThrow(
+          "retained writer became unavailable before readiness",
+        );
+        expect(started).toHaveBeenCalledTimes(1);
+        expect(runtime.generations.current().graph.revision).toBe(generation);
+      } finally {
+        preparing.mockRestore();
+      }
+    } finally {
+      started.mockRestore();
+    }
+  });
+});
 
 it.each([
   { schema: 1, concurrentGenerationWrites: false, refusal: "state migration blocked by lease" },
@@ -903,6 +1030,68 @@ it.each(["publication cleanup", "restoration", "profile lock cleanup"] as const)
     });
   },
 );
+it.each(["ordinary", "guarded"] as const)(
+  "%s profile Save reports persisted bindings when host reconciliation fails",
+  async (mode) => {
+    await managedFixture(async ({ artifactPath, sha256, workspace, stateDirectory }) => {
+      const appState = join(stateDirectory, "save-failure-runtime");
+      mkdirSync(appState, { mode: 0o700 });
+      const app = await startPrivateRuntimeApplication({
+        stateDirectory: appState,
+        workspaceDirectory: workspace,
+      });
+      const connection = await connectPrivateLocalService({
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
+      });
+      const peer = createRemoteProfilePeer(connection);
+      const start = vi.spyOn(ProcessPluginHost, "start");
+      try {
+        if (!peer.reviewPlugin || !peer.approvePlugin || !peer.setPluginEnabled)
+          throw new Error("plugin management unavailable");
+        const original = (await peer.openWorkspace()).runtime.profile.id;
+        const review = await peer.reviewPlugin(artifactPath, sha256);
+        await peer.approvePlugin(review.reviewId);
+        const created = await peer.createProfile("New binding");
+        if (created.status !== "created") throw new Error("profile missing");
+        const profileId = created.profile.id;
+        await peer.selectProfile(profileId);
+        await peer.setPluginConfigurationFollowSource(profileId, original);
+        await peer.openProfileEditor(profileId);
+        const guard = peer.getProfileEditorState(profileId)?.guard;
+        if (!guard) throw new Error("profile guard missing");
+        start.mockClear().mockRejectedValueOnce(new Error("readiness injection"));
+        await expect(
+          mode === "ordinary"
+            ? peer.saveDraft(profileId)
+            : peer.saveProfileEditor(profileId, guard),
+        ).rejects.toThrow("Profile changes were saved, but plugin reconciliation failed");
+        const saved = openPrivateProfileStore({
+          stateDirectory: appState,
+          workspaceDirectory: workspace,
+        }).loadProfile(profileId);
+        expect(saved).toMatchObject({
+          status: "available",
+          definition: {
+            sections: {
+              pluginConfiguration: { source: { kind: "follow", profileId: original } },
+            },
+          },
+        });
+        expect(start).toHaveBeenCalledTimes(1);
+        start.mockRestore();
+        expect(
+          (await peer.setPluginEnabled("fixture", "managed", "profile", true)).packages[0],
+        ).toMatchObject({ enabled: true, state: "active" });
+      } finally {
+        start.mockRestore();
+        await connection.close();
+        await app.close();
+      }
+    });
+  },
+);
+
 it("three sequential installs and repeated enable save refreshes retire drained hosts within capacity", async () => {
   await managedFixture(
     async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {
@@ -1787,7 +1976,7 @@ it("profile disable reports obsolete-host cleanup uncertainty instead of clean d
     });
     try {
       const review = await management.review("user", artifactPath, sha256);
-      await management.approve("user", review.reviewId);
+      const activated = await management.approve("user", review.reviewId);
       const source = join(artifactPath, "..", "source");
       const manifestPath = join(source, "plugin-manifest.json");
       const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -1802,12 +1991,12 @@ it("profile disable reports obsolete-host cleanup uncertainty instead of clean d
       for (const profile of profiles)
         profile.packages.push({ origin: "fixture", packageId: "control", enabled: true });
       const control = await management.review("user", controlPath, digest);
-      const installed = await management.approve("user", control.reviewId);
+      await management.approve("user", control.reviewId);
       const bindings = started.mock.calls
         .map(([input], index) => ({ input, index }))
         .filter(
           ({ input }) =>
-            input.instance.generation === installed.generation &&
+            input.instance.generation === activated.generation &&
             input.instance.package.id === "managed",
         );
       expect(bindings).toHaveLength(2);
@@ -1832,7 +2021,7 @@ it("profile disable reports obsolete-host cleanup uncertainty instead of clean d
       );
       for (const failure of failed.remaining) {
         expect(failure).toContain("fixture/managed");
-        expect(failure).toContain(`generation ${installed.generation}`);
+        expect(failure).toContain(`generation ${activated.generation}`);
       }
       expect(
         management
@@ -3095,7 +3284,8 @@ it("production admission retains frozen tools while another profile enables befo
           operation: "plugin-tool",
           value: { marker: "executed" },
         });
-        await vi.waitFor(() => expect(shutdown).toHaveBeenCalled(), { timeout: 11000 });
+        // The admitted host is still selected after adding the other profile's binding.
+        expect(shutdown).not.toHaveBeenCalled();
       } finally {
         release();
         detach();
@@ -3477,6 +3667,9 @@ it("refused survivor readiness retains the prior graph and unrelated registratio
         .discover("other")
         .find(({ descriptor }) => descriptor.kind === "command");
       if (!before) throw new Error("surviving command unavailable before removal");
+      const profile = profiles[0];
+      if (!profile) throw new Error("profile missing");
+      profile.packages.push({ origin: "fixture", packageId: "survivor", enabled: true });
       const original = ProcessPluginHost.start.bind(ProcessPluginHost);
       const start = vi
         .spyOn(ProcessPluginHost, "start")

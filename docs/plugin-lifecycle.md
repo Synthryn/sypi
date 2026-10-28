@@ -56,9 +56,10 @@ quiescence refuses the update, releases the fence and leaves the old graph usabl
 Private document publication (including legacy ownership attribution) holds a
 writer lease through publication. An executable can write its state directory at
 any time, so it holds a writer lease until its owned process tree is reconciled.
-The same rule applies when refreshing an executable with unchanged bytes: a fresh
-instance is still a new writer. Failed candidate cleanup retains its writer
-ownership and blocks quiescence and new readiness until cleanup is reconciled.
+The same rule applies whenever refresh actually starts a replacement executable:
+unchanged bytes do not make a fresh instance the same writer. Failed candidate
+cleanup retains its writer ownership and blocks quiescence and new readiness until
+cleanup is reconciled.
 Consequently a running executable normally prevents a non-concurrent replacement;
 SyPi does not stop admitted work or migrate data to force that update through.
 Initial installs and packages without a previous state declaration need no fence.
@@ -72,10 +73,15 @@ tool preparation before queue insertion. Replaced hosts stop accepting new obser
 events immediately and remain alive until all generation leases drain. Upgrade migration
 uses the same startup profile selection, including an unbound deleted-profile fallback;
 it does not enable an unrelated first-listed profile.
-Ordinary saved configuration edits reuse live hosts when the enabled profile/package
-bindings are unchanged. Each new operation captures the edited configuration; admitted
-work keeps its original snapshot. These edits do not attempt an executable replacement
-or wait on the host's lifetime state-writer lease.
+Graph commits reconcile each package digest/profile binding independently. Healthy
+unchanged hosts retain their immutable instance, registrations, operation ownership
+and lifetime writer lease while unrelated bindings start or stop. Saved configuration
+edits capture fresh configuration for new operations; admitted work keeps its original
+snapshot. Explicit refresh still replaces concurrent-write hosts when bindings are
+unchanged, but retains unchanged non-concurrent executables rather than fencing them
+for an unrelated change. Replacing that package's bytes still fences its old writers.
+If profile persistence succeeds but reconciliation fails, the RPC explicitly reports
+that changes were saved and live plugin state may differ; it does not claim rollback.
 
 Readiness reserves room for a replacement graph: at most four candidate hosts per
 profile and eight physical hosts across the runtime, including selected, staged

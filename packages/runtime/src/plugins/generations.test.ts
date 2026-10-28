@@ -158,6 +158,23 @@ it("prepared registration is manifest bounded frozen and invisible until commit"
     contributions.publish(graph.revision);
     expect(contributions.discover()).toHaveLength(1);
     expect(registry.current().graph.revision).toBe(graph.revision);
+    const committed = registry.current();
+    const retained = { ...graph, revision: "retained" };
+    registry.prepare(retained, committed.bindings);
+    registry.discard(retained.revision);
+    expect(() => registry.freeze(prepared, [descriptor])).toThrow("frozen");
+    expect(() =>
+      registry.commit(
+        retained,
+        committed.bindings.map((binding) => ({ ...binding, config: { changed: true } })),
+        () => retained,
+      ),
+    ).toThrow("generation binding does not match reviewed graph");
+    expect(registry.current()).toEqual(committed);
+    registry.commit(retained, committed.bindings, () => retained);
+    expect(registry.selects(prepared)).toBe(true);
+    expect(registry.declares(prepared, descriptor)).toBe(true);
+    expect(() => registry.retire(graph.revision)).toThrow("generation not drained");
   } finally {
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });

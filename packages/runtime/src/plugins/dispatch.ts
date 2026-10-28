@@ -18,7 +18,7 @@ import type {
   PluginHostEffectSpec,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
-import type { GenerationLease, PluginGenerationRegistry } from "./generations.ts";
+import type { GenerationLease, PluginGeneration, PluginGenerationRegistry } from "./generations.ts";
 import type { ProcessPluginHost, PluginInvocationResult } from "./process-host.ts";
 import {
   EffectRefusal,
@@ -256,7 +256,13 @@ export class PluginCommandDispatcher {
     const available = admissionLease
       ? this.registry
           .discover()
-          .filter((record) => record.key.generation === admissionLease.generation.graph.revision)
+          .filter((record) =>
+            admissionLease.generation.bindings.some(
+              ({ instance }) =>
+                instance.profileId === profileId &&
+                this.registry.ownedBy(record.registrationId, instance.instanceId),
+            ),
+          )
           .map((record) => ({ ...record, state: "eligible" as const }))
       : this.contributionsForRun(profileId, parentRunId ?? runId);
     const selected = available.filter(
@@ -393,9 +399,9 @@ export class PluginCommandDispatcher {
     this.settled = settled;
   }
   discover(profileId: string) {
-    let generation: string;
+    let selected: PluginGeneration;
     try {
-      generation = this.generations.current().graph.revision;
+      selected = this.generations.current();
     } catch {
       return [];
     }
@@ -403,7 +409,9 @@ export class PluginCommandDispatcher {
       .discover()
       .filter(
         (record) =>
-          record.key.generation === generation &&
+          selected.bindings.some(({ instance }) =>
+            this.registry.ownedBy(record.registrationId, instance.instanceId),
+          ) &&
           [...this.hosts.values()].some(
             (binding) =>
               binding.instance.profileId === profileId &&
@@ -482,13 +490,15 @@ export class PluginCommandDispatcher {
       throw new EffectRefusal("undeclared-contribution");
     if (
       record.revision !== reference.expectedRevision ||
-      record.key.generation !== generation.graph.revision
+      !generation.bindings.some(({ instance }) =>
+        this.registry.ownedBy(record.registrationId, instance.instanceId),
+      )
     )
       throw new EffectRefusal("revision-conflict");
     const descriptor = record.descriptor;
     const candidates = [...this.hosts.values()].filter(
       (binding) =>
-        binding.instance.generation === generation.graph.revision &&
+        this.generations.selects(binding.instance, generation) &&
         binding.instance.profileId === owner.profileId &&
         binding.instance.runtimeId === owner.identity.runtimeId &&
         this.registry.ownedBy(record.registrationId, binding.instance.instanceId) &&
@@ -504,7 +514,9 @@ export class PluginCommandDispatcher {
         .some(
           (item) =>
             item.registrationId !== record.registrationId &&
-            item.key.generation === generation.graph.revision &&
+            generation.bindings.some(({ instance }) =>
+              this.registry.ownedBy(item.registrationId, instance.instanceId),
+            ) &&
             item.descriptor.kind === "command" &&
             item.descriptor.name === descriptor.name &&
             this.discover(owner.profileId).some(
@@ -524,7 +536,7 @@ export class PluginCommandDispatcher {
     if (!metadata) throw new EffectRefusal("revision-conflict");
     const operationId = randomUUID();
     const invocationId = randomUUID();
-    const lease = this.generations.acquire(generation.graph.revision, "invocation", operationId);
+    const lease = this.generations.acquire(binding.instance.generation, "invocation", operationId);
     const releaseSubmission = submit
       ? this.turns.bindSubmission(operationId, (text, signal) =>
           submit(text, signal, binding.instance, scope),
@@ -542,7 +554,7 @@ export class PluginCommandDispatcher {
       ...owner.identity,
       profileId: owner.profileId,
       configRevision: owner.configRevision,
-      generation: generation.graph.revision,
+      generation: binding.instance.generation,
       runId: randomUUID(),
       operationId,
     };
@@ -860,8 +872,7 @@ export class PluginCommandDispatcher {
       !record.descriptor.actionHandler ||
       !binding ||
       !(
-        (binding.eligible(record) &&
-          record.key.generation === this.generations.current().graph.revision) ||
+        (binding.eligible(record) && this.generations.selects(binding.instance)) ||
         this.retainsPresentation(occurrence)
       ) ||
       !this.registry.ownedBy(record.registrationId, binding.instance.instanceId) ||

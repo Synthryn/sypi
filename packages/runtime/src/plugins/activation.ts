@@ -28,6 +28,7 @@ export interface LocalActivationInput {
     readonly registry: PluginGenerationRegistry;
     readonly bindings: (graph: GraphRevision) => readonly GenerationBinding[];
     readonly stateIdentity?: (identity: PluginManifestIdentity) => string;
+    readonly replacesWriters?: (graph: GraphRevision, identity: PluginManifestIdentity) => boolean;
   };
   readonly events?: PluginEventPublisher;
 }
@@ -113,6 +114,7 @@ export async function activateLocalGraph(
               item.review.manifest.identity.id === review.manifest.identity.id,
           )?.review;
           if (
+            generations?.replacesWriters?.(graph, review.manifest.identity) === false ||
             !previous ||
             (previous.sha256 === review.sha256 && review.manifest.entry.kind !== "process") ||
             !previous.manifest.state ||
@@ -166,7 +168,8 @@ export async function activateLocalGraph(
     } finally {
       for (const release of writerFences) release(didPublish);
       for (const { instance, config } of activated)
-        input.events?.lifecycle(instance, "activated", config);
+        if (instance.generation === graph.revision)
+          input.events?.lifecycle(instance, "activated", config);
     }
     if (cleanupFailed) throw cleanupFailure;
     return result;

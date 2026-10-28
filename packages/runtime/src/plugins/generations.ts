@@ -107,7 +107,8 @@ export class PluginGenerationRegistry {
   }
   discard(generation: string): void {
     for (const binding of this.prepared.get(generation)?.bindings ?? [])
-      this.frozenInstances.delete(binding.instance.instanceId);
+      if (binding.instance.generation === generation)
+        this.frozenInstances.delete(binding.instance.instanceId);
     this.prepared.delete(generation);
     const writers = this.preparedWriters.get(generation);
     if (writers && writers.leases.size === 0) this.preparedWriters.delete(generation);
@@ -181,7 +182,8 @@ export class PluginGenerationRegistry {
     const snapshot = structuredClone({ graph, bindings });
     for (const binding of snapshot.bindings) {
       if (
-        binding.instance.generation !== graph.revision ||
+        (binding.instance.generation !== graph.revision &&
+          !this.current().bindings.some((retained) => isDeepStrictEqual(retained, binding))) ||
         !graph.packages.some(
           ({ review }) =>
             review.sha256 === binding.instance.package.digest &&
@@ -208,6 +210,15 @@ export class PluginGenerationRegistry {
     });
     this.selected = graph.revision;
     return structuredClone(snapshot);
+  }
+
+  selects(instance: PluginHostInstance, snapshot?: PluginGeneration): boolean {
+    const selected =
+      snapshot ?? (this.selected === undefined ? undefined : this.entry(this.selected).snapshot);
+    return (
+      !this.withdrawn.has(instance.instanceId) &&
+      (selected?.bindings.some((binding) => isDeepStrictEqual(binding.instance, instance)) ?? false)
+    );
   }
 
   current(): PluginGeneration {
@@ -368,9 +379,37 @@ export class PluginGenerationRegistry {
     entry.drainWaiters.delete(settled);
   }
 
+  instanceDrained(instanceId: string, stateDirectoryOwners: readonly string[]): boolean {
+    return [...this.entries.values()].every(
+      (entry) =>
+        !entry.snapshot.bindings.some(({ instance }) => instance.instanceId === instanceId) ||
+        [...entry.leases.values()].every(
+          (lease) => lease.purpose === "state-writer" && stateDirectoryOwners.includes(lease.owner),
+        ),
+    );
+  }
+
+  async whenInstanceDrained(
+    instanceId: string,
+    stateDirectoryOwners: readonly string[],
+  ): Promise<void> {
+    await Promise.all(
+      [...this.entries]
+        .filter(([, entry]) =>
+          entry.snapshot.bindings.some(({ instance }) => instance.instanceId === instanceId),
+        )
+        .map(([generation]) => this.whenDrained(generation, stateDirectoryOwners)),
+    );
+  }
+
   retire(generation: string): { generation: string; status: "retired" } {
     const entry = this.entry(generation);
-    if (entry.selected || !this.drainStatus(generation).drained)
+    if (
+      entry.selected ||
+      !this.drainStatus(generation).drained ||
+      (this.selected !== undefined &&
+        this.current().bindings.some(({ instance }) => instance.generation === generation))
+    )
       throw new Error("generation not drained");
     entry.retired = true;
     return { generation, status: "retired" };
@@ -461,7 +500,7 @@ export class PluginGenerationRegistry {
         if (instance.package.digest === digest) this.withdraw(instance.instanceId);
   }
 
-  /** Graph-level leases retain every artifact in that graph, including idle live bindings. */
+  /** Work leases retain the graph; a host's lifetime writer retains only its own package. */
   retirePackage(digest: string): readonly string[] {
     const remaining: string[] = [];
     if (this.selected !== undefined) {
@@ -480,12 +519,20 @@ export class PluginGenerationRegistry {
         !entry.snapshot.graph.packages.some(({ review }) => review.sha256 === digest)
       )
         continue;
-      if (entry.leases.size) {
-        remaining.push(...[...entry.leases.keys()].map((id) => `generation lease ${id}`));
+      const blockers = [...entry.leases].filter(([, lease]) => {
+        if (lease.purpose !== "state-writer") return true;
+        const binding = entry.snapshot.bindings.find(
+          ({ instance }) => instance.instanceId === lease.owner,
+        );
+        return !binding || binding.instance.package.digest === digest;
+      });
+      if (blockers.length) {
+        remaining.push(...blockers.map(([id]) => `generation lease ${id}`));
         continue;
       }
       const live = entry.snapshot.bindings.filter(
-        ({ instance }) => !this.withdrawn.has(instance.instanceId),
+        ({ instance }) =>
+          instance.package.digest === digest && !this.withdrawn.has(instance.instanceId),
       );
       if (live.length) {
         remaining.push(
@@ -493,6 +540,11 @@ export class PluginGenerationRegistry {
         );
         continue;
       }
+      if (
+        entry.leases.size ||
+        entry.snapshot.bindings.some(({ instance }) => !this.withdrawn.has(instance.instanceId))
+      )
+        continue;
       entry.selected = false;
       entry.retired = true;
       if (this.selected === generation) this.selected = undefined;

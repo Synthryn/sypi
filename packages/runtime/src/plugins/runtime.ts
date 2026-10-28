@@ -17,7 +17,7 @@ import type {
   PluginHostJson,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
-import { PluginGenerationRegistry } from "./generations.ts";
+import { PluginGenerationRegistry, type GenerationBinding } from "./generations.ts";
 import {
   PluginCommandDispatcher,
   PluginPresentationBackend,
@@ -202,8 +202,7 @@ export function createPluginRuntime(input: {
     registry,
     portableContributionMode,
     (record, occurrence) =>
-      ((enabled(occurrence.instance) &&
-        generations.current().graph.revision === occurrence.instance.generation) ||
+      ((enabled(occurrence.instance) && generations.selects(occurrence.instance)) ||
         dispatcher.retainsPresentation(occurrence)) &&
       registry.ownedBy(record.registrationId, occurrence.instance.instanceId) &&
       generations.declares(occurrence.instance, record.descriptor),
@@ -296,25 +295,107 @@ export function createPluginRuntime(input: {
       },
     }));
   const removal = new PluginRemovalController(store, generations);
+  const reusableBinding = (digest: string, profileId: string, retainAll: boolean) => {
+    if (!hosts.size) return undefined;
+    let selected;
+    try {
+      selected = generations.current();
+    } catch {
+      return undefined;
+    }
+    const pkg = selected.graph.packages.find(({ review }) => review.sha256 === digest);
+    if (!retainAll && pkg?.review.manifest.state?.concurrentGenerationWrites !== false)
+      return undefined;
+    return selected.bindings.find(({ instance }) => {
+      const target = hosts.get(instance.instanceId);
+      return (
+        instance.package.digest === digest &&
+        instance.profileId === profileId &&
+        generations.selects(instance, selected) &&
+        target !== undefined &&
+        !endedHosts.has(target.host) &&
+        !target.host.removalStatus().failure
+      );
+    });
+  };
+  const retainedWriterPackages = new Map<string, Set<string>>();
+  const replacesWriters = (
+    graph: GraphRevision,
+    identity: { origin: string; id: string },
+    retainAll = true,
+  ) => {
+    const pkg = graph.packages.find(
+      ({ review }) =>
+        review.manifest.identity.origin === identity.origin &&
+        review.manifest.identity.id === identity.id,
+    );
+    const replacing =
+      pkg !== undefined &&
+      !disabled.has(packageKey(identity.origin, identity.id)) &&
+      input
+        .profiles()
+        .some(
+          (profile) =>
+            (approvingProfiles.get(packageKey(identity.origin, identity.id))?.profileId ===
+              profile.profileId ||
+              profile.packages.some(
+                (item) =>
+                  item.origin === identity.origin && item.packageId === identity.id && item.enabled,
+              )) &&
+            !reusableBinding(pkg.review.sha256, profile.profileId, retainAll),
+        );
+    const previous = store
+      .currentGraphRevisionForAdmission()
+      .packages.find(
+        ({ review }) =>
+          review.manifest.identity.origin === identity.origin &&
+          review.manifest.identity.id === identity.id,
+      )?.review.manifest.state;
+    const state = pkg?.review.manifest.state;
+    if (
+      !replacing &&
+      previous &&
+      state &&
+      !(previous.concurrentGenerationWrites && state.concurrentGenerationWrites) &&
+      [...hosts.values()].some(
+        ({ instance }) =>
+          instance.package.origin === identity.origin && instance.package.id === identity.id,
+      )
+    ) {
+      const retained = retainedWriterPackages.get(graph.revision) ?? new Set<string>();
+      retained.add(packageKey(identity.origin, identity.id));
+      retainedWriterPackages.set(graph.revision, retained);
+    }
+    return replacing;
+  };
   let ledger: PluginHostReservationModel | undefined;
   const retirements = new Map<string, Promise<void>>();
   const settleDrainedRetirements = () =>
     Promise.all(
       [...retirements.entries()]
         .filter(([generation]) =>
-          generations
-            .drainStatus(generation)
-            .leases.every((lease) => lease.purpose === "state-writer" && hosts.has(lease.owner)),
+          [...hosts.values()]
+            .filter(
+              ({ instance }) =>
+                instance.generation === generation && !generations.selects(instance),
+            )
+            .every(({ instance }) =>
+              generations.instanceDrained(instance.instanceId, [...hosts.keys()]),
+            ),
         )
         .map(([, retirement]) => retirement),
     );
-  const retireObsolete = (current: string) => {
+  const retireObsolete = () => {
     presentation.retire();
+    const selected = new Set(
+      generations.current().bindings.map(({ instance }) => instance.instanceId),
+    );
     for (const { instance } of hosts.values()) {
       const generation = instance.generation;
-      if (generation === current || retirements.has(generation)) continue;
+      if (selected.has(instance.instanceId) || retirements.has(generation)) continue;
       const targets = [...hosts.values()].filter(
-        (target) => target.instance.generation === generation,
+        (target) =>
+          target.instance.generation === generation && !selected.has(target.instance.instanceId),
       );
       for (const target of targets) events.withdrawConnection(target.instance.instanceId);
       const retirement = (async () => {
@@ -324,9 +405,10 @@ export function createPluginRuntime(input: {
         await Promise.all(
           targets.map((target) => events.settleConnection(target.instance.instanceId)),
         );
-        await generations.whenDrained(
-          generation,
-          targets.map((target) => target.instance.instanceId),
+        await Promise.all(
+          targets.map((target) =>
+            generations.whenInstanceDrained(target.instance.instanceId, [...hosts.keys()]),
+          ),
         );
         const failures: string[] = [];
         for (const target of targets) {
@@ -349,8 +431,13 @@ export function createPluginRuntime(input: {
           }
         }
         if (failures.length) throw new Error(failures.join("; "));
-        generations.retire(generation);
+        if (
+          ![...hosts.values()].some((target) => target.instance.generation === generation) &&
+          generations.drainStatus(generation).drained
+        )
+          generations.retire(generation);
         retirements.delete(generation);
+        retireObsolete();
       })();
       retirements.set(generation, retirement);
       // Keep failed retirement observable at close without an unhandled rejection.
@@ -358,6 +445,7 @@ export function createPluginRuntime(input: {
     }
   };
   const discard = async (graph: GraphRevision) => {
+    retainedWriterPackages.delete(graph.revision);
     const targets = [...hosts.values()].filter(
       ({ instance }) => instance.generation === graph.revision,
     );
@@ -381,7 +469,7 @@ export function createPluginRuntime(input: {
     );
     if (failures.length) throw new AggregateError(failures, "candidate cleanup incomplete");
   };
-  const ready = async (graph: GraphRevision, resources: ActivationResources) => {
+  const ready = async (graph: GraphRevision, resources: ActivationResources, retainAll = true) => {
     if (retirementFailures.size)
       throw new Error([...retirementFailures.values()].map(({ failure }) => failure).join("; "));
     // Process supervision is unused until an installed graph needs readiness.
@@ -394,7 +482,7 @@ export function createPluginRuntime(input: {
     });
     await settleDrainedRetirements();
     resources.signal.throwIfAborted();
-    const bindings = graph.packages
+    const bindings: GenerationBinding[] = graph.packages
       .filter(
         ({ review }) =>
           review.manifest.entry.kind === "process" &&
@@ -441,7 +529,15 @@ export function createPluginRuntime(input: {
             },
             handlers: [],
             config: profile.config,
-          })),
+          }))
+          .map(
+            (binding) =>
+              reusableBinding(
+                binding.instance.package.digest,
+                binding.instance.profileId,
+                retainAll,
+              ) ?? binding,
+          ),
       );
     const profileCounts = new Map<string, number>();
     for (const { instance } of bindings) {
@@ -454,7 +550,14 @@ export function createPluginRuntime(input: {
     registry.prepare(graph.revision);
     try {
       for (const binding of bindings) {
+        if (binding.instance.generation !== graph.revision) continue;
         resources.signal.throwIfAborted();
+        if (
+          retainedWriterPackages
+            .get(graph.revision)
+            ?.has(packageKey(binding.instance.package.origin, binding.instance.package.id))
+        )
+          throw new Error("retained writer became unavailable before readiness");
         const selected = graph.packages.find(
           ({ review }) => review.sha256 === binding.instance.package.digest,
         );
@@ -704,9 +807,11 @@ export function createPluginRuntime(input: {
         registry: generations,
         bindings: (graph) => generations.preparedBindings(graph.revision),
         stateIdentity: (identity) => pluginStateWriterIdentity(input.stateDirectory, identity),
+        replacesWriters,
       },
       committed: (graph) => {
-        retireObsolete(graph.revision);
+        retainedWriterPackages.delete(graph.revision);
+        retireObsolete();
         registry.publish(graph.revision);
         activate();
       },
@@ -723,12 +828,11 @@ export function createPluginRuntime(input: {
       ];
       if (failures.length) return { state: "failed", remaining: failures };
       if (disabled.has(packageKey(origin, id))) return { state: "disabled", remaining: [] };
-      const current = store.currentGraphRevisionForAdmission().revision;
       const selected = [...hosts.values()].filter(
         ({ instance }) =>
           instance.package.origin === origin &&
           instance.package.id === id &&
-          instance.generation === current,
+          generations.selects(instance),
       );
       if (
         !selected.length &&
@@ -881,49 +985,53 @@ export function createPluginRuntime(input: {
     async refresh({ retainUnchangedHosts = false } = {}) {
       const graph = store.currentGraphRevisionForAdmission();
       if (!graph.packages.length) return;
-      if (retainUnchangedHosts) {
-        const profiles = input.profiles();
-        const selected = [...hosts.values()].filter(
-          ({ instance }) => instance.generation === graph.revision,
-        );
-        const expected = graph.packages.flatMap(({ review }) =>
-          review.manifest.entry.kind !== "process" ||
-          disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id))
-            ? []
-            : profiles.flatMap((profile) =>
-                profile.packages.some(
-                  (item) =>
-                    item.origin === review.manifest.identity.origin &&
-                    item.packageId === review.manifest.identity.id &&
-                    item.enabled,
-                )
-                  ? [{ profileId: profile.profileId, digest: review.sha256 }]
-                  : [],
-              ),
-        );
-        // Ordinary edits are captured per operation; unchanged hosts retain their writer ownership.
-        if (
-          selected.length === expected.length &&
-          selected.every(
-            ({ host: selectedHost, instance }) =>
-              !endedHosts.has(selectedHost) &&
-              expected.some(
+      const profiles = input.profiles();
+      const selected = [...hosts.values()].filter(({ instance }) => generations.selects(instance));
+      const expected = graph.packages.flatMap(({ review }) =>
+        review.manifest.entry.kind !== "process" ||
+        disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id))
+          ? []
+          : profiles.flatMap((profile) =>
+              profile.packages.some(
                 (item) =>
-                  item.profileId === instance.profileId && item.digest === instance.package.digest,
-              ),
-          )
-        ) {
-          activate();
-          return;
-        }
+                  item.origin === review.manifest.identity.origin &&
+                  item.packageId === review.manifest.identity.id &&
+                  item.enabled,
+              )
+                ? [{ profileId: profile.profileId, digest: review.sha256 }]
+                : [],
+            ),
+      );
+      const bindingsUnchanged =
+        selected.length === expected.length &&
+        selected.every(
+          ({ host: selectedHost, instance }) =>
+            !endedHosts.has(selectedHost) &&
+            expected.some(
+              (item) =>
+                item.profileId === instance.profileId && item.digest === instance.package.digest,
+            ),
+        );
+      // Explicit refresh still replaces concurrent writers when no bindings changed.
+      if (retainUnchangedHosts && bindingsUnchanged) {
+        activate();
+        return;
       }
       const packages = graph.packages.map(({ review, directory }) => ({
         review,
         directory,
         approvalReceipt: store.approve(review, "private-user"),
       }));
+      const retainAll = retainUnchangedHosts || !bindingsUnchanged;
       const result = await activateLocalGraph(store, {
         ...host.activation,
+        ready: (candidate, resources) => ready(candidate, resources, retainAll),
+        generations: {
+          registry: generations,
+          bindings: (candidate) => generations.preparedBindings(candidate.revision),
+          stateIdentity: (identity) => pluginStateWriterIdentity(input.stateDirectory, identity),
+          replacesWriters: (candidate, identity) => replacesWriters(candidate, identity, retainAll),
+        },
         packages,
         requested: packages.map(({ review }) => review.manifest.identity),
       });

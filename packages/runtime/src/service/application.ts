@@ -2667,9 +2667,22 @@ export async function startPrivateRuntimeApplication(
       }),
     };
   if (!managedPlugins) setPluginLifecycle(options.pluginRoute !== undefined);
+  class SavedPluginReconciliationError extends Error {
+    constructor(cause: unknown) {
+      super(
+        "Profile changes were saved, but plugin reconciliation failed; live plugin state may not match saved bindings. Inspect plugin status before retrying.",
+        { cause },
+      );
+    }
+  }
   const persistedProfileChanged = async () => {
-    await managedPlugins?.refresh({ retainUnchangedHosts: true });
-    publishSavedChange();
+    try {
+      await managedPlugins?.refresh({ retainUnchangedHosts: true });
+    } catch (error) {
+      throw new SavedPluginReconciliationError(error);
+    } finally {
+      publishSavedChange();
+    }
   };
   function sessionPluginEvent(
     sessionId: string,
@@ -5299,7 +5312,7 @@ export async function startPrivateRuntimeApplication(
             )
               return rpcError(call, -32602, "package not installed");
             setProfilePackage(profileId, params["origin"], params["packageId"], params["enabled"]);
-            await managedPlugins?.refresh();
+            await persistedProfileChanged();
             portable?.changed();
             return response(call, installedForProfile());
           }
@@ -5311,7 +5324,7 @@ export async function startPrivateRuntimeApplication(
           );
           if (params["enabled"] === true) {
             setProfilePackage(profileId, params["origin"], params["packageId"], true);
-            await managedPlugins?.refresh();
+            await persistedProfileChanged();
           }
           portable?.changed();
           return response(call, installedForProfile());
@@ -8600,7 +8613,9 @@ export async function startPrivateRuntimeApplication(
         default:
           return rpcError(call, -32601, "method not found");
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof SavedPluginReconciliationError)
+        return rpcError(call, -32010, error.message);
       return rpcError(
         call,
         -32010,
