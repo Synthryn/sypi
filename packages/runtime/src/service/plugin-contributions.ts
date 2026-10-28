@@ -102,14 +102,15 @@ export class AttachmentContributions {
           item.occurrence.identity?.runtimeId === entry.identity.runtimeId &&
           item.occurrence.identity.historyId === entry.identity.historyId &&
           item.occurrence.identity.sessionId === entry.identity.sessionId &&
-          item.occurrence.instance.profileId === entry.profileId &&
-          records.some((record) => record.registrationId === item.registrationId),
+          item.occurrence.instance.profileId === entry.profileId,
       );
     const bindings: PublicViewBinding[] = [];
     for (const item of deliveries) {
       if (item.delivery.kind === "notification") continue;
       const view = item.delivery.view;
-      const record = records.find(({ registrationId }) => registrationId === item.registrationId);
+      const record = this.dispatcher.registry
+        .discover()
+        .find(({ registrationId }) => registrationId === item.registrationId);
       const interactive =
         record?.descriptor.kind === "view" && record.descriptor.actionHandler !== null;
       const actions: PublicViewBinding["actions"][number][] = [];

@@ -153,7 +153,9 @@ export function createPluginRuntime(input: {
     );
   const generations = new PluginGenerationRegistry();
   const registry = new ContributionRegistry(randomUUID(), portableContributionMode);
-  const dispatcher = new PluginCommandDispatcher(registry, generations);
+  const dispatcher = new PluginCommandDispatcher(registry, generations, () =>
+    presentation.retire(),
+  );
   const events = new PluginEventPublisher();
   const hosts = new Map<string, { host: ProcessPluginHost; instance: PluginHostInstance }>();
   const endedHosts = new WeakSet<ProcessPluginHost>();
@@ -192,8 +194,9 @@ export function createPluginRuntime(input: {
     registry,
     portableContributionMode,
     (record, occurrence) =>
-      enabled(occurrence.instance) &&
-      generations.current().graph.revision === occurrence.instance.generation &&
+      ((enabled(occurrence.instance) &&
+        generations.current().graph.revision === occurrence.instance.generation) ||
+        dispatcher.retainsPresentation(occurrence)) &&
       registry.ownedBy(record.registrationId, occurrence.instance.instanceId) &&
       generations.declares(occurrence.instance, record.descriptor),
   );

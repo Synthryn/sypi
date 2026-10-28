@@ -329,6 +329,21 @@ export class PluginCommandDispatcher {
       )
     );
   }
+  retainsPresentation(occurrence: EffectOccurrenceInput): boolean {
+    if (!occurrence.operationId || !occurrence.runId || !occurrence.identity) return false;
+    const operation = this.operations.get(occurrence.operationId);
+    return (
+      operation?.instanceId === occurrence.instance.instanceId &&
+      operation.scope.runId === occurrence.runId &&
+      operation.scope.generation === occurrence.instance.generation &&
+      operation.scope.profileId === occurrence.instance.profileId &&
+      operation.scope.configRevision ===
+        (occurrence.configRevision ?? occurrence.instance.configRevision) &&
+      operation.scope.runtimeId === occurrence.identity.runtimeId &&
+      operation.scope.historyId === occurrence.identity.historyId &&
+      operation.scope.sessionId === occurrence.identity.sessionId
+    );
+  }
   private toolConsent:
     | {
         grants: GrantEnforcement;
@@ -353,9 +368,15 @@ export class PluginCommandDispatcher {
   >();
   readonly registry: ContributionRegistry;
   readonly generations: PluginGenerationRegistry;
-  constructor(registry: ContributionRegistry, generations: PluginGenerationRegistry) {
+  private readonly settled: () => void;
+  constructor(
+    registry: ContributionRegistry,
+    generations: PluginGenerationRegistry,
+    settled: () => void = () => {},
+  ) {
     this.registry = registry;
     this.generations = generations;
+    this.settled = settled;
   }
   discover(profileId: string) {
     let generation: string;
@@ -535,6 +556,7 @@ export class PluginCommandDispatcher {
       this.loopSettlements.delete(operationId);
       this.commandOperations.delete(operationId);
       this.operations.delete(operationId);
+      this.settled();
       releaseSubmission?.();
       releaseDelegate?.();
       this.registry.releaseMetadata(contributionOwner, metadata);
@@ -674,6 +696,7 @@ export class PluginCommandDispatcher {
       this.loopSettlements.delete(operationId);
       this.loopOperations.delete(operationId);
       this.operations.delete(operationId);
+      this.settled();
       lease.release();
     }
   }
@@ -807,6 +830,7 @@ export class PluginCommandDispatcher {
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
       this.operations.delete(operationId);
+      this.settled();
       lease.release();
     }
   }
@@ -821,8 +845,12 @@ export class PluginCommandDispatcher {
       record.descriptor.kind !== "view" ||
       !record.descriptor.actionHandler ||
       !binding ||
-      !binding.eligible(record) ||
-      record.key.generation !== this.generations.current().graph.revision ||
+      !(
+        (binding.eligible(record) &&
+          record.key.generation === this.generations.current().graph.revision) ||
+        this.retainsPresentation(occurrence)
+      ) ||
+      !this.registry.ownedBy(record.registrationId, binding.instance.instanceId) ||
       !this.generations.declares(binding.instance, record.descriptor) ||
       !occurrence.identity ||
       !occurrence.operationId ||

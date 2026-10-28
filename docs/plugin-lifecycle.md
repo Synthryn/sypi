@@ -232,10 +232,11 @@ action ID/nonce and typed value. Runtime consumes a valid handle before waiting 
 plugin code. Foreign attachments, duplicate actions, replaced views and withdrawn
 registrations cannot admit another callback. Plugin action return data does not
 update a view; packages publish replacements through `presentation.publish`.
-Live delivery slots are released when their instance or generation is withdrawn,
-or their contribution is removed, disabled or replaced. Attachments receive a
-replacement without those deliveries; old actions stay fenced. Retained inert
-registry metadata is separate and does not consume live presentation capacity.
+Live delivery slots are released when their contribution is removed, disabled or
+replaced. A superseded generation's exact admitted operation may keep publishing
+and accepting required interactions until it settles; its views remain reachable
+without restoring old discovery. Settlement reclaims those deliveries and fences
+their actions. Retained inert registry metadata does not consume live presentation capacity.
 Registrations are isolated by host instance, including separate profiles. Commands,
 hooks and portable views must fit their reviewed manifest declarations before handler
 installation. Other families without a manifest-bound check are refused.

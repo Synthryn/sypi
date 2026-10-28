@@ -341,6 +341,7 @@ async function managedFixture(
   consentEffects = false,
   modelTools = false,
   profileEnablement = false,
+  retainedInteraction = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-management-")));
   const workspace = join(root, "workspace");
@@ -374,6 +375,31 @@ async function managedFixture(
       handler: { id: "settled", inputContract: "observer-v1", outputContract: "observed-v1" },
     },
   ];
+  const loop: Extract<ContributionDescriptor, { kind: "loop" }> = {
+    kind: "loop",
+    contributionId: "retained-loop",
+    label: "Retained loop",
+    inputContract: "turn.loop.input.v1",
+    outputContract: "turn.loop.output.v1",
+    handler: {
+      id: "retained-loop",
+      inputContract: "turn.loop.input.v1",
+      outputContract: "turn.loop.output.v1",
+    },
+  };
+  if (retainedInteraction) {
+    contributions.push(loop);
+    contributions[1] = {
+      kind: "view",
+      contributionId: "status-view",
+      viewId: "status",
+      placement: { surface: "session-panel", position: 0 },
+      requiredInteractions: ["button"],
+      fallback: { kind: "text", text: "Continue" },
+      root: { kind: "button", nodeId: "continue", label: "Continue" },
+      actionHandler: { id: "continue", inputContract: "json-v1", outputContract: "json-v1" },
+    };
+  }
   const tool: Extract<ContributionDescriptor, { kind: "tool" }> = {
     kind: "tool",
     contributionId: "inspect",
@@ -431,6 +457,7 @@ async function managedFixture(
     },
     commands: [{ id: "status", name: "status", description: "Status" }],
     ...(modelTools ? { tools: [tool] } : {}),
+    ...(retainedInteraction ? { loops: [loop] } : {}),
     hooks: [
       { event: "run.settled", activation: "on-demand" },
       ...(consentEffects ? [{ event: "config.changed", activation: "on-demand" as const }] : []),
@@ -922,6 +949,195 @@ async function commandBarrier(dispatcher: PluginCommandDispatcher) {
     ).completed,
   ).toMatchObject({ status: "completed" });
 }
+
+it("retained loop keeps required interactions across an unrelated profile refresh", async () => {
+  await managedFixture(
+    async ({ management, runtime, profiles, artifactPath, sha256 }) => {
+      const started = vi.spyOn(ProcessPluginHost, "start");
+      // oxlint-disable-next-line typescript/unbound-method -- Forward other handlers with their original receiver.
+      const invoke = ProcessPluginHost.prototype.invoke;
+      let finish!: (result: { status: "completed"; output: null }) => void;
+      const loopResult = new Promise<{ status: "completed"; output: null }>((resolve) => {
+        finish = resolve;
+      });
+      let captured!: Parameters<PluginCommandDispatcher["captureOccurrence"]>[1];
+      const invocations = vi
+        .spyOn(ProcessPluginHost.prototype, "invoke")
+        .mockImplementation(function (this: ProcessPluginHost, ...args) {
+          if (args[2].id !== "retained-loop") return invoke.apply(this, args);
+          captured = args[1];
+          return loopResult;
+        });
+      const callbacks = vi
+        .spyOn(ProcessPluginHost.prototype, "viewAction")
+        .mockImplementation(async (params) => {
+          finish({ status: "completed", output: null });
+          return {
+            instanceId: params.instanceId,
+            invocationId: params.invocationId,
+            status: "completed",
+            output: null,
+          };
+        });
+      const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+      const joiner = new AttachmentContributions(
+        runtime.dispatcher,
+        runtime.contributions.presentation,
+        portableContributionMode,
+        () => "config",
+      );
+      let completed: Promise<unknown> | undefined;
+      try {
+        const review = await management.review("user", artifactPath, sha256);
+        await management.approve("user", review.reviewId, "profile");
+        await commandBarrier(runtime.dispatcher);
+        const records = runtime.dispatcher.discover("profile");
+        const loop = records.find(({ descriptor }) => descriptor.kind === "loop");
+        const view = records.find(({ descriptor }) => descriptor.kind === "view");
+        const instance = started.mock.calls
+          .map(([input]) => input.instance)
+          .find((item) => item.profileId === "profile");
+        if (!loop || !view || !instance || view.descriptor.kind !== "view")
+          throw new Error("missing retained interaction fixture");
+        const descriptor = view.descriptor;
+        completed = runtime.dispatcher.invokeCustomization(
+          { registrationId: loop.registrationId, expectedRevision: loop.revision },
+          {},
+          {
+            identity,
+            profileId: "profile",
+            configRevision: "config",
+            clientId: "client",
+            submissionId: "submission",
+            admittedConfig: {},
+            permissionCeiling: ["presentation.publish"],
+          },
+          "retained-run",
+          "loop",
+        );
+        const occurrence = runtime.dispatcher.captureOccurrence(instance, captured, 10000, {
+          permissionMode: "declared",
+          requestedCapabilities: ["presentation.publish"],
+        });
+        const ledger = new PluginEffectLedger(
+          { current: () => ({ epoch: 0, allowed: true }) },
+          { "presentation.publish": runtime.contributions.presentation },
+          () => 0,
+          portableContributionMode,
+        );
+        const occurrenceId = ledger.issue(occurrence);
+        const publish = async (expectedRevision: string) => {
+          const admitted = ledger.admit({
+            instanceId: instance.instanceId,
+            occurrenceId,
+            remainingMs: 1000,
+            effect: {
+              kind: "presentation.publish",
+              registrationId: view.registrationId,
+              expectedRevision,
+              delivery: {
+                kind: "panel",
+                view: {
+                  target: { identity, operationId: captured.operationId },
+                  execution: {
+                    profileId: "profile",
+                    configRevision: "config",
+                    generation: instance.generation,
+                    runId: captured.runId,
+                  },
+                  scope: {
+                    pluginId: "managed",
+                    pluginGeneration: instance.generation,
+                    viewId: "status",
+                    viewRevision: "template",
+                  },
+                  requiredInteractions: ["button"],
+                  fallback: descriptor.fallback,
+                  root: descriptor.root,
+                },
+              },
+            },
+          });
+          expect(
+            await ledger.execute({
+              instanceId: instance.instanceId,
+              occurrenceId,
+              actionId: admitted.actionId,
+              actionRevision: admitted.actionRevision,
+              remainingMs: 1000,
+            }),
+          ).toMatchObject({ status: "completed" });
+        };
+        joiner.attach("connection", "attachment", identity, "profile", () => true);
+        const actionFor = (): PublicParams<"client.view.action"> => {
+          const binding = joiner.snapshot("connection", "attachment").viewBindings[0];
+          const handle = binding?.actions[0]?.handle;
+          if (!binding || !handle) throw new Error("missing required interaction");
+          return {
+            attachmentId: "attachment",
+            target: binding.target,
+            execution: binding.execution,
+            scope: binding.scope,
+            nodeId: "continue",
+            ...handle,
+            value: { kind: "press" },
+          };
+        };
+        await publish(view.revision);
+        const replaced = actionFor();
+        const other = profiles[1];
+        if (!other) throw new Error("missing unrelated profile");
+        other.configRevision = "other-saved";
+        await runtime.refresh();
+        expect(runtime.generations.current().graph.revision).not.toBe(instance.generation);
+        expect(
+          runtime.dispatcher
+            .discover("profile")
+            .some((record) => record.registrationId === view.registrationId),
+        ).toBe(false);
+        expect(runtime.contributions.presentation.snapshot()).toHaveLength(1);
+        const retainedDelivery = runtime.contributions.presentation.snapshot()[0];
+        if (!retainedDelivery) throw new Error("retained delivery was reclaimed");
+        await publish(retainedDelivery.revision);
+        await expect(joiner.action("connection", replaced)).rejects.toThrow("stale-target");
+        const action = actionFor();
+        const staleDelivery = runtime.contributions.presentation.snapshot()[0];
+        if (!staleDelivery) throw new Error("replacement delivery missing");
+        await expect(
+          runtime.dispatcher.viewAction(
+            {
+              ...staleDelivery,
+              occurrence: { ...staleDelivery.occurrence, runId: "different-run" },
+            },
+            action,
+          ),
+        ).rejects.toThrow("not-authorized");
+        expect(await joiner.action("connection", action)).toMatchObject({ status: "accepted" });
+        expect(callbacks).toHaveBeenCalledTimes(1);
+        const stale = action;
+        await completed;
+        expect(runtime.contributions.presentation.snapshot()).toEqual([]);
+        await expect(joiner.action("connection", stale)).rejects.toThrow("stale-target");
+        await expect(runtime.dispatcher.viewAction(staleDelivery, stale)).rejects.toThrow(
+          "not-authorized",
+        );
+      } finally {
+        finish?.({ status: "completed", output: null });
+        await completed;
+        joiner.dispose();
+        callbacks.mockRestore();
+        invocations.mockRestore();
+        started.mockRestore();
+      }
+    },
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+  );
+}, 15000);
 
 it("disable withdraws commands views and observers before acknowledgement", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
