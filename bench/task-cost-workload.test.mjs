@@ -8,7 +8,7 @@ import { externalDirectory, fixture, loadMeasurement, runSample } from "./task-c
 // Entry: packed production file loop and separately compiled unchanged measurement helper.
 // Stimulus: known stale refusal, then a fresh scoped current-revision user admission.
 // Oracle: unchanged first bytes, exact second bytes, both receipts retained, monetary total UNKNOWN.
-test(
+void test(
   "packed coding attempts retain known stale refusal and approved edit costs",
   { timeout: 10000 },
   async () => {
