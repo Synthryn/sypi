@@ -931,3 +931,37 @@ it("saved bindings that are no longer configured stay repairable but are never a
   expect(catalog.saveDraft("editor", "work").status).toBe("saved");
   expect(catalog.admit("reader", "work").status).toBe("admitted");
 });
+
+it("copied profiles stay repairable after their binding stops being configured", () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        "work",
+        available("work", "Work", "saved:work", {
+          authReferences: { local: { credentialReference: "account", modelReference: "model" } },
+        }),
+      ],
+    ]),
+    schemas,
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(["account"]), model: new Set(["model"]) },
+  });
+  catalog.openDraft("editor", "work");
+  const copy = catalog.saveDraftAsCopy("editor", "work", "copy", "Copy");
+  expect(copy.status).toBe("copied");
+  // The copy's saved snapshot carries draft provenance; it is not an active edit.
+  catalog.setAvailableBindings({ credential: new Set(), model: new Set(["model"]) });
+  catalog.openDraft("repair", "copy");
+  expect(catalog.resolve("repair", "copy").sections.authReferences.values).toEqual({
+    modelReference: "model",
+  });
+  expect(catalog.admit("repair", "copy").status).toBe("invalid");
+});

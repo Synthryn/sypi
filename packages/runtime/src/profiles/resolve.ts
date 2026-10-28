@@ -561,7 +561,14 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
             field.binding &&
             typeof value === "string" &&
             !input.bindings[field.binding].has(value) &&
-            provenance[path]?.kind !== "draft"
+            // Only the edit being resolved now stays strict; copied snapshots keep old draft
+            // provenance and must remain repairable.
+            !(
+              draft &&
+              profileId === input.profileId &&
+              provenance[path]?.kind === "draft" &&
+              provenance[path]?.revision === draft.revision
+            )
           ) {
             Reflect.deleteProperty(values, key);
             clearProvenance(provenance, path);
