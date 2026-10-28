@@ -220,6 +220,8 @@ it("failed admission retries retain the captured profile and Skill settings bund
     const profileId = randomUUID();
     expect(
       profileCatalog.createProfile(profileId, "Default", {
+        // Built-in credentials are not inherited; this schema requires explicit bindings.
+        authReferences: { local: { credentialReference: "credential", modelReference: "model" } },
         skills: { local: { selectedSkillIds: ["reader"] } },
       }).status,
     ).toBe("created");

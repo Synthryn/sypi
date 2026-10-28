@@ -84,7 +84,26 @@ async function fixture(
         "profile",
         {
           status: "available" as const,
-          definition: { id: "profile", displayName: "Parent", revision: "saved-1", sections: {} },
+          definition: {
+            id: "profile",
+            displayName: "Parent",
+            revision: "saved-1",
+            // Plugin configuration is profile-owned; built-in plugin state is never inherited.
+            sections: {
+              pluginConfiguration: {
+                local: {
+                  hostChildWork: {
+                    roles: roles as unknown as ControlValue,
+                    limits: {
+                      active: input.active ?? 2,
+                      queued: input.queued ?? 8,
+                      total: input.total ?? 16,
+                    },
+                  },
+                },
+              },
+            },
+          },
         },
       ],
     ]),
@@ -100,16 +119,7 @@ async function fixture(
         authReferences: {},
         appearance: {},
         permissionRequests: {},
-        pluginConfiguration: {
-          hostChildWork: {
-            roles: roles as unknown as ControlValue,
-            limits: {
-              active: input.active ?? 2,
-              queued: input.queued ?? 8,
-              total: input.total ?? 16,
-            },
-          },
-        },
+        pluginConfiguration: {},
       },
     },
     bindings: { credential: new Set(), model: new Set() },

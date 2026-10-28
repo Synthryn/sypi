@@ -37,19 +37,16 @@ const schemas: SectionSchemas = {
 };
 
 function profiles(authReferences: ControlObject = {}): ProfileDraftCatalog {
+  // Bindings are saved on each profile; built-in credentials are never inherited.
+  const sections = {
+    appearance: { local: { theme: "day" } },
+    ...(Object.keys(authReferences).length === 0
+      ? {}
+      : { authReferences: { local: authReferences } }),
+  };
   const definitions: ProfileDefinition[] = [
-    {
-      id: "profile-a",
-      displayName: "Profile A",
-      revision: "saved:1",
-      sections: { appearance: { local: { theme: "day" } } },
-    },
-    {
-      id: "profile-b",
-      displayName: "Profile B",
-      revision: "saved:2",
-      sections: { appearance: { local: { theme: "day" } } },
-    },
+    { id: "profile-a", displayName: "Profile A", revision: "saved:1", sections },
+    { id: "profile-b", displayName: "Profile B", revision: "saved:2", sections },
   ];
   const entries = new Map<string, ProfileEntry>(
     definitions.map((definition) => [definition.id, { status: "available", definition }]),
@@ -60,7 +57,7 @@ function profiles(authReferences: ControlObject = {}): ProfileDraftCatalog {
     builtin: {
       revision: "builtin:1",
       sections: {
-        authReferences,
+        authReferences: {},
         appearance: { theme: "default" },
         permissionRequests: {},
         pluginConfiguration: {},
