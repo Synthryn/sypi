@@ -117,6 +117,8 @@ async function fixture(
         reviewPlugin: (path, digest) => management.review("user", path, digest),
         updatePlugin: (path, digest) => management.review("user", path, digest),
         approvePlugin: (reviewId) => management.approve("user", reviewId, "profile"),
+        settlePluginUpdate: (origin, packageId, mode) =>
+          management.settleUpdate(origin, packageId, mode),
         removePlugin: (origin, packageId, mode, uninstall, purge) =>
           management.remove(origin, packageId, mode, uninstall, purge),
         setPluginEnabled: (origin, packageId, scope, enabled) => {
@@ -225,6 +227,42 @@ void test("plugins page installs reviews and approves a local package by keyboar
       "Update review preserves the installed generation",
     );
     await click(renderer, "Discard review");
+  });
+});
+void test("update progress offers drain by pointer and cancellation by keyboard", async (context) => {
+  await fixture(async (input) => {
+    await reviewLocal(input);
+    const { management, renderer, page } = input;
+    await click(renderer, "Approve reviewed installation");
+    const installed = management.list();
+    const item = installed.packages[0];
+    assert.ok(item);
+    context.mock.method(management, "list", () => ({
+      ...installed,
+      packages: [{ ...item, update: { state: "draining", runs: 2, writers: 1 } }],
+    }));
+    const modes: string[] = [];
+    context.mock.method(
+      management,
+      "settleUpdate",
+      (_origin: string, _packageId: string, mode: string) => {
+        modes.push(mode);
+        return Promise.resolve(management.list());
+      },
+    );
+    await page.refresh();
+    await renderer.user.idle();
+    assert.match(renderer.screen.captureText(), /Update: draining; retained runs: 2; writers: 1/u);
+    await click(renderer, "Drain old work");
+    const cancel = renderer.screen.getByRole("button", { name: "Cancel old work" });
+    for (let index = 0; index < 40 && renderer.screen.queryFocused() !== cancel.nodeId; index++) {
+      assert.ok((await renderer.user.keyboard("Tab")).ok);
+      await renderer.user.idle();
+    }
+    assert.equal(renderer.screen.queryFocused(), cancel.nodeId);
+    assert.ok((await renderer.user.keyboard("Enter")).ok);
+    await renderer.user.idle();
+    assert.deepEqual(modes, ["drain", "cancel"]);
   });
 });
 void test("install review shows full access unsigned label permissions and impact", async () => {

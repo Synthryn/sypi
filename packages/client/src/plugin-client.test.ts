@@ -187,6 +187,11 @@ it("plugin management refuses malformed state and removal receipts beside a vali
     return result;
   });
   expect(await client.listPlugins()).toEqual(result);
+  expect(await client.settlePluginUpdate("origin", "plugin", "cancel")).toEqual(result);
+  expect(calls.at(-1)).toEqual({
+    method: "client.plugins.update.settle",
+    params: { origin: "origin", packageId: "plugin", mode: "cancel" },
+  });
   result = { generation: "generation", packages: [], hidden: true };
   await expect(client.listPlugins()).rejects.toThrow("invalid installed");
   result = { status: "removal-incomplete", remaining: ["pending effect"] };
@@ -207,6 +212,9 @@ it("plugin management refuses malformed state and removal receipts beside a vali
   );
   const before = calls.length;
   await expect(client.approvePlugin("")).rejects.toThrow("invalid plugin identifier");
+  await expect(client.settlePluginUpdate("origin", "plugin", "stop" as "cancel")).rejects.toThrow(
+    "invalid update mode",
+  );
   await expect(client.reviewPlugin("plugin.tgz", "bad")).rejects.toThrow("invalid plugin artifact");
   expect(calls).toHaveLength(before);
 });

@@ -50,6 +50,9 @@ export interface PluginManagementHost {
   /** Withdraw discovery, callbacks and observers; wait for unretained hosts to finish cleanup. */
   disable(origin: string, packageId: string): void | Promise<void>;
   enable(origin: string, packageId: string): Promise<void>;
+  prepareUpdate?(origin: string, packageId: string): Promise<void>;
+  settleUpdate?(origin: string, packageId: string, mode: "drain" | "cancel"): Promise<void>;
+  updateCounts?(origin: string, packageId: string): { runs: number; writers: number };
   status?(
     origin: string,
     packageId: string,
@@ -69,6 +72,12 @@ export interface PluginInstallReview {
   readonly requestImpact: PluginRequestImpact;
   readonly label: string;
 }
+export interface PluginUpdateProgress {
+  readonly state: "staged" | "activating" | "draining" | "done" | "refused";
+  readonly runs: number;
+  readonly writers: number;
+  readonly reason?: string;
+}
 export interface InstalledPlugins {
   readonly generation: string;
   readonly packages: readonly {
@@ -77,6 +86,7 @@ export interface InstalledPlugins {
     readonly enabled: boolean;
     readonly state: "active" | "disabled" | "failed" | "removal-incomplete";
     readonly remaining: readonly string[];
+    readonly update?: PluginUpdateProgress;
     readonly stateData: {
       readonly namespaces: readonly { readonly profileId: string; readonly namespace: string }[];
       readonly unattributed: boolean;
@@ -132,6 +142,7 @@ export class PrivatePluginManagement {
   private readonly removed = new Map<string, InstalledPlugins["packages"][number]>();
   private readonly projectIdentity: string;
   private readonly uninstalled = new Set<string>();
+  private readonly updates = new Map<string, PluginUpdateProgress>();
   constructor(options: {
     stateDirectory: string;
     workspaceDirectory: string;
@@ -226,12 +237,32 @@ export class PrivatePluginManagement {
             review.manifest.identity.origin,
             review.manifest.identity.id,
           );
+          const update = this.updates.get(key);
+          const counts =
+            update && (update.state === "draining" || update.state === "done")
+              ? this.host.updateCounts?.(
+                  review.manifest.identity.origin,
+                  review.manifest.identity.id,
+                )
+              : undefined;
           return {
             binding: approvalBinding(review),
             label: settings.profileMigration
               ? `${LABEL}. Upgrade: existing installs were enabled only for profile ${settings.profileMigration}; other profiles require Enable.`
               : LABEL,
             stateData: { namespaces, unattributed },
+            ...(update
+              ? {
+                  update: {
+                    ...update,
+                    ...counts,
+                    state:
+                      update.state === "done" && counts && (counts.runs || counts.writers)
+                        ? ("draining" as const)
+                        : update.state,
+                  },
+                }
+              : {}),
             enabled: project ?? global ?? true,
             ...(this.host.status?.(
               review.manifest.identity.origin,
@@ -256,6 +287,17 @@ export class PrivatePluginManagement {
         }),
       ],
     };
+  }
+  async settleUpdate(origin: string, packageId: string, mode: "drain" | "cancel") {
+    if (!["drain", "cancel"].includes(mode)) throw new TypeError("invalid update mode");
+    const selected = this.list().packages.find(
+      ({ binding }) =>
+        binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
+    );
+    if (selected?.update?.state !== "draining" || !this.host.settleUpdate)
+      throw new Error("plugin update is not draining");
+    await this.host.settleUpdate(origin, packageId, mode);
+    return this.list();
   }
   async remove(
     origin: string,
@@ -430,6 +472,18 @@ export class PrivatePluginManagement {
       profileId,
       requestContext,
     });
+    if (
+      current.packages.some(
+        ({ review: installed }) =>
+          installed.manifest.identity.origin === review.manifest.identity.origin &&
+          installed.manifest.identity.id === review.manifest.identity.id,
+      )
+    )
+      this.updates.set(JSON.stringify([manifest.identity.origin, manifest.identity.id]), {
+        state: "staged",
+        runs: 0,
+        writers: 0,
+      });
     return {
       reviewId,
       binding: approvalBinding(review),
@@ -448,6 +502,11 @@ export class PrivatePluginManagement {
     if (!selected || selected.user !== user || this.pending) throw new Error("review unavailable");
     this.reviews.delete(reviewId);
     this.pending = true;
+    const identity = selected.review.manifest.identity;
+    const key = JSON.stringify([identity.origin, identity.id]);
+    const progress = (state: PluginUpdateProgress["state"], reason?: string) =>
+      this.updates.set(key, { state, runs: 0, writers: 0, ...(reason ? { reason } : {}) });
+    let quiesced = false;
     try {
       if (
         (selected.profileId !== undefined && selected.profileId !== profileId) ||
@@ -461,6 +520,29 @@ export class PrivatePluginManagement {
         throw new Error("active plugin registry changed; review again");
       if (JSON.stringify(this.settings()) !== selected.settingsBase)
         throw new Error("plugin enablement changed; review again");
+      const previous = current.packages.find(
+        ({ review }) =>
+          review.manifest.identity.origin === identity.origin &&
+          review.manifest.identity.id === identity.id,
+      )?.review;
+      progress("activating");
+      if (
+        previous &&
+        previous.sha256 !== selected.review.sha256 &&
+        previous.manifest.state &&
+        selected.review.manifest.state &&
+        previous.manifest.state.schema === selected.review.manifest.state.schema &&
+        !(
+          previous.manifest.state.concurrentGenerationWrites &&
+          selected.review.manifest.state.concurrentGenerationWrites
+        )
+      ) {
+        if (!this.host.prepareUpdate) throw new Error("plugin update drain unavailable");
+        progress("draining");
+        quiesced = true;
+        await this.host.prepareUpdate(identity.origin, identity.id);
+        progress("activating");
+      }
       const packages: LocalActivationInput["packages"][number][] = current.packages
         .filter(
           ({ review }) =>
@@ -513,7 +595,12 @@ export class PrivatePluginManagement {
           selected.review.manifest.identity.id,
         ]),
       );
+      progress("done");
       return this.list();
+    } catch (error) {
+      progress("refused", error instanceof Error ? error.message : String(error));
+      if (quiesced) await this.host.enable(identity.origin, identity.id);
+      throw error;
     } finally {
       this.pending = false;
     }

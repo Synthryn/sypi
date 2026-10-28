@@ -4594,6 +4594,7 @@ export async function startPrivateRuntimeApplication(
       "client.view.action",
       "client.plugins.list",
       "client.plugins.remove",
+      "client.plugins.update.settle",
       "client.plugins.review",
       "client.plugins.approve",
       "client.plugins.enabled.set",
@@ -5243,6 +5244,23 @@ export async function startPrivateRuntimeApplication(
         }
         case "client.plugins.list": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return response(call, installedForProfile());
+        }
+        case "client.plugins.update.settle": {
+          const params = objectParams(call.params, ["origin", "packageId", "mode"]);
+          if (
+            !params ||
+            !identifier(params["origin"]) ||
+            !identifier(params["packageId"]) ||
+            (params["mode"] !== "drain" && params["mode"] !== "cancel")
+          )
+            return rpcError(call, -32602, "invalid plugin update mode");
+          if (!options.pluginManagement) return rpcError(call, -32601, "plugin update unavailable");
+          await options.pluginManagement.settleUpdate(
+            params["origin"],
+            params["packageId"],
+            params["mode"],
+          );
           return response(call, installedForProfile());
         }
         case "client.plugins.review": {

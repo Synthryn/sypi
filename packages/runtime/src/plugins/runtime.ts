@@ -369,6 +369,7 @@ export function createPluginRuntime(input: {
     return replacing;
   };
   let ledger: PluginHostReservationModel | undefined;
+  const updating = new Map<string, readonly string[]>();
   const retirements = new Map<string, Promise<void>>();
   const settleDrainedRetirements = () =>
     Promise.all(
@@ -816,6 +817,76 @@ export function createPluginRuntime(input: {
         activate();
       },
       events,
+    },
+    updateCounts(origin, id) {
+      const targets =
+        updating.get(packageKey(origin, id)) ??
+        [...hosts.values()]
+          .filter(
+            ({ instance }) =>
+              instance.package.origin === origin &&
+              instance.package.id === id &&
+              !generations.selects(instance),
+          )
+          .map(({ instance }) => instance.instanceId);
+      const revisions = new Set(
+        targets.flatMap((target) => {
+          const instance = hosts.get(target)?.instance;
+          return instance ? [instance.generation] : [];
+        }),
+      );
+      let runs = 0;
+      let writers = 0;
+      for (const revision of revisions)
+        for (const lease of generations.drainStatus(revision).leases) {
+          if (lease.purpose === "state-writer") {
+            if (targets.includes(lease.owner)) writers++;
+          } else if (lease.purpose === "invocation" || lease.purpose === "queued-work") runs++;
+        }
+      return { runs, writers };
+    },
+    async settleUpdate(origin, id, mode) {
+      const targets =
+        updating.get(packageKey(origin, id)) ??
+        [...hosts.values()]
+          .filter(
+            ({ instance }) =>
+              instance.package.origin === origin &&
+              instance.package.id === id &&
+              !generations.selects(instance),
+          )
+          .map(({ instance }) => instance.instanceId);
+      await Promise.all(targets.map((target) => dispatcher.settleLoops(target, mode === "cancel")));
+    },
+    async prepareUpdate(origin, id) {
+      const key = packageKey(origin, id);
+      const targets = [...hosts.values()].filter(
+        ({ instance }) => instance.package.origin === origin && instance.package.id === id,
+      );
+      updating.set(
+        key,
+        targets.map(({ instance }) => instance.instanceId),
+      );
+      disabled.add(key);
+      activate();
+      try {
+        if (!host.settleUpdate) throw new Error("plugin update drain unavailable");
+        await host.settleUpdate(origin, id, "drain");
+        for (const { instance, host: oldHost } of targets) {
+          events.withdrawConnection(instance.instanceId);
+          await events.settleConnection(instance.instanceId);
+          await generations.whenInstanceDrained(instance.instanceId, [...hosts.keys()]);
+          const result = await oldHost.shutdown("drained");
+          if (!["complete", "not_started"].includes(result.cleanup.status))
+            throw new Error(`update host cleanup ${result.cleanup.status}`);
+          hosts.delete(instance.instanceId);
+          dispatcher.unbind(instance.instanceId);
+          removal.unbind(instance.instanceId);
+        }
+      } finally {
+        disabled.delete(key);
+        updating.delete(key);
+      }
     },
     status(origin, id) {
       const failures = [

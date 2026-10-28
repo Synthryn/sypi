@@ -97,6 +97,7 @@ export function createPluginsPage(options: {
   let removalConfirmation: "keep" | "purge" | undefined;
   let status = "Refresh to read installed packages";
   let busy = false;
+  let updateControlBusy = false;
   let disposed = false;
   let epoch = 0;
   let offset = 0;
@@ -205,6 +206,12 @@ export function createPluginsPage(options: {
                 ? [
                     `Effective enable state: ${item.enabled ? "enabled" : "disabled"}; source: ${item.source}`,
                     `Runtime state: ${item.state}`,
+                    ...(item.update
+                      ? [
+                          `Update: ${item.update.state}; retained runs: ${item.update.runs}; writers: ${item.update.writers}`,
+                          ...(item.update.reason ? [`Refused: ${item.update.reason}`] : []),
+                        ]
+                      : []),
                     ...item.remaining.map((resource) => `Remaining: ${resource}`),
                     ...(removalConfirmation === "purge"
                       ? [
@@ -251,7 +258,19 @@ export function createPluginsPage(options: {
                 }),
               )
             : null}
-          {button("plugins.refresh", "Refresh", () => run(refresh))}
+          {button(
+            "plugins.refresh",
+            "Refresh",
+            async () => {
+              try {
+                await refresh();
+              } catch {
+                status = "Refresh failed";
+              }
+              app.invalidate();
+            },
+            false,
+          )}
           {pathRef.attach(
             <Input label="Local .tgz path" controller={path} disabled={busy || !available()} />,
           )}
@@ -337,6 +356,38 @@ export function createPluginsPage(options: {
             : null}
           {!review && item ? (
             <Stack direction="column" gap={0}>
+              {item.update?.state === "draining" ? (
+                <Stack direction="column" gap={0}>
+                  {(["drain", "cancel"] as const).map((mode) =>
+                    button(
+                      `plugins.update.${mode}`,
+                      mode === "drain" ? "Drain old work" : "Cancel old work",
+                      async () => {
+                        if (updateControlBusy) return;
+                        updateControlBusy = true;
+                        app.invalidate();
+                        try {
+                          installed = await options.peer.settlePluginUpdate(
+                            item.binding.manifest.identity.origin,
+                            item.binding.manifest.identity.id,
+                            mode,
+                          );
+                          status =
+                            mode === "drain"
+                              ? "Old work drained"
+                              : "Old work cancellation settled; external effects are not rolled back";
+                        } catch {
+                          status = "Update control failed; Refresh to reconcile";
+                        } finally {
+                          updateControlBusy = false;
+                          app.invalidate();
+                        }
+                      },
+                      updateControlBusy,
+                    ),
+                  )}
+                </Stack>
+              ) : null}
               {button("plugins.scope", `Edit scope: ${scope}`, () => {
                 scope = scope === "project" ? "global" : scope === "global" ? "profile" : "project";
                 app.invalidate();

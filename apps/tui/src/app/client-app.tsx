@@ -183,6 +183,7 @@ export interface ClientWorkspaceOptions extends WorkspaceUiOptions {
         | "reviewPlugin"
         | "approvePlugin"
         | "updatePlugin"
+        | "settlePluginUpdate"
         | "removePlugin"
         | "setPluginEnabled"
       >
@@ -2382,6 +2383,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       !peer.reviewPlugin ||
       !peer.approvePlugin ||
       !peer.updatePlugin ||
+      !peer.settlePluginUpdate ||
       !peer.removePlugin ||
       !peer.setPluginEnabled
     )
@@ -2403,6 +2405,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         reviewPlugin: peer.reviewPlugin.bind(peer),
         approvePlugin: peer.approvePlugin.bind(peer),
         updatePlugin: peer.updatePlugin.bind(peer),
+        settlePluginUpdate: peer.settlePluginUpdate.bind(peer),
         removePlugin: peer.removePlugin.bind(peer),
         setPluginEnabled: peer.setPluginEnabled.bind(peer),
       },

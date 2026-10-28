@@ -25,6 +25,11 @@ export interface PluginManagementPeer {
   approvePlugin(reviewId: string): Promise<InstalledPlugins>;
   /** Review the replacement bytes; approval of the returned review commits the next generation. */
   updatePlugin(artifactPath: string, sha256: string): Promise<PluginInstallReview>;
+  settlePluginUpdate(
+    origin: string,
+    packageId: string,
+    mode: "drain" | "cancel",
+  ): Promise<InstalledPlugins>;
   removePlugin(
     origin: string,
     packageId: string,
@@ -170,8 +175,25 @@ function installed(value: unknown): InstalledPlugins {
           "source",
           "global",
           "project",
+          ...(Object.hasOwn(item, "update") ? ["update"] : []),
         ]) &&
         ["active", "disabled", "failed", "removal-incomplete"].includes(String(item["state"])) &&
+        (item["update"] === undefined ||
+          (object(item["update"]) &&
+            exact(item["update"], [
+              "state",
+              "runs",
+              "writers",
+              ...(Object.hasOwn(item["update"], "reason") ? ["reason"] : []),
+            ]) &&
+            ["staged", "activating", "draining", "done", "refused"].includes(
+              String(item["update"]["state"]),
+            ) &&
+            impactCount(item["update"]["runs"]) &&
+            impactCount(item["update"]["writers"]) &&
+            (item["update"]["state"] === "refused"
+              ? impactText(item["update"]["reason"], 65536)
+              : item["update"]["reason"] === undefined))) &&
         Array.isArray(item["remaining"]) &&
         item["remaining"].length <= 128 &&
         item["remaining"].every(
@@ -350,6 +372,11 @@ export function pluginManagementMethods(
     },
     updatePlugin(artifactPath, sha256) {
       return this.reviewPlugin(artifactPath, sha256);
+    },
+    async settlePluginUpdate(origin, packageId, mode) {
+      requireIds(origin, packageId);
+      if (mode !== "drain" && mode !== "cancel") throw new TypeError("invalid update mode");
+      return installed(await call("client.plugins.update.settle", { origin, packageId, mode }));
     },
     async removePlugin(origin, packageId, mode, uninstall, purge = false) {
       requireIds(origin, packageId);

@@ -66,6 +66,7 @@ if (mode === "runtime-parent") {
   const pending = new Map();
   const held = new Map();
   const heldResults = new Map();
+  const heldEffects = new Map();
   const effectBarriers = new Map();
   const effectBarrier = (key) => {
     if (!effectBarriers.has(key)) {
@@ -320,8 +321,12 @@ if (mode === "runtime-parent") {
             }
             if (requested.holdEffect) {
               const barrier = effectBarrier(requested.holdEffect);
+              const heldEffect = { frame, barrier, cancelled: false };
+              heldEffects.set(frame.params.invocationId, heldEffect);
               barrier.ready(result);
               await barrier.released;
+              heldEffects.delete(frame.params.invocationId);
+              if (heldEffect.cancelled) return;
               result = await request("host.effect.execute", {
                 instanceId,
                 occurrenceId: frame.params.occurrenceId,
@@ -440,6 +445,17 @@ if (mode === "runtime-parent") {
             result;
           observe(frame);
         }
+      } else if (frame.method === "plugin.cancel" && heldEffects.has(frame.params.invocationId)) {
+        const heldEffect = heldEffects.get(frame.params.invocationId);
+        heldEffect.cancelled = true;
+        reply(frame, { instanceId, invocationId: frame.params.invocationId, status: "accepted" });
+        reply(heldEffect.frame, {
+          instanceId,
+          invocationId: frame.params.invocationId,
+          status: "cancelled",
+          effects: "none",
+        });
+        heldEffect.barrier.release();
       } else if (frame.method === "plugin.cancel" && heldResults.has(frame.params.invocationId)) {
         reply(frame, { instanceId, invocationId: frame.params.invocationId, status: "accepted" });
         const original = heldResults.get(frame.params.invocationId);

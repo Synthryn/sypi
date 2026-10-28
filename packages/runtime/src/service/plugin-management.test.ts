@@ -695,21 +695,6 @@ it("unrelated enablement retains a non-concurrent executable and its lifetime wr
       expect(runtime.generations.current().bindings).toEqual(
         expect.arrayContaining([expect.objectContaining({ instance: original })]),
       );
-      const update = replacement(
-        "managed",
-        { schema: 1, concurrentGenerationWrites: false },
-        "0.1.2",
-      );
-      const replacementReview = await management.review("user", update.artifactPath, update.sha256);
-      await expect(
-        management.approve("user", replacementReview.reviewId, profile.profileId),
-      ).rejects.toThrow("state migration blocked by lease");
-      expect(started).toHaveBeenCalledTimes(3);
-      expect(runtime.dispatcher.discover("profile")).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ registrationId: record.registrationId }),
-        ]),
-      );
     } finally {
       started.mockRestore();
       observations.mockRestore();
@@ -751,9 +736,154 @@ it("a retained writer withdrawn during readiness cannot start an unfenced replac
     }
   });
 });
+it.each(["drain", "cancel"] as const)(
+  "public client controls a draining non-concurrent update (%s)",
+  async (mode) => {
+    await managedFixture(
+      async ({ management, runtime, artifactPath, sha256, replacement, profiles }) => {
+        profiles.splice(1);
+        const peer = pluginManagementMethods(async (method, params) => {
+          if (method === "client.plugins.list") return management.list();
+          if (method === "client.plugins.review")
+            return management.review(
+              "user",
+              params["artifactPath"] as string,
+              params["sha256"] as string,
+            );
+          if (method === "client.plugins.approve")
+            return management.approve("user", params["reviewId"] as string, "profile");
+          if (method === "client.plugins.update.settle")
+            return management.settleUpdate(
+              params["origin"] as string,
+              params["packageId"] as string,
+              params["mode"] as "drain" | "cancel",
+            );
+          throw new Error(`unexpected method ${method}`);
+        });
+        const initial = await peer.reviewPlugin(artifactPath, sha256);
+        await peer.approvePlugin(initial.reviewId);
+        const record = runtime.dispatcher
+          .discover("profile")
+          .find(({ descriptor }) => descriptor.kind === "command");
+        if (!record) throw new Error("command missing");
+        const started = vi.spyOn(ProcessPluginHost.prototype, "invoke");
+        const invoke = (
+          arguments_: Parameters<PluginCommandDispatcher["invoke"]>[1],
+          submissionId: string,
+        ) =>
+          runtime.dispatcher.invoke(
+            { registrationId: record.registrationId, expectedRevision: record.revision },
+            arguments_,
+            {
+              identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+              profileId: "profile",
+              configRevision: "config",
+              submissionId,
+              clientId: "user",
+              admittedConfig: {},
+              permissionCeiling: ["state.write"],
+            },
+          ).completed;
+        const work = invoke(
+          {
+            request: {
+              method: "host.effect.admit",
+              holdEffect: "update",
+              params: {
+                remainingMs: 10000,
+                effect: {
+                  kind: "state.compare-exchange",
+                  key: "update",
+                  expectedRevision: null,
+                  value: "late",
+                },
+              },
+            },
+          },
+          "held",
+        );
+        await Promise.race([
+          invoke({ effectBarrier: "update" }, "barrier"),
+          work.then((result) => {
+            throw new Error(`held operation settled before barrier: ${JSON.stringify(result)}`);
+          }),
+        ]);
+        const scope = started.mock.calls[0]?.[1];
+        const oldHost = started.mock.contexts[0] as ProcessPluginHost | undefined;
+        if (!scope || !oldHost) throw new Error("held host missing");
+        const artifact = replacement("managed", { schema: 1, concurrentGenerationWrites: false });
+        let activationFinished = false;
+        const review = await peer.updatePlugin(artifact.artifactPath, artifact.sha256);
+        expect((await peer.listPlugins()).packages[0]?.update?.state).toBe("staged");
+        let activated = false;
+        const approval = peer
+          .approvePlugin(review.reviewId)
+          .then((result) => {
+            activated = true;
+            return result;
+          })
+          .finally(() => {
+            activationFinished = true;
+          });
+        try {
+          await vi.waitFor(async () =>
+            expect((await peer.listPlugins()).packages[0]?.update).toMatchObject({
+              state: "draining",
+              runs: expect.any(Number),
+              writers: 1,
+            }),
+          );
+          expect((await peer.listPlugins()).packages[0]?.update?.runs).toBeGreaterThan(0);
+          expect(activated).toBe(false);
+          let settled = false;
+          const settling = peer.settlePluginUpdate("fixture", "managed", mode).then(() => {
+            settled = true;
+            return undefined;
+          });
+          await Promise.resolve();
+          expect(mode === "drain" && settled).toBe(false);
+          if (mode === "drain") {
+            await oldHost.invoke(
+              "release-update",
+              scope,
+              { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
+              { arguments: { releaseEffect: "update" } },
+            );
+          }
+          await vi.waitFor(() => expect(settled, "old operation settlement").toBe(true), {
+            timeout: 2000,
+          });
+          await settling;
+          await vi.waitFor(
+            () =>
+              expect(
+                activationFinished,
+                "replacement activation after retained effect leases expire",
+              ).toBe(true),
+            {
+              timeout: 12000,
+            },
+          );
+          const result = await approval;
+          expect(result.packages[0]).toMatchObject({
+            binding: { sha256: artifact.sha256 },
+            state: "active",
+            update: { state: "done", runs: 0, writers: 0 },
+          });
+          expect(await work).toMatchObject({
+            status: mode === "drain" ? "completed" : "cancelled",
+          });
+        } finally {
+          started.mockRestore();
+        }
+      },
+    );
+  },
+  15000,
+);
 
 it.each([
-  { schema: 1, concurrentGenerationWrites: false, refusal: "state migration blocked by lease" },
+  { schema: 1, concurrentGenerationWrites: false, refusal: null },
   { schema: 2, concurrentGenerationWrites: true, refusal: "plugin state schema change 1 -> 2" },
   { schema: 1, concurrentGenerationWrites: true, refusal: null },
 ])(
@@ -826,7 +956,21 @@ it.each([
           const artifact = replacement("managed", { schema, concurrentGenerationWrites });
           const update = await management.review("user", artifact.artifactPath, artifact.sha256);
           try {
-            const outcome = await management.approve("user", update.reviewId, "profile").then(
+            const approving = management.approve("user", update.reviewId, "profile");
+            if (!concurrentGenerationWrites) {
+              await vi.waitFor(() => {
+                if (management.list().packages[0]?.update?.state !== "draining")
+                  throw new Error("update not draining");
+              });
+              await oldHost.invoke(
+                "release-before-drain",
+                originalScope,
+                { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
+                { arguments: { releaseEffect: "late" } },
+              );
+              await late;
+            }
+            const outcome = await approving.then(
               () => null,
               (error: unknown) => (error instanceof Error ? error.message : String(error)),
             );
@@ -847,13 +991,15 @@ it.each([
               });
             await expect(quiescence).rejects.toThrow("state migration blocked by lease");
           } finally {
-            await oldHost.invoke(
-              "release-late",
-              originalScope,
-              { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
-              { arguments: { releaseEffect: "late" } },
-            );
-            await late;
+            if (concurrentGenerationWrites) {
+              await oldHost.invoke(
+                "release-late",
+                originalScope,
+                { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
+                { arguments: { releaseEffect: "late" } },
+              );
+              await late;
+            }
           }
           expect(await late).toMatchObject({
             status: "completed",
@@ -890,6 +1036,7 @@ it.each([
       started.mockRestore();
     }
   },
+  15000,
 );
 
 it.each(["readiness", "second capability", "publication"] as const)(
