@@ -391,11 +391,7 @@ status, exit/signal, omission flags and canonical provenance. Core read/search/
 command results with readable retained originals are supported, not extension/MCP
 or independently admitted child outputs. A malformed/failed/oversized hook falls
 back to a bounded ordinary view; it cannot invent a successful producer outcome.
-Existing frame/storage bounds still apply. The manifest contract also accepts
-`message.before_request`, `model.before_request` and `tool.before_effect`
-transforming hooks, but the current host does not invoke them: they never change a
-message, model request or tool operation. Do not rely on them for policy or
-redaction. Explicit Resume checks the admitted
+Existing frame/storage bounds still apply. Explicit Resume checks the admitted
 artifact digest and canonical descriptor fingerprint before replacing runtime-local
 registration IDs; missing/changed proof refuses. Older receipts are not rewritten.
 
@@ -416,3 +412,29 @@ keep their cursor fence. No new retention policy or permanent pin is added.
 The optional original reader is offered only when explicitly selected. Its
 `original-read-output-v2` schema serializes the range envelope as ordered
 `storedJsonRangeChunks`, avoiding a single oversized nested-JSON host string.
+
+## Request and tool transforms
+
+Enabled `transforming-hook` contributions for `message.before_request`,
+`model.before_request` and `tool.before_effect` are captured at admission with their
+exact contribution revisions, in `hostExecutionOrder`. A run keeps that set and order;
+a changed order or newly enabled package applies to the next admission. Each hook
+receives the previous hook's output and has 5 seconds to answer.
+
+- `model.before_request` receives the composed instructions as one string and may
+  replace them.
+- `message.before_request` receives the plain-text conversation turns this provider
+  replays as text, identified by stored sequence. It may change text but not ids,
+  roles or order. Turns replayed from native provider history are sent as stored.
+- `tool.before_effect` receives each core tool call (read, search, edit, write,
+  command, Skill resource) and may replace its arguments but not its kind or call
+  id. The replaced operation then goes through normal permission checks and
+  approval, so the user approves, and the journal records, what actually runs.
+
+Transforms change only the request or operation being sent; stored conversation
+records keep their original content. `unchanged` passes the value on. `refused`, a
+timeout, an exception or output outside the contract stops the phase: the provider
+request is not sent, or the tool call does not run and the model receives a policy
+denial. There is no fallback to the untransformed value. Text over the contract's
+size limit cannot be offered to a message hook and also stops the request. MCP and
+plugin model tools are not offered to `tool.before_effect`.

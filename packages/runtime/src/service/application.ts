@@ -7,6 +7,7 @@ import {
   type SessionCatalogQuery,
   type SessionMetadataValues,
 } from "../../../protocol/src/session-catalog.ts";
+import { bindRequestTransforms } from "../plugins/request-transforms.ts";
 import { bindResultProjection } from "../plugins/result-projection.ts";
 import { withModelControls, providerFamily } from "../providers/model-controls.ts";
 import { validateModelControls, type ModelControls } from "../../../protocol/src/model-controls.ts";
@@ -4894,6 +4895,7 @@ export async function startPrivateRuntimeApplication(
             return original !== undefined && !original.expired && original.isCurrent();
           });
         }
+        if (route) bindRequestTransforms(admitted, route.dispatcher);
         const pluginTools =
           route && admitted.customization
             ? selectPluginTools({

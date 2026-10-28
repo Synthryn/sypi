@@ -40,6 +40,13 @@ import {
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
 
+import {
+  hasRequestTransforms,
+  RequestTransformRefusal,
+  transformRequestInstructions,
+  transformRequestMessages,
+} from "../plugins/request-transforms.ts";
+
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 type ProfileInstructionSnapshotSourceId = `profile-instructions-snapshot-v1:${string}`;
 // Private attribution wiring only; this is not an execution grant or module-isolation boundary.
@@ -1330,7 +1337,19 @@ export async function captureProviderRequestContext(input: {
     input.bedrockRegion,
     input.bedrockMaxOutputTokens,
   );
-  const instructions = await instructionsOf(input.admitted);
+  const coreInstructions = await instructionsOf(input.admitted);
+  let instructions: string;
+  try {
+    instructions = hasRequestTransforms(input.admitted, "model.before_request")
+      ? (
+          await transformRequestInstructions(input.admitted, input.requestId, [coreInstructions])
+        ).join("\n\n")
+      : coreInstructions;
+  } catch (error) {
+    if (error instanceof RequestTransformRefusal)
+      throw new ProviderRequestContextError(error.message);
+    throw error;
+  }
   let cut: ConversationRequestCut;
   try {
     cut =
@@ -1397,6 +1416,42 @@ export async function captureProviderRequestContext(input: {
         includedConversationSourceId(input.admitted, record),
       ),
     );
+  let records = cut.records;
+  if (hasRequestTransforms(input.admitted, "message.before_request")) {
+    // Only plain-text turns this provider replays as text are offered; native opaque turns
+    // are sent as stored. Canonical records are never rewritten.
+    const offered = records.filter(
+      (record) =>
+        (record.kind === "user-message" ||
+          (record.kind === "assistant-message" &&
+            nativeOpaque(record, providerId, input.accountBindingId) === undefined)) &&
+        isObject(record.content) &&
+        typeof record.content["text"] === "string",
+    );
+    let replaced: readonly { readonly id: string; readonly text: string }[];
+    try {
+      replaced = await transformRequestMessages(
+        input.admitted,
+        input.requestId,
+        offered.map((record) => ({
+          id: record.sequence,
+          role: record.kind === "user-message" ? "user" : "assistant",
+          text: recordText(record),
+        })),
+      );
+    } catch (error) {
+      if (error instanceof RequestTransformRefusal)
+        throw new ProviderRequestContextError(error.message);
+      throw error;
+    }
+    const text = new Map(replaced.map((message) => [message.id, message.text]));
+    records = records.map((record) => {
+      const next = text.get(record.sequence);
+      return next === undefined || next === recordText(record)
+        ? record
+        : Object.freeze({ ...record, content: Object.freeze({ text: next }) });
+    });
+  }
   let history: ControlValue[];
   try {
     history =
@@ -1404,20 +1459,20 @@ export async function captureProviderRequestContext(input: {
       input.provider === "xai-responses" ||
       input.provider === "azure-responses"
         ? responsesHistory(
-            cut.records,
+            records,
             providerId,
             input.accountBindingId,
             input.provider === "responses" && input.responsesService === "meta",
             included,
           )
         : input.provider === "messages"
-          ? messagesHistory(cut.records, providerId, input.accountBindingId, included)
+          ? messagesHistory(records, providerId, input.accountBindingId, included)
           : input.provider === "generate-content"
-            ? generateContentHistory(cut.records, providerId, input.accountBindingId, included)
+            ? generateContentHistory(records, providerId, input.accountBindingId, included)
             : input.provider === "bedrock-converse"
-              ? bedrockHistory(cut.records, providerId, input.accountBindingId, included)
+              ? bedrockHistory(records, providerId, input.accountBindingId, included)
               : chatCompletionsHistory(
-                  cut.records,
+                  records,
                   providerId,
                   input.accountBindingId,
                   service ?? "openai",

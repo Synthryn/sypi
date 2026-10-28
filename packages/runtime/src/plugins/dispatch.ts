@@ -247,9 +247,7 @@ export class PluginCommandDispatcher {
       : this.contributionsForRun(profileId, parentRunId ?? runId);
     const selected = available.filter(
       (record) =>
-        (["loop", "provider", "tool"].includes(record.descriptor.kind) ||
-          (record.descriptor.kind === "transforming-hook" &&
-            record.descriptor.phase === "tool.after_result")) &&
+        ["loop", "provider", "tool", "transforming-hook"].includes(record.descriptor.kind) &&
         references.some(
           (reference) =>
             reference.registrationId === record.registrationId &&
@@ -574,7 +572,7 @@ export class PluginCommandDispatcher {
     input: PluginHostJson,
     owner: CommandOwner,
     runId: string,
-    phase: "loop" | "prepare" | "complete" | "result",
+    phase: "loop" | "prepare" | "complete" | "result" | "transform",
     signal?: AbortSignal,
     turn?: RuntimeTurnService,
   ): Promise<PluginInvocationResult> {
@@ -604,7 +602,10 @@ export class PluginCommandDispatcher {
         : phase === "result"
           ? record.descriptor.kind !== "transforming-hook" ||
             record.descriptor.phase !== "tool.after_result"
-          : record.descriptor.kind !== "provider")
+          : phase === "transform"
+            ? record.descriptor.kind !== "transforming-hook" ||
+              record.descriptor.phase === "tool.after_result"
+            : record.descriptor.kind !== "provider")
     )
       throw new EffectRefusal("revision-conflict");
     const binding =
@@ -650,7 +651,7 @@ export class PluginCommandDispatcher {
     });
     const releaseTurn = turn ? this.turns.bind(operationId, turn) : undefined;
     if (phase === "loop") this.loopOperations.add(operationId);
-    if (phase === "loop" || phase === "result") {
+    if (phase === "loop" || phase === "result" || phase === "transform") {
       let settle!: () => void;
       const done = new Promise<void>((resolve) => {
         settle = resolve;

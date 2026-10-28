@@ -1,3 +1,9 @@
+import type { PluginHookTool } from "../../../protocol/src/plugin-hooks-contract.ts";
+import {
+  hasRequestTransforms,
+  RequestTransformRefusal,
+  transformToolCall,
+} from "../plugins/request-transforms.ts";
 import { isReadOnlySubmission } from "../sessions/admission-ceiling.ts";
 import type { SelectedPluginTool, SelectedModelTool } from "../plugins/tools.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
@@ -698,6 +704,22 @@ export function prepareFileToolBatch(
   return { status: "valid", calls: Object.freeze(parsed) };
 }
 
+type TransformableCall = Exclude<FileToolCall, { readonly kind: "mcp-tool" }>;
+
+function hookTool(call: TransformableCall): PluginHookTool {
+  if (call.kind === "read")
+    return { kind: "read", callId: call.callId, path: call.path, range: call.range ?? null };
+  return call as PluginHookTool;
+}
+
+function fileToolCall(tool: PluginHookTool): TransformableCall {
+  if (tool.kind === "read") {
+    const { range, ...rest } = tool;
+    return Object.freeze(range === null ? rest : { ...rest, range });
+  }
+  return Object.freeze(tool) as TransformableCall;
+}
+
 export async function executeFileToolBatch(
   admitted: AdmittedSubmission,
   calls: readonly FileToolCall[],
@@ -707,7 +729,25 @@ export async function executeFileToolBatch(
   journal?: Journal,
 ): Promise<FileToolBatchExecution> {
   const toolResults: FileTurnToolResult[] = [];
-  for (const [index, call] of calls.entries()) {
+  const batchId = calls[0]?.callId ?? "batch";
+  for (const [index, original] of calls.entries()) {
+    let call = original;
+    if (call.kind !== "mcp-tool" && hasRequestTransforms(admitted, "tool.before_effect")) {
+      try {
+        // Authorization and approval below bind to the transformed operation.
+        call = fileToolCall(await transformToolCall(admitted, batchId, hookTool(call), signal));
+      } catch (error) {
+        if (!(error instanceof RequestTransformRefusal)) throw error;
+        // Nothing started, so the no-effect refusal keeps provider history paired.
+        toolResults.push(
+          Object.freeze({
+            callId: call.callId,
+            result: { status: "denied", reason: "policy" } as const,
+          }),
+        );
+        continue;
+      }
+    }
     if (
       isReadOnlySubmission(admitted) &&
       call.kind !== "read" &&

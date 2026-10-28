@@ -92,19 +92,18 @@ export function resolvePluginCustomization(
     available,
   );
   for (const record of available
-    .filter(
-      (item) =>
-        item.state === "eligible" &&
-        item.descriptor.kind === "transforming-hook" &&
-        item.descriptor.phase === "tool.after_result",
-    )
+    .filter((item) => item.state === "eligible" && item.descriptor.kind === "transforming-hook")
     .toSorted(
       (a, b) =>
         pluginExecutionRank(order, a.key.origin, a.key.packageId) -
           pluginExecutionRank(order, b.key.origin, b.key.packageId) ||
         a.key.contributionId.localeCompare(b.key.contributionId),
     )) {
-    resultProjectionPolicies(profile, record.key.origin, record.key.packageId);
+    if (
+      record.descriptor.kind === "transforming-hook" &&
+      record.descriptor.phase === "tool.after_result"
+    )
+      resultProjectionPolicies(profile, record.key.origin, record.key.packageId);
     bindings.push({
       key: record.key,
       package: record.package,

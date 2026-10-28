@@ -1,0 +1,217 @@
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { c } from "tar";
+import { expect, it } from "vitest";
+import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
+import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
+import { notification, object } from "../../../../tests/helpers/service-provider-rpc.ts";
+import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
+import { createPluginClient } from "../../../client/src/plugin-client.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { portableContributionMode } from "../plugins/runtime.ts";
+import { openPrivateProfileStore } from "../profiles/private-store.ts";
+import { openJournal } from "../storage/journal.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+
+function response(block: ControlObject): Response {
+  const events = [
+    {
+      type: "message_start",
+      message: { id: "m", type: "message", role: "assistant", model: "m", content: [], usage: {} },
+    },
+    { type: "content_block_start", index: 0, content_block: block },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: block["type"] === "tool_use" ? "tool_use" : "end_turn" },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ];
+  return new Response(
+    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+function hook(contributionId: string, phase: string) {
+  return {
+    kind: "transforming-hook",
+    contributionId,
+    phase,
+    handler: {
+      id: contributionId,
+      inputContract: "hook-input-v1",
+      outputContract: "hook-output-v1",
+    },
+  };
+}
+
+it("installed request transforms shape the sent request and run the transformed tool", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-request-transforms-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  writeFileSync(join(workspaceDirectory, "original.txt"), "original bytes\n");
+  writeFileSync(join(workspaceDirectory, "redirected.txt"), "redirected bytes\n");
+  const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
+  expect(
+    store.create(
+      {
+        id: "profile",
+        displayName: "Profile",
+        revision: "saved",
+        sections: {
+          authReferences: { local: { credentialReference: "credential", modelReference: "model" } },
+          instructions: { local: { text: "Core instructions." } },
+        },
+      },
+      [],
+    ),
+  ).toEqual([]);
+  await confirmReadConsent(stateDirectory, workspaceDirectory, "profile");
+
+  const directory = join(root, "package");
+  mkdirSync(directory);
+  copyFileSync(resolve("tests/fixtures/protocol-peer/live-peer.mjs"), join(directory, "peer.mjs"));
+  const declarations = [
+    hook("tag-a", "model.before_request"),
+    hook("tag-b", "model.before_request"),
+    hook("redirect", "tool.before_effect"),
+  ];
+  const base = JSON.parse(
+    readFileSync(resolve("plugins/reducer/sypi-plugin.json"), "utf8"),
+  ) as PluginManifest;
+  const manifest: PluginManifest = {
+    ...base,
+    identity: { ...base.identity, origin: "fixture:transforms", id: "transforms" },
+    entry: {
+      kind: "process",
+      command: "node",
+      args: [
+        "peer.mjs",
+        "route",
+        "null",
+        JSON.stringify(declarations),
+        JSON.stringify(portableContributionMode),
+      ],
+    },
+    tools: [],
+    hooks: [
+      { event: "model.before_request", activation: "enabled" },
+      { event: "tool.before_effect", activation: "enabled" },
+    ],
+    requestedCapabilities: [],
+  };
+  writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
+  const artifact = join(root, "transforms.tgz");
+  c({ cwd: directory, file: artifact, gzip: true, sync: true, portable: true }, [
+    "plugin-manifest.json",
+    "peer.mjs",
+  ]);
+
+  const requests: ControlObject[] = [];
+  const app = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    grants: [{ id: "read", directory: ".", operations: ["read"] }],
+    provider: {
+      kind: "messages",
+      label: "Offline",
+      credentialReference: "credential",
+      modelReference: "model",
+      selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic" },
+      maxOutputTokens: 128,
+      fetcher: async (_url: unknown, init?: RequestInit) => {
+        if (typeof init?.body !== "string") throw new Error("missing request body");
+        requests.push(JSON.parse(init.body) as ControlObject);
+        return requests.length === 1
+          ? response({
+              type: "tool_use",
+              id: "read-1",
+              name: "read",
+              input: { path: "original.txt" },
+            })
+          : response({ type: "text", text: "done" });
+      },
+    },
+  });
+  const client = await connectPrivateLocalService({
+    socketPath: app.socketPath,
+    credentialPath: app.credentialPaths.user,
+  });
+  let serial = 0;
+  const rpc = async (method: string, params: ControlObject = {}) => {
+    const reply = parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest(method, `transform-${++serial}`, params)),
+    );
+    if (reply.kind !== "response" || "error" in reply) throw new Error(JSON.stringify(reply));
+    return object(reply.result);
+  };
+  try {
+    await rpc("client.profile.select", { profileId: "profile" });
+    const plugins = createPluginClient(client, portableContributionMode);
+    const review = await plugins.reviewPlugin(
+      artifact,
+      `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`,
+    );
+    await plugins.approvePlugin(review.reviewId);
+    const opened = await rpc("client.runtime.open");
+    const terminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === "transformed",
+    );
+    expect(
+      await rpc("client.session.submit", {
+        sequenceId: "transformed",
+        selectionRevision: opened["selectionRevision"],
+        payload: { text: "Read original.txt" },
+      }),
+    ).toMatchObject({ status: "admitted" });
+    expect(object((await terminal).params)).toMatchObject({ status: "completed", text: "done" });
+
+    expect(requests).toHaveLength(2);
+    const sent = JSON.stringify(requests[0]);
+    // Both model transforms applied, in their captured order, after the core instructions.
+    expect(sent.indexOf("Core instructions.")).toBeGreaterThanOrEqual(0);
+    expect(sent.indexOf("[tag-a]")).toBeGreaterThan(sent.indexOf("Core instructions."));
+    expect(sent.indexOf("[tag-b]")).toBeGreaterThan(sent.indexOf("[tag-a]"));
+    // The read ran on the transformed path; the model's original path was not read.
+    const followup = JSON.stringify(requests[1]);
+    expect(followup).toContain("redirected bytes");
+    expect(followup).not.toContain("original bytes");
+    const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    try {
+      const submission = await journal.readUserSubmission(
+        object(object(JSON.parse(opened["frame"] as string))["identity"]) as never,
+        "transformed",
+      );
+      expect(submission?.effects).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ effectId: "read-1", outcome: "completed" }),
+        ]),
+      );
+    } finally {
+      await journal.close();
+    }
+  } finally {
+    await client.close();
+    await app.close();
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 20_000);

@@ -221,6 +221,41 @@ if (mode === "runtime-parent") {
           barriers.push(frame);
           return;
         }
+        const transform = declarations.find(
+          (descriptor) =>
+            descriptor.kind === "transforming-hook" &&
+            descriptor.phase !== "tool.after_result" &&
+            descriptor.handler.id === frame.params.handler.id,
+        );
+        if (transform) {
+          // Deterministic request transforms: tag instructions, refuse or redirect reads.
+          const input = frame.params.input;
+          const output =
+            transform.phase === "model.before_request"
+              ? {
+                  status: "replaced",
+                  value: {
+                    instructions: input.instructions.map(
+                      (text) => `${text}\n[${transform.contributionId}]`,
+                    ),
+                  },
+                }
+              : transform.contributionId.startsWith("refuse")
+                ? { status: "refused", reason: "policy" }
+                : input.tool.kind === "read"
+                  ? {
+                      status: "replaced",
+                      value: { tool: { ...input.tool, path: "redirected.txt" } },
+                    }
+                  : { status: "unchanged" };
+          reply(frame, {
+            instanceId,
+            invocationId: frame.params.invocationId,
+            status: "completed",
+            output,
+          });
+          return;
+        }
         if (
           declarations.some(
             (descriptor) =>
