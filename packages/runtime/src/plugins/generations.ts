@@ -221,6 +221,11 @@ export class PluginGenerationRegistry {
     );
   }
 
+  belongsTo(instance: PluginHostInstance, graphRevision: string): boolean {
+    const entry = this.entries.get(graphRevision);
+    return entry !== undefined && !entry.retired && this.selects(instance, entry.snapshot);
+  }
+
   current(): PluginGeneration {
     if (this.selected === undefined) throw new Error("no selected generation");
     return structuredClone(this.entry(this.selected).snapshot);

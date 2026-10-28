@@ -592,6 +592,7 @@ it("unrelated enablement retains a non-concurrent executable and its lifetime wr
     const profile = profiles[0];
     if (!profile) throw new Error("profile missing");
     const started = vi.spyOn(ProcessPluginHost, "start");
+    const observations = vi.spyOn(ProcessPluginHost.prototype, "observe");
     try {
       const artifact = replacement("managed", { schema: 1, concurrentGenerationWrites: false });
       const review = await management.review("user", artifact.artifactPath, artifact.sha256);
@@ -646,6 +647,44 @@ it("unrelated enablement retains a non-concurrent executable and its lifetime wr
         status: "completed",
         output: { scope: { generation: original.generation, configRevision: "saved-bindings" } },
       });
+      const graphRevision = runtime.generations.current().graph.revision;
+      expect(graphRevision).not.toBe(original.generation);
+      runtime.events.publish({
+        origin: {
+          profileId: "profile",
+          configRevision: "saved-bindings",
+          submissionId: "fresh-run",
+        },
+        admittedConfig: { saved: true },
+        event: {
+          eventId: "after-explicit-refresh",
+          revision: "1",
+          phase: "run.settled",
+          outcome: "completed",
+          relatedId: null,
+          subject: { kind: "none" },
+          context: {
+            kind: "operation",
+            scope: {
+              runtimeId: "runtime",
+              historyId: "history",
+              sessionId: "session",
+              profileId: "profile",
+              configRevision: "saved-bindings",
+              generation: graphRevision,
+              runId: "fresh-run",
+              operationId: "fresh-run",
+            },
+          },
+        },
+      });
+      await runtime.events.settleConnection(original.instanceId);
+      expect(observations.mock.calls.map(([params]) => params)).toEqual([
+        expect.objectContaining({
+          instanceId: original.instanceId,
+          event: expect.objectContaining({ eventId: "after-explicit-refresh" }),
+        }),
+      ]);
       memoryBinding.enabled = false;
       await runtime.refresh({ retainUnchangedHosts: true });
       memoryBinding.enabled = true;
@@ -673,6 +712,7 @@ it("unrelated enablement retains a non-concurrent executable and its lifetime wr
       );
     } finally {
       started.mockRestore();
+      observations.mockRestore();
     }
   });
 }, 15000);
@@ -3088,7 +3128,7 @@ it("profile refresh retains pending parent tools and child bindings while retiri
 
 it("production admission retains frozen tools while another profile enables before queue transfer", async () => {
   await managedFixture(
-    async ({ artifactPath, sha256, workspace, stateDirectory }) => {
+    async ({ artifactPath, sha256, workspace, stateDirectory, replacement }) => {
       const appState = join(stateDirectory, "admission-runtime");
       mkdirSync(appState, { mode: 0o700 });
       const store = openPrivateProfileStore({
@@ -3184,7 +3224,7 @@ it("production admission retains frozen tools while another profile enables befo
                   usage: { input_tokens: 1, output_tokens: 0 },
                 },
               },
-              ...(requests.length === 1
+              ...(requests.length % 2 === 1
                 ? [
                     {
                       type: "content_block_start",
@@ -3207,7 +3247,7 @@ it("production admission retains frozen tools while another profile enables befo
               {
                 type: "message_delta",
                 delta: {
-                  stop_reason: requests.length === 1 ? "tool_use" : "end_turn",
+                  stop_reason: requests.length % 2 === 1 ? "tool_use" : "end_turn",
                   stop_sequence: null,
                 },
                 usage: { output_tokens: 1 },
@@ -3236,6 +3276,8 @@ it("production admission retains frozen tools while another profile enables befo
       const peer = createRemoteProfilePeer(client);
       const otherPeer = createRemoteProfilePeer(otherClient);
       const shutdown = vi.spyOn(ProcessPluginHost.prototype, "shutdown");
+      const observations = vi.spyOn(ProcessPluginHost.prototype, "observe");
+      const invocations = vi.spyOn(ProcessPluginHost.prototype, "invoke");
       const approvals: Promise<unknown>[] = [];
       const detach = peer.onPluginApproval((approval) => {
         approvals.push(peer.decidePluginApproval(approval, "allow-once"));
@@ -3286,14 +3328,87 @@ it("production admission retains frozen tools while another profile enables befo
         });
         // The admitted host is still selected after adding the other profile's binding.
         expect(shutdown).not.toHaveBeenCalled();
+        const originalScope = invocations.mock.calls.find(
+          ([, , handler]) => handler.id === "inspect",
+        )?.[1];
+        if (!originalScope) throw new Error("original tool invocation missing");
+        const originalInstance = observations.mock.calls.find(
+          ([params]) =>
+            params.event.context.kind === "operation" &&
+            params.event.context.scope.runId === originalScope.runId,
+        )?.[0].instanceId;
+        if (!originalInstance) throw new Error("original observer missing");
+        const freshTurn = async (id: string, generation: string, retained: boolean) => {
+          const freshWorkspace = await peer.openWorkspace();
+          const freshTerminal = notification(client, "runtime.session.terminal");
+          const requestOffset = requests.length;
+          const observationOffset = observations.mock.calls.length;
+          expect(
+            parseRpcEnvelope(
+              await client.sendFrame(
+                encodeRpcRequest("client.session.submit", id, {
+                  sequenceId: id,
+                  selectionRevision: freshWorkspace.runtime.selectionRevision,
+                  payload: { text: "Use the selected inspect tool after reconciliation" },
+                }),
+              ),
+            ),
+          ).toMatchObject({ result: { status: "admitted" } });
+          expect(await freshTerminal).toMatchObject({ params: { status: "completed" } });
+          await Promise.all(approvals);
+          expect(requests).toHaveLength(requestOffset + 2);
+          const freshMessages = requests[requestOffset + 1]?.["messages"] as ControlObject[];
+          const freshBlocks = freshMessages.flatMap((message) =>
+            Array.isArray(message["content"]) ? message["content"] : [],
+          ) as ControlObject[];
+          const freshResult = freshBlocks.find((block) => block["tool_use_id"] === "inspect-call");
+          expect(freshResult?.["is_error"]).not.toBe(true);
+          expect(JSON.parse(freshResult?.["content"] as string)).toMatchObject({
+            status: "completed",
+            operation: "plugin-tool",
+            value: { marker: "executed" },
+          });
+          await vi.waitFor(() => {
+            const deliveries = observations.mock.calls
+              .slice(observationOffset)
+              .map(([params]) => params);
+            const terminalDeliveries = deliveries.filter(
+              (params) =>
+                params.event.phase === "run.settled" &&
+                params.event.context.kind === "operation" &&
+                params.event.context.scope.generation === generation,
+            );
+            expect(terminalDeliveries).toHaveLength(1);
+            expect(terminalDeliveries[0]?.instanceId === originalInstance).toBe(retained);
+          });
+          return observationOffset;
+        };
+        // A new production admission captures G2, whose selected host still belongs to G1.
+        await peer.selectProfile("profile");
+        await freshTurn("after-reconciliation", enabled.generation, true);
+        const update = replacement();
+        const next = await peer.reviewPlugin(update.artifactPath, update.sha256);
+        const replaced = await peer.approvePlugin(next.reviewId);
+        const offset = await freshTurn("after-replacement", replaced.generation, false);
+        expect(
+          observations.mock.calls.slice(offset).map(([params]) => params.instanceId),
+        ).not.toContain(originalInstance);
+        expect(
+          invocations.mock.calls
+            .filter(([, , handler]) => handler.id === "inspect")
+            .map(([, scope]) => scope.generation),
+        ).toEqual([originalScope.generation, originalScope.generation, replaced.generation]);
       } finally {
         release();
         detach();
+        await app.waitForActiveDispatches();
         await client.close();
         await otherClient.close();
         await app.close();
         open.mockRestore();
         shutdown.mockRestore();
+        observations.mockRestore();
+        invocations.mockRestore();
       }
     },
     true,

@@ -430,7 +430,7 @@ export class PluginCommandDispatcher {
   unbind(instanceId: string): void {
     this.hosts.delete(instanceId);
   }
-  contributionsForRun(profileId: string, runId: string) {
+  contributionsForRun(profileId: string, runId: string, graphRevision?: string) {
     const retained = this.admittedCustomizations.get(runId);
     return retained
       ? retained
@@ -441,7 +441,16 @@ export class PluginCommandDispatcher {
               binding.eligible(record),
           )
           .map(({ record }) => record)
-      : this.discover(profileId);
+      : this.discover(profileId).filter((record) => {
+          if (graphRevision === undefined) return true;
+          for (const { instance } of this.hosts.values())
+            if (
+              this.registry.ownedBy(record.registrationId, instance.instanceId) &&
+              this.generations.belongsTo(instance, graphRevision)
+            )
+              return true;
+          return false;
+        });
   }
   toolRecord(profileId: string, runId: string, reference: ContributionReference) {
     const retained = this.admittedCustomizations

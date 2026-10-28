@@ -80,6 +80,10 @@ edits capture fresh configuration for new operations; admitted work keeps its or
 snapshot. Explicit refresh still replaces concurrent-write hosts when bindings are
 unchanged, but retains unchanged non-concurrent executables rather than fencing them
 for an unrelated change. Replacing that package's bytes still fences its old writers.
+New admissions select tools and route operation events through their captured graph's
+exact instance membership, including retained hosts from earlier generations. A host's
+immutable generation is not the graph revision; superseded bindings receive neither
+new tool selections nor events from admissions in the replacement graph.
 If profile persistence succeeds but reconciliation fails, the RPC explicitly reports
 that changes were saved and live plugin state may differ; it does not claim rollback.
 

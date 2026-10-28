@@ -24,6 +24,7 @@ export interface ObserverConnection {
   readonly instance: PluginHostInstance;
   readonly queueEvents: number;
   eligible(record: ContributionRecord): boolean;
+  belongsTo(graphRevision: string): boolean;
   prepared?(): boolean;
   associated(historyId: string, sessionId: string): boolean;
   retain?(event: CommittedPluginEvent): () => void;
@@ -261,7 +262,7 @@ export class PluginEventPublisher {
       return (
         scope.runtimeId === instance.runtimeId &&
         scope.profileId === instance.profileId &&
-        scope.generation === instance.generation &&
+        subscription.connection.belongsTo(scope.generation) &&
         scope.configRevision === value.origin.configRevision &&
         subscription.connection.associated(scope.historyId, scope.sessionId)
       );

@@ -129,6 +129,7 @@ it("profile order inherits and changes only new admissions while observers retai
       instance,
       queueEvents: 4,
       eligible: () => true,
+      belongsTo: (graphRevision) => graphRevision === instance.generation,
       associated: () => true,
       reserve: () => {},
       release: () => {},

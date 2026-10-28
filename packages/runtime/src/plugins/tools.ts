@@ -42,10 +42,9 @@ export function selectPluginTools(input: {
   )
     throw new TypeError("duplicate selected plugin tool");
   const records = input.dispatcher
-    .contributionsForRun(input.owner.profileId, input.scope.runId)
+    .contributionsForRun(input.owner.profileId, input.scope.runId, input.scope.generation)
     .filter(
       (record) =>
-        record.key.generation === input.scope.generation &&
         record.descriptor.kind === "tool" &&
         (!input.bindings ||
           input.bindings.some(

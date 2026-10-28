@@ -516,6 +516,8 @@ export class ProcessPluginHost {
             instance: this.input.instance,
             queueEvents: this.contributionMode.limits.queueEvents,
             eligible: (record) => contributions.eligible(record),
+            belongsTo: (graphRevision) =>
+              this.input.generations?.belongsTo(this.input.instance, graphRevision) ?? false,
             prepared: () => this.input.generations?.isPrepared(generation) ?? false,
             associated: (history, session) => contributions.associated(history, session),
             retain: () => {
