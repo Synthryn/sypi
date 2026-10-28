@@ -300,10 +300,6 @@ async function fixture(
       sha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
     });
     await rpc("client.plugins.approve", { reviewId: review["reviewId"] });
-    // Approval saves this profile's package enablement; reload the draft like a client
-    // reacting to the saved-change notice, or admission reports a profile conflict.
-    await rpc("client.profile.discard", { profileId: "profile" });
-    await rpc("client.profile.select", { profileId: "profile" });
   }
   return {
     app,

@@ -2333,6 +2333,8 @@ export async function startPrivateRuntimeApplication(
       });
       if (profileCatalog.saveDraft(editor, profileId).status !== "saved")
         throw new Error("profile enablement changed; try again");
+      profileCatalog.discardDraft(editor, profileId);
+      profileCatalog.rebaseUnchangedDrafts(profileId);
       publishSavedChange();
     } finally {
       profileCatalog.discardDraft(editor, profileId);

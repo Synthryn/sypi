@@ -1243,6 +1243,30 @@ export class ProfileDraftCatalog {
     return this.#detachSectionSource(clientId, profileId, "context");
   }
 
+  /**
+   * After the runtime itself saves a profile (e.g. plugin enablement from an approval),
+   * move other clients' unedited drafts onto the new saved base so their next admission is
+   * not refused as a conflict. Drafts with edits keep their explicit conflict, and an open
+   * editor's guard is kept so it still reports that the saved base changed.
+   */
+  rebaseUnchangedDrafts(profileId: string): void {
+    this.#checkId(profileId, "profile");
+    const definition = this.#editableDefinition(profileId);
+    for (const [clientId, records] of this.#drafts) {
+      const record = records.get(profileId);
+      if (!record || this.hasUnsavedChanges(clientId, profileId)) continue;
+      const draft = this.#makeDraft(definition.sections);
+      this.#setDraft(clientId, profileId, {
+        ...(record.guard ? { guard: record.guard } : {}),
+        draft,
+        savedSections: definition.sections,
+        draftName: definition.displayName,
+        savedName: definition.displayName,
+        revisions: this.#captureRevisions(profileId, draft.sections),
+      });
+    }
+  }
+
   hasUnsavedChanges(clientId: string, profileId: string): boolean {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");

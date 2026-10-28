@@ -965,3 +965,31 @@ it("copied profiles stay repairable after their binding stops being configured",
   });
   expect(catalog.admit("repair", "copy").status).toBe("invalid");
 });
+
+it("runtime-owned saves rebase unedited drafts but keep edited drafts in conflict", () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([["work", available("work", "Work", "saved:work", {})]]),
+    schemas,
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  catalog.openDraft("clean", "work");
+  catalog.openDraft("edited", "work");
+  catalog.updateDraft("edited", "work", { appearance: { local: { theme: "dark" } } });
+  catalog.openDraft("runtime", "work");
+  catalog.updateDraft("runtime", "work", { pluginConfiguration: { local: { hostPackages: [] } } });
+  expect(catalog.saveDraft("runtime", "work").status).toBe("saved");
+  expect(catalog.admit("clean", "work").status).toBe("conflict");
+  catalog.rebaseUnchangedDrafts("work");
+  expect(catalog.admit("clean", "work")).toMatchObject({ status: "admitted" });
+  expect(catalog.admit("edited", "work").status).toBe("conflict");
+  expect(catalog.resolve("edited", "work").sections.appearance.values["theme"]).toBe("dark");
+});
