@@ -1072,10 +1072,11 @@ export async function createManagedFileTools(input: {
     operation: "read" | "edit" | "write",
     path: string,
     callId: string,
+    required?: PermissionGrant,
   ): PermissionGrant | undefined => {
-    const base = grants.find(
-      (grant) => grant.operations.has(operation) && inside(grant.directory, path),
-    );
+    const base =
+      required ??
+      grants.find((grant) => grant.operations.has(operation) && inside(grant.directory, path));
     if (!base || !consent) return base;
     const id = `consent:${digest(Buffer.from(JSON.stringify([operation, callId, path])))}`;
     consentGrants.set(id, { base, operation, path: relative(root, path).split(sep).join("/") });
@@ -1565,7 +1566,11 @@ export async function createManagedFileTools(input: {
             inside(candidate.directory, resource.path),
         )
       : undefined;
-    const grant = source && !sourceGrant ? undefined : grantFor("read", resource.path, callId);
+    // A Skill resource read stays bound to the grant that admitted its Skill, so revoking that
+    // grant stops it even when another grant also covers the directory.
+    const grant = source
+      ? sourceGrant && grantFor("read", resource.path, callId, sourceGrant)
+      : grantFor("read", resource.path, callId);
     const sourceCurrent = async (): Promise<boolean> => {
       if (!source) return true;
       try {
