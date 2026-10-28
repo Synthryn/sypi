@@ -3,6 +3,7 @@ import test from "node:test";
 import { testRender } from "@sytui/testing";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
 import type { PrivateNextDestination } from "../../../../packages/protocol/src/provider-destination.ts";
@@ -345,6 +346,13 @@ void test("workspace composer actions cannot submit or expand behind profile and
       assert.ok(showView);
       await showView();
       await renderer.user.idle();
+      if (command === "workspace.profiles")
+        await waitForNativeWorkspace(
+          workspace,
+          renderer,
+          () => renderer.screen.captureText().includes("ALL profile changes: none"),
+          "loaded profile draft",
+        );
       const before = renderer.screen.captureText();
       await submit();
       await expand();
