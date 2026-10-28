@@ -252,6 +252,17 @@ it("instruction preview uses actual permitted sources without admitting work", a
       "id"
     ];
     if (typeof deniedProfile !== "string") throw new Error("missing denied profile identity");
+    // The profile can still be opened and selected to choose another binding; the missing
+    // binding is disclosed as an unavailable destination, never silently replaced.
+    const reopened = result(await rpc(denied, "client.profile.open", { profileId: deniedProfile }));
+    expect(
+      object(object(object(reopened["profile"])["sections"])["authReferences"])["values"],
+    ).toEqual({});
+    expect(
+      result(await rpc(denied, "client.profile.select", { profileId: deniedProfile }))[
+        "nextDestination"
+      ],
+    ).toEqual({ profileId: deniedProfile, status: "unavailable" });
     expect(
       result(
         await rpc(denied, "client.profile.instructions.preview", {

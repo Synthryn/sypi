@@ -591,7 +591,8 @@ export class ProfileDraftCatalog {
     const existing = this.#draftRecord(clientId, profileId);
     if (existing) return existing.draft;
     const definition = this.#editableDefinition(profileId);
-    this.#resolve(profileId);
+    // A binding that is not configured now must not lock the user out of repairing it.
+    this.#resolve(profileId, undefined, this.#profiles, "omit");
     const draft = this.#makeDraft(definition.sections);
     this.#setDraft(clientId, profileId, {
       draft,
@@ -701,7 +702,7 @@ export class ProfileDraftCatalog {
     const record = this.#draftRecord(clientId, profileId);
     let sidebar: PrivateProfileEditorState["sidebar"];
     try {
-      const resolved = this.#resolve(profileId, record?.draft);
+      const resolved = this.#resolve(profileId, record?.draft, this.#profiles, "omit");
       const checked = validateSidebarLayout(resolved.sections.appearance.values["sidebar"]);
       sidebar =
         checked.status === "invalid"
@@ -897,7 +898,9 @@ export class ProfileDraftCatalog {
     const entry = this.#profiles.get(profileId);
     const saved = entry?.status === "available" ? entry.definition.sections : undefined;
     const sections =
-      draft && !(saved && this.#resolve(profileId, draft).draftError) ? draft.sections : saved;
+      draft && !(saved && this.#resolve(profileId, draft, this.#profiles, "omit").draftError)
+        ? draft.sections
+        : saved;
     return sections ? (sections[section]?.source ?? { kind: "none" }) : undefined;
   }
 
@@ -1293,7 +1296,12 @@ export class ProfileDraftCatalog {
   resolve(clientId: string, profileId: string): ResolvedProfile {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
-    return this.#resolve(profileId, this.#draftRecord(clientId, profileId)?.draft);
+    return this.#resolve(
+      profileId,
+      this.#draftRecord(clientId, profileId)?.draft,
+      this.#profiles,
+      "omit",
+    );
   }
 
   admit(clientId: string, profileId: string): ProfileAdmissionResult {
@@ -1657,6 +1665,7 @@ export class ProfileDraftCatalog {
     profileId: string,
     draft?: ProfileDraft,
     profiles: ReadonlyMap<string, ProfileEntry> = this.#profiles,
+    unavailableBindings: "refuse" | "omit" = "refuse",
   ): ResolvedProfile {
     const entryForSidebar = profiles.get(profileId);
     if (entryForSidebar?.status === "available") {
@@ -1669,6 +1678,7 @@ export class ProfileDraftCatalog {
       schemas: this.#schemas,
       builtin: this.#builtin,
       bindings: this.#bindings,
+      unavailableBindings,
       ...(this.#configured === undefined ? {} : { configured: this.#configured }),
     };
     if (!draft) {
@@ -1688,7 +1698,12 @@ export class ProfileDraftCatalog {
     const candidateProfiles = new Map(profiles);
     candidateProfiles.set(profileId, { status: "available", definition: candidate });
     try {
-      const resolved = resolveProfile({ ...input, profiles: candidateProfiles });
+      // Draft edits must name configured bindings; only the saved fallback may omit them.
+      const resolved = resolveProfile({
+        ...input,
+        profiles: candidateProfiles,
+        unavailableBindings: "refuse",
+      });
       const checked = validateSidebarLayout(resolved.sections.appearance.values["sidebar"]);
       if (checked.status === "invalid") throw new TypeError(checked.reason);
       return markDraftProvenance(resolved, profileId, draft.revision);

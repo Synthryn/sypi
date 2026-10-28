@@ -108,6 +108,12 @@ export interface ResolutionInput {
   };
   readonly bindings: Readonly<Record<"credential" | "model", ReadonlySet<string>>>;
   readonly draft?: ProfileDraft;
+  /**
+   * `omit` drops saved or inherited references to bindings that are not configured now, so
+   * the profile can still be viewed and repaired. Draft edits naming them stay invalid, and
+   * admission keeps the default `refuse`.
+   */
+  readonly unavailableBindings?: "refuse" | "omit";
 }
 export interface ProfileWarning {
   readonly profileId: string;
@@ -546,6 +552,21 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
         apply(saved?.local, "saved", profile?.revision ?? "", profileId);
         apply(currentDraft?.local, "draft", draft?.revision ?? "", profileId);
       }
+      if (input.unavailableBindings === "omit" && schema.kind === "object")
+        for (const [key, field] of Object.entries(schema.fields)) {
+          const value = values[key];
+          const path = pointer("", key);
+          if (
+            "binding" in field &&
+            field.binding &&
+            typeof value === "string" &&
+            !input.bindings[field.binding].has(value) &&
+            provenance[path]?.kind !== "draft"
+          ) {
+            Reflect.deleteProperty(values, key);
+            clearProvenance(provenance, path);
+          }
+        }
       validate(schema, values, "", input.bindings, false);
       if (section === "context") contextSettings(values);
       return freeze({ values, provenance });

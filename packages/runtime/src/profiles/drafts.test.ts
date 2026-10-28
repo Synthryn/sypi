@@ -889,3 +889,45 @@ it("open Skills draft reports its own source after another client saves a follow
   expect(catalog.getSkillsSourceKind("fresh", "child")).toBe("follow");
   expect(catalog.getSkillsFollowSourceId("fresh", "child")).toBe("parent");
 });
+
+it("saved bindings that are no longer configured stay repairable but are never admitted", () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        "work",
+        available("work", "Work", "saved:work", {
+          authReferences: { local: { credentialReference: "removed", modelReference: "model" } },
+        }),
+      ],
+    ]),
+    schemas,
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(["account"]), model: new Set(["model"]) },
+  });
+  // The unconfigured reference is omitted from views instead of making the profile unopenable.
+  catalog.openDraft("editor", "work");
+  expect(catalog.resolve("editor", "work").sections.authReferences.values).toEqual({
+    modelReference: "model",
+  });
+  expect(catalog.admit("editor", "work").status).toBe("invalid");
+  // A draft that names an unconfigured binding is still rejected.
+  catalog.updateDraft("editor", "work", {
+    authReferences: { local: { credentialReference: "still-missing", modelReference: "model" } },
+  });
+  expect(catalog.resolve("editor", "work").draftError).toMatch(/unavailable credential binding/u);
+  expect(catalog.saveDraft("editor", "work").status).toBe("invalid");
+  // Choosing a configured binding repairs the profile.
+  catalog.updateDraft("editor", "work", {
+    authReferences: { local: { credentialReference: "account", modelReference: "model" } },
+  });
+  expect(catalog.saveDraft("editor", "work").status).toBe("saved");
+  expect(catalog.admit("reader", "work").status).toBe("admitted");
+});
