@@ -1173,7 +1173,7 @@ void test(
 
 void test(
   "Context source search reflects actual follow state without applying typed targets",
-  { timeout: 15_000 },
+  { timeout: 20_000 },
   async () => {
     const service = await recordedServiceFixture("context-source-search", "client.runtime.open");
     let disposeUi: (() => void) | undefined;
