@@ -436,5 +436,14 @@ records keep their original content. `unchanged` passes the value on. `refused`,
 timeout, an exception or output outside the contract stops the phase: the provider
 request is not sent, or the tool call does not run and the model receives a policy
 denial. There is no fallback to the untransformed value. Text over the contract's
-size limit cannot be offered to a message hook and also stops the request. MCP and
-plugin model tools are not offered to `tool.before_effect`.
+size limit is never delivered and also stops the request. MCP and plugin model tools
+are not offered to `tool.before_effect`.
+
+Hooks never receive the selected provider credential: instructions or turns that
+contain it are refused before any hook runs. Stop cancels the hook in flight and starts
+no further hooks. Contributor receipts list transformed instructions or turns with an
+unknown source rather than crediting the original profile, Skill or message. Child
+runs apply the transforms captured with their parent's admission. Request hooks
+(`message.before_request`, `model.before_request`) are not supported with an extension
+loop or provider, which builds its own request: such a turn is refused rather than
+sent untransformed.
