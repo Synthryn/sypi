@@ -2668,7 +2668,7 @@ export async function startPrivateRuntimeApplication(
     };
   if (!managedPlugins) setPluginLifecycle(options.pluginRoute !== undefined);
   const persistedProfileChanged = async () => {
-    await managedPlugins?.refresh();
+    await managedPlugins?.refresh({ retainUnchangedHosts: true });
     publishSavedChange();
   };
   function sessionPluginEvent(

@@ -72,6 +72,10 @@ tool preparation before queue insertion. Replaced hosts stop accepting new obser
 events immediately and remain alive until all generation leases drain. Upgrade migration
 uses the same startup profile selection, including an unbound deleted-profile fallback;
 it does not enable an unrelated first-listed profile.
+Ordinary saved configuration edits reuse live hosts when the enabled profile/package
+bindings are unchanged. Each new operation captures the edited configuration; admitted
+work keeps its original snapshot. These edits do not attempt an executable replacement
+or wait on the host's lifetime state-writer lease.
 
 Readiness reserves room for a replacement graph: at most four candidate hosts per
 profile and eight physical hosts across the runtime, including selected, staged

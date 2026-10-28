@@ -878,9 +878,45 @@ export function createPluginRuntime(input: {
     host,
     destinations,
     contributions: { presentation, mode: portableContributionMode },
-    async refresh() {
+    async refresh({ retainUnchangedHosts = false } = {}) {
       const graph = store.currentGraphRevisionForAdmission();
       if (!graph.packages.length) return;
+      if (retainUnchangedHosts) {
+        const profiles = input.profiles();
+        const selected = [...hosts.values()].filter(
+          ({ instance }) => instance.generation === graph.revision,
+        );
+        const expected = graph.packages.flatMap(({ review }) =>
+          review.manifest.entry.kind !== "process" ||
+          disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id))
+            ? []
+            : profiles.flatMap((profile) =>
+                profile.packages.some(
+                  (item) =>
+                    item.origin === review.manifest.identity.origin &&
+                    item.packageId === review.manifest.identity.id &&
+                    item.enabled,
+                )
+                  ? [{ profileId: profile.profileId, digest: review.sha256 }]
+                  : [],
+              ),
+        );
+        // Ordinary edits are captured per operation; unchanged hosts retain their writer ownership.
+        if (
+          selected.length === expected.length &&
+          selected.every(
+            ({ host: selectedHost, instance }) =>
+              !endedHosts.has(selectedHost) &&
+              expected.some(
+                (item) =>
+                  item.profileId === instance.profileId && item.digest === instance.package.digest,
+              ),
+          )
+        ) {
+          activate();
+          return;
+        }
+      }
       const packages = graph.packages.map(({ review, directory }) => ({
         review,
         directory,
