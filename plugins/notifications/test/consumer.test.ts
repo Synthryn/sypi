@@ -71,6 +71,7 @@ async function fixture(
     command(this: void, preferences?: unknown): Promise<unknown>;
     delivered(this: void): string[];
     deny(this: void, value: boolean): void;
+    advanceGraph(this: void): string;
     client: PrivateLocalConnection;
     rpc(this: void, method: string, params: ControlObject): Promise<ControlObject>;
   }) => Promise<void>,
@@ -356,6 +357,13 @@ async function fixture(
       scope,
       presentation,
       command,
+      advanceGraph: () => {
+        const current = generations.current();
+        const graph = { ...current.graph, revision: `${current.graph.revision}-unrelated` };
+        generations.commit(graph, current.bindings, () => graph);
+        scope.generation = graph.revision;
+        return instance.generation;
+      },
       client,
       rpc,
       deny: (value) => {
@@ -449,6 +457,26 @@ it("installed notification consumer handles one event without model calls and su
     });
     await observe("run.settled", "quiet");
     expect(delivered()).toHaveLength(1);
+  });
+});
+it("retained notification host acknowledges a newer graph event and publishes its owned presentation", async () => {
+  await fixture(async ({ advanceGraph, scope, observe, presentation, delivered }) => {
+    const hostGeneration = advanceGraph();
+    expect(scope.generation).not.toBe(hostGeneration);
+    expect(await observe("run.settled", "newer-graph")).toMatchObject({ status: "observed" });
+    expect(delivered()).toEqual(["Run completed"]);
+    expect(
+      presentation.snapshot().find(({ occurrence }) => occurrence.operationId === scope.operationId)
+        ?.delivery,
+    ).toMatchObject({
+      kind: "panel",
+      view: {
+        execution: { generation: hostGeneration, runId: scope.runId },
+        scope: { pluginGeneration: hostGeneration },
+        fallback: { text: "normal: Run completed (submitted, not proof of visibility)" },
+      },
+    });
+    expect(scope.generation).not.toBe(hostGeneration);
   });
 });
 it("notification preferences persist through generic state compare exchange", async () => {

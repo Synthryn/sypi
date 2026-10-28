@@ -78,6 +78,10 @@ are never retried. Failures are visible in the panel or peer diagnostics.
 Observations and delivery deduplication are ephemeral. Restart does not replay an
 outbox. Stream closure is reported; there is no automatic resubscribe/restart loop.
 
+After unrelated plugin graph changes, a retained notifications host publishes
+presentations under its own immutable instance generation. Event/source provenance
+keeps the originating operation's graph generation.
+
 Notification snapshots preserve the core configuration revision alongside the
 registry revision, so clients receive the same configuration identity as the runtime.
 Managed permissions are not protection against arbitrary same-account software.

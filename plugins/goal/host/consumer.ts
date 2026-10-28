@@ -166,7 +166,7 @@ export class GoalConsumer {
         execution: {
           profileId: scope.profileId,
           runId: scope.runId,
-          generation: scope.generation,
+          generation: this.instance.generation,
           configRevision: scope.configRevision,
         },
         scope: {
