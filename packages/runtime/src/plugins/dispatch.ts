@@ -199,6 +199,20 @@ export interface CommandDispatch {
 }
 
 /** Trusted runtime admission, distinct from registry metadata and client-supplied identity. */
+/** Scopes are compared by field, not key order: callbacks rebuild the admitted scope. */
+function sameScope(left: PluginHostScope, right: PluginHostScope): boolean {
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (key) =>
+        Object.hasOwn(right, key) &&
+        JSON.stringify(left[key as keyof PluginHostScope]) ===
+          JSON.stringify(right[key as keyof PluginHostScope]),
+    )
+  );
+}
+
 export class PluginCommandDispatcher {
   private readonly hosts = new Map<string, BoundHost>();
   private readonly submissions = new Set<string>();
@@ -909,7 +923,7 @@ export class PluginCommandDispatcher {
     const operation = this.operations.get(scope.operationId);
     if (
       !operation ||
-      JSON.stringify(operation.scope) !== JSON.stringify(scope) ||
+      !sameScope(operation.scope, scope) ||
       instance.profileId !== scope.profileId ||
       instance.generation !== scope.generation
     )
