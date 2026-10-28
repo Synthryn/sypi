@@ -64,7 +64,7 @@ import { connectPrivateLocalService } from "../../../client/src/local-connection
 import { createPluginClient } from "../../../client/src/plugin-client.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
-import { openPrivateProfileStore } from "../profiles/private-store.ts";
+import { openPrivateProfileStore, PrivateProfileStore } from "../profiles/private-store.ts";
 import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
 import { selectPluginTools } from "../plugins/tools.ts";
 import { notification } from "../../../../tests/helpers/service-provider-rpc.ts";
@@ -516,17 +516,22 @@ async function managedFixture(
     profiles: () => profiles,
     ...(profileEnablement
       ? {
-          enableProfile: (profileId: string, origin: string, packageId: string) => {
+          enableProfile: (
+            profileId: string,
+            origin: string,
+            packageId: string,
+            captureRestore: (restore: () => void) => void,
+          ) => {
             const profile = profiles.find((item) => item.profileId === profileId);
             if (!profile) throw new Error("profile missing");
             const previous = profile.packages;
+            captureRestore(() => {
+              profile.packages = previous;
+            });
             profile.packages = [
               ...previous.filter((item) => item.origin !== origin || item.packageId !== packageId),
               { origin, packageId, enabled: true },
             ];
-            return () => {
-              profile.packages = previous;
-            };
           },
         }
       : {}),
@@ -792,6 +797,112 @@ it.each(["readiness", "second capability", "publication"] as const)(
     );
   },
 );
+it.each(["publication cleanup", "restoration", "profile lock cleanup"] as const)(
+  "production approval preserves durable enablement authority after %s failure",
+  async (failure) => {
+    await managedFixture(async ({ artifactPath, sha256, workspace, stateDirectory }) => {
+      const appState = join(stateDirectory, "compensation-runtime");
+      mkdirSync(appState, { mode: 0o700 });
+      const app = await startPrivateRuntimeApplication({
+        stateDirectory: appState,
+        workspaceDirectory: workspace,
+      });
+      const connection = await connectPrivateLocalService({
+        socketPath: app.socketPath,
+        credentialPath: app.credentialPaths.user,
+      });
+      const peer = createRemoteProfilePeer(connection);
+      let profileId = "";
+      let persistedEnablement = false;
+      let saves = 0;
+      // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
+      const save = PrivateProfileStore.prototype.save;
+      const persistence = vi
+        .spyOn(PrivateProfileStore.prototype, "save")
+        .mockImplementation(function (this: PrivateProfileStore, profile, revisions) {
+          if (profile.id !== profileId) return save.call(this, profile, revisions);
+          saves++;
+          if (failure === "restoration" && saves === 2) throw new Error("restoration injection");
+          const result = save.call(this, profile, revisions);
+          if (saves === 1 && result.length === 0) {
+            const saved = openPrivateProfileStore({
+              stateDirectory: appState,
+              workspaceDirectory: workspace,
+            }).loadProfile(profileId);
+            expect(saved).toMatchObject({
+              status: "available",
+              definition: {
+                sections: {
+                  pluginConfiguration: {
+                    local: {
+                      hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+                    },
+                  },
+                },
+              },
+            });
+            persistedEnablement = true;
+            if (failure === "profile lock cleanup")
+              throw new Error("profile lock cleanup injection");
+          }
+          return result;
+        });
+      const cleanup = vi.spyOn(ProfileDraftCatalog.prototype, "rebaseUnchangedDrafts");
+      if (failure !== "profile lock cleanup")
+        cleanup.mockImplementationOnce(() => {
+          throw new Error("publication cleanup injection");
+        });
+      let rejection: unknown;
+      try {
+        if (!peer.reviewPlugin || !peer.approvePlugin || !peer.listPlugins)
+          throw new Error("plugin management unavailable");
+        profileId = (await peer.openWorkspace()).runtime.profile.id;
+        const review = await peer.reviewPlugin(artifactPath, sha256);
+        try {
+          await peer.approvePlugin(review.reviewId);
+        } catch (error) {
+          rejection = error;
+        }
+        expect(rejection).toBeInstanceOf(Error);
+        expect(persistedEnablement).toBe(true);
+        expect((await peer.listPlugins()).packages).toEqual([]);
+      } finally {
+        persistence.mockRestore();
+        cleanup.mockRestore();
+        await connection.close();
+        await app.close();
+      }
+      const saved = openPrivateProfileStore({
+        stateDirectory: appState,
+        workspaceDirectory: workspace,
+      }).loadProfile(profileId);
+      if (saved?.status !== "available") throw new Error("saved profile missing");
+      const enabled = saved.definition.sections.pluginConfiguration?.local?.["hostPackages"];
+      const persisted = await openJournal(join(appState, "journal.sqlite"));
+      try {
+        const grants = (await persisted.grants.read(profileId)).grants.filter(
+          (grant) => grant.status === "active",
+        );
+        expect(enabled).toEqual(
+          failure === "restoration"
+            ? [{ origin: "fixture", packageId: "managed", enabled: true }]
+            : undefined,
+        );
+        expect(grants.length > 0).toBe(failure === "restoration");
+        expect(grants.every((grant) => grant.selector.family === "plugin")).toBe(true);
+      } finally {
+        await persisted.close();
+      }
+      const genericFailureMessage = expect.any(String);
+      expect(rejection).toMatchObject({
+        message:
+          failure === "restoration"
+            ? "profile restoration uncertain; approval grants retained"
+            : genericFailureMessage,
+      });
+    });
+  },
+);
 it("three sequential installs and repeated enable save refreshes retire drained hosts within capacity", async () => {
   await managedFixture(
     async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {
@@ -961,6 +1072,7 @@ it("retained loop keeps required interactions across an unrelated profile refres
         finish = resolve;
       });
       let captured!: Parameters<PluginCommandDispatcher["captureOccurrence"]>[1];
+      let retained!: Parameters<PluginCommandDispatcher["captureOccurrence"]>[0];
       const invocations = vi
         .spyOn(ProcessPluginHost.prototype, "invoke")
         .mockImplementation(function (this: ProcessPluginHost, ...args) {
@@ -971,6 +1083,11 @@ it("retained loop keeps required interactions across an unrelated profile refres
       const callbacks = vi
         .spyOn(ProcessPluginHost.prototype, "viewAction")
         .mockImplementation(async (params) => {
+          // Production callbacks capture the rebuilt scope against the admitted operation first.
+          runtime.dispatcher.captureOccurrence(retained, params.scope, performance.now() + 1000, {
+            permissionMode: "declared",
+            requestedCapabilities: ["presentation.publish"],
+          });
           finish({ status: "completed", output: null });
           return {
             instanceId: params.instanceId,
@@ -999,6 +1116,7 @@ it("retained loop keeps required interactions across an unrelated profile refres
           .find((item) => item.profileId === "profile");
         if (!loop || !view || !instance || view.descriptor.kind !== "view")
           throw new Error("missing retained interaction fixture");
+        retained = instance;
         const descriptor = view.descriptor;
         completed = runtime.dispatcher.invokeCustomization(
           { registrationId: loop.registrationId, expectedRevision: loop.revision },

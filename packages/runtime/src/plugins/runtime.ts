@@ -45,7 +45,10 @@ import {
   type ActivationResources,
 } from "./install-receipts.ts";
 import { PluginRemovalController } from "./removal.ts";
-import type { PluginManagementHost } from "../service/plugin-management.ts";
+import {
+  PluginApprovalRestorationError,
+  type PluginManagementHost,
+} from "../service/plugin-management.ts";
 import { activateLocalGraph } from "./activation.ts";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
 
@@ -114,7 +117,12 @@ export function createPluginRuntime(input: {
   stateDirectory: string;
   workspaceDirectory: string;
   runtimeId: string;
-  enableProfile?(profileId: string, origin: string, packageId: string): () => void;
+  enableProfile?(
+    profileId: string,
+    origin: string,
+    packageId: string,
+    captureRestore: (restore: () => void) => void,
+  ): void;
   profiles(): readonly PluginRuntimeProfile[];
   grants?: GrantStore;
   credentials?: NetworkCredentialResolver;
@@ -664,15 +672,21 @@ export function createPluginRuntime(input: {
         publish: async () => {
           if (offers.length && grants)
             receipts = await grants.approve(offers, new Date().toISOString());
-          restoreProfile = input.enableProfile?.(profileId, approving.origin, approving.packageId);
+          input.enableProfile?.(profileId, approving.origin, approving.packageId, (restore) => {
+            restoreProfile = restore;
+          });
         },
         rollback: async () => {
           try {
-            restoreProfile?.();
-          } finally {
-            finish();
+            try {
+              restoreProfile?.();
+            } catch (error) {
+              throw new PluginApprovalRestorationError(error);
+            }
             if (receipts.length && grants)
               await grants.withdrawApproval(receipts, new Date().toISOString());
+          } finally {
+            finish();
           }
         },
         finish,

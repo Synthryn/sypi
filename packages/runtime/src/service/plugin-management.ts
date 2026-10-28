@@ -27,6 +27,12 @@ import {
 import type { PluginRequestImpact } from "../plugins/request-impact.ts";
 import { PrivateEffectState } from "../plugins/effects.ts";
 import type { PluginRemovalResult } from "../plugins/removal.ts";
+export class PluginApprovalRestorationError extends Error {
+  constructor(cause: unknown) {
+    super("profile restoration uncertain; approval grants retained", { cause });
+  }
+}
+
 export interface PluginPermissionPublication {
   publish(): Promise<void>;
   rollback(): Promise<void>;

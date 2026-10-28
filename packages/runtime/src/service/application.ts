@@ -306,6 +306,7 @@ import { AttachmentContributions } from "./plugin-contributions.ts";
 import { parsePublicRequest } from "../../../protocol/src/public-session-contract.ts";
 import {
   PrivatePluginManagement,
+  PluginApprovalRestorationError,
   type CapturePluginRequestImpact,
   type PluginRequestImpactCapture,
 } from "./plugin-management.ts";
@@ -2313,7 +2314,8 @@ export async function startPrivateRuntimeApplication(
     origin: string,
     packageId: string,
     enabled: boolean | null,
-  ): () => void {
+    captureRestore?: (restore: () => void) => void,
+  ): void {
     const editor = `plugin-enablement-${randomUUID()}`;
     const draft = profileCatalog.openDraft(editor, profileId);
     try {
@@ -2332,12 +2334,9 @@ export async function startPrivateRuntimeApplication(
           local,
         },
       });
-      if (profileCatalog.saveDraft(editor, profileId).status !== "saved")
-        throw new Error("profile enablement changed; try again");
-      profileCatalog.discardDraft(editor, profileId);
-      profileCatalog.rebaseUnchangedDrafts(profileId);
-      publishSavedChange();
-      return () => {
+      // Saving can publish before lock cleanup throws; retain compensation before entering it.
+      captureRestore?.(() => {
+        profileCatalog.discardDraft(editor, profileId);
         const restoring = profileCatalog.openDraft(editor, profileId);
         try {
           const sections = { ...restoring.sections };
@@ -2347,12 +2346,23 @@ export async function startPrivateRuntimeApplication(
           profileCatalog.updateDraft(editor, profileId, sections);
           if (profileCatalog.saveDraft(editor, profileId).status !== "saved")
             throw new Error("profile enablement restore failed");
+          const saved = profileCatalog.loadProfile(profileId);
+          if (
+            saved?.status !== "available" ||
+            !isDeepStrictEqual(saved.definition.sections.pluginConfiguration, previous)
+          )
+            throw new Error("profile enablement restoration unconfirmed");
           profileCatalog.rebaseUnchangedDrafts(profileId);
           publishSavedChange();
         } finally {
           profileCatalog.discardDraft(editor, profileId);
         }
-      };
+      });
+      if (profileCatalog.saveDraft(editor, profileId).status !== "saved")
+        throw new Error("profile enablement changed; try again");
+      profileCatalog.discardDraft(editor, profileId);
+      profileCatalog.rebaseUnchangedDrafts(profileId);
+      publishSavedChange();
     } finally {
       profileCatalog.discardDraft(editor, profileId);
     }
@@ -2390,8 +2400,8 @@ export async function startPrivateRuntimeApplication(
           stateDirectory,
           workspaceDirectory,
           runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
-          enableProfile: (profileId, origin, packageId) =>
-            setProfilePackage(profileId, origin, packageId, true),
+          enableProfile: (profileId, origin, packageId, captureRestore) =>
+            setProfilePackage(profileId, origin, packageId, true, captureRestore),
           grants: journal.grants,
           credentials: async (reference, _destination, context) => {
             const captured = context.occurrence
@@ -5248,11 +5258,17 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "review required");
           if (!options.pluginManagement)
             return rpcError(call, -32601, "plugin activation unavailable");
-          await options.pluginManagement.approve(
-            connectionId,
-            params["reviewId"],
-            session.profile.id,
-          );
+          try {
+            await options.pluginManagement.approve(
+              connectionId,
+              params["reviewId"],
+              session.profile.id,
+            );
+          } catch (error) {
+            if (error instanceof PluginApprovalRestorationError)
+              return rpcError(call, -32006, error.message);
+            throw error;
+          }
           portable?.changed();
           return response(call, installedForProfile());
         }

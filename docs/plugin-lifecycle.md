@@ -90,10 +90,13 @@ actions; explicit revocation still fences admitted actions even when their own
 grant remains active. Another profile does not inherit install consent.
 Approval stages the originating profile's enablement for readiness without
 persisting it. After readiness, capability grants publish in one journal transaction,
-then profile enablement publishes. Refused publication restores the original profile
-configuration and withdraws only this approval's grants; compensating revocations
-retain their audit receipts. This is failure consistency, not cross-file power-loss
-atomicity or rollback of arbitrary plugin effects.
+then profile enablement publishes. Compensation is captured before saving enablement,
+since a save may publish before lock cleanup fails. Refused publication restores and
+confirms the original saved profile configuration before withdrawing this approval's
+grants; compensating revocations retain their audit receipts. If restoration fails
+or cannot be confirmed, approval reports an uncertain restoration failure and retains
+the grants rather than leaving saved enablement without its authority. This is failure
+consistency, not cross-file power-loss atomicity or rollback of arbitrary plugin effects.
 Inherit-profile installation creates no grants. Eligible effects without a matching
 remembered grant prepare without side effects and raise
 `runtime.plugin.approval.pending` for the original admitted profile. Only a trusted
