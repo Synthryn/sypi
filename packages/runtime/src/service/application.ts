@@ -3925,14 +3925,13 @@ export async function startPrivateRuntimeApplication(
               registrationId: binding.registrationId,
               revision: binding.revision,
             };
-            const descriptor =
-              parentRunId === undefined
-                ? undefined
-                : route?.dispatcher.customizationDescriptor(parentRunId, {
-                    registrationId: binding.registrationId,
-                    expectedRevision: binding.revision,
-                  });
-            return descriptor?.kind === "transforming-hook" &&
+            if (!route || parentRunId === undefined) return [];
+            const descriptor = route.dispatcher.customizationDescriptor(parentRunId, {
+              registrationId: binding.registrationId,
+              expectedRevision: binding.revision,
+            });
+            if (!descriptor) throw new Error("captured child customization is unavailable");
+            return descriptor.kind === "transforming-hook" &&
               descriptor.phase !== "tool.after_result"
               ? [reference]
               : [];

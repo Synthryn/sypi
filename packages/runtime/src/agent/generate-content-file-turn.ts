@@ -566,7 +566,9 @@ async function executeGenerateContentFileLoop(
         if (signal?.aborted) return stop(error.interruptedRequestId);
         return refuseContext();
       }
-      if (error instanceof ProviderRequestContextError) return refuseContext();
+      // A stopped request transform is a stop, not a context refusal.
+      if (error instanceof ProviderRequestContextError)
+        return signal?.aborted ? stop() : refuseContext();
       throw error;
     }
     const round = await requestRound({
@@ -683,7 +685,9 @@ async function executeGenerateContentFileLoop(
         if (signal?.aborted) return stop(error.interruptedRequestId);
         return refuseContext();
       }
-      if (error instanceof ProviderRequestContextError) return refuseContext();
+      // A stopped request transform is a stop, not a context refusal.
+      if (error instanceof ProviderRequestContextError)
+        return signal?.aborted ? stop() : refuseContext();
       throw error;
     }
     if (candidate.functionCalls.length === 0) {

@@ -658,7 +658,12 @@ export class RuntimeFileExecutionOwner {
         allowed.has("edit") ? result.tools.edit(request) : { status: "denied", reason: "policy" },
       ...(allowed.has("write") && result.tools.write ? { write: result.tools.write } : {}),
     };
-    return Object.freeze({ ...result, tools: Object.freeze(tools) });
+    return Object.freeze({
+      ...result,
+      // After explicit Resume only the parent's rebound customization names live registrations.
+      ...(parent.customization === undefined ? {} : { customization: parent.customization }),
+      tools: Object.freeze(tools),
+    });
   }
   /** Rebuilds tools for explicit Resume without resolving today's profile or Skill settings. */
   async rehydrate(scope: JournalScope): Promise<RuntimeFileExecutionResult> {

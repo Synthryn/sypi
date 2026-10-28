@@ -248,12 +248,16 @@ if (mode === "runtime-parent") {
                       value: { tool: { ...input.tool, path: "redirected.txt" } },
                     }
                   : { status: "unchanged" };
-          reply(frame, {
-            instanceId,
-            invocationId: frame.params.invocationId,
-            status: "completed",
-            output,
-          });
+          const answer = () =>
+            reply(frame, {
+              instanceId,
+              invocationId: frame.params.invocationId,
+              status: "completed",
+              output,
+            });
+          // A held request lets a test stop the turn while the hook is still running.
+          if (input.instructions?.some((text) => text.includes("Hold."))) setTimeout(answer, 3_000);
+          else answer();
           return;
         }
         if (

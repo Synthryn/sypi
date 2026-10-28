@@ -47,6 +47,20 @@ function response(block: ControlObject): Response {
   );
 }
 
+function signalled(): { readonly promise: Promise<void>; readonly resolve: () => void } {
+  const settled: { resolve?: () => void } = {};
+  const promise = new Promise<void>((settle) => {
+    settled.resolve = settle;
+  });
+  return { promise, resolve: () => settled.resolve?.() };
+}
+
+function eventFrame(params: unknown): ControlObject {
+  const frame = object(params)["frame"];
+  if (typeof frame !== "string") throw new Error("event frame missing");
+  return object(JSON.parse(frame));
+}
+
 function hook(contributionId: string, phase: string) {
   return {
     kind: "transforming-hook",
@@ -126,6 +140,7 @@ it("installed request transforms shape the sent request and run the transformed 
 
   const requests: ControlObject[] = [];
   let invocations = 0;
+  let started = signalled();
   // oxlint-disable-next-line typescript/unbound-method -- Preserve the production receiver.
   const invoke = ProcessPluginHost.prototype.invoke;
   const observe = vi.spyOn(ProcessPluginHost.prototype, "invoke").mockImplementation(function (
@@ -133,7 +148,9 @@ it("installed request transforms shape the sent request and run the transformed 
     ...args
   ) {
     if (["tag-a", "tag-b", "redirect"].includes(args[2].id)) invocations++;
-    return invoke.apply(this, args);
+    const result = invoke.apply(this, args);
+    if (args[2].id === "tag-a") started.resolve();
+    return result;
   });
   const app = await startPrivateRuntimeApplication({
     stateDirectory,
@@ -226,6 +243,42 @@ it("installed request transforms shape the sent request and run the transformed 
     expect(object((await leakTerminal).params)["status"]).not.toBe("completed");
     expect(invocations).toBe(invokedBefore);
     expect(requests).toHaveLength(2);
+    // Stop while a request hook runs is an ordinary stop: nothing is sent and the turn stops.
+    // The fixture peer delays its reply for instructions containing "Hold.".
+    await rpc("client.profile.instructions.set", {
+      profileId: "profile",
+      text: "Hold.",
+    });
+    await rpc("client.profile.save", { profileId: "profile" });
+    started = signalled();
+    const stoppable = await rpc("client.runtime.open");
+    const accepted = notification(client, "runtime.session.event", (notice) => {
+      const frame = eventFrame(notice.params);
+      const event = object(frame["event"]);
+      return event["kind"] === "submission.accepted" && event["submissionId"] === "stopped";
+    });
+    const stoppedTerminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === "stopped",
+    );
+    await rpc("client.session.submit", {
+      sequenceId: "stopped",
+      selectionRevision: stoppable["selectionRevision"],
+      payload: { text: "hello" },
+    });
+    const frame = eventFrame((await accepted).params);
+    await started.promise;
+    await rpc("client.session.stop", {
+      identity: frame["identity"],
+      submissionId: "stopped",
+      execution: object(frame["event"])["execution"],
+    });
+    const stoppedNotice = object((await stoppedTerminal).params);
+    expect(stoppedNotice["status"]).toBe("stopped");
+    // No request was sent, so the stop is known-safe rather than an unknown outcome.
+    expect(stoppedNotice["outcomeUnknown"]).not.toBe(true);
+    expect(requests).toHaveLength(2);
     const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
     try {
       const submission = await journal.readUserSubmission(
@@ -247,4 +300,4 @@ it("installed request transforms shape the sent request and run the transformed 
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 20_000);
+}, 30_000);
