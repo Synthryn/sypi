@@ -338,3 +338,36 @@ it("provider usage receipts preserve known outcomes across restart and storage g
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
+
+it("reported spend survives receipt storage without turning missing or invalid costs into zero", () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-spend-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  try {
+    for (const [index, cost] of [0.00012, 0, undefined, null, -1, "0.5", Infinity].entries()) {
+      const observation: UsageObservation = {
+        scope: {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "profile" },
+          clientId: "client",
+          submissionId: "submission",
+        },
+        effectId: `spend-${index}`,
+        resultSequence: "2",
+        call: reportedUsage("chat-completions", index + 1, {
+          usage: { prompt_tokens: 12, ...(cost === undefined ? {} : { cost }) },
+        }),
+      };
+      openUsageReceiptStore({ stateDirectory, workspaceDirectory }).record(observation);
+      const read = openUsageReceiptStore({ stateDirectory, workspaceDirectory }).read(observation);
+      expect(read.status).toBe("present");
+      if (read.status !== "present") throw new Error("missing saved spend");
+      expect(read.call.costUsd ?? null).toBe(
+        typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null,
+      );
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

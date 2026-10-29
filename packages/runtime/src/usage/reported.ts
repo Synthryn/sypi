@@ -1,6 +1,6 @@
 import type { Journal, JournalScope, EffectOutcome } from "../storage/journal.ts";
 
-export type ClientTurnUsageCall =
+export type ClientTurnUsageCall = (
   | {
       readonly request: number;
       readonly provider: "responses";
@@ -46,7 +46,8 @@ export type ClientTurnUsageCall =
       readonly cachedPromptTokens: number | null;
       readonly reasoningTokens: number | null;
       readonly cacheWritePromptTokens?: number | null;
-    };
+    }
+) & { readonly costUsd?: number | null };
 
 type UsageSource = { readonly usage?: unknown; readonly usageMetadata?: unknown };
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -170,6 +171,16 @@ export function chatCompletionsUsageCalls(
               ),
             }
           : {}),
+        ...(isRecord(usage) && Object.hasOwn(usage, "cost")
+          ? {
+              costUsd:
+                typeof usage["cost"] === "number" &&
+                Number.isFinite(usage["cost"]) &&
+                usage["cost"] >= 0
+                  ? usage["cost"]
+                  : null,
+            }
+          : {}),
         reasoningTokens: reportedNestedField(
           usage,
           "completion_tokens_details",
@@ -233,6 +244,7 @@ export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefi
   const keys = Object.keys(template);
   if (provider === "chat-completions" && Object.hasOwn(value, "cacheWritePromptTokens"))
     keys.push("cacheWritePromptTokens");
+  if (Object.hasOwn(value, "costUsd")) keys.push("costUsd");
   if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key)))
     return undefined;
   if (
@@ -241,7 +253,9 @@ export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefi
         key !== "request" &&
         key !== "provider" &&
         value[key] !== null &&
-        reportedCount(value[key]) === null,
+        (key === "costUsd"
+          ? typeof value[key] !== "number" || !Number.isFinite(value[key]) || value[key] < 0
+          : reportedCount(value[key]) === null),
     )
   )
     return undefined;

@@ -50,7 +50,7 @@ export function subscriptionUsageText(
   now: number = Date.now(),
 ): string {
   return usage?.windows.length
-    ? `Subscription usage · UNVERIFIED-OFFLINE · observed ${usage.observedAt}: ${usage.windows
+    ? `Subscription usage · UNVERIFIED-OFFLINE · stale snapshot; age ${Math.max(0, Math.floor((now - Date.parse(usage.observedAt)) / 1000))} s · observed ${usage.observedAt}: ${usage.windows
         .map((window) => {
           const minutes =
             window.windowMinutes === null ? "" : `; window ${window.windowMinutes} min`;

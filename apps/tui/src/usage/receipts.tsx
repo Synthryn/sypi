@@ -135,6 +135,7 @@ export function createSavedUsageView(
                 ]
               : []),
             `Provider: ${current.call.provider}; request ${current.call.request}; outcome: ${current.outcome ?? "unknown"}; receipt: ${current.usageStatus}; result sequence: ${current.resultSequence ?? "unknown"}`,
+            `Provider-reported API spend (USD): ${current.call.costUsd ?? "unknown"}`,
             ...Object.entries(labels)
               .filter(
                 ([field]) =>
@@ -148,6 +149,13 @@ export function createSavedUsageView(
               }),
           ]
         : ["No saved call loaded."];
+      if (receipt) {
+        const known = receipt.calls.filter((entry) => typeof entry.call.costUsd === "number");
+        const total = known.reduce((sum, entry) => sum + (entry.call.costUsd ?? 0), 0);
+        paragraphs.push(
+          `Saved request API spend (USD): ${known.length ? total : "unknown"}${known.length < receipt.calls.length ? " · partial; missing receipt spend unknown" : ""}`,
+        );
+      }
       if (subscriptionUsage !== undefined) paragraphs.push(subscriptionUsage);
       return (
         <Dialog
@@ -227,7 +235,7 @@ export function createSavedUsageView(
                 blocks={[
                   {
                     kind: "paragraph",
-                    text: "Account evidence, subscription allowance (5-hour/weekly), resets, API prices/spend and context capacity: unavailable from saved receipts.",
+                    text: "Account evidence, subscription allowance (5-hour/weekly), resets, API prices/spend and context capacity: unavailable unless separately reported below.",
                   },
                   {
                     kind: "paragraph",
@@ -322,16 +330,20 @@ export function createSavedUsageView(
     )
       return;
     const selected = context;
-    clear();
+    generation++;
+    contributors = null;
     const requestGeneration = generation;
     pending = true;
     status = "Reading saved receipts…";
     refresh();
     try {
       const result = await peer.getSessionUsage(selected.profileId, selected.submissionId);
-      const subscription = await peer
-        .getSubscriptionUsage?.()
-        .catch(() => "Subscription usage unavailable");
+      let subscription: string | undefined;
+      try {
+        subscription = await peer.getSubscriptionUsage?.();
+      } catch {
+        subscription = `${subscriptionUsage ?? "Subscription usage unknown"} · stale; refresh failed.`;
+      }
       if (disposed || generation !== requestGeneration) return;
       if (
         result.profileId !== selected.profileId ||
@@ -340,16 +352,21 @@ export function createSavedUsageView(
         result.identity.historyId !== selected.identity.historyId ||
         result.identity.sessionId !== selected.identity.sessionId
       ) {
+        receipt = null;
+        subscriptionUsage = undefined;
         status = "Saved receipt identity mismatch; evidence unavailable.";
       } else {
+        page = 0;
         receipt = result;
         subscriptionUsage = subscription;
         inspectedAt = new Date().toISOString();
         status = `Saved receipts: ${result.status}. Counts are independent provider-reported fields, not additive billing totals.`;
       }
     } catch {
-      if (!disposed && generation === requestGeneration)
-        status = "Saved receipts could not be read; evidence unavailable.";
+      if (!disposed && generation === requestGeneration) {
+        status = "Saved receipts refresh failed; last known evidence is stale.";
+        if (subscriptionUsage !== undefined) subscriptionUsage += " · stale; refresh failed.";
+      }
     } finally {
       if (!disposed && generation === requestGeneration) {
         pending = false;

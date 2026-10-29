@@ -13,6 +13,7 @@ import {
   type ContributorReadback,
 } from "../../../../packages/runtime/src/usage/contributors.ts";
 import { createSavedUsageView, type SavedUsageContext } from "./receipts.tsx";
+import { subscriptionUsageText } from "../../../../packages/protocol/src/subscription-usage.ts";
 
 const initial: SavedUsageContext = {
   identity: { runtimeId: "runtime", historyId: "history", sessionId: "profile" },
@@ -630,9 +631,9 @@ void test(
       throw new Error("private transport detail");
     };
     await click("Refresh");
-    assert.match(capture(), /could not be read/u);
+    assert.match(capture(), /refresh failed; last known evidence is stale/u);
     assert.ok(!capture().includes("private transport detail"));
-    assert.ok(!capture().includes("first-call"));
+    assert.match(capture(), /first-call/u);
     response = async () => ({
       ...saved(),
       identity: { ...initial.identity, historyId: "wrong-history" },
@@ -922,6 +923,105 @@ for (const presentation of ["Full", "Minimal"] as const) {
     } finally {
       assert.equal(renderer.dispose().ok, true);
       view.dispose();
+    }
+  });
+}
+
+const allowance = subscriptionUsageText(
+  {
+    observedAt: "2026-10-29T10:00:00.000Z",
+    windows: [
+      {
+        name: "five-hour",
+        usedPercent: 42,
+        resetsAt: "2026-10-29T15:00:00.000Z",
+        windowMinutes: 300,
+      },
+    ],
+  },
+  Date.parse("2026-10-29T10:02:00.000Z"),
+);
+
+for (const scenario of [
+  "stale allowance displays observation age",
+  "failed refresh retains stale allowance and error",
+  "unknown API spend stays unknown",
+  "known API spend matches saved receipts",
+] as const) {
+  void test(scenario, { timeout: 15_000 }, async (t) => {
+    let failed = false;
+    const known = scenario === "known API spend matches saved receipts";
+    const call = reportedUsage("chat-completions", 1, {
+      usage: { prompt_tokens: 12, ...(known ? { cost: 0.00012 } : {}) },
+    });
+    const receipt = parseUsageReadback({
+      identity: initial.identity,
+      profileId: initial.profileId,
+      submissionId: initial.submissionId,
+      status: "available",
+      calls: [
+        {
+          effectId: "spend-call",
+          resultSequence: "2",
+          outcome: "completed",
+          usageStatus: "available",
+          call,
+        },
+        ...(known
+          ? [
+              {
+                effectId: "unknown-spend-call",
+                resultSequence: "3",
+                outcome: "completed",
+                usageStatus: "available",
+                call: reportedUsage("chat-completions", 2, { usage: { prompt_tokens: 2 } }),
+              },
+            ]
+          : []),
+      ],
+    });
+    assert.ok(receipt);
+    const view = createSavedUsageView(
+      initial,
+      {
+        getSessionUsage: async () => receipt,
+        getSubscriptionUsage: async () => {
+          if (failed) throw new Error("offline");
+          return allowance;
+        },
+      },
+      () => {},
+    );
+    const renderer = testRender(view.source, {
+      viewport: { columns: 120, rows: 48 },
+      actions: view.actions,
+    });
+    t.after(() => {
+      renderer.dispose();
+      view.dispose();
+    });
+    await renderer.user.idle();
+    await activateButton(renderer, "Refresh", "pointer");
+    const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+    if (scenario === "stale allowance displays observation age") {
+      assert.match(capture(), /stale snapshot; age 120 s/u);
+      assert.match(capture(), /observed 2026-10-29T10:00:00.000Z/u);
+      assert.match(capture(), /42% used/u);
+    } else if (scenario === "failed refresh retains stale allowance and error") {
+      failed = true;
+      await activateButton(renderer, "Refresh", "pointer");
+      assert.match(capture(), /42% used/u);
+      assert.match(capture(), /stale; refresh failed/u);
+      assert.match(capture(), /age 120 s/u);
+    } else if (known) {
+      assert.equal(receipt.calls[0]?.call.costUsd, 0.00012);
+      assert.match(capture(), /Provider-reported API spend \(USD\): 0.00012/u);
+      assert.match(capture(), /Saved request API spend \(USD\): 0.00012/u);
+      assert.match(capture(), /partial; missing receipt spend unknown/u);
+    } else {
+      assert.match(capture(), /Provider-reported API spend \(USD\): unknown/u);
+      assert.match(capture(), /Saved request API spend \(USD\): unknown/u);
+      assert.doesNotMatch(capture(), /API spend \(USD\): 0/u);
     }
   });
 }

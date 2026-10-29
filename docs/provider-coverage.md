@@ -29,6 +29,14 @@ Current Alpha runtime/provider qualification is pending and unverified. This
 guide does not report a test pass or live verification; absence of current
 proof here does not imply that no historical test has ever run.
 
+Saved usage receipts show provider-reported API spend in USD when a Chat
+Completions response reports `usage.cost`. Missing or invalid costs, including
+older receipts, remain unknown: token counts and catalog prices are not billing
+evidence. Request totals are partial if any call lacks reported spend; no currency
+conversion or whole-account spending total is implied. Subscription observations
+show their timestamp and age as stale snapshots. A failed refresh retains the
+last observation with a stale/error label, not a new observation timestamp.
+
 ## Interactive credentials
 
 In onboarding choose **Choose model → Provider login**; in either Full or Minimal

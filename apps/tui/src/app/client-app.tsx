@@ -2114,21 +2114,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         getSessionUsage: read.bind(options.profilePeer),
         ...(inspect ? { getSessionContributors: inspect.bind(options.profilePeer) } : {}),
         getSubscriptionUsage: async () => {
-          try {
-            const profile = options.profilePeer.resolveDraft(selector.profileId);
-            if (profile.sections.appearance.values["subscriptionUsage"] !== "show")
-              return undefined;
-            const refs = profile.sections.authReferences.values;
-            const bindings = await options.profilePeer.listProviderBindings?.();
-            const selectedBinding = bindings?.find(
-              (binding) =>
-                binding.credentialReference === refs["credentialReference"] &&
-                binding.modelReference === refs["modelReference"],
-            );
-            return `Current profile account ${typeof refs["credentialReference"] === "string" ? refs["credentialReference"] : "unknown"} observation (not this saved request): ${subscriptionUsageText(selectedBinding?.subscriptionUsage)}`;
-          } catch {
-            return subscriptionUsageText(undefined);
-          }
+          const profile = options.profilePeer.resolveDraft(selector.profileId);
+          if (profile.sections.appearance.values["subscriptionUsage"] !== "show") return undefined;
+          const refs = profile.sections.authReferences.values;
+          const bindings = await options.profilePeer.listProviderBindings?.();
+          const selectedBinding = bindings?.find(
+            (binding) =>
+              binding.credentialReference === refs["credentialReference"] &&
+              binding.modelReference === refs["modelReference"],
+          );
+          return `Current profile account ${typeof refs["credentialReference"] === "string" ? refs["credentialReference"] : "unknown"} observation (not this saved request): ${subscriptionUsageText(selectedBinding?.subscriptionUsage)}`;
         },
       },
       () => {
