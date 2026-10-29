@@ -45,6 +45,14 @@ literal selection or broaden a failed/unavailable selection into a suite run.
 Literal files under `tests/integration/` use the shared `vitest.base.ts` lane;
 unselected neighbouring files are not discovered.
 
+Plugin management coverage lives in four topic files under
+`packages/runtime/src/service/`: `plugin-management.test.ts` (installation,
+review and removal), `plugin-update.test.ts` (settlement, migration and state
+writers), `plugin-presentation.test.ts` (views and lifecycle publications), and
+`plugin-permissions.test.ts` (grants, consent and profile admission).
+Select each file separately to stay below the supervisor deadline; their shared
+managed fixture is maintained in `tests/helpers/plugin-management-fixture.ts`.
+
 The MCP revision transport matrix uses Node's built-in test runner with real
 local stdio and HTTP fixtures, rather than the Vitest lane. CI checks the TAP
 summary for at least 22 executed passing cases, no failures or incomplete cases,
