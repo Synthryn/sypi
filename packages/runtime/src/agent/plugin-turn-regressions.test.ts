@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 import { managedPluginToolFixture } from "../../../../tests/helpers/plugin-tools.ts";
-import { startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
+import { object, startAdmitted } from "../../../../tests/helpers/service-provider-rpc.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { resolvePluginCustomization } from "../profiles/customization.ts";
 import { RuntimeFileExecutionOwner } from "../sessions/file-execution.ts";
@@ -25,6 +25,11 @@ import type { PluginTransformInput } from "../../../protocol/src/plugin-hooks-co
 import type { PluginInvocationResult } from "../plugins/process-host.ts";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 
+import { httpRevisionFixture } from "../../../../tests/fixtures/mcp-revisions.mjs";
+import { McpConnectionRuntime } from "../mcp/connection-runtime.ts";
+import { parseMcpServerSetting } from "../mcp/settings.ts";
+import { consentMcpTools } from "../mcp/tool-consent.ts";
+import { createGrantService } from "../service/grants.ts";
 const selector = (contributionId: string) => ({
   origin: "fixture",
   packageId: "route",
@@ -878,6 +883,219 @@ it.each([false, true])(
       expect(requests).toBe(expanded ? 0 : 1);
     } finally {
       invoke.mockRestore();
+      await f.close();
+    }
+  },
+);
+
+it.each([
+  { loop: false, strategy: "on-demand" as const },
+  { loop: true, strategy: "on-demand" as const },
+  { loop: false, strategy: "all" as const },
+  { loop: true, strategy: "all" as const },
+])(
+  "extension publication survives consent and legacy stale calls continue (%j)",
+  async ({ loop, strategy }) => {
+    const f = await fixture(loop);
+    const admitted = await f.admit("discovery");
+    const remote = await httpRevisionFixture("2026-07-28", {
+      tools: () => [
+        {
+          name: "lookup",
+          inputSchema: {
+            type: "object",
+            properties: {},
+            required: [],
+            additionalProperties: false,
+          },
+        },
+      ],
+    });
+    const setting = parseMcpServerSetting({
+      id: "peer",
+      name: "Discovery",
+      enabled: true,
+      discovery: { strategy },
+      transport: { kind: "remote", url: remote.endpoint, protocolVersion: "2026-07-28" },
+    });
+    const mcp = new McpConnectionRuntime({
+      workspaceIdentity: join(f.plugin.root, "workspace"),
+      settings: () => ({
+        revision: 1,
+        servers: { peer: { definition: setting, source: "profile" } },
+      }),
+      launch: async () => {
+        throw new Error("remote fixture cannot launch");
+      },
+    });
+    const requests: ProviderPrepareInput[] = [];
+    const original = f.plugin.dispatcher.invokeCustomization.bind(f.plugin.dispatcher);
+    let completed = 0;
+    const hiddenTarget = { kind: "mcp" as const, selectionId: "", toolId: "lookup" };
+    const searchTarget = {
+      kind: "mcp" as const,
+      selectionId: "search_mcp_tools",
+      toolId: "search_mcp_tools",
+    };
+    const calls = (round: number): TurnMessage[] =>
+      strategy === "all"
+        ? round < 3
+          ? [
+              {
+                kind: "tool-call",
+                callId: round === 1 ? "allowed" : "stale",
+                tool: hiddenTarget,
+                arguments: {},
+              },
+            ]
+          : [{ kind: "assistant", text: "done" }]
+        : round === 1
+          ? [
+              {
+                kind: "tool-call",
+                callId: "search",
+                tool: searchTarget,
+                arguments: { query: "lookup" },
+              },
+              { kind: "tool-call", callId: "too-early", tool: hiddenTarget, arguments: {} },
+            ]
+          : round === 2
+            ? [{ kind: "tool-call", callId: "allowed", tool: hiddenTarget, arguments: {} }]
+            : [{ kind: "assistant", text: "done" }];
+    const invoke = vi
+      .spyOn(f.plugin.dispatcher, "invokeCustomization")
+      .mockImplementation(async (...args): Promise<PluginInvocationResult> => {
+        if (args[4] === "prepare") requests.push(args[1] as unknown as ProviderPrepareInput);
+        if (args[4] === "complete") {
+          const result = await original(...args);
+          const round = ++completed;
+          if (strategy === "all" && round === 2)
+            await mcp.disconnect(admitted.execution.profileId, "peer");
+          return {
+            ...result,
+            status: "completed",
+            output: { output: calls(round) } as unknown as PluginHostJson,
+          };
+        }
+        if (args[4] !== "loop") return original(...args);
+        const turn = args[6];
+        if (!turn) throw new Error("missing turn service");
+        expect(turn.snapshot.tools.some((tool) => tool.alias === hiddenTarget.selectionId)).toBe(
+          strategy === "all",
+        );
+        const signal = new AbortController().signal;
+        for (let round = 1; round <= 3; round++) {
+          await turn.model(
+            {
+              kind: "model.request",
+              turnId: turn.snapshot.turnId,
+              contextRevision: turn.snapshot.contextRevision,
+              messages: turn.snapshot.conversation,
+              tools: turn.snapshot.tools.map((tool) => tool.target),
+              options: { effort: null, maxOutputTokens: 32 },
+            },
+            signal,
+          );
+          if (strategy === "all" && round === 2)
+            await mcp.disconnect(admitted.execution.profileId, "peer");
+          for (const call of calls(round)) {
+            if (call.kind !== "tool-call") continue;
+            const result = await turn.tool(
+              {
+                kind: "tool.call",
+                turnId: turn.snapshot.turnId,
+                callId: call.callId,
+                tool: call.tool,
+                arguments: call.arguments,
+              },
+              signal,
+            );
+            if (!("result" in result)) throw new Error("missing result");
+            expect(result.result.status).toBe(
+              call.callId === "too-early" || call.callId === "stale" ? "refused" : "completed",
+            );
+          }
+        }
+        return { status: "completed", output: { status: "completed", finalText: "done" } };
+      });
+    const bodies: string[] = [];
+    let approvals = 0;
+    try {
+      await mcp.connect(admitted.execution.profileId, "peer", new AbortController().signal);
+      const grants = createGrantService({
+        store: f.journal.grants,
+        workspaceId: "workspace",
+        notify() {},
+      });
+      const tools = consentMcpTools(
+        mcp.select(admitted.execution, mcp.references(admitted.execution.profileId)),
+        { execution: admitted.execution, scope: admitted.admission.scope },
+        grants.enforcement,
+        async (target) => {
+          approvals++;
+          const offers = await grants.offers(target);
+          await grants.decide(
+            target.approvalId,
+            target.target,
+            {
+              decision: "allow-once",
+              offerId: offers.defaultOfferId,
+              revision: offers.revision,
+              expectedEpoch: offers.epoch,
+              highRiskConfirmed: false,
+            },
+            () => true,
+          );
+          return true;
+        },
+        await grants.enforcement.capture(admitted.execution.profileId),
+      );
+      const hidden = tools.find((tool) => tool.entry.provenance.name === "lookup");
+      if (!hidden) throw new Error("missing hidden tool");
+      hiddenTarget.selectionId = hidden.alias;
+      expect(
+        await runPluginTurn({
+          admitted,
+          journal: f.journal,
+          dispatcher: f.plugin.dispatcher,
+          tools,
+          provider: "messages",
+          selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+          maxOutputTokens: 32,
+          maxModelRequests: 3,
+          fetcher: async (_url, init) => {
+            if (typeof init?.body !== "string") throw new Error("missing body");
+            bodies.push(init.body);
+            return messageResponse();
+          },
+        }),
+      ).toEqual({ status: "completed", text: "done" });
+      const schemas = bodies.map((body) => {
+        const declarations = object(JSON.parse(body))["tools"];
+        if (!Array.isArray(declarations)) throw new Error("missing tool schemas");
+        return declarations.map((tool) => object(tool)["name"]);
+      });
+      expect(schemas.map((names) => names.includes(hidden.alias))).toEqual(
+        strategy === "all" ? [true, true, false] : [false, true, true],
+      );
+      expect(schemas.every((names) => names.includes("search_mcp_tools"))).toBe(strategy !== "all");
+      expect(
+        requests.map((request) => request.tools.some((tool) => tool.alias === hidden.alias)),
+      ).toEqual(loop ? [] : strategy === "all" ? [true, true, false] : [false, true, true]);
+      expect(
+        loop ||
+          bodies[strategy === "all" ? 2 : 1]?.includes(
+            strategy === "all" ? "denied" : "Tool was not advertised in this request",
+          ),
+      ).toBe(true);
+      expect(
+        remote.messages.filter((message) => object(message)["method"] === "tools/call"),
+      ).toHaveLength(1);
+      expect(approvals).toBe(1);
+    } finally {
+      invoke.mockRestore();
+      await mcp.close();
+      await remote.close();
       await f.close();
     }
   },

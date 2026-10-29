@@ -123,6 +123,7 @@ import {
 import { isAbsolute } from "node:path";
 import {
   isMcpServerProtocolVersion,
+  parseMcpDiscoverySetting,
   type EffectiveMcpSettings,
   type McpServerSetting,
   type McpSettingsMutation,
@@ -1759,7 +1760,11 @@ function mcpServer(value: unknown): McpServerSetting {
     "enabled",
     "transport",
     ...(Object.hasOwn(rawSetting, "promptCommands") ? ["promptCommands"] : []),
+    ...(Object.hasOwn(rawSetting, "discovery") ? ["discovery"] : []),
   ]);
+  const discovery = Object.hasOwn(input, "discovery")
+    ? parseMcpDiscoverySetting(input["discovery"])
+    : undefined;
   let promptCommands: Readonly<Record<string, string>> | undefined;
   if (Object.hasOwn(input, "promptCommands")) {
     const commands = resultObject(input["promptCommands"]);
@@ -1808,6 +1813,7 @@ function mcpServer(value: unknown): McpServerSetting {
       name,
       enabled,
       ...(promptCommands === undefined ? {} : { promptCommands }),
+      ...(discovery === undefined ? {} : { discovery }),
       transport: Object.freeze({
         kind: "stdio",
         command,
@@ -1831,6 +1837,7 @@ function mcpServer(value: unknown): McpServerSetting {
     name,
     enabled,
     ...(promptCommands === undefined ? {} : { promptCommands }),
+    ...(discovery === undefined ? {} : { discovery }),
     transport: Object.freeze({
       kind: "remote",
       url,
@@ -1852,12 +1859,14 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         "protocolVersion",
         "commandOutcome",
         "excludedTools",
+        "stalePinnedTools",
       ]);
       const serverId = entry["serverId"];
       const status = entry["status"];
       const tools = entry["tools"];
       const commandOutcome = entry["commandOutcome"];
       const excludedTools = entry["excludedTools"];
+      const stalePinnedTools = entry["stalePinnedTools"];
       if (
         entry["profileId"] !== profileId ||
         !mcpString(serverId) ||
@@ -1874,6 +1883,11 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         !Array.isArray(excludedTools) ||
         excludedTools.length > 500 ||
         excludedTools.some((name: unknown) => !mcpString(name)) ||
+        (stalePinnedTools !== null &&
+          (!Array.isArray(stalePinnedTools) ||
+            stalePinnedTools.length > 500 ||
+            stalePinnedTools.some((name: unknown) => !mcpString(name)) ||
+            new Set(stalePinnedTools).size !== stalePinnedTools.length)) ||
         typeof tools !== "number" ||
         !Number.isSafeInteger(tools) ||
         tools < 0 ||
@@ -1889,6 +1903,8 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         tools,
         commandOutcome,
         excludedTools: Object.freeze([...excludedTools] as string[]),
+        stalePinnedTools:
+          stalePinnedTools === null ? null : Object.freeze([...stalePinnedTools] as string[]),
         protocolVersion: entry["protocolVersion"],
       });
     }),

@@ -1308,3 +1308,53 @@ it("grant decisions and revocations preserve displayed offer identity", async ()
     "displayed grant changed",
   );
 });
+
+it("trusted MCP connection readback retains stale pins and rejects malformed names", async () => {
+  let stalePinnedTools: ControlObject[string] = ["missing"];
+  const connection: PrivateLocalConnection = {
+    async sendFrame(frame) {
+      const request = parseRpcEnvelope(frame);
+      if (request.kind !== "request") throw new Error("missing request");
+      return encodeRpcResponse(request.id, {
+        result: [
+          {
+            profileId: "profile",
+            serverId: "peer",
+            status: "connected",
+            tools: 1,
+            protocolVersion: "2026-07-28",
+            commandOutcome: "not-applicable",
+            excludedTools: [],
+            stalePinnedTools,
+          },
+        ],
+      });
+    },
+    onFrame: () => () => {},
+    onClose: () => () => {},
+    async close() {},
+  };
+  const peer = createRemoteProfilePeer(connection);
+  try {
+    expect(await peer.listMcpConnections("profile")).toMatchObject([
+      { stalePinnedTools: ["missing"] },
+    ]);
+    stalePinnedTools = null;
+    expect(await peer.listMcpConnections("profile")).toMatchObject([{ stalePinnedTools: null }]);
+    for (const malformed of [
+      [3],
+      [""],
+      ["bad\0name"],
+      ["x".repeat(4097)],
+      Array(501).fill("missing"),
+      ["missing", "missing"],
+    ]) {
+      stalePinnedTools = malformed;
+      await expect(peer.listMcpConnections("profile")).rejects.toThrow(
+        "private runtime returned invalid MCP connection identity or state",
+      );
+    }
+  } finally {
+    await connection.close();
+  }
+});

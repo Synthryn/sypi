@@ -17,9 +17,10 @@ export type NormalizedOutcome = "completed" | "failed" | "cancelled" | "unknown"
 export function normalizedRequestBody(
   provider: Parameters<typeof requestNormalized>[0]["provider"],
   request: ProviderPrepareInput,
+  historyTools: readonly ToolOffer[] = request.tools,
 ): ControlObject {
   const alias = (message: Extract<TurnMessage, { kind: "tool-call" }>) => {
-    const offer = request.tools.find(
+    const offer = historyTools.find(
       (tool) => JSON.stringify(tool.target) === JSON.stringify(message.tool),
     );
     if (!offer) throw new Error("normalized history contains an unselected tool");
@@ -216,6 +217,8 @@ export async function requestNormalized(input: {
   readonly selection: ResponsesSelection & { readonly region?: string };
   readonly chat?: Omit<ChatCompletionsRequest, "selection" | "body" | "signal">;
   readonly request: ProviderPrepareInput;
+  /** Retained aliases serialize prior calls without publishing revoked schemas. */
+  readonly historyTools?: readonly ToolOffer[];
   readonly fetcher?: typeof fetch;
   readonly signal?: AbortSignal;
   readonly prepareBody?: (body: ControlObject) => Promise<ControlObject>;
@@ -224,7 +227,7 @@ export async function requestNormalized(input: {
   const { request, selection, signal } = input;
   const prepare = input.prepareBody ?? (async (body: ControlObject) => body);
   const tools = new Map(request.tools.map((tool) => [tool.alias, tool]));
-  const body = normalizedRequestBody(input.provider, request);
+  const body = normalizedRequestBody(input.provider, request, input.historyTools);
   const common = {
     selection: { ...selection, model: request.modelId },
     ...(signal ? { signal } : {}),

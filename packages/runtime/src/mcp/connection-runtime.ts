@@ -1,3 +1,4 @@
+import { configureMcpDiscovery } from "./discovery.ts";
 import type { McpCredential } from "./credentials.ts";
 import {
   prepareModernHttpGeneration,
@@ -44,6 +45,7 @@ export interface McpConnectionStatus {
   readonly commandOutcome: "not-applicable" | "not-started" | "running" | "completed" | "unknown";
   readonly protocolVersion: McpServerProtocolVersion;
   readonly excludedTools: readonly string[];
+  readonly stalePinnedTools: readonly string[] | null;
 }
 
 const CONTEXT_FAMILIES = ["resources", "prompts"] as const;
@@ -147,6 +149,8 @@ export class McpConnectionRuntime {
         const connection = this.#connections.get(key(profileId, serverId));
         const current = connection !== undefined && this.#current(connection);
         const contexts = connection === undefined ? undefined : this.#contextCatalogue(connection);
+        const entries = current ? connection.catalogue?.entries : undefined;
+        const discovery = definition.discovery;
         return {
           profileId,
           serverId,
@@ -165,6 +169,14 @@ export class McpConnectionRuntime {
             definition.transport.protocolVersion ??
             DEFAULT_MCP_PROTOCOL_VERSION,
           excludedTools: connection?.excludedTools ?? EMPTY_EXCLUDED_TOOLS,
+          stalePinnedTools:
+            discovery?.strategy !== "pinned"
+              ? []
+              : entries
+                ? discovery.tools.filter(
+                    (name) => !entries.some((entry) => entry.provenance.name === name),
+                  )
+                : null,
           commandOutcome:
             connection?.commandOutcome ??
             (definition.transport.kind === "stdio" ? "not-started" : "not-applicable"),
@@ -668,7 +680,8 @@ export class McpConnectionRuntime {
   references(profileId: string): Readonly<Record<string, string>> {
     const references: Record<string, string> = Object.create(null);
     for (const item of this.#connections.values()) {
-      if (item.profileId !== profileId || item.status !== "connected") continue;
+      if (item.profileId !== profileId || item.status !== "connected" || !this.#current(item))
+        continue;
       const entries = item.catalogue?.entries;
       if (entries === undefined) continue;
       references[`mcp:${item.serverId}`] =
@@ -681,7 +694,7 @@ export class McpConnectionRuntime {
     execution: ManagedFileExecution,
     references: Readonly<Record<string, string>>,
   ): readonly SelectedMcpTool[] {
-    return Object.entries(references)
+    const groups = Object.entries(references)
       .filter(([name]) => name.startsWith("mcp:"))
       .flatMap(([name, binding]) => {
         const serverId = name.slice(4);
@@ -699,7 +712,7 @@ export class McpConnectionRuntime {
           throw new Error(
             "Admitted MCP binding is unavailable; no connection or effect was replayed",
           );
-        return entries.map((entry) => ({
+        const tools = entries.map((entry) => ({
           alias: `mcp_${`${serverId}_${entry.provenance.name}`.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, 19)}_${digest([serverId, entry.provenance.name]).slice(0, 40)}`,
           entry,
           catalogue,
@@ -714,7 +727,11 @@ export class McpConnectionRuntime {
             connection.catalogue === catalogue &&
             catalogue.entries?.includes(input.entry) === true,
         }));
+        const setting = this.#input.settings(execution.profileId).servers[serverId]?.definition;
+        if (!setting) throw new Error("MCP server settings unavailable");
+        return [{ tools, setting, current: () => this.#current(connection) }];
       });
+    return configureMcpDiscovery(groups);
   }
 
   async disconnect(profileId: string, serverId: string): Promise<void> {

@@ -673,6 +673,7 @@ async function executeMessagesFileLoop(
       commandExecutor !== undefined,
       admitted.skillResources !== undefined,
       advertisedMcpTools,
+      advertisedMcpTools,
     );
     if (batch.status !== "valid") {
       await completeConversationSubmission(journal, admitted);

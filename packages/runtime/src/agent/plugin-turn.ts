@@ -60,6 +60,8 @@ import {
 import { captureFileToolDescriptions } from "../context/tool-descriptions.ts";
 import {
   executeFileToolBatch,
+  filterCurrentModelTools,
+  isModelToolPublished,
   prepareFileToolBatch,
   runSharedFileTurn,
   type CommandToolExecutor,
@@ -194,7 +196,7 @@ export async function runPluginTurn(
           "openai",
         ),
       );
-      const offers: ToolOffer[] = definitions.map((definition) => {
+      const coreOffers: ToolOffer[] = definitions.map((definition) => {
         const tool = definition as ControlObject;
         if (
           typeof tool["name"] !== "string" ||
@@ -210,38 +212,49 @@ export async function runPluginTurn(
           schemaRevision: admitted.execution.configRevision,
         };
       });
-      for (const tool of isReadOnlySubmission(admitted) ? [] : input.tools) {
-        const schema = tool.entry.descriptor["inputSchema"];
-        if (!isToolSchema(schema)) throw new Error("invalid selected tool schema");
-        const name = tool.entry.descriptor["name"],
-          description = tool.entry.descriptor["description"];
-        if (
-          typeof name !== "string" ||
-          (description !== undefined && typeof description !== "string")
-        )
-          throw new Error("invalid selected tool metadata");
-        offers.push({
-          target:
-            "plugin" in tool
-              ? {
-                  kind: "extension",
-                  reference: {
-                    registrationId: tool.plugin.registrationId,
-                    expectedRevision: tool.plugin.registrationRevision,
+      const captureOffers = (current = true): ToolOffer[] => {
+        const offers = [...coreOffers];
+        for (const tool of isReadOnlySubmission(admitted)
+          ? []
+          : current
+            ? filterCurrentModelTools(input.tools)
+            : input.tools) {
+          const schema = tool.entry.descriptor["inputSchema"];
+          if (!isToolSchema(schema)) throw new Error("invalid selected tool schema");
+          const name = tool.entry.descriptor["name"],
+            description = tool.entry.descriptor["description"];
+          if (
+            typeof name !== "string" ||
+            (description !== undefined && typeof description !== "string")
+          )
+            throw new Error("invalid selected tool metadata");
+          offers.push({
+            target:
+              "plugin" in tool
+                ? {
+                    kind: "extension",
+                    reference: {
+                      registrationId: tool.plugin.registrationId,
+                      expectedRevision: tool.plugin.registrationRevision,
+                    },
+                  }
+                : {
+                    kind: "mcp",
+                    selectionId: tool.alias,
+                    toolId: name,
                   },
-                }
-              : {
-                  kind: "mcp",
-                  selectionId: tool.alias,
-                  toolId: name,
-                },
-          alias: tool.alias,
-          description: description ?? "",
-          inputSchema: schema,
-          schemaRevision:
-            "plugin" in tool ? tool.plugin.registrationRevision : admitted.execution.configRevision,
-        });
-      }
+            alias: tool.alias,
+            description: description ?? "",
+            inputSchema: schema,
+            schemaRevision:
+              "plugin" in tool
+                ? tool.plugin.registrationRevision
+                : admitted.execution.configRevision,
+          });
+        }
+        return offers;
+      };
+      const selectedOffers = captureOffers(false);
       const context = await captureProviderRequestContext({
         journal,
         admitted,
@@ -311,7 +324,7 @@ export async function runPluginTurn(
         turnId: admitted.execution.runId,
         contextRevision: context.cut.sequence,
         conversation: messages,
-        tools: offers,
+        tools: captureOffers(),
         model: {
           modelId: input.selection.model,
           capabilities: ["text-input", "text-output", "tool-calls"],
@@ -351,6 +364,7 @@ export async function runPluginTurn(
         if (!receipt.created) throw new Error("model outcome already exists");
         usageCalls.push(usage);
       };
+      let advertisedBindings: readonly SelectedModelTool[] = [];
       const model = async (
         effect: Extract<PluginTurnEffectSpec, { kind: "model.request" }>,
         signal: AbortSignal,
@@ -358,6 +372,7 @@ export async function runPluginTurn(
         if (transformFailure)
           throw new EffectFailure({ effects: "none", reason: "request-transform-failed" });
         const requestId = `plugin-model:${randomUUID()}`;
+        const offers = captureOffers();
         let request: ProviderPrepareInput = {
           requestId,
           modelId: input.selection.model,
@@ -367,6 +382,9 @@ export async function runPluginTurn(
           ),
           options: effect.options,
         };
+        advertisedBindings = input.tools.filter((binding) =>
+          request.tools.some((offer) => offer.alias === binding.alias),
+        );
         if (
           providerDescriptor?.kind === "provider" &&
           request.tools.length &&
@@ -398,7 +416,7 @@ export async function runPluginTurn(
         });
         // Compact before provider preparation and hooks; projections contain canonical text.
         let compactedMessages: TurnMessage[] | undefined;
-        const initialBody = normalizedRequestBody(input.provider, request);
+        const initialBody = normalizedRequestBody(input.provider, request, selectedOffers);
         let projected = initialBody;
         let sendUnchanged = false;
         const compacted = await preflightCompaction({
@@ -427,10 +445,14 @@ export async function runPluginTurn(
                 .slice(Math.max(0, activeStart))
                 .filter((message) => message.kind !== "system"),
             ];
-            projected = normalizedRequestBody(input.provider, {
-              ...request,
-              messages: compactedMessages,
-            });
+            projected = normalizedRequestBody(
+              input.provider,
+              {
+                ...request,
+                messages: compactedMessages,
+              },
+              selectedOffers,
+            );
             return projected;
           },
           rebuild: async () => projected,
@@ -542,8 +564,18 @@ export async function runPluginTurn(
         const response = await requestNormalized({
           ...input,
           request,
+          historyTools: selectedOffers,
           signal,
           prepareBody: async (body) => {
+            const currentTools = filterCurrentModelTools(input.tools);
+            if (
+              request.tools.some(
+                (offer) =>
+                  offer.target.kind !== "core" &&
+                  !currentTools.some((binding) => binding.alias === offer.alias),
+              )
+            )
+              throw new Error("advertised tool is no longer current");
             assertPreparedRequestCapacity({
               journal,
               admitted,
@@ -693,7 +725,19 @@ export async function runPluginTurn(
       ): Promise<PluginTurnEffectValue> => {
         if (transformFailure)
           throw new EffectFailure({ effects: "none", reason: "request-transform-failed" });
-        const offer = offers.find((item) => sameToolTarget(item.target, effect.tool));
+        const offer = selectedOffers.find((item) => sameToolTarget(item.target, effect.tool));
+        const binding = input.tools.find((item) => item.alias === offer?.alias);
+        if (binding && !isModelToolPublished(binding, advertisedBindings))
+          return {
+            callId: effect.callId,
+            contextRevision: snapshot.contextRevision,
+            result: {
+              status: "refused",
+              text: "Tool was not advertised in this request",
+              artifacts: [],
+            },
+          };
+        // Resolve legacy bindings even after revocation so dispatch records a denied result.
         if (!offer || !matchesToolSchema(offer.inputSchema, effect.arguments))
           throw new Error("stale or invalid tool target");
         const batch = prepareFileToolBatch(
@@ -711,6 +755,7 @@ export async function runPluginTurn(
           input.commandExecutor !== undefined,
           admitted.skillResources !== undefined,
           input.tools,
+          advertisedBindings,
         );
         if (batch.status !== "valid") throw new Error("invalid tool call");
         const opaque: ControlValue =
@@ -883,7 +928,14 @@ export async function runPluginTurn(
             admitted.execution.runId,
             "loop",
             input.signal,
-            { snapshot, model, tool, effectsAllowed: () => !transformFailure },
+            {
+              get snapshot() {
+                return { ...snapshot, tools: captureOffers() };
+              },
+              model,
+              tool,
+              effectsAllowed: () => !transformFailure,
+            },
           );
           if (result.status === "cancelled")
             throw new DOMException("Plugin run cancelled", "AbortError");
@@ -912,7 +964,7 @@ export async function runPluginTurn(
                 turnId: snapshot.turnId,
                 contextRevision: snapshot.contextRevision,
                 messages,
-                tools: offers.map((offer) => offer.target),
+                tools: captureOffers().map((offer) => offer.target),
                 options: { effort: null, maxOutputTokens: input.maxOutputTokens },
               },
               input.signal ?? new AbortController().signal,

@@ -32,6 +32,7 @@ export function consentMcpTools(
   authority: AuthoritySnapshot | undefined,
 ): readonly SelectedMcpTool[] {
   return tools.map((tool) => {
+    if (tool.discoverySearch) return tool;
     const claims = new WeakMap<ControlObject, { claim: GrantClaim; digest: string }>();
     const source = tool.authorizeInvocation;
     return {

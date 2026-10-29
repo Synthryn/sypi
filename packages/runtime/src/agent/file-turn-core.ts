@@ -51,6 +51,8 @@ export function assertFileTurnIdentitySecretFree(selection: {
 
 export interface SelectedMcpTool {
   readonly alias: string;
+  readonly publication?: "always" | "pinned" | "discovered";
+  readonly discoverySearch?: true;
   readonly catalogue: Pick<CurrentMcpCatalogue<"tools">, "entries" | "invokeTool">;
   readonly entry: CurrentMcpCatalogueEntry<"tools">;
   readonly execution: AdmittedSubmission["execution"];
@@ -142,6 +144,20 @@ export function filterCurrentModelTools(
   tools: readonly SelectedModelTool[],
 ): readonly SelectedModelTool[] {
   return tools.filter((tool) => tool.catalogue.entries?.some((entry) => entry === tool.entry));
+}
+
+/** Restricted MCP bindings must belong to the request that produced the call. */
+export function isModelToolPublished(
+  tool: SelectedModelTool,
+  advertised: readonly SelectedModelTool[] | undefined,
+): boolean {
+  return (
+    "plugin" in tool ||
+    tool.publication === undefined ||
+    tool.publication === "always" ||
+    advertised?.some((binding) => binding.alias === tool.alias && binding.entry === tool.entry) ===
+      true
+  );
 }
 
 export type McpToolResult =
@@ -458,6 +474,7 @@ export function prepareFileToolBatch(
   allowCommand = false,
   allowSkillResources = false,
   mcpTools: readonly SelectedModelTool[] = [],
+  advertisedMcpTools?: readonly SelectedModelTool[],
 ): FileToolBatch {
   const ids = new Set<string>();
   const items = new Set<string>();
@@ -490,6 +507,8 @@ export function prepareFileToolBatch(
     const selected = mcpTools.filter((tool) => tool.alias === call.name);
     if (selected.length > 1) return { status: "invalid", reason: "unsupported-tool" };
     if (selected[0]) {
+      if (!isModelToolPublished(selected[0], advertisedMcpTools))
+        return { status: "invalid", reason: "unsupported-tool" };
       parsed.push(
         Object.freeze({
           kind: "mcp-tool",
