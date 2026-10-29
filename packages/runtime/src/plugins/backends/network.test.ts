@@ -7,13 +7,10 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { expect, it } from "vitest";
 import type { PluginHostEffectSpec } from "../../../../protocol/src/plugin-host-contract.ts";
+import type { NetworkResolver } from "../../network-address.ts";
 import { EffectFailure, EffectRefusal, type EffectBackendContext } from "../effects.ts";
 import { PrivateNetworkDestinations } from "./destinations.ts";
-import {
-  NetworkRequestBackend,
-  type NetworkCredentialResolver,
-  type NetworkResolver,
-} from "./network.ts";
+import { NetworkRequestBackend, type NetworkCredentialResolver } from "./network.ts";
 
 // ES2022-compatible event synchronization.
 function gate() {

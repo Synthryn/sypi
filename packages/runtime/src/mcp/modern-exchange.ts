@@ -9,7 +9,7 @@ import {
 } from "../../../protocol/src/session-contract.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 import type { ModernHttpGeneration } from "./modern-http-generation.ts";
-import { McpSubmissionDeniedError } from "./streamable-http-transport.ts";
+import { McpHttpConnectionError, McpSubmissionDeniedError } from "./streamable-http-transport.ts";
 import type { CurrentMcpInvocationResult } from "./tool-catalogue.ts";
 
 export interface ModernMcpRequest {
@@ -133,7 +133,10 @@ export async function exchangeModernMcp(
     if (accepted) return { status: "completed", value: accepted };
     if (error instanceof McpSubmissionDeniedError) return { status: "denied" };
     if (sent) input.invalidate();
-    return { status: sent ? "unknown" : "denied" };
+    return {
+      status: sent ? "unknown" : "denied",
+      ...(error instanceof McpHttpConnectionError ? { diagnostic: error.message } : {}),
+    };
   } finally {
     clearTimeout(timer);
     input.ownerSignal.removeEventListener("abort", stop);

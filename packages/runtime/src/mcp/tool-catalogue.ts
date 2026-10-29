@@ -19,6 +19,7 @@ import {
   type CurrentMcpTransport,
   type McpProtocolVersion,
 } from "./current-lifecycle.ts";
+import { McpHttpConnectionError } from "./streamable-http-transport.ts";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_TIMEOUT_MS = 30_000;
@@ -48,7 +49,7 @@ export type CurrentMcpContextInvocation = CurrentMcpInvocationInput<CurrentMcpCo
 export type CurrentMcpInvocationResult =
   | { readonly status: "denied" }
   | { readonly status: "completed"; readonly value: ControlObject }
-  | { readonly status: "unknown" };
+  | { readonly status: "unknown"; readonly diagnostic?: string };
 
 export interface CurrentMcpCatalogueProvenance {
   readonly source: unknown;
@@ -834,6 +835,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       this.#stop(active, new Error("MCP invocation cancelled"));
     };
     input.signal?.addEventListener("abort", abort, { once: true });
+    let diagnostic: string | undefined;
     try {
       let authorized = false;
       try {
@@ -856,7 +858,8 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       // No asynchronous boundary separates live authorization from the effect send.
       const send = active.transport.send(frame);
       await this.#withTimeout(active, Promise.all([send, result.promise]), method);
-    } catch {
+    } catch (error) {
+      if (error instanceof McpHttpConnectionError) diagnostic = error.message;
       this.#stop(active, new Error("MCP invocation outcome is unknown"));
     } finally {
       input.signal?.removeEventListener("abort", abort);
@@ -866,7 +869,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     // Completion knowledge survives later revocation, cancellation, and send failure.
     return pending.acceptedInvocationResult
       ? { status: "completed", value: pending.acceptedInvocationResult }
-      : { status: "unknown" };
+      : { status: "unknown", ...(diagnostic === undefined ? {} : { diagnostic }) };
   }
 
   async enable(scope: CurrentMcpCatalogueScope): Promise<readonly CurrentMcpCatalogueEntry<F>[]> {

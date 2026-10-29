@@ -112,7 +112,11 @@ export async function executeMcpContextOperation(input: {
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     if (result.status === "unknown")
-      return { status: "unknown", reference, reason: "outcome-unknown" };
+      return {
+        status: "unknown",
+        reference,
+        reason: result.diagnostic ? `outcome-unknown: ${result.diagnostic}` : "outcome-unknown",
+      };
     if (result.status === "completed")
       await input.originals.capture(intent.effect, { operation, result: result.value });
     const settled = await input.journal.recordResult(

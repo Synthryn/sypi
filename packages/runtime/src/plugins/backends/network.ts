@@ -6,8 +6,9 @@ import {
   type ClientRequest,
 } from "node:http";
 import { request as httpsRequest } from "node:https";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
 import { StringDecoder } from "node:string_decoder";
+import { checkedNetworkAddress, type NetworkResolver } from "../../network-address.ts";
 import type {
   PluginHostEffectSpec,
   PluginHostJson,
@@ -22,39 +23,6 @@ import type { PrivateNetworkDestinations, NetworkDestination } from "./destinati
 
 const REQUEST_BYTES = 16 * 1024;
 const RESPONSE_BYTES = 16 * 1024;
-const denied = new BlockList();
-for (const [address, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.88.99.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 3],
-] as const)
-  denied.addSubnet(address, prefix, "ipv4");
-for (const [address, prefix] of [
-  ["2001::", 23],
-  ["2001:db8::", 32],
-  ["2002::", 16],
-  ["3fff::", 20],
-] as const)
-  denied.addSubnet(address, prefix, "ipv6");
-const globalV6 = new BlockList();
-globalV6.addSubnet("2000::", 3, "ipv6");
-const loopback = new BlockList();
-loopback.addSubnet("127.0.0.0", 8, "ipv4");
-loopback.addAddress("::1", "ipv6");
-export type NetworkResolver = (
-  hostname: string,
-) => Promise<readonly { address: string; family: number }[]>;
 export type NetworkCredentialResolver = (
   reference: string,
   destination: NetworkDestination,
@@ -157,24 +125,15 @@ export class NetworkRequestBackend implements EffectBackend {
         ? [{ address: hostname, family: isIP(hostname) }]
         : await bounded(this.resolver(hostname));
       if (!records.length) throw new EffectRefusal("unavailable");
-      for (const record of records) {
-        const family = isIP(record.address);
-        const type = family === 4 ? "ipv4" : "ipv6";
-        if (
-          !family ||
-          family !== record.family ||
-          record.address.includes("%") ||
-          (!destination.allowPrivateAddresses &&
-            (denied.check(record.address, type) ||
-              (family === 6 && !globalV6.check(record.address, type)))) ||
-          (url.protocol === "http:" &&
-            (!destination.loopbackDevelopment || !loopback.check(record.address, type)))
-        )
-          throw new EffectRefusal("not-authorized");
+      try {
+        address = checkedNetworkAddress(records, {
+          allowPrivateAddresses: destination.allowPrivateAddresses,
+          loopbackOnly: url.protocol === "http:",
+          loopbackDevelopment: destination.loopbackDevelopment,
+        });
+      } catch {
+        throw new EffectRefusal("not-authorized");
       }
-      const selected = records[0];
-      if (!selected) throw new EffectRefusal("unavailable");
-      address = selected;
       headers = { ...request.headers, "Accept-Encoding": "identity" };
       if (destination.credentialReference !== null) {
         const secret = await bounded(

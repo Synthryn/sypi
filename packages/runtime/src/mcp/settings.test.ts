@@ -12,7 +12,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { McpSettingsStore, resolveEffectiveMcpSettings } from "./settings.ts";
+import {
+  McpSettingsStore,
+  parseMcpServerSetting,
+  resolveEffectiveMcpSettings,
+} from "./settings.ts";
 
 it("scoped MCP settings stay inert across inheritance and revisions", () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-mcp-settings-"));
@@ -161,4 +165,20 @@ it("unsupported configured MCP revision leaves the previous inert settings intac
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it("private HTTPS destinations require an explicit boolean setting", () => {
+  const server = {
+    id: "private",
+    name: "Intentional private server",
+    enabled: true,
+    transport: { kind: "remote", url: "https://private.example/mcp", allowPrivateAddresses: true },
+  };
+  expect(parseMcpServerSetting(server).transport).toEqual(server.transport);
+  expect(() =>
+    parseMcpServerSetting({
+      ...server,
+      transport: { ...server.transport, allowPrivateAddresses: "true" },
+    }),
+  ).toThrow("MCP allowPrivateAddresses must be boolean");
 });

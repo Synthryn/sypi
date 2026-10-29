@@ -414,9 +414,25 @@ it("remote HTTPS uses origin-bound credentials and fences auth failures redirect
         authorizeInvocation: () => true,
       }),
     ).toMatchObject({ status: "completed", value: { content: [{ text: "remote result" }] } });
-    mode = "reflect";
-    const reflected = await tool.catalogue.invokeTool({
+    mode = "forbidden";
+    const expired = await tool.catalogue.invokeTool({
       entry: tool.entry,
+      arguments: {},
+      authorizeInvocation: () => true,
+    });
+    expect(expired).toEqual({
+      status: "unknown",
+      diagnostic: "MCP HTTP authentication failed (403)",
+    });
+    expect(JSON.stringify(expired)).not.toContain(token);
+    await runtime.disconnect(scope.profileId, server.id);
+    mode = "normal";
+    await connect();
+    const reconnected = runtime.select(execution, runtime.references(scope.profileId))[0];
+    if (!reconnected) throw new Error("HTTPS tool not rediscovered");
+    mode = "reflect";
+    const reflected = await reconnected.catalogue.invokeTool({
+      entry: reconnected.entry,
       arguments: {},
       authorizeInvocation: () => true,
     });

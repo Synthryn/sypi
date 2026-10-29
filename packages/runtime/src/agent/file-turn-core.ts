@@ -892,8 +892,18 @@ export async function executeFileToolBatch(
                 scope,
               }),
           });
-          if (invocation.status === "unknown")
+          if (invocation.status === "unknown") {
+            if (invocation.diagnostic !== undefined)
+              toolResults.push({
+                callId: call.callId,
+                result: {
+                  status: "reconcile",
+                  reason: "outcome-unknown",
+                  diagnostic: invocation.diagnostic,
+                },
+              });
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          }
           const settled = await journal.recordResult(
             scope,
             call.callId,

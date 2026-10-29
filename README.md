@@ -1426,6 +1426,14 @@ ASCII letters, digits, dots, underscores or hyphens, starting with a letter or d
 saving or enabling a definition does not start a process, connect to an endpoint,
 discover capabilities, add model context, or grant permission. HTTPS endpoints may
 be remote; plain HTTP remains limited to canonical literal loopback addresses.
+Each connection resolves its destination once, validates every answer with the
+same address policy as search-fetch, and pins the selected address for all
+requests (including refresh), retaining the original Host and TLS identity.
+Private, loopback, link-local and other non-public HTTPS answers are refused by
+default. For an intentional local/private HTTPS server, explicitly set
+`transport.allowPrivateAddresses: true` through the trusted settings API. This
+allows that server's private addresses, not plaintext remote HTTP, redirects or
+unverified TLS. Disconnect/reconnect resolves again.
 Authentication, headers, environment and grant fields in settings, unknown fields
 and URL userinfo are refused. Do not put secrets in arguments or URLs.
 
@@ -1472,6 +1480,9 @@ They are bound to the stable profile ID, server ID and exact URL origin (scheme,
 host, port); neither global settings nor profile exports share them. Tokens are
 not added to profile drafts, transcripts or logs. Rotation/revocation fences old
 connections and tool bindings.
+If credentials expire during a tool/resource request, the result retains a fixed
+authentication diagnostic with the 401/403 status, without the server body or
+credentials. The remote outcome remains unknown: SyPi does not retry the effect.
 
 #### Explicit connection and tool admission
 

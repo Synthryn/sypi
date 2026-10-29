@@ -33,6 +33,8 @@ export interface McpServerSetting {
     | {
         readonly kind: "remote";
         readonly url: string;
+        /** Explicit consent to connect to private/local HTTPS addresses. */
+        readonly allowPrivateAddresses?: boolean;
         readonly protocolVersion?: McpServerProtocolVersion;
       };
 }
@@ -120,7 +122,10 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
       }),
     });
   }
-  keys(transport, ["kind", "url", "protocolVersion"]);
+  keys(transport, ["kind", "url", "protocolVersion", "allowPrivateAddresses"]);
+  const allowPrivateAddresses = transport["allowPrivateAddresses"];
+  if (allowPrivateAddresses !== undefined && typeof allowPrivateAddresses !== "boolean")
+    throw new TypeError("MCP allowPrivateAddresses must be boolean");
   if (transport["kind"] !== "remote") throw new TypeError("invalid MCP transport");
   const url = text(transport["url"]);
   const parsed = new URL(url);
@@ -133,6 +138,7 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
     transport: Object.freeze({
       kind: "remote",
       url,
+      ...(allowPrivateAddresses === undefined ? {} : { allowPrivateAddresses }),
       ...(protocolVersion === undefined ? {} : { protocolVersion }),
     }),
   });

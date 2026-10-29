@@ -29,6 +29,7 @@ import {
   createStatelessHttpTransport,
 } from "./streamable-http-transport.ts";
 import { openMcpStdioTransport } from "./stdio-transport.ts";
+import { preparePinnedMcpFetch } from "./pinned-http.ts";
 
 const digest = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -67,6 +68,7 @@ interface Connection {
   readonly controller: AbortController;
   readonly transport: McpServerSetting["transport"];
   readonly credential: McpCredential | undefined;
+  fetch?: (input: string, init: RequestInit) => Promise<Response>;
   catalogue: CurrentMcpCatalogue<"tools"> | ModernToolCatalogue | undefined;
   modernGeneration?: ModernHttpGeneration;
   contextCatalogue?: ModernContextCatalogue;
@@ -223,6 +225,15 @@ export class McpConnectionRuntime {
     if (requestSignal.aborted) cancelRequest();
     const pending = (async () => {
       try {
+        if (definition.transport.kind === "remote") {
+          connection.fetch =
+            this.#input.fetch ??
+            (await preparePinnedMcpFetch(
+              definition.transport.url,
+              definition.transport.allowPrivateAddresses === true,
+              connection.controller.signal,
+            ));
+        }
         if (protocolVersion === "2026-07-28") await this.#loadModern(connection);
         else {
           const catalogue = connection.catalogue;
@@ -241,12 +252,13 @@ export class McpConnectionRuntime {
             isCurrentAuthority: current,
             createTransport: async (signal) => {
               if (definition.transport.kind === "remote") {
+                if (!connection.fetch) throw new Error("MCP destination is not prepared");
                 const options:
                   | Parameters<typeof createLegacySseTransport>[0]
                   | Parameters<typeof createStatelessHttpTransport>[0] = {
                   protocolVersion,
                   endpoint: definition.transport.url,
-                  fetch: this.#input.fetch ?? ((url, init) => fetch(url, init)),
+                  fetch: connection.fetch,
                   ...(connection.credential
                     ? { authentication: connection.credential.authentication }
                     : {}),
@@ -326,13 +338,14 @@ export class McpConnectionRuntime {
 
   async #loadModern(connection: Connection): Promise<void> {
     if (connection.transport.kind !== "remote") throw new Error("Current-era MCP requires HTTP");
+    if (!connection.fetch) throw new Error("MCP destination is not prepared");
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(new Error("MCP discovery timed out")), 10000);
     try {
       const generation = await prepareModernHttpGeneration({
         protocolVersion: "2026-07-28",
         endpoint: connection.transport.url,
-        fetch: this.#input.fetch ?? ((url, init) => fetch(url, init)),
+        fetch: connection.fetch,
         ...(connection.credential ? { authentication: connection.credential.authentication } : {}),
         clientInfo: { name: "SyPi", version: "0.5.0" },
         signal: AbortSignal.any([connection.controller.signal, timeout.signal]),

@@ -304,9 +304,14 @@ it("rejects uncorrelated responses and bounded notification floods as unknown ef
   expect(flood.posts).toHaveLength(3);
 });
 
-it.each([false, true])(
-  "journals real selected-tool completion without replay or revoked projection (late revocation: %s)",
-  async (lateRevocation) => {
+it.each([
+  { lateRevocation: false, authStatus: undefined },
+  { lateRevocation: true, authStatus: undefined },
+  { lateRevocation: false, authStatus: 401 },
+  { lateRevocation: false, authStatus: 403 },
+])(
+  "journals selected-tool completion or auth diagnosis without replay ($lateRevocation, $authStatus)",
+  async ({ lateRevocation, authStatus }) => {
     const temporary = mkdtempSync(join(tmpdir(), "sypi-modern-dispatch-"));
     const journal = await openJournal(join(temporary, "journal.sqlite"));
     try {
@@ -315,6 +320,7 @@ it.each([false, true])(
       let revocationScheduled = false;
       const f = await fixture(async (id) => {
         responsePublished = true;
+        if (authStatus) return new Response("untrusted expired-token body", { status: authStatus });
         return response(id, toolResult);
       });
       const profiles = new ProfileDraftCatalog({
@@ -435,23 +441,43 @@ it.each([false, true])(
       );
       expect(revocationScheduled).toBe(lateRevocation);
       expect(result).toEqual(
-        lateRevocation
-          ? { status: "reconcile", toolResults: [] }
-          : {
-              status: "completed",
+        authStatus
+          ? {
+              status: "reconcile",
               toolResults: [
                 {
                   callId: "lookup-call",
-                  result: { status: "completed", operation: "mcp-tool", value: completed },
+                  result: {
+                    status: "reconcile",
+                    reason: "outcome-unknown",
+                    diagnostic: `MCP HTTP authentication failed (${authStatus})`,
+                  },
                 },
               ],
-            },
+            }
+          : lateRevocation
+            ? { status: "reconcile", toolResults: [] }
+            : {
+                status: "completed",
+                toolResults: [
+                  {
+                    callId: "lookup-call",
+                    result: { status: "completed", operation: "mcp-tool", value: completed },
+                  },
+                ],
+              },
       );
-      expect(filterCurrentModelTools(selected)).toEqual(lateRevocation ? [] : selected);
+      expect(filterCurrentModelTools(selected)).toEqual(
+        lateRevocation || authStatus ? [] : selected,
+      );
       const receipt = await journal.readSubmission(admitted.admission.scope);
       expect(receipt?.effects).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ effectId: "lookup-call", outcome: "completed" }),
+          expect.objectContaining(
+            authStatus
+              ? { effectId: "lookup-call", recovery: "outcome-unknown", resultSequence: null }
+              : { effectId: "lookup-call", outcome: "completed" },
+          ),
         ]),
       );
       expect(
@@ -467,7 +493,7 @@ it.each([false, true])(
         ).status,
       ).toBe("reconcile");
       expect(f.posts).toHaveLength(3);
-      if (lateRevocation) return;
+      if (lateRevocation || authStatus) return;
       toolResult = {
         resultType: "complete",
         content: [{ type: "text", text: "selected-test-secret" }],
