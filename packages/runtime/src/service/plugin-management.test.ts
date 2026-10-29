@@ -1,4 +1,5 @@
 import { EventEmitter, once } from "node:events";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { confirmReadConsent } from "../../../../tests/fixtures/private-read-consent.ts";
 import * as installationPlan from "../plugins/install-plan.ts";
 import { pluginManagementMethods } from "../../../client/src/plugins.ts";
@@ -831,11 +832,11 @@ it.each(["drain", "cancel"] as const)(
           await vi.waitFor(async () =>
             expect((await peer.listPlugins()).packages[0]?.update).toMatchObject({
               state: "draining",
-              runs: expect.any(Number),
+              runs: 1,
               writers: 1,
             }),
           );
-          expect((await peer.listPlugins()).packages[0]?.update?.runs).toBeGreaterThan(0);
+          expect((await peer.listPlugins()).packages[0]?.update?.runs).toBe(1);
           await expect(
             management.settleUpdate("fixture", "managed", "cancel", "other", "profile"),
           ).rejects.toThrow("attachment");
@@ -861,10 +862,6 @@ it.each(["drain", "cancel"] as const)(
               { arguments: { releaseEffect: "update" } },
             );
           }
-          await vi.waitFor(() => expect(settled, "old operation settlement").toBe(true), {
-            timeout: 2000,
-          });
-          await settling;
           await vi.waitFor(
             () =>
               expect(
@@ -875,6 +872,7 @@ it.each(["drain", "cancel"] as const)(
               timeout: 12000,
             },
           );
+          await settling;
           const result = await approval;
           expect(result.packages[0]).toMatchObject({
             binding: { sha256: artifact.sha256 },
@@ -1078,8 +1076,20 @@ it("pre-drain preserves standalone observer writes and already queued deliveries
           expect(management.list().packages[0]?.update?.state).toBe("draining"),
         );
         expect(runtime.dispatcher.discover("profile")).toEqual([]);
+        let settled = false;
+        const settling = management
+          .settleUpdate("fixture", "managed", "cancel", "user", "profile")
+          .then(() => {
+            settled = true;
+            return undefined;
+          });
+        // Flush the settlement promise chain while the observer remains explicitly held.
+        await nextTurn();
+        expect(settled).toBe(false);
         barrier.emit("release");
         await approval;
+        await settling;
+        expect(settled).toBe(true);
         expect(observation).toHaveBeenCalledTimes(2);
         const state = new PrivateEffectState(stateDirectory, workspace);
         const values = state
@@ -1653,201 +1663,342 @@ async function commandBarrier(dispatcher: PluginCommandDispatcher) {
   ).toMatchObject({ status: "completed" });
 }
 
-it("retained loop keeps required interactions across an unrelated profile refresh", async () => {
-  await managedFixture(
-    async ({ management, runtime, profiles, artifactPath, sha256 }) => {
-      const started = vi.spyOn(ProcessPluginHost, "start");
-      // oxlint-disable-next-line typescript/unbound-method -- Forward other handlers with their original receiver.
-      const invoke = ProcessPluginHost.prototype.invoke;
-      let finish!: (result: { status: "completed"; output: null }) => void;
-      const loopResult = new Promise<{ status: "completed"; output: null }>((resolve) => {
-        finish = resolve;
+it("same-digest reapproval cannot cancel work admitted afterward", async () => {
+  await managedFixture(async ({ management, runtime, profiles, artifactPath, sha256 }) => {
+    profiles.splice(1);
+    for (let approval = 0; approval < 2; approval++) {
+      const review = await management.review("user", artifactPath, sha256);
+      await management.approve("user", review.reviewId, "profile");
+    }
+    const record = runtime.dispatcher
+      .discover("profile")
+      .find(({ descriptor }) => descriptor.kind === "command");
+    if (!record) throw new Error("command missing");
+    const barrier = new EventEmitter();
+    const release = once(barrier, "release");
+    const entered = once(barrier, "entered");
+    const invoking = vi
+      .spyOn(ProcessPluginHost.prototype, "invoke")
+      .mockImplementation(async () => {
+        barrier.emit("entered");
+        await release;
+        return { status: "completed", output: null };
       });
-      let captured!: Parameters<PluginCommandDispatcher["captureOccurrence"]>[1];
-      let retained!: Parameters<PluginCommandDispatcher["captureOccurrence"]>[0];
-      const invocations = vi
-        .spyOn(ProcessPluginHost.prototype, "invoke")
-        .mockImplementation(function (this: ProcessPluginHost, ...args) {
-          if (args[2].id !== "retained-loop") return invoke.apply(this, args);
-          captured = args[1];
-          return loopResult;
+    const cancelling = vi.spyOn(ProcessPluginHost.prototype, "cancel");
+    try {
+      const work = runtime.dispatcher.invoke(
+        { registrationId: record.registrationId, expectedRevision: record.revision },
+        {},
+        {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+          profileId: "profile",
+          configRevision: "config",
+          submissionId: "later",
+          clientId: "user",
+          admittedConfig: {},
+          permissionCeiling: [],
+        },
+      ).completed;
+      await entered;
+      expect(management.list().packages[0]?.update).toMatchObject({
+        state: "done",
+        runs: 0,
+        writers: 0,
+      });
+      await management.settleUpdate("fixture", "managed", "cancel", "user", "profile");
+      expect(cancelling).not.toHaveBeenCalled();
+      barrier.emit("release");
+      expect(await work).toMatchObject({ status: "completed" });
+    } finally {
+      barrier.emit("release");
+      invoking.mockRestore();
+      cancelling.mockRestore();
+    }
+  });
+});
+
+it("failed old executable restart preserves unrelated hosts and frozen contracts", async () => {
+  await managedFixture(
+    async ({ management, runtime, profiles, artifactPath, sha256, replacement }) => {
+      profiles.splice(1);
+      const profile = profiles[0];
+      if (!profile) throw new Error("profile missing");
+      const initial = await management.review("user", artifactPath, sha256);
+      await management.approve("user", initial.reviewId, "profile");
+      profile.packages.push({ origin: "fixture", packageId: "memory", enabled: true });
+      const memory = replacement("memory");
+      const memoryReview = await management.review("user", memory.artifactPath, memory.sha256);
+      await management.approve("user", memoryReview.reviewId, "profile");
+      const healthy = runtime.generations
+        .current()
+        .bindings.find(({ instance }) => instance.package.id === "memory");
+      const command = runtime.dispatcher
+        .discover("profile")
+        .find(({ key, descriptor }) => key.packageId === "memory" && descriptor.kind === "command");
+      if (!healthy || !command) throw new Error("unrelated command missing");
+      const artifact = replacement("managed", { schema: 1, concurrentGenerationWrites: false });
+      const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+      const restarting = vi
+        .spyOn(ProcessPluginHost, "start")
+        .mockRejectedValue(new Error("restart refused"));
+      const shutdown = vi.spyOn(ProcessPluginHost.prototype, "shutdown");
+      try {
+        await expect(management.approve("user", review.reviewId, "profile")).rejects.toThrow(
+          "restart refused",
+        );
+        expect(shutdown).toHaveBeenCalledTimes(1);
+        expect(runtime.dispatcher.discover("profile")).toContainEqual(command);
+        expect(
+          await runtime.dispatcher.invoke(
+            { registrationId: command.registrationId, expectedRevision: command.revision },
+            {},
+            {
+              identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+              profileId: "profile",
+              configRevision: "config",
+              submissionId: "healthy",
+              clientId: "user",
+              admittedConfig: {},
+              permissionCeiling: [],
+            },
+          ).completed,
+        ).toMatchObject({ status: "completed" });
+      } finally {
+        restarting.mockRestore();
+        shutdown.mockRestore();
+      }
+    },
+  );
+});
+
+it.each(["refresh", "drain"] as const)(
+  "retained loop interactions respect %s admission",
+  async (mode) => {
+    await managedFixture(
+      async ({ management, runtime, profiles, artifactPath, sha256, replacement }) => {
+        const started = vi.spyOn(ProcessPluginHost, "start");
+        // oxlint-disable-next-line typescript/unbound-method -- Forward other handlers with their original receiver.
+        const invoke = ProcessPluginHost.prototype.invoke;
+        let finish!: (result: { status: "completed"; output: null }) => void;
+        const loopResult = new Promise<{ status: "completed"; output: null }>((resolve) => {
+          finish = resolve;
         });
-      const callbacks = vi
-        .spyOn(ProcessPluginHost.prototype, "viewAction")
-        .mockImplementation(async (params) => {
-          // Production callbacks capture the rebuilt scope against the admitted operation first.
-          runtime.dispatcher.captureOccurrence(retained, params.scope, performance.now() + 1000, {
+        let captured!: Parameters<PluginCommandDispatcher["captureOccurrence"]>[1];
+        let retained!: Parameters<PluginCommandDispatcher["captureOccurrence"]>[0];
+        const invocations = vi
+          .spyOn(ProcessPluginHost.prototype, "invoke")
+          .mockImplementation(function (this: ProcessPluginHost, ...args) {
+            if (args[2].id !== "retained-loop") return invoke.apply(this, args);
+            captured = args[1];
+            return loopResult;
+          });
+        const callbacks = vi
+          .spyOn(ProcessPluginHost.prototype, "viewAction")
+          .mockImplementation(async (params) => {
+            // Production callbacks capture the rebuilt scope against the admitted operation first.
+            runtime.dispatcher.captureOccurrence(retained, params.scope, performance.now() + 1000, {
+              permissionMode: "declared",
+              requestedCapabilities: ["presentation.publish"],
+            });
+            finish({ status: "completed", output: null });
+            return {
+              instanceId: params.instanceId,
+              invocationId: params.invocationId,
+              status: "completed",
+              output: null,
+            };
+          });
+        const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+        const joiner = new AttachmentContributions(
+          runtime.dispatcher,
+          runtime.contributions.presentation,
+          portableContributionMode,
+          () => "config",
+        );
+        let completed: Promise<unknown> | undefined;
+        try {
+          const review = await management.review("user", artifactPath, sha256);
+          await management.approve("user", review.reviewId, "profile");
+          await commandBarrier(runtime.dispatcher);
+          const records = runtime.dispatcher.discover("profile");
+          const loop = records.find(({ descriptor }) => descriptor.kind === "loop");
+          const view = records.find(({ descriptor }) => descriptor.kind === "view");
+          const instance = started.mock.calls
+            .map(([input]) => input.instance)
+            .find((item) => item.profileId === "profile");
+          if (!loop || !view || !instance || view.descriptor.kind !== "view")
+            throw new Error("missing retained interaction fixture");
+          retained = instance;
+          const descriptor = view.descriptor;
+          completed = runtime.dispatcher.invokeCustomization(
+            { registrationId: loop.registrationId, expectedRevision: loop.revision },
+            {},
+            {
+              identity,
+              profileId: "profile",
+              configRevision: "config",
+              clientId: "client",
+              submissionId: "submission",
+              admittedConfig: {},
+              permissionCeiling: ["presentation.publish"],
+            },
+            "retained-run",
+            "loop",
+          );
+          const occurrence = runtime.dispatcher.captureOccurrence(instance, captured, 10000, {
             permissionMode: "declared",
             requestedCapabilities: ["presentation.publish"],
           });
-          finish({ status: "completed", output: null });
-          return {
-            instanceId: params.instanceId,
-            invocationId: params.invocationId,
-            status: "completed",
-            output: null,
-          };
-        });
-      const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
-      const joiner = new AttachmentContributions(
-        runtime.dispatcher,
-        runtime.contributions.presentation,
-        portableContributionMode,
-        () => "config",
-      );
-      let completed: Promise<unknown> | undefined;
-      try {
-        const review = await management.review("user", artifactPath, sha256);
-        await management.approve("user", review.reviewId, "profile");
-        await commandBarrier(runtime.dispatcher);
-        const records = runtime.dispatcher.discover("profile");
-        const loop = records.find(({ descriptor }) => descriptor.kind === "loop");
-        const view = records.find(({ descriptor }) => descriptor.kind === "view");
-        const instance = started.mock.calls
-          .map(([input]) => input.instance)
-          .find((item) => item.profileId === "profile");
-        if (!loop || !view || !instance || view.descriptor.kind !== "view")
-          throw new Error("missing retained interaction fixture");
-        retained = instance;
-        const descriptor = view.descriptor;
-        completed = runtime.dispatcher.invokeCustomization(
-          { registrationId: loop.registrationId, expectedRevision: loop.revision },
-          {},
-          {
-            identity,
-            profileId: "profile",
-            configRevision: "config",
-            clientId: "client",
-            submissionId: "submission",
-            admittedConfig: {},
-            permissionCeiling: ["presentation.publish"],
-          },
-          "retained-run",
-          "loop",
-        );
-        const occurrence = runtime.dispatcher.captureOccurrence(instance, captured, 10000, {
-          permissionMode: "declared",
-          requestedCapabilities: ["presentation.publish"],
-        });
-        const ledger = new PluginEffectLedger(
-          { current: () => ({ epoch: 0, allowed: true }) },
-          { "presentation.publish": runtime.contributions.presentation },
-          () => 0,
-          portableContributionMode,
-        );
-        const occurrenceId = ledger.issue(occurrence);
-        const publish = async (expectedRevision: string) => {
-          const admitted = ledger.admit({
-            instanceId: instance.instanceId,
-            occurrenceId,
-            remainingMs: 1000,
-            effect: {
-              kind: "presentation.publish",
-              registrationId: view.registrationId,
-              expectedRevision,
-              delivery: {
-                kind: "panel",
-                view: {
-                  target: { identity, operationId: captured.operationId },
-                  execution: {
-                    profileId: "profile",
-                    configRevision: "config",
-                    generation: instance.generation,
-                    runId: captured.runId,
-                  },
-                  scope: {
-                    pluginId: "managed",
-                    pluginGeneration: instance.generation,
-                    viewId: "status",
-                    viewRevision: "template",
-                  },
-                  requiredInteractions: ["button"],
-                  fallback: descriptor.fallback,
-                  root: descriptor.root,
-                },
-              },
-            },
-          });
-          expect(
-            await ledger.execute({
+          const ledger = new PluginEffectLedger(
+            { current: () => ({ epoch: 0, allowed: true }) },
+            { "presentation.publish": runtime.contributions.presentation },
+            () => 0,
+            portableContributionMode,
+          );
+          const occurrenceId = ledger.issue(occurrence);
+          const publish = async (expectedRevision: string) => {
+            const admitted = ledger.admit({
               instanceId: instance.instanceId,
               occurrenceId,
-              actionId: admitted.actionId,
-              actionRevision: admitted.actionRevision,
               remainingMs: 1000,
-            }),
-          ).toMatchObject({ status: "completed" });
-        };
-        joiner.attach("connection", "attachment", identity, "profile", () => true);
-        const actionFor = (): PublicParams<"client.view.action"> => {
-          const binding = joiner.snapshot("connection", "attachment").viewBindings[0];
-          const handle = binding?.actions[0]?.handle;
-          if (!binding || !handle) throw new Error("missing required interaction");
-          return {
-            attachmentId: "attachment",
-            target: binding.target,
-            execution: binding.execution,
-            scope: binding.scope,
-            nodeId: "continue",
-            ...handle,
-            value: { kind: "press" },
+              effect: {
+                kind: "presentation.publish",
+                registrationId: view.registrationId,
+                expectedRevision,
+                delivery: {
+                  kind: "panel",
+                  view: {
+                    target: { identity, operationId: captured.operationId },
+                    execution: {
+                      profileId: "profile",
+                      configRevision: "config",
+                      generation: instance.generation,
+                      runId: captured.runId,
+                    },
+                    scope: {
+                      pluginId: "managed",
+                      pluginGeneration: instance.generation,
+                      viewId: "status",
+                      viewRevision: "template",
+                    },
+                    requiredInteractions: ["button"],
+                    fallback: descriptor.fallback,
+                    root: descriptor.root,
+                  },
+                },
+              },
+            });
+            expect(
+              await ledger.execute({
+                instanceId: instance.instanceId,
+                occurrenceId,
+                actionId: admitted.actionId,
+                actionRevision: admitted.actionRevision,
+                remainingMs: 1000,
+              }),
+            ).toMatchObject({ status: "completed" });
           };
-        };
-        await publish(view.revision);
-        const replaced = actionFor();
-        const other = profiles[1];
-        if (!other) throw new Error("missing unrelated profile");
-        other.configRevision = "other-saved";
-        await runtime.refresh();
-        expect(runtime.generations.current().graph.revision).not.toBe(instance.generation);
-        expect(
-          runtime.dispatcher
-            .discover("profile")
-            .some((record) => record.registrationId === view.registrationId),
-        ).toBe(false);
-        expect(runtime.contributions.presentation.snapshot()).toHaveLength(1);
-        const retainedDelivery = runtime.contributions.presentation.snapshot()[0];
-        if (!retainedDelivery) throw new Error("retained delivery was reclaimed");
-        await publish(retainedDelivery.revision);
-        await expect(joiner.action("connection", replaced)).rejects.toThrow("stale-target");
-        const action = actionFor();
-        const staleDelivery = runtime.contributions.presentation.snapshot()[0];
-        if (!staleDelivery) throw new Error("replacement delivery missing");
-        await expect(
-          runtime.dispatcher.viewAction(
-            {
-              ...staleDelivery,
-              occurrence: { ...staleDelivery.occurrence, runId: "different-run" },
-            },
-            action,
-          ),
-        ).rejects.toThrow("not-authorized");
-        expect(await joiner.action("connection", action)).toMatchObject({ status: "accepted" });
-        expect(callbacks).toHaveBeenCalledTimes(1);
-        const stale = action;
-        await completed;
-        expect(runtime.contributions.presentation.snapshot()).toEqual([]);
-        await expect(joiner.action("connection", stale)).rejects.toThrow("stale-target");
-        await expect(runtime.dispatcher.viewAction(staleDelivery, stale)).rejects.toThrow(
-          "not-authorized",
-        );
-      } finally {
-        finish?.({ status: "completed", output: null });
-        await completed;
-        joiner.dispose();
-        callbacks.mockRestore();
-        invocations.mockRestore();
-        started.mockRestore();
-      }
-    },
-    false,
-    false,
-    false,
-    false,
-    false,
-    true,
-  );
-}, 15000);
+          joiner.attach("connection", "attachment", identity, "profile", () => true);
+          const actionFor = (): PublicParams<"client.view.action"> => {
+            const binding = joiner.snapshot("connection", "attachment").viewBindings[0];
+            const handle = binding?.actions[0]?.handle;
+            if (!binding || !handle) throw new Error("missing required interaction");
+            return {
+              attachmentId: "attachment",
+              target: binding.target,
+              execution: binding.execution,
+              scope: binding.scope,
+              nodeId: "continue",
+              ...handle,
+              value: { kind: "press" },
+            };
+          };
+          await publish(view.revision);
+          const replaced = actionFor();
+          const checkWithdrawal = async () => {
+            const delivery = runtime.contributions.presentation.snapshot()[0];
+            if (!delivery) throw new Error("missing delivery");
+            const artifact = replacement("managed", {
+              schema: 1,
+              concurrentGenerationWrites: false,
+            });
+            const updateReview = await management.review(
+              "user",
+              artifact.artifactPath,
+              artifact.sha256,
+            );
+            const approval = management.approve("user", updateReview.reviewId, "profile");
+            try {
+              await vi.waitFor(() =>
+                expect(management.list().packages[0]?.update?.state).toBe("draining"),
+              );
+              expect(runtime.contributions.presentation.snapshot()).toEqual([]);
+              await expect(runtime.dispatcher.viewAction(delivery, replaced)).rejects.toThrow(
+                "not-authorized",
+              );
+              expect(callbacks).not.toHaveBeenCalled();
+            } finally {
+              finish({ status: "completed", output: null });
+              await completed;
+              await approval;
+            }
+          };
+          if (mode === "drain") return await checkWithdrawal();
+          const other = profiles[1];
+          if (!other) throw new Error("missing unrelated profile");
+          other.configRevision = "other-saved";
+          await runtime.refresh();
+          expect(runtime.generations.current().graph.revision).not.toBe(instance.generation);
+          expect(
+            runtime.dispatcher
+              .discover("profile")
+              .some((record) => record.registrationId === view.registrationId),
+          ).toBe(false);
+          expect(runtime.contributions.presentation.snapshot()).toHaveLength(1);
+          const retainedDelivery = runtime.contributions.presentation.snapshot()[0];
+          if (!retainedDelivery) throw new Error("retained delivery was reclaimed");
+          await publish(retainedDelivery.revision);
+          await expect(joiner.action("connection", replaced)).rejects.toThrow("stale-target");
+          const action = actionFor();
+          const staleDelivery = runtime.contributions.presentation.snapshot()[0];
+          if (!staleDelivery) throw new Error("replacement delivery missing");
+          await expect(
+            runtime.dispatcher.viewAction(
+              {
+                ...staleDelivery,
+                occurrence: { ...staleDelivery.occurrence, runId: "different-run" },
+              },
+              action,
+            ),
+          ).rejects.toThrow("not-authorized");
+          expect(await joiner.action("connection", action)).toMatchObject({ status: "accepted" });
+          expect(callbacks).toHaveBeenCalledTimes(1);
+          const stale = action;
+          await completed;
+          expect(runtime.contributions.presentation.snapshot()).toEqual([]);
+          await expect(joiner.action("connection", stale)).rejects.toThrow("stale-target");
+          await expect(runtime.dispatcher.viewAction(staleDelivery, stale)).rejects.toThrow(
+            "not-authorized",
+          );
+        } finally {
+          finish?.({ status: "completed", output: null });
+          await completed;
+          joiner.dispose();
+          callbacks.mockRestore();
+          invocations.mockRestore();
+          started.mockRestore();
+        }
+      },
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+  },
+  15000,
+);
 
 it("disable withdraws commands views and observers before acknowledgement", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {

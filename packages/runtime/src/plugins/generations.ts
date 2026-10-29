@@ -110,13 +110,21 @@ export class PluginGenerationRegistry {
     this.prepared.set(graph.revision, structuredClone({ graph, bindings }));
   }
   discard(generation: string): void {
-    for (const binding of this.prepared.get(generation)?.bindings ?? [])
-      if (binding.instance.generation === generation)
-        this.frozenInstances.delete(binding.instance.instanceId);
+    const retained = new Set(
+      this.entries.get(generation)?.snapshot.bindings.map(({ instance }) => instance.instanceId),
+    );
+    const contracts = this.contracts.get(generation);
+    for (const binding of this.prepared.get(generation)?.bindings ?? []) {
+      const { instance } = binding;
+      if (instance.generation !== generation || retained.has(instance.instanceId)) continue;
+      this.frozenInstances.delete(instance.instanceId);
+      for (const key of contracts?.keys() ?? [])
+        if (JSON.parse(key)[0] === instance.instanceId) contracts?.delete(key);
+    }
     this.prepared.delete(generation);
     const writers = this.preparedWriters.get(generation);
     if (writers && writers.leases.size === 0) this.preparedWriters.delete(generation);
-    this.contracts.delete(generation);
+    if (!retained.size) this.contracts.delete(generation);
   }
   freeze(instance: PluginHostInstance, descriptors: readonly ContributionDescriptor[]): void {
     if (this.frozenInstances.has(instance.instanceId))

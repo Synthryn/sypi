@@ -545,7 +545,7 @@ export class PluginCommandDispatcher {
     if (!metadata) throw new EffectRefusal("revision-conflict");
     const operationId = randomUUID();
     const invocationId = randomUUID();
-    const lease = this.generations.acquire(binding.instance.generation, "invocation", operationId);
+    const lease = this.generations.acquire(binding.instance.generation, "invocation", invocationId);
     const releaseSubmission = submit
       ? this.turns.bindSubmission(operationId, (text, signal) =>
           submit(text, signal, binding.instance, scope),
@@ -690,7 +690,7 @@ export class PluginCommandDispatcher {
     if (!handler) throw new EffectRefusal("undeclared-contribution");
     const operationId = randomUUID(),
       invocationId = randomUUID();
-    const lease = this.generations.acquire(record.key.generation, "invocation", operationId);
+    const lease = this.generations.acquire(record.key.generation, "invocation", invocationId);
     const scope: PluginHostScope = {
       ...owner.identity,
       profileId: owner.profileId,
@@ -761,7 +761,7 @@ export class PluginCommandDispatcher {
     if (!binding) throw new EffectRefusal("not-authorized");
     const operationId = randomUUID();
     const invocationId = randomUUID();
-    const lease = this.generations.acquire(record.key.generation, "invocation", operationId);
+    const lease = this.generations.acquire(record.key.generation, "invocation", invocationId);
     const scope: PluginHostScope = {
       ...owner.identity,
       profileId: owner.profileId,
@@ -880,10 +880,8 @@ export class PluginCommandDispatcher {
       record.descriptor.kind !== "view" ||
       !record.descriptor.actionHandler ||
       !binding ||
-      !(
-        (binding.eligible(record) && this.generations.selects(binding.instance)) ||
-        this.retainsPresentation(occurrence)
-      ) ||
+      !binding.eligible(record) ||
+      !(this.generations.selects(binding.instance) || this.retainsPresentation(occurrence)) ||
       !this.registry.ownedBy(record.registrationId, binding.instance.instanceId) ||
       !this.generations.declares(binding.instance, record.descriptor) ||
       !occurrence.identity ||

@@ -369,6 +369,10 @@ export function createPluginsPage(options: {
                       async () => {
                         if (updateControlBusy) return;
                         updateControlBusy = true;
+                        status =
+                          mode === "drain"
+                            ? "Draining old work"
+                            : "Old work cancellation requested";
                         app.invalidate();
                         try {
                           installed = await options.peer.settlePluginUpdate(

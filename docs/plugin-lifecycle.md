@@ -76,6 +76,11 @@ abandon writer cleanup; activation still waits for leases and process cleanup.
 Settlement is bound to the approving connection and profile and only targets the
 update's captured old-instance membership. Removal work cannot be settled through
 the update RPC. Further reviews do not replace a live update's progress.
+Retained/current executables are excluded from completed-update controls, including
+same-digest reapproval. Settlement returns only after admitted callbacks, observer
+deliveries, leases and old-host cleanup finish; cancellation requested is not settled.
+Failed restoration cleans up only that restart attempt, preserving unrelated hosts
+and their frozen contribution contracts.
 Withdrawal stops new command/view admissions and observer events, but already
 admitted callbacks and queued observer deliveries retain live-authorized writes
 until they settle; explicit permission revocation still applies.
@@ -272,6 +277,8 @@ replaced. A superseded generation's exact admitted operation may keep publishing
 and accepting required interactions until it settles; its views remain reachable
 without restoring old discovery. Settlement reclaims those deliveries and fences
 their actions. Retained inert registry metadata does not consume live presentation capacity.
+Explicit update pre-drain overrides this presentation retention: no new view action
+is admitted, while callbacks that were already executing keep their admitted authority.
 Registrations are isolated by host instance, including separate profiles. Commands,
 hooks and portable views must fit their reviewed manifest declarations before handler
 installation. Other families without a manifest-bound check are refused.

@@ -205,6 +205,7 @@ export function createPluginRuntime(input: {
     registry,
     portableContributionMode,
     (record, occurrence) =>
+      !quiescing.has(occurrence.instance.instanceId) &&
       ((admitting(occurrence.instance) && generations.selects(occurrence.instance)) ||
         dispatcher.retainsPresentation(occurrence)) &&
       registry.ownedBy(record.registrationId, occurrence.instance.instanceId) &&
@@ -373,6 +374,7 @@ export function createPluginRuntime(input: {
   };
   let ledger: PluginHostReservationModel | undefined;
   const retirements = new Map<string, Promise<void>>();
+  const updatePreparations = new Map<string, Promise<void>>();
   const settleDrainedRetirements = () =>
     Promise.all(
       [...retirements.entries()]
@@ -447,10 +449,11 @@ export function createPluginRuntime(input: {
       void retirement.catch(() => {});
     }
   };
-  const discard = async (graph: GraphRevision) => {
+  const discard = async (graph: GraphRevision, created?: ReadonlySet<string>) => {
     retainedWriterPackages.delete(graph.revision);
     const targets = [...hosts.values()].filter(
-      ({ instance }) => instance.generation === graph.revision,
+      ({ instance }) =>
+        instance.generation === graph.revision && (!created || created.has(instance.instanceId)),
     );
     for (const { host } of targets) host.fence();
     const results = await Promise.allSettled(
@@ -570,10 +573,12 @@ export function createPluginRuntime(input: {
       profileCounts.set(instance.profileId, count);
     }
     generations.prepare(graph, bindings, restoring);
-    registry.prepare(graph.revision);
+    if (!restoring) registry.prepare(graph.revision);
+    const created = new Set<string>();
     try {
       for (const binding of bindings) {
         if (hosts.has(binding.instance.instanceId)) continue;
+        created.add(binding.instance.instanceId);
         resources.signal.throwIfAborted();
         if (
           retainedWriterPackages
@@ -728,7 +733,7 @@ export function createPluginRuntime(input: {
         }
       }
     } catch (error) {
-      await discard(graph);
+      await discard(graph, created);
       throw error;
     }
   };
@@ -841,11 +846,16 @@ export function createPluginRuntime(input: {
       events,
     },
     captureUpdate(origin, id) {
+      // A retained executable is not old update work.
       return [...hosts.values()]
         .filter(({ instance }) => instance.package.origin === origin && instance.package.id === id)
         .map(({ instance }) => instance.instanceId);
     },
     updateCounts(targets) {
+      targets = targets.filter((id) => {
+        const instance = hosts.get(id)?.instance;
+        return instance && (quiescing.has(id) || !generations.selects(instance));
+      });
       const revisions = new Set(
         targets.flatMap((target) => {
           const instance = hosts.get(target)?.instance;
@@ -864,7 +874,21 @@ export function createPluginRuntime(input: {
       return { runs: runs.size, writers };
     },
     async settleUpdate(targets, mode) {
-      await Promise.all(targets.map((target) => dispatcher.settleLoops(target, mode === "cancel")));
+      const old = targets.filter((id) => {
+        const instance = hosts.get(id)?.instance;
+        return instance && (quiescing.has(id) || !generations.selects(instance));
+      });
+      await Promise.all(old.map((target) => dispatcher.settleLoops(target, mode === "cancel")));
+      await Promise.all(
+        old.map(async (target) => {
+          const preparation = updatePreparations.get(target);
+          if (preparation) return preparation;
+          await events.settleConnection(target);
+          await generations.whenInstanceDrained(target, [...hosts.keys()]);
+          const instance = hosts.get(target)?.instance;
+          if (instance) await retirements.get(instance.generation);
+        }),
+      );
     },
     async prepareUpdate(_origin, _id, membership) {
       const targets = membership.flatMap((id) => {
@@ -877,22 +901,29 @@ export function createPluginRuntime(input: {
       }
       presentation.retire();
       activate();
-      try {
-        await Promise.all(membership.map((target) => dispatcher.settleLoops(target, false)));
-        for (const { instance, host: oldHost } of targets) {
-          events.withdrawConnection(instance.instanceId);
-          await events.settleConnection(instance.instanceId);
-          await generations.whenInstanceDrained(instance.instanceId, [...hosts.keys()]);
-          const result = await oldHost.shutdown("drained");
-          if (!["complete", "not_started"].includes(result.cleanup.status))
-            throw new Error(`update host cleanup ${result.cleanup.status}`);
-          hosts.delete(instance.instanceId);
-          dispatcher.unbind(instance.instanceId);
-          removal.unbind(instance.instanceId);
+      const preparation = (async () => {
+        try {
+          await Promise.all(membership.map((target) => dispatcher.settleLoops(target, false)));
+          for (const { instance, host: oldHost } of targets) {
+            events.withdrawConnection(instance.instanceId);
+            await events.settleConnection(instance.instanceId);
+            await generations.whenInstanceDrained(instance.instanceId, [...hosts.keys()]);
+            const result = await oldHost.shutdown("drained");
+            if (!["complete", "not_started"].includes(result.cleanup.status))
+              throw new Error(`update host cleanup ${result.cleanup.status}`);
+            hosts.delete(instance.instanceId);
+            dispatcher.unbind(instance.instanceId);
+            removal.unbind(instance.instanceId);
+          }
+        } finally {
+          for (const { instance } of targets) {
+            quiescing.delete(instance.instanceId);
+            updatePreparations.delete(instance.instanceId);
+          }
         }
-      } finally {
-        for (const { instance } of targets) quiescing.delete(instance.instanceId);
-      }
+      })();
+      for (const { instance } of targets) updatePreparations.set(instance.instanceId, preparation);
+      await preparation;
     },
     async restoreUpdate() {
       const graph = store.currentGraphRevisionForAdmission();
