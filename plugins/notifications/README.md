@@ -70,8 +70,10 @@ and wrapping midnight is supported. No priority bypasses quiet hours.
 
 Preferences are profile-owned generic state documents saved with compare exchange;
 a conflict or permission refusal appears in status rather than silently overwriting.
-Approval waiting is high priority and resolution clears its pending status. Native
-submission uses the runtime desktop backend (macOS osascript; Linux notify-send or
+Approval waiting is high priority and resolution clears its pending status. The
+paired approval-related `run.blocked` publication does not repeat an already
+enabled terminal/native approval alert; unrelated blocked events still alert.
+Native submission uses the runtime desktop backend (macOS osascript; Linux notify-send or
 gdbus). Submission is not proof of display/read receipt, and uncertain submissions
 are never retried. Failures are visible in the panel or peer diagnostics.
 

@@ -65,8 +65,14 @@ async function fixture(
     presentation: PluginPresentationBackend;
     observe(
       this: void,
-      phase: "run.settled" | "approval.waiting" | "approval.resolved" | "session.attached",
+      phase:
+        | "run.settled"
+        | "run.blocked"
+        | "approval.waiting"
+        | "approval.resolved"
+        | "session.attached",
       eventId: string,
+      relatedId?: string,
     ): Promise<unknown>;
     command(this: void, preferences?: unknown): Promise<unknown>;
     delivered(this: void): string[];
@@ -376,7 +382,7 @@ async function fixture(
           return [];
         }
       },
-      observe: async (phase, eventId) => {
+      observe: async (phase, eventId, relatedId = "approval") => {
         let complete!: (value: unknown) => void;
         let fail!: (error: unknown) => void;
         const delivered = new Promise<unknown>((settle, reject) => {
@@ -414,8 +420,9 @@ async function fixture(
                   : { kind: "operation", scope },
               eventId,
               revision: "1",
-              outcome: phase === "approval.waiting" ? "pending" : "completed",
-              relatedId: "approval",
+              outcome:
+                phase === "approval.waiting" || phase === "run.blocked" ? "pending" : "completed",
+              relatedId,
               subject: { kind: "none" },
             },
           });
@@ -601,6 +608,32 @@ it("approval waiting produces one high-priority notification and resolution clea
     });
     expect(await command()).toMatchObject({ output: { pendingApprovals: 0 } });
     expect(delivered()).toHaveLength(1);
+  });
+});
+
+it("installed consumer coalesces approval publications without suppressing unrelated blocked alerts", async () => {
+  await fixture(async ({ observe, delivered, presentation, command, scope }) => {
+    await observe("approval.waiting", "approval-waiting", "approval");
+    const approvalPresentation = presentation.snapshot();
+    await observe("run.blocked", "approval-blocked", "approval");
+    expect(delivered()).toEqual(["Approval requested"]);
+    expect(presentation.snapshot()).toEqual(approvalPresentation);
+
+    await observe("run.blocked", "unrelated-blocked", "other-blocker");
+    expect(delivered()).toEqual(["Approval requested", "Run blocked"]);
+
+    await command({
+      revision: "blocked-only",
+      profileId: scope.profileId,
+      triggers: ["run.blocked"],
+      channels: ["terminal", "native"],
+      priority: "normal",
+      quietHours: null,
+      externalDestinationId: null,
+    });
+    await observe("approval.waiting", "disabled-waiting", "second-approval");
+    await observe("run.blocked", "enabled-blocked", "second-approval");
+    expect(delivered()).toEqual(["Approval requested", "Run blocked", "Run blocked"]);
   });
 });
 

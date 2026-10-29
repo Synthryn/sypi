@@ -104,7 +104,8 @@ export class NotificationConsumer {
   private revision: string | null = null;
   private status = "Ready";
   private readonly models = new Map<string, NotificationDeliveryModel>();
-  private readonly pendingApprovals = new Set<string>();
+  // Track whether each pending approval already produced a terminal/native alert.
+  private readonly pendingApprovals = new Map<string, boolean>();
   private draft: string | null = null;
   private readonly externalDeliveries = new Set<string>();
   constructor(
@@ -418,11 +419,18 @@ export class NotificationConsumer {
         this.now(),
         false,
       );
+      const localDuplicate =
+        kind === "run.blocked" && this.pendingApprovals.get(source.relatedId ?? "") === true;
       if (kind === "approval.waiting" && source.relatedId)
-        this.pendingApprovals.add(source.relatedId);
-      this.status =
-        projection.reason === "none" ? projection.title : `Suppressed: ${projection.reason}`;
-      if (projection.channels.includes("native")) {
+        this.pendingApprovals.set(
+          source.relatedId,
+          projection.channels.includes("terminal") || projection.channels.includes("native"),
+        );
+      if (localDuplicate && !projection.channels.includes("external")) return;
+      if (!localDuplicate)
+        this.status =
+          projection.reason === "none" ? projection.title : `Suppressed: ${projection.reason}`;
+      if (!localDuplicate && projection.channels.includes("native")) {
         const modelKey = JSON.stringify([params.subscriptionId, source.identity]);
         let model = this.models.get(modelKey);
         if (!model) {
