@@ -56,6 +56,7 @@ import {
 } from "./session-filter-pages.ts";
 import {
   decodeAssistantText,
+  conversationCutLimits,
   type ConversationCutRequest,
   type ConversationRecordKind,
   type ConversationScope,
@@ -2404,6 +2405,7 @@ function captureConversationCut(
             }) as CompactionCheckpoint | undefined)
         : latestCheckpoint;
     const replacedSequences = replacedCompactionSequences(database, request.scope, checkpoint);
+    const limits = conversationCutLimits(request.requestId);
     const recordRows = database
       .prepare(
         `SELECT record.sequence, record.runtime_id, record.history_id, record.session_id,
@@ -2442,9 +2444,9 @@ function captureConversationCut(
         current.admission_sequence,
         current.admission_sequence,
         JSON.stringify(replacedSequences),
-        MAX_CONVERSATION_RECORDS + 1,
+        limits.records + 1,
       ) as unknown as RawConversationRecord[];
-    if (recordRows.length > MAX_CONVERSATION_RECORDS) {
+    if (recordRows.length > limits.records) {
       throw new RangeError("conversation request cut exceeds its record limit");
     }
     if (
@@ -2464,8 +2466,21 @@ function captureConversationCut(
         (record.opaque_json === null ? 0 : Buffer.byteLength(record.opaque_json)),
       0,
     );
-    if (totalBytes > MAX_CONVERSATION_BYTES) {
+    if (totalBytes > limits.bytes) {
       throw new RangeError("conversation request cut exceeds its byte limit");
+    }
+    // Oversized preparation is ephemeral: never persist or dispatch an over-limit cut.
+    if (recordRows.length > MAX_CONVERSATION_RECORDS || totalBytes > MAX_CONVERSATION_BYTES) {
+      return {
+        scope: request.scope,
+        requestId: request.requestId,
+        providerId: request.providerId,
+        accountBindingId: request.accountBindingId,
+        sequence: highWater,
+        recordSequences: recordRows.map((record) => record.sequence),
+        records: recordRows.map(mapConversationRecord),
+        ...(checkpoint === undefined ? {} : { checkpoint }),
+      };
     }
     const recordSequences = recordRows.map((record) => record.sequence);
     database

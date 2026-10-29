@@ -1386,7 +1386,7 @@ export async function captureProviderRequestContext(input: {
     }
     if (isRequestCutLimitError(error)) {
       throw new ProviderRequestContextError(
-        "Saved conversation exceeds the bounded request-cut limit and was not sent. Start a new session; history was not truncated.",
+        "Saved conversation exceeds the bounded compaction-preparation or request-cut limit and was not sent. Compaction could not produce a bounded request; history was not truncated.",
       );
     }
     throw error;

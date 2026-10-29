@@ -14,7 +14,7 @@ import { parseContextConsent } from "../../../client/src/context.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeProvider } from "./application.ts";
-import { openJournal } from "../storage/journal.ts";
+import { openJournal, type ConversationScope } from "../storage/journal.ts";
 import { UNKNOWN_MODEL_LIMITS, type ModelContextLimits } from "../context/capacity.ts";
 import { createOriginalCollector, createOriginalStore } from "../artifacts/originals.ts";
 import { ORIGINAL_DAY_MS } from "../artifacts/retention.ts";
@@ -105,6 +105,7 @@ async function fixture(
     cancelSummary?: boolean;
     failSummary?: boolean;
     toolFollowup?: boolean;
+    seedHistory?: boolean;
   } = {},
 ) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-context-acceptance-"));
@@ -224,7 +225,36 @@ async function fixture(
     expect(admitted).toMatchObject({ status: "admitted" });
     return terminal;
   };
-  await submit("Establish previous conversation.");
+  const established = await submit("Establish previous conversation.");
+  if (options.seedHistory) {
+    const journal = await openJournal(join(root, "state", "journal.sqlite"));
+    const scope: ConversationScope = {
+      identity: object(established.params)["identity"] as unknown as ConversationScope["identity"],
+      clientId: "context-user",
+      submissionId: "seed-history",
+      profileId,
+    };
+    try {
+      await journal.admit({ scope, payload: { text: "Seed prior history." } });
+      await journal.conversation.appendRecord({
+        ...scope,
+        recordId: "seed-user",
+        kind: "user-message",
+        content: { text: "Seed prior history." },
+      });
+      for (let index = 0; index < 125; index++)
+        await journal.conversation.appendRecord({
+          ...scope,
+          recordId: `seed-assistant-${index}`,
+          kind: "assistant-message",
+          content: { text: `Prior factual step ${index}.` },
+          provider: { providerId: "seed-provider", accountBindingId: "seed-account" },
+        });
+      await journal.conversation.completeSubmission(scope);
+    } finally {
+      await journal.close();
+    }
+  }
   const peer = createRemoteProfilePeer(control);
   await peer.setContextSettings(profileId, {
     updates: { warningThreshold: 1, summaryPrompt: customPrompt, ...options.settings },
@@ -321,6 +351,81 @@ it("saved auto truncation compacts without consent and makes zero summary model 
     await f.close();
   }
 });
+
+for (const decision of ["once", "decline", "auto"] as const) {
+  it(`conversation record limit ${decision} preserves history and permits approved continuation`, async () => {
+    const f = await fixture({
+      limits: UNKNOWN_MODEL_LIMITS,
+      seedHistory: true,
+      settings: { warningThreshold: 100, method: "truncate" },
+    });
+    try {
+      expect(f.requests).toHaveLength(1);
+      if (decision === "auto")
+        await f.peer.setContextSettings(f.profileId, { updates: { compaction: "auto" } });
+      const pending =
+        decision === "auto" ? null : notification(f.control, "runtime.context.consent.pending");
+      const terminal = f.submit("Keep this newest request.");
+      let offer;
+      let callsBeforeDecision: number | null = null;
+      if (pending) {
+        const consent = parseContextConsent((await pending).params);
+        offer = consent.offer;
+        callsBeforeDecision = f.requests.length;
+        await f.peer.decideContextConsent(
+          consent.target,
+          decision === "decline" ? "decline" : "once",
+        );
+      }
+      expect((await terminal).params).toMatchObject({
+        status: decision === "decline" ? "failed" : "completed",
+      });
+      const state = await f.peer.getContextState(f.profileId);
+      offer ??= state?.offer;
+      if (!offer) throw new Error("Missing cut-limit compaction offer");
+      const plan = offer.plan;
+      expect(callsBeforeDecision).toBe(decision === "auto" ? null : 1);
+      expect(offer.capacity).toMatchObject({
+        trigger: "conversation-record-limit",
+        conversation: { records: 129 },
+      });
+      expect(offer.disclosure).toContain("conversation record limit");
+      expect(offer.disclosure).toContain("Keep newest user message verbatim");
+      expect(state?.state).toBe(decision === "decline" ? "declined" : "committed");
+      expect(f.requests).toHaveLength(decision === "decline" ? 1 : 2);
+      expect(JSON.stringify(f.requests.at(-1))).not.toContain(older);
+      expect(JSON.stringify(f.requests.at(-1)).includes("Keep this newest request.")).toBe(
+        decision !== "decline",
+      );
+      const following =
+        decision === "decline" ? null : await f.submit("Continue after checkpoint.");
+      expect(following?.params ?? { status: "not-submitted" }).toMatchObject({
+        status: decision === "decline" ? "not-submitted" : "completed",
+      });
+      await f.client.close();
+      await f.control.close();
+      await f.application.close();
+      const journal = await openJournal(join(f.root, "state", "journal.sqlite"));
+      try {
+        const checkpoint = await journal.compaction.latest(plan.scope);
+        expect(checkpoint?.plan.id).toBe(decision === "decline" ? undefined : plan.id);
+        // Canonical records remain available even after a checkpoint replaces their projection.
+        expect(
+          await journal.conversation.readLatestAssistantText({
+            ...plan.scope,
+            submissionId: "submission-1",
+          }),
+        ).toBe(older);
+        expect(await journal.readSubmission(plan.scope)).toBeDefined();
+        expect(plan.sourceSequences).toHaveLength(128);
+      } finally {
+        await journal.close();
+      }
+    } finally {
+      await f.close();
+    }
+  });
+}
 
 it("next-run stages the checkpoint while preserving the creating request and activates it in the next run", async () => {
   const f = await fixture({

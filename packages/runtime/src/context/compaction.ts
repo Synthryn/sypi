@@ -139,6 +139,18 @@ export async function preflightCompaction(input: {
   );
   const host = hosts.get(journal);
   const limits = host?.limits(cut.providerId, model, admitted) ?? UNKNOWN_MODEL_LIMITS;
+  const conversation = {
+    records: cut.records.length,
+    bytes: cut.records.reduce(
+      (bytes, record) =>
+        bytes +
+        Buffer.byteLength(JSON.stringify(record.content)) +
+        (record.provider?.opaque === undefined
+          ? 0
+          : Buffer.byteLength(JSON.stringify(record.provider.opaque))),
+      0,
+    ),
+  };
   const assess = (body: ControlObject) =>
     assessContextCapacity({
       observation: estimateRequestTokens(body),
@@ -146,7 +158,13 @@ export async function preflightCompaction(input: {
       outputReserve: input.outputReserve,
       warningThreshold: settings.warningThreshold,
     });
-  const capacity = assess(input.body);
+  const capacity = assessContextCapacity({
+    observation: estimateRequestTokens(input.body),
+    limits,
+    outputReserve: input.outputReserve,
+    warningThreshold: settings.warningThreshold,
+    conversation,
+  });
   const publish = (
     state: ContextReadback["state"],
     reason: string,
@@ -216,7 +234,7 @@ export async function preflightCompaction(input: {
     retainedRecordIds: newestUser ? [newestUser.recordId] : [],
     removedRecordIds: removed.map((record) => record.recordId),
     originals: (await host?.originals?.(removed)) ?? [],
-    disclosure: `${settings.method === "summary" ? "One additional request to the admitted coding model; no tools, reviewer or fallback model." : "Deterministic omission; zero model calls."} Keep newest user message verbatim; replace all other complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
+    disclosure: `Trigger: ${capacity.trigger.replaceAll("-", " ")}. ${settings.method === "summary" ? "One additional request to the admitted coding model; no tools, reviewer or fallback model." : "Deterministic omission; zero model calls."} Keep newest user message verbatim; replace all other complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
   };
   await journal.compaction.appendAttempt({ plan, status: "proposed", reason: offer.disclosure });
   let choice: CompactionChoice = "once";
@@ -241,7 +259,9 @@ export async function preflightCompaction(input: {
       (choice === "send-unchanged" && capacity.trigger === "estimated-overflow")
     )
       return input.body;
-    throw new ContextBlockedError("context exceeds selected model allowance");
+    throw new ContextBlockedError(
+      `${capacity.trigger.replaceAll("-", " ")}: compaction declined; history unchanged.`,
+    );
   }
   if (removed.length === 0) {
     publish(

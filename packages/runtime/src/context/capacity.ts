@@ -1,4 +1,5 @@
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { conversationLimits } from "../storage/conversation.ts";
 
 export interface TokenObservation {
   readonly status: "known" | "estimated" | "unknown";
@@ -17,7 +18,14 @@ export interface ContextCapacity {
   readonly outputReserve: number;
   readonly inputAllowance: number | null;
   readonly ratio: number | null;
-  readonly trigger: "none" | "warning" | "estimated-overflow" | "known-overflow";
+  readonly conversation?: { readonly records: number; readonly bytes: number };
+  readonly trigger:
+    | "none"
+    | "warning"
+    | "estimated-overflow"
+    | "known-overflow"
+    | "conversation-record-limit"
+    | "conversation-byte-limit";
 }
 export const UNKNOWN_MODEL_LIMITS: ModelContextLimits = Object.freeze({
   contextWindow: null,
@@ -66,6 +74,7 @@ export function assessContextCapacity(input: {
   readonly limits: ModelContextLimits;
   readonly outputReserve: number;
   readonly warningThreshold: number;
+  readonly conversation?: ContextCapacity["conversation"];
 }): ContextCapacity {
   const { observation, limits, outputReserve, warningThreshold } = input;
   if (
@@ -84,6 +93,13 @@ export function assessContextCapacity(input: {
         observation.tokens < 0)
   )
     throw new TypeError("invalid context capacity evidence");
+  if (
+    input.conversation &&
+    ![input.conversation.records, input.conversation.bytes].every(
+      (value) => Number.isSafeInteger(value) && value >= 0,
+    )
+  )
+    throw new TypeError("invalid conversation capacity evidence");
   const combined = limits.contextWindow === null ? null : limits.contextWindow - outputReserve;
   const allowance =
     combined === null
@@ -97,17 +113,21 @@ export function assessContextCapacity(input: {
       ? observation.tokens / allowance
       : null;
   const trigger =
-    invalidReserve || (allowance !== null && allowance <= 0)
-      ? "known-overflow"
-      : allowance === null || observation.tokens === null
-        ? "none"
-        : observation.tokens > allowance
-          ? observation.status === "known"
-            ? "known-overflow"
-            : "estimated-overflow"
-          : observation.tokens >= (allowance * warningThreshold) / 100
-            ? "warning"
-            : "none";
+    input.conversation && input.conversation.records >= conversationLimits.maxCutRecords
+      ? "conversation-record-limit"
+      : input.conversation && input.conversation.bytes >= conversationLimits.maxCutBytes
+        ? "conversation-byte-limit"
+        : invalidReserve || (allowance !== null && allowance <= 0)
+          ? "known-overflow"
+          : allowance === null || observation.tokens === null
+            ? "none"
+            : observation.tokens > allowance
+              ? observation.status === "known"
+                ? "known-overflow"
+                : "estimated-overflow"
+              : observation.tokens >= (allowance * warningThreshold) / 100
+                ? "warning"
+                : "none";
   return Object.freeze({
     input: Object.freeze({ ...observation }),
     limits: Object.freeze({ ...limits }),
@@ -115,6 +135,7 @@ export function assessContextCapacity(input: {
     inputAllowance: allowance,
     ratio,
     trigger,
+    ...(input.conversation ? { conversation: Object.freeze({ ...input.conversation }) } : {}),
   });
 }
 export function contextCapacityText(capacity: ContextCapacity): string {

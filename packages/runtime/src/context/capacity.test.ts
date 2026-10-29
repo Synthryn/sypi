@@ -50,3 +50,19 @@ it("rejects invalid binding metadata instead of treating it as unknown", () => {
   );
   expect(() => modelContextLimits({ ...limits, extra: 1 })).toThrow("invalid model context limits");
 });
+
+const capacity = (records: number, bytes: number) =>
+  assessContextCapacity({
+    observation: { tokens: 10, status: "estimated", source: "small request" },
+    limits: UNKNOWN_MODEL_LIMITS,
+    outputReserve: 0,
+    warningThreshold: 90,
+    conversation: { records, bytes },
+  });
+it("triggers at record and byte cut boundaries even without model limits", () => {
+  expect(capacity(127, 4 * 1_048_576 - 1).trigger).toBe("none");
+  expect(capacity(128, 100).trigger).toBe("conversation-record-limit");
+  expect(capacity(129, 100).trigger).toBe("conversation-record-limit");
+  expect(capacity(5, 4 * 1_048_576).trigger).toBe("conversation-byte-limit");
+  expect(capacity(5, 4 * 1_048_576 + 1).trigger).toBe("conversation-byte-limit");
+});

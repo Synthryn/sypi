@@ -201,6 +201,18 @@ The Context follow-source field distinguishes requested input from its currently
 unavailable effective target. Show section does not focus or edit a field; use Tab
 or click within that section. **Search → @settings** finds these same supported
 profile fields and opens their value/source inspector without saving or submitting.
+
+Context compaction asks for approval by default and discloses its trigger and
+retained-context plan. Saved profile Context policy can select automatic
+compaction. Besides model token capacity, reaching the 128-record or 4 MiB
+conversation request-cut boundary triggers this same flow, even with unknown
+model limits. Declining a cut-limit prompt blocks the request without changing
+history; sending an over-limit cut unchanged is not permitted. Preparation can
+inspect at most 1,024 records / 32 MiB; larger spans remain blocked honestly.
+Compaction changes only future request projections, keeping the newest user
+message and canonical session/workflow state. A next-run boundary stages the
+checkpoint and leaves the over-limit current request blocked until the next run.
+
 Full and Minimal share this route. Loading remains responsive; navigation or an
 owner change discards a pending lookup. Dynamic model, MCP, grant and reviewer
 settings are not yet individual global field results; use their named settings

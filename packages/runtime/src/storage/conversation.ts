@@ -6,6 +6,15 @@ const MAX_IDENTIFIER_LENGTH = 256;
 const MAX_RECORD_BYTES = 1_048_576;
 const MAX_CUT_RECORDS = 128;
 const MAX_CUT_BYTES = 4 * 1_048_576;
+const MAX_PLANNING_RECORDS = 1024;
+const MAX_PLANNING_BYTES = 32 * 1_048_576;
+
+/** Preparation may inspect more history; only ordinary cuts may be dispatched. */
+export function conversationCutLimits(requestId: string): { records: number; bytes: number } {
+  return requestId.startsWith("context-plan:")
+    ? { records: MAX_PLANNING_RECORDS, bytes: MAX_PLANNING_BYTES }
+    : { records: MAX_CUT_RECORDS, bytes: MAX_CUT_BYTES };
+}
 
 export type ConversationRecordKind = "user-message" | "assistant-message" | "tool-result";
 
@@ -344,7 +353,8 @@ export function decodeConversationRecord(record: StoredConversationRecord): Conv
 }
 
 export function decodeConversationCut(cut: StoredConversationCut): ConversationRequestCut {
-  if (cut.records.length !== cut.recordSequences.length || cut.records.length > MAX_CUT_RECORDS) {
+  const limits = conversationCutLimits(cut.requestId);
+  if (cut.records.length !== cut.recordSequences.length || cut.records.length > limits.records) {
     throw new Error("stored conversation request cut is incomplete");
   }
   const records = cut.records.map(decodeConversationRecord);
@@ -353,7 +363,7 @@ export function decodeConversationCut(cut: StoredConversationCut): ConversationR
     bytes += Buffer.byteLength(record.contentJson);
     if (record.opaqueJson !== null) bytes += Buffer.byteLength(record.opaqueJson);
   }
-  if (bytes > MAX_CUT_BYTES)
+  if (bytes > limits.bytes)
     throw new Error("stored conversation request cut exceeds its byte limit");
   return freezeTree({
     ...cut.scope,

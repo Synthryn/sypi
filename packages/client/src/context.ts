@@ -30,15 +30,25 @@ function capacity(value: unknown): ContextCapacity {
     limits: modelContextLimits(value["limits"]),
     outputReserve: value["outputReserve"],
     warningThreshold: 100,
+    ...(object(value["conversation"])
+      ? { conversation: value["conversation"] as unknown as ContextCapacity["conversation"] }
+      : {}),
   });
   if (
     value["inputAllowance"] !== parsed.inputAllowance ||
     value["ratio"] !== parsed.ratio ||
-    !["none", "warning", "estimated-overflow", "known-overflow"].includes(
-      String(value["trigger"]),
-    ) ||
+    ![
+      "none",
+      "warning",
+      "estimated-overflow",
+      "known-overflow",
+      "conversation-record-limit",
+      "conversation-byte-limit",
+    ].includes(String(value["trigger"])) ||
     (parsed.trigger.endsWith("overflow") && parsed.trigger !== value["trigger"]) ||
-    (!parsed.trigger.endsWith("overflow") && String(value["trigger"]).endsWith("overflow"))
+    (!parsed.trigger.endsWith("overflow") && String(value["trigger"]).endsWith("overflow")) ||
+    (parsed.trigger.startsWith("conversation-") && parsed.trigger !== value["trigger"]) ||
+    (String(value["trigger"]).startsWith("conversation-") && parsed.trigger !== value["trigger"])
   )
     throw new Error("invalid Context capacity");
   return { ...parsed, trigger: value["trigger"] as ContextCapacity["trigger"] };

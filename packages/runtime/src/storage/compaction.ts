@@ -113,7 +113,7 @@ function checkPlan(plan: CompactionPlan): void {
     !["summary", "truncate"].includes(plan.method) ||
     !["next-request", "next-run"].includes(plan.boundary) ||
     ![plan.sourceSequences, plan.retainedSequences, plan.originalReferences].every(
-      (items) => Array.isArray(items) && items.length <= 128 && items.every(identifier),
+      (items) => Array.isArray(items) && items.length <= 1024 && items.every(identifier),
     ) ||
     new Set([...plan.sourceSequences, ...plan.retainedSequences]).size !==
       plan.sourceSequences.length + plan.retainedSequences.length ||
