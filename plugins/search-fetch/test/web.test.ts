@@ -134,6 +134,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
     stateDirectory,
     workspaceDirectory: workspace,
     runtimeId: "runtime",
+    purgeProfiles: () => ["profile"],
     profiles: () => [
       {
         profileId: "profile",

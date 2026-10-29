@@ -47,6 +47,7 @@ it("installed original reader preserves 8192 bytes and command provenance within
     stateDirectory,
     workspaceDirectory: workspace,
     runtimeId: "runtime",
+    purgeProfiles: () => ["profile"],
     profiles: () => [
       {
         profileId: "profile",

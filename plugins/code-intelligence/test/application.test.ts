@@ -103,6 +103,7 @@ it("installed language tools require separate consent, propose managed edits, an
     stateDirectory,
     workspaceDirectory: workspace,
     runtimeId: "runtime",
+    purgeProfiles: () => ["profile"],
     // Installed packages run only for profiles that enable them.
     profiles: () => [
       {
