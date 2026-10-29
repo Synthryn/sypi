@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { validateSidebarLayout, type SidebarLayoutV1 } from "./appearance-settings.ts";
+import {
+  normalizeSidebarRailWidths,
+  validateSidebarLayout,
+  type SidebarLayoutV1,
+} from "./appearance-settings.ts";
 
 import {
   deleteProfileDefinition,
@@ -23,7 +27,7 @@ type CatalogInput = Omit<ResolutionInput, "profileId" | "draft">;
 type RevisionStatus = ProfileEntry["status"] | "missing";
 
 function assertSidebarLayer(value: unknown): void {
-  const result = validateSidebarLayout(value);
+  const result = validateSidebarLayout(normalizeSidebarRailWidths(value));
   if (result.status === "invalid") throw new TypeError(result.reason);
 }
 
@@ -263,12 +267,23 @@ export function parsePrivateSavedSidebarRead(
     provenance === null ||
     typeof provenance !== "object" ||
     Array.isArray(provenance) ||
-    Object.keys(provenance).length > 3
+    Object.keys(provenance).length > 10
   )
     return undefined;
   for (const [pointer, source] of Object.entries(provenance)) {
     if (
-      !["/sidebar", "/sidebar/version", "/sidebar/modules"].includes(pointer) ||
+      ![
+        "/sidebar",
+        "/sidebar/version",
+        "/sidebar/modules",
+        "/sidebar/rails",
+        "/sidebar/rails/left",
+        "/sidebar/rails/right",
+        "/sidebar/rails/left/width",
+        "/sidebar/rails/left/collapsed",
+        "/sidebar/rails/right/width",
+        "/sidebar/rails/right/collapsed",
+      ].includes(pointer) ||
       !savedObject(source, ["kind", "profileId", "revision", "state"]) ||
       !["builtin", "configured", "saved"].includes(source["kind"] as string) ||
       (source["profileId"] !== null && !savedText(source["profileId"])) ||
@@ -592,7 +607,15 @@ export class ProfileDraftCatalog {
     if (existing) return existing.draft;
     const definition = this.#editableDefinition(profileId);
     // A binding that is not configured now must not lock the user out of repairing it.
-    this.#resolve(profileId, undefined, this.#profiles, "omit");
+    try {
+      this.#resolve(profileId, undefined, this.#profiles, "omit");
+    } catch (error) {
+      if (
+        !(error instanceof TypeError) ||
+        !["invalid-sidebar", "unsupported-sidebar-version"].includes(error.message)
+      )
+        throw error;
+    }
     const draft = this.#makeDraft(definition.sections);
     this.#setDraft(clientId, profileId, {
       draft,
@@ -774,8 +797,6 @@ export class ProfileDraftCatalog {
     else if (this.#changedRevisions(record.revisions).length > 0) reason = "dependency-changed";
     if (reason) return { status: "conflict", reason, editorState };
     if (!editorState) return { status: "invalid", reason: "invalid-input", editorState };
-    if (editorState.sidebar.status === "invalid")
-      return { status: "invalid", reason: editorState.sidebar.reason, editorState };
     return { status: "ready" };
   }
 
@@ -1286,11 +1307,12 @@ export class ProfileDraftCatalog {
     this.#checkId(clientId, "client");
     this.#checkId(profileId, "profile");
     const current = this.#requiredDraft(clientId, profileId);
-    this.#assertSidebarLayers(
-      profileId,
-      this.#editableDefinition(profileId).sections,
-      this.#profiles,
-    );
+    const previousSidebar = current.draft.sections.appearance?.local?.["sidebar"];
+    const nextSidebar = sections.appearance?.local?.["sidebar"];
+    if (!isDeepStrictEqual(previousSidebar, nextSidebar)) {
+      const checked = validateSidebarLayout(nextSidebar);
+      if (checked.status === "invalid") throw new TypeError(checked.reason);
+    }
     const draft = this.#makeDraft(this.#retainSources(profileId, current.draft.sections, sections));
     this.#assertSidebarLayers(profileId, draft.sections, this.#profiles);
     this.#setDraft(clientId, profileId, {
@@ -1370,12 +1392,6 @@ export class ProfileDraftCatalog {
         changedProfileIds: Object.freeze(changedProfileIds),
       });
     const current = this.#editableDefinition(profileId);
-    try {
-      this.#assertSidebarLayers(profileId, current.sections, this.#profiles);
-    } catch (error) {
-      if (error instanceof TypeError) return { status: "invalid", error: error.message };
-      throw error;
-    }
     const candidate = frozenCopy({
       id: current.id,
       displayName: record.draftName,
@@ -1417,6 +1433,15 @@ export class ProfileDraftCatalog {
     let candidate: ProfileDefinition;
     const profiles = new Map(this.#profiles);
     try {
+      for (const sidebar of [
+        sections.appearance?.local?.["sidebar"],
+        sections.appearance?.source?.kind === "snapshot"
+          ? sections.appearance.source.section.values["sidebar"]
+          : undefined,
+      ]) {
+        const checked = validateSidebarLayout(sidebar);
+        if (checked.status === "invalid") throw new TypeError(checked.reason);
+      }
       candidate = frozenCopy({ id: profileId, displayName, revision: "", sections });
       profiles.set(profileId, { status: "available", definition: candidate });
       this.#resolve(profileId, undefined, profiles);
@@ -1693,8 +1718,11 @@ export class ProfileDraftCatalog {
   ): ResolvedProfile {
     const entryForSidebar = profiles.get(profileId);
     if (entryForSidebar?.status === "available") {
-      this.#assertSidebarLayers(profileId, entryForSidebar.definition.sections, profiles);
-      if (draft) this.#assertSidebarLayers(profileId, draft.sections, profiles);
+      this.#assertSidebarLayers(
+        profileId,
+        draft?.sections ?? entryForSidebar.definition.sections,
+        profiles,
+      );
     }
     const input: Omit<ResolutionInput, "draft"> = {
       profileId,

@@ -59,6 +59,25 @@ export type SidebarValidation =
       readonly reason: "invalid-sidebar" | "unsupported-sidebar-version";
     };
 
+export function normalizeSidebarRailWidth(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(16, Math.min(40, Math.round(value)))
+    : 20;
+}
+
+/** Read compatibility only; write and import boundaries must validate the original value. */
+export function normalizeSidebarRailWidths<T>(value: T): T {
+  if (!record(value) || !record(value["rails"])) return value;
+  const rails = value["rails"];
+  const normalized = { ...rails };
+  for (const side of ["left", "right"]) {
+    const rail = rails[side];
+    if (record(rail))
+      normalized[side] = { ...rail, width: normalizeSidebarRailWidth(rail["width"]) };
+  }
+  return { ...value, rails: normalized };
+}
+
 export function validateSidebarLayout(value: unknown): SidebarValidation {
   if (value === undefined) return { status: "absent" };
   if (!record(value)) return { status: "invalid", reason: "invalid-sidebar" };

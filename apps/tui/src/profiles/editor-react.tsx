@@ -3628,7 +3628,19 @@ export function createProfileEditor(
               const state = peer.getProfileEditorState?.(identity.id);
               if (!state || state.profileId !== identity.id)
                 return <Text text="Sidebar layout unavailable" />;
-              if (state.sidebar.status !== "ready") return <Text text={state.sidebar.reason} />;
+              if (state.sidebar.status !== "ready")
+                return (
+                  <>
+                    <Text text={state.sidebar.reason} />
+                    <Button
+                      id={profileActionId("profile.sidebar.reset")}
+                      commandId="profile.sidebar.reset"
+                      label="Reset private layout override"
+                      disabled={!canWrite || saving}
+                      {...compactInputProps}
+                    />
+                  </>
+                );
               const row = selectSidebarModules(state.sidebar.value?.modules).find(
                 ({ preference }) => preference.key === sidebarModuleKey,
               );
@@ -3917,6 +3929,13 @@ export function createProfileEditor(
           return;
         if (!("result" in reply)) throw new Error("stale profile reply");
         const result = reply.result;
+        if (result.editorState?.guard && result.editorState.sidebar.status === "invalid") {
+          editorState = result.editorState;
+          editorCompleted = false;
+          editorReadbackRequired = false;
+          status = "Invalid sidebar · reset the private layout override to repair";
+          return;
+        }
         if (result.status !== "opened" || !result.editorState.guard) {
           editorReadbackRequired = true;
           status = "reason" in result ? result.reason : "Profile draft unavailable";
@@ -5314,13 +5333,15 @@ export function createProfileEditor(
     if (
       !initialState ||
       initialState.profileId !== profileId ||
-      initialState.sidebar.status !== "ready"
+      (initialState.sidebar.status !== "ready" && action !== "reset")
     )
       return;
-    const selections = selectSidebarModules(initialState.sidebar.value?.modules);
+    const currentLayout =
+      initialState.sidebar.status === "ready" ? initialState.sidebar.value : null;
+    const selections = selectSidebarModules(currentLayout?.modules);
     const row = selections.find(({ preference }) => preference.key === sidebarModuleKey);
     if (!row) return;
-    const rails = { ...railPreferences(initialState.sidebar.value?.rails) };
+    const rails = { ...railPreferences(currentLayout?.rails) };
     if (targetRail) {
       const rail = rails[targetRail];
       rails[targetRail] = {

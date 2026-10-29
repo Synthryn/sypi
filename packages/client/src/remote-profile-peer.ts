@@ -2539,7 +2539,10 @@ export function createRemoteProfilePeer(
               : undefined;
       if (reasons ? !reasons.includes(String(result["reason"])) : result["editorState"] === null)
         throw new Error("invalid guarded profile outcome");
-      if (result["editorState"] !== null) editorState(result["editorState"], profileId);
+      if (result["editorState"] !== null) {
+        const checked = editorState(result["editorState"], profileId);
+        editorStates.set(profileId, checked);
+      }
       const view = value["view"] ?? (value["profile"] === undefined ? undefined : value);
       if (view !== undefined && record(view) && view["profile"] !== undefined) {
         cacheView(view);

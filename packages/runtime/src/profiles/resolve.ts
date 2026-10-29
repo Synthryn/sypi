@@ -1,3 +1,4 @@
+import { normalizeSidebarRailWidths } from "./appearance-settings.ts";
 import { isProfilePluginPackages } from "./plugin-packages.ts";
 import { CONTEXT_SCHEMA, DEFAULT_CONTEXT_SETTINGS, contextSettings } from "./context-settings.ts";
 import { isPluginExecutionOrder } from "./plugin-order.ts";
@@ -469,7 +470,16 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
               : input.schemas[section];
       const provenance: Record<string, FieldProvenance> = Object.create(null);
       let values = snapshot
-        ? (copyJson(snapshot.values) as ControlObject)
+        ? (copyJson(
+            section === "appearance"
+              ? {
+                  ...snapshot.values,
+                  ...(Object.hasOwn(snapshot.values, "sidebar")
+                    ? { sidebar: normalizeSidebarRailWidths(snapshot.values["sidebar"]) }
+                    : {}),
+                }
+              : snapshot.values,
+          ) as ControlObject)
         : (merge(
             schema,
             undefined,
@@ -481,7 +491,18 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
                   ? DEFAULT_CONTEXT_SETTINGS
                   : section === "authReferences" || section === "pluginConfiguration"
                     ? {}
-                    : input.builtin.sections[section],
+                    : section === "appearance"
+                      ? {
+                          ...input.builtin.sections.appearance,
+                          ...(Object.hasOwn(input.builtin.sections.appearance, "sidebar")
+                            ? {
+                                sidebar: normalizeSidebarRailWidths(
+                                  input.builtin.sections.appearance["sidebar"],
+                                ),
+                              }
+                            : {}),
+                        }
+                      : input.builtin.sections[section],
             "",
             provenance,
             {
@@ -503,7 +524,9 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
           values = merge(
             schema,
             values,
-            patch,
+            section === "appearance" && Object.hasOwn(patch, "sidebar")
+              ? { ...patch, sidebar: normalizeSidebarRailWidths(patch["sidebar"]) }
+              : patch,
             "",
             provenance,
             {

@@ -1237,7 +1237,7 @@ it("sidebar guarded whole profile save and discard disclose instructions name an
   }
 });
 
-it("sidebar unsupported saved layout blocks unrelated save and preserves original bytes", async () => {
+it("sidebar unsupported saved layout blocks unrelated save but permits guarded reset", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-sidebar-invalid-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
@@ -1287,7 +1287,7 @@ it("sidebar unsupported saved layout blocks unrelated save and preserves origina
       result: {
         status: "invalid",
         reason: "unsupported-sidebar-version",
-        editorState: { guard: null },
+        editorState: { guard: expect.any(Object) },
       },
     });
     expect(opened["profile"]).toBeUndefined();
@@ -1303,7 +1303,7 @@ it("sidebar unsupported saved layout blocks unrelated save and preserves origina
         result: {
           status: "invalid",
           reason: "unsupported-sidebar-version",
-          editorState: { guard: null },
+          editorState: { guard: expect.any(Object) },
         },
       });
       expect(readFileSync(storedPath)).toEqual(original);
@@ -1327,6 +1327,36 @@ it("sidebar unsupported saved layout blocks unrelated save and preserves origina
     expect(
       result(await rpc(connection, "client.profile.save", { profileId: controlId })),
     ).toMatchObject({ result: { status: "saved", profile: { displayName: "Saved control" } } });
+    const guard = object(object(opened["result"])["editorState"])["guard"];
+    const reset = object(
+      result(
+        await rpc(connection, "client.profile.appearance.settings.set", {
+          profileId: "unsupported-layout",
+          expectedGuard: guard,
+          clear: ["sidebar"],
+        }),
+      ),
+    );
+    expect(reset).toMatchObject({
+      result: { status: "updated", editorState: { sidebar: { status: "ready", value: null } } },
+    });
+    const resetGuard = object(object(reset["result"])["editorState"])["guard"];
+    expect(
+      result(
+        await rpc(connection, "client.profile.save", {
+          profileId: "unsupported-layout",
+          expectedGuard: resetGuard,
+        }),
+      ),
+    ).toMatchObject({ result: { status: "saved" } });
+    expect(
+      openPrivateProfileStore({ stateDirectory, workspaceDirectory }).loadProfile(
+        "unsupported-layout",
+      ),
+    ).toMatchObject({
+      status: "available",
+      definition: { displayName: "Original", sections: { appearance: { local: {} } } },
+    });
   } finally {
     await connection?.close();
     await application?.close();

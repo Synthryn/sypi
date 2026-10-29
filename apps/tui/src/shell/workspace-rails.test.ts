@@ -82,7 +82,7 @@ it("restores saved widths after resizing and respects independently collapsed or
   expect(resolveWorkspaceRails(120, 24, wide, occupied)).toMatchObject({ left: 40, right: 40 });
 });
 
-it("rejects invalid persisted widths instead of retaining them behind presentation clamps", () => {
+it("keeps writes strict while normalizing legacy rail preferences on read", () => {
   for (const width of [-10, 15, 41, 1000.5, 20.5]) {
     expect(
       validateSidebarLayout({
@@ -91,6 +91,20 @@ it("rejects invalid persisted widths instead of retaining them behind presentati
         rails: { left: { width, collapsed: false }, right: { width: 20, collapsed: true } },
       }),
     ).toEqual({ status: "invalid", reason: "invalid-sidebar" });
+  }
+  for (const [width, expected] of [
+    [1000.5, 40],
+    [-10, 16],
+    [20.5, 21],
+    [NaN, 20],
+    [Infinity, 20],
+  ] as const) {
+    expect(
+      railPreferences({
+        left: { width, collapsed: false },
+        right: { width: 20, collapsed: true },
+      }).left.width,
+    ).toBe(expected);
   }
   expect(railPreferences()).toEqual({
     left: { width: 20, collapsed: false },

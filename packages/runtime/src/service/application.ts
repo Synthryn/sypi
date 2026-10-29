@@ -6664,11 +6664,6 @@ export async function startPrivateRuntimeApplication(
           const entry = profileCatalog.loadProfile(profileId);
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");
-          if (profileCatalog.getEditorState(connectionId, profileId)?.sidebar.status === "invalid")
-            return response(
-              call,
-              resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-            );
           profileCatalog.openDraft(connectionId, profileId);
           return response(
             call,

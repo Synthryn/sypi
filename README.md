@@ -796,8 +796,11 @@ transcript at the first frame; they are not deferred. Minimal measured
 1000.91 ms → 1034.71 ms (+3.38%). These local measurements are not a
 cross-platform performance guarantee.
 
-An unsupported saved sidebar layout is reported as invalid before issuing a
-message-selection token. Unrelated profile edits cannot overwrite its saved bytes.
+Saved sidebar rail widths are rounded and clamped to 16–40 columns on read;
+non-numeric or non-finite widths use the 20-column default. New edits and imports
+still reject invalid widths. Other invalid saved layouts remain blocked for message
+selection, but the guarded sidebar reset can remove the private override without
+changing other profile settings.
 
 Presentation polish is still in progress, and physical-terminal qualification
 is not complete. Approval layout and composer keyboard focus remain areas of

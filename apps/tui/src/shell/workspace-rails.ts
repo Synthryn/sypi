@@ -1,4 +1,7 @@
-import type { SidebarLayoutV1 } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
+import {
+  normalizeSidebarRailWidth,
+  type SidebarLayoutV1,
+} from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 
 export type RailSide = "left" | "right";
 export const RAIL_MIN_WIDTH = 16;
@@ -10,10 +13,7 @@ export function railPreferences(
   rails?: SidebarLayoutV1["rails"],
 ): NonNullable<SidebarLayoutV1["rails"]> {
   const normalize = (side: RailSide) => ({
-    width: Math.max(
-      RAIL_MIN_WIDTH,
-      Math.min(RAIL_MAX_WIDTH, Math.floor(rails?.[side].width ?? 20)),
-    ),
+    width: normalizeSidebarRailWidth(rails?.[side].width),
     collapsed: rails?.[side].collapsed ?? false,
   });
   return { left: normalize("left"), right: normalize("right") };

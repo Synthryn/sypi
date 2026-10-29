@@ -103,10 +103,6 @@ export function createProfileEditorPeer(
           return {
             result: { status: "unavailable", reason: "profile-unavailable", editorState: null },
           };
-        if (editorState.sidebar.status === "invalid")
-          return {
-            result: { status: "invalid", reason: editorState.sidebar.reason, editorState },
-          };
         catalog.openDraft(clientId, profileId);
       }
       return success(profileId, "opened");
