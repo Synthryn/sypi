@@ -314,6 +314,11 @@ export class PluginEffectLedger {
       action.running = true;
       reported = { ...result, reason: "settlement-incomplete" };
     }
+    // Keep the occurrence/replay fence, but charge frame capacity only while work is unsettled.
+    if (!action.running) {
+      this.actionBytes -= action.bytes;
+      action.bytes = 0;
+    }
     action.result = { ...reported, value: null };
     return reported;
   }
@@ -704,6 +709,32 @@ export class PrivateEffectState implements EffectBackend {
             // Serialize/bound before entering publication; later failures remain uncertain.
             if (Buffer.byteLength(JSON.stringify(next)) + 1 > 65536)
               throw new EffectRefusal("limit-exceeded");
+            // A committed value must fit a later managed read, not just the on-disk document.
+            try {
+              encodePluginHostFrame(
+                {
+                  jsonrpc: "2.0",
+                  id: `p:${"\u0000".repeat(254)}`,
+                  result: {
+                    instanceId: instance.instanceId,
+                    occurrenceId: "\u0000".repeat(256),
+                    actionId: "\u0000".repeat(256),
+                    status: "completed",
+                    effects: "known",
+                    value: { revision, value: effect.value, mutation },
+                    reason: null,
+                  },
+                },
+                {
+                  direction: "host-to-plugin",
+                  responseMethod: "host.effect.execute",
+                  protocol: { major: 1, minor: 1 },
+                  features: ["host.supervision.v1", "host.effects.v1"],
+                },
+              );
+            } catch {
+              throw new EffectRefusal("limit-exceeded");
+            }
             publishing = true;
             this.publish(path, next, 65536);
             return { revision, mutation } as unknown as PluginHostJson;

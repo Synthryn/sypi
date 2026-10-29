@@ -331,6 +331,49 @@ it("backend outcomes preserve failure certainty, pre-dispatch cancellation and e
   }
 });
 
+it("settled effect frames release byte capacity without removing replay or concurrent limits", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-effect-capacity-"));
+  const workspace = mkdtempSync(join(tmpdir(), "sypi-effect-work-"));
+  const store = new PrivateEffectState(root, workspace);
+  const ledger = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    { "state.compare-exchange": store },
+    () => 0,
+  );
+  const occurrenceId = ledger.issue(input);
+  let index = 0;
+  const admit = () =>
+    ledger.admit({
+      instanceId: input.instance.instanceId,
+      occurrenceId,
+      remainingMs: 1000,
+      effect: {
+        kind: "state.compare-exchange",
+        key: `document-${index++}`,
+        expectedRevision: null,
+        value: Array.from({ length: 4 }, () => "x".repeat(14000)),
+      },
+    });
+  try {
+    for (let count = 0; count < 6; count++) {
+      const action = admit();
+      expect(await ledger.execute(action)).toMatchObject({ status: "completed" });
+      await expect(ledger.execute(action)).rejects.toThrow("already-terminal");
+    }
+    const pending = Array.from({ length: 4 }, admit);
+    expect(() => admit()).toThrow("limit-exceeded");
+    const first = pending[0];
+    if (!first) throw new Error("Missing pending effect");
+    expect(await ledger.execute(first)).toMatchObject({ status: "completed" });
+    expect(() => admit()).not.toThrow();
+    expect(() => admit()).toThrow("limit-exceeded");
+  } finally {
+    ledger.closeAll();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
 it("revocation after callback blocks dispatch beside a permitted effect", async () => {
   const blocked = gate();
   const s = setup();
@@ -549,6 +592,80 @@ it("namespaced state compare exchange preserves revision and unknown publication
       value: "published",
       mutation: { actionId: lost.actionId, beforeRevision: deletion.revision },
     });
+  } finally {
+    ledger.closeAll();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+it("managed state refuses a document whose later read response would overflow", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-state-roundtrip-"));
+  const workspace = mkdtempSync(join(tmpdir(), "sypi-state-work-"));
+  let document: Record<string, unknown> = {};
+  const store = new PrivateEffectState(root, workspace, (path, value, maximum) => {
+    document = value as Record<string, unknown>;
+    writePrivateJsonAtomic(path, value, maximum);
+  });
+  const ledger = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    { "state.read": store, "state.compare-exchange": store },
+    () => 0,
+  );
+  const occurrenceId = ledger.issue(input);
+  const perform = (effect: PluginHostEffectSpec) =>
+    ledger.execute(
+      ledger.admit({
+        instanceId: "instance",
+        occurrenceId,
+        remainingMs: 1000,
+        effect,
+      }),
+    );
+  try {
+    expect(
+      await perform({
+        kind: "state.compare-exchange",
+        key: "document",
+        expectedRevision: null,
+        value: "saved",
+      }),
+    ).toMatchObject({ status: "completed" });
+    const bytes =
+      65535 - Buffer.byteLength(JSON.stringify({ ...document, value: ["", "", "", ""] }));
+    const value = Array.from({ length: 4 }, (_, index) =>
+      "x".repeat(Math.floor(bytes / 4) + (index < bytes % 4 ? 1 : 0)),
+    );
+    expect(Buffer.byteLength(JSON.stringify({ ...document, value })) + 1).toBe(65536);
+    expect(
+      await perform({
+        kind: "state.compare-exchange",
+        key: "near-limit",
+        expectedRevision: null,
+        value,
+      }),
+    ).toMatchObject({ status: "refused", effects: "none", reason: "limit-exceeded" });
+    expect(await perform({ kind: "state.read", key: "near-limit" })).toMatchObject({
+      status: "completed",
+      value: { revision: null, value: null },
+    });
+    const read = await perform({ kind: "state.read", key: "document" });
+    expect(read).toMatchObject({ status: "completed", value: { value: "saved" } });
+    if (
+      !read.value ||
+      typeof read.value !== "object" ||
+      Array.isArray(read.value) ||
+      typeof read.value["revision"] !== "string"
+    )
+      throw new Error("Missing managed revision");
+    expect(
+      await perform({
+        kind: "state.compare-exchange",
+        key: "document",
+        expectedRevision: read.value["revision"],
+        value: null,
+      }),
+    ).toMatchObject({ status: "completed" });
   } finally {
     ledger.closeAll();
     rmSync(root, { recursive: true, force: true });

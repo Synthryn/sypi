@@ -10,6 +10,7 @@ import type { ContributionDescriptor, ToolSchema } from "sypi/sdk/contributions"
 import {
   compareMemoryIds,
   validateMemoryAction,
+  worstMemoryRequestId,
   type ApprovedMemoryEnvelopePolicy,
   type MemoryAction,
   type MemoryRecord,
@@ -132,6 +133,7 @@ export class MemoryConsumer {
     readonly instance: PluginHostInstance,
     private readonly request: Request,
     private readonly view: { registrationId: string; revision: string },
+    private readonly fitsEffect: (effect: PluginHostEffectSpec) => boolean,
   ) {}
   private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
     const admitted = await this.request("host.effect.admit", {
@@ -156,8 +158,10 @@ export class MemoryConsumer {
     occurrenceId: string,
     scope: PluginHostScope,
     input: unknown,
-    fitsOutput: (output: { result: string }) => boolean,
+    outputFits: (output: { result: string }) => boolean,
   ) {
+    const fitsOutput = (output: { result: string }) =>
+      Buffer.byteLength(output.result) <= 16384 && outputFits(output);
     if (
       scope.profileId !== this.instance.profileId ||
       scope.generation !== this.instance.generation
@@ -238,7 +242,39 @@ export class MemoryConsumer {
           afterRevision: revision,
         },
       };
+      if (action.kind === "write" && Buffer.byteLength(JSON.stringify(next)) > 60 * 1024)
+        return {
+          result: JSON.stringify({
+            kind: "refused",
+            reason: "Memory store exceeds managed-state headroom",
+          }),
+        };
       validateMemorySnapshot(next, policy);
+      if (action.kind === "write") {
+        const record = records.find((entry) => entry.id === action.record.id);
+        if (!record) throw new Error("Missing written memory record");
+        for (const value of [
+          { kind: "read", record },
+          { kind: "retrieved", records: [record], more: false },
+        ]) {
+          if (
+            !fitsOutput({
+              result: JSON.stringify({
+                requestId: worstMemoryRequestId,
+                status: "ok",
+                revision,
+                value,
+              }),
+            })
+          )
+            return {
+              result: JSON.stringify({
+                kind: "refused",
+                reason: "Memory record exceeds read/search result envelope",
+              }),
+            };
+        }
+      }
       await this.effect(occurrenceId, {
         kind: "state.compare-exchange",
         key: "memories",
@@ -263,7 +299,23 @@ export class MemoryConsumer {
     }
     if (handlerId === "memory-list") {
       const key = JSON.stringify([scope.operationId, scope.runId]);
-      const published = await this.effect(occurrenceId, {
+      const listing = selectMemoryObservation(
+        snapshot,
+        {
+          requestId: occurrenceId,
+          action: {
+            kind: "export",
+            expectedRevision: null,
+            afterId: null,
+            limit: 32,
+          },
+        },
+        policy,
+      );
+      if (listing.status !== "ok" || listing.value.kind !== "exported")
+        throw new Error("Memory listing exceeds host envelope");
+      const listed = [...listing.value.export.records];
+      const publication = (): PluginHostEffectSpec => ({
         kind: "presentation.publish",
         registrationId: this.view.registrationId,
         expectedRevision: this.viewRevisions.get(key) ?? this.view.revision,
@@ -291,22 +343,37 @@ export class MemoryConsumer {
               viewRevision: randomUUID(),
             },
             requiredInteractions: ["group", "text"],
-            fallback: { kind: "text", text: JSON.stringify(snapshot.records) },
+            fallback: {
+              kind: "text",
+              text: `Showing ${listed.length} of ${snapshot.records.length} memories. Use memory.read for omitted records.`,
+            },
             root: {
               kind: "group",
               nodeId: "memory",
               label: `Memories — ${scope.profileId}`,
-              children: snapshot.records.length
-                ? snapshot.records.map((record, index) => ({
-                    kind: "text",
-                    nodeId: `record-${index}`,
-                    text: `${record.id}: ${record.text}\nSource (package-supplied): ${record.source.label}\nWritten by: ${JSON.stringify(record.writtenBy)}`,
-                  }))
-                : [{ kind: "text", nodeId: "empty", text: "No memories in this profile." }],
+              children: [
+                {
+                  kind: "text",
+                  nodeId: "count",
+                  text: `Showing ${listed.length} of ${snapshot.records.length} memories${listed.length < snapshot.records.length ? " (truncated)" : ""}.`,
+                },
+                ...listed.map((record, index) => ({
+                  kind: "text" as const,
+                  nodeId: `record-${index}`,
+                  text: `${record.id}: ${record.text}\nSource (package-supplied): ${record.source.label}\nWritten by: ${JSON.stringify(record.writtenBy)}`,
+                })),
+              ],
             },
           },
         },
       });
+      let effect = publication();
+      while (!this.fitsEffect(effect) && listed.length) {
+        listed.pop();
+        effect = publication();
+      }
+      if (!this.fitsEffect(effect)) throw new Error("Memory listing exceeds host envelope");
+      const published = await this.effect(occurrenceId, effect);
       if (
         !published ||
         typeof published !== "object" ||
@@ -315,7 +382,7 @@ export class MemoryConsumer {
       )
         throw new Error("Invalid presentation response");
       this.viewRevisions.set(key, published.revision);
-      result = { records: snapshot.records, revision: snapshot.revision };
+      result = { kind: "listed", shown: listed.length, total: snapshot.records.length };
     }
     const output = { result: JSON.stringify(result) };
     if (!fitsOutput(output)) throw new Error("Memory result exceeds host envelope");

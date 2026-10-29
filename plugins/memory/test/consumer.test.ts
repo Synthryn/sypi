@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { t, c, x } from "tar";
 import { startPrivateRuntimeApplication } from "../../../packages/runtime/src/service/application.ts";
 import { connectPrivateLocalService } from "../../../packages/client/src/local-connection.ts";
@@ -16,6 +16,7 @@ import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activat
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import { tools } from "../host/consumer.ts";
 import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
+import { PluginCommandDispatcher } from "../../../packages/runtime/src/plugins/dispatch.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const artifactPath = join(packageRoot, "sypi-memory-0.1.0.tgz");
@@ -52,7 +53,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory);
   const store = openPrivateProfileStore({ stateDirectory, workspaceDirectory });
-  for (const profileId of ["a", "b", "unselected"])
+  for (const profileId of ["a", "b", "envelopes", "unselected"])
     expect(
       store.create(
         {
@@ -188,7 +189,15 @@ it("installed memory tools traverse application consent, isolate profiles and re
       selectionRevision: opened["selectionRevision"],
       payload: { text: "Use the requested memory tool" },
     });
-    expect(await terminal).toMatchObject({ params: { status: "completed" } });
+    const settled = await terminal;
+    expect(
+      settled,
+      JSON.stringify({ name, serial, settled }, (key, value) =>
+        key === "snapshot" ? undefined : value,
+      ),
+    ).toMatchObject({
+      params: { status: "completed" },
+    });
     if (!name) return undefined;
     const messages = bodies.at(-1)?.["messages"] as ControlObject[];
     const blocks = messages.flatMap((message) =>
@@ -205,7 +214,15 @@ it("installed memory tools traverse application consent, isolate profiles and re
   };
   const install = async (path = artifactPath) => {
     const review = await rpc("client.plugins.review", { artifactPath: path, sha256: digest(path) });
-    await rpc("client.plugins.approve", { reviewId: review["reviewId"] });
+    const approved = await plugins.approvePlugin(review["reviewId"] as string);
+    expect(
+      approved.packages.map(({ update }) => update?.state),
+      JSON.stringify(approved),
+    ).not.toContain("refused");
+    expect(
+      approved.packages.map(({ state }) => state),
+      JSON.stringify(approved),
+    ).not.toContain("failed");
   };
   try {
     await peer.openWorkspace();
@@ -232,6 +249,42 @@ it("installed memory tools traverse application consent, isolate profiles and re
       source: { label: "preference" },
       writtenBy: { packageDigest: digest(artifactPath) },
     });
+    // Envelope workloads use their own conversation, not the lifecycle request-cut budget.
+    await peer.selectProfile("envelopes");
+    await install();
+    expect(
+      await turn("memory.write", { id: "favorite", text: "green tea", source: "preference" }),
+    ).toMatchObject({ kind: "written" });
+    const escaped = '"'.repeat(8192);
+    expect(
+      JSON.stringify(
+        await turn("memory.write", {
+          id: "escaped",
+          text: escaped,
+          source: "escaped regression",
+        }),
+      ),
+    ).toContain("read/search result envelope");
+    expect(await turn("memory.read", { id: "escaped" })).toMatchObject({ value: { record: null } });
+    const escapedControl = '"'.repeat(4000);
+    expect(
+      await turn("memory.write", {
+        id: "escaped",
+        text: escapedControl,
+        source: "escaped regression",
+      }),
+    ).toMatchObject({ kind: "written" });
+    expect(await turn("memory.read", { id: "escaped" })).toMatchObject({
+      value: { record: { text: escapedControl } },
+    });
+    expect(await turn("memory.search", { query: "escaped regression", limit: 1 })).toMatchObject({
+      value: { records: [{ text: escapedControl }] },
+    });
+    expect(await turn("memory.delete", { id: "escaped" })).toMatchObject({ existed: true });
+    for (const id of ["large-a", "large-b", "large-c", "large-d", "large-e", "large-f"])
+      expect(
+        await turn("memory.write", { id, text: "x".repeat(6000), source: "large search" }),
+      ).toMatchObject({ kind: "written", id });
     const opened = await rpc("client.runtime.open", {});
     const replay = replayEventProjection(new TextEncoder().encode(opened["frame"] as string), []);
     if (replay.status !== "applied") throw new Error("Invalid application snapshot");
@@ -254,6 +307,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
         throw error;
       },
     );
+    const invoked = vi.spyOn(PluginCommandDispatcher.prototype, "invoke");
     try {
       const snapshot = await plugins.contributionSnapshot("memory-panel");
       const list = snapshot.snapshot.records.find(
@@ -264,16 +318,22 @@ it("installed memory tools traverse application consent, isolate profiles and re
         await plugins.invokePluginCommand({
           attachmentId: "memory-panel",
           command: { registrationId: list.registrationId, expectedRevision: list.revision },
-          profileId: "a",
+          profileId: "envelopes",
           expectedConfigRevision: snapshot.snapshot.configRevision,
           submissionId: "memory-list",
           arguments: null,
         }),
       ).toMatchObject({ status: "admitted" });
       await panel;
+      expect(await invoked.mock.results.at(-1)?.value.completed).toMatchObject({
+        status: "completed",
+      });
       expect(
         JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
       ).toContain("Written by:");
+      expect(
+        JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
+      ).toContain("Showing 7 of 7 memories");
       expect(
         await turn("memory.write", { id: "temporary", text: "discard", source: "command test" }),
       ).toMatchObject({ kind: "written" });
@@ -285,22 +345,28 @@ it("installed memory tools traverse application consent, isolate profiles and re
         await plugins.invokePluginCommand({
           attachmentId: "memory-panel",
           command: { registrationId: remove.registrationId, expectedRevision: remove.revision },
-          profileId: "a",
+          profileId: "envelopes",
           expectedConfigRevision: snapshot.snapshot.configRevision,
           submissionId: "memory-delete",
           arguments: { text: "temporary" },
         }),
       ).toMatchObject({ status: "admitted" });
+      const removed = await invoked.mock.results.at(-1)?.value.completed;
+      expect(removed, JSON.stringify(removed)).toMatchObject({ status: "completed" });
       expect(await turn("memory.read", { id: "temporary" })).toMatchObject({
         value: { record: null },
       });
     } finally {
+      invoked.mockRestore();
       await unsubscribe();
     }
+    await peer.selectProfile("a");
     expect(await turn("memory.search", { query: "tea", limit: 8 })).toMatchObject({
       value: { records: [{ id: "favorite" }] },
     });
-    expect(new Set(approvals)).toEqual(new Set(["memory.write", "memory.read", "memory.search"]));
+    expect(new Set(approvals)).toEqual(
+      new Set(["memory.write", "memory.read", "memory.search", "memory.delete"]),
+    );
     for (const id of ["large-a", "large-b", "large-c"])
       expect(
         await turn("memory.write", { id, text: "x".repeat(6000), source: "large search" }),
@@ -318,6 +384,36 @@ it("installed memory tools traverse application consent, isolate profiles and re
     expect(await turn("memory.read", { id: "large-c" })).toMatchObject({
       value: { record: { text: "x".repeat(6000) } },
     });
+    for (const id of ["large-a", "large-b", "large-c"])
+      expect(await turn("memory.delete", { id })).toMatchObject({ existed: true });
+    // Keep the capacity workload out of the lifecycle journey's accumulated model transcript.
+    await peer.selectProfile("b");
+    await install();
+    for (let index = 0; index < 7; index++)
+      expect(
+        await turn("memory.write", {
+          id: `capacity-${index}`,
+          text: "c".repeat(8000),
+          source: "capacity",
+        }),
+      ).toMatchObject({ kind: "written" });
+    expect(
+      JSON.stringify(
+        await turn("memory.write", {
+          id: "capacity-overflow",
+          text: "c".repeat(8000),
+          source: "capacity",
+        }),
+      ),
+    ).toContain("headroom");
+    expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
+      value: { record: { text: "c".repeat(8000) } },
+    });
+    expect(await turn("memory.delete", { id: "capacity-6" })).toMatchObject({ existed: true });
+    expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
+      value: { record: null },
+    });
+    await peer.selectProfile("a");
     detach();
     await client.close();
     await app.close();
@@ -362,6 +458,17 @@ it("installed memory tools traverse application consent, isolate profiles and re
     expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
       value: { record: { text: "green tea" } },
     });
+    await peer.selectProfile("envelopes");
+    await install(updated);
+    expect(await turn("memory.read", { id: "large-f" })).toMatchObject({
+      value: { record: { text: "x".repeat(6000) } },
+    });
+    await peer.selectProfile("b");
+    await install(updated);
+    expect(await turn("memory.read", { id: "capacity-5" })).toMatchObject({
+      value: { record: { text: "c".repeat(8000) } },
+    });
+    await peer.selectProfile("a");
     expect(await plugins.removePlugin("local:sypi-memory", "memory", "drain", true)).toMatchObject({
       status: "removed",
     });

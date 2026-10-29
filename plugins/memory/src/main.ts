@@ -22,12 +22,32 @@ const pending = new Map<
 let serial = 0;
 let instanceId: string | undefined;
 let hostLimits: PluginHostLimits | undefined;
-const send = (frame: PluginHostEnvelope) => process.stdout.write(`${JSON.stringify(frame)}\n`);
+const send = (frame: PluginHostEnvelope) => {
+  const encoded = `${JSON.stringify(frame)}\n`;
+  if (Buffer.byteLength(encoded) > (hostLimits?.frameBytes ?? 65536))
+    throw new Error("Memory publication exceeds host frame envelope");
+  process.stdout.write(encoded);
+};
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ) =>
   new Promise<PluginHostMethodMap[M]["result"]>((resolve, reject) => {
+    try {
+      encodePluginHostFrame(
+        { jsonrpc: "2.0", id: `p:memory-${serial + 1}`, method, params } as PluginHostRequest,
+        {
+          direction: "plugin-to-host",
+          protocol: { major: 1, minor: 1 },
+          features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+          contributionMode,
+          limits: hostLimits,
+        },
+      );
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error(String(error)));
+      return;
+    }
     const id = `p:memory-${++serial}`;
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -225,7 +245,33 @@ initialized = (async () => {
   if (described.status !== "described") throw new Error(described.reason);
   const view = described.results.at(-1);
   if (!view) throw new Error("Missing memory view registration");
-  consumer = new MemoryConsumer(handshake.instance, request, view);
+  consumer = new MemoryConsumer(handshake.instance, request, view, (effect) => {
+    try {
+      encodePluginHostFrame(
+        {
+          jsonrpc: "2.0",
+          id: `p:memory-${serial + 1}`,
+          method: "host.effect.admit",
+          params: {
+            instanceId: handshake.instance.instanceId,
+            occurrenceId: "x".repeat(256),
+            remainingMs: 5000,
+            effect,
+          },
+        },
+        {
+          direction: "plugin-to-host",
+          protocol: { major: 1, minor: 1 },
+          features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+          contributionMode,
+          limits: hostLimits,
+        },
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  });
 })();
 void initialized.catch((error) => {
   diagnostic(error);
