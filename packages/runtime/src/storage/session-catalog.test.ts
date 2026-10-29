@@ -60,7 +60,9 @@ it("session metadata upgrades version seven without changing execution or conver
     let records: Record<string, SQLOutputValue>[];
     try {
       // The seven-format fixture retains the unchanged execution/conversation schema and real rows.
-      old.exec("DROP INDEX conversation_records_display_sequence_v9");
+      old.exec(
+        "DROP INDEX conversation_records_display_sequence_v9; DROP INDEX conversation_records_display_anchor_v9",
+      );
       old.exec(
         "DROP TABLE session_catalogue_v1; DELETE FROM journal_meta WHERE key = 'session_catalogue_revision'; UPDATE journal_meta SET value = 'journal-candidate-v7-child-work' WHERE key = 'format'",
       );

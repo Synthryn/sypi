@@ -83,6 +83,7 @@ const CATALOG_FORMAT = "journal-candidate-v8-session-catalogue";
 const HISTORY_FORMAT = "journal-candidate-v9-history-paging";
 const JOURNAL_SCHEMA_VERSION = 9;
 const HISTORY_INDEX = "conversation_records_display_sequence_v9";
+const HISTORY_ANCHOR_INDEX = "conversation_records_display_anchor_v9";
 const LATEST_ADMISSION_INDEX = "journal_submissions_session_latest_v1";
 
 /** Reuse journal_meta's format gate: binary rollback never authorizes a store downgrade. */
@@ -166,6 +167,11 @@ export function upgradeJournalSchema(database: Database): void {
       ON conversation_records_v1(runtime_id, history_id, session_id, profile_id,
         (printf('%03d', length(sequence)) || sequence))
       WHERE kind IN ('user-message', 'assistant-message')`);
+    // Resolves a page anchor by submission and kind without scanning the session. Not partial:
+    // SQLite cannot prove `kind = 'user-message'` implies a partial `kind IN (...)` clause.
+    database.exec(`CREATE INDEX ${HISTORY_ANCHOR_INDEX}
+      ON conversation_records_v1(runtime_id, history_id, session_id, profile_id, submission_id,
+        kind, length(sequence), sequence)`);
     database.exec(`UPDATE journal_meta SET value = '${HISTORY_FORMAT}' WHERE key = 'format'`);
   });
 }
@@ -1773,11 +1779,12 @@ export function readConversationHistoryPage(
   if (!present) return { entries: [], before: null, from };
   if (command.beforeMessageId !== undefined) {
     const user = command.beforeMessageId.startsWith("user-");
+    // INDEXED BY keeps the plan independent of statistics; v9 schema validation guarantees it.
     const row = database
       .prepare(
-        `SELECT sequence FROM conversation_records_v1
+        `SELECT sequence FROM conversation_records_v1 INDEXED BY ${HISTORY_ANCHOR_INDEX}
        WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ?
-         AND submission_id = ? AND kind = ?
+         AND submission_id = ? AND kind = '${user ? "user-message" : "assistant-message"}'
        ORDER BY length(sequence), sequence LIMIT 1`,
       )
       .get(
@@ -1786,7 +1793,6 @@ export function readConversationHistoryPage(
         identity.sessionId,
         profileId,
         command.beforeMessageId.slice(user ? 5 : 10),
-        user ? "user-message" : "assistant-message",
       ) as { sequence: string } | undefined;
     if (!row) throw new Error("history anchor unavailable");
     before = { sequence: row.sequence, end: null };
@@ -2857,7 +2863,11 @@ async function openDatabase(
       ...SESSION_CATALOG_SCHEMA_OBJECTS,
     ];
     const catalogSchema = isExactSchema(objects, catalogSchemaObjects);
-    const historySchema = isExactSchema(objects, [...catalogSchemaObjects, HISTORY_INDEX]);
+    const historySchema = isExactSchema(objects, [
+      ...catalogSchemaObjects,
+      HISTORY_INDEX,
+      HISTORY_ANCHOR_INDEX,
+    ]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
         | { readonly journal_mode: string }

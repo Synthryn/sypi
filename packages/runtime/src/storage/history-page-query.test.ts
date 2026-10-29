@@ -41,6 +41,7 @@ it("migrates display-only history seeks without rewriting records and bounds too
       .prepare("SELECT * FROM conversation_records_v1 ORDER BY sequence")
       .all();
     database.exec(`DROP INDEX conversation_records_display_sequence_v9;
+      DROP INDEX conversation_records_display_anchor_v9;
       UPDATE journal_meta SET value = 'journal-candidate-v8-session-catalogue' WHERE key = 'format'`);
     const interrupted = new Proxy(database, {
       get(target, key) {
@@ -78,6 +79,7 @@ it("migrates display-only history seeks without rewriting records and bounds too
         .get(),
     ).toMatchObject({ count: 33 });
     const plans: string[][] = [];
+    const anchorPlans: string[][] = [];
     let examined = 0;
     database.function("history_visit", () => {
       examined++;
@@ -87,6 +89,16 @@ it("migrates display-only history seeks without rewriting records and bounds too
       get(target, key) {
         if (key === "prepare")
           return (sql: string) => {
+            if (sql.includes("SELECT sequence FROM conversation_records_v1")) {
+              const statement = target.prepare(sql);
+              return {
+                get(...args: (string | number | null)[]) {
+                  const plan = target.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args);
+                  anchorPlans.push(plan.map((row) => String(row["detail"])));
+                  return statement.get(...args);
+                },
+              };
+            }
             if (!sql.includes("FROM conversation_records_v1 AS records"))
               return target.prepare(sql);
             return {
@@ -127,6 +139,23 @@ it("migrates display-only history seeks without rewriting records and bounds too
       expect(plan.some((line) => /SCAN|TEMP B-TREE/u.test(line))).toBe(false);
       expect(plan.join(" ")).toMatch(before ? /<expr>[<?]/u : /SEARCH/u);
     }
+    // The client's first request is anchored on a captured message; resolving it must seek too.
+    examined = 0;
+    const anchored = readConversationHistoryPage(observed, {
+      type: "conversation-history-page",
+      identity,
+      profileId: "profile",
+      before: null,
+      beforeMessageId: "user-request",
+      limit: 8,
+    });
+    expect(anchored.entries.length).toBeLessThanOrEqual(8);
+    expect(examined).toBeLessThanOrEqual(9);
+    const anchorPlan = (anchorPlans.at(-1) ?? []).join(" | ");
+    expect(anchorPlan).toMatch(
+      /SEARCH conversation_records_v1 USING (?:COVERING )?INDEX conversation_records_display_anchor_v9 /u,
+    );
+    expect(anchorPlan).not.toMatch(/SCAN|TEMP B-TREE/u);
   } finally {
     database.close();
     rmSync(root, { recursive: true, force: true });
