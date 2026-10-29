@@ -33,6 +33,7 @@ import {
   mcpCredentialFailure,
   supportsBearerToken,
 } from "./credential-controls.ts";
+import { replaceBearerTokenController } from "./bearer-token-input.ts";
 
 export interface McpEditorIdentity {
   readonly profileId: string;
@@ -98,7 +99,8 @@ export function createMcpSettingsEditor(options: {
   let contextGeneration = 0;
   let contextHistory: McpContextHistory | undefined;
   const serverId = new TextInputController({ maxLength: 128 });
-  const bearerToken = new TextInputController({ maxLength: 16_384 });
+  let bearerToken = replaceBearerTokenController();
+  let bearerTokenGeneration = 0;
   let credentialStored: boolean | undefined;
   let credentialSequence = 0;
   const listId = allocateNodeId();
@@ -118,6 +120,7 @@ export function createMcpSettingsEditor(options: {
     contexts: allocateNodeId(),
     protocol: allocateNodeId(),
     saveToken: allocateNodeId(),
+    token: allocateNodeId(),
     removeToken: allocateNodeId(),
   };
   const scopeIds = {
@@ -232,7 +235,13 @@ export function createMcpSettingsEditor(options: {
   function clearToken(): void {
     credentialSequence++;
     credentialStored = undefined;
-    bearerToken.setValue("");
+    discardToken();
+  }
+  function discardToken(): void {
+    unsubscribeBearerToken();
+    bearerToken = replaceBearerTokenController(bearerToken);
+    bearerTokenGeneration++;
+    unsubscribeBearerToken = bearerToken.subscribe(() => app.invalidate());
   }
   async function readCredentialStatus(): Promise<void> {
     const controls = options.credentials;
@@ -517,6 +526,8 @@ export function createMcpSettingsEditor(options: {
                       : "no token"}
                 </Text>
                 <SecretInput
+                  key={bearerTokenGeneration}
+                  id={controlIds.token}
                   label="HTTPS bearer token"
                   controller={bearerToken}
                   disabled={!available() || busy}
@@ -641,8 +652,9 @@ export function createMcpSettingsEditor(options: {
   });
   const source = createControllerSource({
     source: app,
-    controllers: { serverId, selection, bearerToken },
+    controllers: { serverId, selection },
   });
+  let unsubscribeBearerToken = bearerToken.subscribe(() => app.invalidate());
   const unsubscribe = serverId.subscribe(() => {
     clearToken();
     void readCredentialStatus();
@@ -818,7 +830,7 @@ export function createMcpSettingsEditor(options: {
     } catch (error) {
       if (current(identity, token)) status = mcpCredentialFailure(error);
     } finally {
-      if (current(identity, token)) bearerToken.setValue("");
+      if (current(identity, token)) discardToken();
       if (current(identity, token)) {
         busy = false;
         app.invalidate();
@@ -921,10 +933,10 @@ export function createMcpSettingsEditor(options: {
     dispose: () => {
       if (disposed) return;
       closeContext();
-      clearToken();
       disposed = true;
       sequence++;
       unsubscribe();
+      unsubscribeBearerToken();
       source.dispose();
       serverId.dispose();
       selection.dispose();

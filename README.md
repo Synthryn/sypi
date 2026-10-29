@@ -1459,7 +1459,8 @@ then **Enable preference** and **Save**. Existing profiles can also use the trus
 For an HTTPS server, enter a bearer token in the masked **HTTPS bearer token**
 field and choose **Save token** to set or replace it. Blank input does not remove
 a token; choose **Remove token** explicitly. The field clears when submitted,
-on server/profile changes and on dismissal. Only **token stored** / **no token**
+on server/profile changes and on dismissal, discarding its edit history so Undo
+cannot restore a previous token. Only **token stored** / **no token**
 is read back; unavailable status is not treated as an absent token. Credential
 changes are immediate and separate from profile drafts and **Save**.
 Use **Connect** explicitly afterwards. Authentication failures (401/403) and TLS
