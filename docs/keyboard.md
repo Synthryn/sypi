@@ -21,6 +21,11 @@ normal focused-button activation of **Send** remain available. Pasting or
 expanding and collapsing a long draft never submits it. The choice is local to
 that UI launch; it does not persist to profiles or change later launches.
 
+In Full and Minimal, incoming assistant text and terminal resizes preserve the
+message draft, caret and selection. Large multiline Unicode pastes remain drafts;
+slash-looking lines inside pasted notes do not execute commands. Expanding the
+draft does not send it; one explicit submission sends the complete draft once.
+
 ## Composer height
 
 `--composer-max-rows 6` lets the message editor grow to at most six rows before

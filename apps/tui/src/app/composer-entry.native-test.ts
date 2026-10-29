@@ -219,6 +219,72 @@ for (const presentation of ["full", "minimal"] as const) {
     }
   });
 
+  void test(`${presentation} shell composer keeps native caret and selection through repeated streaming resizes`, async () => {
+    const current = fixture(presentation);
+    try {
+      await current.idle();
+      await current.focus();
+      const text = "Notes 資料 👩🏽‍💻 e\u0301\nsecond line\nthird line";
+      assert.equal((await current.renderer.user.paste(text)).ok, true);
+      await current.idle();
+      assert.equal(
+        (await current.renderer.user.keyboard({ key: "Home", modifiers: ["ctrl"] })).ok,
+        true,
+      );
+      assert.equal(
+        (await current.renderer.user.keyboard({ key: "ArrowRight", modifiers: ["shift"] })).ok,
+        true,
+      );
+      await current.idle();
+      const selected = current.shell.draft.snapshot;
+      assert.deepEqual([selected.selectionStart, selected.selectionEnd], [0, 1]);
+      for (const viewport of [
+        { columns: 58, rows: 28 },
+        { columns: 120, rows: 44 },
+        { columns: 42, rows: 24 },
+        { columns: 100, rows: 40 },
+      ]) {
+        current.shell.updateSnapshot(
+          capture("history-1", "generation-1", `Streaming at ${viewport.columns} columns`).snapshot,
+        );
+        assert.equal((await current.renderer.user.resize(viewport)).ok, true);
+        await current.idle();
+        const after = current.shell.draft.snapshot;
+        assert.deepEqual(
+          [after.value, after.cursor, after.selectionStart, after.selectionEnd],
+          [selected.value, selected.cursor, selected.selectionStart, selected.selectionEnd],
+        );
+        assert.equal(
+          current.renderer.screen.queryFocused(),
+          current.renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
+        );
+        assert.match(current.renderer.screen.captureText(), /Streaming at/u);
+        assert.deepEqual(current.sent, []);
+      }
+      assert.equal((await current.renderer.user.text("替")).ok, true);
+      await current.idle();
+      const edited = current.shell.draft.snapshot.value;
+      assert.equal(
+        edited,
+        text.replace("Notes", "替otes"),
+        "typing replaces the preserved selection",
+      );
+      assert.equal((await current.renderer.user.keyboard({ key: "Enter" })).ok, true);
+      await current.idle();
+      assert.equal(current.sent.length, 1, "one native Enter makes exactly one client call");
+      const frame = current.sent[0];
+      const pending = current.pending[0];
+      assert.ok(frame);
+      assert.ok(pending);
+      assert.equal(request(frame).payload.text, edited);
+      pending.resolve();
+      await current.idle();
+      assert.equal(current.sent.length, 1, "settlement must not replay the explicit submission");
+    } finally {
+      current.dispose();
+    }
+  });
+
   void test(`${presentation} shell composer retains failed unknown and stale admissions without replay or draft clearing`, async () => {
     const current = fixture(presentation);
     try {
@@ -625,7 +691,9 @@ for (const presentation of ["full", "minimal"] as const) {
 function composerWorkspace(
   presentationMode: "full" | "minimal",
   preferences: Pick<WorkspaceUiOptions, "submitKey" | "composerHeight"> = {},
-  overrides: Partial<Pick<ClientWorkspaceOptions, "sendFrame" | "nextDestinationForProfile">> = {},
+  overrides: Partial<
+    Pick<ClientWorkspaceOptions, "sendFrame" | "nextDestinationForProfile" | "pluginClient">
+  > = {},
 ) {
   const initial = capture();
   const catalog = new ProfileDraftCatalog({
@@ -686,6 +754,131 @@ function composerWorkspace(
     actions: workspace.actions,
   });
   return { workspace, renderer, sent };
+}
+
+for (const presentation of ["full", "minimal"] as const) {
+  void test(`${presentation} workspace large Unicode paste stays literal during streaming and sends once`, async () => {
+    const invoked: unknown[] = [];
+    const { workspace, renderer, sent } = composerWorkspace(
+      presentation,
+      { submitKey: "enter" },
+      {
+        pluginClient: {
+          subscribeContributions: async (_params, listener) => {
+            listener({
+              snapshot: {
+                identity: {
+                  runtimeId: "runtime-1",
+                  historyId: "history-1",
+                  sessionId: "session-1",
+                },
+                cursor: { streamId: "composer-commands", sequence: "1" },
+                registryRevision: "registry-1",
+                configRevision: "revision-1",
+                records: [
+                  {
+                    key: {
+                      origin: "fixture",
+                      packageId: "review",
+                      contributionId: "review",
+                      generation: "generation-1",
+                    },
+                    package: {
+                      origin: "fixture",
+                      id: "review",
+                      digest: "review",
+                      version: { major: 1, minor: 0, patch: 0 },
+                    },
+                    registrationId: "review-command",
+                    revision: "review-1",
+                    state: "eligible",
+                    descriptor: {
+                      kind: "command",
+                      contributionId: "review",
+                      name: "review",
+                      description: "Review pasted text",
+                      placement: { surface: "command-palette", position: 0 },
+                      handler: {
+                        id: "review",
+                        inputContract: "json-v1",
+                        outputContract: "json-v1",
+                      },
+                    },
+                  },
+                ],
+                deliveries: [],
+              },
+              viewBindings: [],
+            });
+            return async () => {};
+          },
+          invokePluginCommand: async (params) => {
+            invoked.push(params);
+            return {
+              status: "admitted",
+              operationId: "review-operation",
+              invocationId: "review-invocation",
+            };
+          },
+          pluginViewAction: async () => assert.fail("paste must not invoke a plugin view"),
+        },
+      },
+    );
+    const text = "資料 👩🏽‍💻 e\u0301 — pasted notes\n/review never execute pasted lines\n".repeat(64);
+    try {
+      await renderer.user.idle();
+      const showSession = workspace.actions["workspace.session"];
+      assert.ok(showSession);
+      await showSession();
+      await renderer.user.idle();
+      assert.equal(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Message input" }),
+          )
+        ).ok,
+        true,
+      );
+      assert.equal((await renderer.user.paste(text)).ok, true);
+      await renderer.user.idle();
+      assert.ok(renderer.screen.getByRole("button", { name: "Expand message draft" }));
+      assert.deepEqual(sent, []);
+      assert.deepEqual(invoked, []);
+      for (const columns of [58, 100, 42, 120]) {
+        const next = capture("history-1", "generation-1", `Streaming at ${columns} columns`);
+        workspace.updateSnapshot(next.snapshot, next.frame, undefined, undefined);
+        assert.equal((await renderer.user.resize({ columns, rows: 40 })).ok, true);
+        await renderer.user.idle();
+        assert.match(renderer.screen.captureText(), /Streaming at/u);
+        assert.ok(renderer.screen.getByRole("button", { name: "Expand message draft" }));
+        assert.deepEqual(sent, []);
+        assert.deepEqual(invoked, [], "slash-looking pasted lines are not command invocations");
+      }
+      assert.equal(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("button", { name: "Expand message draft" }),
+          )
+        ).ok,
+        true,
+      );
+      await renderer.user.idle();
+      assert.deepEqual(sent, [], "expanding a paste must not submit");
+      assert.equal(
+        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "send" }))).ok,
+        true,
+      );
+      await renderer.user.idle();
+      assert.equal(sent.length, 1, "one explicit Send makes exactly one client call");
+      const frame = sent[0];
+      assert.ok(frame);
+      assert.equal(request(frame).payload.text, text);
+      assert.deepEqual(invoked, []);
+    } finally {
+      assert.equal(renderer.dispose().ok, true);
+      workspace.source.dispose();
+    }
+  });
 }
 
 void test("submission key option reaches both presentation composers", async () => {
