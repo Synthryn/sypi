@@ -225,6 +225,7 @@ void test("portable command and view detach while draft session and narrow actio
     catalog.openDraft("portable-workspace", "work");
     const decisions: string[] = [];
     const stops: unknown[] = [];
+    const historyRefreshes: string[] = [];
     const workspace = createClientWorkspace({
       initialSnapshotFrame: frame,
       initialSnapshot: {
@@ -286,7 +287,7 @@ void test("portable command and view detach while draft session and narrow actio
       profilePeer: createProfileEditorPeer(catalog, "portable-workspace"),
       sendFrame: async () => {},
       requestResync: (reason) => {
-        throw new Error(reason);
+        historyRefreshes.push(reason);
       },
     });
     const renderer = testRender(workspace.source, {
@@ -310,6 +311,7 @@ void test("portable command and view detach while draft session and narrow actio
     try {
       await renderer.user.idle();
       assert.equal(subscriptions, 1);
+      assert.deepEqual(historyRefreshes, ["plugin-history-changed"]);
       const draft = catalog.getDraft("portable-workspace", "work");
       assert.ok(draft);
       await click("textbox", "Message input");
@@ -769,6 +771,7 @@ void test("portable command and view detach while draft session and narrow actio
         assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
         await renderer.user.idle();
       }
+      assert.deepEqual(historyRefreshes, ["plugin-history-changed", "plugin-history-changed"]);
       workspace.disconnect();
       await renderer.user.idle();
       assert.equal(unsubscriptions, 1);

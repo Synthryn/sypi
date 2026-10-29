@@ -1263,6 +1263,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           const next = replacement.snapshot.cursor;
           if (prior?.streamId === next.streamId && BigInt(prior.sequence) > BigInt(next.sequence))
             return;
+          const previousDeliveries = contributionReplacement?.snapshot.deliveries;
+          const historyChanged =
+            replacement.snapshot.deliveries.length !== (previousDeliveries?.length ?? 0) ||
+            replacement.snapshot.deliveries.some(
+              (item, index) => item.deliveryId !== previousDeliveries?.[index]?.deliveryId,
+            );
           clearPortableViews();
           contributionReplacement = replacement;
           globalSearch?.updateCommands();
@@ -1286,6 +1292,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           portableSubscriptions = portableViews.map((instance) =>
             instance.source.subscribe(invalidate),
           );
+          // Session snapshots project retained plugin content through the generic transcript.
+          if (historyChanged) options.requestResync("plugin-history-changed");
           invalidate();
         },
         () => {

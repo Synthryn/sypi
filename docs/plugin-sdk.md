@@ -122,6 +122,17 @@ Existing command, observer, controller, portable view, configuration, workflow,
 reviewer and navigation families retain their separate feature requirements.
 Unknown required features refuse activation, not silently downgrade authority.
 
+Portable publications retain a read-only text rendering in session history, including
+the producing package/version, digest and execution provenance. History does not
+invoke plugins or retain callback/action handles; disabling or removing a package
+withdraws its live controls but not its saved content. The generic TUI transcript
+shows these entries as saved plugin output. Per session, the latest 32 publications
+are retained, each capped at 4096 characters (with a truncation marker); older
+publications fall out of this bounded display history. Existing records from before
+this capture path are not reconstructed by executing a plugin.
+Unknown or malformed saved display records are ignored rather than interpreted as
+live contributions; private-file ownership and access checks still apply.
+
 ### Supervised rich views
 
 A portable `view` descriptor and its published `PublicView` may include

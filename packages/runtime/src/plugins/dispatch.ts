@@ -1012,6 +1012,13 @@ export class PluginPresentationBackend implements EffectBackend {
     { readonly registrationRevision: string; readonly presentation: PresentationDelivery }
   >();
   private readonly listeners = new Set<() => void>();
+  private readonly deliveryListeners = new Set<(delivery: PresentationDelivery) => void>();
+  subscribeDelivery(listener: (delivery: PresentationDelivery) => void): () => void {
+    this.deliveryListeners.add(listener);
+    return () => {
+      this.deliveryListeners.delete(listener);
+    };
+  }
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -1144,15 +1151,18 @@ export class PluginPresentationBackend implements EffectBackend {
                   scope: { ...delivery.view.scope, viewRevision: revision },
                 },
               };
+        const presentation: PresentationDelivery = {
+          deliveryId,
+          registrationId: effect.registrationId,
+          revision,
+          occurrence: structuredClone(occurrence),
+          delivery: captured,
+        };
+        // Retain inert history before acknowledging delivery or exposing live handles.
+        for (const listener of this.deliveryListeners) listener(presentation);
         this.records.set(key, {
           registrationRevision: record.revision,
-          presentation: {
-            deliveryId,
-            registrationId: effect.registrationId,
-            revision,
-            occurrence: structuredClone(occurrence),
-            delivery: captured,
-          },
+          presentation,
         });
         for (const listener of this.listeners) queueMicrotask(listener);
         return { deliveryId, revision, status: "accepted" };

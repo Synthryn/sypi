@@ -302,7 +302,7 @@ import type {
   ContributionMode,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
-import { AttachmentContributions } from "./plugin-contributions.ts";
+import { AttachmentContributions, retainContribution } from "./plugin-contributions.ts";
 import { parsePublicRequest } from "../../../protocol/src/public-session-contract.ts";
 import {
   PrivatePluginManagement,
@@ -2155,6 +2155,18 @@ export async function startPrivateRuntimeApplication(
           ).find((item) => item.scope.submissionId === submissionId)?.scope;
           return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
         })
+        .concat(
+          viewStore
+            .loadContributions(session.identity)
+            .filter((item) => item.profileId === session.profile.id)
+            .map((item) => ({
+              id: `plugin-${item.deliveryId}`,
+              kind: "tool" as const,
+              status: "completed" as const,
+              title: `plugin · ${item.pluginId}@${item.packageVersion} (saved)`,
+              content: item.content,
+            })),
+        )
         .slice(-MAX_HISTORY_ENTRIES),
       ...(onboarding ? { onboarding } : {}),
       ...(snapshot.savedSidebar.state.status !== "unavailable" &&
@@ -2304,6 +2316,7 @@ export async function startPrivateRuntimeApplication(
         options.pluginRoute.contributions.mode,
         pluginConfigRevision,
         pluginLayout,
+        (delivery) => retainContribution(views, delivery),
       )
     : undefined;
   const durableJournal = { ...journal, conversation: { ...journal.conversation } };
@@ -2465,6 +2478,7 @@ export async function startPrivateRuntimeApplication(
               managedPlugins.contributions.mode,
               pluginConfigRevision,
               pluginLayout,
+              (delivery) => retainContribution(views, delivery),
             );
             setPluginLifecycle(active);
             if (active)

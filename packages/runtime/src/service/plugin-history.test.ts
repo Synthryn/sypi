@@ -1,0 +1,215 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
+import type { ContributionDescriptor } from "../../../protocol/src/plugin-contribution-contract.ts";
+import { ContributionRegistry } from "../plugins/contribution-registry.ts";
+import { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
+import { PluginGenerationRegistry } from "../plugins/generations.ts";
+import { PluginEventPublisher } from "../plugins/hooks.ts";
+import { portableContributionMode } from "../plugins/runtime.ts";
+import { openSessionViewStore } from "../storage/session-views.ts";
+import { startPrivateRuntimeApplication, type PrivateRuntimeSnapshot } from "./application.ts";
+
+it("removed portable panels remain readable in production session history without action handles", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugin-history-")));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  const mode = portableContributionMode;
+  const registry = new ContributionRegistry("history", mode);
+  const dispatcher = new PluginCommandDispatcher(registry, new PluginGenerationRegistry());
+  const presentation = new PluginPresentationBackend(registry, mode, () => true);
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    pluginRoute: {
+      dispatcher,
+      events: new PluginEventPublisher(),
+      contributions: { presentation, mode },
+      authenticateAttachment: () => true,
+      permissions: () => ["presentation.publish"],
+    },
+  });
+  const client = await connectPrivateLocalService({
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+    clientInstanceId: "history-reader",
+  });
+  const callback = vi.spyOn(dispatcher, "viewAction");
+  const invoke = vi.spyOn(dispatcher, "invoke");
+  try {
+    const snapshot = async () => {
+      const response = parseRpcEnvelope(
+        await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
+      );
+      if (response.kind !== "response" || !("result" in response)) throw new Error("open failed");
+      return response.result as unknown as PrivateRuntimeSnapshot;
+    };
+    const opened = await snapshot();
+    const replay = replayEventProjection(new TextEncoder().encode(opened.frame), []);
+    if (replay.status !== "applied") throw new Error("invalid session projection");
+    const identity = replay.projection.identity;
+    const instance = {
+      runtimeId: identity.runtimeId,
+      instanceId: "publisher",
+      profileId: opened.profile.id,
+      configRevision: "config",
+      generation: "generation",
+      stateNamespace: "state",
+      package: {
+        origin: "fixture",
+        id: "portable",
+        digest: "digest",
+        version: { major: 1, minor: 0, patch: 0 },
+      },
+    };
+    const owner = {
+      instanceId: instance.instanceId,
+      generation: instance.generation,
+      package: instance.package,
+    };
+    const descriptor: ContributionDescriptor = {
+      kind: "view",
+      contributionId: "report",
+      viewId: "report",
+      placement: { surface: "session-panel", position: 0 },
+      requiredInteractions: ["text", "group", "button"],
+      fallback: { kind: "text", text: "Completed portable report" },
+      root: {
+        kind: "group",
+        nodeId: "report",
+        label: "Report",
+        children: [
+          { kind: "text", nodeId: "body", text: "Readable result from a removed plugin" },
+          { kind: "button", nodeId: "continue", label: "Continue" },
+        ],
+      },
+      actionHandler: { id: "callback", inputContract: "json-v1", outputContract: "json-v1" },
+    };
+    expect(
+      registry.describe(owner, [descriptor], {
+        instanceId: instance.instanceId,
+        expectedRegistryRevision: registry.revision,
+        mutations: [{ kind: "add", descriptor }],
+      }).status,
+    ).toBe("described");
+    const record = registry.discover()[0];
+    if (!record) throw new Error("missing registration");
+    const view = {
+      target: { identity, operationId: "operation" },
+      execution: {
+        profileId: instance.profileId,
+        configRevision: "config",
+        generation: instance.generation,
+        runId: "run",
+      },
+      scope: {
+        pluginId: "portable",
+        pluginGeneration: instance.generation,
+        viewId: "report",
+        viewRevision: "template",
+      },
+      requiredInteractions: descriptor.requiredInteractions,
+      fallback: descriptor.fallback,
+      root: descriptor.root,
+    };
+    const prepared = await presentation.prepare(
+      {
+        kind: "presentation.publish",
+        registrationId: record.registrationId,
+        expectedRevision: record.revision,
+        delivery: { kind: "panel", view },
+      },
+      {
+        occurrence: {
+          instance,
+          identity,
+          operationId: "operation",
+          runId: "run",
+          deadline: 10000,
+          purpose: "invocation",
+          admittedConfig: { secret: "not presentation history" },
+          permissionMode: "declared",
+          permissionCeiling: ["presentation.publish"],
+          requestedCapabilities: ["presentation.publish"],
+          registryLease: "lease",
+        },
+        occurrenceId: "occurrence",
+        actionId: "live-action",
+        actionRevision: "revision",
+        signal: new AbortController().signal,
+        deadline: 10000,
+        assertCurrent() {},
+      },
+    );
+    expect(await prepared.dispatch()).toMatchObject({ status: "accepted" });
+    const published = presentation.snapshot()[0];
+    if (!published || published.delivery.kind !== "panel") throw new Error("missing panel");
+    registry.detachOwner(owner);
+    expect(presentation.snapshot()).toEqual([]);
+    // Historical declarations cannot make an old action live again, even with its exact target.
+    const refused = parseRpcEnvelope(
+      await client.sendFrame(
+        encodeRpcRequest("client.view.action", "stale-action", {
+          attachmentId: "history-attachment",
+          target: { ...view.target, identity: { ...identity } },
+          execution: view.execution,
+          scope: published.delivery.view.scope,
+          nodeId: "continue",
+          actionId: "live-action",
+          actionNonce: "old-secret",
+          value: { kind: "press" },
+        }),
+      ),
+    );
+    expect(refused).toMatchObject({
+      kind: "response",
+      error: {
+        code: -32010,
+        message: "private runtime request failed without changing caller authority",
+      },
+    });
+    const history = (await snapshot()).transcript.filter((entry) => entry.id.startsWith("plugin-"));
+    expect(history).toEqual([
+      {
+        id: `plugin-${published.deliveryId}`,
+        kind: "tool",
+        status: "completed",
+        title: "plugin · portable@1.0.0 (saved)",
+        content:
+          "Completed portable report\nReport\nReadable result from a removed plugin\nContinue",
+      },
+    ]);
+    expect(JSON.stringify(history)).not.toMatch(
+      /actionId|actionNonce|callback|not presentation history/,
+    );
+    const store = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    expect(store.loadContributions(identity)).toMatchObject([
+      {
+        pluginOrigin: "fixture",
+        pluginId: "portable",
+        packageDigest: "digest",
+        packageVersion: "1.0.0",
+        profileId: opened.profile.id,
+        generation: "generation",
+        configRevision: "config",
+        operationId: "operation",
+        runId: "run",
+        content: history[0]?.content,
+      },
+    ]);
+    expect(callback).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  } finally {
+    callback.mockRestore();
+    invoke.mockRestore();
+    await client.close();
+    await application.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 10000);

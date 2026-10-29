@@ -17,6 +17,46 @@ import type {
   PresentationDelivery,
 } from "../plugins/dispatch.ts";
 
+import type { SessionViewStore } from "../storage/session-views.ts";
+
+export function retainContribution(store: SessionViewStore, item: PresentationDelivery): void {
+  const { occurrence, delivery } = item;
+  if (!occurrence.identity) throw new Error("presentation history requires a session");
+  const parts: string[] = [];
+  if (delivery.kind === "notification") parts.push(delivery.text);
+  else {
+    parts.push(delivery.view.fallback.text);
+    const visit = (node: PublicView["root"]) => {
+      if (node.kind === "text") parts.push(node.text);
+      else {
+        parts.push(node.label);
+        if (node.kind === "group") node.children.forEach(visit);
+        else if (node.kind === "input") parts.push(node.value);
+        else if (node.kind === "choice") parts.push(...node.options.map((option) => option.label));
+      }
+    };
+    visit(delivery.view.root);
+    if (delivery.view.rich) {
+      parts.push(delivery.view.rich.columns.join(" | "));
+      parts.push(...delivery.view.rich.rows.map((row) => row.join(" | ")));
+    }
+  }
+  const text = [...new Set(parts)].join("\n");
+  const version = occurrence.instance.package.version;
+  store.saveContribution(occurrence.identity, {
+    deliveryId: item.deliveryId,
+    profileId: occurrence.instance.profileId,
+    pluginOrigin: occurrence.instance.package.origin,
+    pluginId: occurrence.instance.package.id,
+    packageDigest: occurrence.instance.package.digest,
+    packageVersion: `${version.major}.${version.minor}.${version.patch}`,
+    generation: occurrence.instance.generation,
+    configRevision: occurrence.configRevision ?? occurrence.instance.configRevision,
+    operationId: occurrence.operationId,
+    runId: occurrence.runId,
+    content: text.length <= 4096 ? text : `${text.slice(0, 4096 - 15)}\n[truncated]`,
+  });
+}
 /** Live handles never enter persistence or replay; each replacement fences its predecessor. */
 export class AttachmentContributions {
   private readonly attachments = new Map<
@@ -49,6 +89,7 @@ export class AttachmentContributions {
     mode: ContributionMode,
     configRevision: (connectionId: string, profileId: string) => string,
     layout: (connectionId: string, profileId: string) => readonly PluginSlotSelection[] = () => [],
+    retain: (delivery: PresentationDelivery) => void = () => {},
   ) {
     this.dispatcher = dispatcher;
     this.presentation = presentation;
@@ -56,7 +97,11 @@ export class AttachmentContributions {
     this.configRevision = configRevision;
     this.layout = layout;
     const changed = () => this.changed();
-    this.unsubscribe = [dispatcher.registry.subscribe(changed), presentation.subscribe(changed)];
+    this.unsubscribe = [
+      dispatcher.registry.subscribe(changed),
+      presentation.subscribe(changed),
+      presentation.subscribeDelivery(retain),
+    ];
   }
   attach(
     connectionId: string,

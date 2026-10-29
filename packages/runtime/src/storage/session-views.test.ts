@@ -72,3 +72,69 @@ it("direct recorded view reads preserve scope and existing records", async () =>
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("portable history is bounded, session-scoped and rejects executable or foreign data", () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-contribution-history-"));
+  const stateDirectory = join(root, "state");
+  const workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  try {
+    const store = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+    const input = {
+      deliveryId: "delivery",
+      profileId: "profile",
+      pluginOrigin: "fixture",
+      pluginId: "plugin",
+      packageDigest: "digest",
+      packageVersion: "1.0.0",
+      generation: "generation",
+      configRevision: "config",
+      operationId: null,
+      runId: null,
+      content: "Readable notice",
+    };
+    for (let index = 0; index < 34; index++)
+      store.saveContribution(identity, { ...input, deliveryId: `delivery-${index}` });
+    const reopened = openSessionViewStore({ stateDirectory, workspaceDirectory });
+    const history = reopened.loadContributions(identity);
+    expect(history).toHaveLength(32);
+    expect(history[0]?.deliveryId).toBe("delivery-2");
+    expect(history.at(-1)).toEqual({ ...input, deliveryId: "delivery-33" });
+    expect(reopened.loadContributions({ ...identity, sessionId: "other" })).toEqual([]);
+    expect(reopened.loadSessionView(identity)).toEqual([]);
+    expect(() => store.saveContribution(identity, { ...input, content: "x".repeat(4097) })).toThrow(
+      "saved contribution is malformed",
+    );
+    const executable = { ...input, actionId: "not-history" };
+    expect(() => store.saveContribution(identity, executable)).toThrow(
+      "saved contribution is malformed",
+    );
+    expect(reopened.loadContributions(identity)).toEqual(history);
+    const directory = join(stateDirectory, "session-views");
+    const file = readdirSync(directory).find((name) => name.endsWith("-contributions.json"));
+    if (!file) throw new Error("missing contribution history");
+    const path = join(directory, file);
+    const raw = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(
+      path,
+      JSON.stringify({ ...raw, identity: { ...identity, sessionId: "foreign" } }),
+    );
+    expect(reopened.loadContributions(identity)).toEqual([]);
+    writeFileSync(
+      path,
+      JSON.stringify({ ...raw, contributions: [...raw.contributions, { actionId: "foreign" }] }),
+    );
+    expect(reopened.loadContributions(identity)).toEqual([]);
+    writeFileSync(
+      path,
+      JSON.stringify({ ...raw, contributions: [input, { actionId: "foreign" }] }),
+    );
+    expect(reopened.loadContributions(identity)).toEqual([input]);
+    writeFileSync(path, "{invalid");
+    expect(reopened.loadContributions(identity)).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

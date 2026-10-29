@@ -69,6 +69,47 @@ export type SavedSessionView = Omit<SessionViewInput, "journal"> & {
   readonly effects: readonly SavedSessionEffectStatus[];
 };
 
+export interface SavedContribution {
+  readonly deliveryId: string;
+  readonly profileId: string;
+  readonly pluginOrigin: string;
+  readonly pluginId: string;
+  readonly packageDigest: string;
+  readonly packageVersion: string;
+  readonly generation: string;
+  readonly configRevision: string;
+  readonly operationId: string | null;
+  readonly runId: string | null;
+  readonly content: string;
+}
+
+const CONTRIBUTION_LIMIT = 32;
+const CONTRIBUTION_TEXT_LIMIT = 4096;
+const CONTRIBUTION_FILE_LIMIT = 1_048_576;
+
+function contribution(raw: unknown): SavedContribution {
+  const fields = [
+    "deliveryId",
+    "profileId",
+    "pluginOrigin",
+    "pluginId",
+    "packageDigest",
+    "packageVersion",
+    "generation",
+    "configRevision",
+  ];
+  if (
+    !isObject(raw) ||
+    !exactKeys(raw, [...fields, "operationId", "runId", "content"]) ||
+    !fields.every((field) => identifier(raw[field])) ||
+    !["operationId", "runId"].every((field) => raw[field] === null || identifier(raw[field])) ||
+    typeof raw["content"] !== "string" ||
+    raw["content"].length > CONTRIBUTION_TEXT_LIMIT
+  )
+    throw new TypeError("saved contribution is malformed");
+  return raw as unknown as SavedContribution;
+}
+
 export interface SessionViewStoreOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
@@ -306,6 +347,60 @@ export class SessionViewStore {
       options.workspaceDirectory,
       "session-views",
     );
+  }
+
+  private contributionPath(identity: EventHistoryIdentity): string {
+    if (![identity.runtimeId, identity.historyId, identity.sessionId].every(identifier))
+      throw new TypeError("session contribution identity is invalid");
+    return join(this.#directory, `${digest(sessionKey(identity))}-contributions.json`);
+  }
+
+  loadContributions(identity: EventHistoryIdentity): readonly SavedContribution[] {
+    const path = this.contributionPath(identity);
+    let raw: unknown;
+    try {
+      raw = readPrivateJson(path, CONTRIBUTION_FILE_LIMIT);
+    } catch (error) {
+      if (error instanceof SyntaxError || error instanceof RangeError) return [];
+      throw error;
+    }
+    if (raw === undefined) return [];
+    if (
+      !isObject(raw) ||
+      !exactKeys(raw, ["identity", "contributions"]) ||
+      !isObject(raw["identity"]) ||
+      !exactKeys(raw["identity"], ["runtimeId", "historyId", "sessionId"]) ||
+      sessionKey(raw["identity"] as unknown as EventHistoryIdentity) !== sessionKey(identity) ||
+      !Array.isArray(raw["contributions"]) ||
+      raw["contributions"].length > CONTRIBUTION_LIMIT
+    )
+      return [];
+    return raw["contributions"].flatMap((item) => {
+      try {
+        return [contribution(item)];
+      } catch (error) {
+        if (error instanceof TypeError) return [];
+        throw error;
+      }
+    });
+  }
+
+  saveContribution(identity: EventHistoryIdentity, input: SavedContribution): void {
+    // Only allowlisted text/provenance crosses this boundary, never a host occurrence or binding.
+    const captured = contribution(input);
+    const path = this.contributionPath(identity);
+    withPrivateFileLock(path, () => {
+      const previous = this.loadContributions(identity);
+      const contributions = [
+        ...previous.filter((item) => item.deliveryId !== captured.deliveryId),
+        captured,
+      ].slice(-CONTRIBUTION_LIMIT);
+      writePrivateJsonAtomic(
+        path,
+        { identity: { ...identity }, contributions },
+        CONTRIBUTION_FILE_LIMIT,
+      );
+    });
   }
 
   saveSessionView(input: SessionViewInput): "saved" | "conflict" {
