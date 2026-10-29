@@ -901,7 +901,8 @@ for (const mode of ["full", "minimal"] as const) {
       await peer.loadDraft(opened.runtime.profile.id);
       opened = await peer.openWorkspace();
       assert.ok(opened.runtime.queue);
-      await peer.followQueue(opened.runtime.queue);
+      assert.equal(typeof peer.followQueue, "function", "remote peer must follow the queue");
+      await peer.followQueue?.(opened.runtime.queue);
       const workspace = createClientWorkspace({
         presentationMode: mode,
         initialSnapshot: opened.runtime,
