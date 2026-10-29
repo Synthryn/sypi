@@ -120,7 +120,6 @@ export function createMcpSettingsEditor(options: {
     contexts: allocateNodeId(),
     protocol: allocateNodeId(),
     saveToken: allocateNodeId(),
-    token: allocateNodeId(),
     removeToken: allocateNodeId(),
   };
   const scopeIds = {
@@ -527,7 +526,6 @@ export function createMcpSettingsEditor(options: {
                 </Text>
                 <SecretInput
                   key={bearerTokenGeneration}
-                  id={controlIds.token}
                   label="HTTPS bearer token"
                   controller={bearerToken}
                   disabled={!available() || busy}
