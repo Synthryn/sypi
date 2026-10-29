@@ -1005,7 +1005,9 @@ it.each(["permissions", "symlink"] as const)(
       { stdio: ["ignore", "ignore", "pipe", "ipc"] },
     );
     let stderr = "";
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    const childStderr = child.stderr;
+    if (!childStderr) throw new Error("missing child stderr pipe");
+    childStderr.setEncoding("utf8").on("data", (chunk: string) => {
       stderr = (stderr + chunk).slice(-4096);
     });
     const closed = new Promise<{ code: number | null; signal: string | null }>((resolveExit) => {
