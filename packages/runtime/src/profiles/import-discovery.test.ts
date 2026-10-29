@@ -211,9 +211,8 @@ it("refuses collection YAML keys without emitting private warnings and allows sc
         "source YAML: use a mapping with scalar keys",
       );
     }
-    const drained = Promise.withResolvers<void>();
-    process.nextTick(drained.resolve);
-    await drained.promise;
+    // Let any queued process warning emit before asserting none occurred.
+    await new Promise<void>((resolve) => process.nextTick(resolve));
     expect(warnings).toEqual([]);
   } finally {
     process.off("warning", onWarning);
