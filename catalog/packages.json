@@ -8,7 +8,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Durable goals and progress checkpoints",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/787cf77cd419c787de125b735f0cc625bb4e09da/plugins/goal",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/aa03c34f0c78062f7c84a0c3c4da2a2cfa17d638/plugins/goal",
       "manifestSha256": "sha256:819624bc4fa74e7fdfec7373359714f13b8b85488b7418661b707ca0e88c9715",
       "artifactSha256": "sha256:a78399212af75d5855b433dcbc9dbcc31803c60bf34d29355694e1fd3f93b4f4"
     },
@@ -38,9 +38,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Browserless web search and fetch",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/fab43f0cb47f6ed793b2a91b054608b3d3bb4315/plugins/search-fetch",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/aa03c34f0c78062f7c84a0c3c4da2a2cfa17d638/plugins/search-fetch",
       "manifestSha256": "sha256:613051cfebd0227d3bc0e512d3c8748ebb5464199509087977d954474b0af263",
-      "artifactSha256": "sha256:8fac7cf7b8b3c82bf72e550abaff8af4b5b298a868dead0edb97d18f50d5c382"
+      "artifactSha256": "sha256:ca69b7667977391fdda6f0c3fcdbb097801a8666cf2deb85e14731023010bf29"
     },
     {
       "id": "notifications",
@@ -58,7 +58,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Language-server and syntax tools",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/a51ab73cfaa44dd491eddd887afeb3f14518dff0/plugins/code-intelligence",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/aa03c34f0c78062f7c84a0c3c4da2a2cfa17d638/plugins/code-intelligence",
       "manifestSha256": "sha256:9fd368ec504535ae49fa6df40ca32b78911477bc3ae20083de063d587c5a5b36",
       "artifactSha256": "sha256:74b23a640c2f68c303ebddcd58e415b992f04e74e32754d5a7a3f6ce71d96eee"
     },
@@ -68,7 +68,7 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Explicit child work and handoffs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/65dd02b053d623b6eb4997c24ea99f36684c1705/plugins/subagents",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/aa03c34f0c78062f7c84a0c3c4da2a2cfa17d638/plugins/subagents",
       "manifestSha256": "sha256:84daf2b68588c728717e6817ebdc7baa7341197b6fab376c571838341a898e79",
       "artifactSha256": "sha256:e76dc5b261aa0f9bcc5953ee9c6d28d7dd384d7252049d7409f53cce698a40a9"
     },
