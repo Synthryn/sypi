@@ -137,7 +137,7 @@ for (const mode of ["full", "minimal"] as const) {
                   break;
                 visible("button", "Deny");
                 visible("button", "Allow Once — this operation only");
-                const receipt = keyboardScroll
+                const receipt: Awaited<ReturnType<typeof renderer.user.keyboard>> = keyboardScroll
                   ? await renderer.user.keyboard({ key: "ArrowDown" })
                   : await renderer.user.pointer({
                       column: rect.column,
