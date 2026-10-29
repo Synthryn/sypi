@@ -108,6 +108,7 @@ export function createGlobalSearch(options: {
   let epoch = 0;
   let context: GlobalSearchContext | undefined;
   let scope: Scope = "profiles";
+  let invokerId = options.invokerId ?? "global-search.invoker";
   let searchCaptured = false;
   let capturedEntries: readonly RuntimeTranscriptEntry[] | undefined;
   let captureDisclosure = "";
@@ -568,13 +569,14 @@ export function createGlobalSearch(options: {
     appSource.updateState((revision) => revision + 1);
   }
 
-  function open(initialQuery = "", commandText?: string): void {
+  function open(initialQuery = "", commandText?: string, returnFocusId?: string): void {
     if (disposed || !options.getContext().connected) return;
     context = { ...options.getContext() };
     scope = "profiles";
     query.setValue(initialQuery);
     composerCommandText = commandText;
-    dialog.open(options.invokerId ?? "global-search.invoker");
+    invokerId = returnFocusId ?? options.invokerId ?? "global-search.invoker";
+    dialog.open(invokerId);
     refresh();
   }
 
@@ -617,7 +619,7 @@ export function createGlobalSearch(options: {
           }}
           open={dialog.snapshot.open && current()}
           controller={dialog}
-          invokerId={options.invokerId ?? "global-search.invoker"}
+          invokerId={invokerId}
           role="dialog"
           layer="modal"
           dismissible

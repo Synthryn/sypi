@@ -3129,7 +3129,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       });
       unsubscribeGlobalSearch = globalSearch.source.subscribe(invalidate);
     }
-    globalSearch.open(initialQuery, commandText);
+    globalSearch.open(initialQuery, commandText, input?.nodeId);
     invalidate();
   }
 
@@ -4780,7 +4780,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         input.commandId !== "workspace.global-search-key"
       )
         return;
-      showGlobalSearch(undefined, "");
+      showGlobalSearch(input, "");
     },
     "workspace.session": showSession,
     "workspace.saved-usage": showSavedUsage,

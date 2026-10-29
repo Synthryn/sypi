@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/main.ts";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import {
   encodeRpcNotification,
@@ -818,4 +825,202 @@ for (const mode of ["full", "minimal"] as const) {
       },
     );
   }
+}
+
+const encode = (value: unknown) => new TextEncoder().encode(`data: ${JSON.stringify(value)}\n\n`);
+for (const mode of ["full", "minimal"] as const) {
+  void test(
+    `${mode} Escape stops streaming and Enter continues retained context`,
+    { timeout: 25_000 },
+    async () => {
+      const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-es-"));
+      const stateDirectory = join(directory, "s");
+      const workspaceDirectory = join(directory, "w");
+      mkdirSync(stateDirectory, { mode: 0o700 });
+      mkdirSync(workspaceDirectory, { mode: 0o700 });
+      const requests: Record<string, unknown>[] = [];
+      const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+      const terminals: unknown[] = [];
+      const application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+        provider: {
+          kind: "responses",
+          label: "Continuity fixture",
+          credentialReference: "continuity-credential",
+          modelReference: "continuity-model",
+          selection: { accountId: "continuity", apiKey: "synthetic-key", model: "model" },
+          fetcher: async (_url, init) => {
+            assert.equal(typeof init?.body, "string");
+            requests.push(JSON.parse(init?.body as string) as Record<string, unknown>);
+            const number = requests.length;
+            return new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controllers.push(controller);
+                  controller.enqueue(
+                    encode({
+                      type: "response.output_item.added",
+                      output_index: 0,
+                      item: {
+                        id: `answer-${number}`,
+                        type: "message",
+                        role: "assistant",
+                        content: [],
+                      },
+                    }),
+                  );
+                  controller.enqueue(
+                    encode({
+                      type: "response.output_text.delta",
+                      item_id: `answer-${number}`,
+                      output_index: 0,
+                      content_index: 0,
+                      delta:
+                        number === 1
+                          ? "Retained partial answer"
+                          : "Continuing with earlier context",
+                    }),
+                  );
+                  const abort = () => controller.error(new Error("Provider interrupted"));
+                  if (init?.signal?.aborted) abort();
+                  else init?.signal?.addEventListener("abort", abort, { once: true });
+                },
+              }),
+              { headers: { "content-type": "text/event-stream" } },
+            );
+          },
+        },
+      });
+      const connection = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      const peer = createRemoteProfilePeer(connection);
+      let opened = await peer.openWorkspace();
+      await peer.loadDraft(opened.runtime.profile.id);
+      opened = await peer.openWorkspace();
+      assert.ok(opened.runtime.queue);
+      await peer.followQueue(opened.runtime.queue);
+      const workspace = createClientWorkspace({
+        presentationMode: mode,
+        initialSnapshot: opened.runtime,
+        initialSnapshotFrame: opened.snapshotFrame,
+        profilePeer: peer,
+        queuePeer: peer,
+        approvalPeer: peer,
+        sendFrame: async (frame) => {
+          await connection.sendFrame(frame);
+        },
+        requestResync: (reason) => {
+          throw new Error(reason);
+        },
+      });
+      const detach = connection.onFrame((frame) => {
+        workspace.receiveNotification(frame);
+        const notice = parseRpcEnvelope(frame);
+        if (notice.kind === "notification" && notice.method === "runtime.session.terminal")
+          terminals.push((notice.params as Record<string, unknown>)["status"]);
+      });
+      const renderer = testRender(workspace.source, {
+        viewport: { columns: 120, rows: 44 },
+        actions: workspace.actions,
+        keymap: workspace.keymap,
+      });
+      const wait = (ready: () => boolean, description: string) =>
+        waitForNativeWorkspace(workspace, renderer, ready, description);
+      const submit = async (text: string) => {
+        assert.ok(
+          (
+            await renderer.user.clickTarget(
+              renderer.screen.getByRole("textbox", { name: "Message input" }),
+            )
+          ).ok,
+        );
+        assert.ok((await renderer.user.text(text)).ok);
+        assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+      };
+      try {
+        assert.equal(renderer.native.acknowledgement.accepted, true);
+        await submit("Remember the amber lighthouse");
+        await wait(
+          () => renderer.screen.captureText().includes("Retained partial answer"),
+          "first streamed answer",
+        );
+        assert.deepEqual(terminals, []);
+        assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
+        await wait(() => terminals.length === 1, "stopped terminal");
+        assert.deepEqual(terminals, ["stopped"]);
+        await wait(() => renderer.screen.captureText().includes("Stopped"), "stopped presentation");
+        await submit("Continue the lighthouse discussion");
+        await wait(
+          () => renderer.screen.captureText().includes("Continuing with earlier context"),
+          "next streamed answer",
+        );
+        assert.equal(requests.length, 2);
+        assert.deepEqual(terminals, ["stopped"], "second reply is still streaming");
+        const context = JSON.stringify(requests[1]?.["input"]);
+        assert.match(context, /Remember the amber lighthouse/u);
+        assert.match(context, /Retained partial answer/u);
+        assert.match(context, /Continue the lighthouse discussion/u);
+        assert.match(renderer.screen.captureText(), /Retained partial answer/u);
+        const controller = controllers[1];
+        assert.ok(controller);
+        controller.enqueue(
+          encode({
+            type: "response.output_text.done",
+            item_id: "answer-2",
+            output_index: 0,
+            content_index: 0,
+            text: "Continuing with earlier context",
+          }),
+        );
+        controller.enqueue(
+          encode({
+            type: "response.output_item.done",
+            output_index: 0,
+            item: {
+              id: "answer-2",
+              type: "message",
+              role: "assistant",
+              status: "completed",
+              content: [{ type: "output_text", text: "Continuing with earlier context" }],
+            },
+          }),
+        );
+        controller.enqueue(
+          encode({
+            type: "response.completed",
+            response: {
+              id: "continued",
+              status: "completed",
+              output: [
+                {
+                  id: "answer-2",
+                  type: "message",
+                  role: "assistant",
+                  status: "completed",
+                  content: [{ type: "output_text", text: "Continuing with earlier context" }],
+                },
+              ],
+            },
+          }),
+        );
+        controller.close();
+        await wait(() => terminals.length === 2, "continued terminal");
+        assert.deepEqual(terminals, ["stopped", "completed"]);
+      } finally {
+        for (const controller of controllers) {
+          controller.error(new Error("Fixture cleanup"));
+        }
+        detach();
+        assert.ok(renderer.dispose().ok);
+        workspace.source.dispose();
+        await connection.close();
+        await application.waitForActiveDispatches();
+        await application.close();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
 }

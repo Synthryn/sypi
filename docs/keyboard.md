@@ -57,6 +57,19 @@ Choosing a profile waits for its editor draft to load before switching; it does
 not save or discard profile changes or clear the message draft. `@settings`
 lists available profile fields for inspection without applying edits.
 
+The shared chooser is also the command palette: `@commands` finds Session,
+Recorded identities (the saved-session library), Profiles, Plugins and MCP
+preferences without browsing their panels. `@settings` opens the selected
+profile field for inspection. Navigation does not submit a model request.
+Commands with the same name disclose their package owner and description;
+choose that identity explicitly rather than assuming the first result is yours.
+Escape dismisses Search before it can stop background work and restores the
+control that opened it, including the focused editor for the keyboard shortcut.
+
+Native palette journeys cover these destinations by keyboard and pointer in
+Full and Minimal, alongside the command picker's ambiguous-identity regression.
+This is navigation evidence, not qualification of every action inside each view.
+
 ## Quitting
 
 In Full and Minimal, Ctrl+C or **Quit** exits immediately when no work is active
