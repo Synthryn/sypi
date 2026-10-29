@@ -152,8 +152,15 @@ export type PluginModelToolResult =
       readonly status: "completed";
       readonly operation: "plugin-tool";
       readonly value: ControlValue;
+      readonly trust: "untrusted";
+      readonly provenance: ControlValue;
     }
-  | { readonly status: "denied"; readonly reason: "policy" | "stopped" };
+  | { readonly status: "denied"; readonly reason: "policy" | "stopped" }
+  | {
+      readonly status: "reconcile";
+      readonly reason: "outcome-unknown";
+      readonly diagnostic?: string;
+    };
 
 export interface FileTurnToolResult {
   readonly callId: string;
@@ -801,8 +808,17 @@ export async function executeFileToolBatch(
           if (!intent.created)
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
           const invocation = await binding.invoke(call.arguments, signal);
-          if (invocation.status === "unknown")
+          if (invocation.status === "unknown") {
+            toolResults.push({
+              callId: call.callId,
+              result: {
+                status: "reconcile",
+                reason: "outcome-unknown",
+                ...(invocation.reason === undefined ? {} : { diagnostic: invocation.reason }),
+              },
+            });
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
+          }
           const settled = await journal.recordResult(
             scope,
             call.callId,
@@ -819,6 +835,8 @@ export async function executeFileToolBatch(
                     status: "completed",
                     operation: "plugin-tool",
                     value: invocation.output ?? null,
+                    trust: "untrusted",
+                    provenance: binding.plugin as unknown as ControlValue,
                   }
                 : { status: "denied", reason: "policy" },
           });

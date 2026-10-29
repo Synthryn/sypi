@@ -77,6 +77,8 @@ export interface ProcessPluginHostInput {
 export interface PluginInvocationResult {
   readonly status: "completed" | "cancelled" | "failed" | "unknown";
   readonly output?: PluginHostJson;
+  readonly effects?: "none" | "known" | "unknown";
+  readonly reason?: string;
 }
 
 interface Deferred<T> {
@@ -111,6 +113,7 @@ export class ProcessPluginHost {
   private readonly correlations = new Map<string, PluginHostMethod>();
   private readonly waiters = new Map<string, Deferred<PluginInvocationResult>>();
   private readonly outputs = new Map<string, PluginHostJson>();
+  private readonly failures = new Map<string, Pick<PluginInvocationResult, "effects" | "reason">>();
   private partial: number[] = [];
   private pendingNormalBytes = 0;
   private readonly occurrences = new Map<
@@ -392,6 +395,16 @@ export class ProcessPluginHost {
               "output" in frame.result
             )
               this.outputs.set(frame.result.invocationId, frame.result.output);
+            if (
+              method === "plugin.invoke" &&
+              "result" in frame &&
+              "invocationId" in frame.result &&
+              "effects" in frame.result
+            )
+              this.failures.set(frame.result.invocationId, {
+                effects: frame.result.effects,
+                ...("reason" in frame.result ? { reason: frame.result.reason } : {}),
+              });
           }
         }
         this.lastTraffic = now;
@@ -819,12 +832,14 @@ export class ProcessPluginHost {
       const output = this.outputs.get(id);
       waiter.resolve({
         status,
+        ...this.failures.get(id),
         ...(status === "completed" && output !== undefined ? { output } : {}),
       });
       this.waiters.delete(id);
       this.leases.get(id)?.release();
       this.leases.delete(id);
       this.outputs.delete(id);
+      this.failures.delete(id);
     }
   }
   private fail(error: unknown): void {

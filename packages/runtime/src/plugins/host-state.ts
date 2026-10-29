@@ -964,7 +964,10 @@ export class PluginHostStateModel {
                 refuse("invalid handler output");
               this.terminal(invocationId, invocation.cancelRequested ? "unknown" : "completed");
             } else if (result.status === "cancelled" || result.status === "failed")
-              this.terminal(invocationId, result.status);
+              this.terminal(
+                invocationId,
+                "effects" in result && result.effects === "none" ? result.status : "unknown",
+              );
           }
         }
       } else if (pending.request.method === "plugin.invoke")
