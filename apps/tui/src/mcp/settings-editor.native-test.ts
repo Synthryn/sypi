@@ -612,3 +612,116 @@ await test("user edits scoped MCP preferences without activating or granting ser
     }
   }
 });
+
+await test("HTTPS token editor accepts typing and paste and forgets secrets across save and server switches", async () => {
+  const settings: EffectiveMcpSettings = {
+    revision: 1,
+    servers: Object.fromEntries(
+      ["alpha", "beta"].map((id) => [
+        id,
+        {
+          source: "global" as const,
+          definition: {
+            id,
+            name: id,
+            enabled: true,
+            transport: { kind: "remote" as const, url: `https://${id}.example/mcp` },
+          },
+        },
+      ]),
+    ),
+  };
+  const saved: string[][] = [];
+  const stored = new Set<string>();
+  let failure = "MCP HTTP authentication failed (401)";
+  const editor = createMcpSettingsEditor({
+    invokerId,
+    getIdentity: () => ({
+      profileId: "profile",
+      sessionId: "session",
+      generation: 1,
+      open: true,
+      connected: true,
+    }),
+    onClose: () => {},
+    peer: {
+      getMcpSettings: async () => settings,
+      setMcpSettings: async () => ({ status: "unchanged", revision: 1 }),
+      clearMcpSettings: async () => ({ status: "unchanged", revision: 1 }),
+    },
+    credentials: {
+      getMcpCredentialStatus: async (_profile, id) => stored.has(id),
+      setMcpBearerToken: async (profile, id, token, origin) => {
+        saved.push([profile, id, token, origin]);
+        stored.add(id);
+      },
+      clearMcpCredential: async () => {},
+    },
+    connections: {
+      listMcpConnections: async () => [],
+      connectMcpServer: async () => {
+        throw Object.assign(new Error(failure), { code: -32010 });
+      },
+      disconnectMcpServer: async () => [],
+      refreshMcpTools: async () => [],
+    },
+  });
+  const renderer = renderEditor(editor);
+  const field = () => renderer.screen.getByRole("textbox", { name: "HTTPS bearer token" });
+  const save = () => renderer.screen.getByRole("button", { name: "Save token" });
+  async function click(name: string) {
+    const receipt = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
+    assert.ok(receipt.ok);
+    assert.equal(receipt.value.pointer?.activated, true);
+    await renderer.user.idle();
+  }
+  async function assertForgotten() {
+    assert.ok((await renderer.user.clickTarget(field())).ok);
+    for (const modifier of ["ctrl", "meta"] as const) {
+      assert.ok((await renderer.user.keyboard({ key: "z", modifiers: [modifier] })).ok);
+      await renderer.user.idle();
+      assert.equal(field().node?.value ?? "", "");
+      assert.equal(save().node?.state.disabled, true);
+    }
+  }
+  try {
+    assert.equal(renderer.native.acknowledgement.accepted, true);
+    await renderer.user.resize({ columns: 120, rows: 48 });
+    await click("Refresh");
+    await click("Previous server");
+    for (const route of ["typing", "paste"] as const) {
+      assert.equal(save().node?.state.disabled, true);
+      assert.ok((await renderer.user.clickTarget(field())).ok);
+      const token = `synthetic-${route}-secret`;
+      assert.ok(
+        (await (route === "typing" ? renderer.user.text(token) : renderer.user.paste(token))).ok,
+      );
+      await renderer.user.idle();
+      assert.equal(save().node?.state.disabled, false);
+      assert.doesNotMatch(renderer.screen.captureText(), new RegExp(token, "u"));
+      await click("Save token");
+      assert.match(renderer.screen.captureText(), /token stored/u);
+      assert.deepEqual(saved.at(-1), ["profile", "alpha", token, "https://alpha.example"]);
+      await assertForgotten();
+    }
+    assert.ok((await renderer.user.text("unsaved-switch-secret")).ok);
+    await click("Next server");
+    await assertForgotten();
+    await click("Previous server");
+    await assertForgotten();
+    for (const [message, visible] of [
+      [
+        "MCP HTTP authentication failed (401)",
+        /Authentication failed \(401\).*check the bearer token/u,
+      ],
+      ["MCP HTTPS TLS verification failed", /TLS verification failed.*cannot be bypassed/u],
+    ] as const) {
+      failure = message;
+      await click("Connect");
+      assert.match(renderer.screen.captureText(), visible);
+    }
+    assert.equal(saved.length, 2, "undo and server switching never write credentials");
+  } finally {
+    disposeEditor(renderer, editor);
+  }
+});

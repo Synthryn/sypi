@@ -11,6 +11,7 @@ import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
+import type { TranscriptHistoryLoader } from "../transcript/state.ts";
 await prepareFullPresentation();
 await prepareMinimalPresentation();
 
@@ -67,7 +68,10 @@ function capture(profileId = "profile-work", historyId = "history-1", count = 10
   return { snapshot, frame };
 }
 
-function fixture(presentationMode: "full" | "minimal" = "full") {
+function fixture(
+  presentationMode: "full" | "minimal" = "full",
+  pageSessionHistory?: TranscriptHistoryLoader,
+) {
   const initial = capture();
   const catalog = new ProfileDraftCatalog({
     profiles: new Map(
@@ -111,7 +115,10 @@ function fixture(presentationMode: "full" | "minimal" = "full") {
     initialSnapshot: initial.snapshot,
     initialSnapshotFrame: initial.frame,
     initialStopTarget: stop,
-    profilePeer: createProfileEditorPeer(catalog, "transcript-workspace"),
+    profilePeer: {
+      ...createProfileEditorPeer(catalog, "transcript-workspace"),
+      ...(pageSessionHistory ? { pageSessionHistory } : {}),
+    },
     sendFrame: async (frame) => {
       sent.push(frame.slice());
     },
@@ -428,3 +435,81 @@ void test("workspace transcript navigation cannot displace a pending file decisi
     current.dispose();
   }
 });
+
+for (const route of ["keyboard", "pointer", "Older"] as const) {
+  void test(`older transcript history preserves the reader and bounds four pages via ${route}`, async () => {
+    const requests: (string | undefined)[] = [];
+    const { promise: firstPage, resolve: release } = Promise.withResolvers<void>();
+    const current = fixture("full", async (identity, profileId, cursor, limit) => {
+      assert.equal(limit, 8);
+      requests.push(cursor);
+      const index = requests.length - 1;
+      if (index === 0) await firstPage;
+      return {
+        identity,
+        profileId,
+        cursor: `page-${index}`,
+        nextCursor: `page-${index + 1}`,
+        entries: Array.from({ length: 8 }, (_, offset) => ({
+          id: `historical-${index}-${offset}`,
+          messageId: `removed-renderer-${index}-${offset}`,
+          kind: "assistant" as const,
+          content: `Generic historical message ${index}-${offset}`,
+        })),
+      };
+    });
+    async function earlier() {
+      if (route !== "keyboard") return current.click("Earlier entries");
+      const target = current.renderer.screen.getByRole("button", { name: "Earlier entries" });
+      for (
+        let tabs = 0;
+        tabs < 60 && current.renderer.screen.queryFocused() !== target.nodeId;
+        tabs++
+      )
+        assert.ok((await current.renderer.user.keyboard({ key: "Tab" })).ok);
+      assert.equal(current.renderer.screen.queryFocused(), target.nodeId);
+      assert.ok((await current.renderer.user.keyboard({ key: "Enter" })).ok);
+      await current.idle();
+    }
+    try {
+      if (route === "Older") await current.click("Load older history");
+      else for (let step = 0; step < 7; step++) await earlier();
+      assert.equal(requests.length, 1);
+      assert.match(current.text(), /Loading older history/u);
+      const anchor = route === "Older" ? "message-7" : "message-0";
+      assert.ok(current.text().includes(anchor));
+      await current.update(capture("profile-work", "history-1", 12));
+      assert.ok(current.text().includes(anchor), "streaming while paging retains the reader");
+      assert.doesNotMatch(current.text(), /message-11/u);
+      assert.ok(release);
+      release();
+      await current.renderer.screen.waitForText(/Saved history · generic text/u);
+      assert.ok(current.text().includes(anchor), "prepend retains the reading anchor");
+      for (let page = 1; page < 4; page++) {
+        await current.click("Load older history");
+        await current.renderer.screen.waitForText(/Saved history · generic text/u);
+        assert.equal(requests.length, page + 1);
+      }
+      assert.deepEqual(requests, [undefined, "page-1", "page-2", "page-3"]);
+      assert.match(current.text(), /Reading entry unavailable; nearest captured entry/u);
+      await current.click("Earlier entries");
+      assert.match(current.text(), /\/24\b/u, "only three eight-entry historical pages remain");
+      assert.match(
+        current.text(),
+        /Generic historical message/u,
+        "paged entries render inert generic text without an installed renderer",
+      );
+      assert.doesNotMatch(current.text(), /message-11/u);
+      await current.click("Follow live tail");
+      assert.match(current.text(), /Live 10–12\/12/u);
+      assert.match(current.text(), /message-11/u);
+      await current.update(capture("profile-work", "history-1", 13));
+      assert.match(current.text(), /Live 11–13\/13/u);
+      assert.match(current.text(), /message-12/u);
+      assert.equal(current.sent.length, 0);
+    } finally {
+      release?.();
+      current.dispose();
+    }
+  });
+}
