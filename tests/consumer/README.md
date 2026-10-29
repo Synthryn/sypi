@@ -104,9 +104,9 @@ Session → Profiles pointer navigation and reselecting the active view remain u
 Closing Profiles is complete when the session input returns and the old editor
 is absent, not when the Profiles button becomes enabled.
 
-The installed-package cases `private package full first use remembers the chosen profile`
-and `private package minimal first use remembers the chosen profile` install the
-prepared archive offline into an isolated prefix. Each starts with fresh runtime
+The installed-package cases `private package full first use and turn approval stop quit parity`
+and `private package minimal first use and turn approval stop quit parity` install the
+same prepared archive offline into isolated prefixes. Each starts with fresh runtime
 state and checks the starter, import and blank choices in the installed UI before
 selecting Blank (Full) or General (Minimal) and skipping optional setup. Restarting
 the installed runtime and client must show the same selected profile without first use.
@@ -114,16 +114,29 @@ Both Enter and Control+Enter submission settings remain covered. Native readines
 requires Full's `<> Synthryn Workspace` brand header (SYPI-244), or Minimal's `Menu`,
 alongside the connected session and submission hint. The package and runtime
 commands retain their SyPi names; those names are not Full's visible brand header.
+After the CLI and profile checks, a separate fresh runtime seeds the synthetic
+offline provider. Initial “Jump right in” retains its explicitly bound Default
+profile; newly created starter profiles are intentionally unbound. Each installed
+presentation submits a real turn, displays and accepts a file-read approval, and
+renders the completed answer. A second streaming turn is
+stopped with Escape: the provider observes abort and the runtime emits `stopped`.
+Both modes must emit exactly `completed`, then `stopped`, preserve workspace bytes,
+quit without forced termination, restore terminal modes and reap their PTY client.
+This does not qualify live provider interoperability or the separate live command
+collision disclosure blocked by SYTUI-3129.
 
 Prepare with `npm run build`, then run the same Node runner as CI:
 
 ```sh
-SYPI_PACKED_PACKAGE=.cache/package/sypi-0.5.0.tgz \
+npm_execpath=/path/to/node/lib/node_modules/npm/bin/npm-cli.js \
+  SYPI_PACKED_PACKAGE=.cache/package/sypi-0.5.0.tgz \
   node --test --test-concurrency=1 tests/consumer/build-package.test.mjs
 ```
 
 Use a 180-second outer deadline and provide `npm_execpath` pointing to the
 prepared npm CLI when running outside npm.
+Build snapshots must contain a real copied `node_modules` directory, not a symlink:
+npm packing does not bundle the runtime dependency closure through that symlink.
 
 ## Historical forward reopen (local-only)
 

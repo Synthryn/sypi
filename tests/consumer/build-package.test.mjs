@@ -902,6 +902,7 @@ async function qualifyInstalledPresentation(t, presentation) {
 
   let runtimeProcess;
   let runtimeExit;
+  let application;
   let runtimeExitPromise;
   let lineReader;
   let runtimeError;
@@ -1142,8 +1143,8 @@ async function qualifyInstalledPresentation(t, presentation) {
     const socketLine = stdoutLines.find((line) => line.startsWith("Socket: "));
     assert.ok(stdoutLines.includes("SyPi private runtime ready"));
     assert.ok(socketLine);
-    const socketPath = socketLine.slice("Socket: ".length);
-    const credentialPath = credentialLine.slice("User credential: ".length);
+    let socketPath = socketLine.slice("Socket: ".length);
+    let credentialPath = credentialLine.slice("User credential: ".length);
     assert.equal(socketPath, join(physicalStateDirectory, "runtime.sock"));
     assert.equal(credentialPath, join(physicalStateDirectory, "runtime-user.token"));
 
@@ -1165,7 +1166,13 @@ async function qualifyInstalledPresentation(t, presentation) {
     }
 
     const chosenProfile = presentation === "full" ? "Blank" : "General";
-    async function launchInstalledPresentation(mode, submitKey, fatalPath, firstUse = false) {
+    async function launchInstalledPresentation(
+      mode,
+      submitKey,
+      fatalPath,
+      firstUse = false,
+      workflow = false,
+    ) {
       const presentationArguments = mode === "minimal" ? ["--ui", "minimal"] : [];
       const submitKeyArguments = submitKey === undefined ? [] : ["--submit-key", submitKey];
       const moduleLog = join(scratch, `modules-${mode}-${submitKey ?? "enter"}.jsonl`);
@@ -1258,7 +1265,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         "Session",
         "Profiles",
         "Approvals",
-        chosenProfile,
+        workflow ? "Default" : chosenProfile,
         "connected",
         "No captured entries",
       ];
@@ -1290,6 +1297,30 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
           uiProcess.stdout.on("data", check);
           check();
         });
+      }
+
+      function clickText(label) {
+        const placements = [
+          ...output.matchAll(
+            new RegExp(
+              String.raw`\x1b\[(\d*)(?:;(\d*))?[Hf]([\s\S]*?)(?=\x1b\[\d*(?:;\d*)?[Hf]|$)`,
+              "gu",
+            ),
+          ),
+        ];
+        // Native output may position each cell separately, even inside one label.
+        let text = "";
+        const spans = placements.map((match) => {
+          const start = text.length;
+          text += terminalText(match[3]);
+          return { start, row: Number(match[1] || 1), column: Number(match[2] || 1) };
+        });
+        const index = text.lastIndexOf(label);
+        const placement = spans.findLast((span) => span.start <= index);
+        assert.ok(placement, `no terminal placement for ${label}: ${terminalText(output)}`);
+        const column = placement.column + index - placement.start;
+        const row = placement.row;
+        uiProcess.stdin.write(`\x1b[<0;${column};${row}M\x1b[<0;${column};${row}m`);
       }
 
       function checkReady() {
@@ -1349,7 +1380,11 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         if ("error" in ready) throw ready.error;
         const { info } = ready;
         let screen = ready.screen;
-        if (firstUse) {
+        if (firstUse && workflow) {
+          // Keep the explicitly seeded offline binding; new starter profiles are unbound.
+          clickText("Jump right in");
+          screen = await waitForLabels(sessionLabels);
+        } else if (firstUse) {
           // At 100x32 the host Quit row precedes the one-row starter buttons.
           const row = chosenProfile === "Blank" ? 8 : 5;
           output = "";
@@ -1388,7 +1423,31 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
           false,
           `${mode} startup must not allocate the profile editor`,
         );
-        if (mode === "full" && !fatalPath) {
+        if (workflow) {
+          await waitForLabels(["Message this session"]);
+          clickText("Message this session");
+          output = "";
+          uiProcess.stdin.write("Inspect notes.txt\r");
+          await waitForLabels(["Operation: file read", "Allow Once"]);
+          assert.equal(
+            readFileSync(preservedWorkspaceFile, "utf8"),
+            "preserve this workspace file\n",
+          );
+          clickText("Allow Once");
+          await waitForLabels(["Installed turn complete.", "Message this session"]);
+          clickText("Message this session");
+          output = "";
+          uiProcess.stdin.write("Stop this turn\r");
+          await waitForLabels(["Installed stream waiting."]);
+          output = "";
+          uiProcess.stdin.write("\x1b");
+          await waitForLabels(["Stopped"]);
+          assert.equal(
+            readFileSync(preservedWorkspaceFile, "utf8"),
+            "preserve this workspace file\n",
+          );
+        }
+        if (mode === "full" && !fatalPath && !workflow) {
           const editorReady = new Promise((resolveEditor, rejectEditor) => {
             const checkEditor = () => {
               const text = terminalText(output);
@@ -1501,7 +1560,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
                 "transcript/minimal-navigation.js",
               ]
             : ["composer/composer.js", "transcript/navigation.js"]),
-          ...(mode === "full" && !fatalPath ? ["profiles/editor-react.js"] : []),
+          ...(mode === "full" && !fatalPath && !workflow ? ["profiles/editor-react.js"] : []),
           "react",
           "react-reconciler",
         ].toSorted((left, right) => left.localeCompare(right)),
@@ -1551,7 +1610,129 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
     assert.equal(existsSync(socketPath), false);
     assert.equal(existsSync(join(physicalStateDirectory, "journal.sqlite")), true);
     assert.equal(readFileSync(preservedWorkspaceFile, "utf8"), "preserve this workspace file\n");
+
+    const { startPrivateRuntimeApplication } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/runtime/src/service/application.js")).href
+    );
+    let requests = 0;
+    let aborted = false;
+    mkdirSync(join(scratch, "workflow-state"), { mode: 0o700 });
+    application = await startPrivateRuntimeApplication({
+      stateDirectory: join(scratch, "workflow-state"),
+      workspaceDirectory: physicalWorkspaceDirectory,
+      grants: [{ id: "installed-read", directory: ".", operations: ["read"] }],
+      provider: {
+        kind: "responses",
+        label: "Installed offline",
+        credentialReference: "installed-credential",
+        modelReference: "installed-model",
+        selection: { accountId: "installed", apiKey: "synthetic-key", model: "installed" },
+        toolDescriptions: { read: "Read the permitted file." },
+        fetcher: async (_input, init) => {
+          requests++;
+          const id = `installed-${requests}`;
+          const itemId = `${id}-item`;
+          const item =
+            requests === 1
+              ? {
+                  id: itemId,
+                  type: "function_call",
+                  call_id: "installed-read",
+                  name: "read",
+                  arguments: JSON.stringify({ path: "keep.txt" }),
+                }
+              : {
+                  id: itemId,
+                  type: "message",
+                  status: "completed",
+                  role: "assistant",
+                  content: [{ type: "output_text", text: "Installed turn complete." }],
+                };
+          let body = responsesStreamEvent("response.output_item.added", {
+            response_id: id,
+            output_index: 0,
+            item: requests === 1 ? { ...item, arguments: "" } : { ...item, content: [] },
+          });
+          if (requests === 1) {
+            body += responsesStreamEvent("response.function_call_arguments.delta", {
+              response_id: id,
+              output_index: 0,
+              item_id: itemId,
+              delta: item.arguments,
+            });
+            body += responsesStreamEvent("response.function_call_arguments.done", {
+              response_id: id,
+              output_index: 0,
+              item_id: itemId,
+              arguments: item.arguments,
+            });
+          } else {
+            body += responsesStreamEvent("response.output_text.delta", {
+              response_id: id,
+              output_index: 0,
+              content_index: 0,
+              item_id: itemId,
+              delta: requests === 3 ? "Installed stream waiting." : "Installed turn complete.",
+            });
+          }
+          if (requests === 3) {
+            return new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(new TextEncoder().encode(body));
+                  init.signal.addEventListener(
+                    "abort",
+                    () => {
+                      aborted = true;
+                      controller.error(init.signal.reason);
+                    },
+                    { once: true },
+                  );
+                },
+              }),
+              { headers: { "content-type": "text/event-stream" } },
+            );
+          }
+          assert.ok(requests <= 3, "installed workflow must not replay completed work");
+          body += responsesStreamEvent("response.output_item.done", {
+            response_id: id,
+            output_index: 0,
+            item,
+          });
+          body += responsesStreamEvent("response.completed", {
+            response_id: id,
+            response: { id, status: "completed", output: [item] },
+          });
+          return new Response(body, { headers: { "content-type": "text/event-stream" } });
+        },
+      },
+    });
+    socketPath = application.socketPath;
+    credentialPath = application.credentialPaths.user;
+    const observer = await connectPrivateLocalService({ socketPath, credentialPath });
+    await createRemoteProfilePeer(observer).openWorkspace();
+    const { parseRpcEnvelope } = await import(
+      pathToFileURL(join(packageRoot, "dist/packages/protocol/src/rpc-envelope.js")).href
+    );
+    const terminals = [];
+    const detach = observer.onFrame((frame) => {
+      const envelope = parseRpcEnvelope(frame);
+      if (envelope.kind === "notification" && envelope.method === "runtime.session.terminal")
+        terminals.push(envelope.params.status);
+    });
+    try {
+      await launchInstalledPresentation(presentation, undefined, undefined, true, true);
+      assert.equal(requests, 3);
+      assert.equal(aborted, true, "Escape must abort the installed runtime provider");
+      assert.deepEqual(terminals, ["completed", "stopped"], "both modes retain identical outcomes");
+    } finally {
+      detach();
+      await observer.close();
+    }
+    await application.close();
+    application = undefined;
   } finally {
+    await application?.close();
     if (runtimeProcess && !runtimeExit) {
       runtimeProcess.kill("SIGTERM");
       try {
@@ -1571,7 +1752,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
 }
 
 for (const presentation of ["full", "minimal"]) {
-  test(`private package ${presentation} first use remembers the chosen profile`, async (t) => {
+  test(`private package ${presentation} first use and turn approval stop quit parity`, async (t) => {
     await qualifyInstalledPresentation(t, presentation);
   });
 }
