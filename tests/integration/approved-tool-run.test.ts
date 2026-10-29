@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { it } from "vitest";
+import { it, vi } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -18,6 +27,7 @@ import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
 } from "../../packages/runtime/src/service/application.ts";
+import * as journalModule from "../../packages/runtime/src/storage/journal.ts";
 
 function response(id: string, output: readonly ControlObject[]): Response {
   const events: ControlObject[] = [];
@@ -74,7 +84,12 @@ function notifications(connection: PrivateLocalConnection): NotificationObserver
   });
   return {
     next(method: string): Promise<unknown> {
-      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+      let resolve!: (value: unknown) => void;
+      let reject!: (error: Error) => void;
+      const promise = new Promise<unknown>((accept, refuse) => {
+        resolve = accept;
+        reject = refuse;
+      });
       // Real IPC notifications need a platform-clock watchdog, not fake timers.
       const waiter = {
         method,
@@ -106,13 +121,16 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-it("public client command approval stores original and reconnects without replay", async () => {
+it("public client reads edits and approves commands under policy without replay", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-approved-command-"));
   const workspace = join(temporary, "workspace");
   const stateDirectory = join(temporary, "state");
   const node = realpathSync(process.execPath);
   const marker = join(workspace, "executions.txt");
   const deniedMarker = join(workspace, "denied.txt");
+  const notes = join(workspace, "notes.txt");
+  const before = "original notes\n";
+  const after = "edited notes\n";
   const script =
     "require('node:fs').appendFileSync('executions.txt', 'once\\n'); process.stdout.write('approved-command-output\\n');";
   const deniedScript = "require('node:fs').writeFileSync('denied.txt', 'must not run');";
@@ -123,10 +141,12 @@ it("public client command approval stores original and reconnects without replay
   const failures: unknown[] = [];
   try {
     mkdirSync(workspace);
+    writeFileSync(notes, before);
     mkdirSync(stateDirectory, { mode: 0o700 });
     application = await startPrivateRuntimeApplication({
       stateDirectory,
       workspaceDirectory: workspace,
+      grants: [{ id: "fixture-files", directory: ".", operations: ["read", "edit"] }],
       commandPolicy: {
         grants: [{ id: "fixture-node", executable: node, directory: "." }],
         limits: {
@@ -149,6 +169,14 @@ it("public client command approval stores original and reconnects without replay
         fetcher: async (_input, init) => {
           requests++;
           assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fixture-only-key");
+          assert.ok(typeof init?.body === "string");
+          const tools = object(JSON.parse(init.body))["tools"];
+          assert.ok(Array.isArray(tools));
+          assert.deepEqual(
+            tools.map((tool: unknown) => object(tool)["name"]),
+            ["read", "edit", "search", "command"],
+            "optional package tools must remain absent",
+          );
           assert.ok(
             requests <= 4,
             "reconnect and stored-original reads must not call the provider",
@@ -156,6 +184,28 @@ it("public client command approval stores original and reconnects without replay
           if (requests === 1 || requests === 3) {
             const approved = requests === 1;
             return response(`response-${requests}`, [
+              ...(approved
+                ? [
+                    {
+                      id: "read-item",
+                      type: "function_call",
+                      call_id: "read-notes",
+                      name: "read",
+                      arguments: JSON.stringify({ path: "notes.txt" }),
+                    },
+                    {
+                      id: "edit-item",
+                      type: "function_call",
+                      call_id: "edit-notes",
+                      name: "edit",
+                      arguments: JSON.stringify({
+                        path: "notes.txt",
+                        expectedRevision: `sha256:${createHash("sha256").update(before).digest("hex")}`,
+                        replacement: after,
+                      }),
+                    },
+                  ]
+                : []),
               {
                 id: `item-${requests}`,
                 type: "function_call",
@@ -212,7 +262,7 @@ it("public client command approval stores original and reconnects without replay
         await connection.sendFrame(
           encodeRpcRequest("client.session.submit", `submit-${sequenceId}`, {
             sequenceId,
-            payload: { text: "Run the requested fixture command." },
+            payload: { text: "Read and edit the notes, then run the requested fixture command." },
             selectionRevision: snapshot.runtime.selectionRevision,
           }),
         ),
@@ -229,8 +279,22 @@ it("public client command approval stores original and reconnects without replay
       const approvalNotice = observer.next("runtime.command.approval.pending");
       const resultNotice = observer.next("runtime.command.result");
       const terminalNotice = observer.next("runtime.session.terminal");
+      let fileNotice =
+        decision === "allow-once" ? observer.next("runtime.approval.pending") : undefined;
       const admission = submit(sequenceId);
       void admission.catch(() => undefined);
+      if (fileNotice) {
+        for (const operation of ["read", "edit"]) {
+          await fileNotice;
+          const approval = (await controlPeer.openWorkspace()).pendingApproval;
+          assert.ok(approval);
+          assert.equal(approval.operation, operation);
+          assert.equal(approval.path, "notes.txt");
+          assert.equal(readFileSync(notes, "utf8"), before);
+          fileNotice = operation === "read" ? observer.next("runtime.approval.pending") : undefined;
+          await controlPeer.decideApproval(approval, "allow-once");
+        }
+      }
       const approval = privateRuntimeCommandApproval(
         await Promise.race([approvalNotice, admission.then(() => approvalNotice)]),
       );
@@ -267,6 +331,12 @@ it("public client command approval stores original and reconnects without replay
     assert.equal(approved.decision?.source, "user");
     assert.equal(approved.cleanup?.status, "complete");
     assert.equal(readFileSync(marker, "utf8"), "once\n");
+    assert.equal(readFileSync(notes, "utf8"), after);
+    const readOriginal = await peer.getSessionOriginal(approved.submissionId, "read-notes");
+    assert.equal(readOriginal["status"], "available");
+    assert.ok(JSON.stringify(readOriginal).includes("original notes"));
+    const editOriginal = await peer.getSessionOriginal(approved.submissionId, "edit-notes");
+    assert.equal(editOriginal["status"], "available");
     const denied = await run("denied-sequence", "deny", deniedScript);
     assert.equal(denied.status, "denied");
     assert.equal(denied.reason, "policy");
@@ -339,6 +409,7 @@ it("public client command approval stores original and reconnects without replay
     );
     assert.equal(requests, 4);
     assert.equal(readFileSync(marker, "utf8"), "once\n");
+    assert.equal(readFileSync(notes, "utf8"), after);
     assert.equal(existsSync(deniedMarker), false);
   } catch (error) {
     failures.push(error);
@@ -367,5 +438,163 @@ it("public client command approval stores original and reconnects without replay
   }
   if (failures.length > 0) {
     throw new AggregateError(failures, "command journey or resource cleanup failed");
+  }
+}, 20_000);
+
+it("public client reopens a closed intent store with an unknown command effect without replay", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-interrupted-command-"));
+  const workspace = join(temporary, "workspace");
+  const stateDirectory = join(temporary, "state");
+  const node = realpathSync(process.execPath);
+  const marker = join(workspace, "executions.txt");
+  const script = "require('node:fs').appendFileSync('executions.txt', 'once\\n');";
+  mkdirSync(workspace);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  const clients: PrivateLocalConnection[] = [];
+  const observers: NotificationObserver[] = [];
+  let application: PrivateRuntimeApplication | undefined;
+  let requests = 0;
+  let interrupted = false;
+  let signalInterrupted!: () => void;
+  const interruption = new Promise<void>((resolve) => {
+    signalInterrupted = resolve;
+  });
+  const openJournal = journalModule.openJournal;
+  const journalSpy = vi.spyOn(journalModule, "openJournal").mockImplementation(async (path) => {
+    const journal = await openJournal(path);
+    return {
+      ...journal,
+      async recordResult(...args: Parameters<typeof journal.recordResult>) {
+        const [scope, effectId] = args;
+        if (effectId === "interrupted-command" && !interrupted) {
+          // The real producer has finished, but its durable intent has no result receipt.
+          assert.equal(readFileSync(marker, "utf8"), "once\n");
+          const saved = await journal.readSubmission(scope);
+          const effect = saved?.effects.find((entry) => entry.effectId === effectId);
+          assert.ok(effect);
+          assert.equal(effect.resultSequence, null);
+          assert.equal(effect.recovery, "outcome-unknown");
+          interrupted = true;
+          await journal.close();
+          signalInterrupted();
+          throw new Error("fixture closed the runtime store before result publication");
+        }
+        return journal.recordResult(...args);
+      },
+    };
+  });
+  const options = {
+    stateDirectory,
+    workspaceDirectory: workspace,
+    commandPolicy: {
+      grants: [{ id: "fixture-node", executable: node, directory: "." }],
+      limits: {
+        deadlineMs: 2_000,
+        cleanupBudgetMs: 1_000,
+        terminationGraceMs: 100,
+        maxStdoutBytes: 1024,
+        maxStderrBytes: 1024,
+      },
+    },
+    provider: {
+      label: "Interrupted command fixture",
+      credentialReference: "fixture-credential",
+      modelReference: "fixture-model",
+      selection: { accountId: "fixture", apiKey: "fixture-only-key", model: "fixture-model" },
+      fetcher: async () => {
+        requests++;
+        assert.equal(requests, 1, "recovery must not resume the provider");
+        return response("interrupted-response", [
+          {
+            id: "interrupted-item",
+            type: "function_call",
+            call_id: "interrupted-command",
+            name: "command",
+            arguments: JSON.stringify({
+              executable: node,
+              argv: ["-e", script],
+              cwd: ".",
+              why: "Record exactly one execution before interrupted result persistence.",
+            }),
+          },
+        ]);
+      },
+    },
+  };
+  const connect = async () => {
+    assert.ok(application);
+    const connection = await connectPrivateLocalService({
+      clientInstanceId: "private-user",
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    clients.push(connection);
+    return connection;
+  };
+  try {
+    application = await startPrivateRuntimeApplication(options);
+    const connection = await connect();
+    const peer = createRemoteProfilePeer(connection);
+    const control = createRemoteProfilePeer(await connect());
+    const opened = await peer.openWorkspace();
+    const observer = notifications(connection);
+    observers.push(observer);
+    const approvalNotice = observer.next("runtime.command.approval.pending");
+    const submission = connection.sendFrame(
+      encodeRpcRequest("client.session.submit", "crash-submit", {
+        sequenceId: "interrupted-sequence",
+        payload: { text: "Run the marker command once." },
+        selectionRevision: opened.runtime.selectionRevision,
+      }),
+    );
+    // A closed store may reject the in-flight request; recovery, not that reply, is the oracle.
+    const settled = Promise.allSettled([submission]);
+    const approval = privateRuntimeCommandApproval(await approvalNotice);
+    assert.ok(approval);
+    assert.equal(existsSync(marker), false);
+    await control.decideCommandApproval(
+      {
+        approvalId: approval.approvalId,
+        callId: approval.callId,
+        execution: approval.execution,
+        binding: approval.bindings.decision,
+      },
+      "allow-once",
+    );
+    await interruption;
+    await settled;
+    observer.close();
+    await Promise.all(clients.map((client) => client.close()));
+    await application.close();
+    application = undefined;
+    journalSpy.mockRestore();
+
+    application = await startPrivateRuntimeApplication(options);
+    const recoveredPeer = createRemoteProfilePeer(await connect());
+    const recovered = await recoveredPeer.openWorkspace();
+    assert.deepEqual(recovered.runtime.projection.identity, opened.runtime.projection.identity);
+    // Without a terminal view, startup exposes the interrupted submission, not a completed tool.
+    const unknown = recovered.runtime.transcript.find(
+      (entry) => entry.title === "interrupted work",
+    );
+    assert.ok(unknown);
+    assert.equal(
+      unknown.content,
+      "No terminal view was saved for this submission. Its final result is unknown; external effects may already have occurred. No automatic replay was attempted.",
+    );
+    assert.equal((await recoveredPeer.getCommandState()).pendingApproval, undefined);
+    assert.equal(readFileSync(marker, "utf8"), "once\n");
+    assert.equal(requests, 1);
+    const reconnected = createRemoteProfilePeer(await connect());
+    await reconnected.openWorkspace();
+    await application.waitForActiveDispatches();
+    assert.equal(readFileSync(marker, "utf8"), "once\n");
+    assert.equal(requests, 1);
+  } finally {
+    journalSpy.mockRestore();
+    for (const observer of observers) observer.close();
+    await Promise.all(clients.map((client) => client.close()));
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
