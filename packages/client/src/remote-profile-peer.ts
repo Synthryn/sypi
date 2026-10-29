@@ -676,7 +676,12 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     expectedRevision: number,
     serverId: string,
   ): Promise<McpSettingsMutation>;
-  setMcpBearerToken(profileId: string, serverId: string, token: string): Promise<void>;
+  setMcpBearerToken(
+    profileId: string,
+    serverId: string,
+    token: string,
+    expectedOrigin: string,
+  ): Promise<void>;
   clearMcpCredential(profileId: string, serverId: string): Promise<void>;
   getMcpCredentialStatus(profileId: string, serverId: string): Promise<boolean>;
   openWorkspace(): Promise<RemoteWorkspaceSnapshot>;
@@ -3683,8 +3688,8 @@ export function createRemoteProfilePeer(
         await call("client.mcp.settings.clear", { profileId, scope, expectedRevision, serverId }),
       );
     },
-    async setMcpBearerToken(profileId, serverId, token) {
-      await call("client.mcp.credential.set", { profileId, serverId, token });
+    async setMcpBearerToken(profileId, serverId, token, expectedOrigin) {
+      await call("client.mcp.credential.set", { profileId, serverId, token, expectedOrigin });
     },
     async clearMcpCredential(profileId, serverId) {
       await call("client.mcp.credential.clear", { profileId, serverId });

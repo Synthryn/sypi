@@ -30,6 +30,7 @@ import {
 import {
   credentialAction,
   mcpConnectionFailure,
+  mcpCredentialFailure,
   supportsBearerToken,
 } from "./credential-controls.ts";
 
@@ -507,6 +508,7 @@ export function createMcpSettingsEditor(options: {
             </Stack>
             {options.credentials && supportsBearerToken(selected?.definition.transport) && (
               <Stack direction="column" gap={0}>
+                <Text>{`Token origin: ${selected?.definition.transport.kind === "remote" ? new URL(selected.definition.transport.url).origin : ""}`}</Text>
                 <Text>
                   {credentialStored === undefined
                     ? "Token status unavailable · Refresh to read"
@@ -790,19 +792,21 @@ export function createMcpSettingsEditor(options: {
     const controls = options.credentials;
     if (!controls || !available() || busy || contextView) return;
     const id = serverId.snapshot.value;
-    const operation = credentialAction(
-      settings?.servers[id]?.definition.transport,
-      bearerToken.snapshot.value.length > 0,
-      remove,
-    );
-    if (operation === "none") return;
+    const transport = settings?.servers[id]?.definition.transport;
+    const operation = credentialAction(transport, bearerToken.snapshot.value.length > 0, remove);
+    if (operation === "none" || transport?.kind !== "remote") return;
     const identity = captured;
     const token = ++sequence;
     busy = true;
     try {
       const request =
         operation === "set"
-          ? controls.setMcpBearerToken(identity.profileId, id, bearerToken.snapshot.value)
+          ? controls.setMcpBearerToken(
+              identity.profileId,
+              id,
+              bearerToken.snapshot.value,
+              new URL(transport.url).origin,
+            )
           : controls.clearMcpCredential(identity.profileId, id);
       clearToken();
       app.invalidate();
@@ -811,9 +815,8 @@ export function createMcpSettingsEditor(options: {
       await readCredentialStatus();
       if (!current(identity, token)) return;
       status = "Credential saved · Connect explicitly; no activation or grant";
-    } catch {
-      if (current(identity, token))
-        status = "Credential change outcome unknown · Refresh to reconcile";
+    } catch (error) {
+      if (current(identity, token)) status = mcpCredentialFailure(error);
     } finally {
       if (current(identity, token)) bearerToken.setValue("");
       if (current(identity, token)) {

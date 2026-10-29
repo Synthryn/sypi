@@ -27,3 +27,14 @@ export function mcpConnectionFailure(error: unknown): string {
   }
   return "Connection unavailable · Refresh to reconcile; no automatic retry";
 }
+
+export function mcpCredentialFailure(error: unknown): string {
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === -32004 &&
+    error.message === "MCP server origin changed; refresh before setting a token"
+  )
+    return "Server origin changed · token not saved; Refresh and review the destination";
+  return "Credential change outcome unknown · Refresh to reconcile";
+}

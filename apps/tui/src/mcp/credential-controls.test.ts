@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   credentialAction,
   mcpConnectionFailure,
+  mcpCredentialFailure,
   supportsBearerToken,
 } from "./credential-controls.ts";
 
@@ -41,4 +42,13 @@ it("RPC authentication and TLS failures are explicit without reflecting arbitrar
   expect(mcpConnectionFailure(rpc("MCP HTTP authentication failed (401)", -1))).toBe(fallback);
   expect(mcpConnectionFailure(new Error("synthetic-secret"))).toBe(fallback);
   expect(mcpConnectionFailure("synthetic-secret")).toBe(fallback);
+});
+
+it("stale-origin refusal tells the user to review the destination without echoing diagnostics", () => {
+  expect(
+    mcpCredentialFailure(rpc("MCP server origin changed; refresh before setting a token", -32004)),
+  ).toBe("Server origin changed · token not saved; Refresh and review the destination");
+  expect(mcpCredentialFailure(rpc("synthetic-secret", -32004))).toBe(
+    "Credential change outcome unknown · Refresh to reconcile",
+  );
 });

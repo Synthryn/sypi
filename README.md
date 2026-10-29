@@ -1457,11 +1457,15 @@ changes are immediate and separate from profile drafts and **Save**.
 Use **Connect** explicitly afterwards. Authentication failures (401/403) and TLS
 verification failures appear in the panel without echoing server error bodies.
 
-Trusted clients can also call `setMcpBearerToken(profileId, serverId, token)`
-(`client.mcp.credential.set`), `clearMcpCredential(profileId, serverId)`
+Trusted clients can also call `setMcpBearerToken(profileId, serverId, token, expectedOrigin)`
+(`client.mcp.credential.set`, including the captured normalized `expectedOrigin`),
+`clearMcpCredential(profileId, serverId)`
 (`client.mcp.credential.clear`) and `getMcpCredentialStatus(profileId, serverId)`
 (`client.mcp.credential.status`, boolean-only `{ stored }` reply). Only the user
 principal can use these routes. None connects automatically.
+The panel displays the token's destination origin. If another client changes that
+origin during entry, the runtime refuses the stale token save; refresh and review
+the new destination before entering a token again.
 Tokens use private credential storage in `mcp/auth/auth.json`, separate from model
 accounts and MCP settings: owner-only file permissions, not encryption or a keychain.
 They are bound to the stable profile ID, server ID and exact URL origin (scheme,

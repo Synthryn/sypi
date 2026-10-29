@@ -80,7 +80,7 @@ it("trusted MCP settings and credentials preserve authority persistence and expl
     });
     const token = "synthetic-private-mcp-bearer";
     expect(await peer.getMcpCredentialStatus(profileId, server.id)).toBe(false);
-    await peer.setMcpBearerToken(profileId, server.id, token);
+    await peer.setMcpBearerToken(profileId, server.id, token, "https://example.invalid");
     expect(await peer.getMcpCredentialStatus(profileId, server.id)).toBe(true);
     const statusReply = parseRpcEnvelope(
       await user.sendFrame(
@@ -181,14 +181,37 @@ it("trusted MCP settings and credentials preserve authority persistence and expl
       if (!address || typeof address === "string") throw new Error("missing auth fixture port");
       await reopened.setMcpSettings(replacement.profile.id, "profile", 3, {
         ...server,
-        transport: { kind: "remote", url: `http://127.0.0.1:${address.port}/mcp` },
+        transport: { kind: "remote", url: "https://origin-a.invalid/mcp" },
       });
-      await reopened.setMcpBearerToken(replacement.profile.id, server.id, token);
+      const entrySettings = await reopened.getMcpSettings(replacement.profile.id);
+      const entryTransport = entrySettings.servers[server.id]?.definition.transport;
+      if (entryTransport?.kind !== "remote") throw new Error("expected remote entry");
+      const displayedOrigin = new URL(entryTransport.url).origin;
+      const destination = `http://127.0.0.1:${address.port}/mcp`;
+      await reopened.setMcpSettings(replacement.profile.id, "profile", entrySettings.revision, {
+        ...server,
+        transport: { kind: "remote", url: destination },
+      });
+      await expect(
+        reopened.setMcpBearerToken(replacement.profile.id, server.id, token, displayedOrigin),
+      ).rejects.toThrow("MCP server origin changed; refresh before setting a token");
+      expect(await reopened.getMcpCredentialStatus(replacement.profile.id, server.id)).toBe(false);
       expect(authHeaders).toEqual([]);
       await expect(reopened.connectMcpServer(replacement.profile.id, server.id)).rejects.toThrow(
         "MCP HTTP authentication failed (401)",
       );
-      expect(authHeaders).toEqual(["Bearer " + token]);
+      expect(authHeaders).toEqual([undefined]);
+      await reopened.setMcpBearerToken(
+        replacement.profile.id,
+        server.id,
+        token,
+        new URL(destination).origin,
+      );
+      expect(authHeaders).toEqual([undefined]);
+      await expect(reopened.connectMcpServer(replacement.profile.id, server.id)).rejects.toThrow(
+        "MCP HTTP authentication failed (401)",
+      );
+      expect(authHeaders).toEqual([undefined, "Bearer " + token]);
       expect(JSON.stringify(await reopened.exportProfile(replacement.profile.id))).not.toContain(
         token,
       );

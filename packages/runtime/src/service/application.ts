@@ -6330,13 +6330,14 @@ export async function startPrivateRuntimeApplication(
           const set = call.method === "client.mcp.credential.set";
           const params = objectParams(
             call.params,
-            set ? ["profileId", "serverId", "token"] : ["profileId", "serverId"],
+            set ? ["profileId", "serverId", "token", "expectedOrigin"] : ["profileId", "serverId"],
           );
           if (
             !params ||
             !identifier(params["profileId"]) ||
             !identifier(params["serverId"]) ||
-            (set && typeof params["token"] !== "string")
+            (set &&
+              (typeof params["token"] !== "string" || typeof params["expectedOrigin"] !== "string"))
           )
             return rpcError(call, -32602, "invalid MCP credential parameters");
           if (!workspaceIdentityIsCurrent())
@@ -6353,6 +6354,12 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "configured remote MCP server required");
           if (call.method === "client.mcp.credential.status")
             return response(call, { stored: mcpCredentials.read(profileId, server) !== undefined });
+          if (set && params["expectedOrigin"] !== new URL(server.transport.url).origin)
+            return rpcError(
+              call,
+              -32004,
+              "MCP server origin changed; refresh before setting a token",
+            );
           if (set) mcpCredentials.set(profileId, server, params["token"] as string);
           else mcpCredentials.clear(profileId, server);
           await mcpConnections.reconcile();
