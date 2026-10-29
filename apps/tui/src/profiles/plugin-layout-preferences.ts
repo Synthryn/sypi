@@ -4,7 +4,14 @@ import {
   type PluginSlotSelection,
 } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
 
-export type LayoutPreferenceAction = "left" | "right" | "earlier" | "later" | "remove";
+export type LayoutPreferenceAction =
+  | "left"
+  | "right"
+  | "earlier"
+  | "later"
+  | "remove"
+  | "expand"
+  | "collapse";
 
 export function sameLayoutSelector(left: PluginSelector, right: PluginSelector): boolean {
   return (
@@ -21,7 +28,12 @@ export function changeLayoutPreference(
   action: LayoutPreferenceAction,
 ): readonly PluginSlotSelection[] {
   const next = current.map((slot) => ({ ...slot, contents: [...slot.contents] }));
-  if (action === "earlier" || action === "later") {
+  if (action === "expand" || action === "collapse") {
+    for (const slot of next)
+      slot.contents = slot.contents.map((item) =>
+        sameLayoutSelector(item, selected) ? { ...item, expanded: action === "expand" } : item,
+      );
+  } else if (action === "earlier" || action === "later") {
     for (const slot of next) {
       const index = slot.contents.findIndex((item) => sameLayoutSelector(item, selected));
       if (index < 0) continue;
@@ -34,6 +46,9 @@ export function changeLayoutPreference(
       }
     }
   } else {
+    const previous = next
+      .flatMap((slot) => slot.contents)
+      .find((item) => sameLayoutSelector(item, selected));
     for (const slot of next)
       slot.contents = slot.contents.filter((item) => !sameLayoutSelector(item, selected));
     if (action !== "remove") {
@@ -46,6 +61,7 @@ export function changeLayoutPreference(
         origin: selected.origin,
         packageId: selected.packageId,
         contributionId: selected.contributionId,
+        ...(previous?.expanded === undefined ? {} : { expanded: previous.expanded }),
       });
     }
   }

@@ -125,3 +125,19 @@ it("validates independent rail preferences and approval module contents at the p
     ).toBe("valid");
   }
 });
+
+it("module expansion private patches accept booleans only", () => {
+  for (const expanded of [false, true, "false", 0, null]) {
+    const hostLayout = [
+      {
+        slot: "left",
+        collapsed: false,
+        contents: [{ origin: "fixture", packageId: "panels", contributionId: "sidebar", expanded }],
+      },
+    ];
+    const parsed = parseAppearanceSettingsPatch({ profileId: "layout", updates: { hostLayout } });
+    expect(parsed).toEqual(
+      typeof expanded === "boolean" ? { profileId: "layout", updates: { hostLayout } } : undefined,
+    );
+  }
+});

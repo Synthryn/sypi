@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { c } from "tar";
-import { expect } from "vitest";
+import assert from "node:assert/strict";
 import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
 import type { ContributionDescriptor } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import {
@@ -67,6 +67,7 @@ export async function managedFixture(
   modelTools = false,
   profileEnablement = false,
   retainedInteraction = false,
+  sidebarModules = false,
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-management-")));
   const workspace = join(root, "workspace");
@@ -100,6 +101,25 @@ export async function managedFixture(
       handler: { id: "settled", inputContract: "observer-v1", outputContract: "observed-v1" },
     },
   ];
+  if (sidebarModules)
+    contributions.push(
+      {
+        kind: "component",
+        contributionId: "sidebar-body",
+        placement: { slot: "left", position: 0 },
+        requiredInteractions: ["text"],
+        fallback: { kind: "text", text: "Sidebar unavailable" },
+        root: { kind: "text", nodeId: "sidebar-body", text: "Installed sidebar body" },
+      },
+      {
+        kind: "layout",
+        contributionId: "sidebar",
+        placement: { slot: "left", position: 0 },
+        style: { direction: "column", gap: 0 },
+        components: ["sidebar-body"],
+        fallback: { kind: "text", text: "Sidebar unavailable" },
+      },
+    );
   const loop: Extract<ContributionDescriptor, { kind: "loop" }> = {
     kind: "loop",
     contributionId: "retained-loop",
@@ -180,6 +200,16 @@ export async function managedFixture(
     commands: [{ id: "status", name: "status", description: "Status" }],
     ...(modelTools ? { tools: [tool] } : {}),
     ...(retainedInteraction ? { loops: [loop] } : {}),
+    ...(sidebarModules
+      ? {
+          ui: {
+            ...manifest.ui,
+            portable: true,
+            layouts: contributions.filter((item) => item.kind === "layout"),
+            surfaces: ["left" as const, "session-panel" as const],
+          },
+        }
+      : {}),
     hooks: [
       { event: "run.settled", activation: "on-demand" },
       ...(consentEffects ? [{ event: "config.changed", activation: "on-demand" as const }] : []),
@@ -312,19 +342,18 @@ export async function commandBarrier(dispatcher: PluginCommandDispatcher) {
     .discover("profile")
     .find(({ descriptor }) => descriptor.kind === "command");
   if (!record) throw new Error("command missing");
-  expect(
-    await dispatcher.invoke(
-      { registrationId: record.registrationId, expectedRevision: record.revision },
-      {},
-      {
-        identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
-        profileId: "profile",
-        configRevision: "config",
-        submissionId: "barrier",
-        clientId: "user",
-        admittedConfig: {},
-        permissionCeiling: [],
-      },
-    ).completed,
-  ).toMatchObject({ status: "completed" });
+  const result = await dispatcher.invoke(
+    { registrationId: record.registrationId, expectedRevision: record.revision },
+    {},
+    {
+      identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+      profileId: "profile",
+      configRevision: "config",
+      submissionId: "barrier",
+      clientId: "user",
+      admittedConfig: {},
+      permissionCeiling: [],
+    },
+  ).completed;
+  assert.equal(result.status, "completed");
 }

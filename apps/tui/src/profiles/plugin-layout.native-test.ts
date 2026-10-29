@@ -1,3 +1,9 @@
+import { createAppSource } from "sytui";
+import { Stack, Text } from "sytui/ui";
+import { managedFixture } from "../../../../tests/helpers/plugin-management-fixture.ts";
+import { renderPluginLayout } from "../plugins/layout.tsx";
+import { changeLayoutPreference } from "./plugin-layout-preferences.ts";
+import type { PluginSlotSelection } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
@@ -17,7 +23,7 @@ const selector = (id: string) => ({
 
 void test(
   "registered layout controls preserve profile drafts and reject retired generations",
-  { timeout: 15000 },
+  { timeout: 25000 },
   async () => {
     const service = await recordedServiceFixture("registered-layout", "client.runtime.open");
     let disposeUi: (() => void) | undefined;
@@ -69,10 +75,12 @@ void test(
         "profile.layout.next": () => editor.choosePluginLayout("next"),
         "profile.layout.previous": () => editor.choosePluginLayout("previous"),
         ...Object.fromEntries(
-          (["left", "right", "earlier", "later", "remove"] as const).map((operation) => [
-            `profile.layout.${operation}`,
-            () => editor.changePluginLayout(operation),
-          ]),
+          (["left", "right", "earlier", "later", "remove", "expand", "collapse"] as const).map(
+            (operation) => [
+              `profile.layout.${operation}`,
+              () => editor.changePluginLayout(operation),
+            ],
+          ),
         ),
       };
       const renderer = testRender(editor.source, {
@@ -163,10 +171,66 @@ void test(
           observer.resolveDraft(profileId).sections.appearance.values["hostLayout"],
           undefined,
         );
+        editor.updateSelectedProfile({ id: profileId, label: "Work" });
+        await waitForNativeWorkspace(
+          editor,
+          renderer,
+          () => {
+            const button = renderer.screen.queryByRole("button", {
+              name: "Next registered layout",
+            });
+            return !!button?.node && !button.node.state.disabled;
+          },
+          "reopened layout editor",
+        );
+        await click("Next registered layout");
+        await click("Place layout left");
+        await waitForNativeWorkspace(
+          editor,
+          renderer,
+          () => Array.isArray(layout()),
+          "restored placement",
+        );
+        await click("Collapse layout module");
+        await waitForNativeWorkspace(
+          editor,
+          renderer,
+          () => JSON.stringify(layout()).includes('"expanded":false'),
+          "collapsed module",
+        );
+        const expand = renderer.screen.getByRole("button", { name: "Expand layout module" });
+        for (let step = 0; step < 50 && renderer.screen.queryFocused() !== expand.nodeId; step++)
+          assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+        assert.equal(renderer.screen.queryFocused(), expand.nodeId);
+        assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+        await waitForNativeWorkspace(
+          editor,
+          renderer,
+          () => JSON.stringify(layout()).includes('"expanded":true'),
+          "expanded module",
+        );
+        await click("Collapse layout module");
+        await waitForNativeWorkspace(
+          editor,
+          renderer,
+          () => JSON.stringify(layout()).includes('"expanded":false'),
+          "saved collapsed module",
+        );
+        await editor.save();
+        await renderer.user.idle();
+        await observer.discardDraft(profileId);
+        const reopened = await observer.loadDraft(profileId);
+        assert.equal(
+          JSON.stringify(reopened.sections.appearance.values["hostLayout"]),
+          JSON.stringify([
+            { slot: "left", contents: [{ ...selector("one"), expanded: false }], collapsed: false },
+          ]),
+        );
       } finally {
         disposeUi();
         disposeUi = undefined;
       }
+      await assertInstalledSidebarComposition();
     } finally {
       try {
         disposeUi?.();
@@ -176,3 +240,83 @@ void test(
     }
   },
 );
+
+async function assertInstalledSidebarComposition() {
+  await managedFixture(
+    async ({ management, runtime, profiles, artifactPath, sha256, replacement }) => {
+      const profile = profiles[0];
+      assert.ok(profile);
+      profiles.splice(1);
+      profile.packages.push({ origin: "fixture", packageId: "second", enabled: true });
+      for (const artifact of [{ artifactPath, sha256 }, replacement("second")]) {
+        const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+        await management.approve("user", review.reviewId, "profile");
+      }
+      const first = { origin: "fixture", packageId: "managed", contributionId: "sidebar" };
+      const second = { ...first, packageId: "second" };
+      let preferences: readonly PluginSlotSelection[] = [
+        { slot: "left", contents: [first, second], collapsed: false },
+      ];
+      const source = createAppSource({
+        initialState: null,
+        render: (_state, context) =>
+          renderPluginLayout(
+            {
+              identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+              cursor: { streamId: "stream", sequence: "1" },
+              registryRevision: runtime.dispatcher.registry.revision,
+              configRevision: "config",
+              deliveries: [],
+              records: runtime.dispatcher.discover("profile"),
+              layout: preferences,
+            },
+            Stack({ children: [Text({ text: "Composer and approvals" })] }),
+            context?.viewport ?? { columns: 160, rows: 40 },
+          ),
+      });
+      const renderer = testRender(source, { viewport: { columns: 160, rows: 40 } });
+      const bodies = () =>
+        renderer.screen.captureText().match(/Installed sidebar body/gu)?.length ?? 0;
+      try {
+        await renderer.user.idle();
+        assert.equal(bodies(), 2);
+        preferences = changeLayoutPreference(preferences, first, "collapse");
+        source.invalidate();
+        await renderer.user.idle();
+        assert.equal(bodies(), 1);
+        await management.setEnabled("fixture", "managed", "project", false);
+        source.invalidate();
+        await renderer.user.idle();
+        assert.equal(bodies(), 1);
+        assert.doesNotMatch(renderer.screen.captureText(), /fixture\/managed/u);
+        assert.match(renderer.screen.captureText(), /fixture\/second/u);
+        await management.setEnabled("fixture", "managed", "project", true);
+        source.invalidate();
+        await renderer.user.idle();
+        assert.equal(bodies(), 1);
+        assert.match(renderer.screen.captureText(), /fixture\/managed/u);
+        preferences = changeLayoutPreference(preferences, first, "expand");
+        source.invalidate();
+        await renderer.user.idle();
+        assert.equal(bodies(), 2);
+        assert.ok((await renderer.user.resize({ columns: 40, rows: 40 })).ok);
+        await renderer.user.idle();
+        assert.equal(bodies(), 0);
+        assert.match(renderer.screen.captureText(), /Composer and approvals/u);
+        assert.ok((await renderer.user.resize({ columns: 160, rows: 40 })).ok);
+        await renderer.user.idle();
+        assert.equal(bodies(), 2);
+      } finally {
+        assert.ok(renderer.dispose().ok);
+        source.dispose();
+      }
+    },
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+  );
+}

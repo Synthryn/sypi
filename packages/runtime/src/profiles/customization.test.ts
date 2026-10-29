@@ -314,3 +314,58 @@ it("invalid per-tool projection settings refuse selection capture before admissi
   ])
     expect(() => resolvePluginCustomization(projectionProfile(value), [record])).toThrow(TypeError);
 });
+
+it("module expansion normalizes saved reads but rejects malformed writes and imports", () => {
+  const hostLayout = [
+    { slot: "left", collapsed: false, contents: [{ ...selector, expanded: "no" }] },
+  ];
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map([
+      [
+        "layout",
+        {
+          status: "available",
+          definition: {
+            id: "layout",
+            displayName: "Layout",
+            revision: "1",
+            sections: { appearance: { local: { hostLayout } } },
+          },
+        },
+      ],
+    ]),
+    schemas,
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: {},
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  catalog.openDraft("editor", "layout");
+  expect(catalog.resolve("editor", "layout").sections.appearance.values["hostLayout"]).toEqual([
+    { ...hostLayout[0], contents: [{ ...selector, expanded: true }] },
+  ]);
+  for (const expanded of ["false", 0, null]) {
+    const invalid = [{ slot: "left", collapsed: false, contents: [{ ...selector, expanded }] }];
+    expect(() =>
+      catalog.updateDraft("editor", "layout", { appearance: { local: { hostLayout: invalid } } }),
+    ).toThrow("invalid plugin layout");
+    expect(
+      catalog.createProfile(`bad-${String(expanded)}`, "Invalid", {
+        appearance: { local: { hostLayout: invalid } },
+      }).status,
+    ).toBe("invalid");
+  }
+  const valid = [{ slot: "left", collapsed: false, contents: [{ ...selector, expanded: false }] }];
+  catalog.updateDraft("editor", "layout", { appearance: { local: { hostLayout: valid } } });
+  expect(catalog.saveDraft("editor", "layout").status).toBe("saved");
+  catalog.openDraft("reopened", "layout");
+  expect(catalog.resolve("reopened", "layout").sections.appearance.values["hostLayout"]).toEqual(
+    valid,
+  );
+});

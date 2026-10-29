@@ -5,6 +5,7 @@ import {
   validateSidebarLayout,
   type SidebarLayoutV1,
 } from "./appearance-settings.ts";
+import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
 
 import {
   deleteProfileDefinition,
@@ -29,6 +30,18 @@ type RevisionStatus = ProfileEntry["status"] | "missing";
 function assertSidebarLayer(value: unknown): void {
   const result = validateSidebarLayout(normalizeSidebarRailWidths(value));
   if (result.status === "invalid") throw new TypeError(result.reason);
+}
+
+function assertPluginLayoutLayers(appearance: SectionDefinition | undefined): void {
+  for (const value of [
+    appearance?.local?.["hostLayout"],
+    appearance?.source?.kind === "snapshot"
+      ? appearance.source.section.values["hostLayout"]
+      : undefined,
+  ]) {
+    if (value !== undefined && !isPluginSlotSelections(value))
+      throw new TypeError("invalid plugin layout");
+  }
 }
 
 export interface PrivateProfileDraftGuard {
@@ -1313,6 +1326,8 @@ export class ProfileDraftCatalog {
       const checked = validateSidebarLayout(nextSidebar);
       if (checked.status === "invalid") throw new TypeError(checked.reason);
     }
+    if (!isDeepStrictEqual(current.draft.sections.appearance, sections.appearance))
+      assertPluginLayoutLayers(sections.appearance);
     const draft = this.#makeDraft(this.#retainSources(profileId, current.draft.sections, sections));
     this.#assertSidebarLayers(profileId, draft.sections, this.#profiles);
     this.#setDraft(clientId, profileId, {
@@ -1433,6 +1448,7 @@ export class ProfileDraftCatalog {
     let candidate: ProfileDefinition;
     const profiles = new Map(this.#profiles);
     try {
+      assertPluginLayoutLayers(sections.appearance);
       for (const sidebar of [
         sections.appearance?.local?.["sidebar"],
         sections.appearance?.source?.kind === "snapshot"

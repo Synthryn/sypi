@@ -15,7 +15,7 @@ export type PluginProviderChoice =
 export type PluginLayoutSlot = "top" | "bottom" | "left" | "right" | "main-replacement";
 export interface PluginSlotSelection {
   readonly slot: PluginLayoutSlot;
-  readonly contents: readonly PluginSelector[];
+  readonly contents: readonly (PluginSelector & { readonly expanded?: boolean })[];
   readonly collapsed: boolean;
 }
 export interface PluginHostSelections {
@@ -405,7 +405,18 @@ export function isPluginSlotSelections(value: unknown): value is readonly Plugin
         typeof item["collapsed"] === "boolean" &&
         Array.isArray(item["contents"]) &&
         item["contents"].length <= (item["slot"] === "main-replacement" ? 1 : 16) &&
-        item["contents"].every(isPluginSelector) &&
+        item["contents"].every(
+          (selector: unknown) =>
+            object(selector) &&
+            (Object.hasOwn(selector, "expanded")
+              ? typeof selector["expanded"] === "boolean" &&
+                isPluginSelector(
+                  Object.fromEntries(
+                    Object.entries(selector).filter(([key]) => key !== "expanded"),
+                  ),
+                )
+              : isPluginSelector(selector)),
+        ) &&
         new Set(
           item["contents"].map((selector) =>
             JSON.stringify([selector.origin, selector.packageId, selector.contributionId]),

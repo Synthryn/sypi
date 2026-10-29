@@ -199,6 +199,14 @@ replaced registrations must be selected again before editing. Hiding a layout
 never uninstalls its package or grants authority. The JSON control remains for
 advanced placement; independent rail sizing is separate.
 
+**Expand layout module** / **Collapse layout module** changes only the selected
+extension module's body, retaining its host-owned title and placement. Tab to a
+control and press Enter/Space, or click it. Expansion is saved with the profile
+layout; moving a module keeps its expansion preference. Disabling a package hides
+its modules without erasing preferences or hiding other packages. Re-enabling
+restores them. Below 60 columns or 20 rows, extension side rails automatically
+collapse without changing saved layout or restricting the central workspace.
+
 ### Workspace rails
 
 Open **Profiles → Sidebar layout → Workspace rails**. Tab/Shift+Tab selects a

@@ -78,6 +78,22 @@ export function normalizeSidebarRailWidths<T>(value: T): T {
   return { ...value, rails: normalized };
 }
 
+/** Read compatibility only; malformed module expansion never changes placement or identity. */
+export function normalizePluginModuleExpansion<T>(value: T): T {
+  if (!Array.isArray(value)) return value;
+  return value.map((slot: unknown) => {
+    if (!record(slot) || !Array.isArray(slot["contents"])) return slot;
+    return {
+      ...slot,
+      contents: slot["contents"].map((item: unknown) =>
+        record(item) && Object.hasOwn(item, "expanded") && typeof item["expanded"] !== "boolean"
+          ? { ...item, expanded: true }
+          : item,
+      ),
+    };
+  }) as T;
+}
+
 export function validateSidebarLayout(value: unknown): SidebarValidation {
   if (value === undefined) return { status: "absent" };
   if (!record(value)) return { status: "invalid", reason: "invalid-sidebar" };

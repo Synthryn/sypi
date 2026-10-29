@@ -10,7 +10,11 @@ import type { PublicClientNode } from "../../../../packages/protocol/src/public-
 import type { PluginLayoutSlot } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
 import { renderReactLayout } from "../presentation/react-compat.ts";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
-import { pluginHostViewport, PLUGIN_SIDE_FRACTION } from "./layout-viewport.ts";
+import {
+  pluginHostViewport,
+  pluginSideRailsVisible,
+  PLUGIN_SIDE_FRACTION,
+} from "./layout-viewport.ts";
 
 function node(value: PublicClientNode): ReactNode {
   switch (value.kind) {
@@ -49,6 +53,11 @@ export function renderPluginLayout(
   let unavailable = false;
   for (const selection of snapshot.layout) {
     if (selection.collapsed) continue;
+    if (
+      (selection.slot === "left" || selection.slot === "right") &&
+      !pluginSideRailsVisible(viewport)
+    )
+      continue;
     const contents: ReactNode[] = [];
     for (const selector of selection.contents) {
       const layout = snapshot.records.find(
@@ -60,7 +69,7 @@ export function renderPluginLayout(
           record.descriptor.kind === "layout",
       );
       if (!layout || layout.descriptor.kind !== "layout") {
-        unavailable = true;
+        if (selection.slot !== "left" && selection.slot !== "right") unavailable = true;
         continue;
       }
       const components: ContributionRecord[] = [];
@@ -96,29 +105,33 @@ export function renderPluginLayout(
             style={HOST_CHROME_STYLE}
           />
           <Text text={`${layout.package.origin}/${layout.package.id}`} style={HOST_CHROME_STYLE} />
-          <Stack
-            direction={layout.descriptor.style.direction}
-            gap={layout.descriptor.style.gap}
-            className="grow min-w-0 overflow-clip"
-            style={{ paint: { foreground: "default", background: "default", emphasis: [] } }}
-          >
-            {components.map((component) => (
-              <Panel
-                key={component.registrationId}
-                label={`Plugin: ${component.package.id}/${component.key.contributionId}`}
-                className="col min-w-0 overflow-clip"
-              >
-                {component.descriptor.kind === "component" ? node(component.descriptor.root) : null}
-              </Panel>
-            ))}
-          </Stack>
+          {selector.expanded !== false ? (
+            <Stack
+              direction={layout.descriptor.style.direction}
+              gap={layout.descriptor.style.gap}
+              className="grow min-w-0 overflow-clip"
+              style={{ paint: { foreground: "default", background: "default", emphasis: [] } }}
+            >
+              {components.map((component) => (
+                <Panel
+                  key={component.registrationId}
+                  label={`Plugin: ${component.package.id}/${component.key.contributionId}`}
+                  className="col min-w-0 overflow-clip"
+                >
+                  {component.descriptor.kind === "component"
+                    ? node(component.descriptor.root)
+                    : null}
+                </Panel>
+              ))}
+            </Stack>
+          ) : null}
           <Text text="╚═ End plugin content ═╝" style={HOST_CHROME_STYLE} />
         </Panel>,
       );
     }
     regions.set(selection.slot, contents);
   }
-  // A missing selected region invalidates the complete composition, not the session state.
+  // Structural regions fall back together; unavailable sidebar modules detach independently.
   if (unavailable)
     return renderReactLayout(
       <Stack direction="column" className="col grow overflow-clip">

@@ -2693,7 +2693,7 @@ export function createProfileEditor(
                       ]}
                       {...compactInputProps}
                     />
-                    <Text text="Registered plugin layouts · placement only, never installation or permission" />
+                    <Text text="Registered plugin layouts · presentation only, never installation or permission" />
                     <Stack direction="row" gap={1}>
                       <Button
                         id={profileActionId("profile.layout.previous")}
@@ -2722,6 +2722,8 @@ export function createProfileEditor(
                           ["right", "Place layout right"],
                           ["earlier", "Move layout earlier"],
                           ["later", "Move layout later"],
+                          ["expand", "Expand layout module"],
+                          ["collapse", "Collapse layout module"],
                           ["remove", "Hide layout"],
                         ] as const
                       ).map(([action, label]) => (

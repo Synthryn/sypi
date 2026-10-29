@@ -4896,18 +4896,20 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       ]),
     ),
     ...Object.fromEntries(
-      (["left", "right", "earlier", "later", "remove"] as const).map((operation) => [
-        `profile.layout.${operation}`,
-        (input?: UIActionContext) => {
-          if (
-            !disposed &&
-            input &&
-            currentProfileInput(editor, `profile.layout.${operation}`, input)
-          )
-            return editor.changePluginLayout(operation);
-          return undefined;
-        },
-      ]),
+      (["left", "right", "earlier", "later", "remove", "expand", "collapse"] as const).map(
+        (operation) => [
+          `profile.layout.${operation}`,
+          (input?: UIActionContext) => {
+            if (
+              !disposed &&
+              input &&
+              currentProfileInput(editor, `profile.layout.${operation}`, input)
+            )
+              return editor.changePluginLayout(operation);
+            return undefined;
+          },
+        ],
+      ),
     ),
     "profile.authReferences.binding.choose": (context?: UIActionContext) =>
       !disposed && context ? editor.selectProviderBindingChoice(context) : undefined,

@@ -1,4 +1,7 @@
-import { normalizeSidebarRailWidths } from "./appearance-settings.ts";
+import {
+  normalizePluginModuleExpansion,
+  normalizeSidebarRailWidths,
+} from "./appearance-settings.ts";
 import { isProfilePluginPackages } from "./plugin-packages.ts";
 import { CONTEXT_SCHEMA, DEFAULT_CONTEXT_SETTINGS, contextSettings } from "./context-settings.ts";
 import { isPluginExecutionOrder } from "./plugin-order.ts";
@@ -474,6 +477,9 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
             section === "appearance"
               ? {
                   ...snapshot.values,
+                  ...(Object.hasOwn(snapshot.values, "hostLayout")
+                    ? { hostLayout: normalizePluginModuleExpansion(snapshot.values["hostLayout"]) }
+                    : {}),
                   ...(Object.hasOwn(snapshot.values, "sidebar")
                     ? { sidebar: normalizeSidebarRailWidths(snapshot.values["sidebar"]) }
                     : {}),
@@ -494,6 +500,13 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
                     : section === "appearance"
                       ? {
                           ...input.builtin.sections.appearance,
+                          ...(Object.hasOwn(input.builtin.sections.appearance, "hostLayout")
+                            ? {
+                                hostLayout: normalizePluginModuleExpansion(
+                                  input.builtin.sections.appearance["hostLayout"],
+                                ),
+                              }
+                            : {}),
                           ...(Object.hasOwn(input.builtin.sections.appearance, "sidebar")
                             ? {
                                 sidebar: normalizeSidebarRailWidths(
@@ -524,8 +537,16 @@ function resolveCandidate(input: ResolutionInput, draft?: ProfileDraft): Resolve
           values = merge(
             schema,
             values,
-            section === "appearance" && Object.hasOwn(patch, "sidebar")
-              ? { ...patch, sidebar: normalizeSidebarRailWidths(patch["sidebar"]) }
+            section === "appearance"
+              ? {
+                  ...patch,
+                  ...(Object.hasOwn(patch, "sidebar")
+                    ? { sidebar: normalizeSidebarRailWidths(patch["sidebar"]) }
+                    : {}),
+                  ...(Object.hasOwn(patch, "hostLayout")
+                    ? { hostLayout: normalizePluginModuleExpansion(patch["hostLayout"]) }
+                    : {}),
+                }
               : patch,
             "",
             provenance,
