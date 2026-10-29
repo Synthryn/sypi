@@ -17,7 +17,10 @@ import {
 import { runPluginTurn } from "./plugin-turn.ts";
 import { bindCompactionHost, type ContextReadback } from "../context/compaction.ts";
 import { bindRequestTransforms } from "../plugins/request-transforms.ts";
-import type { ProviderPrepareInput } from "../../../protocol/src/plugin-customization-contract.ts";
+import type {
+  ProviderPrepareInput,
+  TurnMessage,
+} from "../../../protocol/src/plugin-customization-contract.ts";
 import type { PluginTransformInput } from "../../../protocol/src/plugin-hooks-contract.ts";
 import type { PluginInvocationResult } from "../plugins/process-host.ts";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
@@ -676,6 +679,205 @@ it.each([false, true])(
     } finally {
       invoke.mockRestore();
       descriptors.mockRestore();
+      await f.close();
+    }
+  },
+);
+
+it("compaction keeps native tool call and result identities on the wire", async () => {
+  const f = await fixture(true, true);
+  const admitted = await f.admit("typed-continuation");
+  const original = f.plugin.dispatcher.invokeCustomization.bind(f.plugin.dispatcher);
+  const invoke = vi
+    .spyOn(f.plugin.dispatcher, "invokeCustomization")
+    .mockImplementation(async (...args) => {
+      if (args[4] !== "loop") return original(...args);
+      const turn = args[6];
+      if (!turn) throw new Error("missing turn service");
+      const call = {
+        kind: "tool.call" as const,
+        turnId: turn.snapshot.turnId,
+        callId: "retained-read",
+        tool: { kind: "core" as const, id: "read" },
+        arguments: { path: "missing.txt", range: null },
+      };
+      const result = await turn.tool(call, new AbortController().signal);
+      if (!("result" in result)) throw new Error("missing tool result");
+      const continuation: TurnMessage[] = [
+        ...turn.snapshot.conversation,
+        { kind: "tool-call", callId: call.callId, tool: call.tool, arguments: call.arguments },
+        { kind: "tool-result", callId: call.callId, result: result.result },
+      ];
+      await turn.model(
+        {
+          kind: "model.request",
+          turnId: turn.snapshot.turnId,
+          contextRevision: turn.snapshot.contextRevision,
+          messages: continuation,
+          tools: [call.tool],
+          options: { effort: null, maxOutputTokens: 32 },
+        },
+        new AbortController().signal,
+      );
+      return { status: "completed", output: { status: "completed", finalText: "done" } };
+    });
+  let assessments = 0;
+  const states: ContextReadback[] = [];
+  bindCompactionHost(f.journal, {
+    limits: () => ({
+      contextWindow: ++assessments === 1 ? null : 3000,
+      maxInputTokens: null,
+      maxOutputTokens: null,
+      source: "test",
+    }),
+    publish: (state) => states.push(state),
+    decide: async () => "once",
+  });
+  const requests: unknown[] = [];
+  try {
+    await f.journal.conversation.appendRecord({
+      ...admitted.admission.scope,
+      profileId: admitted.execution.profileId,
+      recordId: "older-context",
+      kind: "assistant-message",
+      content: { text: "Older complete group. ".repeat(600) },
+      provider: { providerId: "messages", accountBindingId: "account" },
+    });
+    expect(
+      await runPluginTurn({
+        admitted,
+        journal: f.journal,
+        dispatcher: f.plugin.dispatcher,
+        tools: [],
+        provider: "messages",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+        maxOutputTokens: 32,
+        maxModelRequests: 1,
+        fetcher: async (_url, init) => {
+          if (typeof init?.body !== "string") throw new Error("missing request body");
+          requests.push(JSON.parse(init.body));
+          return messageResponse();
+        },
+      }),
+    ).toEqual({ status: "completed", text: "done" });
+    expect(states.filter((state) => state.state === "committed")).toHaveLength(1);
+    expect(requests).toEqual([
+      expect.objectContaining({
+        messages: expect.arrayContaining([
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id: "retained-read",
+                name: "read",
+                input: { path: "missing.txt", range: null },
+              },
+            ],
+          },
+          {
+            role: "user",
+            content: [
+              {
+                type: "tool_result",
+                tool_use_id: "retained-read",
+                content: expect.stringContaining("read control"),
+              },
+            ],
+          },
+        ]),
+      }),
+    ]);
+    expect(JSON.stringify(requests)).not.toContain("Older complete group");
+  } finally {
+    invoke.mockRestore();
+    await f.close();
+  }
+});
+
+it.each([false, true])(
+  "send unchanged survives the final capacity check unless expanded (expanded=%s)",
+  async (expanded) => {
+    const f = await fixture(true, true);
+    const admitted = await f.admit("send-unchanged");
+    const original = f.plugin.dispatcher.invokeCustomization.bind(f.plugin.dispatcher);
+    const invoke = vi
+      .spyOn(f.plugin.dispatcher, "invokeCustomization")
+      .mockImplementation(async (...args) => {
+        if (args[4] === "prepare" && expanded) {
+          const request = args[1] as unknown as ProviderPrepareInput;
+          return {
+            status: "completed",
+            output: {
+              modelId: request.modelId,
+              options: request.options,
+              messages: [...request.messages, { kind: "assistant", text: "new expansion" }],
+            } as unknown as PluginHostJson,
+          };
+        }
+        if (args[4] !== "loop") return original(...args);
+        const turn = args[6];
+        if (!turn) throw new Error("missing turn service");
+        await turn.model(
+          {
+            kind: "model.request",
+            turnId: turn.snapshot.turnId,
+            contextRevision: turn.snapshot.contextRevision,
+            messages: turn.snapshot.conversation,
+            tools: [],
+            options: { effort: null, maxOutputTokens: 32 },
+          },
+          new AbortController().signal,
+        );
+        return { status: "completed", output: { status: "completed", finalText: "done" } };
+      });
+    let assessments = 0;
+    let decisions = 0;
+    bindCompactionHost(f.journal, {
+      limits: () => ({
+        contextWindow: ++assessments === 1 ? null : 200,
+        maxInputTokens: null,
+        maxOutputTokens: null,
+        source: "test",
+      }),
+      publish() {},
+      decide: async () => {
+        decisions++;
+        return "send-unchanged";
+      },
+    });
+    let requests = 0;
+    try {
+      await f.journal.conversation.appendRecord({
+        ...admitted.admission.scope,
+        profileId: admitted.execution.profileId,
+        recordId: "older-context",
+        kind: "assistant-message",
+        content: { text: "Older complete group. ".repeat(100) },
+        provider: { providerId: "messages", accountBindingId: "account" },
+      });
+      expect(
+        await runPluginTurn({
+          admitted,
+          journal: f.journal,
+          dispatcher: f.plugin.dispatcher,
+          tools: [],
+          provider: "messages",
+          selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+          maxOutputTokens: 32,
+          maxModelRequests: 1,
+          fetcher: async () => {
+            requests++;
+            return messageResponse();
+          },
+        }),
+      ).toEqual(
+        expanded ? { status: "context-unavailable" } : { status: "completed", text: "done" },
+      );
+      expect(decisions).toBe(1);
+      expect(requests).toBe(expanded ? 0 : 1);
+    } finally {
+      invoke.mockRestore();
       await f.close();
     }
   },

@@ -121,6 +121,7 @@ export async function preflightCompaction(input: {
   readonly body: ControlObject;
   readonly outputReserve: number;
   readonly signal?: AbortSignal;
+  readonly onSendUnchanged?: () => void;
   readonly summarize: (
     body: ControlObject,
     effectId: string,
@@ -256,11 +257,11 @@ export async function preflightCompaction(input: {
         ? "Open Context settings and explicitly Save; this admitted ask snapshot is unchanged."
         : "No summary request or checkpoint was created.",
     );
-    if (
-      capacity.trigger === "warning" ||
-      (choice === "send-unchanged" && capacity.trigger === "estimated-overflow")
-    )
+    if (choice === "send-unchanged" && capacity.trigger === "estimated-overflow") {
+      input.onSendUnchanged?.();
       return input.body;
+    }
+    if (capacity.trigger === "warning") return input.body;
     throw new ContextBlockedError(
       `${capacity.trigger.replaceAll("-", " ")}: compaction declined; history unchanged.`,
     );
@@ -490,6 +491,10 @@ export function assertPreparedRequestCapacity(input: {
   readonly model: string;
   readonly body: ControlObject;
   readonly outputReserve: number;
+  readonly sendUnchanged?: {
+    readonly body: ControlObject;
+    readonly outputReserve: number;
+  };
 }): void {
   const settings = contextSettings(
     input.admitted.admission.profile.profile.sections.context?.values ?? {},
@@ -502,6 +507,12 @@ export function assertPreparedRequestCapacity(input: {
     outputReserve: input.outputReserve,
     warningThreshold: settings.warningThreshold,
   });
-  if (capacity.trigger === "known-overflow" || capacity.trigger === "estimated-overflow")
+  if (
+    capacity.trigger === "known-overflow" ||
+    (capacity.trigger === "estimated-overflow" &&
+      (!input.sendUnchanged ||
+        input.outputReserve !== input.sendUnchanged.outputReserve ||
+        JSON.stringify(input.body) !== JSON.stringify(input.sendUnchanged.body)))
+  )
     throw new ContextBlockedError("Prepared request exceeds the context allowance.");
 }

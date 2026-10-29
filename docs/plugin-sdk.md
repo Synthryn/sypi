@@ -585,11 +585,15 @@ unknown source rather than crediting the original profile, Skill or message. Chi
 runs apply the transforms captured with their parent's admission. Extension loops and
 providers compose with request hooks exactly once at each managed `model.request`
 boundary. Next-request compaction runs before provider preparation and these hooks,
-so canonical checkpoint projections cannot restore text that they replaced. The
-serialized result still passes host capacity checks; preparation that expands it
-beyond the allowance is blocked without repeating hooks. Instruction hooks receive the
+so canonical checkpoint projections cannot restore text that they replaced. Retained
+normalized tool calls and results keep their identities and typed payloads.
+The serialized result still passes host capacity checks; preparation that expands it
+beyond the allowance is blocked without repeating hooks. An estimated-overflow
+**Send unchanged** decision permits only that request's unchanged body and output
+reserve at the final check, never known overflow. Instruction hooks receive the
 normalized system text; message hooks receive normalized user/assistant text with
 request-local ids. Tool-call/result messages are not editable. A failed request
 transform immediately fences every effect of the owning loop operation, including
-already-admitted and new child starts. Hooks cannot change the selected tools, model,
-options, authority or host-counted limits.
+already-admitted and new child starts, even after the invocation settles. Effects
+whose owning operation has retired are refused. Hooks cannot change the selected
+tools, model, options, authority or host-counted limits.

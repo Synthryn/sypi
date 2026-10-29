@@ -268,6 +268,7 @@ export async function pluginToolFixture(
   dispatcher.bind({ host, instance, eligible: () => enabled });
   return {
     root,
+    instance,
     registry,
     generations,
     dispatcher,

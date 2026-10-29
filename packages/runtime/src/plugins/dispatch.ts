@@ -935,10 +935,9 @@ export class PluginCommandDispatcher {
     }
   }
   allowsEffects(occurrence: EffectOccurrenceInput): boolean {
-    return (
-      !occurrence.operationId ||
-      this.operations.get(occurrence.operationId)?.effectsAllowed?.() !== false
-    );
+    if (!occurrence.operationId) return true;
+    const operation = this.operations.get(occurrence.operationId);
+    return operation !== undefined && operation.effectsAllowed?.() !== false;
   }
   captureOccurrence(
     instance: PluginHostInstance,

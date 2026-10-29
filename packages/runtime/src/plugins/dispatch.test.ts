@@ -19,6 +19,7 @@ import {
   activatePluginFixture,
   makePluginFixtureWritable,
 } from "../../../../tests/helpers/plugin-activation.ts";
+import { pluginToolFixture } from "../../../../tests/helpers/plugin-tools.ts";
 
 it("declared command dispatch preserves owner while stale and undeclared calls refuse", async () => {
   const root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-dispatch-")));
@@ -595,3 +596,133 @@ it.each(["undeclared command", "handler contract", "generation label"] as const)
     }
   },
 );
+
+it("a pending child start cannot resume after its loop invocation settles", async () => {
+  const f = await pluginToolFixture("profile", undefined, "runtime", true);
+  let finish!: () => void;
+  let resume!: () => void;
+  let entered!: () => void;
+  const settled = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const arbitration = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const waiting = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let pending: Promise<unknown> | undefined;
+  let launched = 0;
+  let effectsAllowed = true;
+  const ledger = new PluginEffectLedger(
+    {
+      current: (occurrence) => ({ epoch: 0, allowed: f.dispatcher.allowsEffects(occurrence) }),
+    },
+    {
+      "child.start": {
+        capMs: 10000,
+        async prepare(_effect, context) {
+          return {
+            async dispatch() {
+              entered();
+              await arbitration;
+              context.assertCurrent();
+              launched++;
+              return null;
+            },
+            release() {},
+          };
+        },
+      },
+    },
+  );
+  const invoke = vi.spyOn(f.host, "invoke").mockImplementation(async (_id, scope) => {
+    const occurrence = f.dispatcher.captureOccurrence(
+      f.instance,
+      scope,
+      performance.now() + 10000,
+      {
+        permissionMode: "inherit-profile",
+        requestedCapabilities: [],
+      },
+    );
+    expect(f.dispatcher.allowsEffects(occurrence)).toBe(true);
+    const occurrenceId = ledger.issue(occurrence);
+    pending = ledger.execute(
+      ledger.admit({
+        instanceId: f.instance.instanceId,
+        occurrenceId,
+        remainingMs: 10000,
+        effect: {
+          kind: "child.start",
+          parentRunId: scope.runId,
+          expectedContextRevision: "context",
+          delegationKey: "pending",
+          roleId: "review",
+          expectedRoleBindingRevision: "role",
+          task: "Review",
+          context: [],
+        },
+      }),
+    );
+    await settled;
+    return { status: "completed", output: { status: "completed", finalText: "done" } };
+  });
+  try {
+    const loop = f.registry.discover().find((record) => record.descriptor.kind === "loop");
+    if (!loop) throw new Error("missing loop");
+    const invocation = f.dispatcher.invokeCustomization(
+      {
+        registrationId: loop.registrationId,
+        expectedRevision: loop.revision,
+      },
+      {},
+      {
+        identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+        profileId: "profile",
+        configRevision: "config",
+        clientId: "client",
+        submissionId: "submission",
+        admittedConfig: {},
+        permissionCeiling: ["child.start"],
+      },
+      "run",
+      "loop",
+      undefined,
+      {
+        snapshot: {
+          turnId: "turn",
+          contextRevision: "context",
+          conversation: [],
+          tools: [],
+          model: {
+            modelId: "model",
+            capabilities: [],
+            options: { effort: [], maxOutputTokens: 32 },
+          },
+          limits: { modelCalls: 1, toolCalls: 1 },
+        },
+        model: async () => {
+          throw new Error("unexpected model");
+        },
+        tool: async () => {
+          throw new Error("unexpected tool");
+        },
+        effectsAllowed: () => effectsAllowed,
+      },
+    );
+    await waiting;
+    effectsAllowed = false;
+    finish();
+    await invocation;
+    resume();
+    expect(await pending).toMatchObject({ status: "refused", effects: "none" });
+    expect(launched).toBe(0);
+  } finally {
+    finish();
+    resume();
+    await pending;
+    invoke.mockRestore();
+    await f.close();
+  }
+});
