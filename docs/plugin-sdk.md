@@ -329,10 +329,10 @@ partial references cannot authorize a tool.
 The runtime submission RPC accepts `payload: {text, admission: "read-only"}`.
 This is a host-owned narrowing ceiling, not a permission grant: it is frozen in
 the queue admission and retained on explicit Resume. Native provider tool maps
-and selected-loop tool offers contain only core `read`, `search` and
-`read_skill_resource` tools; MCP and plugin model tools are excluded. The shared
-executor also refuses attempted mutation, command, MCP and plugin tool calls
-under this ceiling, independently of profile grants. Existing read consent and
+and selected-loop tool offers contain only core `read`, `search`,
+`workspace_search` and `read_skill_resource` tools; MCP and plugin model tools are
+excluded. The shared executor also refuses attempted mutation, command, MCP and
+plugin tool calls under this ceiling, independently of profile grants. Existing read consent and
 revocation checks still apply. Omitting the option preserves ordinary admission;
 no other admission value is accepted. User-originated plugin commands can submit
 a read-only model turn through `model.submit` as described above; other callback

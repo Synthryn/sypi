@@ -67,6 +67,7 @@ it.each(["allow-once", "always-workspace"] as const)(
       ),
     ).toEqual([]);
     let providerCalls = 0;
+    let reviewToolNames: string[] = [];
     let readText = "";
     let coreRead: unknown;
     const artifact = join(packageRoot, "sypi-plan-0.1.0.tgz");
@@ -130,7 +131,8 @@ it.each(["allow-once", "always-workspace"] as const)(
               tools: { name: string; description: string }[];
               messages: { content: unknown }[];
             };
-            expect(body.tools.map((tool) => tool.name)).toEqual(["read"]);
+            reviewToolNames = body.tools.map((tool) => tool.name);
+            expect(reviewToolNames).toEqual(["read", "workspace_search"]);
             expect(JSON.stringify(body.messages)).toContain("[Package local:sypi-plan/plan]");
             const round = providerCalls++;
             if (round === 1) {
@@ -273,6 +275,7 @@ it.each(["allow-once", "always-workspace"] as const)(
           result,
           JSON.stringify({
             providerCalls,
+            reviewToolNames,
             effects: (
               await Promise.all(
                 effects.mock.results.map((entry) => entry.value as Promise<{ status: string }>),
