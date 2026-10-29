@@ -722,9 +722,10 @@ it("a pending child start cannot resume after its loop invocation settles", asyn
     expect(launched).toBe(0);
     if (!captured) throw new Error("missing loop occurrence");
     expect(f.dispatcher.allowsEffects(captured)).toBe(false);
-    // Core lifecycle observations reuse a submission id this dispatcher never registered.
+    // A separate core occurrence has no dispatcher-issued identity.
+    const { dispatcherOccurrenceId: _dispatcherOccurrenceId, ...core } = captured;
     expect(
-      f.dispatcher.allowsEffects({ ...captured, operationId: "core-observation-submission" }),
+      f.dispatcher.allowsEffects({ ...core, operationId: "core-observation-submission" }),
     ).toBe(true);
   } finally {
     finish();
@@ -734,3 +735,229 @@ it("a pending child start cannot resume after its loop invocation settles", asyn
     await f.close();
   }
 });
+
+it.each(["churn", "operation reuse", "core observations"] as const)(
+  "retired callback occurrences stay fenced across %s",
+  async (scenario) => {
+    const root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-callback-fence-")));
+    const mode: ContributionMode = {
+      protocol: { major: 1, minor: 1 },
+      features: ["contribution.registry.v1", "contribution.portable.v1"],
+      interactions: ["button"],
+      limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
+    };
+    const registry = new ContributionRegistry("callback-fence", mode);
+    const generations = new PluginGenerationRegistry();
+    const dispatcher = new PluginCommandDispatcher(registry, generations);
+    const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+    const instance = {
+      runtimeId: "runtime",
+      instanceId: "instance",
+      profileId: "profile",
+      configRevision: "config",
+      generation: "generation",
+      stateNamespace: "state",
+      package: {
+        origin: "fixture",
+        id: "route",
+        digest: "digest",
+        version: { major: 1, minor: 0, patch: 0 },
+      },
+    };
+    const handler = { id: "action", inputContract: "json-v1", outputContract: "json-v1" };
+    const descriptor: ContributionDescriptor = {
+      kind: "view",
+      contributionId: "status",
+      viewId: "status",
+      placement: { surface: "session-panel", position: 0 },
+      requiredInteractions: ["button"],
+      fallback: { kind: "text", text: "Status" },
+      root: { kind: "button", nodeId: "save", label: "Save" },
+      actionHandler: handler,
+    };
+    const observation = (operationId: string): EffectOccurrenceInput => ({
+      instance,
+      identity,
+      operationId,
+      runId: "run",
+      deadline: performance.now() + 120000,
+      purpose: "observation",
+      permissionMode: "declared",
+      requestedCapabilities: ["state.read"],
+      permissionCeiling: ["state.read"],
+      admittedConfig: {},
+      registryLease: "observation",
+    });
+    let reads = 0;
+    const ledger = new PluginEffectLedger(
+      { current: (occurrence) => ({ epoch: 0, allowed: dispatcher.allowsEffects(occurrence) }) },
+      {
+        "state.read": {
+          capMs: 10000,
+          async prepare() {
+            return {
+              async dispatch() {
+                reads++;
+                return null;
+              },
+              release() {},
+            };
+          },
+        },
+      },
+    );
+    const read = async (occurrence: EffectOccurrenceInput) => {
+      const occurrenceId = ledger.issue(occurrence);
+      return ledger.execute(
+        ledger.admit({
+          instanceId: instance.instanceId,
+          occurrenceId,
+          remainingMs: 10000,
+          effect: { kind: "state.read", key: "status" },
+        }),
+      );
+    };
+    let host: ProcessPluginHost | undefined;
+    try {
+      await activatePluginFixture(root, instance, [descriptor], [handler], generations);
+      host = await ProcessPluginHost.start({
+        executable: realpathSync(process.execPath),
+        argv: [
+          fileURLToPath(
+            new URL("../../../../tests/fixtures/protocol-peer/live-peer.mjs", import.meta.url),
+          ),
+          "route",
+          JSON.stringify(instance.package),
+          JSON.stringify([descriptor]),
+          JSON.stringify(mode),
+          registry.revision,
+        ],
+        cwd: root,
+        env: {},
+        stateRoot: root,
+        instance,
+        ledger: new PluginHostReservationModel(),
+        effects: ledger,
+        events: new PluginEventPublisher(),
+        grants: { revision: "grants", actions: ["handler.invoke"] },
+        readiness: {
+          packageCompatible: true,
+          currentAuthority: true,
+          registrationValidators: true,
+        },
+        handlers: [{ handler, validators: { input: () => true, output: () => true } }],
+        generations,
+        contributionMode: mode,
+        contributions: {
+          registry,
+          reviewed: [descriptor],
+          eligible: () => true,
+          associated: () => true,
+        },
+        captureOccurrence: (scope, deadline) =>
+          scope.operationId === "barrier"
+            ? { ...observation("barrier"), deadline }
+            : dispatcher.captureOccurrence(instance, scope, deadline, {
+                permissionMode: "declared",
+                requestedCapabilities: ["state.read"],
+              }),
+        captureObservation: (_params, deadline) => ({ ...observation("submission"), deadline }),
+      });
+      await host.ready;
+      await host.invoke(
+        "barrier",
+        {
+          ...identity,
+          profileId: "profile",
+          configRevision: "config",
+          generation: instance.generation,
+          operationId: "barrier",
+          runId: "run",
+        },
+        handler,
+        "barrier",
+      );
+      dispatcher.bind({ host, instance, eligible: () => true });
+      const record = registry.discover()[0];
+      if (!record) throw new Error("missing view");
+      let first: EffectOccurrenceInput | undefined;
+      let current: EffectOccurrenceInput | undefined;
+      vi.spyOn(host, "viewAction").mockImplementation(async ({ scope, invocationId }) => {
+        current = dispatcher.captureOccurrence(instance, scope, performance.now() + 120000, {
+          permissionMode: "declared",
+          requestedCapabilities: ["state.read"],
+        });
+        expect(dispatcher.allowsEffects(current)).toBe(true);
+        expect(first ? dispatcher.allowsEffects(first) : false).toBe(false);
+        return { instanceId: instance.instanceId, invocationId, status: "completed", output: null };
+      });
+      const callback = (operationId: string) => {
+        const scope = {
+          pluginId: "route",
+          pluginGeneration: instance.generation,
+          viewId: "status",
+          viewRevision: "template",
+        };
+        return dispatcher.viewAction(
+          {
+            deliveryId: "delivery",
+            registrationId: record.registrationId,
+            revision: record.revision,
+            occurrence: observation(operationId),
+            delivery: {
+              kind: "panel",
+              view: {
+                target: { identity, operationId },
+                execution: {
+                  profileId: "profile",
+                  configRevision: "config",
+                  generation: instance.generation,
+                  runId: "run",
+                },
+                scope,
+                requiredInteractions: ["button"],
+                fallback: descriptor.fallback,
+                root: descriptor.root,
+              },
+            },
+          },
+          {
+            attachmentId: "attachment",
+            actionId: "action",
+            actionNonce: "nonce",
+            target: { identity, operationId },
+            execution: {
+              profileId: "profile",
+              configRevision: "config",
+              generation: instance.generation,
+              runId: "run",
+            },
+            scope,
+            nodeId: "save",
+            value: { kind: "press" },
+          },
+        );
+      };
+      expect(await read(observation("submission"))).toMatchObject({ status: "completed" });
+      await callback("submission");
+      if (!current) throw new Error("missing callback occurrence");
+      first = current;
+      expect(dispatcher.allowsEffects(first)).toBe(false);
+      const laterCallbacks = scenario === "churn" ? 4097 : scenario === "operation reuse" ? 1 : 0;
+      for (let index = 0; index < laterCallbacks; index++) {
+        await callback(scenario === "operation reuse" ? "submission" : `later-${index}`);
+      }
+      expect(first.deadline).toBeGreaterThan(performance.now());
+      expect(dispatcher.allowsEffects(first)).toBe(false);
+      expect(dispatcher.allowsEffects(current)).toBe(false);
+      await expect(read(first)).rejects.toThrow("not-authorized");
+      expect(await read(observation("submission"))).toMatchObject({ status: "completed" });
+      expect(reads).toBe(2);
+    } finally {
+      const cleanup = host ? (await host.shutdown("failed")).cleanup.status : "not_started";
+      expect(["complete", "not_started"]).toContain(cleanup);
+      makePluginFixtureWritable(root);
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

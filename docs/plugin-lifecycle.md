@@ -45,6 +45,11 @@ Approval belongs to the reviewing connection and current graph and is single-use
 Updating requires reviewing and approving the **new digest**; new admissions select
 the next committed generation while admitted work retains its original leases.
 
+When a dispatcher-owned invocation or view callback settles, its captured effect
+occurrences remain fenced until their individual deadlines. Later operations,
+including reuse of the same submission ID, cannot reauthorize those occurrences.
+View callbacks do not fence core lifecycle observations for the shared submission.
+
 Managed state compatibility is declared by `state.schema` and
 `state.concurrentGenerationWrites`. A replacement with the same schema and both
 old and new concurrent-write flags true activates without waiting for old work;

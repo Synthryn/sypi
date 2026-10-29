@@ -53,6 +53,8 @@ export interface EffectOccurrenceInput {
     readonly sessionId: string;
   };
   readonly operationId: string | null;
+  /** Dispatcher-issued identity, preserved by the ledger's private input clone. */
+  readonly dispatcherOccurrenceId?: string;
   readonly runId: string | null;
   readonly permissionMode: "declared" | "inherit-profile";
   readonly requestedCapabilities: readonly string[];

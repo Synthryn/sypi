@@ -385,20 +385,20 @@ export class PluginCommandDispatcher {
       instanceId?: string;
       contributionId?: string;
       effectsAllowed?: () => boolean;
+      occurrences?: Map<string, number>;
     }
   >();
-  /**
-   * Operations this dispatcher registered and then removed. Their occurrences stay valid until
-   * their deadline, so effects must stay refused; core observations never register here.
-   */
-  private readonly retiredOperations = new Set<string>();
+  private readonly fencedOccurrences = new Map<string, number>();
   private retireOperation(operationId: string): void {
-    if (!this.operations.delete(operationId)) return;
-    this.retiredOperations.add(operationId);
-    // Occurrences expire by deadline, so a bounded recent window is enough.
-    if (this.retiredOperations.size > 4096) {
-      const oldest = this.retiredOperations.values().next().value;
-      if (oldest !== undefined) this.retiredOperations.delete(oldest);
+    const operation = this.operations.get(operationId);
+    if (!operation) return;
+    this.operations.delete(operationId);
+    const now = performance.now();
+    for (const [id, deadline] of this.fencedOccurrences) {
+      if (deadline <= now) this.fencedOccurrences.delete(id);
+    }
+    for (const [id, deadline] of operation.occurrences ?? []) {
+      if (deadline > now) this.fencedOccurrences.set(id, deadline);
     }
   }
   readonly registry: ContributionRegistry;
@@ -949,11 +949,16 @@ export class PluginCommandDispatcher {
     }
   }
   allowsEffects(occurrence: EffectOccurrenceInput): boolean {
+    if (
+      occurrence.dispatcherOccurrenceId &&
+      this.fencedOccurrences.has(occurrence.dispatcherOccurrenceId)
+    )
+      return false;
     if (!occurrence.operationId) return true;
     const operation = this.operations.get(occurrence.operationId);
     if (operation) return operation.effectsAllowed?.() !== false;
-    // Core lifecycle observations reuse submission ids without registering an operation here.
-    return !this.retiredOperations.has(occurrence.operationId);
+    // Core observations are not captured for dispatcher-owned operations.
+    return true;
   }
   captureOccurrence(
     instance: PluginHostInstance,
@@ -993,8 +998,12 @@ export class PluginCommandDispatcher {
       ...operation.owner.permissionCeiling.filter((capability) => !capability.startsWith("child.")),
       ...childCapabilities,
     ];
+    const dispatcherOccurrenceId = randomUUID();
+    operation.occurrences ??= new Map();
+    operation.occurrences.set(dispatcherOccurrenceId, deadline);
     return {
       instance,
+      dispatcherOccurrenceId,
       configRevision: scope.configRevision,
       identity: operation.owner.identity,
       operationId: scope.operationId,
