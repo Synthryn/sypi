@@ -1481,22 +1481,6 @@ explicit `enabled: false` remains an override. Empty configuration is the defaul
 Mutations return `updated`, `unchanged` or `conflict` and a revision. Read again
 before retrying a conflict; stale writes do not overwrite current settings.
 
-Each server may set `discovery` through the same trusted settings API (including
-profile-scoped overrides). Omit it, or use `{ "strategy": "all" }`, to publish all
-eligible tools as before. `{ "strategy": "pinned", "tools": ["lookup"] }` publishes
-only exact server tool names; unknown names publish nothing. Use
-`{ "strategy": "on-demand" }` to withhold server schemas until the model calls
-the single local `search_mcp_tools` search/describe tool. A 1–256-character query
-matches one current tool by exact name first, then name/description substring
-(catalogue order breaks ties). A successful match returns its stable alias and
-schema (at most 16 KiB) and publishes it on the following model request, not in
-the search call's batch. Further matches remain available for that admitted turn;
-a fresh selection starts undiscovered. Empty/disabled catalogues add no search
-tool or instructions. Search makes no remote call and grants no invocation
-permission: discovered tools retain the existing consent, identity and live
-revocation checks. Unknown strategy fields, duplicate pins and malformed values
-are rejected. This setting currently uses the trusted API, not a TUI editor.
-
 A server contains `id`, `name`, `enabled` and `transport`. Server IDs are 1–128
 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. Stdio transport is
 `{ kind: "stdio", command: "/absolute/path", argv: [] }`; remote transport is
@@ -1642,15 +1626,6 @@ queued work and manual Resume never connect or substitute a different server or
 schema. Missing bindings refuse Resume without replay. Changing profiles cannot
 borrow another profile's connection. Disable, disconnect and transport replacement
 withdraw discovery/new calls and close the captured transport.
-
-Discovery publication applies to extension providers and custom loops too:
-unpublished tools are withheld, and discovery never authorizes a call from the
-same provider response. A discovered tool becomes callable on a following request
-that advertises it. Trusted connection status reports `stalePinnedTools`: exact
-configured pin names absent from the current catalogue, `[]` when all pins resolve
-(or pinning is not selected), and `null` when a pinned server has no current
-catalogue. Pins are retained for correction or a later catalogue refresh; missing
-names never broaden publication.
 
 Pending Connect belongs to its initiating private-user connection and is canceled
 on client loss or host shutdown. Once connected, the server is profile/runtime

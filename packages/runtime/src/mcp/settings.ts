@@ -23,9 +23,6 @@ export interface McpServerSetting {
   readonly id: string;
   readonly name: string;
   readonly enabled: boolean;
-  readonly discovery?:
-    | { readonly strategy: "all" | "on-demand" }
-    | { readonly strategy: "pinned"; readonly tools: readonly string[] };
   /** Explicit user command names (without slash) mapped to server prompt names. */
   readonly promptCommands?: Readonly<Record<string, string>>;
   readonly transport:
@@ -95,29 +92,9 @@ function identity(value: unknown): string {
     throw new TypeError("invalid MCP settings identity");
   return result;
 }
-export function parseMcpDiscoverySetting(
-  value: unknown,
-): NonNullable<McpServerSetting["discovery"]> {
-  const configured = object(value);
-  const strategy = configured["strategy"];
-  if (strategy === "pinned") {
-    keys(configured, ["strategy", "tools"]);
-    if (!Array.isArray(configured["tools"]) || configured["tools"].length > 500)
-      throw new TypeError("invalid MCP pinned tools");
-    const tools = configured["tools"].map((name: unknown) => text(name));
-    if (new Set(tools).size !== tools.length) throw new TypeError("duplicate MCP pinned tool");
-    return Object.freeze({ strategy, tools: Object.freeze(tools) });
-  }
-  keys(configured, ["strategy"]);
-  if (strategy !== "all" && strategy !== "on-demand")
-    throw new TypeError("invalid MCP discovery strategy");
-  return Object.freeze({ strategy });
-}
 export function parseMcpServerSetting(value: unknown): McpServerSetting {
   const input = object(value);
-  keys(input, ["id", "name", "enabled", "transport", "promptCommands", "discovery"]);
-  const discovery =
-    input["discovery"] === undefined ? undefined : parseMcpDiscoverySetting(input["discovery"]);
+  keys(input, ["id", "name", "enabled", "transport", "promptCommands"]);
   let promptCommands: Readonly<Record<string, string>> | undefined;
   if (input["promptCommands"] !== undefined) {
     const entries = Object.entries(object(input["promptCommands"]));
@@ -152,7 +129,6 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
       name,
       enabled: input["enabled"],
       ...(promptCommands === undefined ? {} : { promptCommands }),
-      ...(discovery === undefined ? {} : { discovery }),
       transport: Object.freeze({
         kind: "stdio",
         command,
@@ -175,7 +151,6 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
     name,
     enabled: input["enabled"],
     ...(promptCommands === undefined ? {} : { promptCommands }),
-    ...(discovery === undefined ? {} : { discovery }),
     transport: Object.freeze({
       kind: "remote",
       url,

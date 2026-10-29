@@ -60,7 +60,6 @@ import {
 import { captureFileToolDescriptions } from "../context/tool-descriptions.ts";
 import {
   executeFileToolBatch,
-  filterCurrentModelTools,
   prepareFileToolBatch,
   runSharedFileTurn,
   type CommandToolExecutor,
@@ -195,7 +194,7 @@ export async function runPluginTurn(
           "openai",
         ),
       );
-      const coreOffers: ToolOffer[] = definitions.map((definition) => {
+      const offers: ToolOffer[] = definitions.map((definition) => {
         const tool = definition as ControlObject;
         if (
           typeof tool["name"] !== "string" ||
@@ -211,46 +210,38 @@ export async function runPluginTurn(
           schemaRevision: admitted.execution.configRevision,
         };
       });
-      const captureOffers = (): ToolOffer[] => {
-        const offers = [...coreOffers];
-        for (const tool of isReadOnlySubmission(admitted)
-          ? []
-          : filterCurrentModelTools(input.tools)) {
-          const schema = tool.entry.descriptor["inputSchema"];
-          if (!isToolSchema(schema)) throw new Error("invalid selected tool schema");
-          const name = tool.entry.descriptor["name"],
-            description = tool.entry.descriptor["description"];
-          if (
-            typeof name !== "string" ||
-            (description !== undefined && typeof description !== "string")
-          )
-            throw new Error("invalid selected tool metadata");
-          offers.push({
-            target:
-              "plugin" in tool
-                ? {
-                    kind: "extension",
-                    reference: {
-                      registrationId: tool.plugin.registrationId,
-                      expectedRevision: tool.plugin.registrationRevision,
-                    },
-                  }
-                : {
-                    kind: "mcp",
-                    selectionId: tool.alias,
-                    toolId: name,
+      for (const tool of isReadOnlySubmission(admitted) ? [] : input.tools) {
+        const schema = tool.entry.descriptor["inputSchema"];
+        if (!isToolSchema(schema)) throw new Error("invalid selected tool schema");
+        const name = tool.entry.descriptor["name"],
+          description = tool.entry.descriptor["description"];
+        if (
+          typeof name !== "string" ||
+          (description !== undefined && typeof description !== "string")
+        )
+          throw new Error("invalid selected tool metadata");
+        offers.push({
+          target:
+            "plugin" in tool
+              ? {
+                  kind: "extension",
+                  reference: {
+                    registrationId: tool.plugin.registrationId,
+                    expectedRevision: tool.plugin.registrationRevision,
                   },
-            alias: tool.alias,
-            description: description ?? "",
-            inputSchema: schema,
-            schemaRevision:
-              "plugin" in tool
-                ? tool.plugin.registrationRevision
-                : admitted.execution.configRevision,
-          });
-        }
-        return offers;
-      };
+                }
+              : {
+                  kind: "mcp",
+                  selectionId: tool.alias,
+                  toolId: name,
+                },
+          alias: tool.alias,
+          description: description ?? "",
+          inputSchema: schema,
+          schemaRevision:
+            "plugin" in tool ? tool.plugin.registrationRevision : admitted.execution.configRevision,
+        });
+      }
       const context = await captureProviderRequestContext({
         journal,
         admitted,
@@ -320,7 +311,7 @@ export async function runPluginTurn(
         turnId: admitted.execution.runId,
         contextRevision: context.cut.sequence,
         conversation: messages,
-        tools: captureOffers(),
+        tools: offers,
         model: {
           modelId: input.selection.model,
           capabilities: ["text-input", "text-output", "tool-calls"],
@@ -360,7 +351,6 @@ export async function runPluginTurn(
         if (!receipt.created) throw new Error("model outcome already exists");
         usageCalls.push(usage);
       };
-      let advertisedTools = snapshot.tools;
       const model = async (
         effect: Extract<PluginTurnEffectSpec, { kind: "model.request" }>,
         signal: AbortSignal,
@@ -368,7 +358,6 @@ export async function runPluginTurn(
         if (transformFailure)
           throw new EffectFailure({ effects: "none", reason: "request-transform-failed" });
         const requestId = `plugin-model:${randomUUID()}`;
-        const offers = captureOffers();
         let request: ProviderPrepareInput = {
           requestId,
           modelId: input.selection.model,
@@ -378,7 +367,6 @@ export async function runPluginTurn(
           ),
           options: effect.options,
         };
-        advertisedTools = request.tools;
         if (
           providerDescriptor?.kind === "provider" &&
           request.tools.length &&
@@ -556,15 +544,6 @@ export async function runPluginTurn(
           request,
           signal,
           prepareBody: async (body) => {
-            const currentTools = filterCurrentModelTools(input.tools);
-            if (
-              request.tools.some(
-                (offer) =>
-                  offer.target.kind !== "core" &&
-                  !currentTools.some((binding) => binding.alias === offer.alias),
-              )
-            )
-              throw new Error("advertised tool is no longer current");
             assertPreparedRequestCapacity({
               journal,
               admitted,
@@ -714,20 +693,7 @@ export async function runPluginTurn(
       ): Promise<PluginTurnEffectValue> => {
         if (transformFailure)
           throw new EffectFailure({ effects: "none", reason: "request-transform-failed" });
-        if (
-          effect.tool.kind !== "core" &&
-          !advertisedTools.some((offer) => sameToolTarget(offer.target, effect.tool))
-        )
-          return {
-            callId: effect.callId,
-            contextRevision: snapshot.contextRevision,
-            result: {
-              status: "refused",
-              text: "Tool was not advertised in this request",
-              artifacts: [],
-            },
-          };
-        const offer = captureOffers().find((item) => sameToolTarget(item.target, effect.tool));
+        const offer = offers.find((item) => sameToolTarget(item.target, effect.tool));
         if (!offer || !matchesToolSchema(offer.inputSchema, effect.arguments))
           throw new Error("stale or invalid tool target");
         const batch = prepareFileToolBatch(
@@ -744,9 +710,7 @@ export async function runPluginTurn(
           admitted.tools.write !== undefined,
           input.commandExecutor !== undefined,
           admitted.skillResources !== undefined,
-          input.tools.filter((binding) =>
-            advertisedTools.some((advertised) => advertised.alias === binding.alias),
-          ),
+          input.tools,
         );
         if (batch.status !== "valid") throw new Error("invalid tool call");
         const opaque: ControlValue =
@@ -919,14 +883,7 @@ export async function runPluginTurn(
             admitted.execution.runId,
             "loop",
             input.signal,
-            {
-              get snapshot() {
-                return { ...snapshot, tools: captureOffers() };
-              },
-              model,
-              tool,
-              effectsAllowed: () => !transformFailure,
-            },
+            { snapshot, model, tool, effectsAllowed: () => !transformFailure },
           );
           if (result.status === "cancelled")
             throw new DOMException("Plugin run cancelled", "AbortError");
@@ -955,7 +912,7 @@ export async function runPluginTurn(
                 turnId: snapshot.turnId,
                 contextRevision: snapshot.contextRevision,
                 messages,
-                tools: captureOffers().map((offer) => offer.target),
+                tools: offers.map((offer) => offer.target),
                 options: { effort: null, maxOutputTokens: input.maxOutputTokens },
               },
               input.signal ?? new AbortController().signal,
