@@ -281,7 +281,7 @@ typed input.
 Full and Minimal show file edits collapsed in the transcript with the file name
 and added/removed line counts. **Expand result _tool-call ID_** reads the retained
 original; it never reruns a tool or reads today's file. Tab to the button and
-press Enter/Space, or click it. File edits use the public SyTUI unified Diff view.
+press Enter/Space, or click it. File edits use the public SyTUI Diff view.
 Credential-like assignments, recognized provider keys, and PEM private-key spans
 are redacted before the diff original is stored. Private-key detection uses the
 complete before/after text before assignment redaction, even when a key follows
@@ -291,8 +291,28 @@ Unconfirmed tool outcomes are
 labeled **outcome unknown**, not failed.
 
 The viewer materializes at most **80 logical lines** per page, or fewer to fit
-the terminal (`rows - 10`, minimum one). Larger diffs paginate with **Previous
+the terminal (`rows - 16`, minimum one). Larger diffs paginate with **Previous
 result page** and **Next result page**, available by keyboard and pointer.
+At 120 columns or wider, diffs default to side-by-side. **Use unified** /
+**Use side-by-side** selects a preference; narrower terminals always use unified.
+Layout switches and resizing preserve the patch-line and horizontal location.
+**Previous hunk** / **Next hunk** select a hunk; while the diff is focused,
+`[` / `]` do the same. Hunk navigation resets horizontal paging.
+**Left** / **Right** reveal long lines and filenames in grapheme-safe windows.
+
+**Copy patch** sends the complete
+retained patch, not just the visible page or decorative line-number gutters.
+**Copy new hunk source** sends only the new-side source fragment of the hunk
+selected by the patch-line position, without +/- markers, headers or gutters.
+It is not a complete file: unchanged lines outside the hunk are not retained.
+Fragment lines are joined with LF, without an added trailing newline.
+Both buttons work by pointer or Tab then Enter. Native text selection remains
+available on displayed diff content. Clipboard writes use the terminal's OSC 52
+path only after an explicit copy action; SyPi never reads the clipboard.
+Terminal acceptance cannot be confirmed: the viewer says **acceptance
+unconfirmed**, not “copied”. Unsupported terminals may ignore the request.
+Rejected/oversized writes show **nothing copied**; removed controls are disclosed.
+
 **Close result** or Escape returns focus to the composer without changing its
 draft. Changing the displayed profile/session withdraws the old result.
 

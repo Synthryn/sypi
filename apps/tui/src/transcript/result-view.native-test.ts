@@ -8,6 +8,7 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { createRuntimeClientShell, type RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 import { createResultView } from "./result-view.tsx";
+import { copyResultToTerminal } from "./result-clipboard.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -329,4 +330,302 @@ void test("native transcript distinguishes unknown tool outcomes from confirmed 
     assert.equal(renderer.dispose().ok, true);
     shell.source.dispose();
   }
+});
+
+async function readableDiff(columns: number) {
+  const patch = [
+    "--- 資料/a-very-long-retained-file-name.txt",
+    "+++ 資料/a-very-long-retained-file-name.txt",
+    "@@ -1 +1,60 @@",
+    "-old first",
+    ...Array.from(
+      { length: 60 },
+      (_, index) => `+first ${index + 1} ${"x".repeat(180)} reachable-tail-💎`,
+    ),
+    "@@ -80 +100 @@",
+    "-old last",
+    "+new last 💎",
+  ].join("\n");
+  const shell = createRuntimeClientShell(snapshot(), async () => {}, false, undefined, "full");
+  shell.draft.setValue("preserved diff draft");
+  const writes: string[] = [];
+  const view = createResultView(
+    {
+      async getSessionOriginal() {
+        return {
+          status: "available",
+          text: JSON.stringify({ result: { diff: patch } }),
+          truncated: false,
+        };
+      },
+    },
+    () => "work",
+    shell.composerId,
+    (text) =>
+      copyResultToTerminal(
+        text,
+        {
+          routeId: "direct",
+          routeGeneration: "1",
+          observedAt: "0",
+          topology: [
+            { kind: "terminal", name: "terminal", version: null, configurationHash: null },
+          ],
+        },
+        (bytes) => {
+          const osc = Buffer.from(bytes).toString();
+          assert.ok(osc.startsWith("\x1b]52;c;"));
+          assert.ok(osc.endsWith("\x07"));
+          assert.match(osc.slice(7, -1), /^[A-Za-z0-9+/=]*$/u);
+          writes.push(Buffer.from(osc.slice(7, -1), "base64").toString());
+          return true;
+        },
+      ),
+  );
+  const source = createAppSource({
+    initialState: null,
+    render: (_state, context) =>
+      Stack({
+        direction: "column",
+        children: [
+          shell.source.render(shell.source.getSnapshot(), context),
+          view.source.render(view.source.getSnapshot(), context),
+        ],
+      }),
+  });
+  const unsub = [
+    shell.source.subscribe(() => source.invalidate()),
+    view.source.subscribe(() => source.invalidate()),
+  ];
+  const renderer = testRender(source, {
+    viewport: { columns, rows: 36 },
+    actions: { ...shell.actions, ...view.actions },
+  });
+  const entry = snapshot().transcript[0];
+  assert.ok(entry);
+  await view.show(entry);
+  await renderer.user.idle();
+  async function click(name: string) {
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+      true,
+    );
+    await renderer.user.idle();
+  }
+  return {
+    renderer,
+    click,
+    patch,
+    writes,
+    shell,
+    dispose() {
+      assert.equal(renderer.dispose().ok, true);
+      unsub.forEach((off) => off());
+      source.dispose();
+      view.dispose();
+      shell.source.dispose();
+    },
+  };
+}
+
+for (const [width, mode] of [
+  [160, "side-by-side"],
+  [64, "unified"],
+] as const) {
+  void test(`retained diff at ${width} columns keeps long content and composer reachable`, async () => {
+    const fixture = await readableDiff(width);
+    const { renderer, click, shell } = fixture;
+    try {
+      assert.match(renderer.screen.captureText(), new RegExp(mode, "u"));
+      assert.match(renderer.screen.captureText(), /first 1/u);
+      if (width === 160) {
+        assert.ok(renderer.screen.getByRole("region", { name: "old removed line" }));
+        assert.ok(
+          renderer.accessibility.nodes.some(
+            (node) => node.role === "region" && node.name === "new added line",
+          ),
+        );
+      }
+      const dialog = renderer.screen.getByRole("dialog", { name: "Tool result" });
+      const placement = renderer.native.applied.geometry?.placements.find(
+        (entry) => entry.node === dialog.nodeId,
+      );
+      assert.ok(placement);
+      assert.ok(
+        placement.contentRect.height <= 32,
+        "result leaves composer rows outside its surface",
+      );
+      assert.ok(renderer.screen.getByRole("button", { name: "Close result" }));
+      // Repeated horizontal pages are driven by the source width, not a retry count.
+      for (let column = 0; column < 240; column += width === 160 ? 62 : 46) {
+        if (renderer.screen.captureText().includes("reachable-tail-💎")) break;
+        await click("Right");
+      }
+      assert.match(renderer.screen.captureText(), /reachable-tail-💎/u);
+      await click("Next hunk");
+      await click("Next hunk");
+      assert.match(renderer.screen.captureText(), /patch line 65/u);
+      await click("Close result");
+      assert.equal(renderer.screen.queryFocused(), shell.composerId);
+      assert.equal(shell.draft.snapshot.value, "preserved diff draft");
+    } finally {
+      fixture.dispose();
+    }
+  });
+}
+
+void test("retained diff navigates hunks by keyboard and pointer", async () => {
+  const fixture = await readableDiff(160);
+  const { renderer, click } = fixture;
+  try {
+    const diff = renderer.screen.getByRole("list", { name: "File edit diff" });
+    assert.equal((await renderer.user.clickTarget(diff)).ok, true);
+    assert.equal((await renderer.user.keyboard({ key: "]" })).ok, true);
+    await renderer.user.idle();
+    assert.match(renderer.screen.captureText(), /patch line 3/u);
+    assert.equal((await renderer.user.keyboard({ key: "]" })).ok, true);
+    await renderer.user.idle();
+    assert.match(renderer.screen.captureText(), /new last 💎/u);
+    await click("Previous hunk");
+    assert.match(renderer.screen.captureText(), /patch line 3/u);
+    await click("Next hunk");
+    assert.match(renderer.screen.captureText(), /patch line 65/u);
+  } finally {
+    fixture.dispose();
+  }
+});
+
+void test("retained diff preserves patch location across layout switches and resize", async () => {
+  const fixture = await readableDiff(160);
+  const { renderer, click } = fixture;
+  try {
+    await click("Next hunk");
+    await click("Next hunk");
+    for (const button of ["Use unified", "Use side-by-side"]) {
+      await click(button);
+      assert.match(renderer.screen.captureText(), /patch line 65/u);
+      assert.match(renderer.screen.captureText(), /new last 💎/u);
+    }
+    assert.equal((await renderer.user.resize({ columns: 64, rows: 36 })).ok, true);
+    await renderer.user.idle();
+    assert.match(renderer.screen.captureText(), /unified · patch line 65/u);
+    assert.match(renderer.screen.captureText(), /new last 💎/u);
+    assert.equal((await renderer.user.resize({ columns: 160, rows: 36 })).ok, true);
+    await renderer.user.idle();
+    assert.match(renderer.screen.captureText(), /side-by-side · patch line 65/u);
+  } finally {
+    fixture.dispose();
+  }
+});
+
+void test("retained diff copies exact patch and selected new hunk source through OSC 52", async () => {
+  const fixture = await readableDiff(160);
+  const { renderer, click, writes, patch } = fixture;
+  try {
+    await click("Copy patch");
+    assert.deepEqual(writes, [patch]);
+    assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+    await renderer.user.idle();
+    assert.deepEqual(writes, [patch, patch]);
+    assert.match(renderer.screen.captureText(), /acceptance unconfirmed/u);
+    await click("Next hunk");
+    await click("Next hunk");
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("list", { name: "File edit diff" }),
+        )
+      ).ok,
+      true,
+    );
+    await renderer.user.idle();
+    const region = renderer.screen.getByRole("region", { name: "new added line" });
+    const rect = renderer.native.applied.geometry?.placements.find(
+      (entry) => entry.node === region.nodeId,
+    )?.contentRect;
+    assert.ok(rect);
+    const spans = renderer.textSelection.frame?.spans.filter(
+      (span) =>
+        span.selectable !== false &&
+        span.row >= rect.row &&
+        span.row < rect.row + rect.height &&
+        span.column >= rect.column &&
+        span.column < rect.column + rect.width,
+    );
+    assert.ok(spans?.length, "new source region has selectable native spans");
+    const first = spans[0];
+    const last = spans.at(-1);
+    assert.ok(first && last);
+    assert.equal(
+      (
+        await renderer.user.pointer({
+          column: first.column,
+          row: first.row,
+          action: "press",
+          button: "primary",
+        })
+      ).ok,
+      true,
+    );
+    assert.equal(
+      (
+        await renderer.user.pointer({
+          column: last.column + last.width - 1,
+          row: last.row,
+          action: "move",
+          button: "primary",
+        })
+      ).ok,
+      true,
+    );
+    assert.equal(
+      (
+        await renderer.user.pointer({
+          column: last.column + last.width - 1,
+          row: last.row,
+          action: "release",
+          button: "primary",
+        })
+      ).ok,
+      true,
+    );
+    assert.equal(renderer.textSelection.copy(), "new last 💎");
+    await click("Copy new hunk source");
+    assert.deepEqual(writes, [patch, patch, "new last 💎"]);
+    await click("Use unified");
+    await click("Copy new hunk source");
+    assert.deepEqual(writes, [patch, patch, "new last 💎", "new last 💎"]);
+  } finally {
+    fixture.dispose();
+  }
+});
+
+void test("retained diff clipboard rejects unavailable and oversized writes", async () => {
+  const route = {
+    routeId: "direct",
+    routeGeneration: "1",
+    observedAt: "0",
+    topology: [
+      { kind: "terminal" as const, name: "terminal", version: null, configurationHash: null },
+    ],
+  };
+  assert.match(await copyResultToTerminal("source", route, () => false), /nothing copied/u);
+  let writes = 0;
+  assert.match(
+    await copyResultToTerminal("x".repeat(4_194_305), route, () => {
+      writes++;
+      return true;
+    }),
+    /nothing copied/u,
+  );
+  assert.equal(writes, 0);
+  let permitted = "";
+  assert.match(
+    await copyResultToTerminal("source 💎", route, (bytes) => {
+      permitted = Buffer.from(bytes).toString();
+      return true;
+    }),
+    /acceptance unconfirmed/u,
+  );
+  assert.equal(permitted, `\x1b]52;c;${Buffer.from("source 💎").toString("base64")}\x07`);
 });

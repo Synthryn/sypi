@@ -4,6 +4,10 @@ import { Button, Dialog, Diff, Stack, Text } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { originalCaptureNote } from "../sessions/original-capture.ts";
+import { adjacentHunk, diffHunks, diffLayout, newHunkSource } from "./diff-layout.ts";
+import { diffPage } from "./diff-page.ts";
+
+export type ResultCopy = (text: string) => Promise<string>;
 
 /** Large results paginate at 80 logical lines, or sooner to fit the viewport. */
 export const RESULT_PAGE_LINES = 80;
@@ -11,6 +15,7 @@ export function createResultView(
   peer: Pick<RemoteProfilePeer, "getSessionOriginal" | "getSessionOriginalRange">,
   getContext: () => string | undefined,
   composerId: string,
+  copy?: ResultCopy,
 ) {
   let owner: string | undefined;
   let revision = 0;
@@ -22,6 +27,34 @@ export function createResultView(
   let offset = 0;
   let pageSize = RESULT_PAGE_LINES;
   let disposed = false;
+  let preferSplit = true;
+  let hunks: number[] = [];
+  let patch = "";
+  let left = 0;
+  let contentColumns = 1;
+  let copyNote = "";
+  function navigateHunk(direction: -1 | 1) {
+    reconcile();
+    if (!open || !diff) return;
+    offset = adjacentHunk(hunks, offset, direction);
+    left = 0;
+    source.invalidate();
+  }
+  async function copyContent(kind: "patch" | "source") {
+    reconcile();
+    if (!open || !diff || !copy) return;
+    const text = kind === "patch" ? patch : newHunkSource(lines, hunks, offset);
+    if (text === undefined) return;
+    const captured = revision;
+    try {
+      const note = await copy(text);
+      reconcile();
+      if (open && revision === captured) copyNote = note;
+    } catch {
+      if (open && revision === captured) copyNote = "Clipboard unavailable; nothing copied.";
+    }
+    source.invalidate();
+  }
   function reconcile() {
     if (open && owner !== getContext()) {
       open = false;
@@ -34,12 +67,21 @@ export function createResultView(
     render: (_state, context) => {
       reconcile();
       if (!open) return <Stack />;
-      pageSize = Math.max(1, Math.min(RESULT_PAGE_LINES, (context?.viewport.rows ?? 24) - 10));
+      const columns = context?.viewport.columns ?? 80;
+      const layout = diffLayout(columns, context?.viewport.rows ?? 24, preferSplit);
+      pageSize = layout.pageSize;
+      contentColumns = layout.contentColumns;
       return (
         <Dialog
           label="Tool result"
           title="Retained tool result"
           columns={context?.viewport.columns ?? 80}
+          style={{
+            layout: {
+              height: { kind: "cells", value: Math.max(1, (context?.viewport.rows ?? 24) - 4) },
+              overflow: "clip",
+            },
+          }}
           invokerId={composerId}
           dismissible
           closeOnEscape
@@ -51,8 +93,31 @@ export function createResultView(
             {captureNote ? <Text text={captureNote} /> : null}
             {diff ? (
               <Diff
-                lines={lines}
-                offsetRow={offset}
+                id="retained-diff"
+                lines={diffPage(lines, offset, pageSize, left, contentColumns)}
+                mode={layout.mode}
+                focusCommandId="results.focus"
+                copyCommandId="results.copy-patch"
+                bindings={[
+                  {
+                    commandId: "results.copy-patch",
+                    title: "Copy patch",
+                    keyboardRoutes: [],
+                    pointerRoutes: [{ gesture: "context", button: "secondary" }],
+                  },
+                  {
+                    commandId: "results.previous-hunk",
+                    title: "Previous hunk",
+                    keyboardRoutes: [{ keys: ["["] }],
+                  },
+                  {
+                    commandId: "results.next-hunk",
+                    title: "Next hunk",
+                    keyboardRoutes: [{ keys: ["]"] }],
+                  },
+                ]}
+                previousHunkCommandId="results.previous-hunk"
+                nextHunkCommandId="results.next-hunk"
                 maxLines={pageSize}
                 columns={context?.viewport.columns ?? 80}
                 label="File edit diff"
@@ -60,9 +125,58 @@ export function createResultView(
             ) : (
               <Text text={lines.slice(offset, offset + pageSize).join("\n")} />
             )}
+            {diff ? (
+              <Stack direction="column" gap={0}>
+                <Text text={`${layout.mode} · patch line ${offset + 1} · column ${left + 1}`} />
+                <Stack direction="row" gap={1}>
+                  <Button
+                    className="h-1 p-0"
+                    label="Previous hunk"
+                    commandId="results.previous-hunk"
+                    disabled={!hunks.some((line) => line < offset)}
+                  />
+                  <Button
+                    className="h-1 p-0"
+                    label="Next hunk"
+                    commandId="results.next-hunk"
+                    disabled={!hunks.some((line) => line > offset)}
+                  />
+                </Stack>
+                <Stack direction="row" gap={1}>
+                  <Button
+                    className="h-1 p-0"
+                    label={preferSplit ? "Use unified" : "Use side-by-side"}
+                    commandId="results.mode"
+                  />
+                  <Button
+                    className="h-1 p-0"
+                    label="Left"
+                    commandId="results.left"
+                    disabled={left === 0}
+                  />
+                  <Button className="h-1 p-0" label="Right" commandId="results.right" />
+                </Stack>
+                <Stack direction="row" gap={1}>
+                  <Button
+                    className="h-1 p-0"
+                    label="Copy patch"
+                    commandId="results.copy-patch"
+                    disabled={!copy}
+                  />
+                  <Button
+                    className="h-1 p-0"
+                    label="Copy new hunk source"
+                    commandId="results.copy-source"
+                    disabled={!copy || newHunkSource(lines, hunks, offset) === undefined}
+                  />
+                </Stack>
+                {copyNote ? <Text text={copyNote} /> : null}
+              </Stack>
+            ) : null}
             {lines.length > pageSize ? (
               <Stack direction="row" gap={1}>
                 <Button
+                  className="h-1 p-0"
                   label="Previous result page"
                   commandId="results.previous"
                   disabled={offset === 0}
@@ -71,19 +185,41 @@ export function createResultView(
                   text={`Lines ${offset + 1}–${Math.min(lines.length, offset + pageSize)}/${lines.length}`}
                 />
                 <Button
+                  className="h-1 p-0"
                   label="Next result page"
                   commandId="results.next"
                   disabled={offset + pageSize >= lines.length}
                 />
               </Stack>
             ) : null}
-            <Button label="Close result" commandId="results.close" />
+            <Button className="h-1 p-0" label="Close result" commandId="results.close" />
           </Stack>
         </Dialog>
       );
     },
   });
   const actions = {
+    "results.focus": () => source.invalidate(),
+    "results.previous-hunk": () => navigateHunk(-1),
+    "results.next-hunk": () => navigateHunk(1),
+    "results.mode": () => {
+      preferSplit = !preferSplit;
+      source.invalidate();
+    },
+    "results.left": () => {
+      left = Math.max(0, left - contentColumns);
+      source.invalidate();
+    },
+    "results.right": () => {
+      if (
+        left < Math.max(0, ...lines.slice(offset, offset + pageSize).map((line) => line.length))
+      ) {
+        left += contentColumns;
+        source.invalidate();
+      }
+    },
+    "results.copy-patch": () => copyContent("patch"),
+    "results.copy-source": () => copyContent("source"),
     "results.close": () => {
       open = false;
       revision++;
@@ -121,6 +257,10 @@ export function createResultView(
       lines = [];
       diff = false;
       captureNote = "";
+      hunks = [];
+      patch = "";
+      left = 0;
+      copyNote = "";
       message = "Loading retained original; the producer is not rerun.";
       source.invalidate();
       try {
@@ -191,10 +331,12 @@ export function createResultView(
             ) {
               text = result.diff;
               diff = true;
+              patch = text;
             }
           }
         }
         lines = text.split("\n");
+        hunks = diff ? diffHunks(lines) : [];
         message = partial
           ? "Truncated stored original preview; remaining bytes are not available in this view."
           : text.length === 0

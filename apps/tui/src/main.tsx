@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createAppSource, createApp, type SytuiApp } from "sytui";
+import { copyResultToTerminal } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
 import { createExitDialog } from "./app/exit-dialog.tsx";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
@@ -703,6 +704,7 @@ export async function runPrivateNativeApplication(
   let approvalConnection: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
   let approvalPeer: ReturnType<typeof createRemoteProfilePeer> | undefined;
   let workspace: PrivateNativeWorkspace | undefined;
+  let app: SytuiApp<number> | undefined;
   let disposeOnboarding: (() => void) | undefined;
   let unsubscribe: (() => void) | undefined;
   let unsubscribeClientDisconnect: (() => void) | undefined;
@@ -799,6 +801,33 @@ export async function runPrivateNativeApplication(
       ]),
       initialSnapshotFrame: initial.snapshotFrame,
       initialSnapshot: initial.runtime,
+      copyResult: async (text) => {
+        const route = app?.capabilities.snapshot;
+        if (!route || !process.stdout?.isTTY) return "Clipboard unavailable on this output route.";
+        return copyResultToTerminal(
+          text,
+          {
+            routeId: route.route,
+            routeGeneration: route.routeGeneration,
+            observedAt: "0",
+            topology: [
+              {
+                kind: process.env["TMUX"] ? "tmux" : "terminal",
+                name: process.env["TMUX"] ? "tmux" : "terminal",
+                version: null,
+                configurationHash: null,
+              },
+            ],
+          },
+          (bytes) => {
+            const current = app?.capabilities.snapshot;
+            if (current?.route !== route.route || current.routeGeneration !== route.routeGeneration)
+              return false;
+            process.stdout.write(bytes);
+            return true;
+          },
+        );
+      },
       ...(options.submitKey === undefined ? {} : { submitKey: options.submitKey }),
       profilePeer,
       providerLabel: initial.providerLabel,
@@ -1000,7 +1029,6 @@ export async function runPrivateNativeApplication(
       };
       activeWorkspace = { ...baseWorkspace, source, actions: routedActions };
     }
-    let app: SytuiApp<number> | undefined;
     const exitDialog = createExitDialog({
       source: activeWorkspace.source,
       actions: activeWorkspace.actions,

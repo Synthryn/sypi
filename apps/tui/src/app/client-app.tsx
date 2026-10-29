@@ -124,7 +124,7 @@ import { createMcpApprovalView } from "../approvals/mcp-approval.tsx";
 import { createPluginApprovalView } from "../approvals/plugin-approval.tsx";
 import { createOriginalOutputs } from "../sessions/originals.tsx";
 import { boundTranscript } from "./transcript-window.ts";
-import { createResultView } from "../transcript/result-view.tsx";
+import { createResultView, type ResultCopy } from "../transcript/result-view.tsx";
 import { createContextView } from "../context/view.tsx";
 
 export interface WorkspaceShortcutOptions {
@@ -141,6 +141,7 @@ export interface ClientWorkspaceOptions extends WorkspaceUiOptions {
   readonly initialSnapshot: RuntimeClientSnapshot;
   readonly initialSnapshotFrame: Uint8Array;
   readonly pluginClient?: PluginContributionClient;
+  readonly copyResult?: ResultCopy;
   readonly profilePeer: ProfileEditorPeer &
     Pick<
       RemoteProfilePeer,
@@ -1162,6 +1163,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         ? JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity])
         : undefined,
     shell.composerId,
+    options.copyResult,
   );
   if (options.profilePeer.pageSessionHistory)
     shell.setHistoryLoader(options.profilePeer.pageSessionHistory.bind(options.profilePeer));
