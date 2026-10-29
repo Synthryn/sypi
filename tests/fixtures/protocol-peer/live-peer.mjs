@@ -266,9 +266,9 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
               ? {
                   status: "replaced",
                   value: {
-                    instructions: input.instructions.map(
-                      (text) => `${text}\n[${transform.contributionId}]`,
-                    ),
+                    instructions: transform.contributionId.startsWith("replace-")
+                      ? [`[${transform.contributionId}]`]
+                      : input.instructions.map((text) => `${text}\n[${transform.contributionId}]`),
                   },
                 }
               : transform.contributionId.startsWith("refuse")

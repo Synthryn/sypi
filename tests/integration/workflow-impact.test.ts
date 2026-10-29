@@ -1,0 +1,495 @@
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { c } from "tar";
+import { expect, it, vi } from "vitest";
+import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
+import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
+import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
+import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
+import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
+import { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-host.ts";
+import { portableContributionMode } from "../../packages/runtime/src/plugins/runtime.ts";
+import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
+import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
+import { confirmReadConsent } from "../fixtures/private-read-consent.ts";
+import { makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
+import { notification, object } from "../helpers/service-provider-rpc.ts";
+
+function response(block: ControlObject) {
+  const events = [
+    {
+      type: "message_start",
+      message: {
+        id: "m",
+        type: "message",
+        role: "assistant",
+        model: "synthetic",
+        content: [],
+        usage: {},
+      },
+    },
+    { type: "content_block_start", index: 0, content_block: block },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: block["type"] === "tool_use" ? "tool_use" : "end_turn" },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ];
+  return new Response(
+    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+async function fixture() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-workflow-impact-")));
+  const stateDirectory = join(root, "state"),
+    workspaceDirectory = join(root, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory);
+  writeFileSync(join(workspaceDirectory, "review.txt"), "review input\n");
+  writeFileSync(
+    join(workspaceDirectory, "result.txt"),
+    "ordinary line\n".repeat(800) + "ERROR: preserve diagnostic\n",
+  );
+  expect(
+    openPrivateProfileStore({ stateDirectory, workspaceDirectory }).create(
+      {
+        id: "profile",
+        displayName: "Profile",
+        revision: "saved",
+        sections: {
+          authReferences: { local: { credentialReference: "credential", modelReference: "model" } },
+          instructions: { local: { text: "Composition base" } },
+          pluginConfiguration: {
+            local: {
+              hostSelections: { loop: { kind: "core" }, tools: [] },
+              hostChildWork: {
+                roles: [
+                  {
+                    origin: "local:sypi-subagents",
+                    packageId: "subagents",
+                    contributionId: "delegate",
+                    roleId: "review",
+                    revision: "role-1",
+                    label: "Offline reviewer",
+                    credentialReference: "child",
+                    modelReference: "child-model",
+                    effort: null,
+                    instructions: "Review the explicit task",
+                    tools: [],
+                    fileGrantIds: [],
+                  },
+                ],
+                limits: { providerRequests: 2, active: 2, queued: 8, total: 16 },
+              },
+              hostSettings: [
+                {
+                  origin: "local:sypi-reducer",
+                  packageId: "reducer",
+                  value: { resultProjection: { read: { maxBytes: 256 } } },
+                },
+              ],
+            },
+          },
+        },
+      },
+      [],
+    ),
+  ).toEqual([]);
+  await confirmReadConsent(stateDirectory, workspaceDirectory, "profile");
+  const requests: ControlObject[] = [];
+  let readNext = false;
+  let reviewing = false;
+  const invokes = vi.spyOn(ProcessPluginHost.prototype, "invoke");
+  const app = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    grants: [{ id: "read", directory: ".", operations: ["read"] }],
+    provider: {
+      kind: "messages",
+      label: "Offline",
+      credentialReference: "credential",
+      modelReference: "model",
+      selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic" },
+      maxOutputTokens: 128,
+      fetcher: async (_url, init) => {
+        if (typeof init?.body !== "string") throw new Error("Missing provider body");
+        const body = object(JSON.parse(init.body));
+        requests.push(body);
+        if (readNext) {
+          readNext = false;
+          return response({
+            type: "tool_use",
+            id: `read-${requests.length}`,
+            name: "read",
+            input: { path: reviewing ? "review.txt" : "result.txt" },
+          });
+        }
+        if (reviewing) {
+          const messages = body["messages"] as ControlObject[];
+          const text = messages
+            .flatMap((message) =>
+              typeof message["content"] === "string"
+                ? [message["content"]]
+                : (message["content"] as ControlObject[]).map((block) => block["text"]),
+            )
+            .filter((value): value is string => typeof value === "string")
+            .join("\n");
+          const request = text.split("\n").find((line) => line.startsWith('{"plan":'));
+          if (!request) throw new Error("Missing review request");
+          const stages = object(JSON.parse(request))["stages"] as string[];
+          return response({
+            type: "text",
+            text: JSON.stringify({
+              files: [{ path: "review.txt", text: "review input\n" }],
+              stages: stages.map((stage) => ({ stage, findings: [] })),
+            }),
+          });
+        }
+        return response({ type: "text", text: "done" });
+      },
+    },
+    additionalProviders: [
+      {
+        kind: "messages",
+        label: "Offline child",
+        credentialReference: "child",
+        modelReference: "child-model",
+        selection: {
+          accountId: "account",
+          apiKey: "synthetic-child-key",
+          model: "synthetic-child",
+        },
+        maxOutputTokens: 128,
+        fetcher: async (_url, init) => {
+          if (typeof init?.body !== "string") throw new Error("Missing child provider body");
+          requests.push(object(JSON.parse(init.body)));
+          return response({ type: "text", text: "Measured child result" });
+        },
+      },
+    ],
+  });
+  const client = await connectPrivateLocalService({
+    socketPath: app.socketPath,
+    credentialPath: app.credentialPaths.user,
+  });
+  const peer = createRemoteProfilePeer(client);
+  const plugins = createPluginClient(client, portableContributionMode);
+  let sequence = 0;
+  const rpc = async (method: string, params: ControlObject = {}) => {
+    const reply = parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest(method, `impact-${++sequence}`, params)),
+    );
+    if (reply.kind !== "response" || "error" in reply) throw new Error(JSON.stringify(reply));
+    return object(reply.result);
+  };
+  await peer.openWorkspace();
+  await peer.selectProfile("profile");
+  const opened = await peer.openWorkspace();
+  const detach = await plugins.subscribeContributions(
+    { attachmentId: "impact", identity: opened.runtime.projection.identity, afterCursor: "0" },
+    () => {},
+    (error) => {
+      throw error;
+    },
+  );
+  return {
+    root,
+    peer,
+    plugins,
+    invokes,
+    async install(artifact: string) {
+      const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
+      const review = await plugins.reviewPlugin(artifact, digest);
+      await plugins.approvePlugin(review.reviewId);
+      await peer.discardDraft("profile");
+      await peer.loadDraft("profile");
+      return { digest, review };
+    },
+    async turn(read = true) {
+      const before = requests.length,
+        invoked = invokes.mock.calls.length;
+      readNext = read;
+      const submissionId = `turn-${++sequence}`;
+      const terminal = notification(
+        client,
+        "runtime.session.terminal",
+        (notice) => object(notice.params)["submissionId"] === submissionId,
+      );
+      const current = await rpc("client.runtime.open");
+      expect(
+        await rpc("client.session.submit", {
+          sequenceId: submissionId,
+          selectionRevision: current["selectionRevision"],
+          payload: { text: "Read result.txt once" },
+        }),
+      ).toMatchObject({ status: "admitted" });
+      expect(object((await terminal).params)).toMatchObject({ status: "completed", text: "done" });
+      const sent = requests.slice(before);
+      const messages = sent.flatMap((request) => request["messages"] as ControlObject[]);
+      const results = messages
+        .flatMap((message) =>
+          Array.isArray(message["content"]) ? message["content"].map(object) : [],
+        )
+        .filter(
+          (block) =>
+            block["type"] === "tool_result" && block["tool_use_id"] === `read-${before + 1}`,
+        );
+      expect(results).toHaveLength(read ? 1 : 0);
+      expect(JSON.stringify(results)).toContain(read ? "preserve diagnostic" : "[]");
+      return {
+        requests: sent,
+        modelRequests: sent.length,
+        toolCalls: results.length,
+        handlers: invokes.mock.calls.slice(invoked).map((call) => call[2].id),
+      };
+    },
+    async command(name: string, text?: string) {
+      const current = await plugins.contributionSnapshot("impact");
+      const record = current.snapshot.records.find(
+        (entry) =>
+          entry.state === "eligible" &&
+          entry.descriptor.kind === "command" &&
+          entry.descriptor.name === name,
+      );
+      if (!record) throw new Error(`Missing installed command ${name}`);
+      reviewing = name === "review";
+      readNext = reviewing;
+      const before = requests.length,
+        invoked = invokes.mock.results.length;
+      expect(
+        await plugins.invokePluginCommand({
+          attachmentId: "impact",
+          command: { registrationId: record.registrationId, expectedRevision: record.revision },
+          profileId: "profile",
+          expectedConfigRevision: current.snapshot.configRevision,
+          submissionId: `command-${++sequence}`,
+          arguments: text === undefined ? null : { text },
+        }),
+      ).toMatchObject({ status: "admitted" });
+      expect(await invokes.mock.results[invoked]?.value).toMatchObject({ status: "completed" });
+      const sent = requests.slice(before);
+      const toolCalls = sent
+        .flatMap((request) => request["messages"] as ControlObject[])
+        .flatMap((message) =>
+          Array.isArray(message["content"]) ? message["content"].map(object) : [],
+        )
+        .filter(
+          (block) =>
+            block["type"] === "tool_result" &&
+            typeof block["tool_use_id"] === "string" &&
+            Array.from(
+              { length: sent.length },
+              (_, index) => `read-${before + index + 1}`,
+            ).includes(block["tool_use_id"]),
+        );
+      reviewing = false;
+      return {
+        modelRequests: sent.length,
+        toolCalls: new Set(toolCalls.map((block) => block["tool_use_id"])).size,
+      };
+    },
+    async close() {
+      try {
+        await detach();
+        await client.close();
+        await app.waitForActiveDispatches();
+        await app.close();
+      } finally {
+        invokes.mockRestore();
+        makePluginFixtureWritable(root);
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  };
+}
+
+function transformArchive(root: string, id: string, contributions: string[]) {
+  const directory = join(root, id);
+  mkdirSync(directory);
+  copyFileSync(resolve("tests/fixtures/protocol-peer/live-peer.mjs"), join(directory, "peer.mjs"));
+  const declarations = contributions.map((contributionId) => ({
+    kind: "transforming-hook",
+    contributionId,
+    phase: "model.before_request",
+    handler: {
+      id: contributionId,
+      inputContract: "hook-input-v1",
+      outputContract: "hook-output-v1",
+    },
+  }));
+  const base = JSON.parse(
+    readFileSync(resolve("plugins/reducer/sypi-plugin.json"), "utf8"),
+  ) as PluginManifest;
+  const manifest: PluginManifest = {
+    ...base,
+    identity: { ...base.identity, origin: "fixture:composition", id },
+    entry: {
+      kind: "process",
+      command: "node",
+      args: [
+        "peer.mjs",
+        "route",
+        "null",
+        JSON.stringify(declarations),
+        JSON.stringify(portableContributionMode),
+      ],
+    },
+    tools: [],
+    hooks: [{ event: "model.before_request", activation: "enabled" }],
+    requestedCapabilities: [],
+  };
+  writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
+  const artifact = join(root, `${id}.tgz`);
+  c({ cwd: directory, file: artifact, gzip: true, sync: true, portable: true }, [
+    "plugin-manifest.json",
+    "peer.mjs",
+  ]);
+  return artifact;
+}
+
+const entry = (packageId: string) => ({ origin: "fixture:composition", packageId });
+
+it("installed workflow hooks compose in user order and last replacement wins", async () => {
+  const f = await fixture();
+  try {
+    await f.install(resolve(".cache/catalog/sypi-reducer-0.1.0.tgz"));
+    // Install in the opposite order to the first user selection.
+    await f.install(transformArchive(f.root, "b", ["tag-b"]));
+    await f.install(transformArchive(f.root, "a", ["tag-a"]));
+    await f.install(transformArchive(f.root, "disabled", ["tag-disabled"]));
+    await f.plugins.setPluginEnabled("fixture:composition", "disabled", "profile", false);
+    if (!f.peer.setPluginExecutionOrder) throw new Error("Missing execution-order API");
+    for (const ids of [
+      ["a", "b"],
+      ["b", "a"],
+    ]) {
+      await f.peer.discardDraft("profile");
+      await f.peer.loadDraft("profile");
+      await f.peer.setPluginExecutionOrder("profile", ids.map(entry));
+      expect((await f.peer.saveDraft("profile")).status).toBe("saved");
+      const run = await f.turn();
+      expect(run.modelRequests).toBe(2);
+      expect(run.toolCalls).toBe(1);
+      expect(run.handlers.filter((id) => id === "reduce")).toHaveLength(1);
+      expect(run.handlers).not.toContain("tag-disabled");
+      for (const request of run.requests) {
+        const text = JSON.stringify(request["system"]);
+        expect(text.indexOf(`[tag-${ids[0]}]`)).toBeGreaterThanOrEqual(0);
+        expect(text.indexOf(`[tag-${ids[1]}]`)).toBeGreaterThan(text.indexOf(`[tag-${ids[0]}]`));
+        expect(text).not.toContain("tag-disabled");
+      }
+      expect(JSON.stringify(run.requests[1])).toContain("reducer");
+    }
+    await f.plugins.setPluginEnabled("fixture:composition", "a", "profile", false);
+    await f.plugins.setPluginEnabled("fixture:composition", "b", "profile", false);
+    await f.install(transformArchive(f.root, "replace-a", ["replace-a"]));
+    await f.install(transformArchive(f.root, "replace-b", ["replace-b"]));
+    for (const ids of [
+      ["replace-a", "replace-b"],
+      ["replace-b", "replace-a"],
+    ]) {
+      await f.peer.setPluginExecutionOrder("profile", ids.map(entry));
+      expect((await f.peer.saveDraft("profile")).status).toBe("saved");
+      const run = await f.turn(false);
+      expect(new Set(run.handlers)).toEqual(new Set(ids));
+      expect(JSON.stringify(run.requests[0]?.["system"])).toContain(`[${ids[1]}]`);
+      expect(JSON.stringify(run.requests[0]?.["system"])).not.toContain(`[${ids[0]}]`);
+    }
+  } finally {
+    await f.close();
+  }
+}, 40_000);
+
+it("installed official workflows disclose measured active and inactive marginal calls", async () => {
+  const f = await fixture();
+  const evidence: unknown[] = [];
+  try {
+    const bare = await f.turn();
+    expect(bare.modelRequests).toBe(2);
+    expect(bare.toolCalls).toBe(1);
+    for (const id of [
+      "goal",
+      "plan",
+      "subagents",
+      "reducer",
+      "memory",
+      "notifications",
+      "search-fetch",
+    ]) {
+      const installed = await f.install(resolve(`.cache/catalog/sypi-${id}-0.1.0.tgz`));
+      const active = await f.turn();
+      expect(active.modelRequests - bare.modelRequests, id).toBe(0);
+      expect(active.toolCalls - bare.toolCalls, id).toBe(0);
+      expect(active.handlers).toEqual(id === "reducer" ? ["reduce"] : []);
+      const commands: Record<string, { modelRequests: number; toolCalls: number }> = {};
+      if (id === "goal") commands["goal"] = await f.command("goal", "Measured goal");
+      if (id === "plan") {
+        commands["plan"] = await f.command("plan", "Measured plan");
+        commands["review"] = await f.command("review", "review.txt");
+      }
+      if (id === "subagents")
+        commands["delegate"] = await f.command("delegate", "review Measured task");
+      if (id === "memory") commands["memory-list"] = await f.command("memory-list");
+      if (id === "notifications") commands["notifications"] = await f.command("notifications");
+      const expectedCommands: Record<
+        string,
+        Record<string, { modelRequests: number; toolCalls: number }>
+      > = {
+        goal: { goal: { modelRequests: 0, toolCalls: 0 } },
+        plan: {
+          plan: { modelRequests: 0, toolCalls: 0 },
+          review: { modelRequests: 2, toolCalls: 1 },
+        },
+        subagents: { delegate: { modelRequests: 1, toolCalls: 0 } },
+        memory: { "memory-list": { modelRequests: 0, toolCalls: 0 } },
+        notifications: { notifications: { modelRequests: 0, toolCalls: 0 } },
+      };
+      expect(commands).toEqual(expectedCommands[id] ?? {});
+      await f.plugins.setPluginEnabled(`local:sypi-${id}`, id, "profile", false);
+      await f.peer.discardDraft("profile");
+      await f.peer.loadDraft("profile");
+      const inactive = await f.turn();
+      expect(inactive.modelRequests - bare.modelRequests, id).toBe(0);
+      expect(inactive.toolCalls - bare.toolCalls, id).toBe(0);
+      expect(inactive.handlers).toEqual([]);
+      expect(inactive.requests[0]?.["tools"]).toEqual(bare.requests[0]?.["tools"]);
+      evidence.push({
+        package: id,
+        digest: installed.digest,
+        workload: "one core read, no selected optional model tools",
+        active: {
+          extraModelRequests: active.modelRequests - bare.modelRequests,
+          extraToolCalls: active.toolCalls - bare.toolCalls,
+        },
+        inactive: {
+          extraModelRequests: inactive.modelRequests - bare.modelRequests,
+          extraToolCalls: inactive.toolCalls - bare.toolCalls,
+        },
+        commands,
+        otherInvocations:
+          "not measured; counts describe these workloads, not arbitrary model-selected tools or network effects",
+      });
+    }
+    process.stdout.write(
+      JSON.stringify({ evidence: "official-workflow-marginal-calls", measurements: evidence }) +
+        "\n",
+    );
+  } finally {
+    await f.close();
+  }
+}, 60_000);

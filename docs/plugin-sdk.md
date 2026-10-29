@@ -507,6 +507,33 @@ The optional original reader is offered only when explicitly selected. Its
 `original-read-output-v2` schema serializes the range envelope as ordered
 `storedJsonRangeChunks`, avoiding a single oversized nested-JSON host string.
 
+## Optional workflow call impact
+
+The installed-package journey in `tests/integration/workflow-impact.test.ts`
+measures actual provider requests and completed tool results with offline provider
+responses. Its baseline is one completed core read: two model requests and one
+tool call. Enabling goal, plan, subagents, reducer, memory, notifications or
+search-fetch individually adds **zero requests and zero tool calls** to that
+same workload; disabling each also adds zero. The reducer actually projects the
+read result. No optional model tools are selected in this comparison.
+
+Explicit command workloads have separate measured totals:
+
+| Installed command                                                | Model requests | Tool calls |
+| ---------------------------------------------------------------- | -------------: | ---------: |
+| `/goal <text>`                                                   |              0 |          0 |
+| `/plan <text>`                                                   |              0 |          0 |
+| `/review review.txt` (one read and final structured answer)      |              2 |          1 |
+| `/delegate review <task>` (one configured child, no child tools) |              1 |          0 |
+| `/memory-list`                                                   |              0 |          0 |
+| `/notifications` (inspect preferences)                           |              0 |          0 |
+
+These are bounded workload measurements, not universal cost estimates. Review
+and child costs vary with model-selected work; selected memory/web tools add their
+own calls and follow-up requests. Search/fetch network invocations and external
+notification delivery are not measured by this journey and must not be reported
+as zero. Installation impact declarations remain separate from these observations.
+
 ## Request and tool transforms
 
 Enabled `transforming-hook` contributions for `message.before_request`,
@@ -514,6 +541,14 @@ Enabled `transforming-hook` contributions for `message.before_request`,
 exact contribution revisions, in `hostExecutionOrder`. A run keeps that set and order;
 a changed order or newly enabled package applies to the next admission. Each hook
 receives the previous hook's output and has 5 seconds to answer.
+
+Within a phase, packages run in the resolved user-selected order (unlisted eligible
+packages follow in stable identity order). Hooks in one package use stable
+contribution identity order. A later replacement wins when two hooks replace the
+same value: it receives the earlier replacement, not the original request. There
+is no merge or conflict arbitration. For example, two instruction replacements
+in order A, B send B's replacement; reversing them sends A's. Disabled packages
+are absent from the captured hook set and cannot contribute a transform.
 
 - `model.before_request` receives the composed instructions as one string and may
   replace them.
