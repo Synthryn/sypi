@@ -7,6 +7,7 @@ import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "../../../../packages/runtime/
 import { importedCoreProfileSections } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor } from "./editor.tsx";
+import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 await prepareReactSurfaces();
 
 void test("sidebar portable preview discloses private layout omission", async () => {
@@ -134,6 +135,95 @@ void test("sidebar portable preview discloses private layout omission", async ()
           editor.dispose();
         }
       }
+    }
+  }
+});
+
+void test("unsafe export warnings precede document confirmation by keyboard and pointer", async () => {
+  const catalog = new ProfileDraftCatalog({
+    profiles: new Map(),
+    schemas: {
+      authReferences: { kind: "object", fields: {} },
+      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      permissionRequests: { kind: "object", fields: {} },
+      pluginConfiguration: { kind: "namespaces" },
+    },
+    builtin: {
+      revision: "builtin",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "dark" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  assert.equal(
+    catalog.createProfile("unsafe", "Unsafe", {
+      instructions: { local: { text: "Read /private/example before responding" } },
+    }).status,
+    "created",
+  );
+  const peer = createProfileEditorPeer(catalog, "editor");
+  await peer.openProfileEditor?.("unsafe");
+  assert.ok(peer.exportProfile);
+  assert.equal((await peer.exportProfile("unsafe")).document.instructions.text, "");
+  const editor = createProfileEditor({ id: "unsafe", label: "Unsafe" }, peer, () => {});
+  const renderer = testRender(editor.source, {
+    viewport: { columns: 80, rows: 24 },
+    actions: editor.actions,
+  });
+  const click = async (name: string) => {
+    const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
+    assert.ok(result.ok);
+    assert.equal(result.value.handled, true);
+    await editor.source.whenIdle();
+    assert.ok((await renderer.user.idle()).ok);
+  };
+  try {
+    assert.ok((await renderer.user.idle()).ok);
+    await waitForNativeWorkspace(
+      editor,
+      renderer,
+      () =>
+        !renderer.screen.getByRole("button", { name: "Portable export preview" }).node?.state
+          .disabled,
+      "export preview enabled",
+    );
+    for (const modality of ["keyboard", "pointer"]) {
+      await click("Portable export preview");
+      await renderer.screen.waitForText(/Instructions were omitted/u);
+      const before = renderer.screen.captureText();
+      assert.match(before, /Instructions were omitted/u);
+      assert.match(before, /exported instruction text is empty/u);
+      assert.doesNotMatch(before, /sypi-core-profile/u);
+      assert.doesNotMatch(before, /private\/example/u);
+      const target = renderer.screen.getByRole("button", { name: "Review export document" });
+      const bounds = target.node?.bounds;
+      assert.ok(bounds && bounds.row >= 0 && bounds.row + bounds.height <= 24);
+      if (modality === "keyboard") {
+        for (let tabs = 0; tabs < 8 && renderer.screen.queryFocused() !== target.nodeId; tabs++) {
+          assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+          assert.ok((await renderer.user.idle()).ok);
+        }
+        assert.equal(renderer.screen.queryFocused(), target.nodeId);
+        const result = await renderer.user.keyboard({ key: "Enter" });
+        assert.ok(result.ok);
+        assert.equal(result.value.command?.commandId, "profile.export.confirm");
+        assert.ok((await renderer.user.idle()).ok);
+      } else {
+        await click("Review export document");
+      }
+      assert.match(renderer.screen.captureText(), /sypi-core-profile/u);
+      assert.equal((await peer.exportProfile?.("unsafe"))?.document.instructions.text, "");
+      await click("Close export preview");
+    }
+  } finally {
+    try {
+      assert.equal(renderer.dispose().ok, true);
+    } finally {
+      editor.dispose();
     }
   }
 });

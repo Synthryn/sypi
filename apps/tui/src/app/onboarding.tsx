@@ -17,6 +17,7 @@ import {
   type RemoteProfilePeer,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { parsePortableCoreProfile } from "../../../../packages/runtime/src/profiles/import-export.ts";
+import { profileTransferWarningText } from "../profiles/transfer-warnings.ts";
 import {
   previewExternalImport,
   discoverImportCandidates,
@@ -200,7 +201,10 @@ export function createOnboarding(options: {
       importPreview = {
         ...externalPreview,
         document: checked.document,
-        unsupported: [...externalPreview.unsupported, ...checked.warnings],
+        unsupported: [
+          ...externalPreview.unsupported,
+          ...checked.warnings.map(profileTransferWarningText),
+        ],
       };
     } else {
       let file;
@@ -222,7 +226,10 @@ export function createOnboarding(options: {
         document: preview.document,
         servers: [],
         mapped: ["appearance → appearance", "instructions.text → instructions.text"],
-        unsupported: ["skills require rebinding", ...preview.warnings],
+        unsupported: [
+          "skills require rebinding",
+          ...preview.warnings.map(profileTransferWarningText),
+        ],
         secretReferences: ["Credentials and permissions are never imported"],
       };
     }

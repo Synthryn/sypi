@@ -126,6 +126,7 @@ import {
   type ProfileSettingDefinition,
 } from "./setting-catalogue.ts";
 import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
+import { profileTransferWarningText } from "./transfer-warnings.ts";
 import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
 import {
@@ -591,6 +592,7 @@ export function createProfileEditor(
   let railSide: RailSide = "left";
   let exportPreview: ProfileTransferPreview | undefined;
   let exportPreviewOpen = false;
+  let exportWarningsConfirmed = false;
   let sidebarGeneration = 0;
   let draftMutationTail: Promise<void> = Promise.resolve();
   let pendingDraftMutations = 0;
@@ -3863,13 +3865,32 @@ export function createProfileEditor(
                   : "No private sidebar layout to omit"
               }
             />
-            <Text
-              text={
-                exportPreview
-                  ? JSON.stringify(exportPreview.document, null, 2)
-                  : "Portable export unavailable"
-              }
-            />
+            {exportWarningsConfirmed ? (
+              <Text
+                text={
+                  exportPreview
+                    ? JSON.stringify(exportPreview.document, null, 2)
+                    : "Portable export unavailable"
+                }
+              />
+            ) : (
+              <Stack direction="column" gap={0}>
+                {exportPreview?.warnings.map((warning) => (
+                  <RichText
+                    key={warning}
+                    columns={Math.max(1, columns - 4)}
+                    wrap
+                    gap={0}
+                    blocks={[{ kind: "paragraph", text: profileTransferWarningText(warning) }]}
+                  />
+                ))}
+                <Button
+                  id={profileActionId("profile.export.confirm")}
+                  commandId="profile.export.confirm"
+                  label="Review export document"
+                />
+              </Stack>
+            )}
             <Button
               id={profileActionId("profile.export.close")}
               commandId="profile.export.close"
@@ -5734,6 +5755,7 @@ export function createProfileEditor(
         if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
           return;
         exportPreview = preview;
+        exportWarningsConfirmed = false;
         exportPreviewOpen = true;
       } catch {
         if (disposed || closed || revision !== selectionRevision || identity.id !== profileId)
@@ -5745,6 +5767,11 @@ export function createProfileEditor(
           refresh();
         }
       }
+    },
+    "profile.export.confirm": () => {
+      if (!exportPreviewOpen || !exportPreview) return;
+      exportWarningsConfirmed = true;
+      refresh();
     },
     "profile.export.close": () => {
       exportPreviewOpen = false;

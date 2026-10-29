@@ -7,6 +7,14 @@ layers, execute hooks, load plugins, resolve remote schemas, or change sources.
 Select each source separately. Review the existing mapped/unsupported/secret
 preview before **Confirm import**; Cancel leaves everything unimported.
 
+Portable import previews explain every transfer warning in plain language,
+including bindings, Skills, dependencies and permissions that need separate review.
+In Profiles, **Portable export preview** first shows all transfer warnings.
+Choose **Review export document** with Enter or a click to reveal the portable JSON.
+Instructions containing a known secret or private path are omitted as a whole;
+the warning explains that the exported instruction text is empty. Private sidebar
+layout is also omitted. Review these notices before saving or sharing the JSON.
+
 Candidates show the product, detected serialization/object shape, version
 certainty, path and status. Unversioned settings are labeled **shape only**, not
 claimed to match a particular release. Explicit versions are currently unknown
