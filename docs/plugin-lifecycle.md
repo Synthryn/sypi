@@ -68,9 +68,12 @@ SyPi takes **no backups**. The plugin developer owns compatibility, migration
 atomicity and rollback. Once migration executes, refusal and cleanup errors retain
 the warning “Data was migrated and not rolled back; the previous version may not
 read it.” The old graph may remain selected, but old-version hosts are not restarted
-over possibly migrated data, even after refresh or restart. A private migration
-boundary records the excluded profiles and previous digest before execution; an
-interrupted attempt is conservatively treated as potentially having changed data.
+over possibly migrated data, even after refresh or restart. A versioned private
+migration boundary records the target schema and excluded profiles before execution,
+independently of the archive digest. The boundary stays uncertain until the migration
+process succeeds; uncertain or unreadable records refuse activation rather than
+replaying migration. After success, repacking old-schema code cannot bypass the fence.
+Excluded profiles remain absent from readiness and ordinary-save host reconciliation.
 Enable and profile reconciliation refuse competing activation while migration
 and publication/refusal cleanup run; saved profile edits are reported as saved
 with failed reconciliation, not as successfully active. Unattributed legacy

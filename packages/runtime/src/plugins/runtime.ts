@@ -188,10 +188,10 @@ export function createPluginRuntime(input: {
       input.stateDirectory,
       `plugin-migration-${createHash("sha256").update(packageKey(origin, id)).digest("hex")}.json`,
     );
-  const migrationRefusal = (origin: string, id: string, digest: string, profileId?: string) => {
+  const migrationRefusal = (origin: string, id: string, schema: number, profileId?: string) => {
     const boundary = readPluginMigrationBoundary(migrationPath(origin, id));
     if (!boundary) return undefined;
-    if (digest === boundary.previousDigest)
+    if (boundary.status !== "migrated" || schema !== boundary.schema)
       return `${MIGRATED_DATA_WARNING} Previous-version hosts remain stopped.`;
     if (profileId && boundary.excludedProfiles.includes(profileId))
       return `Profile ${profileId}: plugin state was not migrated because it was disabled or lacked state authority; plugin remains refused for this profile.`;
@@ -363,6 +363,12 @@ export function createPluginRuntime(input: {
         .profiles()
         .some(
           (profile) =>
+            !migrationRefusal(
+              identity.origin,
+              identity.id,
+              pkg.review.manifest.state.schema,
+              profile.profileId,
+            ) &&
             (approvingProfiles.get(packageKey(identity.origin, identity.id))?.profileId ===
               profile.profileId ||
               profile.packages.some(
@@ -508,6 +514,19 @@ export function createPluginRuntime(input: {
     restoring = false,
   ) => {
     if (migrationCleanupFailure) throw migrationCleanupFailure;
+    const selectedGraph = store.currentGraphRevisionForAdmission();
+    for (const { review } of graph.packages) {
+      const refusal = migrationRefusal(
+        review.manifest.identity.origin,
+        review.manifest.identity.id,
+        review.manifest.state.schema,
+      );
+      if (
+        refusal &&
+        !selectedGraph.packages.some(({ review: selected }) => selected.sha256 === review.sha256)
+      )
+        throw new MigratedPluginDataError(new Error(refusal));
+    }
     if (retirementFailures.size) {
       const error = new Error(
         [...retirementFailures.values()].map(({ failure }) => failure).join("; "),
@@ -517,7 +536,7 @@ export function createPluginRuntime(input: {
           migrationRefusal(
             review.manifest.identity.origin,
             review.manifest.identity.id,
-            review.sha256,
+            review.manifest.state.schema,
           ),
         )
       )
@@ -563,7 +582,7 @@ export function createPluginRuntime(input: {
                   !migrationRefusal(
                     review.manifest.identity.origin,
                     review.manifest.identity.id,
-                    review.sha256,
+                    review.manifest.state.schema,
                     profile.profileId,
                   ) &&
                   (profile.profileId ===
@@ -889,16 +908,20 @@ export function createPluginRuntime(input: {
                 installed.manifest.identity.id === manifest.identity.id,
             );
             const previous = previousPackage?.review.manifest;
-            if (!previousPackage || !previous || previous.state.schema === manifest.state.schema)
-              continue;
-            if (
-              !manifest.state.migration ||
-              !manifest.state.migrateFrom?.includes(previous.state.schema)
-            )
-              throw new Error("plugin state migration unavailable");
             const priorBoundary = readPluginMigrationBoundary(
               migrationPath(manifest.identity.origin, manifest.identity.id),
             );
+            if (priorBoundary?.status === "uncertain")
+              throw new MigratedPluginDataError(new Error("plugin state schema is uncertain"));
+            const previousSchema = priorBoundary?.schema ?? previous?.state.schema;
+            if (
+              !previousPackage ||
+              previousSchema === undefined ||
+              previousSchema === manifest.state.schema
+            )
+              continue;
+            if (!manifest.state.migration || !manifest.state.migrateFrom?.includes(previousSchema))
+              throw new MigratedPluginDataError(new Error("plugin state migration unavailable"));
             const profiles = input.profiles();
             const authorized = new Set(
               profiles
@@ -948,25 +971,26 @@ export function createPluginRuntime(input: {
               ).packageData(manifest.identity.origin, manifest.identity.id);
               if (data.unattributed)
                 throw new Error("unattributed legacy state cannot be migrated safely");
-              writePrivateJsonAtomic(
-                migrationPath(manifest.identity.origin, manifest.identity.id),
-                {
-                  previousDigest: previousPackage.review.sha256,
-                  excludedProfiles: [
-                    ...new Set([
-                      ...(priorBoundary?.excludedProfiles ?? []),
-                      ...profiles.map(({ profileId }) => profileId),
-                      ...data.namespaces.map(({ profileId }) => profileId),
-                    ]),
-                  ].filter((profileId) => !authorized.has(profileId)),
-                },
-                65536,
-              );
+              const boundary = {
+                version: 1,
+                schema: manifest.state.schema,
+                status: "uncertain",
+                previousDigest: previousPackage.review.sha256,
+                excludedProfiles: [
+                  ...new Set([
+                    ...(priorBoundary?.excludedProfiles ?? []),
+                    ...profiles.map(({ profileId }) => profileId),
+                    ...data.namespaces.map(({ profileId }) => profileId),
+                  ]),
+                ].filter((profileId) => !authorized.has(profileId)),
+              };
+              const boundaryPath = migrationPath(manifest.identity.origin, manifest.identity.id);
+              writePrivateJsonAtomic(boundaryPath, boundary, 65536);
               await runDeclaredStateMigration(
                 directory,
                 manifest.state.migration,
                 {
-                  fromSchema: previous.state.schema,
+                  fromSchema: previousSchema,
                   toSchema: manifest.state.schema,
                   documents: data.files
                     .filter(({ owner }) => authorized.has(owner[0] ?? ""))
@@ -998,6 +1022,7 @@ export function createPluginRuntime(input: {
                 },
                 resources.signal,
               );
+              writePrivateJsonAtomic(boundaryPath, { ...boundary, status: "migrated" }, 65536);
             } catch (error) {
               if (error instanceof StateMigrationCleanupError) {
                 reconciled = false;
@@ -1132,11 +1157,19 @@ export function createPluginRuntime(input: {
                 review.manifest.identity.origin === origin && review.manifest.identity.id === id,
             );
           if (!installed) return [];
-          const digest = installed.review.sha256;
-          const packageRefusal = migrationRefusal(origin, id, digest);
+          const packageRefusal = migrationRefusal(
+            origin,
+            id,
+            installed.review.manifest.state.schema,
+          );
           if (packageRefusal) return [packageRefusal];
           return input.profiles().flatMap(({ profileId }) => {
-            const refusal = migrationRefusal(origin, id, digest, profileId);
+            const refusal = migrationRefusal(
+              origin,
+              id,
+              installed.review.manifest.state.schema,
+              profileId,
+            );
             return refusal ? [refusal] : [];
           });
         })(),
@@ -1315,6 +1348,12 @@ export function createPluginRuntime(input: {
         disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id))
           ? []
           : profiles.flatMap((profile) =>
+              !migrationRefusal(
+                review.manifest.identity.origin,
+                review.manifest.identity.id,
+                review.manifest.state.schema,
+                profile.profileId,
+              ) &&
               profile.packages.some(
                 (item) =>
                   item.origin === review.manifest.identity.origin &&

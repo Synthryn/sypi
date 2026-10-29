@@ -12,6 +12,132 @@ import { ProcessPluginHost } from "../plugins/process-host.ts";
 import { pluginStateWriterIdentity } from "../plugins/state-migration.ts";
 import { InstallReceiptStore } from "../plugins/install-receipts.ts";
 import { openPrivateSubdirectory, writePrivateJsonAtomic } from "../storage/private-files.ts";
+it.each(["readiness", "receipt"] as const)(
+  "repacked old-schema approval stays refused after post-migration %s failure",
+  async (failure) => {
+    await managedFixture(
+      async ({
+        management,
+        runtime,
+        profiles,
+        artifactPath,
+        sha256,
+        replacement,
+        stateDirectory,
+      }) => {
+        profiles.splice(1);
+        const initial = await management.review("user", artifactPath, sha256);
+        await management.approve("user", initial.reviewId, "profile");
+        const data = join(
+          stateDirectory,
+          createHash("sha256")
+            .update(JSON.stringify(["runtime", "profile", "fixture", "managed", "managed"]))
+            .digest("hex"),
+          "migration-input.txt",
+        );
+        writeFileSync(data, "old");
+        const update = replacement("managed", {
+          schema: 2,
+          concurrentGenerationWrites: true,
+          migrateFrom: [1],
+          migration: { kind: "process", command: "node", args: ["peer.mjs", "migrate"] },
+        });
+        const review = await management.review("user", update.artifactPath, update.sha256);
+        const refused =
+          failure === "readiness"
+            ? vi.spyOn(ProcessPluginHost, "start").mockRejectedValue(new Error("readiness refused"))
+            : vi.spyOn(InstallReceiptStore.prototype, "commit").mockImplementation(() => {
+                throw new Error("publication refused");
+              });
+        try {
+          await expect(management.approve("user", review.reviewId, "profile")).rejects.toThrow(
+            "Data was migrated and not rolled back",
+          );
+        } finally {
+          refused.mockRestore();
+        }
+        expect(readFileSync(data, "utf8")).toBe("migrated: old");
+        const repacked = replacement("managed", { schema: 1, concurrentGenerationWrites: true });
+        expect(repacked.sha256).not.toBe(sha256);
+        const old = await management.review("user", repacked.artifactPath, repacked.sha256);
+        await expect(management.approve("user", old.reviewId, "profile")).rejects.toThrow(
+          "Data was migrated and not rolled back",
+        );
+        expect(runtime.dispatcher.discover("profile")).toEqual([]);
+        // The migrated schema remains usable without running its migration twice.
+        const compatible = replacement(
+          "managed",
+          {
+            schema: 2,
+            concurrentGenerationWrites: true,
+            migrateFrom: [1],
+            migration: { kind: "process", command: "node", args: ["peer.mjs", "migrate-fail"] },
+          },
+          "0.1.2",
+        );
+        const permitted = await management.review(
+          "user",
+          compatible.artifactPath,
+          compatible.sha256,
+        );
+        await management.approve("user", permitted.reviewId, "profile");
+        expect(runtime.dispatcher.discover("profile")).not.toEqual([]);
+      },
+    );
+  },
+);
+
+it("ordinary saves retain non-concurrent migrated hosts with an excluded enabled profile", async () => {
+  await managedFixture(
+    async ({
+      management,
+      runtime,
+      profiles,
+      artifactPath,
+      sha256,
+      replacement,
+      stateDirectory,
+    }) => {
+      const initial = await management.review("user", artifactPath, sha256);
+      await management.approve("user", initial.reviewId, "profile");
+      const data = join(
+        stateDirectory,
+        createHash("sha256")
+          .update(JSON.stringify(["runtime", "profile", "fixture", "managed", "managed"]))
+          .digest("hex"),
+        "migration-input.txt",
+      );
+      writeFileSync(data, "old");
+      const update = replacement("managed", {
+        schema: 2,
+        concurrentGenerationWrites: false,
+        migrateFrom: [1],
+        migration: { kind: "process", command: "node", args: ["peer.mjs", "migrate"] },
+      });
+      const review = await management.review("user", update.artifactPath, update.sha256);
+      await management.approve("user", review.reviewId, "profile");
+      const selected = runtime.generations.current().bindings;
+      expect(selected.map(({ instance }) => instance.profileId)).toEqual(["profile"]);
+      expect(profiles[1]?.packages[0]?.enabled).toBe(true);
+      const quiesce = vi.spyOn(runtime.generations, "quiesceWriters");
+      try {
+        const profile = profiles[0];
+        if (!profile) throw new Error("profile missing");
+        profile.configRevision = "ordinary-save";
+        await runtime.refresh({ retainUnchangedHosts: true });
+        // Explicit refresh also retains this non-concurrent writer instead of replacing it.
+        await runtime.refresh();
+        expect(quiesce).not.toHaveBeenCalled();
+        expect(runtime.generations.current().bindings).toEqual(selected);
+        expect(runtime.dispatcher.discover("profile")).not.toEqual([]);
+        expect(runtime.dispatcher.discover("other")).toEqual([]);
+      } finally {
+        quiesce.mockRestore();
+      }
+    },
+  );
+});
+
 it("unrelated enablement retains a non-concurrent executable and its lifetime writer", async () => {
   await managedFixture(async ({ management, runtime, profiles, replacement }) => {
     profiles.splice(1);

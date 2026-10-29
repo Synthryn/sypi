@@ -179,24 +179,49 @@ export class MigratedPluginDataError extends Error {
 }
 
 export interface PluginMigrationBoundary {
+  readonly version: 1;
+  readonly schema: number | null;
+  readonly status: "uncertain" | "migrated";
   readonly previousDigest: string;
   readonly excludedProfiles: readonly string[];
 }
 export function readPluginMigrationBoundary(path: string): PluginMigrationBoundary | undefined {
-  const value = readPrivateJson(path, 65536);
+  const uncertain: PluginMigrationBoundary = {
+    version: 1,
+    schema: null,
+    status: "uncertain",
+    previousDigest: "",
+    excludedProfiles: [],
+  };
+  let value: unknown;
+  try {
+    value = readPrivateJson(path, 65536);
+  } catch {
+    return uncertain;
+  }
   if (value === undefined) return undefined;
   if (
     !value ||
     typeof value !== "object" ||
     Array.isArray(value) ||
+    Object.keys(value).length !== 5 ||
+    !("version" in value) ||
+    value.version !== 1 ||
+    !("schema" in value) ||
+    typeof value.schema !== "number" ||
+    !Number.isSafeInteger(value.schema) ||
+    value.schema < 0 ||
+    !("status" in value) ||
+    (value.status !== "uncertain" && value.status !== "migrated") ||
     !("previousDigest" in value) ||
     typeof value.previousDigest !== "string" ||
+    !/^sha256:[a-f0-9]{64}$/u.test(value.previousDigest) ||
     !("excludedProfiles" in value) ||
     !Array.isArray(value.excludedProfiles) ||
-    !value.excludedProfiles.every((profile) => typeof profile === "string")
+    !value.excludedProfiles.every((profile) => typeof profile === "string" && profile.length > 0)
   )
-    throw new Error("invalid plugin migration boundary");
-  return { previousDigest: value.previousDigest, excludedProfiles: value.excludedProfiles };
+    return uncertain;
+  return value as PluginMigrationBoundary;
 }
 
 /** Developer-owned in-place migration: no state copies or rollback promises. */

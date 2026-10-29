@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 import { PluginGenerationRegistry } from "./generations.ts";
-import { migratePluginState, withStateMigrationPublication } from "./state-migration.ts";
+import {
+  migratePluginState,
+  readPluginMigrationBoundary,
+  withStateMigrationPublication,
+} from "./state-migration.ts";
 
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof NodeFs>();
@@ -25,6 +29,37 @@ function fixture() {
   registry.commit(graph, [], () => graph);
   return { path, registry, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
+
+it("missing boundaries permit admission while invalid boundaries preserve an uncertain fence", () => {
+  const f = fixture();
+  try {
+    const path = join(f.path, "..", "boundary.json");
+    expect(readPluginMigrationBoundary(path)).toBeUndefined();
+    const boundary = {
+      version: 1,
+      schema: 0,
+      status: "migrated",
+      previousDigest: `sha256:${"a".repeat(64)}`,
+      excludedProfiles: ["other"],
+    };
+    writePrivateJsonAtomic(path, boundary, 4096);
+    expect(readPluginMigrationBoundary(path)).toEqual(boundary);
+    for (const invalid of [
+      { ...boundary, version: 2 },
+      { ...boundary, schema: -1 },
+      { ...boundary, status: "complete" },
+      { previousDigest: boundary.previousDigest, excludedProfiles: [] },
+    ]) {
+      writePrivateJsonAtomic(path, invalid, 4096);
+      expect(readPluginMigrationBoundary(path)).toMatchObject({
+        status: "uncertain",
+        schema: null,
+      });
+    }
+  } finally {
+    f.cleanup();
+  }
+});
 
 it("incompatible state waits for late writer and failed migration preserves old state", async () => {
   const f = fixture();
