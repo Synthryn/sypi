@@ -317,6 +317,23 @@ four choices and fixed action footer. Trusted plugin resolution (including abort
 or revocation) clears the exact pending target; lost responses reload offers and
 rotate controls rather than replaying a retained decision.
 
+## Owned process completion
+
+The direct process runner reports one terminal classification. Its execution
+deadline reserves a separate cleanup budget within the whole invocation ceiling;
+an exit at the execution deadline is `timed_out`, even with exit code zero.
+Repeated cancellation or session Stop requests cannot replace the settled result.
+Retained stdout and stderr have independent byte caps and truncation flags:
+`exited` describes process completion, not completeness of captured output or
+command success. Check exit code, cleanup and both truncation flags as well.
+
+`packages/runtime/src/commands/process-runner.test.ts` covers pipe-synchronized
+exit immediately before/at the logical deadline, the real deadline timer,
+repeated cancellation and an unrelated responsive peer. Cleanup evidence is
+POSIX process-group-only; detached descendants and native Windows containment
+are not certified. Configured-shell support remains an owner decision, not a
+capability established by these direct-executable tests.
+
 ## Cross-layer acceptance limits
 
 `tests/integration/profile-grants.test.ts` exercises the private authenticated

@@ -11,6 +11,15 @@ if (mode === "normal") {
 } else if (mode === "flood") {
   process.stdout.write("O".repeat(64));
   process.stderr.write("E".repeat(64));
+} else if (mode === "exit-on-input") {
+  const watchdog = setTimeout(() => process.exit(2), watchdogMs);
+  process.stdin.once("data", () => {
+    clearTimeout(watchdog);
+    process.stdin.destroy();
+    process.exitCode = 0;
+  });
+  process.stdout.write("partial stdout: ready\n");
+  process.stderr.write("partial stderr: ready\n");
 } else if (mode === "tree") {
   const child = spawn(process.execPath, [fixturePath, "child"], {
     cwd: process.cwd(),

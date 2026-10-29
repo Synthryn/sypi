@@ -675,3 +675,125 @@ it("bootstrap send failures retire the owned anchor", async () => {
     }
   }
 }, 5000);
+
+it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-first"] as const)(
+  "owned session settles once with labeled partial output: %s",
+  async (ordering) => {
+    const peer = spawn(node, [fixture, "peer"], {
+      cwd,
+      env,
+      shell: false,
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let peerClosed = false;
+    peer.once("close", () => {
+      peerClosed = true;
+    });
+    const peerReady = waitForOutput(peer, "stdout", "peer-ready");
+    try {
+      await peerReady;
+      let stdout = "";
+      let stderr = "";
+      let resolveReady!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        resolveReady = resolve;
+      });
+      const observeReady = (): void => {
+        if (stdout === "partial stdout: ready\n" && stderr === "partial stderr: ready\n")
+          resolveReady();
+      };
+      const controller = new AbortController();
+      const startedAt = performance.now();
+      // Hold the logical clock at the exact exit/deadline boundary, not an OS scheduling guess.
+      const clock =
+        ordering === "exit-before-deadline" || ordering === "exit-at-deadline"
+          ? vi.spyOn(performance, "now").mockReturnValue(startedAt)
+          : undefined;
+      const session = startOwnedSession({
+        executable: node,
+        argv: [fixture, "exit-on-input"],
+        cwd,
+        env,
+        signal: controller.signal,
+        deadlineMs: 3_000,
+        cleanupBudgetMs: 1_000,
+        terminationGraceMs: 80,
+        maxStdoutBytes: 8,
+        maxStderrBytes: 9,
+        maxPendingStdinBytes: 16,
+        onStdout: (chunk) => {
+          stdout += chunk.toString("utf8");
+          observeReady();
+        },
+        onStderr: (chunk) => {
+          stderr += chunk.toString("utf8");
+          observeReady();
+        },
+      });
+      const readinessTimer = setTimeout(() => controller.abort(), READINESS_TIMEOUT_MS);
+      try {
+        await Promise.race([
+          ready,
+          session.completed.then(() => {
+            throw new Error("session completed before the pipe readiness barrier");
+          }),
+        ]);
+        clearTimeout(readinessTimer);
+        if (clock) {
+          clock.mockReturnValue(startedAt + 2_000 - (ordering === "exit-before-deadline" ? 1 : 0));
+          await session.write(Buffer.from("exit\n"));
+          await session.exited;
+          clock.mockRestore();
+        } else if (ordering === "cancel-first") {
+          controller.abort();
+          controller.abort();
+        }
+        const stopping = ordering === "deadline-first" ? [] : [session.stop(), session.stop()];
+        const result = await session.completed;
+        expect(result.status).toBe(
+          ordering === "exit-before-deadline"
+            ? "exited"
+            : ordering === "cancel-first"
+              ? "cancelled"
+              : "timed_out",
+        );
+        expect(result.exitCode).toBe(clock ? 0 : null);
+        expect(result.cause).toBeUndefined();
+        expect(result.stdout).toEqual(Buffer.from("partial "));
+        expect(result.stderr).toEqual(Buffer.from("partial s"));
+        expect(result.stdoutTruncated).toBe(true);
+        expect(result.stderrTruncated).toBe(true);
+        expect(result.cleanup).toMatchObject({
+          status: "complete",
+          groupEmpty: true,
+          stdioClosed: true,
+        });
+        controller.abort();
+        controller.abort();
+        for (const outcome of await Promise.all([...stopping, session.stop(), session.stop()]))
+          expect(outcome).toBe(result);
+        expect(await session.completed).toBe(result);
+
+        const pong = waitForOutput(peer, "stdout", "peer-pong");
+        if (!peer.stdin) throw new Error("unrelated peer stdin is unavailable");
+        peer.stdin.write("ping\n");
+        await pong;
+        expect(peer.exitCode).toBeNull();
+        expect(peer.signalCode).toBeNull();
+      } finally {
+        clearTimeout(readinessTimer);
+        clock?.mockRestore();
+        controller.abort();
+        expect((await session.stop()).cleanup.status).toBe("complete");
+      }
+    } finally {
+      if (!peerClosed) {
+        const closed = waitForClose(peer, PEER_CLEANUP_TIMEOUT_MS);
+        if (peer.exitCode === null && peer.signalCode === null) peer.kill("SIGTERM");
+        await closed;
+      }
+    }
+  },
+  6_000,
+);
