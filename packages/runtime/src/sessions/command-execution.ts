@@ -31,7 +31,11 @@ import {
   type OwnedCommandInput,
   type OwnedCommandResult,
 } from "../commands/process-runner.ts";
-import { createOriginalStore, isExpiredOriginal } from "../artifacts/originals.ts";
+import {
+  createOriginalStore,
+  isExpiredOriginal,
+  commandOutputPrefix,
+} from "../artifacts/originals.ts";
 import type {
   CommandToolCall,
   CommandToolExecutor,
@@ -639,7 +643,11 @@ function commandOperation(input: {
 }
 
 function originalResult(value: unknown): CommandToolResult | undefined {
-  if (!isRecord(value) || value["status"] !== "completed" || value["operation"] !== "command") {
+  if (
+    !isRecord(value) ||
+    !["completed", "partial"].includes(String(value["status"])) ||
+    value["operation"] !== "command"
+  ) {
     return undefined;
   }
   const cleanup = value["cleanup"];
@@ -657,11 +665,13 @@ function originalResult(value: unknown): CommandToolResult | undefined {
     typeof value["stdoutTruncated"] !== "boolean" ||
     typeof value["stderrTruncated"] !== "boolean" ||
     !isRecord(cleanup) ||
-    cleanup["status"] !== "complete" ||
-    cleanup["scope"] !== "posix-process-group-only" ||
-    cleanup["groupEmpty"] !== true ||
-    cleanup["stdioClosed"] !== true ||
-    cleanup["detachedDescendants"] !== "not_certified" ||
+    (value["status"] === "completed" &&
+      (cleanup["status"] !== "complete" ||
+        cleanup["scope"] !== "posix-process-group-only" ||
+        cleanup["groupEmpty"] !== true ||
+        cleanup["stdioClosed"] !== true ||
+        cleanup["detachedDescendants"] !== "not_certified")) ||
+    (value["status"] === "partial" && value["captureStatus"] !== "partial") ||
     (cleanup["signalSent"] !== null &&
       cleanup["signalSent"] !== "SIGTERM" &&
       cleanup["signalSent"] !== "SIGKILL") ||
@@ -695,7 +705,8 @@ function runResultValue(
   output: OwnedCommandResult,
   decision: CommandDecisionReceipt,
 ): Extract<CommandToolResult, { status: "completed" }> | undefined {
-  if (output.status !== "exited" || output.cleanup.status !== "complete") return undefined;
+  if (output.status !== "exited" || output.cleanup.status !== "complete" || output.signal !== null)
+    return undefined;
   const stdout = sanitizeCommandOutput(output.stdout.toString("utf8"));
   const stderr = sanitizeCommandOutput(output.stderr.toString("utf8"));
   return Object.freeze({
@@ -794,8 +805,12 @@ export class RuntimeCommandExecutionOwner {
       if (
         !isPlainRecord(operation) ||
         (!isExpiredOriginal(value as ControlObject) && !originalResult(value["result"])) ||
-        effect.outcome !== "completed" ||
-        effect.resultSequence === null ||
+        (effect.outcome !== "completed" &&
+          !(
+            effect.outcome === null &&
+            isRecord(value["result"]) &&
+            value["result"]["captureStatus"] === "partial"
+          )) ||
         operation["kind"] !== "direct-command" ||
         operation["callId"] !== effect.effectId
       )
@@ -998,6 +1013,26 @@ export class RuntimeCommandExecutionOwner {
         action: authorization.action,
       });
 
+    const modelResult = (
+      result: Extract<CommandToolResult, { status: "completed" }>,
+      effectId: string,
+    ): CommandToolResult => {
+      const stdout = commandOutputPrefix(result.stdout, 8192);
+      const stderr = commandOutputPrefix(result.stderr, 8192);
+      return {
+        ...result,
+        stdout,
+        stderr,
+        stdoutTruncated: result.stdoutTruncated || stdout !== result.stdout,
+        stderrTruncated: result.stderrTruncated || stderr !== result.stderr,
+        ...(stdout !== result.stdout ||
+        stderr !== result.stderr ||
+        result.stdoutTruncated ||
+        result.stderrTruncated
+          ? { original: { submissionId: scope.submissionId, effectId } }
+          : {}),
+      };
+    };
     const reusePrior = async (
       call: CommandToolCall,
       requestId: string,
@@ -1066,13 +1101,14 @@ export class RuntimeCommandExecutionOwner {
       ) {
         return { status: "reconcile", operation: "command", reason: "prior-effect" };
       }
-      return (
-        originalResult(stored["result"]) ?? {
-          status: "reconcile",
-          operation: "command",
-          reason: "result-unavailable",
-        }
-      );
+      const result = originalResult(stored["result"]);
+      return result?.status === "completed"
+        ? modelResult(result, call.callId)
+        : {
+            status: "reconcile",
+            operation: "command",
+            reason: "result-unavailable",
+          };
     };
 
     const executeEffect = async (inputCommand: {
@@ -1261,7 +1297,7 @@ export class RuntimeCommandExecutionOwner {
             value: { status: "reconcile", operation: "command", reason: "prior-effect" },
           };
         }
-        return { kind: "command-result", value: completed };
+        return { kind: "command-result", value: modelResult(completed, inputCommand.callId) };
       }
 
       if (
@@ -1297,6 +1333,36 @@ export class RuntimeCommandExecutionOwner {
       }
       const stdout = sanitizeCommandOutput(processResult.stdout.toString("utf8"));
       const stderr = sanitizeCommandOutput(processResult.stderr.toString("utf8"));
+      try {
+        await originalStore.capture(intent.effect, {
+          operation,
+          result: {
+            status: "partial",
+            operation: "command",
+            captureStatus: "partial",
+            reason: processResult.status,
+            exitCode: processResult.exitCode,
+            signal: processResult.signal,
+            stdout: stdout.text,
+            stderr: stderr.text,
+            stdoutRedacted: stdout.redacted,
+            stderrRedacted: stderr.redacted,
+            stdoutTransformed: stdout.transformed,
+            stderrTransformed: stderr.transformed,
+            stdoutTruncated: processResult.stdoutTruncated || stdout.truncated,
+            stderrTruncated: processResult.stderrTruncated || stderr.truncated,
+            cleanup: processResult.cleanup as unknown as ControlObject,
+            decision: decisionForTool(inputCommand.decision) as unknown as ControlObject,
+          },
+        });
+        const claim = claims.get(inputCommand.callId)?.claim;
+        if (claim) this.#originalClaims.set(intent.effect.operationDigest, claim);
+      } catch {
+        return {
+          kind: "command-result",
+          value: { status: "reconcile", operation: "command", reason: "result-unavailable" },
+        };
+      }
       return {
         kind: "command-result",
         value: {

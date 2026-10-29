@@ -216,3 +216,25 @@ range retrieval can show only the retained truncated preview. When range
 retrieval is available, the viewer retrieves the stored JSON bytes before
 displaying the paginated diff. Retention and current permission checks still
 apply to every read.
+
+### Command original limits
+
+Command originals retain at most 64 KiB of redacted UTF-8 text per stream
+(stdout and stderr), before JSON escaping. Configured command-output capture
+limits may be smaller. Redaction and control escaping happen before storage
+truncation; model results carry at most 8 KiB per stream and reference the stored
+original when truncated. These limits do not cause another execution.
+
+An interrupted command or a storage/capture limit produces a partial original,
+not a complete-output claim. Original preview and range responses add
+`captureStatus: "partial"` and `storageLimitBytes: 65536` for these records.
+The existing range `partial` and `final` flags still describe the requested
+range within the stored bytes, not whether capture completed. Expired partial
+originals preserve capture metadata; revoked access returns unavailable without
+disclosing the original or its metadata. A runtime crash before publication or
+a failed storage write can leave the original unavailable; neither permits replay.
+
+Inactive originals expire after seven days by default. Trusted clients can
+configure this via `client.originals.settings.get/set`; active/queued references
+and durable pins protect retained bytes. Expiration removes original bytes,
+not journal receipts or transcript history.

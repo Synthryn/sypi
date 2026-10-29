@@ -4795,7 +4795,7 @@ export async function startPrivateRuntimeApplication(
       if (!submission) return undefined;
       const scope = submission.scope;
       const effect = submission?.effects.find((item) => item.effectId === effectId);
-      if (!current() || !effect || effect.outcome !== "completed" || effect.resultSequence === null)
+      if (!current() || !effect || (effect.outcome !== "completed" && effect.outcome !== null))
         return undefined;
       const value = await createOriginalStore({
         directory: join(stateDirectory, "originals"),
@@ -4850,6 +4850,14 @@ export async function startPrivateRuntimeApplication(
       if (!origin || !isCurrent || !isCurrent()) return undefined;
       const bytes = Buffer.from(JSON.stringify(value), "utf8");
       if (!current() || !isCurrent()) return undefined;
+      const storedResult =
+        value !== null && typeof value === "object" && !Array.isArray(value)
+          ? (value as ControlObject)["result"]
+          : undefined;
+      const capture =
+        storedResult && typeof storedResult === "object" && !Array.isArray(storedResult)
+          ? (storedResult as ControlObject)
+          : undefined;
       return {
         bytes,
         origin,
@@ -4857,6 +4865,15 @@ export async function startPrivateRuntimeApplication(
         selected,
         isCurrent,
         expired: isExpiredOriginal(value),
+        ...(capture?.["captureStatus"] === "partial"
+          ? {
+              captureStatus: "partial",
+              storageLimitBytes:
+                typeof capture["storageLimitBytes"] === "number"
+                  ? capture["storageLimitBytes"]
+                  : null,
+            }
+          : {}),
       };
     };
     const prepareQueuedPlugins = (
@@ -4964,6 +4981,12 @@ export async function startPrivateRuntimeApplication(
                 offset: effect.offset,
                 byteLength: bytes.length,
                 totalBytes: original.bytes.length,
+                ...(original.captureStatus
+                  ? {
+                      captureStatus: original.captureStatus,
+                      storageLimitBytes: original.storageLimitBytes ?? null,
+                    }
+                  : {}),
                 partial: effect.offset !== 0 || end < original.bytes.length,
                 final: end === original.bytes.length,
                 base64: bytes.toString("base64"),
@@ -8297,7 +8320,16 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid parameters");
           const unavailable = () => response(call, { status: "unavailable" });
           const original = await readRetainedOriginal(params["submissionId"], params["effectId"]);
-          if (original?.expired) return response(call, { status: "expired" });
+          if (original?.expired)
+            return response(call, {
+              status: "expired",
+              ...(original.captureStatus
+                ? {
+                    captureStatus: original.captureStatus,
+                    storageLimitBytes: original.storageLimitBytes,
+                  }
+                : {}),
+            });
           if (!original || offset > original.bytes.length) return unavailable();
           const end = Math.min(offset + length, original.bytes.length);
           const bytes = original.bytes.subarray(offset, end);
@@ -8309,6 +8341,12 @@ export async function startPrivateRuntimeApplication(
             offset,
             byteLength: bytes.length,
             totalBytes: original.bytes.length,
+            ...(original.captureStatus
+              ? {
+                  captureStatus: original.captureStatus,
+                  storageLimitBytes: original.storageLimitBytes,
+                }
+              : {}),
             partial: offset !== 0 || end < original.bytes.length,
             final: end === original.bytes.length,
             base64: bytes.toString("base64"),
@@ -8323,7 +8361,16 @@ export async function startPrivateRuntimeApplication(
           const unavailable = () => response(call, { status: "unavailable" });
           const original = await readRetainedOriginal(params["submissionId"], params["effectId"]);
           if (!original) return unavailable();
-          if (original.expired) return response(call, { status: "expired" });
+          if (original.expired)
+            return response(call, {
+              status: "expired",
+              ...(original.captureStatus
+                ? {
+                    captureStatus: original.captureStatus,
+                    storageLimitBytes: original.storageLimitBytes,
+                  }
+                : {}),
+            });
           const { bytes } = original;
           let end = Math.min(bytes.length, 8192);
           while (end > 0 && end < bytes.length && (bytes.readUInt8(end) & 0xc0) === 0x80) end--;
@@ -8334,6 +8381,12 @@ export async function startPrivateRuntimeApplication(
             text,
             truncated: end < bytes.length,
             totalBytes: bytes.length,
+            ...(original.captureStatus
+              ? {
+                  captureStatus: original.captureStatus,
+                  storageLimitBytes: original.storageLimitBytes,
+                }
+              : {}),
             reference: original.reference,
             origin: original.origin,
           });

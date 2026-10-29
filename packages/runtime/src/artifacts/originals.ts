@@ -23,10 +23,45 @@ const ORIGINAL_FORMAT = "sypi-original-candidate-v1";
 const SHA256 = /^[a-f0-9]{64}$/u;
 const SEQUENCE = /^(?:0|[1-9]\d{0,127})$/u;
 
+/** Redacted UTF-8 bytes per command stream, before JSON escaping. */
+export const ORIGINAL_COMMAND_STREAM_BYTES = 64 * 1024;
+
+export function commandOutputPrefix(value: string, limit: number): string {
+  const bytes = Buffer.from(value);
+  if (bytes.length <= limit) return value;
+  let end = limit;
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
+  return bytes.subarray(0, end).toString("utf8");
+}
+
+function boundedCommandOriginal(value: ControlValue): ControlValue {
+  const object = controlObject(value);
+  const result = controlObject(object?.["result"]);
+  if (!object || result?.["operation"] !== "command") return value;
+  if (typeof result["stdout"] !== "string" || typeof result["stderr"] !== "string") return value;
+  const stdout = commandOutputPrefix(result["stdout"], ORIGINAL_COMMAND_STREAM_BYTES);
+  const stderr = commandOutputPrefix(result["stderr"], ORIGINAL_COMMAND_STREAM_BYTES);
+  const stdoutTruncated = result["stdoutTruncated"] === true || stdout !== result["stdout"];
+  const stderrTruncated = result["stderrTruncated"] === true || stderr !== result["stderr"];
+  if (result["status"] !== "partial" && !stdoutTruncated && !stderrTruncated) return value;
+  return {
+    ...object,
+    result: {
+      ...result,
+      stdout,
+      stderr,
+      stdoutTruncated,
+      stderrTruncated,
+      captureStatus: "partial",
+      storageLimitBytes: ORIGINAL_COMMAND_STREAM_BYTES,
+    },
+  };
+}
+
 export interface OriginalStore {
   /** Writes one immutable result for an existing, unfinished effect; does not complete it. */
   capture(effect: JournalEffect, result: ControlValue): Promise<void>;
-  /** Returns an original only after the same journal effect has a completed receipt. */
+  /** Reads completed results or published partial captures; never completes an unknown effect. */
   read(effect: JournalEffect): Promise<ControlValue | undefined>;
   /** `isCurrent` is rechecked after the last await, immediately before the change. */
   pin(
@@ -282,10 +317,10 @@ export function createOriginalStore(input: {
     return { submission, receipt };
   };
 
-  return {
+  const store: OriginalStore = {
     capture: async (unverifiedEffect, result) => {
       const effect = checkedEffect(unverifiedEffect);
-      const encodedResult = encode(result);
+      const encodedResult = encode(boundedCommandOriginal(result));
       const current = await receiptFor(effect);
       if (
         !current ||
@@ -324,8 +359,8 @@ export function createOriginalStore(input: {
       const current = await receiptFor(effect);
       if (
         !current ||
-        current.receipt.outcome !== "completed" ||
-        current.receipt.resultSequence === null ||
+        (current.receipt.outcome !== "completed" && current.receipt.outcome !== null) ||
+        (current.receipt.outcome === "completed" && current.receipt.resultSequence === null) ||
         !SHA256.test(current.submission.payloadDigest)
       ) {
         return undefined;
@@ -381,6 +416,16 @@ export function createOriginalStore(input: {
       }
       const storedResult = record["result"];
       if (storedResult === undefined) return undefined;
+      const resultObject = controlObject(controlObject(storedResult)?.["result"]);
+      if (
+        current.receipt.outcome !== "completed" &&
+        !(
+          current.receipt.outcome === null &&
+          resultObject?.["status"] === "partial" &&
+          resultObject["captureStatus"] === "partial"
+        )
+      )
+        return undefined;
       let encodedResult: ReturnType<typeof encode>;
       try {
         encodedResult = encode(storedResult);
@@ -394,7 +439,13 @@ export function createOriginalStore(input: {
     lifetime: async (unverifiedEffect, isCurrent) => {
       const effect = checkedEffect(unverifiedEffect);
       const current = await receiptFor(effect);
-      if (current?.receipt.outcome !== "completed" || isCurrent?.() === false) return undefined;
+      if (
+        !current ||
+        (current.receipt.outcome !== "completed" &&
+          (await store.read(unverifiedEffect)) === undefined) ||
+        isCurrent?.() === false
+      )
+        return undefined;
       try {
         return originalLifetime(pathFor(effect.effectId));
       } catch (error) {
@@ -406,7 +457,13 @@ export function createOriginalStore(input: {
       if (typeof pinned !== "boolean") throw new TypeError("pinned must be a boolean");
       const effect = checkedEffect(unverifiedEffect);
       const current = await receiptFor(effect);
-      if (current?.receipt.outcome !== "completed" || isCurrent?.() === false) return "unavailable";
+      if (
+        !current ||
+        (current.receipt.outcome !== "completed" &&
+          (await store.read(unverifiedEffect)) === undefined) ||
+        isCurrent?.() === false
+      )
+        return "unavailable";
       try {
         return pinOriginal(pathFor(effect.effectId), pinned);
       } catch (error) {
@@ -415,15 +472,33 @@ export function createOriginalStore(input: {
       }
     },
   };
+  return store;
 }
 
 export function isExpiredOriginal(value: ControlValue | undefined): boolean {
   const object = controlObject(value);
   const result = controlObject(object?.["result"]);
-  return result?.["status"] === "expired" && exactKeys(result, ["status"]);
+  return (
+    result?.["status"] === "expired" &&
+    (exactKeys(result, ["status"]) ||
+      (result["captureStatus"] === "partial" &&
+        result["storageLimitBytes"] === ORIGINAL_COMMAND_STREAM_BYTES &&
+        exactKeys(result, ["status", "captureStatus", "storageLimitBytes"])))
+  );
 }
 
 function expiredOriginal(operation: ControlValue | undefined): ControlValue {
+  const metadata = controlObject(operation);
+  if (metadata?.["captureStatus"] === "partial" && metadata["operation"] !== undefined) {
+    return {
+      operation: metadata["operation"],
+      result: {
+        status: "expired",
+        captureStatus: "partial",
+        storageLimitBytes: metadata["storageLimitBytes"] ?? null,
+      },
+    };
+  }
   return { operation: operation ?? null, result: { status: "expired" } };
 }
 
@@ -460,7 +535,11 @@ export function createOriginalCollector(input: {
         if (
           !submission ||
           !effect ||
-          effect.outcome !== "completed" ||
+          (effect.outcome !== "completed" &&
+            !(
+              effect.outcome === null &&
+              controlObject(controlObject(record["result"])?.["result"])?.["status"] === "partial"
+            )) ||
           effect.operationDigest !== record["operationDigest"] ||
           effect.intentSequence !== record["intentSequence"] ||
           submission.payloadDigest !== record["requestDigest"] ||
@@ -472,7 +551,14 @@ export function createOriginalCollector(input: {
             path,
             cutoff,
             () => input.protectedNow(scope),
-            controlObject(record["result"])?.["operation"],
+            controlObject(controlObject(record["result"])?.["result"])?.["captureStatus"] ===
+              "partial"
+              ? {
+                  operation: controlObject(record["result"])?.["operation"] ?? null,
+                  captureStatus: "partial",
+                  storageLimitBytes: ORIGINAL_COMMAND_STREAM_BYTES,
+                }
+              : controlObject(record["result"])?.["operation"],
           )
         )
           expired++;

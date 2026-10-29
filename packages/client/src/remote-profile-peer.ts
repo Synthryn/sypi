@@ -4300,15 +4300,17 @@ export function createRemoteProfilePeer(
       const value = wireParams(
         await call("client.session.original.get", { submissionId, effectId }),
       );
+      const captureFields =
+        value["captureStatus"] === "partial" && value["storageLimitBytes"] === 65536 ? 2 : 0;
       if (
-        (value["status"] === "unavailable" || value["status"] === "expired") &&
-        Object.keys(value).length === 1
+        (value["status"] === "unavailable" && Object.keys(value).length === 1) ||
+        (value["status"] === "expired" && Object.keys(value).length === 1 + captureFields)
       )
         return value;
       const reference = resultObject(value["reference"]);
       if (
         value["status"] !== "available" ||
-        Object.keys(value).length !== 6 ||
+        Object.keys(value).length !== 6 + captureFields ||
         typeof value["text"] !== "string" ||
         Buffer.byteLength(value["text"], "utf8") > 8192 ||
         typeof value["truncated"] !== "boolean" ||
@@ -4346,9 +4348,11 @@ export function createRemoteProfilePeer(
           length,
         }),
       );
+      const captureFields =
+        value["captureStatus"] === "partial" && value["storageLimitBytes"] === 65536 ? 2 : 0;
       if (
-        (value["status"] === "unavailable" || value["status"] === "expired") &&
-        Object.keys(value).length === 1
+        (value["status"] === "unavailable" && Object.keys(value).length === 1) ||
+        (value["status"] === "expired" && Object.keys(value).length === 1 + captureFields)
       )
         return value;
       const reference = resultObject(value["reference"]);
@@ -4357,7 +4361,7 @@ export function createRemoteProfilePeer(
       const totalBytes = value["totalBytes"];
       if (
         value["status"] !== "available" ||
-        Object.keys(value).length !== 11 ||
+        Object.keys(value).length !== 11 + captureFields ||
         value["format"] !== "stored-json" ||
         value["encoding"] !== "base64" ||
         value["offset"] !== offset ||
