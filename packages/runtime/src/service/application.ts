@@ -2196,6 +2196,7 @@ export async function startPrivateRuntimeApplication(
     string,
     {
       receipt: JournalQueueReceipt;
+      resumeAfterStop?: boolean;
       run?: () => Promise<void>;
       lease?: GenerationLease;
       releaseCustomization?: () => void;
@@ -2278,7 +2279,7 @@ export async function startPrivateRuntimeApplication(
   });
   const queueEpoch = randomUUID();
   let queueCursor = 0n;
-  let queuePaused = false;
+  let queuePaused: false | "stopped" | "blocked" = false;
   let queueMode: "fifo" | "single-controller" = "fifo";
   let queueController: string | null = null;
   let queueBusy = false;
@@ -2932,7 +2933,7 @@ export async function startPrivateRuntimeApplication(
       epoch: queueEpoch,
       cursor: queueCursor.toString(),
       providerCapacity: 1,
-      paused: queuePaused,
+      paused: queuePaused !== false,
       mode: queueMode,
       approvals: [...committedApprovals.values()],
       waitingApprovals: [...approvalRecords].flatMap(([approvalId, entry]) =>
@@ -3054,9 +3055,13 @@ export async function startPrivateRuntimeApplication(
   }
   function promoteQueue(): void {
     void serializeQueue(async () => {
-      if (closing || queuePaused || queueBusy || activeTurns.size >= MAX_ACTIVE_SESSIONS) return;
+      if (closing || queueBusy || activeTurns.size >= MAX_ACTIVE_SESSIONS) return;
       const head = [...queue.values()]
-        .filter((entry) => entry.receipt.state === "queued")
+        .filter(
+          (entry) =>
+            entry.receipt.state === "queued" &&
+            (!queuePaused || (queuePaused === "stopped" && entry.resumeAfterStop)),
+        )
         .toSorted((a, b) =>
           BigInt(a.receipt.admissionSequence) < BigInt(b.receipt.admissionSequence) ? -1 : 1,
         )[0];
@@ -3075,7 +3080,7 @@ export async function startPrivateRuntimeApplication(
         .then(
           () => undefined,
           () => {
-            queuePaused = true;
+            queuePaused = "blocked";
           },
         )
         .then(async () => {
@@ -3093,7 +3098,7 @@ export async function startPrivateRuntimeApplication(
                 : view?.status === "stopped"
                   ? "cancelled"
                   : "failed";
-            if (!view || view.status === "reconciliation-required") queuePaused = true;
+            if (!view || view.status === "reconciliation-required") queuePaused = "blocked";
             head.receipt = await journal.transitionQueue({
               scope: head.receipt.scope,
               expectedVersion: head.receipt.version,
@@ -3114,7 +3119,7 @@ export async function startPrivateRuntimeApplication(
           return undefined;
         })
         .catch(() => {
-          queuePaused = true;
+          queuePaused = "blocked";
           queueBusy = false;
           publishQueue();
         })
@@ -3130,7 +3135,7 @@ export async function startPrivateRuntimeApplication(
         });
       activeDispatches.add(work);
     }).catch(() => {
-      queuePaused = true;
+      queuePaused = "blocked";
       publishQueue();
     });
   }
@@ -3784,7 +3789,9 @@ export async function startPrivateRuntimeApplication(
     detachTimer = undefined;
   };
   const stopActiveTurn = async (active: ActiveTurn): Promise<boolean> => {
-    queuePaused = true;
+    queuePaused = "stopped";
+    // Another Stop also pauses messages admitted after the previous Stop.
+    for (const entry of queue.values()) delete entry.resumeAfterStop;
     publishQueue();
     const startedStopping = !active.controller.signal.aborted;
     if (startedStopping) active.controller.abort();
@@ -3796,11 +3803,11 @@ export async function startPrivateRuntimeApplication(
     return startedStopping;
   };
   const stopDetachedWork = () => {
-    queuePaused = true;
+    queuePaused = "blocked";
     void serializeQueue(async () => {
       for (const active of activeTurns.values()) await stopActiveTurn(active);
     }).catch(() => {
-      queuePaused = true;
+      queuePaused = "blocked";
     });
   };
   const connectionAuthenticated = (
@@ -5262,7 +5269,7 @@ export async function startPrivateRuntimeApplication(
           detachSettings.behavior = behavior;
           if (behavior === "stop") {
             await serializeQueue(async () => {
-              queuePaused = true;
+              queuePaused = "blocked";
               for (const active of activeTurns.values()) await stopActiveTurn(active);
               publishQueue();
             });
@@ -8756,6 +8763,7 @@ export async function startPrivateRuntimeApplication(
                 queue.set(key, {
                   releaseCustomization,
                   receipt,
+                  resumeAfterStop: queuePaused === "stopped" && !delegation,
                   ...(admitted.admission.generationLease
                     ? { lease: admitted.admission.generationLease }
                     : {}),

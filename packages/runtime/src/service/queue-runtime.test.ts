@@ -357,6 +357,57 @@ it("queue snapshots bound retired rows without dropping pending work or replay i
   }
 });
 
+it.each([0, 2])(
+  "new submission after Stop continues context without resuming %i paused entries",
+  async (queuedCount) => {
+    const f = await fixture();
+    const original = f.hold(1);
+    const next = f.hold(2);
+    try {
+      const client = await f.connect("continuity");
+      await f.submit(client, "completed-context");
+      await f.state(client, "completed-context", "completed");
+      await f.submit(client, "interrupted-context");
+      await original.started;
+      for (let index = 0; index < queuedCount; index++) await f.submit(client, `paused-${index}`);
+      await f.stop(client);
+      await f.state(client, "interrupted-context", "cancelled");
+      await f.submit(client, "continue-context");
+      await next.started;
+      const context = JSON.stringify(f.requests[2]);
+      expect(context).toContain("completed-context");
+      expect(context).toContain("answer-1");
+      expect(context).toContain("interrupted-context");
+      expect(context).toContain("continue-context");
+      expect(context).not.toContain("paused-");
+      next.release();
+      await f.state(client, "continue-context", "completed");
+      expect(f.requests).toHaveLength(3);
+      expect((await f.rpc(client, "client.queue.snapshot"))["paused"]).toBe(true);
+      for (let index = 0; index < queuedCount; index++)
+        expect((await f.row(client, `paused-${index}`))["state"]).toBe("queued");
+      await f.rpc(client, "client.queue.continue");
+      if (queuedCount > 0) await f.state(client, `paused-${queuedCount - 1}`, "completed");
+      expect(f.requests).toHaveLength(3 + queuedCount);
+      for (let index = 0; index < queuedCount; index++) {
+        const serialized = JSON.stringify(f.requests[3 + index]);
+        expect(serialized).toContain("continue-context");
+        expect(serialized).toContain("answer-3");
+        expect(serialized.indexOf("continue-context")).toBeLessThan(
+          serialized.indexOf(`paused-${index}`),
+        );
+        expect(serialized.match(/continue-context/gu)).toHaveLength(1);
+        expect(serialized.match(/answer-3/gu)).toHaveLength(1);
+      }
+      expect((await f.rpc(client, "client.queue.snapshot"))["paused"]).toBe(false);
+      expect(f.maximumActive()).toBe(1);
+    } finally {
+      await f.close();
+    }
+  },
+  5_000,
+);
+
 it("head context includes predecessor results but excludes later queued messages", async () => {
   const f = await fixture();
   const gate = f.hold(0);

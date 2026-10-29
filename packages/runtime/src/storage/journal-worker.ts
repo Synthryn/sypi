@@ -2497,7 +2497,7 @@ export function captureConversationCut(
            AND NOT EXISTS (
              SELECT 1 FROM journal_queue_v3 AS queue
              WHERE queue.admission_sequence = prior.admission_sequence
-               AND queue.state IN ('removed', 'suspended')
+               AND queue.state IN ('removed', 'suspended', 'queued')
                AND NOT EXISTS (
                  SELECT 1 FROM journal_queue_events_v3 AS started
                  WHERE started.admission_sequence = prior.admission_sequence
@@ -2550,17 +2550,20 @@ export function captureConversationCut(
           AND submission.client_id = record.client_id
           AND submission.submission_id = record.submission_id
           AND submission.profile_id = record.profile_id
+         JOIN conversation_records_v1 AS user
+           ON user.runtime_id = record.runtime_id
+          AND user.history_id = record.history_id
+          AND user.session_id = record.session_id
+          AND user.client_id = record.client_id
+          AND user.submission_id = record.submission_id
+          AND user.profile_id = record.profile_id
+          AND user.kind = 'user-message'
          WHERE record.runtime_id = ? AND record.history_id = ? AND record.session_id = ? AND
            (length(record.sequence) < length(?) OR
             (length(record.sequence) = length(?) AND record.sequence <= ?))
-           AND (record.client_id = ? AND record.submission_id = ? OR
-                (submission.completed = 1 AND
-                 (length(submission.admission_sequence) < length(?) OR
-                  (length(submission.admission_sequence) = length(?) AND
-                   submission.admission_sequence < ?))))
+           AND (record.client_id = ? AND record.submission_id = ? OR submission.completed = 1)
            AND record.sequence NOT IN (SELECT value FROM json_each(?))
-         ORDER BY length(submission.admission_sequence), submission.admission_sequence,
-           length(record.sequence), record.sequence LIMIT ?`;
+         ORDER BY length(user.sequence), user.sequence, length(record.sequence), record.sequence LIMIT ?`;
     const parameters = [
       request.scope.identity.runtimeId,
       request.scope.identity.historyId,
@@ -2570,9 +2573,6 @@ export function captureConversationCut(
       highWater,
       request.scope.clientId,
       request.scope.submissionId,
-      current.admission_sequence,
-      current.admission_sequence,
-      current.admission_sequence,
       JSON.stringify(replacedSequences),
       limits.records + 1,
     ];

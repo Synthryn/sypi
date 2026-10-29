@@ -90,9 +90,12 @@ or click them. Resume revalidates a suspended item's original selection;
 a refusal stays visible and never sends the item automatically.
 
 Escape first dismisses the active dialog or browser; it does not stop work behind one.
-Otherwise Escape stops the running task and pauses the queue. **Resume queue** is an
-explicit user action. Shift+Escape instead stops and continues the queue. Configure that
-shortcut with `--stop-continue-key 'Control+Shift+X'`, using SyTUI keymap notation.
+Otherwise Escape stops the running task and pauses the queue, preserving context and
+completed results. Type a new message and submit normally to continue the conversation:
+it runs ahead of older paused entries without resuming them. **Resume queue** explicitly
+releases those older entries; **Remove** discards them. Shift+Escape instead stops and
+continues the queue. Configure that shortcut with
+`--stop-continue-key 'Control+Shift+X'`, using SyTUI keymap notation.
 Terminals must report modified Escape distinctly to use the default shortcut.
 The configured stop-and-continue shortcut takes precedence over focused composer
 editing bindings, but still does not act behind a modal or another workspace view.
