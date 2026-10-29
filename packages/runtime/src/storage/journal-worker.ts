@@ -81,7 +81,10 @@ const MAX_SEQUENCE_DIGITS = 128;
 export const MAX_JOURNAL_DISCOVERY_RESULTS = 64;
 const CATALOG_FORMAT = "journal-candidate-v8-session-catalogue";
 const HISTORY_FORMAT = "journal-candidate-v9-history-paging";
-const JOURNAL_SCHEMA_VERSION = 9;
+const DISPATCH_FORMAT = "journal-candidate-v10-dispatch-evidence";
+const JOURNAL_SCHEMA_VERSION = 10;
+const QUEUE_DISPATCH_INDEX = "journal_queue_events_dispatch_v10";
+const EFFECT_DISPATCH_INDEX = "journal_effects_dispatch_v10";
 const HISTORY_INDEX = "conversation_records_display_sequence_v9";
 const HISTORY_ANCHOR_INDEX = "conversation_records_display_anchor_v9";
 const LATEST_ADMISSION_INDEX = "journal_submissions_session_latest_v1";
@@ -110,7 +113,9 @@ export function assertJournalSchemaVersion(
                     ? 8
                     : format === HISTORY_FORMAT
                       ? 9
-                      : undefined;
+                      : format === DISPATCH_FORMAT
+                        ? 10
+                        : undefined;
   if (version === undefined || version > supported)
     throw new Error(
       `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
@@ -162,17 +167,26 @@ export function upgradeJournalSchema(database: Database): void {
     if (version < 6) createCompactionSchema(database);
     if (version < 7) createChildSchema(database);
     if (version < 8) createSessionCatalogSchema(database);
-    // A scalar key lets SQLite seek past equal-width sequences; expression tuples do not.
-    database.exec(`CREATE INDEX ${HISTORY_INDEX}
+    if (version < 9) {
+      // A scalar key lets SQLite seek past equal-width sequences; expression tuples do not.
+      database.exec(`CREATE INDEX ${HISTORY_INDEX}
       ON conversation_records_v1(runtime_id, history_id, session_id, profile_id,
         (printf('%03d', length(sequence)) || sequence))
       WHERE kind IN ('user-message', 'assistant-message')`);
-    // Resolves a page anchor by submission and kind without scanning the session. Not partial:
-    // SQLite cannot prove `kind = 'user-message'` implies a partial `kind IN (...)` clause.
-    database.exec(`CREATE INDEX ${HISTORY_ANCHOR_INDEX}
+      // Resolves a page anchor by submission and kind without scanning the session. Not partial:
+      // SQLite cannot prove `kind = 'user-message'` implies a partial `kind IN (...)` clause.
+      database.exec(`CREATE INDEX ${HISTORY_ANCHOR_INDEX}
       ON conversation_records_v1(runtime_id, history_id, session_id, profile_id, submission_id,
         kind, length(sequence), sequence)`);
-    database.exec(`UPDATE journal_meta SET value = '${HISTORY_FORMAT}' WHERE key = 'format'`);
+      database.exec(`UPDATE journal_meta SET value = '${HISTORY_FORMAT}' WHERE key = 'format'`);
+    }
+    database.exec(`CREATE INDEX ${QUEUE_DISPATCH_INDEX}
+      ON journal_queue_events_v3(admission_sequence, length(sequence), sequence)
+      WHERE state = 'running'`);
+    database.exec(`CREATE INDEX ${EFFECT_DISPATCH_INDEX}
+      ON journal_effects(runtime_id, history_id, session_id, client_id, submission_id,
+        length(intent_sequence), intent_sequence)`);
+    database.exec(`UPDATE journal_meta SET value = '${DISPATCH_FORMAT}' WHERE key = 'format'`);
   });
 }
 
@@ -2485,12 +2499,18 @@ export function captureConversationCut(
       .prepare(
         `WITH current_start AS (
            SELECT sequence FROM (
-             SELECT sequence FROM journal_queue_events_v3
-             WHERE admission_sequence = ? AND state = 'running'
+             SELECT sequence FROM (
+               SELECT sequence FROM journal_queue_events_v3 INDEXED BY ${QUEUE_DISPATCH_INDEX}
+               WHERE admission_sequence = ? AND state = 'running'
+               ORDER BY length(sequence), sequence LIMIT 1
+             )
              UNION ALL
-             SELECT sequence FROM journal_events
-             WHERE runtime_id = ? AND history_id = ? AND session_id = ?
-               AND client_id = ? AND submission_id = ? AND kind = 'effect.intent'
+             SELECT intent_sequence AS sequence FROM (
+               SELECT intent_sequence FROM journal_effects INDEXED BY ${EFFECT_DISPATCH_INDEX}
+               WHERE runtime_id = ? AND history_id = ? AND session_id = ?
+                 AND client_id = ? AND submission_id = ?
+               ORDER BY length(intent_sequence), intent_sequence LIMIT 1
+             )
            ) ORDER BY length(sequence), sequence LIMIT 1
          )
          SELECT 1 AS present
@@ -2506,27 +2526,28 @@ export function captureConversationCut(
            AND NOT (prior.client_id = ? AND prior.submission_id = ?)
            AND (conversation.submission_id IS NULL OR conversation.completed != 1)
            AND (
-             EXISTS (
-               SELECT 1 FROM journal_queue_events_v3 AS started
+             (
+               SELECT (boundary.sequence IS NULL OR
+                       length(started.sequence) < length(boundary.sequence) OR
+                       (length(started.sequence) = length(boundary.sequence)
+                        AND started.sequence < boundary.sequence))
+               FROM journal_queue_events_v3 AS started INDEXED BY ${QUEUE_DISPATCH_INDEX}
                WHERE started.admission_sequence = prior.admission_sequence
                  AND started.state = 'running'
-                 AND (boundary.sequence IS NULL OR
-                      length(started.sequence) < length(boundary.sequence) OR
-                      (length(started.sequence) = length(boundary.sequence)
-                       AND started.sequence < boundary.sequence))
+               ORDER BY length(started.sequence), started.sequence LIMIT 1
              )
-             OR EXISTS (
-               SELECT 1 FROM journal_events AS effect
+             OR (
+               SELECT (boundary.sequence IS NULL OR
+                       length(effect.intent_sequence) < length(boundary.sequence) OR
+                       (length(effect.intent_sequence) = length(boundary.sequence)
+                        AND effect.intent_sequence < boundary.sequence))
+               FROM journal_effects AS effect INDEXED BY ${EFFECT_DISPATCH_INDEX}
                WHERE effect.runtime_id = prior.runtime_id
                  AND effect.history_id = prior.history_id
                  AND effect.session_id = prior.session_id
                  AND effect.client_id = prior.client_id
                  AND effect.submission_id = prior.submission_id
-                 AND effect.kind = 'effect.intent'
-                 AND (boundary.sequence IS NULL OR
-                      length(effect.sequence) < length(boundary.sequence) OR
-                      (length(effect.sequence) = length(boundary.sequence)
-                       AND effect.sequence < boundary.sequence))
+               ORDER BY length(effect.intent_sequence), effect.intent_sequence LIMIT 1
              )
            )
          LIMIT 1`,
@@ -2884,10 +2905,12 @@ async function openDatabase(
       ...SESSION_CATALOG_SCHEMA_OBJECTS,
     ];
     const catalogSchema = isExactSchema(objects, catalogSchemaObjects);
-    const historySchema = isExactSchema(objects, [
-      ...catalogSchemaObjects,
-      HISTORY_INDEX,
-      HISTORY_ANCHOR_INDEX,
+    const historySchemaObjects = [...catalogSchemaObjects, HISTORY_INDEX, HISTORY_ANCHOR_INDEX];
+    const historySchema = isExactSchema(objects, historySchemaObjects);
+    const dispatchSchema = isExactSchema(objects, [
+      ...historySchemaObjects,
+      QUEUE_DISPATCH_INDEX,
+      EFFECT_DISPATCH_INDEX,
     ]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
@@ -2954,7 +2977,8 @@ async function openDatabase(
         !compactionSchema &&
         !childSchema &&
         !catalogSchema &&
-        !historySchema
+        !historySchema &&
+        !dispatchSchema
       ) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
@@ -2974,7 +2998,8 @@ async function openDatabase(
         (schemaVersion === 6) !== compactionSchema ||
         (schemaVersion === 7) !== childSchema ||
         (schemaVersion === 8) !== catalogSchema ||
-        (schemaVersion === 9) !== historySchema
+        (schemaVersion === 9) !== historySchema ||
+        (schemaVersion === 10) !== dispatchSchema
       )
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");

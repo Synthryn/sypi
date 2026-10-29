@@ -102,10 +102,11 @@ already dispatched call may still finish. **Back to library** discards selection
 a changed page starts a fresh selection. Names, other flags, conversations and
 active work remain unchanged.
 
-These preferences use SQLite journal format8. Opening a supported older journal
-upgrades it transactionally; an older SyPi binary then refuses the newer format.
-Do not treat a binary rollback as a store downgrade. Conversations, admitted
-execution and original-output ownership remain separate from catalogue edits.
+These preferences use SQLite journal format 10, which also indexes durable dispatch
+evidence for reconciliation barriers. Opening a supported older journal upgrades it
+transactionally; older SyPi binaries refuse the newer format. Do not treat a binary
+rollback as a store downgrade.
+Conversations, admitted execution and original-output ownership remain separate from catalogue edits.
 
 Trusted clients use `pageSessionCatalog(query, cursor?)`,
 `getSessionMetadata(sessionId)` and

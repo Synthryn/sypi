@@ -42,6 +42,8 @@ it("migrates display-only history seeks without rewriting records and bounds too
       .all();
     database.exec(`DROP INDEX conversation_records_display_sequence_v9;
       DROP INDEX conversation_records_display_anchor_v9;
+      DROP INDEX journal_queue_events_dispatch_v10;
+      DROP INDEX journal_effects_dispatch_v10;
       UPDATE journal_meta SET value = 'journal-candidate-v8-session-catalogue' WHERE key = 'format'`);
     const interrupted = new Proxy(database, {
       get(target, key) {
@@ -69,7 +71,7 @@ it("migrates display-only history seeks without rewriting records and bounds too
     ).toEqual(records);
     expect(
       database.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
-    ).toMatchObject({ value: "journal-candidate-v9-history-paging" });
+    ).toMatchObject({ value: "journal-candidate-v10-dispatch-evidence" });
     // Counting partial-index members is independent of timing and excludes all 2015 tool rows.
     expect(
       database

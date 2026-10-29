@@ -958,7 +958,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
                 rows: table.rows
                   .map((row) =>
                     row["key"] === "format"
-                      ? { ...row, value: "journal-candidate-v9-history-paging" }
+                      ? { ...row, value: "journal-candidate-v10-dispatch-evidence" }
                       : row,
                   )
                   .concat([{ key: "session_catalogue_revision", value: "0" }]),
@@ -967,7 +967,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
       );
       expect(
         upgraded.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get(),
-      ).toMatchObject({ value: "journal-candidate-v9-history-paging" });
+      ).toMatchObject({ value: "journal-candidate-v10-dispatch-evidence" });
       const upgradedSchema = upgraded
         .prepare(
           "SELECT name, type, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type DESC, name",
@@ -1265,7 +1265,7 @@ it("queue schema upgrade is atomic and newer formats refuse downgrade", async ()
       for (const table of GRANT_TABLES) database.exec(`DROP TABLE ${table}`);
       database.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
       database.exec(
-        "DROP INDEX conversation_records_display_sequence_v9; DROP INDEX conversation_records_display_anchor_v9",
+        "DROP INDEX conversation_records_display_sequence_v9; DROP INDEX conversation_records_display_anchor_v9; DROP INDEX journal_queue_events_dispatch_v10; DROP INDEX journal_effects_dispatch_v10",
       );
       database.exec(
         "DROP TABLE session_catalogue_v1; DELETE FROM journal_meta WHERE key = 'session_catalogue_revision'; DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6;",
@@ -1544,7 +1544,7 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
     for (const table of GRANT_TABLES) legacy.exec(`DROP TABLE ${table}`);
     legacy.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
     legacy.exec(
-      "DROP INDEX conversation_records_display_sequence_v9; DROP INDEX conversation_records_display_anchor_v9",
+      "DROP INDEX conversation_records_display_sequence_v9; DROP INDEX conversation_records_display_anchor_v9; DROP INDEX journal_queue_events_dispatch_v10; DROP INDEX journal_effects_dispatch_v10",
     );
     legacy.exec(
       "DROP TABLE session_catalogue_v1; DELETE FROM journal_meta WHERE key = 'session_catalogue_revision'; DROP TABLE journal_children_v7; DROP TABLE context_projections_v6; DROP TABLE context_attempts_v6; DROP TABLE context_checkpoints_v6;",
