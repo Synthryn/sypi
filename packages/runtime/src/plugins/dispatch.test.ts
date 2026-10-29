@@ -614,6 +614,7 @@ it("a pending child start cannot resume after its loop invocation settles", asyn
   let pending: Promise<unknown> | undefined;
   let launched = 0;
   let effectsAllowed = true;
+  let captured: ReturnType<typeof f.dispatcher.captureOccurrence> | undefined;
   const ledger = new PluginEffectLedger(
     {
       current: (occurrence) => ({ epoch: 0, allowed: f.dispatcher.allowsEffects(occurrence) }),
@@ -647,6 +648,7 @@ it("a pending child start cannot resume after its loop invocation settles", asyn
       },
     );
     expect(f.dispatcher.allowsEffects(occurrence)).toBe(true);
+    captured = occurrence;
     const occurrenceId = ledger.issue(occurrence);
     pending = ledger.execute(
       ledger.admit({
@@ -718,6 +720,12 @@ it("a pending child start cannot resume after its loop invocation settles", asyn
     resume();
     expect(await pending).toMatchObject({ status: "refused", effects: "none" });
     expect(launched).toBe(0);
+    if (!captured) throw new Error("missing loop occurrence");
+    expect(f.dispatcher.allowsEffects(captured)).toBe(false);
+    // Core lifecycle observations reuse a submission id this dispatcher never registered.
+    expect(
+      f.dispatcher.allowsEffects({ ...captured, operationId: "core-observation-submission" }),
+    ).toBe(true);
   } finally {
     finish();
     resume();

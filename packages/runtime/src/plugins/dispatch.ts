@@ -387,6 +387,20 @@ export class PluginCommandDispatcher {
       effectsAllowed?: () => boolean;
     }
   >();
+  /**
+   * Operations this dispatcher registered and then removed. Their occurrences stay valid until
+   * their deadline, so effects must stay refused; core observations never register here.
+   */
+  private readonly retiredOperations = new Set<string>();
+  private retireOperation(operationId: string): void {
+    if (!this.operations.delete(operationId)) return;
+    this.retiredOperations.add(operationId);
+    // Occurrences expire by deadline, so a bounded recent window is enough.
+    if (this.retiredOperations.size > 4096) {
+      const oldest = this.retiredOperations.values().next().value;
+      if (oldest !== undefined) this.retiredOperations.delete(oldest);
+    }
+  }
   readonly registry: ContributionRegistry;
   readonly generations: PluginGenerationRegistry;
   private readonly settled: () => void;
@@ -591,7 +605,7 @@ export class PluginCommandDispatcher {
       settle();
       this.loopSettlements.delete(operationId);
       this.commandOperations.delete(operationId);
-      this.operations.delete(operationId);
+      this.retireOperation(operationId);
       this.settled();
       releaseSubmission?.();
       releaseDelegate?.();
@@ -732,7 +746,7 @@ export class PluginCommandDispatcher {
       this.loopSettlements.get(operationId)?.settle();
       this.loopSettlements.delete(operationId);
       this.loopOperations.delete(operationId);
-      this.operations.delete(operationId);
+      this.retireOperation(operationId);
       this.settled();
       lease.release();
     }
@@ -866,7 +880,7 @@ export class PluginCommandDispatcher {
       this.toolOperations.delete(operationId);
       clearTimeout(timer);
       signal?.removeEventListener("abort", abort);
-      this.operations.delete(operationId);
+      this.retireOperation(operationId);
       this.settled();
       lease.release();
     }
@@ -930,14 +944,16 @@ export class PluginCommandDispatcher {
         value: action.value,
       });
     } finally {
-      if (!previous) this.operations.delete(scope.operationId);
+      if (!previous) this.retireOperation(scope.operationId);
       lease.release();
     }
   }
   allowsEffects(occurrence: EffectOccurrenceInput): boolean {
     if (!occurrence.operationId) return true;
     const operation = this.operations.get(occurrence.operationId);
-    return operation !== undefined && operation.effectsAllowed?.() !== false;
+    if (operation) return operation.effectsAllowed?.() !== false;
+    // Core lifecycle observations reuse submission ids without registering an operation here.
+    return !this.retiredOperations.has(occurrence.operationId);
   }
   captureOccurrence(
     instance: PluginHostInstance,
