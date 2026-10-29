@@ -1,5 +1,6 @@
 /** @jsxImportSource @sytui/react */
 import { open } from "node:fs/promises";
+import { homedir } from "node:os";
 import {
   createAppSource,
   createControllerSource,
@@ -18,6 +19,9 @@ import {
 import { parsePortableCoreProfile } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import {
   previewExternalImport,
+  discoverImportCandidates,
+  previewImportCandidate,
+  type ImportCandidate,
   type ExternalImportPreview,
 } from "../../../../packages/runtime/src/profiles/external-import.ts";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
@@ -39,6 +43,7 @@ export function createOnboarding(options: {
   commandPeer: Pick<RemoteProfilePeer, "setCommandApprovalMode">;
   pluginPeer?: PluginManagementPeer;
   onFinish(snapshot: RemoteWorkspaceSnapshot): void;
+  importRoots?: { home?: string; project: string };
 }) {
   const { peer } = options;
   let profileId = options.initial.runtime.profile.id;
@@ -54,6 +59,8 @@ export function createOnboarding(options: {
     "Profile creation outcome unknown: a profile may have been created. Choose an existing profile below or check Profiles; SyPi did not retry.";
   let status = "";
   let importPreview: ExternalImportPreview | undefined;
+  let importCandidates: readonly ImportCandidate[] | undefined;
+  let importSource: ImportCandidate | undefined;
   let importScrollRow = 0;
   const importScrollId = allocateNodeId();
   const importScrollBinding = createActionBinding({
@@ -85,7 +92,13 @@ export function createOnboarding(options: {
   };
   const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {
     "onboarding.import.scroll": (context) => {
-      if (!context || disposed || !importPreview || context.nodeId !== importScrollId) return;
+      if (
+        !context ||
+        disposed ||
+        (!importPreview && !importCandidates) ||
+        context.nodeId !== importScrollId
+      )
+        return;
       const delta =
         context.inputRoute === "keyboard"
           ? context.key === "up"
@@ -172,11 +185,14 @@ export function createOnboarding(options: {
       options.onFinish(snapshot);
     }
   }
-  async function importFile(external = false) {
+  async function importFile(external = false, selected?: ImportCandidate) {
     importPreview = undefined;
+    importSource = selected;
     importScrollRow = 0;
     if (external) {
-      const externalPreview = await previewExternalImport(path.snapshot.value);
+      const externalPreview = selected
+        ? await previewImportCandidate(selected)
+        : await previewExternalImport(path.snapshot.value);
       const checked = await peer.previewProfileImport(
         externalPreview.document,
         externalPreview.servers,
@@ -336,6 +352,33 @@ export function createOnboarding(options: {
                   <Input label="Import file path" controller={path} disabled={pending} />
                   {button("Import file", () => importFile())}
                   {button("Preview external configuration", () => importFile(true))}
+                  {button("Discover import candidates", async () => {
+                    importCandidates = await discoverImportCandidates({
+                      home: options.importRoots?.home ?? homedir(),
+                      project: options.importRoots?.project ?? process.cwd(),
+                    });
+                    status = importCandidates.length
+                      ? "Select a source to preview. Nothing imported."
+                      : "No standard configuration files found.";
+                  })}
+                  {importCandidates?.length ? (
+                    <ScrollArea
+                      id={importScrollId}
+                      offsetRow={importScrollRow}
+                      scrollCommandId="onboarding.import.scroll"
+                      bindings={[importScrollBinding]}
+                      label="Discovered import sources"
+                      style={{ layout: { height: { kind: "cells", value: 6 } } }}
+                    >
+                      {importCandidates.map((candidate) =>
+                        button(
+                          `${candidate.product} · ${candidate.shape} · ${candidate.version} · ${candidate.status} · ${candidate.path}`,
+                          () => importFile(true, candidate),
+                          `candidate:${candidate.path}`,
+                        ),
+                      )}
+                    </ScrollArea>
+                  ) : null}
                   {paragraph(
                     "Choose an instruction text file, settings JSON or skills directory. JSON provider/model settings, permission requests, hooks and agents are inert review proposals only: configure separately. Instructions and disabled MCP definitions can be copied. Scripts/assets are unsupported; credentials require separate explicit import through Provider login.",
                   )}
@@ -354,6 +397,11 @@ export function createOnboarding(options: {
                 label="Import mapped and unsupported fields"
                 className="col grow min-h-0 w-full"
               >
+                {importSource
+                  ? paragraph(
+                      `Source: ${importSource.product} · ${importSource.shape} · ${importSource.version} · ${importSource.path}`,
+                    )
+                  : null}
                 {paragraph(`Mapped: ${importPreview.mapped.join("; ") || "none"}`)}
                 {paragraph(`Appearance: ${JSON.stringify(importPreview.document.appearance)}`)}
                 {paragraph(`Instructions: ${importPreview.document.instructions.text}`)}

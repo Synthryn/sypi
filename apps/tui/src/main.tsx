@@ -963,6 +963,7 @@ export async function runPrivateNativeApplication(
         peer: profilePeer,
         commandPeer,
         pluginPeer: profilePeer as PluginManagementPeer,
+        importRoots: { project: options.workspaceDirectory ?? process.cwd() },
         onFinish: (snapshot) => {
           baseWorkspace.updateSnapshot(
             snapshot.runtime,

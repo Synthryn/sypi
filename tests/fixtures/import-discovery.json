@@ -1,0 +1,100 @@
+[
+  {
+    "product": "Claude Code",
+    "scope": "home",
+    "path": ".claude/settings.json",
+    "source": "{\"model\":\"example/small\",\"env\":{\"API_KEY\":\"synthetic-private-value\"},\"hooks\":{\"review\":{\"command\":\"never-run\"}}}"
+  },
+  {
+    "product": "Claude Code",
+    "scope": "project",
+    "path": ".claude/settings.json",
+    "source": "{\"permissions\":{\"allow\":[\"Read\"]}}"
+  },
+  {
+    "product": "Claude Code",
+    "scope": "project",
+    "path": ".claude/settings.local.json",
+    "source": "{\"model\":\"example/local\"}"
+  },
+  {
+    "product": "Claude Code",
+    "scope": "home",
+    "path": ".claude.json",
+    "source": "{\"mcpServers\":{\"example\":{\"command\":\"/usr/bin/example\",\"env\":{\"TOKEN\":\"synthetic-private-value\"}}},\"projects\":{}}"
+  },
+  {
+    "product": "Codex",
+    "scope": "home",
+    "path": ".codex/config.toml",
+    "source": "model = \"example/small\"\n",
+    "unsupported": true
+  },
+  {
+    "product": "Codex",
+    "scope": "project",
+    "path": ".codex/config.toml",
+    "source": "approval_policy = \"on-request\"\n",
+    "unsupported": true
+  },
+  {
+    "product": "Pi",
+    "scope": "home",
+    "path": ".pi/agent/settings.json",
+    "source": "{\"defaultModel\":\"example/small\",\"defaultProvider\":\"example\"}"
+  },
+  {
+    "product": "Pi",
+    "scope": "project",
+    "path": ".pi/settings.json",
+    "source": "{\"compaction\":{\"enabled\":true}}"
+  },
+  {
+    "product": "Oh-My-Pi",
+    "scope": "home",
+    "path": ".omp/agent/config.yml",
+    "source": "model: example/small\nenv:\n  API_KEY: synthetic-private-value\n"
+  },
+  {
+    "product": "Oh-My-Pi",
+    "scope": "home",
+    "path": ".omp/agent/config.yaml",
+    "source": "modelRoles:\n  review: example/small\n"
+  },
+  {
+    "product": "Oh-My-Pi",
+    "scope": "home",
+    "path": ".omp/agent/settings.json",
+    "source": "{\"defaultModel\":\"example/small\"}"
+  },
+  {
+    "product": "Oh-My-Pi",
+    "scope": "project",
+    "path": ".omp/config.yml",
+    "source": "model: example/project\n"
+  },
+  {
+    "product": "Oh-My-Pi",
+    "scope": "project",
+    "path": ".omp/settings.json",
+    "source": "{\"theme\":\"dark\"}"
+  },
+  {
+    "product": "OpenCode",
+    "scope": "home",
+    "path": ".config/opencode/opencode.json",
+    "source": "{\"provider\":{\"example\":{\"options\":{\"apiKey\":\"synthetic-private-value\"}}}}"
+  },
+  {
+    "product": "OpenCode",
+    "scope": "project",
+    "path": "opencode.json",
+    "source": "{\"model\":\"example/small\",\"permission\":{\"bash\":\"ask\"}}"
+  },
+  {
+    "product": "OpenCode",
+    "scope": "project",
+    "path": "opencode.jsonc",
+    "source": "{/* comment */\"model\":\"example/small\",// comment\n\"extra\":\"https://example.invalid/a,}\",}"
+  }
+]

@@ -260,6 +260,13 @@ fields, before display and again before committing the imported profile. Arbitra
 prose cannot be certified secret-free: review before confirming. Other settings, hooks and permissions are reported unsupported,
 never executed. No external account or network is needed.
 
+**Discover import candidates** reads fixed standard configuration locations under
+the local home and current project root only after you request discovery. Select
+a candidate with Tab/Enter or the mouse to open the same neutral preview.
+Candidates show shape/version uncertainty and unsupported formats; discovery
+never imports automatically. See [settings discovery](docs/import-settings.md)
+for supported locations, source documentation and parser limitations.
+
 Blank and starter profiles start without account/model bindings or plugin
 configuration, even when the runtime has configured defaults. Choose bindings
 explicitly, or explicitly follow/freeze another profile's section in Settings.
@@ -1473,9 +1480,10 @@ or settings JSON. It recognizes structural fields, not a source product/version:
 settings, permission requests, hook events and agent text are **review-only
 proposals**, not applied by **Confirm import**. Configure supported settings
 separately after review; imported permissions never grant authority and hooks
-are never executed. Other fields (including unknown version fields) are listed
-as unmapped rather than translated. No source-product compatibility or automatic
-home-directory discovery is claimed.
+are never executed. Other fields are listed as unmapped rather than translated.
+Named discovery is limited to the paths and shapes in the
+[import guide](docs/import-settings.md); unknown explicit versions cannot be
+selected for translation.
 
 Credential-bearing values are omitted. **key present: requires explicit import
 into the credential store** means open **Provider login → API key**, enter the
