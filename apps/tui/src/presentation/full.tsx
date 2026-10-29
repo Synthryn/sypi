@@ -129,7 +129,7 @@ export const renderFullPresentation: WorkspacePresentation = (frame) => {
   const palette = frame.palette ?? FULL_PALETTE;
   const { columns, rows } = frame.viewport;
   const framed = columns >= 80 && rows >= 28;
-  const showBrand = columns >= 16 && rows >= 14;
+  const showBrand = columns >= 16 && rows >= 20;
   const inset = framed && frame.palette?.spacing !== "compact" ? 1 : 0;
   const content = frame.renderContent({
     columns: Math.max(1, columns - inset * 2),

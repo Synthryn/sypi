@@ -4030,10 +4030,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           control("stop", "Stop"),
           ...(showToolbarUsage ? [control("usage", savedUsageLabel)] : []),
           ...(showToolbarUsage && originals ? [control("originals", "Original outputs")] : []),
-          toolbarText(
-            "next",
-            displayAppearanceText(nextDestinationLabel(shownDestination), textDisplay),
-          ),
+          ...(viewport.rows < 20
+            ? []
+            : [
+                toolbarText(
+                  "next",
+                  displayAppearanceText(nextDestinationLabel(shownDestination), textDisplay),
+                ),
+              ]),
         ];
         const available = Math.max(1, viewport.columns - (mode === "full" ? 2 : 0));
         const wanted = region === "priority" ? [] : menu;
@@ -4051,6 +4055,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         if (
           view === "session" &&
           showContextUsage &&
+          viewport.rows >= 20 &&
           (region === undefined || region === "priority") &&
           options.profilePeer.getContextState
         )
@@ -4069,18 +4074,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           const measuredScrollFor = context?.measuredScrollFor;
           const childContext = {
             viewport: childViewport,
-            ...(measuredScrollFor
-              ? {
-                  measuredScrollFor: (publicNodeId: string) => {
-                    const measured = measuredScrollFor(publicNodeId);
-                    return measured &&
-                      measured.commit.columns === viewport.columns &&
-                      measured.commit.rows === viewport.rows
-                      ? measured
-                      : null;
-                  },
-                }
-              : {}),
+            // The root lookup validates terminal geometry, not this nested content viewport.
+            ...(measuredScrollFor ? { measuredScrollFor } : {}),
           };
           const renderView = (renderContext: typeof childContext) => {
             if (view === "profiles") {

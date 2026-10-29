@@ -630,7 +630,7 @@ export function createRuntimeClientShell(
           ? Math.max(
               0,
               rows -
-                2 -
+                1 -
                 (rows <= 18 && pending.length === 0 ? 1 : 3) -
                 (rows <= 18 ? 5 : 8) -
                 queueHeight,
@@ -727,7 +727,7 @@ export function createRuntimeClientShell(
             }
             statusBarLabel="session status"
           >
-            <Stack direction="row" className="row grow h-full overflow-clip">
+            <Stack direction="row" className="row grow w-full h-full min-w-0 overflow-clip">
               {rails.left > 0 ? (
                 <Stack
                   direction="column"
@@ -753,6 +753,7 @@ export function createRuntimeClientShell(
                   "overflow-clip",
                 )}
                 direction="column"
+                style={{ layout: { width: { kind: "fraction", weight: 1 }, minWidth: 0 } }}
                 gap={compactContent ? 0 : gap}
               >
                 {sidebarNotice ? <Text text={sidebarNotice} /> : null}

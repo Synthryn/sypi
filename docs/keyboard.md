@@ -208,6 +208,12 @@ Empty rails consume no space. Resizing back restores saved widths and visibility
 not explicitly collapsed rails; no resize edits preferences, draft or session state.
 The documented narrow qualification target is 40×16; smaller terminals cannot
 provide the 40-column minimum. Minimal keeps its compact presentation.
+Below 20 rows, the host omits decorative branding and the persistent model/context
+summary lines to leave room for conversation and approvals. Model controls and
+Runtime context details remain available; destination-change warnings remain visible.
+Approval views with fewer than 20 content rows keep decisions pinned below the
+scrollable disclosure. Focus **approval details** and use Up/Down, or use the mouse
+wheel over the disclosure, to inspect the complete requested action before deciding.
 
 Plugin top/bottom/side regions continue to compose around the session surface;
 a `main-replacement` layout bypasses core rails and retains the independent host

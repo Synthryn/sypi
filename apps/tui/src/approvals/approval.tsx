@@ -126,7 +126,7 @@ export function createFileApprovalView(
     render: (_revision, context) => {
       const columns = context?.viewport.columns ?? 80;
       const rows = context?.viewport.rows ?? 24;
-      const compact = rows <= 8;
+      const compact = rows < 20;
       const approval = currentDecisionTarget;
       const operation = approval?.operation ?? "edit";
       const operationLabel =

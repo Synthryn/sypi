@@ -393,6 +393,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
           label="Original outputs"
           commandId="originals.open"
           disabled={!context}
+          style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
         />
       );
     },
