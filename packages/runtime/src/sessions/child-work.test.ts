@@ -71,13 +71,21 @@ async function fixture(
     queued?: number;
     total?: number;
     roles?: readonly ChildRoleBinding[];
+    workspaceSearchOnly?: boolean;
     fetcher?: typeof fetch;
   } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), "sypi-child-work-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   writeFileSync(join(directory, "note.txt"), "authorized note");
-  const roles = input.roles ?? [role];
+  const roles = input.roles ?? [
+    {
+      ...role,
+      ...(input.workspaceSearchOnly
+        ? { tools: [{ kind: "core" as const, id: "workspace_search" }] }
+        : {}),
+    },
+  ];
   const catalog = new ProfileDraftCatalog({
     profiles: new Map([
       [
@@ -126,6 +134,7 @@ async function fixture(
   });
   const runtime = new RuntimeFileExecutionOwner({
     workspaceRoot: directory,
+    ...(input.workspaceSearchOnly ? { originalsDirectory: join(directory, "originals") } : {}),
     profiles: catalog,
     journal,
     policy: { grants: [{ id: "workspace-read", directory: ".", operations: ["read"] }] },
@@ -157,7 +166,11 @@ async function fixture(
     execute: async (admitted, binding, signal) => {
       expect(
         await admitted.tools.read({ callId: "permitted-read", path: "note.txt" }),
-      ).toMatchObject({ status: "completed", text: "authorized note" });
+      ).toMatchObject(
+        input.workspaceSearchOnly
+          ? { status: "denied", reason: "policy" }
+          : { status: "completed", text: "authorized note" },
+      );
       expect(
         await admitted.tools.search({
           callId: "not-offered-search",
@@ -167,6 +180,21 @@ async function fixture(
           maxResults: 1,
         }),
       ).toEqual({ status: "denied", reason: "policy" });
+      const workspaceResult = input.workspaceSearchOnly
+        ? await admitted.tools.workspaceSearch({
+            callId: "permitted-workspace-search",
+            query: "authorized",
+            excludes: ["journal.sqlite", "journal.sqlite-wal", "journal.sqlite-shm", "originals"],
+            maxFiles: 100,
+            maxBytes: 1024,
+            maxResults: 10,
+          })
+        : undefined;
+      const completedWorkspace = expect.objectContaining({
+        status: "completed",
+        matches: [{ path: "note.txt", offset: 0 }],
+      });
+      expect(workspaceResult).toEqual(input.workspaceSearchOnly ? completedWorkspace : undefined);
       let outcome: ClientTurnDisplayResult | undefined;
       const peer = createRuntimeClientPeer({
         journal,
@@ -200,7 +228,9 @@ async function fixture(
       };
     },
   });
-  children.bind(parent, [{ kind: "core", id: "read" }]);
+  children.bind(parent, [
+    { kind: "core", id: input.workspaceSearchOnly ? "workspace_search" : "read" },
+  ]);
   const start = (key: string): Extract<ChildWorkEffect, { kind: "child.start" }> => ({
     kind: "child.start",
     parentRunId: parent.execution.runId,
@@ -227,6 +257,19 @@ async function fixture(
     },
   };
 }
+
+test("workspace-search-only children retain read grants without exposing single-file reads", async () => {
+  const f = await fixture({ workspaceSearchOnly: true });
+  try {
+    await f.children.start(f.start("workspace"), caller, () => {});
+    await f.children.join(f.parent.execution.runId);
+    expect(
+      (await f.journal.children.read(f.parent.execution.runId)).map((child) => child.outcome),
+    ).toEqual(["completed"]);
+  } finally {
+    await f.close();
+  }
+});
 
 test("two admitted children progress concurrently and retain isolated provider contexts", async () => {
   const both = gate<void>();

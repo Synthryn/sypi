@@ -21,6 +21,7 @@ import {
   validateFileSearchRange,
   validateFileSearchResultLimit,
 } from "../tools/file-search.ts";
+import { validateWorkspaceSearch, type WorkspaceSearchInput } from "../tools/workspace-search.ts";
 import {
   validateManagedFileReadRange,
   validateManagedFileRelativePath,
@@ -338,6 +339,11 @@ export type FileToolCall =
       readonly range?: FileReadRange;
     }
   | {
+      readonly kind: "workspace-search";
+      readonly input: WorkspaceSearchInput;
+      readonly callId: string;
+    }
+  | {
       readonly kind: "search";
       readonly callId: string;
       readonly path: string;
@@ -563,6 +569,24 @@ export function prepareFileToolBatch(
       );
       continue;
     }
+    if (call.name === "workspace_search") {
+      if (!hasExactKeys(value, ["query", "excludes", "maxFiles", "maxBytes", "maxResults"]))
+        return { status: "invalid", reason: "malformed-call" };
+      const request = { ...value, callId: call.callId } as unknown as WorkspaceSearchInput;
+      try {
+        validateWorkspaceSearch(request);
+      } catch {
+        return { status: "invalid", reason: "malformed-call" };
+      }
+      parsed.push(
+        Object.freeze({
+          kind: "workspace-search",
+          callId: call.callId,
+          input: freezeFileTurnValue(request),
+        }),
+      );
+      continue;
+    }
     if (
       call.name !== "read" &&
       call.name !== "edit" &&
@@ -759,6 +783,7 @@ export async function executeFileToolBatch(
       isReadOnlySubmission(admitted) &&
       call.kind !== "read" &&
       call.kind !== "search" &&
+      call.kind !== "workspace-search" &&
       call.kind !== "skill-resource"
     ) {
       toolResults.push({ callId: call.callId, result: { status: "denied", reason: "policy" } });
@@ -964,6 +989,8 @@ export async function executeFileToolBatch(
           path: call.path,
           ...(call.range ? { range: call.range } : {}),
         });
+      } else if (call.kind === "workspace-search") {
+        toolResult = await admitted.tools.workspaceSearch(call.input, signal);
       } else if (call.kind === "search") {
         toolResult = await admitted.tools.search({
           callId: call.callId,

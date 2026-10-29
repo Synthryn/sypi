@@ -250,6 +250,18 @@ it("transform projections preserve causal identity while leaving effect authoriz
       content: "text",
     },
     { kind: "skill-resource", callId: "call", skillId: "skill", path: "resource" },
+    {
+      kind: "workspace-search",
+      callId: "call",
+      input: {
+        callId: "call",
+        query: "text",
+        excludes: ["private"],
+        maxFiles: 10,
+        maxBytes: 1024,
+        maxResults: 8,
+      },
+    },
   ];
   for (const tool of tools) {
     const call = { phase: "tool.before_effect", scope, batchId: "batch", tool };

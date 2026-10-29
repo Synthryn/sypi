@@ -516,6 +516,34 @@ it("private user retrieves captured file reads without reopening the producer", 
     expect(await tools.read({ callId: "sibling", path: "notes.txt" })).toMatchObject({
       status: "completed",
     });
+    expect(
+      await tools.workspaceSearch({
+        callId: "workspace",
+        query: "fresh",
+        excludes: [],
+        maxFiles: 10,
+        maxBytes: 1024,
+        maxResults: 10,
+      }),
+    ).toMatchObject({
+      status: "completed",
+      matches: [{ path: "notes.txt", offset: 0 }],
+    });
+    const opensBeforeWorkspaceRetrieval = readBarrier.producerOpens;
+    const workspaceOriginal = await readOriginal("capture-failure", "workspace");
+    expect(workspaceOriginal).toMatchObject({ status: "available" });
+    expect(object(object(JSON.parse(text(workspaceOriginal["text"])))["result"])).toMatchObject({
+      operation: "workspace-search",
+      matches: [{ path: "notes.txt", offset: 0 }],
+    });
+    const workspaceSource = (await openedJournal.readSubmission(failureScope))?.effects.find(
+      (effect) => effect.effectId.startsWith("workspace:file:"),
+    );
+    if (!workspaceSource) throw new Error("workspace source receipt missing");
+    expect(await readOriginal("capture-failure", workspaceSource.effectId)).toMatchObject({
+      status: "available",
+    });
+    expect(readBarrier.producerOpens).toBe(opensBeforeWorkspaceRetrieval);
     const siblingBefore = (await openedJournal.readSubmission(failureScope))?.effects.find(
       (effect) => effect.effectId === "sibling",
     );
@@ -636,6 +664,7 @@ it("private user retrieves captured file reads without reopening the producer", 
       status: "unavailable",
     });
     expect(await openedJournal.lastSequence()).toBe(beforeRetrieval);
+    expect(await readOriginal("capture-failure", "workspace")).toEqual({ status: "unavailable" });
     expect(providerRequests).toBe(requestCount);
     expect(readFileSync(originalPath)).toEqual(originalBytes);
   } finally {

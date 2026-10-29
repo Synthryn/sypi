@@ -854,3 +854,141 @@ it("retained edit diffs redact rotated PEM bodies while preserving ordinary hunk
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("workspace search bounds scans and discloses exclusions, denials and encoding", async () => {
+  const temporary = mkdtempSync(join(tmpdir(), "sypi-workspace-search-"));
+  const workspace = join(temporary, "workspace");
+  mkdirSync(workspace);
+  mkdirSync(join(workspace, "included"));
+  mkdirSync(join(workspace, "denied"));
+  mkdirSync(join(workspace, ".git"));
+  writeFileSync(join(workspace, "included", "positive.txt"), "needle 🦊 needle");
+  writeFileSync(join(workspace, "included", "call.txt"), "needle");
+  writeFileSync(join(workspace, "included", "profile.txt"), "needle");
+  writeFileSync(join(workspace, "included", "workspace.txt"), "needle");
+  writeFileSync(join(workspace, "included\\call.txt"), "decoy");
+  writeFileSync(join(workspace, "included", "binary.dat"), Buffer.from("needle\0"));
+  writeFileSync(join(workspace, "included", "invalid.dat"), Buffer.from([0xff, 0x61]));
+  writeFileSync(join(workspace, "included", "unicode.txt"), `${"a".repeat(65535)}🦊needle`);
+  writeFileSync(join(workspace, "denied", "secret.txt"), "needle");
+  writeFileSync(join(workspace, ".git", "hidden.txt"), "needle");
+  writeFileSync(join(temporary, "outside.txt"), "needle");
+  symlinkSync(join(temporary, "outside.txt"), join(workspace, "escape.txt"));
+  symlinkSync(temporary, join(workspace, "escape-dir"));
+  const journal = await openJournal(join(temporary, "journal.sqlite"));
+  const scope: JournalScope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+    clientId: "client",
+    submissionId: "submission",
+  };
+  try {
+    await journal.admit({ scope, payload: { message: "search workspace" } });
+    let revoked = false;
+    const originals = createOriginalStore({
+      directory: join(temporary, "originals"),
+      scope,
+      journal,
+    });
+    const tools = await createManagedFileTools({
+      root: workspace,
+      scope,
+      journal,
+      execution: {
+        profileId: "profile",
+        runId: "run",
+        generation: "generation",
+        configRevision: "revision",
+      },
+      policy: {
+        grants: [{ id: "read", directory: "included", operations: ["read"] }],
+        searchExcludes: { profile: ["profile.txt"], workspace: ["workspace.txt"] },
+      },
+      owner: {
+        requestEdit: async () => undefined,
+        isRevoked: () => revoked,
+        isRevokedNow: () => revoked,
+      },
+      originalStore: {
+        ...originals,
+        capture: async (effect, value) => {
+          await originals.capture(effect, value);
+          if (effect.effectId === "revoke-bound") revoked = true;
+        },
+      },
+    });
+    const request = {
+      callId: "workspace-search",
+      query: "needle",
+      excludes: ["call.txt"],
+      maxFiles: 100,
+      maxBytes: 200000,
+      maxResults: 100,
+    };
+    const result = await tools.workspaceSearch(request);
+    expect(result).toMatchObject({
+      status: "completed",
+      operation: "workspace-search",
+      truncated: false,
+    });
+    if (result.status !== "completed" || result.operation !== "workspace-search")
+      throw new Error("search failed");
+    expect(result.matches).toEqual(
+      expect.arrayContaining([
+        { path: "included/positive.txt", offset: 0 },
+        { path: "included/positive.txt", offset: 12 },
+        { path: "included/unicode.txt", offset: 65539 },
+      ]),
+    );
+    expect(result.matches).toHaveLength(3);
+    expect(result.exclusions).toEqual(
+      expect.arrayContaining([".git", "call.txt", "profile.txt", "workspace.txt"]),
+    );
+    expect(result.diagnostics).toEqual(
+      expect.arrayContaining([
+        { path: "escape.txt", reason: "denied:symlink" },
+        { path: "escape-dir", reason: "denied:symlink" },
+        { path: "denied/secret.txt", reason: "denied:policy" },
+        { path: "included/binary.dat", reason: "nul-byte" },
+        { path: "included/invalid.dat", reason: "invalid-utf-8" },
+        { path: "included\\call.txt", reason: "denied:ambiguous-name" },
+      ]),
+    );
+    const byFiles = await tools.workspaceSearch({ ...request, callId: "files-bound", maxFiles: 1 });
+    expect(byFiles).toMatchObject({ truncated: true, entriesVisited: 1 });
+    const byBytes = await tools.workspaceSearch({ ...request, callId: "bytes-bound", maxBytes: 1 });
+    expect(byBytes).toMatchObject({ truncated: true, bytesRead: 1 });
+    const byResults = await tools.workspaceSearch({
+      ...request,
+      callId: "results-bound",
+      maxResults: 1,
+    });
+    expect(byResults).toMatchObject({ truncated: true });
+    if (byResults.status !== "completed" || byResults.operation !== "workspace-search")
+      throw new Error("search failed");
+    expect(byResults.matches).toHaveLength(1);
+    await expect(tools.workspaceSearch(request)).resolves.toMatchObject({
+      status: "reconcile",
+      reason: "prior-effect",
+    });
+    await expect(
+      tools.workspaceSearch({ ...request, callId: "revoke-bound" }),
+    ).resolves.toMatchObject({
+      status: "denied",
+      reason: "revoked",
+    });
+    revoked = false;
+    const cancelled = new AbortController();
+    cancelled.abort(new Error("search cancelled"));
+    await expect(
+      tools.workspaceSearch({ ...request, callId: "cancelled" }, cancelled.signal),
+    ).rejects.toThrow("search cancelled");
+    renameSync(workspace, join(temporary, "old-workspace"));
+    symlinkSync(join(temporary, "old-workspace"), workspace);
+    await expect(tools.workspaceSearch({ ...request, callId: "root-swapped" })).rejects.toThrow(
+      "real directory",
+    );
+  } finally {
+    await journal.close();
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});

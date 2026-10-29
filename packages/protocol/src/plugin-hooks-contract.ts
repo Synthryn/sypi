@@ -124,6 +124,18 @@ export type PluginHookTool =
       readonly maxResults: number;
     }
   | {
+      readonly kind: "workspace-search";
+      readonly callId: PluginHostId;
+      readonly input: {
+        readonly callId: PluginHostId;
+        readonly query: string;
+        readonly excludes: readonly string[];
+        readonly maxFiles: number;
+        readonly maxBytes: number;
+        readonly maxResults: number;
+      };
+    }
+  | {
       readonly kind: "edit";
       readonly callId: PluginHostId;
       readonly path: string;
@@ -349,6 +361,32 @@ function tool(value: unknown): value is PluginHookTool {
         range(value["range"]) &&
         integer(value["maxResults"], 1, 128)
       );
+    case "workspace-search": {
+      const request = value["input"];
+      return (
+        keys(value, ["kind", "callId", "input"]) &&
+        object(request) &&
+        keys(request, ["callId", "query", "excludes", "maxFiles", "maxBytes", "maxResults"]) &&
+        request["callId"] === value["callId"] &&
+        text(request["query"], true) &&
+        typeof request["query"] === "string" &&
+        new TextEncoder().encode(request["query"]).length <= 4096 &&
+        Array.isArray(request["excludes"]) &&
+        request["excludes"].length <= 100 &&
+        request["excludes"].every(
+          (item: unknown) =>
+            typeof item === "string" &&
+            item.length > 0 &&
+            item.length <= 1024 &&
+            !item.includes("\\") &&
+            !item.includes("\0") &&
+            item.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
+        ) &&
+        integer(request["maxFiles"], 1, 1000) &&
+        integer(request["maxBytes"], 1, 8388608) &&
+        integer(request["maxResults"], 1, 1000)
+      );
+    }
     case "edit":
       return (
         keys(value, ["kind", "callId", "path", "expectedRevision", "replacement"]) &&

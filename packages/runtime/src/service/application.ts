@@ -266,6 +266,7 @@ import {
 } from "../sessions/client-turn-peer.ts";
 import {
   retainedSearchOriginal,
+  retainedWorkspaceSearchOriginal,
   retainedFileReadOriginal,
   retainedFileEditOriginal,
   type ManagedFileApprovalRequest,
@@ -3458,6 +3459,7 @@ export async function startPrivateRuntimeApplication(
   const requestApproval = (
     target: ManagedFileApprovalRequest | ManagedFileWriteApprovalRequest,
     operation: PrivateRuntimeApprovalOperation,
+    signal?: AbortSignal,
   ): Promise<ManagedFileApprovalDecision | undefined> => {
     const selectedProvider = [...activeTurns.values()].find(
       (active) => active.execution.runId === target.execution.runId,
@@ -3465,15 +3467,26 @@ export async function startPrivateRuntimeApplication(
     const principal = approvalPrincipal(selectedProvider);
     if (!principal) return Promise.resolve(undefined);
     const request: RuntimeApprovalRequest = Object.freeze({ operation, principal, target });
-    return new Promise((resolveApproval) => {
+    return new Promise((resolveApproval, rejectApproval) => {
       const channel = approvalChannels.get(target.execution.runId);
       const ceiling = fileApprovalCeiling(target, operation);
-      if (!channel || channel.signal.aborted || !ceiling || revokedFileGrantIds.has(ceiling)) {
+      if (
+        !channel ||
+        channel.signal.aborted ||
+        signal?.aborted ||
+        !ceiling ||
+        revokedFileGrantIds.has(ceiling)
+      ) {
         resolveApproval(undefined);
         return;
       }
       const approvalId = randomUUID();
       const projected = publicApproval(approvalId, request);
+      const abort = () => {
+        void serializeQueue(async () => {
+          await commitApproval(approvalId, controlValue(projected), "denied");
+        }).catch(rejectApproval);
+      };
       pendingApprovals.set(approvalId, {
         request,
         replacementDigest: projected.replacementDigest,
@@ -3487,6 +3500,7 @@ export async function startPrivateRuntimeApplication(
         resolveApproval(undefined);
         return;
       }
+      signal?.addEventListener("abort", abort, { once: true });
       approvalRecords.set(approvalId, {
         scope: target.journalScope,
         session: active.session,
@@ -3494,6 +3508,7 @@ export async function startPrivateRuntimeApplication(
         target: controlValue(projected),
         settle: (decision) => {
           pendingApprovals.delete(approvalId);
+          signal?.removeEventListener("abort", abort);
           resolveApproval(
             decision === "approved"
               ? { approvalId, approvalBinding: projected.approvalBinding }
@@ -3899,8 +3914,8 @@ export async function startPrivateRuntimeApplication(
       providerBindingFor(snapshot.profile, providers) !== undefined,
     ...(cliSkillSelection === undefined ? {} : { selectedSkillIds: cliSkillSelection }),
     owner: {
-      requestRead: async (request) => {
-        const approval = await requestApproval(request, "read");
+      requestRead: async (request, signal) => {
+        const approval = await requestApproval(request, "read", signal);
         return approval ? { approvalId: approval.approvalId } : undefined;
       },
       requestEdit: async (request) => {
@@ -4833,6 +4848,56 @@ export async function startPrivateRuntimeApplication(
         root: realpathSync(workspaceDirectory),
         policy: filePolicy,
       };
+      const workspace = retainedWorkspaceSearchOriginal(retainedInput);
+      if (workspace) {
+        const authorities: (() => boolean)[] = [];
+        for (const child of submission.effects) {
+          if (!child.effectId.startsWith(`${effectId}:file:`) || child.outcome !== "completed")
+            continue;
+          const childValue = await createOriginalStore({
+            directory: join(stateDirectory, "originals"),
+            scope,
+            journal,
+          }).read(child);
+          if (childValue === undefined) return undefined;
+          const source = retainedSearchOriginal({
+            ...retainedInput,
+            value: childValue,
+            effect: child,
+          });
+          if (!source || source.operation["diagnoseEncoding"] !== true) return undefined;
+          const consent = source.operation["grantId"];
+          const claim =
+            typeof consent === "string" && consent.startsWith("consent:")
+              ? await grantService.enforcement.retained(
+                  {
+                    profileId,
+                    runId: source.operation["runId"] as string,
+                    generation: source.operation["generation"] as string,
+                    configRevision: source.operation["configRevision"] as string,
+                  },
+                  consent,
+                  { family: "file", operation: "read", path: source.operation["path"] as string },
+                )
+              : undefined;
+          authorities.push(
+            () =>
+              !revokedFileGrantIds.has(source.grantId) &&
+              (!(typeof consent === "string" && consent.startsWith("consent:")) ||
+                claim?.current() === true),
+          );
+        }
+        const isCurrent = () => authorities.every((check) => check());
+        if (!current() || !isCurrent()) return undefined;
+        return {
+          bytes: Buffer.from(JSON.stringify(value), "utf8"),
+          origin: workspace,
+          reference: { submissionId: scope.submissionId, effectId: effect.effectId },
+          selected,
+          isCurrent,
+          expired: isExpiredOriginal(value),
+        };
+      }
       const retained =
         retainedSearchOriginal(retainedInput) ??
         retainedFileReadOriginal(retainedInput) ??

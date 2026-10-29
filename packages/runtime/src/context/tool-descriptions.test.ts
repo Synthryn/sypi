@@ -90,6 +90,22 @@ const searchSchema = {
   required: ["path", "query", "range", "maxResults"],
   additionalProperties: false,
 };
+const workspaceSearchSchema = {
+  type: "object",
+  properties: {
+    query: { type: "string", minLength: 1, maxLength: 4096 },
+    excludes: {
+      type: "array",
+      items: { type: "string", minLength: 1, maxLength: 1024 },
+      maxItems: 100,
+    },
+    maxFiles: { type: "integer", minimum: 1, maximum: 1000 },
+    maxBytes: { type: "integer", minimum: 1, maximum: 8388608 },
+    maxResults: { type: "integer", minimum: 1, maximum: 1000 },
+  },
+  required: ["query", "excludes", "maxFiles", "maxBytes", "maxResults"],
+  additionalProperties: false,
+};
 const commandSchema = {
   type: "object",
   properties: {
@@ -282,6 +298,11 @@ function expectedToolDefinitions(
           },
         ]
       : []),
+    {
+      name: "workspace_search",
+      description: descriptions.workspace_search ?? defaultDescription,
+      schema: workspaceSearchSchema,
+    },
   ];
   if (provider === "responses") {
     return definitions.map(({ name, description, schema }) => ({
@@ -690,7 +711,14 @@ it("captured tool descriptions preserve native schemas and authority", async () 
         execution,
       },
     });
-    const credentialDescriptions = ["read", "edit", "write", "search", "command"].map((key) => ({
+    const credentialDescriptions = [
+      "read",
+      "edit",
+      "write",
+      "search",
+      "workspace_search",
+      "command",
+    ].map((key) => ({
       [key]: "synthetic-credential-must-not-be-reflected",
     }));
     const accessorDescription = Object.defineProperty({}, "search", {
@@ -779,6 +807,7 @@ it("captured descriptions cover all available tools without changing authority",
       edit: "Edit the selected authorized file after approval.",
       write: "Write only the selected authorized file after approval.",
       search: "Search the selected authorized file within the requested range.",
+      workspace_search: "Search authorized workspace files with explicit exclusions.",
       command: "Request the approved direct executable with explicit arguments.",
     };
     const providers: readonly Provider[] = [

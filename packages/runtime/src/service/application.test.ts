@@ -2067,6 +2067,10 @@ function assertRequests(format: Format, requests: readonly CapturedRequest[]): v
         description:
           "Request a direct command using an exact executable path, argument list, workspace-relative directory, and rationale. A trusted command grant is required; the runtime does not invoke a shell.",
       },
+      {
+        name: "workspace_search",
+        description: expect.stringContaining("authorized workspace files"),
+      },
     ]),
   );
 }

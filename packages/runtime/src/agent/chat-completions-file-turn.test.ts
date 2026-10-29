@@ -3901,7 +3901,7 @@ it("mistral tool turns preserve permissions and history", async () => {
       tools.map((tool) =>
         isObject(tool) && isObject(tool["function"]) ? tool["function"]["strict"] : null,
       ),
-    ).toEqual([undefined, undefined, undefined]);
+    ).toEqual([undefined, undefined, undefined, undefined]);
     const continuation = requestBodies[1]?.["messages"];
     if (!Array.isArray(continuation)) throw new Error("Mistral continuation omitted history");
     expect(record(continuation[1])).toMatchObject({
@@ -5304,8 +5304,19 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
         const expectedDefinitionSources = aliasRejected
           ? []
           : mode === "unselected" || mode === "disabled-before"
-            ? ["builtin-tool-v1:read", "builtin-tool-v1:edit", "builtin-tool-v1:search"]
-            : ["builtin-tool-v1:read", "builtin-tool-v1:edit", "builtin-tool-v1:search", "unknown"];
+            ? [
+                "builtin-tool-v1:read",
+                "builtin-tool-v1:edit",
+                "builtin-tool-v1:search",
+                "builtin-tool-v1:workspace_search",
+              ]
+            : [
+                "builtin-tool-v1:read",
+                "builtin-tool-v1:edit",
+                "builtin-tool-v1:search",
+                "builtin-tool-v1:workspace_search",
+                "unknown",
+              ];
         const runErrorIsTypeError = runError instanceof TypeError;
         const runErrorMessage = runError instanceof Error ? runError.message : undefined;
         const replayErrorIsTypeError = replayError instanceof TypeError;
@@ -5349,6 +5360,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
             "read",
             "edit",
             "search",
+            "workspace_search",
             ...(mode === "unselected" ||
             mode === "disabled-before" ||
             (index > 0 && (mode === "disabled" || mode === "replaced"))
@@ -5402,6 +5414,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
           "builtin-tool-v1:read",
           "builtin-tool-v1:edit",
           "builtin-tool-v1:search",
+          "builtin-tool-v1:workspace_search",
           "unknown",
         ],
       })),

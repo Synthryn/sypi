@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { MAX_FILE_READ_BYTES } from "./file-read.ts";
 import {
   MAX_FILE_SEARCH_QUERY_BYTES,
@@ -94,6 +94,32 @@ it("bounded file search preserves cross-chunk match offsets", async () => {
     const cursorNext = Buffer.alloc(1);
     expect((await handle.read(cursorNext, 0, 1)).bytesRead).toBe(1);
     expect(cursorNext[0]).toBe(fileBytes[1]);
+    const controller = new AbortController();
+    const stats = await handle.stat({ bigint: true });
+    const reads = vi.spyOn(handle, "read");
+    const stat = vi
+      .spyOn(handle, "stat")
+      .mockResolvedValueOnce(stats)
+      .mockImplementationOnce(async () => {
+        controller.abort(new Error("cancel after first chunk"));
+        return stats;
+      });
+    try {
+      await expect(
+        searchFileRange(
+          handle,
+          "missing",
+          { offset: 0, length: fileBytes.length },
+          10,
+          true,
+          controller.signal,
+        ),
+      ).rejects.toThrow("cancel after first chunk");
+      expect(reads).toHaveBeenCalledTimes(1);
+    } finally {
+      reads.mockRestore();
+      stat.mockRestore();
+    }
   } finally {
     await handle?.close().catch(() => undefined);
     rmSync(root, { recursive: true, force: true });

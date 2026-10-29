@@ -1,3 +1,4 @@
+import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
@@ -249,6 +250,15 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
       strict: true,
     },
   },
+  {
+    type: "function",
+    function: {
+      name: WORKSPACE_SEARCH_DEFINITION.name,
+      description: WORKSPACE_SEARCH_DEFINITION.description,
+      parameters: WORKSPACE_SEARCH_DEFINITION.parameters,
+      strict: true,
+    },
+  },
 ] satisfies ControlValue[]);
 
 export function toolDefinitionsWithDescriptions(
@@ -264,6 +274,7 @@ export function toolDefinitionsWithDescriptions(
     descriptions.edit === undefined &&
     descriptions.write === undefined &&
     descriptions.search === undefined &&
+    descriptions.workspace_search === undefined &&
     descriptions.command === undefined &&
     allowWrite &&
     allowCommand
@@ -295,9 +306,11 @@ export function toolDefinitionsWithDescriptions(
                 ? descriptions.write
                 : fn["name"] === "search"
                   ? descriptions.search
-                  : fn["name"] === "command"
-                    ? descriptions.command
-                    : undefined;
+                  : fn["name"] === "workspace_search"
+                    ? descriptions.workspace_search
+                    : fn["name"] === "command"
+                      ? descriptions.command
+                      : undefined;
       return description === undefined ? tool : { ...tool, function: { ...fn, description } };
     }),
   );
@@ -474,6 +487,7 @@ export function runAdmittedChatCompletionsFileLoop(input: {
       descriptions.edit,
       descriptions.write,
       descriptions.search,
+      descriptions.workspace_search,
       descriptions.command,
       allowWrite,
       input.commandExecutor,

@@ -173,7 +173,20 @@ it("installed request transforms shape the sent request and run the transformed 
               name: "read",
               input: { path: "original.txt" },
             })
-          : response({ type: "text", text: "done" });
+          : requests.length === 3
+            ? response({
+                type: "tool_use",
+                id: "workspace-1",
+                name: "workspace_search",
+                input: {
+                  query: "original",
+                  excludes: [],
+                  maxFiles: 10,
+                  maxBytes: 1024,
+                  maxResults: 10,
+                },
+              })
+            : response({ type: "text", text: "done" });
       },
     },
   });
@@ -293,6 +306,32 @@ it("installed request transforms shape the sent request and run the transformed 
     } finally {
       await journal.close();
     }
+    await rpc("client.profile.instructions.set", {
+      profileId: "profile",
+      text: "Core instructions.",
+    });
+    await rpc("client.profile.save", { profileId: "profile" });
+    const workspaceOpened = await rpc("client.runtime.open");
+    const workspaceTerminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === "workspace",
+    );
+    await rpc("client.session.submit", {
+      sequenceId: "workspace",
+      selectionRevision: workspaceOpened["selectionRevision"],
+      payload: { text: "Search the workspace" },
+    });
+    expect(object((await workspaceTerminal).params)).toMatchObject({ status: "completed" });
+    expect(requests).toHaveLength(4);
+    const messages = requests[3]?.["messages"] as ControlObject[];
+    const content = messages.at(-1)?.["content"] as ControlObject[];
+    const result = content.find((block) => block["type"] === "tool_result");
+    expect(JSON.parse(result?.["content"] as string)).toMatchObject({
+      status: "completed",
+      operation: "workspace-search",
+      matches: [{ path: "original.txt", offset: 0 }],
+    });
   } finally {
     await client.close();
     await app.close();

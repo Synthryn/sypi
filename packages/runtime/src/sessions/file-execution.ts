@@ -92,6 +92,14 @@ const EMPTY_SKILLS: readonly RuntimeSkillInstruction[] = Object.freeze([]);
 
 function copyPolicy(policy: ManagedFileUserPolicy): ManagedFileUserPolicy {
   return Object.freeze({
+    ...(policy.searchExcludes
+      ? {
+          searchExcludes: Object.freeze({
+            profile: Object.freeze([...(policy.searchExcludes.profile ?? [])]),
+            workspace: Object.freeze([...(policy.searchExcludes.workspace ?? [])]),
+          }),
+        }
+      : {}),
     grants: Object.freeze(
       policy.grants.map((grant) =>
         Object.freeze({
@@ -602,13 +610,14 @@ export class RuntimeFileExecutionOwner {
       ...frozen,
       executionIdentity: record.snapshot.child.execution,
       policy: {
+        ...(frozen.policy.searchExcludes ? { searchExcludes: frozen.policy.searchExcludes } : {}),
         grants: frozen.policy.grants
           .filter((grant) => role.fileGrantIds.includes(grant.id))
           .map((grant) => ({
             ...grant,
             operations: grant.operations.filter((operation) =>
               operation === "read"
-                ? allowed.has("read") || allowed.has("search")
+                ? allowed.has("read") || allowed.has("search") || allowed.has("workspace_search")
                 : allowed.has(operation),
             ),
           })),
@@ -653,6 +662,10 @@ export class RuntimeFileExecutionOwner {
       search: async (request) =>
         allowed.has("search")
           ? result.tools.search(request)
+          : { status: "denied", reason: "policy" },
+      workspaceSearch: async (request, signal) =>
+        allowed.has("workspace_search")
+          ? result.tools.workspaceSearch(request, signal)
           : { status: "denied", reason: "policy" },
       edit: async (request) =>
         allowed.has("edit") ? result.tools.edit(request) : { status: "denied", reason: "policy" },
