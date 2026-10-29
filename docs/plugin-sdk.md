@@ -57,6 +57,12 @@ compatibility and atomic migration/rollback. Unattributed legacy documents are
 not guessed. Migration has the same unsigned full-user-access trust boundary as
 other executable package code; writer leases are not a sandbox.
 
+The real-process crash regression in `tests/integration/runtime-kill.test.ts`
+interrupts a runtime-staged private-state migration before graph publication:
+the old generation and original state survive. That staged-write proof does not
+qualify developer-owned in-place migration rollback. A crash during a declared
+in-place migration preserves uncertainty and keeps previous-version hosts stopped.
+
 ### Bounded network reads
 
 `network.request` accepts `GET` with an empty `body` and optional `url`, in addition
