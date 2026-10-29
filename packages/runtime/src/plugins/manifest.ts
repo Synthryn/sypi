@@ -445,7 +445,11 @@ function parseManifest(value: ControlValue): PluginManifest {
       ...(Object.hasOwn(ui, "layouts") ? ["layouts"] : []),
     ]) ||
     typeof ui["portable"] !== "boolean" ||
-    !exactKeys(state, ["schema", "concurrentGenerationWrites"]) ||
+    !exactKeys(state, [
+      "schema",
+      "concurrentGenerationWrites",
+      ...(Object.hasOwn(state, "migrateFrom") ? ["migrateFrom", "migration"] : []),
+    ]) ||
     typeof state["schema"] !== "number" ||
     !Number.isSafeInteger(state["schema"]) ||
     state["schema"] < 0 ||
@@ -459,6 +463,32 @@ function parseManifest(value: ControlValue): PluginManifest {
     ])
   ) {
     reject("invalid-metadata");
+  }
+  let migration: Extract<PluginManifest["entry"], { kind: "process" }> | undefined;
+  let migrateFrom: number[] | undefined;
+  if (Object.hasOwn(state, "migrateFrom")) {
+    const sources = state["migrateFrom"];
+    const handler = object(state["migration"]);
+    const command = handler && text(handler["command"], 1_024);
+    const args = handler && stringArray(handler["args"], 256);
+    if (
+      entry.kind !== "process" ||
+      !Array.isArray(sources) ||
+      sources.length === 0 ||
+      sources.length > MAX_ARRAY_ITEMS ||
+      sources.some(
+        (schema) => !Number.isSafeInteger(schema) || schema < 0 || schema === state["schema"],
+      ) ||
+      new Set(sources).size !== sources.length ||
+      !handler ||
+      !exactKeys(handler, ["kind", "command", "args"]) ||
+      handler["kind"] !== "process" ||
+      command === undefined ||
+      args === undefined
+    )
+      reject("invalid-metadata");
+    migrateFrom = sources as number[];
+    migration = { kind: "process", command, args };
   }
 
   const surfaces = stringArray(ui["surfaces"], 256);
@@ -506,6 +536,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     state: {
       schema: state["schema"],
       concurrentGenerationWrites: state["concurrentGenerationWrites"],
+      ...(migrateFrom && migration ? { migrateFrom, migration } : {}),
     },
     requestedCapabilities,
     ...(permissionMode === "inherit-profile" ? { permissionMode } : {}),

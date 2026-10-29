@@ -1,11 +1,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
-import { renameSync, unlinkSync } from "node:fs";
-import { resolve } from "node:path";
-import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
+import { realpathSync, renameSync, unlinkSync } from "node:fs";
+import { relative, resolve } from "node:path";
+import type {
+  PluginManifest,
+  PluginStateMigrationContext,
+} from "../../../protocol/src/schemas/plugin-manifest.ts";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
+import { runOwnedCommand } from "../commands/process-runner.ts";
 
 /** Runtime-owned private store path is also the identity required on writer leases. */
 export interface StateMigrationInput {
@@ -160,4 +164,44 @@ export async function migratePluginState(input: StateMigrationInput): Promise<vo
   } finally {
     if (!retained) release(published && incompatible);
   }
+}
+
+export class StateMigrationCleanupError extends Error {}
+
+/** Developer-owned in-place migration: no state copies or rollback promises. */
+export async function runDeclaredStateMigration(
+  directory: string,
+  entry: NonNullable<PluginManifest["state"]["migration"]>,
+  context: PluginStateMigrationContext,
+  signal: AbortSignal,
+): Promise<void> {
+  const root = realpathSync(directory);
+  const local = (path: string) => {
+    const target = realpathSync(resolve(root, path));
+    if (relative(root, target).startsWith("..")) throw new Error("migration entry escapes package");
+    return target;
+  };
+  const args = [...entry.args];
+  if (entry.command === "node") {
+    if (!args[0] || args[0].startsWith("-")) throw new Error("migration entry required");
+    args[0] = local(args[0]);
+  }
+  const result = await runOwnedCommand({
+    executable: entry.command === "node" ? realpathSync(process.execPath) : local(entry.command),
+    argv: args,
+    cwd: root,
+    env: { SYPI_PLUGIN_STATE_MIGRATION: JSON.stringify(context) },
+    signal,
+    deadlineMs: 10000,
+    maxStdoutBytes: 4096,
+    maxStderrBytes: 4096,
+  });
+  if (!["complete", "not_started"].includes(result.cleanup.status))
+    throw new StateMigrationCleanupError(
+      `plugin state migration cleanup ${result.cleanup.status}; writers remain fenced; data may be partially migrated; SyPi made no backup`,
+    );
+  if (result.status !== "exited" || result.exitCode !== 0 || result.cleanup.status !== "complete")
+    throw new Error(
+      `plugin state migration failed (${result.status}, exit ${result.exitCode}, cleanup ${result.cleanup.status}); data may be partially migrated; SyPi made no backup`,
+    );
 }

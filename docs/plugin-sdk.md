@@ -18,6 +18,43 @@ The SDK supplies no installer, credential access, authority issuer or process
 sandbox. Callers supply transport. Closing a local exchange is not remote
 cancellation or proof of descendant cleanup.
 
+## Developer-owned state migrations
+
+Executable packages may declare a one-shot entry in their new manifest:
+
+```json
+"state": {
+  "schema": 2,
+  "concurrentGenerationWrites": false,
+  "migrateFrom": [1],
+  "migration": { "kind": "process", "command": "node", "args": ["migrate.mjs"] }
+}
+```
+
+`migrateFrom` is a nonempty, unique list of nonnegative integer schemas, excluding
+the target schema; both fields must be present together. Undeclared schema changes
+remain refused. Review warns the user before approval. After old work drains and
+old processes stop, the new entry runs once per package, before new hosts start,
+with a ten-second supervised deadline. Entry paths must stay inside the package.
+It receives JSON in `SYPI_PLUGIN_STATE_MIGRATION`, typed as
+`PluginStateMigrationContext` from `sypi/sdk/host`: `fromSchema`, `toSchema`,
+`documents` (`path`, `profileId`, `namespace`, `key`), and executable `directories`
+(`path`, `profileId`). Paths refer to the actual plugin namespace, including old
+late writes, not copies. Managed JSON documents contain `value` plus runtime
+`owner`, `revision` and `mutation` metadata; transform only `value`, preserving
+the metadata and the existing 64-KiB document limit. Exit zero only after all work
+has completed; nonzero exit, timeout or incomplete cleanup refuses activation.
+Executable directory inventory includes known profiles, current bindings, and
+profiles identified by attributed managed documents. Historical hashed directories
+whose profile ownership is no longer identifiable are retained, not guessed.
+
+SyPi takes **no backups**, and does not undo in-place writes on failure or a later
+readiness refusal. The old version remains selected and is restarted where
+possible, but usability depends on the developer preserving compatibility or
+implementing their own atomic migration/rollback. Unattributed legacy documents
+are not guessed. These entries have the same unsigned full-user-access trust
+boundary as other executable package code; writer leases are not a sandbox.
+
 ### Bounded network reads
 
 `network.request` accepts `GET` with an empty `body` and optional `url`, in addition

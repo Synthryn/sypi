@@ -1,11 +1,23 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { spawn, execFileSync } from "node:child_process";
 const mode = process.argv[2] ?? "echo";
 const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? process.argv[3] ?? "null");
 const send = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const reply = (request, result) => send({ jsonrpc: "2.0", id: request.id, result });
-if (mode === "runtime-parent") {
+if (mode === "migrate" || mode === "migrate-fail") {
+  const context = JSON.parse(process.env["SYPI_PLUGIN_STATE_MIGRATION"]);
+  if (mode === "migrate-fail") throw new Error("developer migration refused before changing data");
+  for (const { path } of context.documents) {
+    const document = JSON.parse(readFileSync(path, "utf8"));
+    document.value = `migrated: ${document.value}`;
+    writeFileSync(path, JSON.stringify(document));
+  }
+  for (const { path } of context.directories) {
+    const value = readFileSync(`${path}/migration-input.txt`, "utf8");
+    writeFileSync(`${path}/migration-input.txt`, `migrated: ${value}`);
+  }
+} else if (mode === "runtime-parent") {
   const { startOwnedSession } =
     await import("../../../packages/runtime/src/commands/process-runner.ts");
   startOwnedSession({

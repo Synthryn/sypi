@@ -7,6 +7,19 @@ export interface PluginManifestIdentity {
   readonly digest: string;
 }
 
+/** Passed as SYPI_PLUGIN_STATE_MIGRATION to the approved one-shot process entry. */
+export interface PluginStateMigrationContext {
+  readonly fromSchema: number;
+  readonly toSchema: number;
+  readonly documents: readonly {
+    readonly path: string;
+    readonly profileId: string;
+    readonly namespace: string;
+    readonly key: string;
+  }[];
+  readonly directories: readonly { readonly path: string; readonly profileId: string }[];
+}
+
 /** Self-reported values; `measured` is not independent runtime measurement evidence. */
 export type PluginManifestContributionDeclaration =
   | { readonly status: "measured" | "estimated"; readonly value: number }
@@ -51,7 +64,12 @@ export interface PluginManifest {
     readonly surfaces: readonly string[];
     readonly layouts?: readonly Extract<ContributionDescriptor, { kind: "layout" }>[];
   };
-  readonly state: { readonly schema: number; readonly concurrentGenerationWrites: boolean };
+  readonly state: {
+    readonly schema: number;
+    readonly concurrentGenerationWrites: boolean;
+    readonly migrateFrom?: readonly number[];
+    readonly migration?: Extract<PluginManifestEntry, { kind: "process" }>;
+  };
   readonly requestedCapabilities: readonly string[];
   /** Absent means the exact requestedCapabilities list; inheritance requires an empty list. */
   readonly permissionMode?: "inherit-profile";

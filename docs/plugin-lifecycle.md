@@ -49,8 +49,19 @@ Managed state compatibility is declared by `state.schema` and
 `state.concurrentGenerationWrites`. A replacement with the same schema and both
 old and new concurrent-write flags true activates without waiting for old work;
 both generations share the existing state, including late writes (no one-time copy).
-A schema change is refused before candidate code starts: the current manifest has
-no supported migration declaration. The error names the old and new schemas.
+A schema change without `state.migrateFrom` naming the selected schema and a
+`state.migration` process entry is refused before candidate code starts.
+A declared migration adds this explicit warning to review before approval:
+“this update changes the plugin's stored data format; your data will be migrated
+by the plugin.” Approval drains old work and stops old executable writers even
+when both versions declare concurrent writes. Under a new-generation writer
+lease, the new package's one-shot migration entry runs over attributed managed
+documents and executable state directories before replacement hosts start.
+SyPi takes **no backups**. The plugin developer owns compatibility, migration
+atomicity and rollback. On failure the old version stays selected and its hosts
+are restarted where possible; a failure may leave partially migrated data and is
+reported as such, not as a data rollback. Unattributed legacy documents cannot
+be guessed or automatically migrated.
 For an unchanged schema with either concurrent-write flag false, managed approval
 withdraws new admissions to the old package and drains its admitted work before
 stopping its hosts and fencing writers. During this gap new calls are unavailable;

@@ -56,3 +56,4 @@ export type {
   ChildHandoffReceipt,
 } from "../../protocol/src/child-work-contract.ts";
 export { isChildWorkEffect } from "../../protocol/src/child-work-contract.ts";
+export type { PluginStateMigrationContext } from "../../protocol/src/schemas/plugin-manifest.ts";

@@ -1109,12 +1109,24 @@ it("pre-drain preserves standalone observer writes and already queued deliveries
 });
 
 it.each([
-  { schema: 1, concurrentGenerationWrites: false, refusal: null },
-  { schema: 2, concurrentGenerationWrites: true, refusal: "plugin state schema change 1 -> 2" },
-  { schema: 1, concurrentGenerationWrites: true, refusal: null },
+  { schema: 1, concurrentGenerationWrites: false, refusal: null, migration: undefined },
+  {
+    schema: 2,
+    concurrentGenerationWrites: true,
+    refusal: "plugin state schema change 1 -> 2",
+    migration: undefined,
+  },
+  { schema: 1, concurrentGenerationWrites: true, refusal: null, migration: undefined },
+  { schema: 2, concurrentGenerationWrites: true, refusal: null, migration: "migrate" },
+  {
+    schema: 2,
+    concurrentGenerationWrites: true,
+    refusal: "plugin state migration failed",
+    migration: "migrate-fail",
+  },
 ])(
-  "managed replacement preserves a held old write with state $schema/$concurrentGenerationWrites",
-  async ({ schema, concurrentGenerationWrites, refusal }) => {
+  "managed replacement preserves a held old write with state $schema/$concurrentGenerationWrites/$migration",
+  async ({ schema, concurrentGenerationWrites, refusal, migration }) => {
     const hosts: ProcessPluginHost[] = [];
     const start = ProcessPluginHost.start.bind(ProcessPluginHost);
     const started = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (input) => {
@@ -1132,6 +1144,7 @@ it.each([
           replacement,
           stateDirectory,
           workspace,
+          profiles,
         }) => {
           const review = await management.review("user", artifactPath, sha256);
           await management.approve("user", review.reviewId, "profile");
@@ -1141,6 +1154,29 @@ it.each([
             .discover("profile")
             .find(({ descriptor }) => descriptor.kind === "command");
           if (!oldHost || !record) throw new Error("old command missing");
+          const migrationDirectories: string[] = [];
+          if (migration) {
+            const inactive = "inactive";
+            profiles.push({
+              profileId: inactive,
+              configRevision: "inactive-config",
+              config: {},
+              packages: [{ origin: "fixture", packageId: "managed", enabled: false }],
+            });
+            const inactiveDirectory = join(
+              stateDirectory,
+              createHash("sha256")
+                .update(JSON.stringify(["runtime", inactive, "fixture", "managed", "managed"]))
+                .digest("hex"),
+            );
+            mkdirSync(inactiveDirectory, { mode: 0o700 });
+            migrationDirectories.push(
+              ...hosts.map((host) => host.stateDirectory),
+              inactiveDirectory,
+            );
+            for (const path of migrationDirectories)
+              writeFileSync(join(path, "migration-input.txt"), "old executable state");
+          }
           const invoked = vi.spyOn(oldHost, "invoke");
           let serial = 0;
           const invoke = (input: Parameters<PluginCommandDispatcher["invoke"]>[1]) =>
@@ -1179,11 +1215,29 @@ it.each([
           });
           const originalScope = invoked.mock.calls[0]?.[1];
           if (!originalScope) throw new Error("held invocation scope missing");
-          const artifact = replacement("managed", { schema, concurrentGenerationWrites });
+          const artifact = replacement("managed", {
+            schema,
+            concurrentGenerationWrites,
+            ...(migration
+              ? {
+                  migrateFrom: [1],
+                  migration: {
+                    kind: "process" as const,
+                    command: "node",
+                    args: ["peer.mjs", migration],
+                  },
+                }
+              : {}),
+          });
           const update = await management.review("user", artifact.artifactPath, artifact.sha256);
+          expect(
+            update.label.includes(
+              "this update changes the plugin's stored data format; your data will be migrated by the plugin",
+            ),
+          ).toBe(Boolean(migration));
           try {
             const approving = management.approve("user", update.reviewId, "profile");
-            if (!concurrentGenerationWrites) {
+            if (!concurrentGenerationWrites || migration) {
               await vi.waitFor(() => {
                 if (management.list().packages[0]?.update?.state !== "draining")
                   throw new Error("update not draining");
@@ -1203,7 +1257,19 @@ it.each([
             expect(outcome === null).toBe(refusal === null);
             expect(outcome ?? "").toContain(refusal ?? "");
             expect(management.list().generation === oldGeneration).toBe(refusal !== null);
-            expect(hosts).toHaveLength(refusal ? 2 : 4);
+            expect(hosts).toHaveLength(refusal && !migration ? 2 : 4);
+            expect(management.list().packages[0]?.update?.state).toBe(
+              refusal ? "refused" : concurrentGenerationWrites && !migration ? "draining" : "done",
+            );
+            expect(
+              migrationDirectories.map((path) =>
+                readFileSync(join(path, "migration-input.txt"), "utf8"),
+              ),
+            ).toEqual(
+              migration
+                ? Array(3).fill(refusal ? "old executable state" : "migrated: old executable state")
+                : [],
+            );
             // Old executables retain writable directories, even during compatible overlap.
             const quiescence = runtime.generations
               .quiesceWriters(
@@ -1217,7 +1283,7 @@ it.each([
               });
             await expect(quiescence).rejects.toThrow("state migration blocked by lease");
           } finally {
-            if (concurrentGenerationWrites) {
+            if (concurrentGenerationWrites && !migration) {
               await oldHost.invoke(
                 "release-late",
                 originalScope,
@@ -1253,7 +1319,7 @@ it.each([
           const file = state.packageData("fixture", "managed").files[0];
           if (!file) throw new Error("late state document missing");
           expect(JSON.parse(readFileSync(file.path, "utf8"))).toMatchObject({
-            value: "old late write",
+            value: migration === "migrate" ? "migrated: old late write" : "old late write",
             mutation: { generation: oldGeneration },
           });
         },

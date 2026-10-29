@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { resolve, relative, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -32,6 +32,7 @@ import { PrivateNetworkDestinations } from "./backends/destinations.ts";
 import type { NetworkCredentialResolver } from "./backends/network.ts";
 import {
   EffectRefusal,
+  PrivateEffectState,
   type EffectAuthority,
   type PluginEffectLedger,
   type EffectBackendContext,
@@ -50,7 +51,11 @@ import {
   type PluginManagementHost,
 } from "../service/plugin-management.ts";
 import { activateLocalGraph } from "./activation.ts";
-import { pluginStateWriterIdentity } from "./state-migration.ts";
+import {
+  pluginStateWriterIdentity,
+  runDeclaredStateMigration,
+  StateMigrationCleanupError,
+} from "./state-migration.ts";
 
 export interface PluginRuntimeProfile {
   readonly profileId: string;
@@ -475,12 +480,14 @@ export function createPluginRuntime(input: {
     );
     if (failures.length) throw new AggregateError(failures, "candidate cleanup incomplete");
   };
+  let migrationCleanupFailure: string | undefined;
   const ready = async (
     graph: GraphRevision,
     resources: ActivationResources,
     retainAll = true,
     restoring = false,
   ) => {
+    if (migrationCleanupFailure) throw new Error(migrationCleanupFailure);
     if (retirementFailures.size)
       throw new Error([...retirementFailures.values()].map(({ failure }) => failure).join("; "));
     // Process supervision is unused until an installed graph needs readiness.
@@ -828,6 +835,98 @@ export function createPluginRuntime(input: {
         hostProtocol: "1.1.0",
         platform: `${process.platform}-${process.arch}`,
         runtimes: { node: process.versions.node },
+      },
+      migrate: async (graph, resources) => {
+        if (migrationCleanupFailure) throw new Error(migrationCleanupFailure);
+        const current = generations.current();
+        generations.prepare(graph, []);
+        try {
+          for (const { review, directory } of graph.packages) {
+            const manifest = review.manifest;
+            const previous = current.graph.packages.find(
+              ({ review: installed }) =>
+                installed.manifest.identity.origin === manifest.identity.origin &&
+                installed.manifest.identity.id === manifest.identity.id,
+            )?.review.manifest;
+            if (!previous || previous.state.schema === manifest.state.schema) continue;
+            if (
+              !manifest.state.migration ||
+              !manifest.state.migrateFrom?.includes(previous.state.schema)
+            )
+              throw new Error("plugin state migration unavailable");
+            const lease = generations.acquire(
+              graph.revision,
+              "state-writer",
+              "state migration",
+              pluginStateWriterIdentity(input.stateDirectory, manifest.identity),
+            );
+            let reconciled = true;
+            try {
+              const data = new PrivateEffectState(
+                input.stateDirectory,
+                input.workspaceDirectory,
+              ).packageData(manifest.identity.origin, manifest.identity.id);
+              if (data.unattributed)
+                throw new Error("unattributed legacy state cannot be migrated safely");
+              await runDeclaredStateMigration(
+                directory,
+                manifest.state.migration,
+                {
+                  fromSchema: previous.state.schema,
+                  toSchema: manifest.state.schema,
+                  documents: data.files.map(({ path, owner }) => {
+                    const [profileId, , , namespace, key] = owner;
+                    if (profileId === undefined || namespace === undefined || key === undefined)
+                      throw new Error("invalid plugin state ownership");
+                    return { path, profileId, namespace, key };
+                  }),
+                  directories: [
+                    ...new Set([
+                      ...input.profiles().map(({ profileId }) => profileId),
+                      ...current.bindings
+                        .filter(
+                          ({ instance }) =>
+                            instance.package.origin === manifest.identity.origin &&
+                            instance.package.id === manifest.identity.id,
+                        )
+                        .map(({ instance }) => instance.profileId),
+                      ...data.namespaces.map(({ profileId }) => profileId),
+                    ]),
+                  ]
+                    .map((profileId) => ({
+                      profileId,
+                      path: join(
+                        input.stateDirectory,
+                        createHash("sha256")
+                          .update(
+                            JSON.stringify([
+                              input.runtimeId,
+                              profileId,
+                              manifest.identity.origin,
+                              manifest.identity.id,
+                              manifest.identity.id,
+                            ]),
+                          )
+                          .digest("hex"),
+                      ),
+                    }))
+                    .filter(({ path }) => existsSync(path)),
+                },
+                resources.signal,
+              );
+            } catch (error) {
+              if (error instanceof StateMigrationCleanupError) {
+                reconciled = false;
+                migrationCleanupFailure = error.message;
+              }
+              throw error;
+            } finally {
+              if (reconciled) lease.release();
+            }
+          }
+        } finally {
+          generations.discard(graph.revision);
+        }
       },
       ready,
       refused: discard,

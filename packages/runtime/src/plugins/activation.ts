@@ -21,6 +21,7 @@ export interface LocalActivationInput {
   readonly qualification: PluginManifestQualificationInput;
   /** Resolve only when the complete selected graph is usable; reject to keep the old graph. */
   readonly ready: (graph: GraphRevision, resources: ActivationResources) => Promise<void>;
+  readonly migrate?: (graph: GraphRevision, resources: ActivationResources) => Promise<void>;
   readonly refused?: (graph: GraphRevision) => void | Promise<void>;
   readonly committed?: (graph: GraphRevision) => void;
   /** R3 supplies negotiated handlers and original admitted config, never latest-registry lookups. */
@@ -68,7 +69,10 @@ export async function activateLocalGraph(
         previous.sha256 !== review.sha256 &&
         previous.manifest.state &&
         review.manifest.state &&
-        previous.manifest.state.schema !== review.manifest.state.schema
+        previous.manifest.state.schema !== review.manifest.state.schema &&
+        (!review.manifest.state.migrateFrom?.includes(previous.manifest.state.schema) ||
+          !review.manifest.state.migration ||
+          !input.migrate)
       )
         throw new Error(
           `plugin state schema change ${previous.manifest.state?.schema} -> ${review.manifest.state?.schema}: no supported migration declaration`,
@@ -114,12 +118,14 @@ export async function activateLocalGraph(
               item.review.manifest.identity.id === review.manifest.identity.id,
           )?.review;
           if (
-            generations?.replacesWriters?.(graph, review.manifest.identity) === false ||
+            (generations?.replacesWriters?.(graph, review.manifest.identity) === false &&
+              previous?.manifest.state.schema === review.manifest.state.schema) ||
             !previous ||
             (previous.sha256 === review.sha256 && review.manifest.entry.kind !== "process") ||
             !previous.manifest.state ||
             !review.manifest.state ||
-            (previous.manifest.state.concurrentGenerationWrites &&
+            (previous.manifest.state.schema === review.manifest.state.schema &&
+              previous.manifest.state.concurrentGenerationWrites &&
               review.manifest.state.concurrentGenerationWrites)
           )
             continue;
@@ -131,6 +137,19 @@ export async function activateLocalGraph(
               generations.stateIdentity(review.manifest.identity),
             ),
           );
+        }
+        if (
+          packages.some(({ review }) =>
+            current.packages.some(
+              ({ review: previous }) =>
+                previous.manifest.identity.origin === review.manifest.identity.origin &&
+                previous.manifest.identity.id === review.manifest.identity.id &&
+                previous.manifest.state.schema !== review.manifest.state.schema,
+            ),
+          )
+        ) {
+          if (!input.migrate) throw new Error("plugin state migration unavailable");
+          await input.migrate(structuredClone(graph), resources);
         }
         // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
         await input.ready(structuredClone(graph), resources);

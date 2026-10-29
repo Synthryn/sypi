@@ -509,7 +509,15 @@ export class PrivatePluginManagement {
       reviewId,
       binding: approvalBinding(review),
       impact,
-      label: LABEL,
+      label: current.packages.some(
+        ({ review: installed }) =>
+          installed.manifest.identity.origin === review.manifest.identity.origin &&
+          installed.manifest.identity.id === review.manifest.identity.id &&
+          installed.manifest.state.schema !== review.manifest.state.schema &&
+          review.manifest.state.migrateFrom?.includes(installed.manifest.state.schema),
+      )
+        ? `${LABEL}. Warning: this update changes the plugin's stored data format; your data will be migrated by the plugin. SyPi takes no backups; compatibility and rollback are the plugin developer's responsibility.`
+        : LABEL,
       registry: inspectPluginCommandCollisions(manifest, registry.commands),
       requestImpact: requestContext?.value ?? {
         status: "unobservable",
@@ -560,11 +568,12 @@ export class PrivatePluginManagement {
         previous.sha256 !== selected.review.sha256 &&
         previous.manifest.state &&
         selected.review.manifest.state &&
-        previous.manifest.state.schema === selected.review.manifest.state.schema &&
-        !(
-          previous.manifest.state.concurrentGenerationWrites &&
-          selected.review.manifest.state.concurrentGenerationWrites
-        )
+        (previous.manifest.state.schema !== selected.review.manifest.state.schema
+          ? selected.review.manifest.state.migrateFrom?.includes(previous.manifest.state.schema)
+          : !(
+              previous.manifest.state.concurrentGenerationWrites &&
+              selected.review.manifest.state.concurrentGenerationWrites
+            ))
       ) {
         if (!this.host.prepareUpdate) throw new Error("plugin update drain unavailable");
         progress("draining");
