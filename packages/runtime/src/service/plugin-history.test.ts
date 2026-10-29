@@ -207,12 +207,14 @@ it.each([1, 35])(
       }
       const published = presentation.snapshot()[0];
       if (!published || published.delivery.kind !== "panel") throw new Error("missing panel");
-      const { promise: terminal, resolve } = Promise.withResolvers<unknown>();
       const selected = await snapshot();
-      const detach = client.onFrame((frame) => {
-        const notice = parseRpcEnvelope(frame);
-        if (notice.kind === "notification" && notice.method === "runtime.session.terminal")
-          resolve(notice.params);
+      const detachment: { detach?: () => void } = {};
+      const terminal = new Promise<unknown>((settle) => {
+        detachment.detach = client.onFrame((frame) => {
+          const notice = parseRpcEnvelope(frame);
+          if (notice.kind === "notification" && notice.method === "runtime.session.terminal")
+            settle(notice.params);
+        });
       });
       try {
         const submitted = parseRpcEnvelope(
@@ -233,7 +235,7 @@ it.each([1, 35])(
           text: "Recent conversation answer",
         });
       } finally {
-        detach();
+        detachment.detach?.();
       }
       registry.detachOwner(owner);
       expect(presentation.snapshot()).toEqual([]);

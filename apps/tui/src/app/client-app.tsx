@@ -123,6 +123,7 @@ import {
 import { createMcpApprovalView } from "../approvals/mcp-approval.tsx";
 import { createPluginApprovalView } from "../approvals/plugin-approval.tsx";
 import { createOriginalOutputs } from "../sessions/originals.tsx";
+import { boundTranscript } from "./transcript-window.ts";
 import { createResultView } from "../transcript/result-view.tsx";
 import { createContextView } from "../context/view.tsx";
 
@@ -1002,7 +1003,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       const entries = [...runtimeSnapshot.transcript];
       const reply = entries.findIndex((entry) => entry.id === `assistant-${admitted.submissionId}`);
       entries.splice(reply < 0 ? entries.length : reply, 0, user);
-      session.updateRuntimeSnapshot({ ...runtimeSnapshot, transcript: entries.slice(-32) });
+      session.updateRuntimeSnapshot({ ...runtimeSnapshot, transcript: boundTranscript(entries) });
     },
     () => options.profilePeer.getSelectionRevision?.(runtimeSnapshot.profile.id),
     mutateQueue
