@@ -219,6 +219,8 @@ export async function requestNormalized(input: {
   readonly request: ProviderPrepareInput;
   /** Retained aliases serialize prior calls without publishing revoked schemas. */
   readonly historyTools?: readonly ToolOffer[];
+  /** Host-admitted legacy aliases may resolve late calls without publishing schemas. */
+  readonly retainedTools?: readonly ToolOffer[];
   readonly fetcher?: typeof fetch;
   readonly signal?: AbortSignal;
   readonly prepareBody?: (body: ControlObject) => Promise<ControlObject>;
@@ -227,6 +229,8 @@ export async function requestNormalized(input: {
   const { request, selection, signal } = input;
   const prepare = input.prepareBody ?? (async (body: ControlObject) => body);
   const tools = new Map(request.tools.map((tool) => [tool.alias, tool]));
+  for (const tool of input.retainedTools ?? [])
+    if (!tools.has(tool.alias)) tools.set(tool.alias, tool);
   const body = normalizedRequestBody(input.provider, request, input.historyTools);
   const common = {
     selection: { ...selection, model: request.modelId },

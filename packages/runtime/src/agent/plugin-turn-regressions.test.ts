@@ -24,6 +24,8 @@ import type {
 import type { PluginTransformInput } from "../../../protocol/src/plugin-hooks-contract.ts";
 import type { PluginInvocationResult } from "../plugins/process-host.ts";
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
+import type { EffectBackendContext } from "../plugins/effects.ts";
+import { isTurnMessage } from "../../../protocol/src/plugin-turn-validation.ts";
 
 import { httpRevisionFixture } from "../../../../tests/fixtures/mcp-revisions.mjs";
 import { McpConnectionRuntime } from "../mcp/connection-runtime.ts";
@@ -161,20 +163,26 @@ async function fixture(loop: boolean, compact = false) {
     },
   };
 }
-function messageResponse(tool = false) {
-  const block = tool
-    ? {
-        type: "tool_use",
-        id: "command-call",
-        name: "command",
-        input: {
-          executable: process.execPath,
-          argv: ["-e", "process.stdout.write('command ran')"],
-          cwd: ".",
-          why: "Run permitted test command",
-        },
-      }
-    : { type: "text", text: "answer" };
+function messageResponse(
+  tool: boolean | { id: string; name: string; input: Record<string, unknown> } = false,
+  text = "answer",
+) {
+  const block =
+    typeof tool === "object"
+      ? { type: "tool_use", ...tool }
+      : tool
+        ? {
+            type: "tool_use",
+            id: "command-call",
+            name: "command",
+            input: {
+              executable: process.execPath,
+              argv: ["-e", "process.stdout.write('command ran')"],
+              cwd: ".",
+              why: "Run permitted test command",
+            },
+          }
+        : { type: "text", text };
   const events = [
     {
       type: "message_start",
@@ -192,7 +200,7 @@ function messageResponse(tool = false) {
       index: 0,
       content_block: tool ? { ...block, input: {} } : block,
     },
-    ...(tool
+    ...("input" in block
       ? [
           {
             type: "content_block_delta",
@@ -939,11 +947,11 @@ it.each([
     };
     const calls = (round: number): TurnMessage[] =>
       strategy === "all"
-        ? round < 3
+        ? round < 4
           ? [
               {
                 kind: "tool-call",
-                callId: round === 1 ? "allowed" : "stale",
+                callId: round === 1 ? "allowed" : `stale-${round}`,
                 tool: hiddenTarget,
                 arguments: {},
               },
@@ -971,6 +979,7 @@ it.each([
           const round = ++completed;
           if (strategy === "all" && round === 2)
             await mcp.disconnect(admitted.execution.profileId, "peer");
+          if (strategy === "all") return result;
           return {
             ...result,
             status: "completed",
@@ -984,37 +993,82 @@ it.each([
           strategy === "all",
         );
         const signal = new AbortController().signal;
-        for (let round = 1; round <= 3; round++) {
-          await turn.model(
-            {
-              kind: "model.request",
-              turnId: turn.snapshot.turnId,
-              contextRevision: turn.snapshot.contextRevision,
-              messages: turn.snapshot.conversation,
-              tools: turn.snapshot.tools.map((tool) => tool.target),
-              options: { effort: null, maxOutputTokens: 32 },
-            },
-            signal,
-          );
-          if (strategy === "all" && round === 2)
-            await mcp.disconnect(admitted.execution.profileId, "peer");
-          for (const call of calls(round)) {
-            if (call.kind !== "tool-call") continue;
-            const result = await turn.tool(
+        const release = f.plugin.dispatcher.turns.bind("discovery-loop", turn);
+        const backendContext: EffectBackendContext = {
+          occurrence: {
+            instance: f.plugin.instance,
+            operationId: "discovery-loop",
+            runId: admitted.execution.runId,
+            permissionMode: "declared",
+            requestedCapabilities: ["model.request", "tool.call"],
+            permissionCeiling: ["model.request", "tool.call"],
+            deadline: performance.now() + 10000,
+            purpose: "invocation",
+            admittedConfig: {},
+            registryLease: "discovery-loop",
+          },
+          occurrenceId: "discovery-loop",
+          actionId: "call",
+          actionRevision: "1",
+          signal,
+          deadline: performance.now() + 10000,
+          assertCurrent() {},
+        };
+        const conversation = [...turn.snapshot.conversation];
+        const staleResults: unknown[] = [];
+        try {
+          for (let round = 1; round <= (strategy === "all" ? 4 : 3); round++) {
+            const response = await turn.model(
               {
-                kind: "tool.call",
+                kind: "model.request",
+                turnId: turn.snapshot.turnId,
+                contextRevision: turn.snapshot.contextRevision,
+                messages: conversation,
+                tools: turn.snapshot.tools.map((tool) => tool.target),
+                options: { effort: null, maxOutputTokens: 32 },
+              },
+              signal,
+            );
+            if (!("output" in response)) throw new Error("missing output");
+            conversation.push(...response.output);
+            if (strategy === "all" && round === 2)
+              await mcp.disconnect(admitted.execution.profileId, "peer");
+            for (const call of strategy === "all" ? response.output : calls(round)) {
+              if (call.kind !== "tool-call") continue;
+              const effect = {
+                kind: "tool.call" as const,
                 turnId: turn.snapshot.turnId,
                 callId: call.callId,
                 tool: call.tool,
                 arguments: call.arguments,
-              },
-              signal,
-            );
-            if (!("result" in result)) throw new Error("missing result");
-            expect(result.result.status).toBe(
-              call.callId === "too-early" || call.callId === "stale" ? "refused" : "completed",
-            );
+              };
+              const result =
+                strategy === "all"
+                  ? await (
+                      await f.plugin.dispatcher.turns.prepare(effect, backendContext)
+                    ).dispatch()
+                  : await turn.tool(effect, signal);
+              const value = object(result)["result"];
+              expect(object(value)["status"]).toBe(
+                call.callId === "too-early" || call.callId.startsWith("stale-")
+                  ? "refused"
+                  : "completed",
+              );
+              if (call.callId.startsWith("stale-")) {
+                const text = object(value)["text"];
+                if (typeof text !== "string") throw new Error("missing tool result text");
+                staleResults.push(object(JSON.parse(text))["status"]);
+              }
+              if (strategy === "all") {
+                const message = { kind: "tool-result", callId: call.callId, result: value };
+                if (!isTurnMessage(message)) throw new Error("invalid backend tool result");
+                conversation.push(message);
+              }
+            }
           }
+          expect(staleResults).toEqual(strategy === "all" ? ["denied", "denied"] : []);
+        } finally {
+          release();
         }
         return { status: "completed", output: { status: "completed", finalText: "done" } };
       });
@@ -1062,11 +1116,14 @@ it.each([
           provider: "messages",
           selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
           maxOutputTokens: 32,
-          maxModelRequests: 3,
+          maxModelRequests: strategy === "all" ? 4 : 3,
           fetcher: async (_url, init) => {
             if (typeof init?.body !== "string") throw new Error("missing body");
             bodies.push(init.body);
-            return messageResponse();
+            const call = calls(bodies.length)[0];
+            return strategy === "all" && call?.kind === "tool-call"
+              ? messageResponse({ id: call.callId, name: hidden.alias, input: {} })
+              : messageResponse(false, strategy === "all" ? "done" : "answer");
           },
         }),
       ).toEqual({ status: "completed", text: "done" });
@@ -1076,12 +1133,12 @@ it.each([
         return declarations.map((tool) => object(tool)["name"]);
       });
       expect(schemas.map((names) => names.includes(hidden.alias))).toEqual(
-        strategy === "all" ? [true, true, false] : [false, true, true],
+        strategy === "all" ? [true, true, false, false] : [false, true, true],
       );
       expect(schemas.every((names) => names.includes("search_mcp_tools"))).toBe(strategy !== "all");
       expect(
         requests.map((request) => request.tools.some((tool) => tool.alias === hidden.alias)),
-      ).toEqual(loop ? [] : strategy === "all" ? [true, true, false] : [false, true, true]);
+      ).toEqual(loop ? [] : strategy === "all" ? [true, true, false, false] : [false, true, true]);
       expect(
         loop ||
           bodies[strategy === "all" ? 2 : 1]?.includes(

@@ -146,3 +146,88 @@ it.each(["", "nonempty-secret"])(
     expect(await result).toMatchObject({ status: apiKey === "" ? "completed" : "refused" });
   },
 );
+
+it.each([false, true])(
+  "late wire aliases require explicit retained call eligibility (%s)",
+  async (retained) => {
+    const offer = {
+      target: { kind: "mcp" as const, selectionId: "lookup", toolId: "lookup" },
+      alias: "lookup",
+      description: "Lookup",
+      inputSchema: {
+        type: "object" as const,
+        properties: {},
+        required: [],
+        additionalProperties: false as const,
+      },
+      schemaRevision: "1",
+    };
+    const bodies: ControlObject[] = [];
+    const response = requestNormalized({
+      provider: "chat-completions",
+      selection: { accountId: "account", apiKey: "", model: "synthetic-model" },
+      chat: {
+        service: "local",
+        local: {
+          endpoint: "http://127.0.0.1:9000/v1/chat/completions",
+          responseMode: "json",
+          capabilities: "functions",
+        },
+      },
+      request: {
+        requestId: "late",
+        modelId: "synthetic-model",
+        messages: [{ kind: "user", text: "Continue" }],
+        tools: [],
+        options: { effort: null, maxOutputTokens: 32 },
+      },
+      historyTools: [offer],
+      ...(retained ? { retainedTools: [offer] } : {}),
+      fetcher: async (_url, init) => {
+        if (typeof init?.body !== "string") throw new Error("missing body");
+        bodies.push(JSON.parse(init.body) as ControlObject);
+        return new Response(
+          JSON.stringify({
+            id: "reply",
+            object: "chat.completion",
+            created: 1800000323,
+            model: "synthetic-model",
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: "assistant",
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: "late-call",
+                      type: "function",
+                      function: { name: "lookup", arguments: "{}" },
+                    },
+                  ],
+                },
+                finish_reason: "tool_calls",
+              },
+            ],
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      },
+    });
+    const outcome = await response.catch((error: unknown) => {
+      if (!(error instanceof Error)) throw error;
+      return error.message;
+    });
+    expect(outcome).toEqual(
+      retained
+        ? {
+            requestId: "late",
+            finish: "tool-calls",
+            output: [{ kind: "tool-call", callId: "late-call", tool: offer.target, arguments: {} }],
+          }
+        : "model returned an unselected tool",
+    );
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.["tools"]).toEqual([]);
+  },
+);

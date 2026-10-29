@@ -4,6 +4,7 @@ import type {
   PluginTurnEffectSpec,
   PluginTurnEffectValue,
   ToolTarget,
+  ToolOffer,
 } from "../../../protocol/src/plugin-customization-contract.ts";
 import type {
   PluginHostEffectSpec,
@@ -13,6 +14,8 @@ import { EffectRefusal, type EffectBackend, type EffectBackendContext } from "./
 
 export interface RuntimeTurnService {
   readonly snapshot: LoopInput;
+  /** Admitted legacy bindings remain dispatchable, not publishable, after withdrawal. */
+  readonly retainedTools?: readonly ToolOffer[];
   readonly effectsAllowed?: () => boolean;
   model(
     effect: Extract<PluginTurnEffectSpec, { kind: "model.request" }>,
@@ -144,7 +147,11 @@ export class PluginTurnBackend implements EffectBackend {
           !turn.service.snapshot.model.options.effort.includes(effect.options.effort))
       )
         throw new EffectRefusal("revision-conflict");
-    } else if (!selected(effect.tool)) throw new EffectRefusal("revision-conflict");
+    } else if (
+      !selected(effect.tool) &&
+      !turn.service.retainedTools?.some((offer) => isDeepStrictEqual(offer.target, effect.tool))
+    )
+      throw new EffectRefusal("revision-conflict");
     return {
       dispatch: async (): Promise<PluginHostJson> => {
         context.assertCurrent();

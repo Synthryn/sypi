@@ -220,6 +220,11 @@ Withdrawal removes discovery without renumbering the admitted map; an old alias
 cannot invoke a replacement registration. Responses, Messages, Generate Content,
 Chat Completions and Bedrock use the common model-tool execution boundary.
 
+Extension turns withdraw disconnected MCP schemas from later requests. Admitted
+legacy (`all`) aliases still resolve late model replies and reach dispatch, which
+returns the canonical denied tool result so the turn can continue. This retained
+resolution does not publish schemas or relax pinned/on-demand request snapshots.
+
 The runtime dispatches `plugin.invoke` with the tool's arguments directly. Tool
 entry requires the existing four plugin choices: Deny, Allow Once, Always allow
 for this Workspace, or Always Allow (all workspaces). The exact selector binds

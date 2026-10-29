@@ -255,6 +255,16 @@ export async function runPluginTurn(
         return offers;
       };
       const selectedOffers = captureOffers(false);
+      const retainedTools = selectedOffers.filter(
+        (offer) =>
+          offer.target.kind === "mcp" &&
+          input.tools.some(
+            (binding) =>
+              binding.alias === offer.alias &&
+              !("plugin" in binding) &&
+              isModelToolPublished(binding, []),
+          ),
+      );
       const context = await captureProviderRequestContext({
         journal,
         admitted,
@@ -565,6 +575,7 @@ export async function runPluginTurn(
           ...input,
           request,
           historyTools: selectedOffers,
+          retainedTools,
           signal,
           prepareBody: async (body) => {
             const currentTools = filterCurrentModelTools(input.tools);
@@ -932,6 +943,7 @@ export async function runPluginTurn(
               get snapshot() {
                 return { ...snapshot, tools: captureOffers() };
               },
+              retainedTools,
               model,
               tool,
               effectsAllowed: () => !transformFailure,
