@@ -163,6 +163,8 @@ rail** selects the independent rail. **Collapse/Restore left/right rail** retain
 its contents and requested width. **Narrower/Wider left/right rail** changes the
 requested width by one cell (16–40 cells, default 20). Close the nested dialogs,
 then **Save ALL profile changes** to persist; Discard restores the saved layout.
+Widths must be integer cell counts from 16 through 40; invalid saved or imported
+sidebar layouts are rejected, not silently normalized.
 Escape closes Workspace rails before Sidebar layout, never cancelling work behind it.
 
 The sidebar editor switches between **Runtime context** and **Approval summary**
@@ -171,8 +173,9 @@ visibility, side, order and expansion independently. Both default to one left ra
 old layouts keep both on their existing side until explicitly moved.
 
 Full reserves at least 40 columns for conversation/composer and host approval
-surfaces whenever the terminal itself is at least 40 columns wide. Rails shrink
-before that space does. Below 60 columns (68 with Comfortable spacing), or below
+surfaces whenever the host region is at least 40 columns wide. Extension side
+slots take their space first; rails are allocated within the remaining host.
+Rails shrink before that space does. Below 60 host columns (68 with Comfortable spacing), or below
 20 rows, both auto-collapse into the existing compact view. If two 16-cell rails
 cannot fit alongside those 40 columns, the right rail auto-collapses first.
 Empty rails consume no space. Resizing back restores saved widths and visibility,

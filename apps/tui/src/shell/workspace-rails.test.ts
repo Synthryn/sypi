@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { resolveWorkspaceRails, railPreferences } from "./workspace-rails.ts";
 import { validateSidebarLayout } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
+import { pluginHostViewport } from "../plugins/layout-viewport.ts";
 
 const occupied = { left: true, right: true };
 const wide = { left: { width: 40, collapsed: false }, right: { width: 40, collapsed: false } };
@@ -81,23 +82,35 @@ it("restores saved widths after resizing and respects independently collapsed or
   expect(resolveWorkspaceRails(120, 24, wide, occupied)).toMatchObject({ left: 40, right: 40 });
 });
 
-it("accepts persisted finite widths then clamps their effective values without rewriting preferences", () => {
-  const layout = {
-    version: 1,
-    modules: [],
-    rails: { left: { width: -10, collapsed: false }, right: { width: 1000.5, collapsed: true } },
-  };
-  const validated = validateSidebarLayout(layout);
-  expect(validated.status).toBe("valid");
-  if (validated.status !== "valid") throw new Error("layout rejected");
-  expect(railPreferences(validated.value.rails)).toEqual({
-    left: { width: 16, collapsed: false },
-    right: { width: 40, collapsed: true },
+it("rejects invalid persisted widths instead of retaining them behind presentation clamps", () => {
+  for (const width of [-10, 15, 41, 1000.5, 20.5]) {
+    expect(
+      validateSidebarLayout({
+        version: 1,
+        modules: [],
+        rails: { left: { width, collapsed: false }, right: { width: 20, collapsed: true } },
+      }),
+    ).toEqual({ status: "invalid", reason: "invalid-sidebar" });
+  }
+  expect(railPreferences()).toEqual({
+    left: { width: 20, collapsed: false },
+    right: { width: 20, collapsed: false },
   });
-  expect(layout.rails.right.width).toBe(1000.5);
-  expect(resolveWorkspaceRails(80, 24, validated.value.rails, occupied)).toMatchObject({
-    left: 16,
+});
+
+it("allocates rails within the host remaining between extension side slots", () => {
+  const viewport = pluginHostViewport({ columns: 120, rows: 24 }, { left: true, right: true });
+  const rails = resolveWorkspaceRails(viewport.columns, viewport.rows, wide, occupied);
+  expect(viewport).toEqual({ columns: 60, rows: 24 });
+  expect(rails).toMatchObject({ left: 20, right: 0, content: 40 });
+  const narrow = pluginHostViewport({ columns: 116, rows: 24 }, { left: true, right: true });
+  expect(resolveWorkspaceRails(narrow.columns, narrow.rows, wide, occupied)).toMatchObject({
+    left: 0,
     right: 0,
-    content: 64,
+    content: narrow.columns,
+  });
+  expect(pluginHostViewport({ columns: 120, rows: 24 }, { left: false, right: false })).toEqual({
+    columns: 120,
+    rows: 24,
   });
 });

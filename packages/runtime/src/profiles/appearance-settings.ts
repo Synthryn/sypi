@@ -82,7 +82,9 @@ export function validateSidebarLayout(value: unknown): SidebarValidation {
         !record(rail) ||
         Object.keys(rail).length !== 2 ||
         typeof rail["width"] !== "number" ||
-        !Number.isFinite(rail["width"]) ||
+        !Number.isInteger(rail["width"]) ||
+        rail["width"] < 16 ||
+        rail["width"] > 40 ||
         typeof rail["collapsed"] !== "boolean"
       )
         return { status: "invalid", reason: "invalid-sidebar" };

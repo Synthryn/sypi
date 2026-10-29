@@ -1,7 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import { Panel, Stack, Text, Button, Input } from "@sytui/react";
 import type { ReactNode } from "react";
-import type { UIElement } from "sytui";
+import type { UIElement, UIViewport } from "sytui";
 import type {
   ContributionSnapshot,
   ContributionRecord,
@@ -10,6 +10,7 @@ import type { PublicClientNode } from "../../../../packages/protocol/src/public-
 import type { PluginLayoutSlot } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
 import { renderReactLayout } from "../presentation/react-compat.ts";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
+import { pluginHostViewport, PLUGIN_SIDE_FRACTION } from "./layout-viewport.ts";
 
 function node(value: PublicClientNode): ReactNode {
   switch (value.kind) {
@@ -37,10 +38,13 @@ function node(value: PublicClientNode): ReactNode {
 /** Only inert reviewed nodes cross the plugin boundary; plugins never supply React code or host IDs. */
 export function renderPluginLayout(
   snapshot: ContributionSnapshot | undefined,
-  host: UIElement,
+  host: UIElement | ((viewport: UIViewport) => UIElement),
+  viewport: UIViewport = { columns: 80, rows: 24 },
 ): UIElement {
+  const renderHost = (hostViewport: UIViewport) =>
+    typeof host === "function" ? host(hostViewport) : host;
   if (!snapshot?.layout?.some((selection) => !selection.collapsed && selection.contents.length))
-    return host;
+    return renderHost(viewport);
   const regions = new Map<PluginLayoutSlot, ReactNode[]>();
   let unavailable = false;
   for (const selection of snapshot.layout) {
@@ -121,17 +125,22 @@ export function renderPluginLayout(
         <Text text="SyPi · Selected plugin layout unavailable; using default layout" />
         <Stack id="host-layout" className="grow" />
       </Stack>,
-      { "host-layout": host },
+      { "host-layout": renderHost(viewport) },
     );
   const region = (slot: PluginLayoutSlot) => regions.get(slot);
+  const hostViewport = pluginHostViewport(viewport, {
+    left: !!region("left")?.length,
+    right: !!region("right")?.length,
+  });
+  const sideColumns = Math.floor(viewport.columns * PLUGIN_SIDE_FRACTION);
   return renderReactLayout(
     <Stack direction="column" className="col grow min-h-0 overflow-clip">
       {region("top")}
       <Stack direction="row" className="row grow min-h-0 overflow-clip">
-        {region("left") ? (
+        {region("left")?.length ? (
           <Stack
             direction="column"
-            style={{ layout: { width: { kind: "percent", basisPoints: 2500 } } }}
+            style={{ layout: { width: { kind: "cells", value: sideColumns } } }}
           >
             {region("left")}
           </Stack>
@@ -143,10 +152,10 @@ export function renderPluginLayout(
             <Stack id="host-layout" className="grow" />
           )}
         </Stack>
-        {region("right") ? (
+        {region("right")?.length ? (
           <Stack
             direction="column"
-            style={{ layout: { width: { kind: "percent", basisPoints: 2500 } } }}
+            style={{ layout: { width: { kind: "cells", value: sideColumns } } }}
           >
             {region("right")}
           </Stack>
@@ -154,6 +163,6 @@ export function renderPluginLayout(
       </Stack>
       {region("bottom")}
     </Stack>,
-    { "host-layout": host },
+    { "host-layout": renderHost(hostViewport) },
   );
 }

@@ -1365,7 +1365,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function renderSessionContributions(
     context: Parameters<AppSource<number>["render"]>[1],
   ): UIElement {
-    const host = shell.source.render(shell.source.getSnapshot(), context);
     const layout = contributionReplacement?.snapshot;
     if (
       !layoutRestored &&
@@ -1377,7 +1376,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           !selection.collapsed,
       )
     )
-      return renderPluginLayout(layout, host);
+      return renderPluginLayout(
+        layout,
+        (viewport) => shell.source.render(shell.source.getSnapshot(), { ...context, viewport }),
+        context?.viewport,
+      );
+    const host = shell.source.render(shell.source.getSnapshot(), context);
     if (!portableViews.length) return host;
     const viewport = context?.viewport ?? { columns: 80, rows: 24 };
     const contributionRows = Math.max(1, Math.floor(viewport.rows / 3));
@@ -4567,7 +4571,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 disabled={stopDisabled}
               />
             </Stack>
-            {renderPluginLayout(layout, workspace)}
+            {renderPluginLayout(layout, workspace, viewport)}
           </Stack>
         ) : (
           workspace

@@ -44,6 +44,7 @@ it("sidebar valid private layout saves and portable v1 omits it explicitly", () 
   catalog.openDraft("editor", "private-layout");
   const sidebar = {
     version: 1,
+    rails: { left: { width: 16, collapsed: false }, right: { width: 40, collapsed: true } },
     modules: [
       { key: "core.runtime-context", visible: true, side: "right", position: 0, expanded: false },
     ],
@@ -70,6 +71,24 @@ it("sidebar valid private layout saves and portable v1 omits it explicitly", () 
     theme: "light",
   });
   expect(previewCoreProfileImport(exported.document).omittedPrivateFields).toEqual([]);
+  for (const width of [-10, 15, 41, 1000.5, 20.5]) {
+    const invalidSidebar = {
+      ...sidebar,
+      rails: { ...sidebar.rails, left: { width, collapsed: false } },
+    };
+    expect(() =>
+      parsePortableCoreProfile({
+        ...exported.document,
+        appearance: { ...exported.document.appearance, sidebar: invalidSidebar },
+      }),
+    ).toThrow("invalid portable core profile");
+    expect(
+      catalog.createProfile(`invalid-${width}`, "Invalid import", {
+        ...importedCoreProfileSections(exported.document),
+        appearance: { local: { theme: "light", sidebar: invalidSidebar } },
+      }),
+    ).toEqual({ status: "invalid", error: "invalid-sidebar" });
+  }
 });
 
 it("portable core profiles remain independent and exclude local authority", () => {

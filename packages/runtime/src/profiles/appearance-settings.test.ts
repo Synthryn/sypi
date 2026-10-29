@@ -99,6 +99,10 @@ it("validates independent rail preferences and approval module contents at the p
   for (const invalid of [
     { left: rails.left },
     { ...rails, extra: rails.left },
+    ...[-10, 15, 41, 1000.5, 20.5].map((width) => ({
+      ...rails,
+      left: { width, collapsed: false },
+    })),
     { ...rails, left: { width: NaN, collapsed: true } },
     { ...rails, left: { width: Infinity, collapsed: true } },
     { ...rails, left: { width: "32", collapsed: true } },
@@ -111,5 +115,13 @@ it("validates independent rail preferences and approval module contents at the p
         updates: { sidebar: { ...sidebar, rails: invalid } },
       }),
     ).toBeUndefined();
+  }
+  for (const width of [16, 40]) {
+    expect(
+      validateSidebarLayout({
+        ...sidebar,
+        rails: { left: { width, collapsed: false }, right: { width, collapsed: true } },
+      }).status,
+    ).toBe("valid");
   }
 });
