@@ -143,7 +143,9 @@ Both modes use K/P above unless a more specific route is given.
 
 Escape dismisses a foreground dialog/browser before stopping work. In the quit
 dialog it means **Stop and quit**. Stop does not undo completed effects; Resume
-is always explicit. See [keyboard details](keyboard.md).
+is always explicit. Resuming a queued message after restart still requires
+reconciling uncertain effects from work that ran before it, even if that work
+was submitted later. See [keyboard details](keyboard.md).
 
 ## Search and saved history
 

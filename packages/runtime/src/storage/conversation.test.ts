@@ -10,6 +10,7 @@ import {
   openJournal,
   type ConversationScope,
   type JournalScope,
+  type QueueJournal,
 } from "./journal.ts";
 
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
@@ -377,6 +378,124 @@ it("conversation records preserve exact provenance and immutable request cuts", 
     }
   }
 });
+
+it.each(["unknown-effect", "intent-only", "running-only", "completed"] as const)(
+  "resuming an overtaken submission after restart respects its %s predecessor",
+  async (outcome) => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-conversation-dispatch-order-"));
+    const path = join(root, "journal.sqlite");
+    let journal: QueueJournal | undefined;
+    try {
+      journal = await openJournal(path);
+      const paused = conversationScope("paused-a");
+      const overtaking = { ...conversationScope("overtaking-b"), clientId: "client-2" };
+      const enqueue = {
+        profileId: paused.profileId,
+        message: { text: "queued before Stop" },
+        selectionRevision: "selection:1",
+        references: {},
+      };
+      const admission = await journal.admit({ scope: paused, payload: {}, enqueue });
+      const suspended = await journal.transitionQueue({
+        scope: paused,
+        expectedVersion: admission.sequence,
+        state: "suspended",
+      });
+      const later = await journal.admit({
+        scope: overtaking,
+        payload: {},
+        ...(outcome === "intent-only" ? {} : { enqueue }),
+      });
+      let runningVersion = later.sequence;
+      if (outcome !== "intent-only") {
+        const running = await journal.transitionQueue({
+          scope: overtaking,
+          expectedVersion: later.sequence,
+          state: "running",
+        });
+        runningVersion = running.version;
+      }
+      await journal.conversation.appendRecord({
+        ...overtaking,
+        recordId: "user-b",
+        kind: "user-message",
+        content: { text: "submitted after Stop" },
+      });
+      const binding = { providerId: "provider", accountBindingId: "account" };
+      await journal.conversation.captureRequestCut({
+        ...overtaking,
+        ...binding,
+        requestId: "request-b",
+      });
+      if (outcome !== "running-only")
+        await journal.recordIntent(overtaking, "effect-b", { kind: "tool" });
+      if (outcome === "completed") {
+        await journal.recordResult(overtaking, "effect-b", "completed");
+        await journal.conversation.appendRecord({
+          ...overtaking,
+          recordId: "assistant-b",
+          kind: "assistant-message",
+          content: { text: "B finished" },
+          provider: binding,
+        });
+        await journal.conversation.completeSubmission(overtaking);
+      }
+      if (outcome !== "intent-only")
+        await journal.transitionQueue({
+          scope: overtaking,
+          expectedVersion: runningVersion,
+          state: outcome === "completed" ? "completed" : "failed",
+        });
+      await journal.close();
+      journal = await openJournal(path);
+      expect(await journal.readQueue(paused)).toMatchObject({
+        state: "suspended",
+        version: suspended.version,
+      });
+      const resumed = await journal.transitionQueue({
+        scope: paused,
+        expectedVersion: suspended.version,
+        state: "queued",
+        revalidated: true,
+      });
+      await journal.transitionQueue({
+        scope: paused,
+        expectedVersion: resumed.version,
+        state: "running",
+      });
+      await journal.conversation.appendRecord({
+        ...paused,
+        recordId: "user-a",
+        kind: "user-message",
+        content: { text: "queued before Stop" },
+      });
+      const request = { ...paused, ...binding, requestId: "resumed-a" };
+      const records = await journal.conversation.captureRequestCut(request).then(
+        (cut) => cut.records.map(({ recordId }) => recordId),
+        (error: unknown) => {
+          if (!(error instanceof JournalConflictError)) throw error;
+          return error.message;
+        },
+      );
+      expect(records).toEqual(
+        outcome === "completed"
+          ? ["user-b", "assistant-b", "user-a"]
+          : "conversation request cut is unavailable until every earlier submission completes",
+      );
+      const stored = await journal.conversation.readRequestCut(paused, request.requestId);
+      expect(stored?.records.map(({ recordId }) => recordId)).toEqual(
+        outcome === "completed" ? ["user-b", "assistant-b", "user-a"] : undefined,
+      );
+      expect(
+        (await journal.readSubmission(overtaking))?.effects.map((effect) => effect.outcome),
+      ).toEqual(outcome === "running-only" ? [] : [outcome === "completed" ? "completed" : null]);
+      expect((await journal.readSubmission(paused))?.effects).toEqual([]);
+    } finally {
+      await journal?.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 it("permission refusals persist without inventing file effects", async () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-conversation-refusal-"));

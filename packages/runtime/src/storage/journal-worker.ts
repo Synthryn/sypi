@@ -2480,10 +2480,22 @@ export function captureConversationCut(
     }
     assertNoUnknownConversationEffect(database, request.scope);
 
+    // Stop can reorder admissions; later cuts retain the submission's first durable dispatch boundary.
     const incompletePredecessor = database
       .prepare(
-        `SELECT 1 AS present
+        `WITH current_start AS (
+           SELECT sequence FROM (
+             SELECT sequence FROM journal_queue_events_v3
+             WHERE admission_sequence = ? AND state = 'running'
+             UNION ALL
+             SELECT sequence FROM journal_events
+             WHERE runtime_id = ? AND history_id = ? AND session_id = ?
+               AND client_id = ? AND submission_id = ? AND kind = 'effect.intent'
+           ) ORDER BY length(sequence), sequence LIMIT 1
+         )
+         SELECT 1 AS present
          FROM journal_submissions AS prior
+         LEFT JOIN current_start AS boundary ON 1 = 1
          LEFT JOIN conversation_submissions_v1 AS conversation
            ON conversation.runtime_id = prior.runtime_id
           AND conversation.history_id = prior.history_id
@@ -2491,37 +2503,46 @@ export function captureConversationCut(
           AND conversation.client_id = prior.client_id
           AND conversation.submission_id = prior.submission_id
          WHERE prior.runtime_id = ? AND prior.history_id = ? AND prior.session_id = ?
-           AND (length(prior.admission_sequence) < length(?) OR
-                (length(prior.admission_sequence) = length(?) AND prior.admission_sequence < ?))
+           AND NOT (prior.client_id = ? AND prior.submission_id = ?)
            AND (conversation.submission_id IS NULL OR conversation.completed != 1)
-           AND NOT EXISTS (
-             SELECT 1 FROM journal_queue_v3 AS queue
-             WHERE queue.admission_sequence = prior.admission_sequence
-               AND queue.state IN ('removed', 'suspended', 'queued')
-               AND NOT EXISTS (
-                 SELECT 1 FROM journal_queue_events_v3 AS started
-                 WHERE started.admission_sequence = prior.admission_sequence
-                   AND started.state = 'running'
-               )
-               AND NOT EXISTS (
-                 SELECT 1 FROM journal_events AS effect
-                 WHERE effect.runtime_id = prior.runtime_id
-                   AND effect.history_id = prior.history_id
-                   AND effect.session_id = prior.session_id
-                   AND effect.client_id = prior.client_id
-                   AND effect.submission_id = prior.submission_id
-                   AND effect.kind = 'effect.intent'
-               )
+           AND (
+             EXISTS (
+               SELECT 1 FROM journal_queue_events_v3 AS started
+               WHERE started.admission_sequence = prior.admission_sequence
+                 AND started.state = 'running'
+                 AND (boundary.sequence IS NULL OR
+                      length(started.sequence) < length(boundary.sequence) OR
+                      (length(started.sequence) = length(boundary.sequence)
+                       AND started.sequence < boundary.sequence))
+             )
+             OR EXISTS (
+               SELECT 1 FROM journal_events AS effect
+               WHERE effect.runtime_id = prior.runtime_id
+                 AND effect.history_id = prior.history_id
+                 AND effect.session_id = prior.session_id
+                 AND effect.client_id = prior.client_id
+                 AND effect.submission_id = prior.submission_id
+                 AND effect.kind = 'effect.intent'
+                 AND (boundary.sequence IS NULL OR
+                      length(effect.sequence) < length(boundary.sequence) OR
+                      (length(effect.sequence) = length(boundary.sequence)
+                       AND effect.sequence < boundary.sequence))
+             )
            )
          LIMIT 1`,
       )
       .get(
+        current.admission_sequence,
         request.scope.identity.runtimeId,
         request.scope.identity.historyId,
         request.scope.identity.sessionId,
-        current.admission_sequence,
-        current.admission_sequence,
-        current.admission_sequence,
+        request.scope.clientId,
+        request.scope.submissionId,
+        request.scope.identity.runtimeId,
+        request.scope.identity.historyId,
+        request.scope.identity.sessionId,
+        request.scope.clientId,
+        request.scope.submissionId,
       );
     if (incompletePredecessor) {
       conflict("conversation request cut is unavailable until every earlier submission completes");
