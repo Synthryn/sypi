@@ -2495,7 +2495,7 @@ export function captureConversationCut(
     assertNoUnknownConversationEffect(database, request.scope);
 
     // Stop can reorder admissions; later cuts retain the submission's first durable dispatch boundary.
-    // Earlier admissions without canonical history still block unless they are never-started queue rows.
+    // Admission order only guards legacy entries with no durable start evidence or unstarted queue row.
     const incompletePredecessor = database
       .prepare(
         `WITH current_start AS (
@@ -2557,21 +2557,21 @@ export function captureConversationCut(
                  SELECT 1 FROM journal_queue_v3 AS unstarted
                  WHERE unstarted.admission_sequence = prior.admission_sequence
                    AND unstarted.state IN ('removed', 'suspended', 'queued')
-                   AND NOT EXISTS (
-                     SELECT 1 FROM journal_queue_events_v3 AS admitted_start
-                       INDEXED BY ${QUEUE_DISPATCH_INDEX}
-                     WHERE admitted_start.admission_sequence = prior.admission_sequence
-                       AND admitted_start.state = 'running'
-                   )
-                   AND NOT EXISTS (
-                     SELECT 1 FROM journal_effects AS admitted_effect
-                       INDEXED BY ${EFFECT_DISPATCH_INDEX}
-                     WHERE admitted_effect.runtime_id = prior.runtime_id
-                       AND admitted_effect.history_id = prior.history_id
-                       AND admitted_effect.session_id = prior.session_id
-                       AND admitted_effect.client_id = prior.client_id
-                       AND admitted_effect.submission_id = prior.submission_id
-                   )
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM journal_queue_events_v3 AS admitted_start
+                   INDEXED BY ${QUEUE_DISPATCH_INDEX}
+                 WHERE admitted_start.admission_sequence = prior.admission_sequence
+                   AND admitted_start.state = 'running'
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM journal_effects AS admitted_effect
+                   INDEXED BY ${EFFECT_DISPATCH_INDEX}
+                 WHERE admitted_effect.runtime_id = prior.runtime_id
+                   AND admitted_effect.history_id = prior.history_id
+                   AND admitted_effect.session_id = prior.session_id
+                   AND admitted_effect.client_id = prior.client_id
+                   AND admitted_effect.submission_id = prior.submission_id
                )
              )
            )

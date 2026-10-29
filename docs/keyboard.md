@@ -103,6 +103,11 @@ Escape, Enter, Ctrl+Enter, Tab, Shift+Tab and F4 are reserved for stopping,
 submission, navigation and draft expansion; conflicting shortcuts (including aliases
 or key-sequence prefixes) are rejected with a configuration error.
 
+Resumed work waits for incomplete submissions that first started before it, not
+merely submissions admitted before it. A later-started resumed item does not block
+fresh requests from the work that overtook it; once that work completes, the resumed
+item sees its completed exchange once.
+
 Child file consent retains the child execution as the decision target. Escape or
 **Stop** still targets its parent task and stops the associated child work in
 both Full and Minimal.

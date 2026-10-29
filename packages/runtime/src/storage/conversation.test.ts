@@ -490,6 +490,35 @@ it.each(["unknown-effect", "intent-only", "running-only", "completed"] as const)
         (await journal.readSubmission(overtaking))?.effects.map((effect) => effect.outcome),
       ).toEqual(outcome === "running-only" ? [] : [outcome === "completed" ? "completed" : null]);
       expect((await journal.readSubmission(paused))?.effects).toEqual([]);
+      let freshRecords: string[] | undefined;
+      let resumedRecords: string[] | undefined;
+      let repeatedRecords: string[] | undefined;
+      if (outcome === "running-only") {
+        const fresh = await journal.conversation.captureRequestCut({
+          ...overtaking,
+          ...binding,
+          requestId: "request-b-fresh",
+        });
+        freshRecords = fresh.records.map(({ recordId }) => recordId);
+        await journal.conversation.appendRecord({
+          ...overtaking,
+          recordId: "assistant-b",
+          kind: "assistant-message",
+          content: { text: "B finished" },
+          provider: binding,
+        });
+        await journal.conversation.completeSubmission(overtaking);
+        const unblocked = await journal.conversation.captureRequestCut(request);
+        resumedRecords = unblocked.records.map(({ recordId }) => recordId);
+        repeatedRecords = (await journal.conversation.captureRequestCut(request)).records.map(
+          ({ recordId }) => recordId,
+        );
+      }
+      expect(freshRecords).toEqual(outcome === "running-only" ? ["user-b"] : undefined);
+      const completedRecords =
+        outcome === "running-only" ? ["user-b", "assistant-b", "user-a"] : undefined;
+      expect(resumedRecords).toEqual(completedRecords);
+      expect(repeatedRecords).toEqual(completedRecords);
     } finally {
       await journal?.close();
       rmSync(root, { recursive: true, force: true });
