@@ -23,16 +23,33 @@ function record(value: unknown, field: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function collectSecrets(root: Record<string, unknown>): string[] {
-  const secrets = new Set<string>();
+/**
+ * A collected secret. Values from credential-named fields, headers and URL credentials
+ * (`credential`) are matched as substrings from 4 characters; other environment values
+ * only exactly, or as substrings from 8 characters, so `DEBUG=1` cannot drop `--port 1234`.
+ */
+interface CollectedSecret {
+  readonly value: string;
+  readonly credential: boolean;
+}
+
+function secretMatches(text: string, secret: CollectedSecret): boolean {
+  if (normalizeSecret(text) === secret.value) return true;
+  return secret.value.length >= (secret.credential ? 4 : 8) && text.includes(secret.value);
+}
+
+function collectSecrets(root: Record<string, unknown>): CollectedSecret[] {
+  const secrets = new Map<string, boolean>();
+  let fromCredentialField = false;
   const add = (value: string) => {
-    if (value) secrets.add(value);
-    const normalized = normalizeSecret(value);
-    if (normalized) secrets.add(normalized);
+    for (const candidate of [value, normalizeSecret(value)])
+      if (candidate)
+        secrets.set(candidate, (secrets.get(candidate) ?? false) || fromCredentialField);
   };
-  const visit = (value: unknown, sensitive: boolean, depth: number) => {
+  const visit = (value: unknown, sensitive: boolean, named: boolean, depth: number) => {
     if (depth > 32) throw new TypeError("source JSON: keep nesting at most 32 levels.");
     if (typeof value === "string") {
+      fromCredentialField = named;
       if (sensitive) {
         add(value);
         const normalized = normalizeSecret(value);
@@ -53,6 +70,7 @@ function collectSecrets(root: Record<string, unknown>): string[] {
       }
       try {
         const url = new URL(value);
+        fromCredentialField = true;
         for (const component of [url.username, url.password]) {
           add(component);
           try {
@@ -71,29 +89,35 @@ function collectSecrets(root: Record<string, unknown>): string[] {
         visit(
           child,
           sensitive || secretKey.test(key) || key === "env" || key === "headers",
+          named || secretKey.test(key) || key === "headers",
           depth + 1,
         );
     }
   };
-  visit(root, false, 0);
-  return [...secrets].toSorted((a, b) => b.length - a.length);
+  visit(root, false, false, 0);
+  return [...secrets]
+    .map(([value, isCredential]) => ({ value, credential: isCredential }))
+    .toSorted((a, b) => b.value.length - a.value.length);
 }
 
-function scrubSecrets(text: string, secrets: readonly string[], reference = false): string {
+function scrubSecrets(
+  text: string,
+  secrets: readonly CollectedSecret[],
+  reference = false,
+): string {
   for (const secret of secrets)
-    if (secret.length >= 8) text = text.replaceAll(secret, "[credential omitted]");
-    else if (normalizeSecret(text) === secret) text = "[credential omitted]";
+    if (normalizeSecret(text) === secret.value) text = "[credential omitted]";
+    else if (secretMatches(text, secret))
+      text = text.replaceAll(secret.value, "[credential omitted]");
   return reference ? text : redactSensitiveText(text).value;
 }
 
-function containsSecret(value: unknown, secrets: readonly string[]): boolean {
+function containsSecret(value: unknown, secrets: readonly CollectedSecret[]): boolean {
   if (typeof value === "string") {
     const normalized = normalizeSecret(value);
     return (
       secretText.test(value) ||
-      secrets.some(
-        (secret) => normalized === secret || (secret.length >= 8 && normalized.includes(secret)),
-      )
+      secrets.some((secret) => secretMatches(value, secret) || secretMatches(normalized, secret))
     );
   }
   if (value && typeof value === "object")
@@ -106,8 +130,8 @@ function previewSettings(
   mapped: string[],
   unsupported: string[],
   secretReferences: string[],
-  secrets: string[],
-): { known: Set<string>; secrets: string[] } {
+  secrets: CollectedSecret[],
+): { known: Set<string>; secrets: CollectedSecret[] } {
   const known = new Set<string>(["mcpServers"]);
   const visit = (value: unknown, field: string, depth: number) => {
     if (depth > 32) throw new TypeError("source JSON: keep nesting at most 32 levels.");

@@ -350,6 +350,42 @@ it("matches short collected secrets exactly without rejecting harmless substring
   }
 });
 
+it("omits short credentials from credential-named fields wherever they are embedded", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-short-credential-"));
+  try {
+    const file = join(root, "settings.json");
+    await writeFile(
+      file,
+      JSON.stringify({
+        apiKey: "aB3d5F",
+        env: { DEBUG: "1" },
+        model: "example/model-aB3d5F",
+        mcpServers: {
+          harmless: { command: "/usr/bin/example", args: ["--port", "1234"] },
+          embedded: { command: "/usr/bin/example", args: ["prefix-aB3d5F-suffix"] },
+          "id-aB3d5F": { command: "/usr/bin/example" },
+        },
+      }),
+    );
+    const preview = await previewExternalImport(file);
+    expect(JSON.stringify(preview)).not.toContain("aB3d5F");
+    expect(preview.servers).toEqual([
+      expect.objectContaining({
+        id: "harmless",
+        transport: { kind: "stdio", command: "/usr/bin/example", argv: ["--port", "1234"] },
+      }),
+    ]);
+    expect(preview.secretReferences).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("credential-bearing server identifier omitted"),
+        "mcpServers.embedded: secret-like transport omitted; configure it separately",
+      ]),
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("omits decoded escaped credentials from MCP transports and preserves harmless servers", async () => {
   const root = await mkdtemp(join(tmpdir(), "sypi-escaped-components-"));
   try {
