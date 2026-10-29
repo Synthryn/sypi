@@ -238,11 +238,15 @@ for (const version of versions) {
 }
 
 test("legacy SSE refuses endpoint origin changes and authenticated endpoints", async () => {
-  for (const response of [
-    new Response("event: endpoint\ndata: http://127.0.0.2/messages\n\n", {
-      headers: { "content-type": "text/event-stream" },
-    }),
-    new Response(null, { status: 401 }),
+  for (const [response, refusal] of [
+    [
+      new Response("event: endpoint\ndata: http://127.0.0.2/messages\n\n", {
+        headers: { "content-type": "text/event-stream" },
+      }),
+      /approved origin/,
+    ],
+    // Credentialed endpoints report an explicit authentication failure (SYPI-54).
+    [new Response(null, { status: 401 }), /authentication failed \(401\)/],
   ]) {
     await assert.rejects(
       createLegacySseTransport({
@@ -253,7 +257,7 @@ test("legacy SSE refuses endpoint origin changes and authenticated endpoints", a
         isCurrentAuthority: () => true,
         limits,
       }),
-      /approved origin|authentication is unsupported/,
+      refusal,
     );
   }
 });
