@@ -582,7 +582,9 @@ Hooks never receive the selected provider credential: instructions or turns that
 contain it are refused before any hook runs. Stop cancels the hook in flight and starts
 no further hooks. Contributor receipts list transformed instructions or turns with an
 unknown source rather than crediting the original profile, Skill or message. Child
-runs apply the transforms captured with their parent's admission. Request hooks
-(`message.before_request`, `model.before_request`) are not supported with an extension
-loop or provider, which builds its own request: such a turn is refused rather than
-sent untransformed.
+runs apply the transforms captured with their parent's admission. Extension loops and
+providers compose with request hooks at each managed `model.request` boundary, after
+provider preparation and before serialization and capacity checks. Instruction hooks
+receive the normalized system text; message hooks receive normalized user/assistant
+text with request-local ids. Tool-call/result messages are not editable. Hooks cannot
+change the selected tools, model, options, authority or host-counted limits.

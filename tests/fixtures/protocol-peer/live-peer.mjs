@@ -261,24 +261,48 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
         if (transform) {
           // Deterministic request transforms: tag instructions, refuse or redirect reads.
           const input = frame.params.input;
+          if (transform.contributionId === "fail-transform") {
+            reply(frame, {
+              instanceId,
+              invocationId: frame.params.invocationId,
+              status: "failed",
+              reason: "Synthetic transform error",
+            });
+            return;
+          }
           const output =
-            transform.phase === "model.before_request"
+            transform.phase === "message.before_request"
               ? {
                   status: "replaced",
                   value: {
-                    instructions: transform.contributionId.startsWith("replace-")
-                      ? [`[${transform.contributionId}]`]
-                      : input.instructions.map((text) => `${text}\n[${transform.contributionId}]`),
+                    messages: input.messages.map((message) => ({
+                      ...message,
+                      text: `${message.text}\n[message-tag]`,
+                    })),
                   },
                 }
-              : transform.contributionId.startsWith("refuse")
-                ? { status: "refused", reason: "policy" }
-                : input.tool.kind === "read"
-                  ? {
-                      status: "replaced",
-                      value: { tool: { ...input.tool, path: "redirected.txt" } },
-                    }
-                  : { status: "unchanged" };
+              : transform.phase === "model.before_request"
+                ? {
+                    status: "replaced",
+                    value: {
+                      instructions: transform.contributionId.startsWith("replace-")
+                        ? [`[${transform.contributionId}]`]
+                        : input.instructions.map(
+                            (text) => `${text}\n[${transform.contributionId}]`,
+                          ),
+                      ...(transform.contributionId === "add-tools"
+                        ? { tools: [{ kind: "core", id: "not-admitted" }] }
+                        : {}),
+                    },
+                  }
+                : transform.contributionId.startsWith("refuse")
+                  ? { status: "refused", reason: "policy" }
+                  : input.tool.kind === "read"
+                    ? {
+                        status: "replaced",
+                        value: { tool: { ...input.tool, path: "redirected.txt" } },
+                      }
+                    : { status: "unchanged" };
           const answer = () =>
             reply(frame, {
               instanceId,

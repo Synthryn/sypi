@@ -1,4 +1,10 @@
-import { hasRequestTransforms } from "../plugins/request-transforms.ts";
+import {
+  hasRequestTransforms,
+  RequestTransformRefusal,
+  transformRequestInstructions,
+  transformRequestMessages,
+} from "../plugins/request-transforms.ts";
+import { EffectFailure } from "../plugins/effects.ts";
 import { projectToolResult } from "../plugins/result-projection.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { randomUUID } from "node:crypto";
@@ -41,7 +47,6 @@ import type { CapturedChatCompletionsOptions } from "../providers/chat-completio
 import {
   appendAdmittedUserMessage,
   captureProviderRequestContext,
-  ProviderRequestContextError,
   completeConversationSubmission,
   closeStoppedConversation,
   validateProviderRequestCapacity,
@@ -232,20 +237,13 @@ export async function runPluginTurn(
             "plugin" in tool ? tool.plugin.registrationRevision : admitted.execution.configRevision,
         });
       }
-      // Extension loops rebuild the request themselves, so request hooks could not affect
-      // what is sent; refuse instead of reporting a transform that was not applied.
-      if (
-        hasRequestTransforms(admitted, "message.before_request") ||
-        hasRequestTransforms(admitted, "model.before_request")
-      )
-        throw new ProviderRequestContextError(
-          "Request transforming hooks are not supported with an extension loop or provider; disable them or use the core loop.",
-        );
       const context = await captureProviderRequestContext({
         journal,
         admitted,
         requestId: "plugin-turn-context",
         planning: true,
+        skipRequestTransforms: true,
+        ...(input.signal ? { signal: input.signal } : {}),
         provider: input.provider,
         accountBindingId: input.selection.accountId,
         apiKey: input.selection.apiKey,
@@ -326,6 +324,7 @@ export async function runPluginTurn(
       credentialFree(snapshot);
       const usageCalls: ClientTurnUsageCall[] = [];
       let interruptedRequestId: string | undefined;
+      let transformFailure: RequestTransformRefusal | undefined;
       const settle = async (
         effectId: string,
         usage: ClientTurnUsageCall,
@@ -351,6 +350,8 @@ export async function runPluginTurn(
         effect: Extract<PluginTurnEffectSpec, { kind: "model.request" }>,
         signal: AbortSignal,
       ): Promise<PluginTurnEffectValue> => {
+        if (transformFailure)
+          throw new EffectFailure({ effects: "none", reason: "request-transform-failed" });
         const requestId = `plugin-model:${randomUUID()}`;
         let request: ProviderPrepareInput = {
           requestId,
@@ -402,11 +403,64 @@ export async function runPluginTurn(
           };
         }
         credentialFree(request);
+        // Hooks can replace text only; targets, options and host-counted limits stay admitted.
+        try {
+          if (hasRequestTransforms(admitted, "model.before_request")) {
+            const transformedInstructions = await transformRequestInstructions(
+              admitted,
+              requestId,
+              [
+                request.messages
+                  .flatMap((message) => (message.kind === "system" ? [message.text] : []))
+                  .join("\n\n"),
+              ],
+              signal,
+            );
+            request = {
+              ...request,
+              messages: [
+                ...transformedInstructions.map((text) => ({ kind: "system" as const, text })),
+                ...request.messages.filter((message) => message.kind !== "system"),
+              ],
+            };
+          }
+          if (hasRequestTransforms(admitted, "message.before_request")) {
+            const textMessages = request.messages.flatMap((message, index) =>
+              message.kind === "user" || message.kind === "assistant"
+                ? [{ id: String(index), role: message.kind, text: message.text }]
+                : [],
+            );
+            const replaced = await transformRequestMessages(
+              admitted,
+              requestId,
+              textMessages,
+              signal,
+            );
+            const text = new Map(replaced.map((message) => [message.id, message.text]));
+            request = {
+              ...request,
+              messages: request.messages.map((message, index) =>
+                message.kind === "user" || message.kind === "assistant"
+                  ? { ...message, text: text.get(String(index)) ?? message.text }
+                  : message,
+              ),
+            };
+          }
+        } catch (error) {
+          if (error instanceof RequestTransformRefusal) {
+            transformFailure = error;
+            throw new EffectFailure({ effects: "none", reason: "request-transform-failed" });
+          }
+          throw error;
+        }
+        credentialFree(request);
         const requestContext = await captureProviderRequestContext({
           journal,
           admitted,
           requestId,
           planning: true,
+          skipRequestTransforms: true,
+          signal,
           provider: input.provider,
           accountBindingId: input.selection.accountId,
           apiKey: input.selection.apiKey,
@@ -591,6 +645,8 @@ export async function runPluginTurn(
         effect: Extract<PluginTurnEffectSpec, { kind: "tool.call" }>,
         signal: AbortSignal,
       ): Promise<PluginTurnEffectValue> => {
+        if (transformFailure)
+          throw new EffectFailure({ effects: "none", reason: "request-transform-failed" });
         const offer = offers.find((item) => sameToolTarget(item.target, effect.tool));
         if (!offer || !matchesToolSchema(offer.inputSchema, effect.arguments))
           throw new Error("stale or invalid tool target");
@@ -842,6 +898,7 @@ export async function runPluginTurn(
             }
           }
         }
+        if (transformFailure) throw transformFailure;
         credentialFree(text);
         await journal.conversation.appendRecord({
           ...conversationScope,
@@ -868,6 +925,10 @@ export async function runPluginTurn(
           ))
         )
           return { status: "stopped" as const };
+        if (transformFailure && !interruptedRequestId && !input.signal?.aborted) {
+          await completeConversationSubmission(journal, admitted);
+          return { status: "provider-failed" as const };
+        }
         return { status: "reconciliation-required" as const };
       } finally {
         input.publishUsage?.(usageCalls);

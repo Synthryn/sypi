@@ -1271,6 +1271,8 @@ export async function captureProviderRequestContext(input: {
   readonly chatCompletionsOptions?: CapturedChatCompletionsOptions;
   readonly projection?: ConversationRequestCut;
   readonly planning?: boolean;
+  /** Extension requests apply hooks to their normalized request, not this planning projection. */
+  readonly skipRequestTransforms?: boolean;
   /** Stop for the owning turn; it also cancels in-flight request transforms. */
   readonly signal?: AbortSignal;
 }): Promise<{
@@ -1342,7 +1344,10 @@ export async function captureProviderRequestContext(input: {
   const coreInstructions = await instructionsOf(input.admitted);
   let instructions = coreInstructions;
   try {
-    if (hasRequestTransforms(input.admitted, "model.before_request")) {
+    if (
+      !input.skipRequestTransforms &&
+      hasRequestTransforms(input.admitted, "model.before_request")
+    ) {
       // Plugins never receive the selected provider credential, even transiently.
       checkCredential(coreInstructions, input.apiKey);
       instructions = (
@@ -1431,7 +1436,10 @@ export async function captureProviderRequestContext(input: {
       ),
     );
   let records = cut.records;
-  if (hasRequestTransforms(input.admitted, "message.before_request")) {
+  if (
+    !input.skipRequestTransforms &&
+    hasRequestTransforms(input.admitted, "message.before_request")
+  ) {
     // Only plain-text turns this provider replays as text are offered; native opaque turns
     // are sent as stored. Canonical records are never rewritten.
     const offered = records.filter(

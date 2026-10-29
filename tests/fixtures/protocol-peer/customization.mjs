@@ -34,6 +34,11 @@ export async function customize(frame, request, instanceId) {
     tools: input.tools.map((offer) => offer.target),
     options: { effort: null, maxOutputTokens: input.model.options.maxOutputTokens },
   });
+  if (frame.params.handler.id === "request-loop")
+    return {
+      status: "completed",
+      finalText: initial.result.status === "completed" ? "done" : JSON.stringify(initial.result),
+    };
   if (initial.result.status !== "completed")
     return { status: "failed", reason: JSON.stringify(initial) };
   let staleRefused = false;

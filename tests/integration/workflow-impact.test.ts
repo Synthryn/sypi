@@ -54,7 +54,7 @@ function response(block: ControlObject) {
   );
 }
 
-async function fixture() {
+async function fixture(extensionLoop = false) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-workflow-impact-")));
   const stateDirectory = join(root, "state"),
     workspaceDirectory = join(root, "workspace");
@@ -76,7 +76,19 @@ async function fixture() {
           instructions: { local: { text: "Composition base" } },
           pluginConfiguration: {
             local: {
-              hostSelections: { loop: { kind: "core" }, tools: [] },
+              hostSelections: {
+                loop: extensionLoop
+                  ? {
+                      kind: "extension",
+                      selector: {
+                        origin: "fixture:composition",
+                        packageId: "loop",
+                        contributionId: "loop",
+                      },
+                    }
+                  : { kind: "core" },
+                tools: [],
+              },
               hostChildWork: {
                 roles: [
                   {
@@ -220,7 +232,7 @@ async function fixture() {
       await peer.loadDraft("profile");
       return { digest, review };
     },
-    async turn(read = true) {
+    async turn(read = true, expectedStatus = "completed") {
       const before = requests.length,
         invoked = invokes.mock.calls.length;
       readNext = read;
@@ -238,7 +250,13 @@ async function fixture() {
           payload: { text: "Read result.txt once" },
         }),
       ).toMatchObject({ status: "admitted" });
-      expect(object((await terminal).params)).toMatchObject({ status: "completed", text: "done" });
+      const ended = object((await terminal).params);
+      if (expectedStatus !== "completed") expect(ended["outcomeUnknown"]).not.toBe(true);
+      expect(ended).toMatchObject(
+        expectedStatus === "completed"
+          ? { status: "completed", text: "done" }
+          : { status: expectedStatus },
+      );
       const sent = requests.slice(before);
       const messages = sent.flatMap((request) => request["messages"] as ControlObject[]);
       const results = messages
@@ -256,6 +274,9 @@ async function fixture() {
         modelRequests: sent.length,
         toolCalls: results.length,
         handlers: invokes.mock.calls.slice(invoked).map((call) => call[2].id),
+        invocations: await Promise.all(
+          invokes.mock.results.slice(invoked).map((result) => result.value),
+        ),
       };
     },
     async command(name: string, text?: string) {
@@ -319,19 +340,30 @@ async function fixture() {
 }
 
 function transformArchive(root: string, id: string, contributions: string[]) {
+  return contributionArchive(
+    root,
+    id,
+    contributions.map((contributionId) => ({
+      kind: "transforming-hook",
+      contributionId,
+      phase: "model.before_request",
+      handler: {
+        id: contributionId,
+        inputContract: "hook-input-v1",
+        outputContract: "hook-output-v1",
+      },
+    })),
+  );
+}
+
+function contributionArchive(root: string, id: string, declarations: ControlObject[]) {
   const directory = join(root, id);
   mkdirSync(directory);
   copyFileSync(resolve("tests/fixtures/protocol-peer/live-peer.mjs"), join(directory, "peer.mjs"));
-  const declarations = contributions.map((contributionId) => ({
-    kind: "transforming-hook",
-    contributionId,
-    phase: "model.before_request",
-    handler: {
-      id: contributionId,
-      inputContract: "hook-input-v1",
-      outputContract: "hook-output-v1",
-    },
-  }));
+  copyFileSync(
+    resolve("tests/fixtures/protocol-peer/customization.mjs"),
+    join(directory, "customization.mjs"),
+  );
   const base = JSON.parse(
     readFileSync(resolve("plugins/reducer/sypi-plugin.json"), "utf8"),
   ) as PluginManifest;
@@ -350,7 +382,13 @@ function transformArchive(root: string, id: string, contributions: string[]) {
       ],
     },
     tools: [],
-    hooks: [{ event: "model.before_request", activation: "enabled" }],
+    loops: declarations.filter((item) => item["kind"] === "loop") as unknown as NonNullable<
+      PluginManifest["loops"]
+    >,
+    hooks: [
+      { event: "model.before_request", activation: "enabled" },
+      { event: "message.before_request", activation: "enabled" },
+    ],
     requestedCapabilities: [],
   };
   writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
@@ -358,6 +396,7 @@ function transformArchive(root: string, id: string, contributions: string[]) {
   c({ cwd: directory, file: artifact, gzip: true, sync: true, portable: true }, [
     "plugin-manifest.json",
     "peer.mjs",
+    "customization.mjs",
   ]);
   return artifact;
 }
@@ -409,6 +448,76 @@ it("installed workflow hooks compose in user order and last replacement wins", a
       expect(new Set(run.handlers)).toEqual(new Set(ids));
       expect(JSON.stringify(run.requests[0]?.["system"])).toContain(`[${ids[1]}]`);
       expect(JSON.stringify(run.requests[0]?.["system"])).not.toContain(`[${ids[0]}]`);
+    }
+  } finally {
+    await f.close();
+  }
+}, 40_000);
+
+it("installed extension loops compose request transforms and refuse failed or authority-changing hooks", async () => {
+  const f = await fixture(true);
+  try {
+    await f.install(
+      contributionArchive(f.root, "loop", [
+        {
+          kind: "loop",
+          contributionId: "loop",
+          label: "Request loop",
+          handler: {
+            id: "request-loop",
+            inputContract: "turn.loop.input.v1",
+            outputContract: "turn.loop.output.v1",
+          },
+          inputContract: "turn.loop.input.v1",
+          outputContract: "turn.loop.output.v1",
+        },
+        {
+          kind: "transforming-hook",
+          contributionId: "message-tag",
+          phase: "message.before_request",
+          handler: {
+            id: "message-tag",
+            inputContract: "hook-input-v1",
+            outputContract: "hook-output-v1",
+          },
+        },
+      ]),
+    );
+    await f.install(transformArchive(f.root, "a", ["tag-a"]));
+    await f.install(transformArchive(f.root, "b", ["tag-b"]));
+    if (!f.peer.setPluginExecutionOrder) throw new Error("Missing execution-order API");
+    for (const ids of [
+      ["a", "b"],
+      ["b", "a"],
+    ]) {
+      await f.peer.setPluginExecutionOrder("profile", ids.map(entry));
+      expect((await f.peer.saveDraft("profile")).status).toBe("saved");
+      const run = await f.turn(false);
+      expect(run.modelRequests).toBe(1);
+      expect(JSON.stringify(run.requests[0]?.["messages"])).toContain("[message-tag]");
+      expect(run.handlers.filter((id) => id.startsWith("tag-"))).toEqual(
+        ids.map((id) => `tag-${id}`),
+      );
+      const text = JSON.stringify(run.requests[0]?.["system"]);
+      expect(text.indexOf(`[tag-${ids[0]}]`)).toBeGreaterThanOrEqual(0);
+      expect(text.indexOf(`[tag-${ids[1]}]`)).toBeGreaterThan(text.indexOf(`[tag-${ids[0]}]`));
+    }
+    for (const id of ["fail-transform", "add-tools"]) {
+      await f.install(transformArchive(f.root, id, [id]));
+      const run = await f.turn(false, "failed");
+      expect(run.requests).toEqual([]);
+      expect(run.handlers).toContain(id);
+      const loop = run.invocations.find(
+        (result) =>
+          result.status === "completed" && typeof object(result.output)["finalText"] === "string",
+      );
+      expect(loop?.status).toBe("completed");
+      if (loop?.status !== "completed") throw new Error("Missing loop result");
+      expect(JSON.parse(object(loop.output)["finalText"] as string)).toMatchObject({
+        status: "failed",
+        effects: "none",
+      });
+      await f.plugins.setPluginEnabled("fixture:composition", id, "profile", false);
     }
   } finally {
     await f.close();
