@@ -173,10 +173,12 @@ it.each(["preview", "range"] as const)(
         expect(expired["captureStatus"]).toBe(mode === "large" ? undefined : "partial");
         expect(readFileSync(join(workspace, `${mode}.runs`), "utf8")).toBe("one\n");
       }
+      // Re-bound below with .call(this) so the spy wraps the real resolution.
+      // oxlint-disable-next-line typescript/unbound-method
       const retainedOriginal = RuntimeCommandExecutionOwner.prototype.retainedOriginal;
       const revokeBetweenResolutionAndResponse = vi
         .spyOn(RuntimeCommandExecutionOwner.prototype, "retainedOriginal")
-        .mockImplementation(function (input) {
+        .mockImplementation(function (this: RuntimeCommandExecutionOwner, input) {
           const retained = retainedOriginal.call(this, input);
           if (retained) queueMicrotask(() => this.revokeGrant("node-original"));
           return retained;
