@@ -1087,7 +1087,8 @@ function providerBindingSummaries(value: unknown): readonly PrivateRuntimeProvid
 }
 
 function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] {
-  if (!Array.isArray(value) || value.length > 32)
+  // The runtime sends up to 32 saved plugin publications plus a 32-entry conversation window.
+  if (!Array.isArray(value) || value.length > 64)
     throw new Error("private runtime returned an invalid transcript");
   return Object.freeze(
     value.map((entry) => {
