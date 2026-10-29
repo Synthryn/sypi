@@ -60,16 +60,23 @@ export async function preparePinnedMcpFetch(
             else if (value !== undefined) headers.set(name, value);
           }
           const status = response.statusCode ?? 500;
-          if ([204, 205, 304].includes(status)) {
-            response.resume();
-            resolve(new Response(null, { status, headers }));
-          } else {
-            resolve(
-              new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>, {
-                status,
-                headers,
-              }),
-            );
+          // This callback runs outside the executor, so a peer-controlled status that Fetch
+          // rejects (outside 200-599) must reject here instead of escaping as an exception.
+          try {
+            if ([204, 205, 304].includes(status)) {
+              response.resume();
+              resolve(new Response(null, { status, headers }));
+            } else {
+              resolve(
+                new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>, {
+                  status,
+                  headers,
+                }),
+              );
+            }
+          } catch {
+            response.destroy();
+            reject(new Error("MCP server returned an invalid HTTP response"));
           }
         },
       );

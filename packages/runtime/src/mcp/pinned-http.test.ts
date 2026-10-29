@@ -95,3 +95,40 @@ it("pins DNS for successive HTTPS requests while retaining Host and verified TLS
     await closed;
   }
 });
+
+it("contains an out-of-range HTTP status as a request failure", async () => {
+  const cert = readFileSync(
+    new URL("../../../../tests/fixtures/mcp-https-cert.pem", import.meta.url),
+  );
+  const key = readFileSync(
+    new URL("../../../../tests/fixtures/mcp-https-key.pem", import.meta.url),
+  );
+  let status = 600;
+  const peer = createServer({ cert, key }, (request, response) => {
+    request.resume();
+    response.writeHead(status);
+    response.end("body");
+  });
+  peer.listen(0, "127.0.0.1");
+  await once(peer, "listening");
+  const address = peer.address();
+  if (!address || typeof address === "string") throw new Error("missing port");
+  const endpoint = `https://localhost:${address.port}/mcp`;
+  const controller = new AbortController();
+  try {
+    const fetch = await preparePinnedMcpFetch(endpoint, true, controller.signal, async () => [
+      { address: "127.0.0.1", family: 4 },
+    ]);
+    await expect(fetch(endpoint, { method: "POST", body: "{}" })).rejects.toThrow(
+      "MCP server returned an invalid HTTP response",
+    );
+    status = 200;
+    expect(await (await fetch(endpoint, { method: "POST", body: "{}" })).text()).toBe("body");
+  } finally {
+    controller.abort();
+    const closed = once(peer, "close");
+    peer.close();
+    peer.closeAllConnections();
+    await closed;
+  }
+});
