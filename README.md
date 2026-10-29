@@ -1456,6 +1456,27 @@ profile's **MCP Settings**, **Refresh**, select the server, choose **Scope profi
 then **Enable preference** and **Save**. Existing profiles can also use the trusted
 `setMcpSettings` API above to add a definition.
 
+The same preview accepts an explicitly chosen instruction file, skills directory,
+or settings JSON. It recognizes structural fields, not a source product/version:
+`model`, `provider.<id>.options.baseURL`, `permissions` allow/deny lists,
+`permission` rules, `hooks`, and `agent`/`agents` definitions. Provider/model
+settings, permission requests, hook events and agent text are **review-only
+proposals**, not applied by **Confirm import**. Configure supported settings
+separately after review; imported permissions never grant authority and hooks
+are never executed. Other fields (including unknown version fields) are listed
+as unmapped rather than translated. No source-product compatibility or automatic
+home-directory discovery is claimed.
+
+Credential-bearing values are omitted. **key present: requires explicit import
+into the credential store** means open **Provider login → API key**, enter the
+key in the masked field, review its provider/account and choose **Save API key**.
+Nothing is copied into credential storage by preview or confirmation. For an
+MCP token use the separate **Save token** flow below. Never paste credentials
+into instruction text. Recognition is bounded, not a guarantee that arbitrary
+prose contains no unknown secret. Only independent instruction text and disabled
+MCP definitions are copied; skills become instruction text, without scripts,
+assets or permission grants. Cancel leaves the current draft untouched.
+
 For an HTTPS server, enter a bearer token in the masked **HTTPS bearer token**
 field and choose **Save token** to set or replace it. Blank input does not remove
 a token; choose **Remove token** explicitly. The field clears when submitted,

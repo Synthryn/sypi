@@ -14,10 +14,118 @@ export interface ExternalImportPreview {
 }
 const secretKey = /(?:key|token|secret|password|authorization|credential)/iu;
 const secretText = { test: (text: string) => redactSensitiveText(text).changed };
+const sourceLabel = (field: string) => redactSensitiveText(field).value;
 function record(value: unknown, field: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new TypeError(`${field}: use a JSON object.`);
   return value as Record<string, unknown>;
+}
+
+function previewSettings(
+  root: Record<string, unknown>,
+  mapped: string[],
+  unsupported: string[],
+  secretReferences: string[],
+): { known: Set<string>; secrets: string[] } {
+  const known = new Set<string>(["mcpServers"]);
+  const secrets: string[] = [];
+  const visit = (value: unknown, field: string, depth: number) => {
+    if (depth > 32) throw new TypeError("source JSON: keep nesting at most 32 levels.");
+    if (!value || typeof value !== "object") return;
+    for (const [key, child] of Object.entries(value)) {
+      const path = field ? `${field}.${key}` : key;
+      if (secretKey.test(key) || key === "env" || key === "headers") {
+        const collect = (item: unknown, level: number) => {
+          if (level > 32) throw new TypeError("source JSON: keep nesting at most 32 levels.");
+          if (typeof item === "string" && item) secrets.push(item);
+          else if (item && typeof item === "object")
+            for (const nested of Object.values(item)) collect(nested, level + 1);
+        };
+        collect(child, depth);
+        if (!path.startsWith("mcpServers."))
+          secretReferences.push(
+            `${sourceLabel(path)}: key present: requires explicit import into the credential store; use Provider login → API key → Save API key separately`,
+          );
+      } else visit(child, path, depth + 1);
+    }
+  };
+  visit(root, "", 0);
+  const safe = (value: unknown): value is string =>
+    typeof value === "string" &&
+    !secretText.test(value) &&
+    !secrets.some((secret) => value.includes(secret));
+  const proposal = (field: string, value: unknown) => {
+    if (safe(value))
+      mapped.push(`${field} → ${value} (preview only; configure separately, not imported)`);
+    else unsupported.push(`${field}: invalid or credential-bearing value omitted`);
+  };
+  if (Object.hasOwn(root, "model")) {
+    known.add("model");
+    proposal("model", root["model"]);
+  }
+  // Structural provider options: https://opencode.ai/docs/providers/#base-url
+  if (Object.hasOwn(root, "provider")) {
+    known.add("provider");
+    for (const [id, raw] of Object.entries(record(root["provider"], "provider"))) {
+      const field = `provider.${id}`;
+      const provider = record(raw, "provider definition");
+      for (const [key, value] of Object.entries(provider)) {
+        if (key === "options") {
+          for (const [option, setting] of Object.entries(record(value, "provider options"))) {
+            const name = `${field}.options.${option}`;
+            if (option === "baseURL" && safe(setting)) {
+              try {
+                const url = new URL(setting);
+                if (
+                  !["http:", "https:"].includes(url.protocol) ||
+                  url.username ||
+                  url.password ||
+                  url.search ||
+                  url.hash
+                )
+                  throw new TypeError("private URL");
+                proposal(name, setting);
+              } catch {
+                unsupported.push(`${name}: invalid or credential-bearing URL omitted`);
+              }
+            } else if (!secretKey.test(option)) unsupported.push(name);
+          }
+        } else if (!secretKey.test(key)) unsupported.push(`${field}.${key}`);
+      }
+    }
+  }
+  // These are inert review descriptions, never grants, executable hooks or active agents.
+  for (const key of ["permissions", "permission", "hooks", "agents", "agent"]) {
+    if (!Object.hasOwn(root, key)) continue;
+    known.add(key);
+    const values = record(root[key], key);
+    for (const [name, value] of Object.entries(values)) {
+      const field = `${key}.${name}`;
+      const kind =
+        key === "hooks"
+          ? "hook (never executed)"
+          : key.startsWith("agent")
+            ? "agent definition"
+            : "permission request (not a grant)";
+      mapped.push(`${field} → inactive ${kind}; configure separately`);
+      if (key === "permissions" && Array.isArray(value)) {
+        for (const [index, item] of value.entries()) proposal(`${field}.${index}`, item);
+        continue;
+      }
+      if (value && typeof value === "object") {
+        for (const [nested, setting] of Object.entries(value)) {
+          if (key !== "hooks" && ["model", "description", "prompt"].includes(nested))
+            proposal(`${field}.${nested}`, setting);
+          else unsupported.push(`${field}.${nested}`);
+        }
+      } else if (key === "permission" && ["allow", "ask", "deny"].includes(String(value)))
+        proposal(field, value);
+      else unsupported.push(`${field}: source value not imported`);
+    }
+  }
+  for (const key of Object.keys(root))
+    if (secretKey.test(key) || key === "env" || key === "headers") known.add(key);
+  return { known, secrets };
 }
 async function readSource(path: string): Promise<string> {
   let info;
@@ -99,12 +207,20 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
       throw new TypeError("source JSON: fix JSON syntax in a separate copy, then preview again.");
     }
     const root = record(decoded, "source");
-    const configs = record(root["mcpServers"], "mcpServers");
+    const { known, secrets } = previewSettings(root, mapped, unsupported, secretReferences);
+    const configs = Object.hasOwn(root, "mcpServers")
+      ? record(root["mcpServers"], "mcpServers")
+      : {};
     if (Object.keys(configs).length > 128)
       throw new TypeError("mcpServers: keep at most 128 servers.");
-    for (const key of Object.keys(root)) if (key !== "mcpServers") unsupported.push(key);
+    for (const key of Object.keys(root)) if (!known.has(key)) unsupported.push(key);
+    // Unknown values and field names can themselves contain credentials.
+    const scrub = (text: string, reference: boolean) => {
+      for (const secret of secrets) text = text.replaceAll(secret, "[credential omitted]");
+      return reference ? text : redactSensitiveText(text).value;
+    };
     for (const [id, raw] of Object.entries(configs)) {
-      const field = `mcpServers.${id}`;
+      const field = sourceLabel(`mcpServers.${id}`);
       const config = record(raw, field);
       const privateValues = Object.entries(config).flatMap(([key, value]) =>
         key === "env" || key === "headers"
@@ -119,14 +235,19 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
       for (const [key, value] of Object.entries(config)) {
         if (key === "env" || key === "headers") {
           for (const reference of Object.keys(record(value, `${field}.${key}`)))
-            secretReferences.push(`${field}.${key}.${reference}: referenced only, never imported`);
+            secretReferences.push(
+              `${sourceLabel(`${field}.${key}.${reference}`)}: referenced only, never imported`,
+            );
         } else if (secretKey.test(key))
-          secretReferences.push(`${field}.${key}: referenced only, never imported`);
+          secretReferences.push(
+            `${sourceLabel(`${field}.${key}`)}: referenced only, never imported`,
+          );
         else if (!["command", "args", "url"].includes(key)) unsupported.push(`${field}.${key}`);
         if (["command", "args", "url"].includes(key)) {
           const encoded = JSON.stringify(value);
           if (
             secretText.test(encoded) ||
+            secrets.some((secret) => encoded.includes(secret)) ||
             privateValues.some((secret) => encoded.includes(secret)) ||
             (key === "args" &&
               Array.isArray(value) &&
@@ -164,6 +285,9 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
         );
       }
     }
+    for (const list of [mapped, unsupported, secretReferences])
+      for (const [index, text] of list.entries())
+        list[index] = scrub(text, list === secretReferences);
   } else {
     instructions(await readSource(path), "instruction file");
   }

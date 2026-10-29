@@ -337,7 +337,7 @@ export function createOnboarding(options: {
                   {button("Import file", () => importFile())}
                   {button("Preview external configuration", () => importFile(true))}
                   {paragraph(
-                    "External formats: instruction text file, MCP JSON (mcpServers), or skills directory. Skill text is copied into instructions; scripts and assets are unsupported. Secrets are referenced, never copied.",
+                    "Choose an instruction text file, settings JSON or skills directory. JSON provider/model settings, permission requests, hooks and agents are inert review proposals only: configure separately. Instructions and disabled MCP definitions can be copied. Scripts/assets are unsupported; credentials require separate explicit import through Provider login.",
                   )}
                 </>
               )}

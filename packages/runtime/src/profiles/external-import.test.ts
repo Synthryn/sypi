@@ -1,4 +1,5 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -32,8 +33,12 @@ it("offline format fixtures preview independent instructions skills and disabled
       ["local", false],
       ["remote", false],
     ]);
-    expect(preview.mapped).toHaveLength(2);
-    expect(preview.unsupported).toEqual(["hooks", "mcpServers.local.extra"]);
+    expect(preview.mapped).toHaveLength(3);
+    expect(preview.mapped[0]).toContain("inactive hook (never executed)");
+    expect(preview.unsupported).toEqual([
+      "hooks.command: source value not imported",
+      "mcpServers.local.extra",
+    ]);
     expect(preview.secretReferences).toEqual([
       "mcpServers.local.env.API_KEY: referenced only, never imported",
       "mcpServers.remote.headers.Authorization: referenced only, never imported",
@@ -114,6 +119,123 @@ it("distinguishes oversized and unreadable sources from malformed JSON", async (
     await expect(previewExternalImport(file)).rejects.toThrow("readable");
     await writeFile(file, "{");
     await expect(previewExternalImport(file)).rejects.toThrow("fix JSON syntax");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("previews selected structural settings without activating authority or exposing credentials", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-settings-preview-"));
+  try {
+    const selected = join(root, "selected.json");
+    const other = join(root, "other.json");
+    await writeFile(other, JSON.stringify({ model: "unselected-model" }));
+    const source = JSON.stringify({
+      model: "example/small",
+      provider: {
+        example: {
+          options: {
+            baseURL: "https://example.invalid/v1",
+            apiKey: "synthetic-private-value",
+            extra: true,
+          },
+          models: { small: {} },
+        },
+      },
+      permission: { bash: "ask", edit: { "*": "deny" } },
+      permissions: { allow: ["Read"], deny: ["Write"] },
+      agents: { helper: { description: "Read-only helper" } },
+      hooks: { BeforeTool: [{ command: `touch ${join(root, "must-not-exist")}` }] },
+      agent: {
+        reader: { model: "example/small", prompt: "Read carefully.", tools: { write: false } },
+      },
+      apiKey: "synthetic-private-value",
+      unknown: { nested: true },
+      version: 999,
+    });
+    await writeFile(selected, source);
+    const before = await stat(selected);
+    const preview = await previewExternalImport(selected);
+    const encoded = JSON.stringify(preview);
+    expect(encoded).not.toContain("synthetic-private-value");
+    expect(encoded).not.toContain("unselected-model");
+    expect(encoded).not.toContain("touch ");
+    expect(preview.mapped).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("model → example/small"),
+        expect.stringContaining("provider.example.options.baseURL → https://example.invalid/v1"),
+        expect.stringContaining("permission.bash → ask"),
+        expect.stringContaining("permission request (not a grant)"),
+        expect.stringContaining("hook (never executed)"),
+        expect.stringContaining("agent.reader.prompt → Read carefully."),
+        expect.stringContaining("permissions.allow.0 → Read"),
+        expect.stringContaining("permissions.deny.0 → Write"),
+        expect.stringContaining("agents.helper.description → Read-only helper"),
+      ]),
+    );
+    expect(preview.unsupported).toEqual(
+      expect.arrayContaining([
+        "provider.example.options.extra",
+        "provider.example.models",
+        "permission.edit.*",
+        "hooks.BeforeTool.0",
+        "agent.reader.tools",
+        "unknown",
+        "version",
+      ]),
+    );
+    expect(preview.secretReferences).toEqual([
+      "provider.example.options.apiKey: key present: requires explicit import into the credential store; use Provider login → API key → Save API key separately",
+      "apiKey: key present: requires explicit import into the credential store; use Provider login → API key → Save API key separately",
+    ]);
+    expect(preview.document.instructions.text).toBe("");
+    expect(preview.servers).toEqual([]);
+    const after = await stat(selected);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+    expect(after.mode).toBe(before.mode);
+    expect(
+      createHash("sha256")
+        .update(await readFile(selected))
+        .digest("hex"),
+    ).toBe(createHash("sha256").update(source).digest("hex"));
+    await expect(stat(join(root, "must-not-exist"))).rejects.toMatchObject({ code: "ENOENT" });
+    const alias = join(root, "alias.json");
+    await symlink(selected, alias);
+    await expect(previewExternalImport(alias)).rejects.toThrow("not a symbolic link");
+    await writeFile(selected, JSON.stringify({ provider: [] }));
+    await expect(previewExternalImport(selected)).rejects.toThrow("provider: use a JSON object");
+    await writeFile(selected, JSON.stringify({ future: { model: "do-not-guess" }, version: 999 }));
+    const unknown = await previewExternalImport(selected);
+    expect(unknown.mapped).toEqual([]);
+    expect(unknown.unsupported).toEqual(["future", "version"]);
+    await writeFile(
+      selected,
+      JSON.stringify({
+        model: "synthetic-private-value",
+        provider: {
+          example: {
+            options: {
+              baseURL: "https://example.invalid/v1?auth=opaque",
+              apiKey: "synthetic-private-value",
+            },
+          },
+        },
+        hooks: { event: { command: "synthetic-private-value" } },
+      }),
+    );
+    const privatePreview = await previewExternalImport(selected);
+    expect(JSON.stringify(privatePreview)).not.toContain("synthetic-private-value");
+    expect(JSON.stringify(privatePreview)).not.toContain("auth=opaque");
+    expect(privatePreview.unsupported).toContain(
+      "model: invalid or credential-bearing value omitted",
+    );
+    expect(privatePreview.unsupported).toContain(
+      "provider.example.options.baseURL: invalid or credential-bearing URL omitted",
+    );
+    let deep: unknown = {};
+    for (let index = 0; index < 34; index++) deep = { nested: deep };
+    await writeFile(selected, JSON.stringify(deep));
+    await expect(previewExternalImport(selected)).rejects.toThrow("at most 32 levels");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
