@@ -128,8 +128,10 @@ invoke plugins or retain callback/action handles; disabling or removing a packag
 withdraws its live controls but not its saved content. The generic TUI transcript
 shows these entries as saved plugin output. Per session, the latest 32 publications
 are retained, each capped at 4096 characters (with a truncation marker); older
-publications fall out of this bounded display history. Existing records from before
-this capture path are not reconstructed by executing a plugin.
+publications fall out of this bounded display history. Saved publications are
+grouped before the independently bounded latest 32 conversation entries, so
+publication volume cannot hide recent user, assistant or tool messages.
+Existing records from before this capture path are not reconstructed by executing a plugin.
 Unknown or malformed saved display records are ignored rather than interpreted as
 live contributions; private-file ownership and access checks still apply.
 

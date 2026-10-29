@@ -2143,31 +2143,32 @@ export async function startPrivateRuntimeApplication(
     );
     return {
       ...snapshot,
-      transcript: snapshot.transcript
-        .flatMap((entry) => {
-          if (entry.kind !== "assistant" || !entry.id.startsWith("assistant-")) return [entry];
-          const submissionId = entry.id.slice("assistant-".length);
-          const scope = visibleTranscriptEntries(
-            session.profile.id,
-            viewStore.loadSessionView(session.identity),
-            new Set(session.projection.submissions.map((item) => item.submissionId)),
-            startupRecovery.get(session.profile.id),
-          ).find((item) => item.scope.submissionId === submissionId)?.scope;
-          return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
-        })
-        .concat(
-          viewStore
-            .loadContributions(session.identity)
-            .filter((item) => item.profileId === session.profile.id)
-            .map((item) => ({
-              id: `plugin-${item.deliveryId}`,
-              kind: "tool" as const,
-              status: "completed" as const,
-              title: `plugin · ${item.pluginId}@${item.packageVersion} (saved)`,
-              content: item.content,
-            })),
-        )
-        .slice(-MAX_HISTORY_ENTRIES),
+      // Saved publications have their own bound and cannot evict the conversation window.
+      transcript: [
+        ...viewStore
+          .loadContributions(session.identity)
+          .filter((item) => item.profileId === session.profile.id)
+          .map((item) => ({
+            id: `plugin-${item.deliveryId}`,
+            kind: "tool" as const,
+            status: "completed" as const,
+            title: `plugin · ${item.pluginId}@${item.packageVersion} (saved)`,
+            content: item.content,
+          })),
+        ...snapshot.transcript
+          .flatMap((entry) => {
+            if (entry.kind !== "assistant" || !entry.id.startsWith("assistant-")) return [entry];
+            const submissionId = entry.id.slice("assistant-".length);
+            const scope = visibleTranscriptEntries(
+              session.profile.id,
+              viewStore.loadSessionView(session.identity),
+              new Set(session.projection.submissions.map((item) => item.submissionId)),
+              startupRecovery.get(session.profile.id),
+            ).find((item) => item.scope.submissionId === submissionId)?.scope;
+            return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
+          })
+          .slice(-MAX_HISTORY_ENTRIES),
+      ],
       ...(onboarding ? { onboarding } : {}),
       ...(snapshot.savedSidebar.state.status !== "unavailable" &&
       catalog.loadProfile(session.profile.id)?.status === "available"
