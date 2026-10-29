@@ -147,6 +147,14 @@ for (const presentationMode of ["full", "minimal"] as const) {
       assert.match(renderer.screen.captureText(), /first package review/u);
       assert.match(renderer.screen.captureText(), /second package review/u);
       assert.equal(invoked.length, 0);
+      // Dismissing the picker returns focus to the composer that submitted the command.
+      assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
+      await renderer.user.idle();
+      renderer.screen.assertFocus(
+        renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
+      );
+      await click("button", "send");
+      assert.match(renderer.screen.captureText(), /second package review/u);
       await click("listitem", "review · fixture/second");
       assert.deepEqual(
         invoked.map((entry) => entry.command),

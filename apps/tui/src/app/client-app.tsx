@@ -1029,7 +1029,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         (entry) => entry.label.toLowerCase() === name.toLowerCase(),
       );
       if (commands.length === 1) commands[0]?.navigate(match?.[2]);
-      else showGlobalSearch(undefined, `/${name}`, match?.[2]);
+      // Typed in the composer, so Escape from the picker returns there.
+      else showGlobalSearch(undefined, `/${name}`, match?.[2], shell.composerId);
       return true;
     },
   );
@@ -3065,6 +3066,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     input?: UIActionContext,
     initialQuery?: string,
     commandText?: string,
+    returnFocusId?: string,
   ): void {
     if (
       (initialQuery === undefined &&
@@ -3131,7 +3133,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       });
       unsubscribeGlobalSearch = globalSearch.source.subscribe(invalidate);
     }
-    globalSearch.open(initialQuery, commandText, input?.nodeId);
+    globalSearch.open(initialQuery, commandText, input?.nodeId ?? returnFocusId);
     invalidate();
   }
 
