@@ -32,10 +32,11 @@ function collectSecrets(root: Record<string, unknown>): string[] {
     if (typeof value === "string") {
       if (sensitive) {
         add(value);
-        const credential = /^[A-Za-z][A-Za-z0-9_-]*\s+(\S+)$/u.exec(value)?.[1];
+        const normalized = value.trim().replace(/\s+/gu, " ");
+        const credential = /^[A-Za-z][A-Za-z0-9_-]*\s+(\S+)$/u.exec(normalized)?.[1];
         if (credential) {
           add(credential);
-          if (/^Basic\s/iu.test(value)) {
+          if (/^Basic\s/iu.test(normalized)) {
             const decoded = Buffer.from(credential, "base64").toString("utf8");
             const colon = decoded.indexOf(":");
             if (colon >= 0) {
@@ -78,6 +79,14 @@ function collectSecrets(root: Record<string, unknown>): string[] {
 function scrubSecrets(text: string, secrets: readonly string[], reference = false): string {
   for (const secret of secrets) text = text.replaceAll(secret, "[credential omitted]");
   return reference ? text : redactSensitiveText(text).value;
+}
+
+function containsSecret(value: unknown, secrets: readonly string[]): boolean {
+  if (typeof value === "string")
+    return secretText.test(value) || secrets.some((secret) => value.includes(secret));
+  if (value && typeof value === "object")
+    return Object.values(value).some((child) => containsSecret(child, secrets));
+  return false;
 }
 
 function previewSettings(
@@ -191,7 +200,10 @@ async function readSource(path: string): Promise<string> {
     throw new TypeError("source: choose a regular UTF-8 file at most 1 MiB, not a symbolic link.");
   let file;
   try {
-    file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    file = await open(
+      path,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+    );
   } catch {
     throw new TypeError("source: choose a readable regular UTF-8 file.");
   }
@@ -291,15 +303,6 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
           continue;
         }
         const config = record(raw, field);
-        const privateValues = Object.entries(config).flatMap(([key, value]) =>
-          key === "env" || key === "headers"
-            ? Object.values(record(value, `${field}.${key}`)).filter(
-                (item): item is string => typeof item === "string" && item.length > 0,
-              )
-            : secretKey.test(key) && typeof value === "string" && value.length > 0
-              ? [value]
-              : [],
-        );
         let sensitive = false;
         for (const [key, value] of Object.entries(config)) {
           if (key === "env" || key === "headers") {
@@ -313,11 +316,8 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
             );
           else if (!["command", "args", "url"].includes(key)) unsupported.push(`${field}.${key}`);
           if (["command", "args", "url"].includes(key)) {
-            const encoded = JSON.stringify(value);
             if (
-              secretText.test(encoded) ||
-              secrets.some((secret) => encoded.includes(secret)) ||
-              privateValues.some((secret) => encoded.includes(secret)) ||
+              containsSecret(value, secrets) ||
               (key === "args" &&
                 Array.isArray(value) &&
                 value.some((arg: unknown) => typeof arg === "string" && secretKey.test(arg)))

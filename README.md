@@ -1480,9 +1480,11 @@ prose contains no unknown secret. Only independent instruction text and disabled
 MCP definitions are copied; skills become instruction text, without scripts,
 assets or permission grants. Cancel leaves the current draft untouched.
 Structured header, environment and URL credentials are also omitted when their
-components appear in another setting or server identifier; malformed-setting
+components appear in another setting or server identifier, including JSON-escaped
+transport strings and whitespace-padded authorization headers; malformed-setting
 diagnostics are sanitized. Selected files must remain the same regular file
-when opened, and reads are capped at 1 MiB even if the file grows during preview.
+when opened; replacement FIFOs are rejected without waiting for a writer, and
+reads are capped at 1 MiB even if the file grows during preview.
 
 For an HTTPS server, enter a bearer token in the masked **HTTPS bearer token**
 field and choose **Save token** to set or replace it. Blank input does not remove

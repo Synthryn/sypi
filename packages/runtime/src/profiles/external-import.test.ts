@@ -1,3 +1,6 @@
+import { constants } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import * as fs from "node:fs/promises";
 import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -252,10 +255,17 @@ it("omits structured credential components while preserving harmless proposals",
     const file = join(root, "settings.json");
     for (const settings of [
       { headers: { Authorization: "Bearer opaque-client-value" } },
+      { headers: { Authorization: "Bearer opaque-client-value " } },
+      { headers: { Authorization: " \tBearer \t  opaque-client-value \r\n" } },
       { headers: { Authorization: "Custom opaque-client-value" } },
       {
         headers: {
           Authorization: `Basic ${Buffer.from("reader:opaque-client-value").toString("base64")}`,
+        },
+      },
+      {
+        headers: {
+          Authorization: ` \tBasic \t ${Buffer.from("reader:opaque-client-value").toString("base64")} \r\n`,
         },
       },
       { env: { AUTH: "Bearer opaque-client-value" } },
@@ -289,6 +299,52 @@ it("omits structured credential components while preserving harmless proposals",
         "agents.helper.model → example/small (preview only; configure separately, not imported)",
       );
       expect(preview.servers.map((server) => server.id)).toEqual(["safe"]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("omits decoded escaped credentials from MCP transports and preserves harmless servers", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-escaped-components-"));
+  try {
+    const file = join(root, "settings.json");
+    for (const secret of [
+      "opaque\\client\\value",
+      'opaque"client"value',
+      "opaque\nclient\tvalue",
+    ]) {
+      await writeFile(
+        file,
+        JSON.stringify({
+          apiKey: secret,
+          mcpServers: {
+            safe: { command: "/usr/bin/example", args: ["--read-only"] },
+            exact: { command: "/usr/bin/example", args: [secret] },
+            substring: { command: "/usr/bin/example", args: [`prefix-${secret}-suffix`] },
+          },
+        }),
+      );
+      const preview = await previewExternalImport(file);
+      expect(preview.servers).toEqual([
+        expect.objectContaining({
+          id: "safe",
+          transport: { kind: "stdio", command: "/usr/bin/example", argv: ["--read-only"] },
+        }),
+      ]);
+      const strings: string[] = [];
+      const collectStrings = (value: unknown) => {
+        if (typeof value === "string") strings.push(value);
+        else if (value && typeof value === "object") Object.values(value).forEach(collectStrings);
+      };
+      collectStrings(preview);
+      expect(strings).not.toEqual(expect.arrayContaining([expect.stringContaining(secret)]));
+      expect(preview.secretReferences).toContain(
+        "mcpServers.exact: secret-like transport omitted; configure it separately",
+      );
+      expect(preview.secretReferences).toContain(
+        "mcpServers.substring: secret-like transport omitted; configure it separately",
+      );
     }
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -366,6 +422,54 @@ it("refuses source replacement between inspection and opening", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it.skipIf(process.platform === "win32")(
+  "promptly refuses a writerless FIFO swapped in after source inspection",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "sypi-source-fifo-"));
+    const file = join(root, "instructions.md");
+    const originalLstat = fs.lstat;
+    const originalOpen = fs.open;
+    const deadline = new AbortController();
+    let pending: Promise<unknown> | undefined;
+    let swapped = false;
+    let inspections = 0;
+    const spy = vi.spyOn(fs, "lstat").mockImplementation(async (...args) => {
+      const info = await originalLstat(...args);
+      if (args[0] === file && ++inspections === 2) {
+        await rm(file);
+        execFileSync("mkfifo", [file], { timeout: 1_000 });
+        swapped = true;
+      }
+      return info;
+    });
+    try {
+      await writeFile(file, "Original text");
+      pending = previewExternalImport(file).then(
+        () => "accepted",
+        (error: unknown) => error,
+      );
+      // A real deadline detects an OS open blocked on a writerless FIFO.
+      const result = await Promise.race([
+        pending,
+        delay(1_000, "timeout", { signal: deadline.signal }),
+      ]);
+      expect(swapped).toBe(true);
+      expect(result).toBeInstanceOf(TypeError);
+      expect((result as Error).message).toContain("unchanged regular UTF-8 file");
+    } finally {
+      deadline.abort();
+      spy.mockRestore();
+      // Release a blocking reader on regression so the failed test leaves no pending I/O.
+      if (swapped) {
+        const rescue = await originalOpen(file, constants.O_RDWR | constants.O_NONBLOCK);
+        await pending;
+        await rescue.close();
+      }
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 it("caps handle reads when a source grows after handle inspection", async () => {
   const root = await mkdtemp(join(tmpdir(), "sypi-source-growth-"));
