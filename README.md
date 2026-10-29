@@ -251,7 +251,10 @@ are not imported. Absolute-command and HTTP(S) MCP definitions are copied into
 profile-scoped settings **disabled**; review and enable them separately in MCP
 Settings. Environment variables, headers, credentials and credential-bearing
 URLs are not imported. Common credential assignments (including refresh tokens)
-and recognized provider keys are omitted before preview and import. External
+and recognized provider keys are omitted before preview and import. Collected
+credentials also block matching MCP transports, server identifiers and setting
+proposals after trimming and collapsing whitespace. Values shorter than eight
+characters match only exactly; longer credentials also match within a value. External
 previews also pass the runtime's selected-credential check, including MCP transport
 fields, before display and again before committing the imported profile. Arbitrary
 prose cannot be certified secret-free: review before confirming. Other settings, hooks and permissions are reported unsupported,

@@ -16,6 +16,7 @@ export interface ExternalImportPreview {
 const secretKey = /(?:key|token|secret|password|authorization|credential)/iu;
 const secretText = { test: (text: string) => redactSensitiveText(text).changed };
 const sourceLabel = (field: string) => redactSensitiveText(field).value;
+const normalizeSecret = (value: string) => value.trim().replace(/\s+/gu, " ");
 function record(value: unknown, field: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new TypeError(`${field}: use a JSON object.`);
@@ -26,13 +27,15 @@ function collectSecrets(root: Record<string, unknown>): string[] {
   const secrets = new Set<string>();
   const add = (value: string) => {
     if (value) secrets.add(value);
+    const normalized = normalizeSecret(value);
+    if (normalized) secrets.add(normalized);
   };
   const visit = (value: unknown, sensitive: boolean, depth: number) => {
     if (depth > 32) throw new TypeError("source JSON: keep nesting at most 32 levels.");
     if (typeof value === "string") {
       if (sensitive) {
         add(value);
-        const normalized = value.trim().replace(/\s+/gu, " ");
+        const normalized = normalizeSecret(value);
         const credential = /^[A-Za-z][A-Za-z0-9_-]*\s+(\S+)$/u.exec(normalized)?.[1];
         if (credential) {
           add(credential);
@@ -77,13 +80,22 @@ function collectSecrets(root: Record<string, unknown>): string[] {
 }
 
 function scrubSecrets(text: string, secrets: readonly string[], reference = false): string {
-  for (const secret of secrets) text = text.replaceAll(secret, "[credential omitted]");
+  for (const secret of secrets)
+    if (secret.length >= 8) text = text.replaceAll(secret, "[credential omitted]");
+    else if (normalizeSecret(text) === secret) text = "[credential omitted]";
   return reference ? text : redactSensitiveText(text).value;
 }
 
 function containsSecret(value: unknown, secrets: readonly string[]): boolean {
-  if (typeof value === "string")
-    return secretText.test(value) || secrets.some((secret) => value.includes(secret));
+  if (typeof value === "string") {
+    const normalized = normalizeSecret(value);
+    return (
+      secretText.test(value) ||
+      secrets.some(
+        (secret) => normalized === secret || (secret.length >= 8 && normalized.includes(secret)),
+      )
+    );
+  }
   if (value && typeof value === "object")
     return Object.values(value).some((child) => containsSecret(child, secrets));
   return false;
@@ -112,9 +124,7 @@ function previewSettings(
   };
   visit(root, "", 0);
   const safe = (value: unknown): value is string =>
-    typeof value === "string" &&
-    !secretText.test(value) &&
-    !secrets.some((secret) => value.includes(secret));
+    typeof value === "string" && !containsSecret(value, secrets);
   const proposal = (field: string, value: unknown) => {
     if (safe(value))
       mapped.push(`${field} → ${value} (preview only; configure separately, not imported)`);
@@ -297,8 +307,11 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
         throw new TypeError("mcpServers: keep at most 128 servers.");
       for (const key of Object.keys(root)) if (!known.has(key)) unsupported.push(key);
       for (const [id, raw] of Object.entries(configs)) {
-        const field = scrubSecrets(`mcpServers.${id}`, secrets);
-        if (secretText.test(id) || secrets.some((secret) => id.includes(secret))) {
+        const privateId = containsSecret(id, secrets);
+        const field = privateId
+          ? "mcpServers.[credential omitted]"
+          : scrubSecrets(`mcpServers.${id}`, secrets);
+        if (privateId) {
           secretReferences.push(`${field}: credential-bearing server identifier omitted`);
           continue;
         }

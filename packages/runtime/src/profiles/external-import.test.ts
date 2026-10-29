@@ -258,6 +258,7 @@ it("omits structured credential components while preserving harmless proposals",
       { headers: { Authorization: "Bearer opaque-client-value " } },
       { headers: { Authorization: " \tBearer \t  opaque-client-value \r\n" } },
       { headers: { Authorization: "Custom opaque-client-value" } },
+      { headers: { "X-API-Key": " opaque-client-value " } },
       {
         headers: {
           Authorization: `Basic ${Buffer.from("reader:opaque-client-value").toString("base64")}`,
@@ -286,6 +287,7 @@ it("omits structured credential components while preserving harmless proposals",
           mcpServers: {
             safe: { command: "/usr/bin/example", args: ["--read-only"] },
             unsafe: { command: "/usr/bin/example", args: ["opaque-client-value"] },
+            "opaque-client-value": { command: "/usr/bin/example" },
           },
         }),
       );
@@ -299,6 +301,49 @@ it("omits structured credential components while preserving harmless proposals",
         "agents.helper.model → example/small (preview only; configure separately, not imported)",
       );
       expect(preview.servers.map((server) => server.id)).toEqual(["safe"]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("matches short collected secrets exactly without rejecting harmless substrings", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-short-components-"));
+  try {
+    const file = join(root, "settings.json");
+    for (const secret of ["1", "tiny"]) {
+      await writeFile(
+        file,
+        JSON.stringify({
+          env: { DEBUG: secret },
+          model: `example/model-${secret}`,
+          agents: { helper: { description: ` \t${secret}\r\n` } },
+          mcpServers: {
+            [`server-${secret}`]: { command: "/usr/bin/example", args: ["--port", "1234"] },
+            [secret]: { command: "/usr/bin/example" },
+            exact: { command: "/usr/bin/example", args: [` \t${secret}\r\n`] },
+          },
+        }),
+      );
+      const preview = await previewExternalImport(file);
+      expect(preview.servers).toEqual([
+        expect.objectContaining({
+          id: `server-${secret}`,
+          transport: { kind: "stdio", command: "/usr/bin/example", argv: ["--port", "1234"] },
+        }),
+      ]);
+      expect(preview.mapped).toContain(
+        `model → example/model-${secret} (preview only; configure separately, not imported)`,
+      );
+      expect(preview.unsupported).toContain(
+        "agents.helper.description: invalid or credential-bearing value omitted",
+      );
+      expect(preview.secretReferences).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining("credential-bearing server identifier omitted"),
+          "mcpServers.exact: secret-like transport omitted; configure it separately",
+        ]),
+      );
     }
   } finally {
     await rm(root, { recursive: true, force: true });
