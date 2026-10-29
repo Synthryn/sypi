@@ -757,6 +757,8 @@ it.each(["drain", "cancel"] as const)(
               params["origin"] as string,
               params["packageId"] as string,
               params["mode"] as "drain" | "cancel",
+              "user",
+              "profile",
             );
           throw new Error(`unexpected method ${method}`);
         });
@@ -834,6 +836,15 @@ it.each(["drain", "cancel"] as const)(
             }),
           );
           expect((await peer.listPlugins()).packages[0]?.update?.runs).toBeGreaterThan(0);
+          await expect(
+            management.settleUpdate("fixture", "managed", "cancel", "other", "profile"),
+          ).rejects.toThrow("attachment");
+          await expect(
+            management.settleUpdate("fixture", "managed", "cancel", "user", "other"),
+          ).rejects.toThrow("profile");
+          const staged = await management.review("other", artifact.artifactPath, artifact.sha256);
+          expect(staged.reviewId).toBeTypeOf("string");
+          expect(management.list().packages[0]?.update?.state).toBe("draining");
           expect(activated).toBe(false);
           let settled = false;
           const settling = peer.settlePluginUpdate("fixture", "managed", mode).then(() => {
@@ -881,6 +892,211 @@ it.each(["drain", "cancel"] as const)(
   },
   15000,
 );
+
+it("staging another review cannot hide a draining update", async () => {
+  await managedFixture(async ({ management, profiles, artifactPath, sha256, replacement }) => {
+    profiles.splice(1);
+    const first = await management.review("user", artifactPath, sha256);
+    await management.approve("user", first.reviewId, "profile");
+    const artifact = replacement("managed", { schema: 1, concurrentGenerationWrites: false });
+    const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+    const barrier = new EventEmitter();
+    const released = once(barrier, "release");
+    const shutdown = Object.getOwnPropertyDescriptor(ProcessPluginHost.prototype, "shutdown")
+      ?.value as ProcessPluginHost["shutdown"];
+    const stopping = vi
+      .spyOn(ProcessPluginHost.prototype, "shutdown")
+      .mockImplementation(async function (this: ProcessPluginHost, ...args) {
+        barrier.emit("entered");
+        await released;
+        return shutdown.apply(this, args);
+      });
+    const entered = once(barrier, "entered");
+    const approval = management.approve("user", review.reviewId, "profile");
+    await entered;
+    try {
+      await management.review("other", artifact.artifactPath, artifact.sha256);
+      expect(management.list().packages[0]?.update?.state).toBe("draining");
+    } finally {
+      barrier.emit("release");
+      await approval;
+      stopping.mockRestore();
+    }
+  });
+});
+
+it.each(["archive", "readiness"] as const)(
+  "post-drain %s refusal preserves the selected revision and restores usable bindings",
+  async (failure) => {
+    await managedFixture(
+      async ({ management, runtime, profiles, artifactPath, sha256, replacement }) => {
+        profiles.splice(1);
+        const first = await management.review("user", artifactPath, sha256);
+        await management.approve("user", first.reviewId, "profile");
+        await management.setEnabled("fixture", "managed", "project", true);
+        const original = runtime.generations.current().bindings[0];
+        if (!original) throw new Error("original binding missing");
+        const generation = management.list().generation;
+        const artifact = replacement("managed", { schema: 1, concurrentGenerationWrites: false });
+        const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+        const start = ProcessPluginHost.start.bind(ProcessPluginHost);
+        const startup = vi
+          .spyOn(ProcessPluginHost, "start")
+          .mockImplementation((input) =>
+            input.instance.package.digest === artifact.sha256
+              ? Promise.reject(new Error("replacement readiness refused"))
+              : start(input),
+          );
+        if (failure === "archive") writeFileSync(artifact.artifactPath, "tampered");
+        const profile = profiles[0];
+        if (!profile) throw new Error("profile missing");
+        profile.configRevision = "later-config";
+        profile.config = { later: true };
+        try {
+          await expect(management.approve("user", review.reviewId, "profile")).rejects.toThrow(
+            failure === "archive" ? "artifact digest mismatch" : "replacement readiness refused",
+          );
+          expect(management.list().generation).toBe(generation);
+          expect(runtime.generations.current().graph.revision).toBe(generation);
+          expect(runtime.generations.current().bindings[0]).toMatchObject({
+            config: original.config,
+            instance: {
+              profileId: original.instance.profileId,
+              configRevision: original.instance.configRevision,
+            },
+          });
+          expect(management.list().packages[0]).toMatchObject({
+            binding: { sha256 },
+            state: "active",
+            update: { state: "refused" },
+          });
+          expect(runtime.dispatcher.discover("profile")).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ descriptor: expect.objectContaining({ kind: "command" }) }),
+            ]),
+          );
+        } finally {
+          startup.mockRestore();
+        }
+      },
+    );
+  },
+);
+
+it("published update cleanup failure stays committed without restoration", async () => {
+  await managedFixture(
+    async ({ management, runtime, profiles, artifactPath, sha256, replacement }) => {
+      profiles.splice(1);
+      const first = await management.review("user", artifactPath, sha256);
+      await management.approve("user", first.reviewId, "profile");
+      const before = management.list().generation;
+      const artifact = replacement("managed", { schema: 1, concurrentGenerationWrites: false });
+      const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+      const commit = Object.getOwnPropertyDescriptor(InstallReceiptStore.prototype, "commit")
+        ?.value as InstallReceiptStore["commit"];
+      const publication = vi
+        .spyOn(InstallReceiptStore.prototype, "commit")
+        .mockImplementation(function (this: InstallReceiptStore, ...args) {
+          commit.apply(this, args);
+          throw new Error("committed cleanup failure");
+        });
+      try {
+        await expect(management.approve("user", review.reviewId, "profile")).rejects.toThrow(
+          "cleanup",
+        );
+        expect(management.list().generation).not.toBe(before);
+        expect(management.list().packages[0]).toMatchObject({
+          binding: { sha256: artifact.sha256 },
+          state: "active",
+          update: { state: "done", reason: "committed cleanup failure" },
+        });
+        expect(runtime.generations.current().graph.revision).toBe(management.list().generation);
+        const peer = pluginManagementMethods(async () => management.list());
+        expect((await peer.listPlugins()).packages[0]?.update).toMatchObject({
+          state: "done",
+          reason: "committed cleanup failure",
+        });
+      } finally {
+        publication.mockRestore();
+      }
+    },
+  );
+});
+
+it("pre-drain preserves standalone observer writes and already queued deliveries", async () => {
+  await managedFixture(
+    async ({
+      management,
+      runtime,
+      profiles,
+      artifactPath,
+      sha256,
+      replacement,
+      stateDirectory,
+      workspace,
+    }) => {
+      profiles.splice(1);
+      const first = await management.review("user", artifactPath, sha256);
+      await management.approve("user", first.reviewId, "profile");
+      const barrier = new EventEmitter();
+      const released = once(barrier, "release");
+      const observe = Object.getOwnPropertyDescriptor(ProcessPluginHost.prototype, "observe")
+        ?.value as ProcessPluginHost["observe"];
+      const observation = vi
+        .spyOn(ProcessPluginHost.prototype, "observe")
+        .mockImplementation(async function (this: ProcessPluginHost, ...args) {
+          barrier.emit("entered");
+          await released;
+          return observe.call(this, { ...args[0], remainingMs: 1000 }, args[1]);
+        });
+      const entered = once(barrier, "entered");
+      for (const eventId of ["first-write", "queued-write"])
+        runtime.events.publish({
+          origin: { profileId: "profile", configRevision: "config", submissionId: null },
+          admittedConfig: {},
+          event: {
+            phase: "config.changed",
+            eventId,
+            revision: "1",
+            outcome: "completed",
+            relatedId: "consent-write",
+            subject: { kind: "none" },
+            context: {
+              kind: "configuration",
+              runtimeId: "runtime",
+              profileId: "profile",
+              configRevision: "config",
+            },
+          },
+        });
+      await entered;
+      const artifact = replacement("managed", { schema: 1, concurrentGenerationWrites: false });
+      const review = await management.review("user", artifact.artifactPath, artifact.sha256);
+      const approval = management.approve("user", review.reviewId, "profile");
+      try {
+        await vi.waitFor(() =>
+          expect(management.list().packages[0]?.update?.state).toBe("draining"),
+        );
+        expect(runtime.dispatcher.discover("profile")).toEqual([]);
+        barrier.emit("release");
+        await approval;
+        expect(observation).toHaveBeenCalledTimes(2);
+        const state = new PrivateEffectState(stateDirectory, workspace);
+        const values = state
+          .packageData("fixture", "managed")
+          .files.map(({ path }) => JSON.parse(readFileSync(path, "utf8")).value);
+        expect(values).toEqual(["observed", "observed"]);
+      } finally {
+        barrier.emit("release");
+        await approval.catch(() => {});
+        observation.mockRestore();
+      }
+    },
+    false,
+    false,
+    true,
+  );
+});
 
 it.each([
   { schema: 1, concurrentGenerationWrites: false, refusal: null },

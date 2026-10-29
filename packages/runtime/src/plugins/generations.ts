@@ -100,8 +100,12 @@ export class PluginGenerationRegistry {
   isPrepared(generation: string): boolean {
     return this.prepared.has(generation);
   }
-  prepare(graph: GraphRevision, bindings: readonly GenerationBinding[]): void {
-    if (this.entries.has(graph.revision) || this.prepared.has(graph.revision))
+  prepare(graph: GraphRevision, bindings: readonly GenerationBinding[], restoring = false): void {
+    if (
+      this.prepared.has(graph.revision) ||
+      (this.entries.has(graph.revision) &&
+        !(restoring && isDeepStrictEqual(this.current().graph, graph)))
+    )
       throw new Error("generation already exists");
     this.prepared.set(graph.revision, structuredClone({ graph, bindings }));
   }
@@ -169,6 +173,36 @@ export class PluginGenerationRegistry {
     const prepared = this.prepared.get(generation);
     if (!prepared) throw new Error("generation is not prepared");
     return structuredClone(prepared.bindings);
+  }
+  /** Rebind restarted executables after refusal without publishing a different selected graph. */
+  restoreBindings(graph: GraphRevision): void {
+    if (!isDeepStrictEqual(this.current().graph, graph))
+      throw new Error("restoration graph is not selected");
+    const bindings = this.preparedBindings(graph.revision);
+    const previous = this.current().bindings;
+    if (
+      bindings.length !== previous.length ||
+      bindings.some((binding, index) => {
+        const prior = previous[index];
+        return (
+          !prior ||
+          !isDeepStrictEqual(
+            {
+              ...binding,
+              instance: {
+                ...binding.instance,
+                instanceId: prior.instance.instanceId,
+                generation: prior.instance.generation,
+              },
+            },
+            prior,
+          )
+        );
+      })
+    )
+      throw new Error("restoration changed the selected binding contract");
+    this.entry(graph.revision).snapshot = structuredClone({ graph, bindings });
+    this.prepared.delete(graph.revision);
   }
 
   /** Commit must be synchronous: durable graph selection and live selection share one turn. */
@@ -239,8 +273,12 @@ export class PluginGenerationRegistry {
       );
       if (!frozen || JSON.stringify(frozen) !== JSON.stringify(descriptor)) return false;
     }
-    const snapshot =
-      this.entries.get(instance.generation)?.snapshot ?? this.prepared.get(instance.generation);
+    const prepared = this.prepared.get(instance.generation);
+    const snapshot = prepared?.bindings.some(
+      (binding) => binding.instance.instanceId === instance.instanceId,
+    )
+      ? prepared
+      : this.entries.get(instance.generation)?.snapshot;
     const binding = snapshot?.bindings.find(
       (item) =>
         item.instance.instanceId === instance.instanceId &&

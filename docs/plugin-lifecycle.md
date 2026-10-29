@@ -55,7 +55,10 @@ For an unchanged schema with either concurrent-write flag false, managed approva
 withdraws new admissions to the old package and drains its admitted work before
 stopping its hosts and fencing writers. During this gap new calls are unavailable;
 they are never routed to a stopped host. Activation then starts the replacement.
-If activation is refused the old graph remains selected and its hosts are restored.
+If activation is refused the old revision remains selected and its original profile
+and configuration bindings are restored with restarted hosts, without publishing
+another graph revision. A published update with failed cleanup is reported as
+committed (`done` with a reason), never as refused or restored.
 Private document publication (including legacy ownership attribution) holds a
 writer lease through publication. An executable can write its state directory at
 any time, so it holds a writer lease until its owned process tree is reconciled.
@@ -65,10 +68,17 @@ cleanup retains its writer ownership and blocks quiescence and new readiness unt
 cleanup is reconciled.
 `listPlugins()` reports in-memory per-package `update` progress: `staged`,
 `activating`, `draining`, `done`, or `refused` with a reason. Draining includes
-retained run and writer lease counts (runs are counted across the old generation).
+retained work-owner and writer lease counts (duplicate invocation/queued leases
+for the same owner count once across the captured old generations).
 The Plugins page allows Refresh during approval and explicit Drain / Cancel old
 work actions by keyboard or pointer. Cancel does not undo external effects or
 abandon writer cleanup; activation still waits for leases and process cleanup.
+Settlement is bound to the approving connection and profile and only targets the
+update's captured old-instance membership. Removal work cannot be settled through
+the update RPC. Further reviews do not replace a live update's progress.
+Withdrawal stops new command/view admissions and observer events, but already
+admitted callbacks and queued observer deliveries retain live-authorized writes
+until they settle; explicit permission revocation still applies.
 Progress is not persisted across restart.
 Initial installs and packages without a previous state declaration need no fence.
 

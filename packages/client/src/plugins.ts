@@ -193,7 +193,9 @@ function installed(value: unknown): InstalledPlugins {
             impactCount(item["update"]["writers"]) &&
             (item["update"]["state"] === "refused"
               ? impactText(item["update"]["reason"], 65536)
-              : item["update"]["reason"] === undefined))) &&
+              : item["update"]["reason"] === undefined ||
+                (["done", "draining"].includes(String(item["update"]["state"])) &&
+                  impactText(item["update"]["reason"], 65536))))) &&
         Array.isArray(item["remaining"]) &&
         item["remaining"].length <= 128 &&
         item["remaining"].every(

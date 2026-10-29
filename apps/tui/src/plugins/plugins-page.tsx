@@ -209,7 +209,11 @@ export function createPluginsPage(options: {
                     ...(item.update
                       ? [
                           `Update: ${item.update.state}; retained runs: ${item.update.runs}; writers: ${item.update.writers}`,
-                          ...(item.update.reason ? [`Refused: ${item.update.reason}`] : []),
+                          ...(item.update.reason
+                            ? [
+                                `${item.update.state === "refused" ? "Refused" : "Committed cleanup"}: ${item.update.reason}`,
+                              ]
+                            : []),
                         ]
                       : []),
                     ...item.remaining.map((resource) => `Remaining: ${resource}`),

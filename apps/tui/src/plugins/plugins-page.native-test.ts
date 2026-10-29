@@ -118,7 +118,7 @@ async function fixture(
         updatePlugin: (path, digest) => management.review("user", path, digest),
         approvePlugin: (reviewId) => management.approve("user", reviewId, "profile"),
         settlePluginUpdate: (origin, packageId, mode) =>
-          management.settleUpdate(origin, packageId, mode),
+          management.settleUpdate(origin, packageId, mode, "user", "profile"),
         removePlugin: (origin, packageId, mode, uninstall, purge) =>
           management.remove(origin, packageId, mode, uninstall, purge),
         setPluginEnabled: (origin, packageId, scope, enabled) => {
@@ -263,6 +263,16 @@ void test("update progress offers drain by pointer and cancellation by keyboard"
     assert.ok((await renderer.user.keyboard("Enter")).ok);
     await renderer.user.idle();
     assert.deepEqual(modes, ["drain", "cancel"]);
+    context.mock.method(management, "list", () => ({
+      ...installed,
+      packages: [
+        { ...item, update: { state: "done", runs: 0, writers: 0, reason: "cleanup failed" } },
+      ],
+    }));
+    await page.refresh();
+    await renderer.user.idle();
+    assert.match(renderer.screen.captureText(), /Committed cleanup: cleanup failed/u);
+    assert.doesNotMatch(renderer.screen.captureText(), /Refused: cleanup failed/u);
   });
 });
 void test("install review shows full access unsigned label permissions and impact", async () => {

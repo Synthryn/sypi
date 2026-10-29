@@ -168,6 +168,7 @@ export function createPluginRuntime(input: {
   const hosts = new Map<string, { host: ProcessPluginHost; instance: PluginHostInstance }>();
   const endedHosts = new WeakSet<ProcessPluginHost>();
   const disabled = new Set<string>();
+  const quiescing = new Set<string>();
   const disableFailures = new Map<string, string[]>();
   const approvingProfiles = new Map<
     string,
@@ -189,6 +190,8 @@ export function createPluginRuntime(input: {
               item.enabled,
           ),
       );
+  const admitting = (instance: PluginHostInstance) =>
+    enabled(instance) && !quiescing.has(instance.instanceId);
   const activate = () =>
     input.activate(
       store
@@ -202,7 +205,7 @@ export function createPluginRuntime(input: {
     registry,
     portableContributionMode,
     (record, occurrence) =>
-      ((enabled(occurrence.instance) && generations.selects(occurrence.instance)) ||
+      ((admitting(occurrence.instance) && generations.selects(occurrence.instance)) ||
         dispatcher.retainsPresentation(occurrence)) &&
       registry.ownedBy(record.registrationId, occurrence.instance.instanceId) &&
       generations.declares(occurrence.instance, record.descriptor),
@@ -369,7 +372,6 @@ export function createPluginRuntime(input: {
     return replacing;
   };
   let ledger: PluginHostReservationModel | undefined;
-  const updating = new Map<string, readonly string[]>();
   const retirements = new Map<string, Promise<void>>();
   const settleDrainedRetirements = () =>
     Promise.all(
@@ -470,7 +472,12 @@ export function createPluginRuntime(input: {
     );
     if (failures.length) throw new AggregateError(failures, "candidate cleanup incomplete");
   };
-  const ready = async (graph: GraphRevision, resources: ActivationResources, retainAll = true) => {
+  const ready = async (
+    graph: GraphRevision,
+    resources: ActivationResources,
+    retainAll = true,
+    restoring = false,
+  ) => {
     if (retirementFailures.size)
       throw new Error([...retirementFailures.values()].map(({ failure }) => failure).join("; "));
     // Process supervision is unused until an installed graph needs readiness.
@@ -483,63 +490,78 @@ export function createPluginRuntime(input: {
     });
     await settleDrainedRetirements();
     resources.signal.throwIfAborted();
-    const bindings: GenerationBinding[] = graph.packages
-      .filter(
-        ({ review }) =>
-          review.manifest.entry.kind === "process" &&
-          !disabled.has(packageKey(review.manifest.identity.origin, review.manifest.identity.id)),
-      )
-      .flatMap(({ review }) =>
-        input
-          .profiles()
+    const bindings: GenerationBinding[] = restoring
+      ? generations.current().bindings.map((binding) =>
+          hosts.has(binding.instance.instanceId)
+            ? binding
+            : {
+                ...binding,
+                instance: {
+                  ...binding.instance,
+                  instanceId: randomUUID(),
+                  generation: graph.revision,
+                },
+              },
+        )
+      : graph.packages
           .filter(
-            (profile) =>
-              profile.profileId ===
-                approvingProfiles.get(
-                  packageKey(review.manifest.identity.origin, review.manifest.identity.id),
-                )?.profileId ||
-              profile.packages.some(
-                (item) =>
-                  item.origin === review.manifest.identity.origin &&
-                  item.packageId === review.manifest.identity.id &&
-                  item.enabled,
+            ({ review }) =>
+              review.manifest.entry.kind === "process" &&
+              !disabled.has(
+                packageKey(review.manifest.identity.origin, review.manifest.identity.id),
               ),
           )
-          .map((profile) => ({
-            instance: {
-              runtimeId: input.runtimeId,
-              instanceId: randomUUID(),
-              profileId: profile.profileId,
-              configRevision: profile.configRevision,
-              generation: graph.revision,
-              stateNamespace: review.manifest.identity.id,
-              package: {
-                origin: review.manifest.identity.origin,
-                id: review.manifest.identity.id,
-                digest: review.sha256,
-                version: (() => {
-                  const parts = review.manifest.identity.version.split(".").map(Number);
-                  const major = parts[0],
-                    minor = parts[1],
-                    patch = parts[2];
-                  if (major === undefined || minor === undefined || patch === undefined)
-                    throw new Error("invalid package version");
-                  return { major, minor, patch };
-                })(),
-              },
-            },
-            handlers: [],
-            config: profile.config,
-          }))
-          .map(
-            (binding) =>
-              reusableBinding(
-                binding.instance.package.digest,
-                binding.instance.profileId,
-                retainAll,
-              ) ?? binding,
-          ),
-      );
+          .flatMap(({ review }) =>
+            input
+              .profiles()
+              .filter(
+                (profile) =>
+                  profile.profileId ===
+                    approvingProfiles.get(
+                      packageKey(review.manifest.identity.origin, review.manifest.identity.id),
+                    )?.profileId ||
+                  profile.packages.some(
+                    (item) =>
+                      item.origin === review.manifest.identity.origin &&
+                      item.packageId === review.manifest.identity.id &&
+                      item.enabled,
+                  ),
+              )
+              .map((profile) => ({
+                instance: {
+                  runtimeId: input.runtimeId,
+                  instanceId: randomUUID(),
+                  profileId: profile.profileId,
+                  configRevision: profile.configRevision,
+                  generation: graph.revision,
+                  stateNamespace: review.manifest.identity.id,
+                  package: {
+                    origin: review.manifest.identity.origin,
+                    id: review.manifest.identity.id,
+                    digest: review.sha256,
+                    version: (() => {
+                      const parts = review.manifest.identity.version.split(".").map(Number);
+                      const major = parts[0],
+                        minor = parts[1],
+                        patch = parts[2];
+                      if (major === undefined || minor === undefined || patch === undefined)
+                        throw new Error("invalid package version");
+                      return { major, minor, patch };
+                    })(),
+                  },
+                },
+                handlers: [],
+                config: profile.config,
+              }))
+              .map(
+                (binding) =>
+                  reusableBinding(
+                    binding.instance.package.digest,
+                    binding.instance.profileId,
+                    retainAll,
+                  ) ?? binding,
+              ),
+          );
     const profileCounts = new Map<string, number>();
     for (const { instance } of bindings) {
       const count = (profileCounts.get(instance.profileId) ?? 0) + 1;
@@ -547,11 +569,11 @@ export function createPluginRuntime(input: {
         throw new Error("selected profile instance capacity unavailable");
       profileCounts.set(instance.profileId, count);
     }
-    generations.prepare(graph, bindings);
+    generations.prepare(graph, bindings, restoring);
     registry.prepare(graph.revision);
     try {
       for (const binding of bindings) {
-        if (binding.instance.generation !== graph.revision) continue;
+        if (hosts.has(binding.instance.instanceId)) continue;
         resources.signal.throwIfAborted();
         if (
           retainedWriterPackages
@@ -691,7 +713,7 @@ export function createPluginRuntime(input: {
         dispatcher.bind({
           host,
           instance: binding.instance,
-          eligible: () => enabled(binding.instance),
+          eligible: () => admitting(binding.instance),
         });
         let timer: NodeJS.Timeout | undefined;
         try {
@@ -818,60 +840,45 @@ export function createPluginRuntime(input: {
       },
       events,
     },
-    updateCounts(origin, id) {
-      const targets =
-        updating.get(packageKey(origin, id)) ??
-        [...hosts.values()]
-          .filter(
-            ({ instance }) =>
-              instance.package.origin === origin &&
-              instance.package.id === id &&
-              !generations.selects(instance),
-          )
-          .map(({ instance }) => instance.instanceId);
+    captureUpdate(origin, id) {
+      return [...hosts.values()]
+        .filter(({ instance }) => instance.package.origin === origin && instance.package.id === id)
+        .map(({ instance }) => instance.instanceId);
+    },
+    updateCounts(targets) {
       const revisions = new Set(
         targets.flatMap((target) => {
           const instance = hosts.get(target)?.instance;
           return instance ? [instance.generation] : [];
         }),
       );
-      let runs = 0;
+      const runs = new Set<string>();
       let writers = 0;
       for (const revision of revisions)
         for (const lease of generations.drainStatus(revision).leases) {
           if (lease.purpose === "state-writer") {
             if (targets.includes(lease.owner)) writers++;
-          } else if (lease.purpose === "invocation" || lease.purpose === "queued-work") runs++;
+          } else if (lease.purpose === "invocation" || lease.purpose === "queued-work")
+            runs.add(lease.owner);
         }
-      return { runs, writers };
+      return { runs: runs.size, writers };
     },
-    async settleUpdate(origin, id, mode) {
-      const targets =
-        updating.get(packageKey(origin, id)) ??
-        [...hosts.values()]
-          .filter(
-            ({ instance }) =>
-              instance.package.origin === origin &&
-              instance.package.id === id &&
-              !generations.selects(instance),
-          )
-          .map(({ instance }) => instance.instanceId);
+    async settleUpdate(targets, mode) {
       await Promise.all(targets.map((target) => dispatcher.settleLoops(target, mode === "cancel")));
     },
-    async prepareUpdate(origin, id) {
-      const key = packageKey(origin, id);
-      const targets = [...hosts.values()].filter(
-        ({ instance }) => instance.package.origin === origin && instance.package.id === id,
-      );
-      updating.set(
-        key,
-        targets.map(({ instance }) => instance.instanceId),
-      );
-      disabled.add(key);
+    async prepareUpdate(_origin, _id, membership) {
+      const targets = membership.flatMap((id) => {
+        const target = hosts.get(id);
+        return target ? [target] : [];
+      });
+      for (const { instance } of targets) {
+        quiescing.add(instance.instanceId);
+        events.withdrawConnection(instance.instanceId);
+      }
+      presentation.retire();
       activate();
       try {
-        if (!host.settleUpdate) throw new Error("plugin update drain unavailable");
-        await host.settleUpdate(origin, id, "drain");
+        await Promise.all(membership.map((target) => dispatcher.settleLoops(target, false)));
         for (const { instance, host: oldHost } of targets) {
           events.withdrawConnection(instance.instanceId);
           await events.settleConnection(instance.instanceId);
@@ -884,8 +891,21 @@ export function createPluginRuntime(input: {
           removal.unbind(instance.instanceId);
         }
       } finally {
-        disabled.delete(key);
-        updating.delete(key);
+        for (const { instance } of targets) quiescing.delete(instance.instanceId);
+      }
+    },
+    async restoreUpdate() {
+      const graph = store.currentGraphRevisionForAdmission();
+      const resources = store.beginActivation(graph.packages.map(({ review }) => review));
+      let restored = false;
+      try {
+        await ready(graph, resources, true, true);
+        generations.restoreBindings(graph);
+        registry.publish(graph.revision);
+        activate();
+        restored = true;
+      } finally {
+        await resources.release(restored);
       }
     },
     status(origin, id) {

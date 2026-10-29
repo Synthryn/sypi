@@ -50,9 +50,11 @@ export interface PluginManagementHost {
   /** Withdraw discovery, callbacks and observers; wait for unretained hosts to finish cleanup. */
   disable(origin: string, packageId: string): void | Promise<void>;
   enable(origin: string, packageId: string): Promise<void>;
-  prepareUpdate?(origin: string, packageId: string): Promise<void>;
-  settleUpdate?(origin: string, packageId: string, mode: "drain" | "cancel"): Promise<void>;
-  updateCounts?(origin: string, packageId: string): { runs: number; writers: number };
+  captureUpdate?(origin: string, packageId: string): readonly string[];
+  prepareUpdate?(origin: string, packageId: string, targets: readonly string[]): Promise<void>;
+  restoreUpdate?(): Promise<void>;
+  settleUpdate?(targets: readonly string[], mode: "drain" | "cancel"): Promise<void>;
+  updateCounts?(targets: readonly string[]): { runs: number; writers: number };
   status?(
     origin: string,
     packageId: string,
@@ -143,6 +145,15 @@ export class PrivatePluginManagement {
   private readonly projectIdentity: string;
   private readonly uninstalled = new Set<string>();
   private readonly updates = new Map<string, PluginUpdateProgress>();
+  private readonly updateOperations = new Map<
+    string,
+    {
+      readonly kind: "update";
+      readonly user: string;
+      readonly profileId: string | undefined;
+      readonly targets: readonly string[];
+    }
+  >();
   constructor(options: {
     stateDirectory: string;
     workspaceDirectory: string;
@@ -240,10 +251,7 @@ export class PrivatePluginManagement {
           const update = this.updates.get(key);
           const counts =
             update && (update.state === "draining" || update.state === "done")
-              ? this.host.updateCounts?.(
-                  review.manifest.identity.origin,
-                  review.manifest.identity.id,
-                )
+              ? this.host.updateCounts?.(this.updateOperations.get(key)?.targets ?? [])
               : undefined;
           return {
             binding: approvalBinding(review),
@@ -288,15 +296,25 @@ export class PrivatePluginManagement {
       ],
     };
   }
-  async settleUpdate(origin: string, packageId: string, mode: "drain" | "cancel") {
+  async settleUpdate(
+    origin: string,
+    packageId: string,
+    mode: "drain" | "cancel",
+    user: string,
+    profileId?: string,
+  ) {
     if (!["drain", "cancel"].includes(mode)) throw new TypeError("invalid update mode");
-    const selected = this.list().packages.find(
-      ({ binding }) =>
-        binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
-    );
-    if (selected?.update?.state !== "draining" || !this.host.settleUpdate)
-      throw new Error("plugin update is not draining");
-    await this.host.settleUpdate(origin, packageId, mode);
+    const key = JSON.stringify([origin, packageId]);
+    const operation = this.updateOperations.get(key);
+    if (
+      operation?.kind !== "update" ||
+      operation.user !== user ||
+      operation.profileId !== profileId ||
+      !["draining", "done"].includes(this.updates.get(key)?.state ?? "") ||
+      !this.host.settleUpdate
+    )
+      throw new Error("plugin update is not draining for this attachment and profile");
+    await this.host.settleUpdate(operation.targets, mode);
     return this.list();
   }
   async remove(
@@ -316,6 +334,8 @@ export class PrivatePluginManagement {
     if (!selected) throw new Error("package not installed");
     const key = JSON.stringify([origin, packageId]);
     this.pending = true;
+    this.updateOperations.delete(key);
+    this.updates.delete(key);
     try {
       let result: PluginRemovalResult = this.uninstalled.has(key)
         ? { status: "removed", remaining: [] }
@@ -477,7 +497,8 @@ export class PrivatePluginManagement {
         ({ review: installed }) =>
           installed.manifest.identity.origin === review.manifest.identity.origin &&
           installed.manifest.identity.id === review.manifest.identity.id,
-      )
+      ) &&
+      !this.updateOperations.has(JSON.stringify([manifest.identity.origin, manifest.identity.id]))
     )
       this.updates.set(JSON.stringify([manifest.identity.origin, manifest.identity.id]), {
         state: "staged",
@@ -507,6 +528,7 @@ export class PrivatePluginManagement {
     const progress = (state: PluginUpdateProgress["state"], reason?: string) =>
       this.updates.set(key, { state, runs: 0, writers: 0, ...(reason ? { reason } : {}) });
     let quiesced = false;
+    let published = false;
     try {
       if (
         (selected.profileId !== undefined && selected.profileId !== profileId) ||
@@ -525,6 +547,13 @@ export class PrivatePluginManagement {
           review.manifest.identity.origin === identity.origin &&
           review.manifest.identity.id === identity.id,
       )?.review;
+      if (previous)
+        this.updateOperations.set(key, {
+          kind: "update",
+          user,
+          profileId,
+          targets: this.host.captureUpdate?.(identity.origin, identity.id) ?? [],
+        });
       progress("activating");
       if (
         previous &&
@@ -540,7 +569,11 @@ export class PrivatePluginManagement {
         if (!this.host.prepareUpdate) throw new Error("plugin update drain unavailable");
         progress("draining");
         quiesced = true;
-        await this.host.prepareUpdate(identity.origin, identity.id);
+        await this.host.prepareUpdate(
+          identity.origin,
+          identity.id,
+          this.updateOperations.get(key)?.targets ?? [],
+        );
         progress("activating");
       }
       const packages: LocalActivationInput["packages"][number][] = current.packages
@@ -584,6 +617,7 @@ export class PrivatePluginManagement {
           }
         },
         committed: (graph) => {
+          published = true;
           permissions?.finish();
           this.host.activation.committed?.(graph);
         },
@@ -598,8 +632,11 @@ export class PrivatePluginManagement {
       progress("done");
       return this.list();
     } catch (error) {
-      progress("refused", error instanceof Error ? error.message : String(error));
-      if (quiesced) await this.host.enable(identity.origin, identity.id);
+      progress(
+        published ? "done" : "refused",
+        error instanceof Error ? error.message : String(error),
+      );
+      if (quiesced && !published) await this.host.restoreUpdate?.();
       throw error;
     } finally {
       this.pending = false;

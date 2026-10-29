@@ -5260,6 +5260,8 @@ export async function startPrivateRuntimeApplication(
             params["origin"],
             params["packageId"],
             params["mode"],
+            connectionId,
+            session.profile.id,
           );
           return response(call, installedForProfile());
         }
