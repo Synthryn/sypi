@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const CASE = "packed tool-output workflow retrieves bounded original ranges without replay";
+const matchedCost = process.env["SYPI_MATCHED_TASK_COST"] === "1";
 const sourceRoot = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
 const sampleSource = fileURLToPath(new URL("tool-output-sample.mjs", import.meta.url));
 const checkoutRoot = sourceRoot.includes(`${sep}.worktrees${sep}`)
@@ -84,8 +85,9 @@ async function runSample(index, phase, root, temporary, launchedSamples, cancelA
       SYPI_PACKED_ROOT: root,
       SYPI_TOOL_OUTPUT_DIRECTORY: directory,
       SYPI_TOOL_OUTPUT_REPORT: reportPath,
+      ...(matchedCost ? { SYPI_MATCHED_TASK_COST: "1" } : {}),
       ...(process.env["SYPI_REDUCER_RETRIEVE"] === "1" ? { SYPI_REDUCER_RETRIEVE: "1" } : {}),
-      ...(process.env["SYPI_REDUCER_PACKAGE"]
+      ...(process.env["SYPI_REDUCER_PACKAGE"] && phase !== "core"
         ? { SYPI_REDUCER_PACKAGE: process.env["SYPI_REDUCER_PACKAGE"] }
         : {}),
     },
@@ -254,8 +256,21 @@ function verifySample(sample) {
     assert.deepEqual(measured.cleanup[resource], { acquired: true, status: "closed" });
   assert.equal(
     measured.counts.providerRequests,
-    process.env["SYPI_REDUCER_RETRIEVE"] === "1" ? 3 : 2,
+    matchedCost ? 4 : process.env["SYPI_REDUCER_RETRIEVE"] === "1" ? 3 : 2,
   );
+  if (matchedCost) {
+    assert.deepEqual(measured.taskCost, {
+      requests: 4,
+      failed: 1,
+      auxiliary: 1,
+      retries: 1,
+      inputTokens: 154,
+      outputTokens: 22,
+      outcome: "success",
+      monetaryCost: "unknown",
+    });
+    assert.equal(measured.taskRequests.length, 4);
+  }
   if (process.env["SYPI_REDUCER_RETRIEVE"] === "1")
     assert.deepEqual(measured.reducer.modelRetrieval, {
       status: "available",
@@ -346,7 +361,10 @@ async function runWorkload(outputPath) {
       },
       pluginProcesses: { status: "unknown", reason: "not instrumented" },
       cache: { status: "unknown", reason: "not observed" },
-      billing: { status: "unknown", reason: "synthetic provider emits no usage or price evidence" },
+      billing: {
+        status: "unknown",
+        reason: "synthetic provider supplies no monetary price evidence",
+      },
       modelQuality: {
         status: "unknown",
         reason: "synthetic provider checks diagnostic delivery, not real-model reasoning",
@@ -409,8 +427,19 @@ async function runWorkload(outputPath) {
       sample: hash(readFileSync(sampleSource)),
       test: hash(readFileSync(fileURLToPath(import.meta.url))),
     };
-    const warmups = selectedCount("SYPI_TOOL_OUTPUT_WARMUPS", 0, 0, 1);
-    const repeats = selectedCount("SYPI_TOOL_OUTPUT_REPEATS", 1, 1, 3);
+    const warmups = matchedCost ? 0 : selectedCount("SYPI_TOOL_OUTPUT_WARMUPS", 0, 0, 1);
+    const repeats = matchedCost ? 2 : selectedCount("SYPI_TOOL_OUTPUT_REPEATS", 1, 1, 3);
+    if (matchedCost) {
+      assert.ok(
+        process.env["SYPI_REDUCER_PACKAGE"],
+        "matched task requires official reducer archive",
+      );
+      assert.notEqual(
+        process.env["SYPI_REDUCER_RETRIEVE"],
+        "1",
+        "matched task must use identical tools",
+      );
+    }
     report.selection = {
       workload: "one synthetic 32-KiB UTF-8 managed-file read and stored-original range retrieval",
       warmups,
@@ -457,7 +486,13 @@ async function runWorkload(outputPath) {
       argv: process.argv,
     };
     for (let index = 0; index < report.plannedRuns; index++) {
-      const phase = index < warmups ? "warmup" : "sample";
+      const phase = matchedCost
+        ? index === 0
+          ? "core"
+          : "reducer"
+        : index < warmups
+          ? "warmup"
+          : "sample";
       const measured = await runSample(index + 1, phase, root, temporary, launchedSamples);
       report.completedRuns++;
       if (phase === "warmup") report.warmups.push(measured);
@@ -467,6 +502,23 @@ async function runWorkload(outputPath) {
     }
     assert.equal(report.warmups.length, warmups, "not all selected warmups completed");
     assert.equal(report.samples.length, repeats, "not all selected measured samples completed");
+    if (matchedCost) {
+      const [core, reduced] = report.samples.map((sample) => sample.report);
+      assert.equal(core.reducer.enabled, false);
+      assert.equal(reduced.reducer.enabled, true);
+      assert.deepEqual(core.fixture, reduced.fixture, "matched task, seed and source must agree");
+      assert.deepEqual(core.taskRequests, reduced.taskRequests, "fixture responses must agree");
+      assert.deepEqual(core.taskCost, reduced.taskCost);
+      assert.ok(reduced.providerCalls[1].requestBytes < core.providerCalls[1].requestBytes);
+      report.matchedTaskCost = {
+        core: core.taskCost,
+        reduced: reduced.taskCost,
+        continuationRequestBytes: {
+          core: core.providerCalls[1].requestBytes,
+          reduced: reduced.providerCalls[1].requestBytes,
+        },
+      };
+    }
     report.cancellationCheck = await runSample(
       report.plannedRuns + 1,
       "acquisition-cancel",

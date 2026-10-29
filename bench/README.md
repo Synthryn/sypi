@@ -265,6 +265,67 @@ zero does not price the unknown attempts. Model quality, billing, subscription
 amortization, compaction/replay cost, and optional-package overhead were not
 measured; no PI-034 cost-reduction claim follows from this synthetic fixture.
 
+### Matched reduction with retries (offline fixture)
+
+SYPI-59 ran the same `e06-tool-output-v2` task twice (seed **376**, identical
+32-KiB source, model, tool selection and scripted responses): first with core
+output projection and no reducer installed, then with the official reducer
+explicitly reviewed and installed. The task-critical diagnostic reached the
+provider in both runs; stored-original reconstruction and revocation checks
+also passed.
+
+| Offline fixture measurement           | Core projection | Official reducer |
+| ------------------------------------- | --------------: | ---------------: |
+| All provider fixture requests         |               4 |                4 |
+| Failed requests                       |               1 |                1 |
+| Auxiliary diagnostic-summary requests |               1 |                1 |
+| Retried requests                      |               1 |                1 |
+| Reported input tokens (all requests)  |             154 |              154 |
+| Reported output tokens (all requests) |              22 |               22 |
+| Continuation request UTF-8 bytes      |          36,993 |            4,468 |
+| Final task outcome                    |         success |          success |
+
+The fixture provider adapter returns a 503 continuation with **13 input / 3
+output** tokens, makes one explicit auxiliary request (**17 / 5**), and retries
+once (**101 / 7**); the initial read request reports **23 / 7**. The adapter owns
+this synthetic retry/summary policy: this is not proof of runtime automatic
+retry or compaction behavior. Fixed reported token counts deliberately match
+across configurations; request-byte reduction is not a measured token or
+real-cost reduction. Billing, cache usage and real-model quality remain unknown.
+No live provider was contacted and no monetary-cost claim is made.
+
+Run the maintained matched selection with Node **22.23.2**:
+
+```sh
+SYPI_MATCHED_TASK_COST=1 \
+SYPI_REDUCER_PACKAGE="$RUN/snapshot/.cache/catalog/sypi-reducer-0.1.0.tgz" \
+SYPI_PACKED_ROOT="$RUN/snapshot" \
+SYPI_TOOL_OUTPUT_INPUTS="$RUN/inputs.json" \
+SYPI_TOOL_OUTPUT_INPUTS_SHA256="$INPUTS_SHA256" \
+SYPI_TOOL_OUTPUT_REPORT="$RUN/matched-report.json" \
+rtk proxy node --test --test-concurrency=1 \
+  '--test-name-pattern=^packed tool-output workflow retrieves bounded original ranges without replay$' \
+  bench/tool-output-workload.test.mjs
+```
+
+`inputs.json` pins absolute dist-file paths to SHA-256 digests, as required by
+the existing tool-output harness. Matched mode fixes zero warmups and one run
+per configuration, and forbids the extra model-retrieval tool so both tasks have
+the same tool selection. The accounting regression
+`bench/task-request-measurement.test.ts` checks failed/auxiliary usage, replay
+deduplication, conflicting replay refusal and failed final outcomes (D02-07 F28).
+It passed; deliberately omitting failed/auxiliary usage made it fail.
+
+Local evidence: Darwin arm64, archive snapshot of `78021d89a` plus the owned
+bench changes, shared prepared dependencies, one selected workload passed in
+1.41 s (110 s outer deadline). Both child processes exited, all acquired
+resources closed, and the acquisition-cancellation control passed. This is
+**snapshot-dist, not packed-install qualification**. External reports/logs remain
+under `/private/tmp/sypi-59-validation-Hyqol7/` (`matched-final-report.json`,
+`matched-final.log`). An earlier run rejected a stale plugin-directory archive
+(`selectors-v1`); the successful run used the catalog-pinned `selectors-v2`
+archive instead. Approved seven-day retention/pins/override behavior is unchanged.
+
 ### Baseline comparison, evidence and remaining boundaries
 
 The existing [presentation notes](../README.md#choose-the-terminal-presentation)

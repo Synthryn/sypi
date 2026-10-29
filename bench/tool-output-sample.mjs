@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import fs, { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createTaskCostFixture, summarizeTaskRequests } from "./task-request-measurement.mjs";
 
 const CASE = "packed tool-output workflow retrieves bounded original ranges without replay";
 const GRANT_ID = "e06-tool-output-read-grant";
@@ -12,6 +13,7 @@ const CALL_ID = "e06-tool-output-read-once";
 const OUTPUT_BYTES = 32_768;
 const retrieve = process.env["SYPI_REDUCER_RETRIEVE"] === "1";
 const ORIGINAL_CALL_ID = "e06-model-original-read";
+const matchedCost = process.env["SYPI_MATCHED_TASK_COST"] === "1";
 const line = "E06 tool output seed 376: é retained; range marker amber.\n";
 const lineBytes = Buffer.byteLength(line, "utf8");
 const diagnostic = "source.ts(81,5): error TS2322: task-critical-boundary-sentinel\n";
@@ -38,7 +40,7 @@ const duration = (start, end = now()) => (end - start).toString();
 const errorText = (error) => (error instanceof Error ? error.message : String(error));
 const event = (type, fields) => `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 
-function providerResponse(round, originalTool) {
+function providerResponse(round, originalTool, usage) {
   const responseId = `e06-tool-output-response-${round}`;
   const calling = round === 1 || (retrieve && round === 2);
   const item = calling
@@ -101,7 +103,7 @@ function providerResponse(round, originalTool) {
   });
   body += event("response.completed", {
     response_id: responseId,
-    response: { id: responseId, status: "completed", output: [item] },
+    response: { id: responseId, status: "completed", output: [item], ...(usage ? { usage } : {}) },
   });
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
@@ -169,10 +171,14 @@ async function run(cancelAt) {
       processGroup: { status: "unknown", reason: "no process-group census" },
       plugins: { status: "unknown", reason: "no plugin workload or plugin-process accounting" },
       cache: { status: "unknown", reason: "no provider or runtime cache observation" },
-      billing: { status: "unknown", reason: "synthetic provider emits no usage or price evidence" },
+      billing: {
+        status: "unknown",
+        reason: "synthetic provider supplies no monetary price evidence",
+      },
     },
   };
   let application, connection, journal, unsubscribe;
+  const costFixture = matchedCost ? createTaskCostFixture() : null;
   let cancelled = false;
   let terminalReject;
   const fail = (error) => report.failures.push(errorText(error).slice(0, 4096));
@@ -407,7 +413,11 @@ async function run(cancelAt) {
             if (round === 1)
               report.timingsNs.submitToFirstProviderEntry = duration(submittedAt, enteredAt);
             const builtAt = now();
-            const result = providerResponse(round, originalTool?.name);
+            const result = costFixture
+              ? await costFixture.respond(round, (usage) =>
+                  providerResponse(round, originalTool?.name, usage),
+                )
+              : providerResponse(round, originalTool?.name);
             report.timingsNs.providerFixtureConstruction.push(duration(builtAt));
             return result;
           } catch (error) {
@@ -693,6 +703,16 @@ async function run(cancelAt) {
       fail(new Error("sample deadline or cancellation reached"));
     report.counts.providerRequests = report.providerCalls.length;
     report.counts.producerOpens = producerOpenCount;
+    if (costFixture) {
+      report.taskRequests = costFixture.requests;
+      report.taskCost = summarizeTaskRequests(
+        costFixture.requests,
+        report.status === "complete" && report.taskOutcome.diagnosticReachedProvider
+          ? "success"
+          : "failure",
+      );
+      report.counts.providerRequests = report.taskCost.requests;
+    }
     report.resources = {
       processRssBytes: process.memoryUsage().rss,
       processPeakRssKiB: process.resourceUsage().maxRSS,
