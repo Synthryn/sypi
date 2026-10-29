@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -105,4 +105,24 @@ void test("tier routing uses trusted event refs and never lowers the selected ti
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+void test("every cross-layer integration journey is selected by a workflow test step", () => {
+  const selected = new Set(
+    Object.values(workflow.jobs)
+      .flatMap((job) => job.steps ?? [])
+      .flatMap((step) =>
+        [...(step.run ?? "").matchAll(/--files (tests\/integration\/\S+\.test\.ts)/gu)].map(
+          (match) => match[1],
+        ),
+      ),
+  );
+  const journeys = readdirSync(new URL("../tests/integration", import.meta.url))
+    .filter((name) => name.endsWith(".test.ts"))
+    .map((name) => `tests/integration/${name}`);
+  assert.ok(journeys.length > 0);
+  assert.deepEqual(
+    journeys.filter((file) => !selected.has(file)),
+    [],
+  );
 });
