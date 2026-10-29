@@ -140,7 +140,7 @@ it("rejects YAML aliases custom tags excessive nesting and symbolic source paths
     const [linked] = await discoverImportCandidates({ home: root, project: join(root, "absent") });
     expect(linked?.status).not.toBe("ready");
     await rm(dirname(path), { recursive: true });
-    await symlink(root, dirname(path));
+    await symlink(root, dirname(path), "junction");
     const [parent] = await discoverImportCandidates({ home: root, project: join(root, "absent") });
     expect(parent?.status).toBe("unsupported");
   } finally {
@@ -170,7 +170,7 @@ it("refuses a discovered parent replaced by an outside symlink while allowing a 
       "model → example/small (preview only; configure separately, not imported)",
     );
     await rename(dirname(path), join(root, "original"));
-    await symlink(outside, dirname(path));
+    await symlink(outside, dirname(path), "junction");
     await expect(previewImportCandidate(candidate)).rejects.toThrow(/source:/u);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -216,6 +216,21 @@ it("refuses collection YAML keys without emitting private warnings and allows sc
     expect(warnings).toEqual([]);
   } finally {
     process.off("warning", onWarning);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("refuses YAML sources with more than one document and accepts a single mapping", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-yaml-documents-"));
+  try {
+    const path = join(root, "settings.yaml");
+    await writeFile(path, "model: example/model\n");
+    await expect(previewExternalImport(path)).resolves.toMatchObject({
+      mapped: expect.arrayContaining([expect.stringContaining("example/model")]),
+    });
+    await writeFile(path, "model: example/model\n---\n: [unclosed\n");
+    await expect(previewExternalImport(path)).rejects.toThrow("source YAML");
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

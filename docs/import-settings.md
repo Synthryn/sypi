@@ -38,10 +38,13 @@ inventory; none is available, so no legacy paths or translations are invented.
 
 JSON, JSONC comments/trailing commas and YAML mappings are inert data. Reads are
 capped at 1 MiB per file. YAML rejects collection-valued mapping keys, aliases,
-custom tags and nesting beyond 32 levels; parser warnings never echo source
-values. Symbolic source files and linked standard-path parent directories are
-not followed. Selected candidates are checked again when opened for preview,
-including root containment and the opened file's identity.
+custom tags, more than one document and nesting beyond 32 levels; parser warnings
+never echo source values. Symbolic source files and linked standard-path parent
+directories are not followed. Selected candidates are checked again when opened
+for preview, including root containment and the opened file's identity. These
+checks are path-based: a process running as the same user that swaps directories
+during the preview could still point it at another file that user can already
+read. The preview is shown only to that user and remains scrubbed.
 
 Codex TOML files are discovered but **unsupported**: there is no approved TOML
 parser in the existing runtime dependency set. Discovery does not execute a

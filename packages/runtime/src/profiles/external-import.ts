@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { isAlias, isCollection, isPair, parseDocument, visit as visitYaml } from "yaml";
+import { isAlias, isCollection, isPair, parseAllDocuments, visit as visitYaml } from "yaml";
 import { parseMcpServerSetting, type McpServerSetting } from "../mcp/settings.ts";
 import { parseSkillInstructions } from "../skills/discovery.ts";
 import { parsePortableCoreProfile, type PortableCoreProfile } from "./import-export.ts";
@@ -325,14 +325,18 @@ function parseSettings(source: string, extension: string): Record<string, unknow
     throw new TypeError("source TOML: parser unavailable; no settings translated.");
   if (extension === ".yml" || extension === ".yaml") {
     try {
-      const document = parseDocument(source, {
+      // Silent parsing suppresses the multiple-documents error, so require exactly one document.
+      const documents = parseAllDocuments(source, {
         version: "1.2",
         schema: "core",
         uniqueKeys: true,
         strict: true,
         logLevel: "silent",
       });
-      if (document.errors.length || document.warnings.length) throw new Error("syntax");
+      const document =
+        Array.isArray(documents) && documents.length === 1 ? documents[0] : undefined;
+      if (!document || document.errors.length || document.warnings.length)
+        throw new Error("syntax");
       visitYaml(document, (_key, node, path) => {
         if (path.length > 64 || isAlias(node)) throw new Error("nesting or alias");
         if (isPair(node) && isCollection(node.key)) throw new Error("collection key");
