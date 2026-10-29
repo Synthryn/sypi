@@ -4,10 +4,11 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import type { RequestContributor } from "../usage/contributors.ts";
-import type {
-  ConversationRequestCut,
-  ConversationRecord,
-  ConversationScope,
+import {
+  conversationCutLimits,
+  type ConversationRequestCut,
+  type ConversationRecord,
+  type ConversationScope,
 } from "../storage/conversation.ts";
 import {
   compactionDigest,
@@ -192,8 +193,9 @@ export async function preflightCompaction(input: {
     if (capacity.trigger === "warning") return input.body;
     throw new ContextBlockedError("context blocked until next run");
   }
-  const newestUser = cut.records.findLast((record) => record.kind === "user-message");
-  const removed = cut.records.filter((record) => record !== newestUser);
+  const activeStart = cut.records.findLastIndex((record) => record.kind === "user-message");
+  const retained = activeStart < 0 ? [] : cut.records.slice(activeStart);
+  const removed = activeStart < 0 ? [...cut.records] : cut.records.slice(0, activeStart);
   if (removed.length === 0 && capacity.trigger === "warning") return input.body;
   const priorAttempts = await journal.compaction.attempts(scope, cut.requestId);
   if (priorAttempts.length > 0) {
@@ -222,7 +224,7 @@ export async function preflightCompaction(input: {
     model,
     configRevision: admitted.execution.configRevision,
     sourceSequences: removed.map((record) => record.sequence),
-    retainedSequences: newestUser ? [newestUser.sequence] : [],
+    retainedSequences: retained.map((record) => record.sequence),
     originalReferences: removed.flatMap((record) =>
       record.effectId === undefined ? [] : [record.effectId],
     ),
@@ -231,10 +233,10 @@ export async function preflightCompaction(input: {
   const offer: CompactionOffer = {
     plan,
     capacity,
-    retainedRecordIds: newestUser ? [newestUser.recordId] : [],
+    retainedRecordIds: retained.map((record) => record.recordId),
     removedRecordIds: removed.map((record) => record.recordId),
     originals: (await host?.originals?.(removed)) ?? [],
-    disclosure: `Trigger: ${capacity.trigger.replaceAll("-", " ")}. ${settings.method === "summary" ? "One additional request to the admitted coding model; no tools, reviewer or fallback model." : "Deterministic omission; zero model calls."} Keep newest user message verbatim; replace all other complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
+    disclosure: `Trigger: ${capacity.trigger.replaceAll("-", " ")}. ${settings.method === "summary" ? "One additional request to the admitted coding model; no tools, reviewer or fallback model." : "Deterministic omission; zero model calls."} Keep newest user message verbatim and its following assistant/tool continuation span; replace older complete conversation groups in the model projection. Canonical history stays intact. Original-output provenance links do not pin bytes; normal retention and explicit pins apply. Boundary: ${settings.boundary}.`,
   };
   await journal.compaction.appendAttempt({ plan, status: "proposed", reason: offer.disclosure });
   let choice: CompactionChoice = "once";
@@ -263,10 +265,24 @@ export async function preflightCompaction(input: {
       `${capacity.trigger.replaceAll("-", " ")}: compaction declined; history unchanged.`,
     );
   }
+  const dispatchLimits = conversationCutLimits("dispatch");
+  const retainedBytes = retained.reduce(
+    (bytes, record) =>
+      bytes +
+      Buffer.byteLength(JSON.stringify(record.content)) +
+      (record.provider?.opaque === undefined
+        ? 0
+        : Buffer.byteLength(JSON.stringify(record.provider.opaque))),
+    0,
+  );
+  if (retained.length > dispatchLimits.records || retainedBytes > dispatchLimits.bytes) {
+    publish("blocked", "Irreducible context: active continuation exceeds the request-cut limit.");
+    throw new ContextBlockedError("irreducible-context");
+  }
   if (removed.length === 0) {
     publish(
       "blocked",
-      "Irreducible context: newest user input and required instructions cannot be reduced.",
+      "Irreducible context: active continuation and required instructions cannot be reduced.",
     );
     throw new ContextBlockedError("irreducible-context");
   }

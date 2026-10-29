@@ -105,7 +105,7 @@ async function fixture(
     cancelSummary?: boolean;
     failSummary?: boolean;
     toolFollowup?: boolean;
-    seedHistory?: boolean;
+    seedHistory?: boolean | number;
   } = {},
 ) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-context-acceptance-"));
@@ -242,7 +242,11 @@ async function fixture(
         kind: "user-message",
         content: { text: "Seed prior history." },
       });
-      for (let index = 0; index < 125; index++)
+      for (
+        let index = 0;
+        index < (typeof options.seedHistory === "number" ? options.seedHistory : 125);
+        index++
+      )
         await journal.conversation.appendRecord({
           ...scope,
           recordId: `seed-assistant-${index}`,
@@ -421,6 +425,55 @@ for (const decision of ["once", "decline", "auto"] as const) {
       } finally {
         await journal.close();
       }
+    } finally {
+      await f.close();
+    }
+  });
+}
+
+for (const mode of ["ask", "auto"] as const) {
+  it(`record-limit ${mode} compaction retains the active tool continuation`, async () => {
+    const f = await fixture({
+      limits: UNKNOWN_MODEL_LIMITS,
+      seedHistory: 123,
+      toolFollowup: true,
+      settings: { warningThreshold: 100, method: "truncate", compaction: mode },
+    });
+    try {
+      const approvalPending = notification(f.control, "runtime.approval.pending");
+      const pending =
+        mode === "ask" ? notification(f.control, "runtime.context.consent.pending") : null;
+      const terminal = f.submit("Read note.txt and continue.");
+      await approvalPending;
+      const approval = (await f.peer.openWorkspace()).pendingApproval;
+      if (!approval) throw new Error("read approval missing");
+      await f.peer.decideApproval(approval, "allow-once");
+      let consentEvidence: unknown = null;
+      if (pending) {
+        const consent = parseContextConsent((await pending).params);
+        consentEvidence = {
+          records: consent.offer.capacity.conversation?.records,
+          retained: consent.offer.plan.retainedSequences.length,
+          dispatched: f.requests.length,
+        };
+        await f.peer.decideContextConsent(consent.target, "once");
+      }
+      expect(consentEvidence).toEqual(
+        mode === "ask" ? { records: 129, retained: 3, dispatched: 2 } : null,
+      );
+      expect((await terminal).params).toMatchObject({ status: "completed" });
+      expect(f.requests).toHaveLength(3);
+      const messages = f.requests[2]?.["messages"] as ControlObject[];
+      expect(messages.slice(-3)).toMatchObject([
+        { role: "user", content: "Read note.txt and continue." },
+        { role: "assistant", tool_calls: [{ id: "read-note" }] },
+        {
+          role: "tool",
+          tool_call_id: "read-note",
+          content: expect.stringContaining("Retained original output."),
+        },
+      ]);
+      expect(JSON.stringify(messages)).not.toContain(older);
     } finally {
       await f.close();
     }

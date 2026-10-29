@@ -2,7 +2,9 @@ import { reduceToLegacyJournalV1 } from "../../../../tests/helpers/legacy-journa
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { DatabaseSync } from "node:sqlite";
+import { captureConversationCut } from "./journal-worker.ts";
 import {
   JournalConflictError,
   openJournal,
@@ -596,6 +598,73 @@ it("completing a submission exempts only the named interrupted effect", async ()
     expect(receipt?.effects[0]).toMatchObject({ effectId: "model-request", outcome: null });
   } finally {
     await journal?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("oversized planning refuses before materializing large record payloads", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-cut-byte-bound-"));
+  const path = join(root, "journal.sqlite");
+  const scope = conversationScope("large-history");
+  const journal = await openJournal(path);
+  try {
+    await journal.admit({ scope, payload: { text: "large history" } });
+    for (let index = 0; index < 48; index++)
+      await journal.conversation.appendRecord({
+        ...scope,
+        recordId: `large-${index}`,
+        kind: index === 0 ? "user-message" : "assistant-message",
+        content: { text: "界".repeat(300_000) },
+        ...(index === 0
+          ? {}
+          : { provider: { providerId: "provider", accountBindingId: "account" } }),
+      });
+  } finally {
+    await journal.close();
+  }
+  const database = new DatabaseSync(path);
+  let rows = 0;
+  let bytes = 0;
+  const prepare = database.prepare.bind(database);
+  const spy = vi.spyOn(database, "prepare").mockImplementation((sql) => {
+    const statement = prepare(sql);
+    const all = statement.all.bind(statement);
+    vi.spyOn(statement, "all").mockImplementation((...parameters) => {
+      const result = all(...parameters);
+      for (const row of result) {
+        if (typeof row["content_json"] !== "string") continue;
+        rows++;
+        bytes += Buffer.byteLength(row["content_json"]);
+        if (typeof row["opaque_json"] === "string") bytes += Buffer.byteLength(row["opaque_json"]);
+      }
+      return result;
+    });
+    return statement;
+  });
+  try {
+    expect(() =>
+      captureConversationCut(database, {
+        scope,
+        requestId: "context-plan:large",
+        providerId: "provider",
+        accountBindingId: "account",
+      }),
+    ).toThrow("conversation request cut exceeds its byte limit");
+    expect({ rows, bytes }).toEqual({ rows: 0, bytes: 0 });
+    // The same path still admits a bounded cut instead of rejecting everything.
+    database.prepare("DELETE FROM conversation_records_v1 WHERE kind = 'assistant-message'").run();
+    const cut = captureConversationCut(database, {
+      scope,
+      requestId: "context-plan:bounded",
+      providerId: "provider",
+      accountBindingId: "account",
+    });
+    expect(cut.records).toHaveLength(1);
+    expect(rows).toBeGreaterThan(0);
+    expect(bytes).toBeLessThan(4 * 1_048_576);
+  } finally {
+    spy.mockRestore();
+    database.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -15,6 +15,7 @@ import {
   appendAdmittedUserMessage,
 } from "../context/request-context.ts";
 import { runPluginTurn } from "./plugin-turn.ts";
+import { bindCompactionHost, type ContextReadback } from "../context/compaction.ts";
 
 const selector = (contributionId: string) => ({
   origin: "fixture",
@@ -401,6 +402,89 @@ it("Generate Content tool persistence permits a subsequent request and admission
         }),
       ]),
     );
+  } finally {
+    invoke.mockRestore();
+    await f.close();
+  }
+});
+
+it("extension model preparation offers consent and blocks an irreducible active span", async () => {
+  const f = await fixture(true);
+  const states: ContextReadback[] = [];
+  let decisions = 0;
+  let fetches = 0;
+  bindCompactionHost(f.journal, {
+    limits: () => ({
+      contextWindow: null,
+      maxInputTokens: null,
+      maxOutputTokens: null,
+      source: "unknown",
+    }),
+    publish: (state) => states.push(state),
+    decide: async () => {
+      decisions++;
+      return "once";
+    },
+  });
+  const admitted = await f.admit("active-span");
+  const invoke = vi
+    .spyOn(f.plugin.dispatcher, "invokeCustomization")
+    .mockImplementation(async (...args) => {
+      const turn = args[6];
+      if (!turn) throw new Error("missing turn service");
+      for (let index = 0; index < 128; index++)
+        await f.journal.conversation.appendRecord({
+          ...admitted.admission.scope,
+          profileId: admitted.execution.profileId,
+          recordId: `active-${index}`,
+          kind: "assistant-message",
+          content: { text: `Completed active step ${index}` },
+          provider: { providerId: "messages", accountBindingId: "account" },
+        });
+      await turn.model(
+        {
+          kind: "model.request",
+          turnId: turn.snapshot.turnId,
+          contextRevision: turn.snapshot.contextRevision,
+          messages: turn.snapshot.conversation,
+          tools: [],
+          options: { effort: null, maxOutputTokens: 32 },
+        },
+        new AbortController().signal,
+      );
+      throw new Error("irreducible request dispatched");
+    });
+  try {
+    const outcome = await runPluginTurn({
+      admitted,
+      journal: f.journal,
+      dispatcher: f.plugin.dispatcher,
+      tools: [],
+      provider: "messages",
+      selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+      maxOutputTokens: 32,
+      maxModelRequests: 1,
+      fetcher: async () => {
+        fetches++;
+        return messageResponse();
+      },
+    });
+    expect(outcome.status).toBe("context-unavailable");
+    expect(decisions).toBe(1);
+    expect(fetches).toBe(0);
+    expect(
+      states.find((state) => state.state === "awaiting-consent")?.capacity.conversation?.records,
+    ).toBe(129);
+    expect(states.at(-1)).toMatchObject({
+      state: "blocked",
+      reason: expect.stringContaining("active continuation"),
+    });
+    expect(
+      await f.journal.compaction.latest({
+        ...admitted.admission.scope,
+        profileId: admitted.execution.profileId,
+      }),
+    ).toBeUndefined();
   } finally {
     invoke.mockRestore();
     await f.close();

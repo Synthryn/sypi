@@ -2299,7 +2299,7 @@ function readConversationCut(
   };
 }
 
-function captureConversationCut(
+export function captureConversationCut(
   database: Database,
   request: ConversationCutRequest,
 ): StoredConversationCut {
@@ -2406,12 +2406,7 @@ function captureConversationCut(
         : latestCheckpoint;
     const replacedSequences = replacedCompactionSequences(database, request.scope, checkpoint);
     const limits = conversationCutLimits(request.requestId);
-    const recordRows = database
-      .prepare(
-        `SELECT record.sequence, record.runtime_id, record.history_id, record.session_id,
-          record.client_id, record.profile_id, record.submission_id, record.record_id,
-          record.kind, record.effect_id, record.content_json, record.provider_id, record.account_binding_id, record.opaque_json
-         FROM conversation_records_v1 AS record
+    const cohort = `FROM conversation_records_v1 AS record
          JOIN conversation_submissions_v1 AS submission
            ON submission.runtime_id = record.runtime_id
           AND submission.history_id = record.history_id
@@ -2429,26 +2424,42 @@ function captureConversationCut(
                    submission.admission_sequence < ?))))
            AND record.sequence NOT IN (SELECT value FROM json_each(?))
          ORDER BY length(submission.admission_sequence), submission.admission_sequence,
-           length(record.sequence), record.sequence LIMIT ?`,
+           length(record.sequence), record.sequence LIMIT ?`;
+    const parameters = [
+      request.scope.identity.runtimeId,
+      request.scope.identity.historyId,
+      request.scope.identity.sessionId,
+      highWater,
+      highWater,
+      highWater,
+      request.scope.clientId,
+      request.scope.submissionId,
+      current.admission_sequence,
+      current.admission_sequence,
+      current.admission_sequence,
+      JSON.stringify(replacedSequences),
+      limits.records + 1,
+    ];
+    // SQLite measures UTF-8 bytes before any payload rows enter JavaScript.
+    const sizes = database
+      .prepare(
+        `SELECT count(*) AS records, coalesce(sum(bytes), 0) AS bytes
+         FROM (SELECT length(CAST(record.content_json AS BLOB)) +
+           coalesce(length(CAST(record.opaque_json AS BLOB)), 0) AS bytes ${cohort})`,
       )
-      .all(
-        request.scope.identity.runtimeId,
-        request.scope.identity.historyId,
-        request.scope.identity.sessionId,
-        highWater,
-        highWater,
-        highWater,
-        request.scope.clientId,
-        request.scope.submissionId,
-        current.admission_sequence,
-        current.admission_sequence,
-        current.admission_sequence,
-        JSON.stringify(replacedSequences),
-        limits.records + 1,
-      ) as unknown as RawConversationRecord[];
-    if (recordRows.length > limits.records) {
+      .get(...parameters) as { records: number; bytes: number };
+    if (sizes.records > limits.records)
       throw new RangeError("conversation request cut exceeds its record limit");
-    }
+    if (sizes.bytes > limits.bytes)
+      throw new RangeError("conversation request cut exceeds its byte limit");
+    const recordRows = database
+      .prepare(
+        `SELECT record.sequence, record.runtime_id, record.history_id, record.session_id,
+        record.client_id, record.profile_id, record.submission_id, record.record_id,
+        record.kind, record.effect_id, record.content_json, record.provider_id,
+        record.account_binding_id, record.opaque_json ${cohort}`,
+      )
+      .all(...parameters) as unknown as RawConversationRecord[];
     if (
       !recordRows.some(
         (record) =>
@@ -2459,16 +2470,7 @@ function captureConversationCut(
     ) {
       throw new Error("conversation request cut has no submitted user message");
     }
-    const totalBytes = recordRows.reduce(
-      (total, record) =>
-        total +
-        Buffer.byteLength(record.content_json) +
-        (record.opaque_json === null ? 0 : Buffer.byteLength(record.opaque_json)),
-      0,
-    );
-    if (totalBytes > limits.bytes) {
-      throw new RangeError("conversation request cut exceeds its byte limit");
-    }
+    const totalBytes = sizes.bytes;
     // Oversized preparation is ephemeral: never persist or dispatch an over-limit cut.
     if (recordRows.length > MAX_CONVERSATION_RECORDS || totalBytes > MAX_CONVERSATION_BYTES) {
       return {

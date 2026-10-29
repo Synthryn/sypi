@@ -208,10 +208,15 @@ compaction. Besides model token capacity, reaching the 128-record or 4 MiB
 conversation request-cut boundary triggers this same flow, even with unknown
 model limits. Declining a cut-limit prompt blocks the request without changing
 history; sending an over-limit cut unchanged is not permitted. Preparation can
-inspect at most 1,024 records / 32 MiB; larger spans remain blocked honestly.
+inspect at most 1,024 records / 32 MiB; aggregate byte sizes are checked before
+payloads are loaded, and larger spans remain blocked honestly.
 Compaction changes only future request projections, keeping the newest user
-message and canonical session/workflow state. A next-run boundary stages the
-checkpoint and leaves the over-limit current request blocked until the next run.
+message and its entire following assistant/tool continuation span, with paired
+calls/results and canonical session/workflow state intact. If that active span
+cannot fit, the request remains blocked rather than dropping completed results.
+Extension loops/providers use the same planning and consent path, with ordinary
+cut limits enforced before dispatch. A next-run boundary stages the checkpoint
+and leaves the over-limit current request blocked until the next run.
 
 Full and Minimal share this route. Loading remains responsive; navigation or an
 owner change discards a pending lookup. Dynamic model, MCP, grant and reviewer

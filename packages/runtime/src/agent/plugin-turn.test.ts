@@ -47,11 +47,20 @@ it.each([
   { adapter: false, family: "messages", needsInput: true, boundary: "next-request", stop: false },
   { adapter: true, family: "messages", needsInput: false, boundary: "next-run", stop: false },
   { adapter: true, family: "messages", needsInput: false, boundary: "next-request", stop: true },
+  {
+    adapter: true,
+    family: "messages",
+    needsInput: false,
+    boundary: "next-request",
+    stop: false,
+    recordLimit: true,
+  },
 ] as const)(
-  "plugin loop uses host transport and retains disabled work ($family, adapter=$adapter, needsInput=$needsInput, boundary=$boundary, stop=$stop)",
+  "plugin loop uses host transport and retains disabled work ($family, adapter=$adapter, needsInput=$needsInput, boundary=$boundary, stop=$stop, recordLimit=$recordLimit)",
   async (testCase) => {
     const { adapter, family, needsInput, boundary, stop } = testCase;
     const local = "local" in testCase;
+    const recordLimit = "recordLimit" in testCase;
     const compact = adapter && family === "messages";
     const toolHistory = adapter && (family === "responses" || boundary === "next-run");
     const fixture = adapter
@@ -61,7 +70,7 @@ it.each([
     const contextStates: ContextReadback[] = [];
     bindCompactionHost(journal, {
       limits: () => ({
-        contextWindow: compact ? 30000 : null,
+        contextWindow: compact && !recordLimit ? 30000 : null,
         maxInputTokens: null,
         maxOutputTokens: null,
         source: "unknown",
@@ -381,6 +390,16 @@ it.each([
           content: { text: "OLD_CONTEXT_SENTINEL ".repeat(boundary === "next-run" ? 500 : 4000) },
           provider: { providerId: "messages", accountBindingId: "account" },
         });
+        if (recordLimit)
+          for (let index = 0; index < 127; index++)
+            await journal.conversation.appendRecord({
+              ...admitted.admission.scope,
+              profileId: admitted.execution.profileId,
+              recordId: `older-step-${index}`,
+              kind: "assistant-message",
+              content: { text: `Historical step ${index}` },
+              provider: { providerId: "messages", accountBindingId: "account" },
+            });
       }
       const running = peer.runAdmitted(admitted);
       const checkStoppedContinuity = async () => {
@@ -486,6 +505,9 @@ it.each([
       );
       expect(bodies).toHaveLength(1);
       expect(contextStates.some((state) => state.state === "committed")).toBe(compact);
+      expect(
+        contextStates.find((state) => state.state === "awaiting-consent")?.capacity.trigger,
+      ).toBe(recordLimit ? "conversation-record-limit" : compact ? "warning" : undefined);
       expect(JSON.stringify(bodies).includes("OLD_CONTEXT_SENTINEL")).toBe(
         compact && boundary === "next-run",
       );

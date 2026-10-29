@@ -245,6 +245,7 @@ export async function runPluginTurn(
         journal,
         admitted,
         requestId: "plugin-turn-context",
+        planning: true,
         provider: input.provider,
         accountBindingId: input.selection.accountId,
         apiKey: input.selection.apiKey,
@@ -405,6 +406,7 @@ export async function runPluginTurn(
           journal,
           admitted,
           requestId,
+          planning: true,
           provider: input.provider,
           accountBindingId: input.selection.accountId,
           apiKey: input.selection.apiKey,
@@ -472,9 +474,9 @@ export async function runPluginTurn(
               intent,
               ...(chatOptions ? { chatCompletionsOptions: chatOptions } : {}),
             });
+            await requestContext.finalize();
             const receipt = await journal.recordIntent(scope, requestId, intent);
             if (!receipt.created) throw new Error("model intent already exists");
-            await requestContext.finalize();
             try {
               input.recordContributors?.({
                 scope,
