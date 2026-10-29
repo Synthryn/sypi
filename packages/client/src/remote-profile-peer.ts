@@ -123,6 +123,7 @@ import {
 import { isAbsolute } from "node:path";
 import {
   isMcpServerProtocolVersion,
+  parseMcpDiscoverySetting,
   type EffectiveMcpSettings,
   type McpServerSetting,
   type McpSettingsMutation,
@@ -1759,7 +1760,11 @@ function mcpServer(value: unknown): McpServerSetting {
     "enabled",
     "transport",
     ...(Object.hasOwn(rawSetting, "promptCommands") ? ["promptCommands"] : []),
+    ...(Object.hasOwn(rawSetting, "discovery") ? ["discovery"] : []),
   ]);
+  const discovery = Object.hasOwn(input, "discovery")
+    ? parseMcpDiscoverySetting(input["discovery"])
+    : undefined;
   let promptCommands: Readonly<Record<string, string>> | undefined;
   if (Object.hasOwn(input, "promptCommands")) {
     const commands = resultObject(input["promptCommands"]);
@@ -1808,6 +1813,7 @@ function mcpServer(value: unknown): McpServerSetting {
       name,
       enabled,
       ...(promptCommands === undefined ? {} : { promptCommands }),
+      ...(discovery === undefined ? {} : { discovery }),
       transport: Object.freeze({
         kind: "stdio",
         command,
@@ -1831,6 +1837,7 @@ function mcpServer(value: unknown): McpServerSetting {
     name,
     enabled,
     ...(promptCommands === undefined ? {} : { promptCommands }),
+    ...(discovery === undefined ? {} : { discovery }),
     transport: Object.freeze({
       kind: "remote",
       url,

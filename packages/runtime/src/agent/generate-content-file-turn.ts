@@ -409,7 +409,6 @@ export function runAdmittedGenerateContentFileLoop(input: {
         signal,
         input.recordUsage,
         input.recordContributors,
-        mcpTools,
       ),
     shouldSuspend: (turn) =>
       turn.status === "continuation-required" || turn.status === "reconciliation-required",
@@ -442,7 +441,6 @@ async function executeGenerateContentFileLoop(
   signal: AbortSignal | undefined,
   recordUsage: RecordUsage | undefined,
   recordContributors: RecordContributors | undefined,
-  mcpTools: readonly SelectedModelTool[],
 ): Promise<AdmittedGenerateContentFileTurnResult> {
   const admission = admitted.admission;
   const message = admission.message;
@@ -736,7 +734,7 @@ async function executeGenerateContentFileLoop(
       admitted.tools.write !== undefined,
       commandExecutor !== undefined,
       admitted.skillResources !== undefined,
-      mcpTools,
+      advertisedMcpTools,
     );
     if (batch.status !== "valid") {
       await completeConversationSubmission(journal, admitted);

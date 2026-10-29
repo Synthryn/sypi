@@ -1,3 +1,4 @@
+import { isMcpDiscoveryCatalogue } from "./discovery.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
@@ -32,6 +33,7 @@ export function consentMcpTools(
   authority: AuthoritySnapshot | undefined,
 ): readonly SelectedMcpTool[] {
   return tools.map((tool) => {
+    if (isMcpDiscoveryCatalogue(tool.catalogue)) return tool;
     const claims = new WeakMap<ControlObject, { claim: GrantClaim; digest: string }>();
     const source = tool.authorizeInvocation;
     return {

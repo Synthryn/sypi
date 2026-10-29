@@ -1481,6 +1481,22 @@ explicit `enabled: false` remains an override. Empty configuration is the defaul
 Mutations return `updated`, `unchanged` or `conflict` and a revision. Read again
 before retrying a conflict; stale writes do not overwrite current settings.
 
+Each server may set `discovery` through the same trusted settings API (including
+profile-scoped overrides). Omit it, or use `{ "strategy": "all" }`, to publish all
+eligible tools as before. `{ "strategy": "pinned", "tools": ["lookup"] }` publishes
+only exact server tool names; unknown names publish nothing. Use
+`{ "strategy": "on-demand" }` to withhold server schemas until the model calls
+the single local `search_mcp_tools` search/describe tool. A 1–256-character query
+matches one current tool by exact name first, then name/description substring
+(catalogue order breaks ties). A successful match returns its stable alias and
+schema (at most 16 KiB) and publishes it on the following model request, not in
+the search call's batch. Further matches remain available for that admitted turn;
+a fresh selection starts undiscovered. Empty/disabled catalogues add no search
+tool or instructions. Search makes no remote call and grants no invocation
+permission: discovered tools retain the existing consent, identity and live
+revocation checks. Unknown strategy fields, duplicate pins and malformed values
+are rejected. This setting currently uses the trusted API, not a TUI editor.
+
 A server contains `id`, `name`, `enabled` and `transport`. Server IDs are 1–128
 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. Stdio transport is
 `{ kind: "stdio", command: "/absolute/path", argv: [] }`; remote transport is

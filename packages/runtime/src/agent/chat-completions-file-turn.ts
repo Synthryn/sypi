@@ -801,7 +801,7 @@ async function executeTurn(
       allowWrite,
       input.commandExecutor !== undefined,
       input.admitted.skillResources !== undefined,
-      mcpTools,
+      advertisedMcpTools,
     );
     if (batch.status !== "valid") {
       await completeConversationSubmission(journal, admitted);

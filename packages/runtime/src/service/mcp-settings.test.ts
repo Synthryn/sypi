@@ -245,3 +245,34 @@ it("trusted MCP settings and credentials preserve authority persistence and expl
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("MCP settings clients preserve strictly validated discovery preferences", async () => {
+  const definition = {
+    id: "peer",
+    name: "Discovery peer",
+    enabled: true,
+    transport: { kind: "stdio", command: "/fixture", argv: [] },
+    discovery: { strategy: "pinned", tools: ["lookup"] },
+  };
+  const peer = createRemoteProfilePeer({
+    async sendFrame(frame) {
+      const request = parseRpcEnvelope(frame);
+      if (request.kind !== "request") throw new Error("expected request");
+      return encodeRpcResponse(request.id, {
+        result: { revision: 1, servers: { peer: { definition, source: "profile" } } },
+      });
+    },
+    onFrame: () => () => undefined,
+    close: async () => undefined,
+  });
+  const pinned = await peer.getMcpSettings("profile");
+  expect(pinned.servers["peer"]?.definition.discovery).toEqual({
+    strategy: "pinned",
+    tools: ["lookup"],
+  });
+  expect(Object.isFrozen(pinned.servers["peer"]?.definition.discovery)).toBe(true);
+  definition.discovery = { strategy: "on-demand", tools: [] };
+  await expect(peer.getMcpSettings("profile")).rejects.toThrow("unsupported MCP settings field");
+  definition.discovery = { strategy: "pinned", tools: ["lookup", "lookup"] };
+  await expect(peer.getMcpSettings("profile")).rejects.toThrow("duplicate MCP pinned tool");
+});

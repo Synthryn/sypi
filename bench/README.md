@@ -354,3 +354,39 @@ installation, cold composer readiness, baseline/UI-attached idle memory,
 long-session memory, live/billed task comparisons and the wider E01–E10 matrix
 remain unqualified. No 300-session phase ran: **SYPI-457 remains blocked on
 SYTUI-3104**. This report does not clear that gate or near-release user assessment.
+
+## Discovery strategy comparison (offline fixture)
+
+SYPI-57, 2026-10-29: `discovery-workload.test.ts` runs the same task in fresh
+runtime/journal selections: ask the local eight-tool MCP fixture for its protocol
+revision using `lookup`, then report it. `discovery-sample.ts` applies the existing
+`summarizeTaskCosts` accounting, following the task-cost sample's real admission,
+request-loop and scripted-response pattern. No provider or paid call is made.
+
+| Strategy          | Schemas sent, all tools | MCP/discovery schemas sent | Discovery calls | Total model requests | Retries | Outcome |
+| ----------------- | ----------------------: | -------------------------: | --------------: | -------------------: | ------: | ------- |
+| all               |                      24 |                         16 |               0 |                    2 |       0 | success |
+| pinned (`lookup`) |                      10 |                          2 |               0 |                    2 |       0 | success |
+| on-demand         |                      17 |                          5 |               1 |                    3 |       0 | success |
+
+Counts sum declarations across every request, including the final-answer request,
+not unique tool names. Four ordinary built-in schemas are unchanged per request.
+On-demand starts with only the local discovery schema, then sends discovery plus
+the single found tool on each following request. Every strategy makes exactly one
+remote fixture tool call and asserts its returned revision. The extra on-demand
+request is counted, not hidden as free discovery. These are **offline fixture
+measurements, not real-provider cost or evidence of model task quality**.
+Provider/cache token usage, cache effects, prices and billed cost remain unknown;
+the cost summarizer reports unknown rather than treating absent pricing as zero.
+
+Reproduce with prepared dependencies and the ordinary selected-test runner:
+
+```sh
+node scripts/test.mjs --files bench/discovery-workload.test.ts --process-scope group \
+  --external-inputs /absolute/path/to/prepared-inputs.json --deadline-ms 120000
+```
+
+Optionally set `SYPI_DISCOVERY_REPORT_DIRECTORY` to an existing empty directory
+outside the checkout to retain `discovery-comparison.json` (exclusive creation,
+no overwrite). The recorded run used Node 22.23.2 and Vitest 4.1.10 on macOS arm64;
+raw measurement output remains external, not committed.
