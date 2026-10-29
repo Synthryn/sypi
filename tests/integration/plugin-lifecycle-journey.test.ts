@@ -78,13 +78,17 @@ it("preserves admitted generation and late state through update, profile switch 
       requestedCapabilities: ["state.read", "state.write"],
     };
     // The external gate releases the original process after its public registration is withdrawn.
-    const peerSource = readFileSync(
+    const fixtureSource = readFileSync(
       new URL("../fixtures/protocol-peer/live-peer.mjs", import.meta.url),
       "utf8",
-    )
+    );
+    const fsImport = 'import { readFileSync, writeFileSync, watch, existsSync } from "node:fs";';
+    if (!fixtureSource.includes(fsImport))
+      throw new Error("Lifecycle fixture filesystem import anchor changed");
+    const peerSource = fixtureSource
       .replace(
-        'import { writeFileSync } from "node:fs";',
-        'import { writeFileSync, renameSync, watch, existsSync } from "node:fs";',
+        fsImport,
+        'import { readFileSync, writeFileSync, renameSync, watch, existsSync } from "node:fs";',
       )
       .replace(
         "await barrier.released;",

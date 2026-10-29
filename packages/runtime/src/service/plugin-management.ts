@@ -27,6 +27,7 @@ import {
 import type { PluginRequestImpact } from "../plugins/request-impact.ts";
 import { PrivateEffectState } from "../plugins/effects.ts";
 import type { PluginRemovalResult } from "../plugins/removal.ts";
+import { MigratedPluginDataError } from "../plugins/state-migration.ts";
 export class PluginApprovalRestorationError extends Error {
   constructor(cause: unknown) {
     super("profile restoration uncertain; approval grants retained", { cause });
@@ -537,6 +538,7 @@ export class PrivatePluginManagement {
       this.updates.set(key, { state, runs: 0, writers: 0, ...(reason ? { reason } : {}) });
     let quiesced = false;
     let published = false;
+    let migrationExecuted = false;
     try {
       if (
         (selected.profileId !== undefined && selected.profileId !== profileId) ||
@@ -603,20 +605,38 @@ export class PrivatePluginManagement {
         approvalReceipt,
       });
       let permissions: PluginPermissionPublication | undefined;
+      const changesSchema =
+        previous !== undefined &&
+        previous.manifest.state.schema !== selected.review.manifest.state.schema;
+      const preparePermissions = async () => {
+        if (profileId !== undefined)
+          permissions = await this.host.approvePermissions?.(
+            selected.review,
+            approvalReceipt,
+            user,
+            profileId,
+          );
+      };
       const result = await activateLocalGraph(this.store, {
         ...this.host.activation,
         packages,
         requested: packages.map(({ review }) => review.manifest.identity),
+        migrate: async (graph, resources) => {
+          if (!this.host.activation.migrate) throw new Error("plugin state migration unavailable");
+          await this.host.activation.migrate(graph, resources);
+          migrationExecuted = true;
+        },
+        prepare: changesSchema
+          ? async () => {
+              await preparePermissions();
+              await permissions?.publish();
+              await this.host.activation.prepare?.();
+            }
+          : this.host.activation.prepare,
         ready: async (graph, resources) => {
-          if (profileId !== undefined)
-            permissions = await this.host.approvePermissions?.(
-              selected.review,
-              approvalReceipt,
-              user,
-              profileId,
-            );
+          if (!changesSchema) await preparePermissions();
           await this.host.activation.ready(graph, resources);
-          await permissions?.publish();
+          if (!changesSchema) await permissions?.publish();
         },
         refused: async (graph) => {
           try {
@@ -641,12 +661,27 @@ export class PrivatePluginManagement {
       progress("done");
       return this.list();
     } catch (error) {
+      const failure =
+        migrationExecuted && !(error instanceof MigratedPluginDataError)
+          ? new MigratedPluginDataError(error)
+          : error;
       progress(
         published ? "done" : "refused",
-        error instanceof Error ? error.message : String(error),
+        failure instanceof Error ? failure.message : String(failure),
       );
-      if (quiesced && !published) await this.host.restoreUpdate?.();
-      throw error;
+      if (quiesced && !published && !(failure instanceof MigratedPluginDataError))
+        try {
+          await this.host.restoreUpdate?.();
+        } catch (restoreError) {
+          const restorationFailure = new AggregateError(
+            [failure, restoreError],
+            `${String(failure)}; old host restoration failed: ${String(restoreError)}`,
+            { cause: restoreError },
+          );
+          progress("refused", restorationFailure.message);
+          throw restorationFailure;
+        }
+      throw failure;
     } finally {
       this.pending = false;
     }
@@ -657,6 +692,7 @@ export class PrivatePluginManagement {
     scope: "project" | "global",
     enabled: boolean | null,
   ) {
+    if (this.pending) throw new Error("plugin activation in progress; retry after it finishes");
     if (this.removed.has(JSON.stringify([origin, packageId])))
       throw new Error("package withdrawn; review again before enabling");
     if (

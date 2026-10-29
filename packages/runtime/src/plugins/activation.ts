@@ -9,7 +9,7 @@ import type {
   ReviewedArtifact,
 } from "./install-receipts.ts";
 import type { PluginGenerationRegistry, GenerationBinding } from "./generations.ts";
-import { withStateMigrationPublication } from "./state-migration.ts";
+import { withStateMigrationPublication, MigratedPluginDataError } from "./state-migration.ts";
 import type { PluginEventPublisher } from "./hooks.ts";
 
 export interface LocalActivationInput {
@@ -22,6 +22,7 @@ export interface LocalActivationInput {
   /** Resolve only when the complete selected graph is usable; reject to keep the old graph. */
   readonly ready: (graph: GraphRevision, resources: ActivationResources) => Promise<void>;
   readonly migrate?: (graph: GraphRevision, resources: ActivationResources) => Promise<void>;
+  readonly prepare?: (() => Promise<void>) | undefined;
   readonly refused?: (graph: GraphRevision) => void | Promise<void>;
   readonly committed?: (graph: GraphRevision) => void;
   /** R3 supplies negotiated handlers and original admitted config, never latest-registry lookups. */
@@ -51,9 +52,19 @@ export async function activateLocalGraph(
   if (disclosure.manifests.length !== packages.length)
     throw new Error("unselected packages in graph");
   for (const item of packages) store.requireApproval(item.approvalReceipt, item.review);
-  const resources = store.beginActivation(packages.map((item) => item.review));
+  const releaseAdmission = input.generations?.registry.holdActivation();
+  let releaseResources: (() => Promise<void>) | undefined;
   let didPublish = false;
+  let didMigrate = false;
   try {
+    const resources = store.beginActivation(packages.map((item) => item.review));
+    releaseResources = async () => {
+      try {
+        await resources.release(didPublish);
+      } catch (error) {
+        throw didMigrate ? new MigratedPluginDataError(error) : error;
+      }
+    };
     // Keep archive parsing out of core startup; activation is an explicit managed operation.
     const { stageLocalArtifact } = await import("./installer.ts");
     const current = store.currentGraphRevisionForAdmission();
@@ -110,6 +121,7 @@ export async function activateLocalGraph(
     let result: { transactionId: string; graph: GraphRevision };
     const writerFences: ((published?: boolean) => void)[] = [];
     try {
+      if (input.prepare) await input.prepare();
       result = await withStateMigrationPublication(async (publish) => {
         for (const { review } of packages) {
           const previous = current.packages.find(
@@ -150,6 +162,7 @@ export async function activateLocalGraph(
         ) {
           if (!input.migrate) throw new Error("plugin state migration unavailable");
           await input.migrate(structuredClone(graph), resources);
+          didMigrate = true;
         }
         // Readiness may stage state, but neither it nor graph selection becomes visible on refusal.
         await input.ready(structuredClone(graph), resources);
@@ -182,17 +195,36 @@ export async function activateLocalGraph(
         return { transactionId, graph: selected };
       });
     } catch (error) {
-      if (!didPublish) await input.refused?.(structuredClone(graph));
+      if (error instanceof MigratedPluginDataError) didMigrate = true;
+      try {
+        if (!didPublish) await input.refused?.(structuredClone(graph));
+      } catch (refusalError) {
+        if (!didMigrate) throw refusalError;
+        const failure = new AggregateError(
+          [error, refusalError],
+          `${String(error)}; refusal cleanup: ${String(refusalError)}`,
+          { cause: refusalError },
+        );
+        throw failure;
+      }
       throw error;
     } finally {
-      for (const release of writerFences) release(didPublish);
+      for (const release of writerFences) release(didPublish || didMigrate);
       for (const { instance, config } of activated)
         if (instance.generation === graph.revision)
           input.events?.lifecycle(instance, "activated", config);
     }
     if (cleanupFailed) throw cleanupFailure;
     return result;
+  } catch (error) {
+    throw didMigrate && !(error instanceof MigratedPluginDataError)
+      ? new MigratedPluginDataError(error)
+      : error;
   } finally {
-    await resources.release(didPublish);
+    try {
+      await releaseResources?.();
+    } finally {
+      releaseAdmission?.();
+    }
   }
 }

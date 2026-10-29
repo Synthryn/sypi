@@ -100,6 +100,14 @@ export class PluginGenerationRegistry {
   private readonly preparedWriters = new Map<string, Entry>();
   private readonly contracts = new Map<string, Map<string, ContributionDescriptor>>();
   private readonly frozenInstances = new Set<string>();
+  private activating = false;
+  holdActivation(): () => void {
+    if (this.activating) throw new Error("plugin activation in progress; retry after it finishes");
+    this.activating = true;
+    return () => {
+      this.activating = false;
+    };
+  }
 
   isPrepared(generation: string): boolean {
     return this.prepared.has(generation);

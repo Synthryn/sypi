@@ -1,11 +1,11 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, watch, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { spawn, execFileSync } from "node:child_process";
 const mode = process.argv[2] ?? "echo";
 const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? process.argv[3] ?? "null");
 const send = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const reply = (request, result) => send({ jsonrpc: "2.0", id: request.id, result });
-if (mode === "migrate" || mode === "migrate-fail") {
+if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
   const context = JSON.parse(process.env["SYPI_PLUGIN_STATE_MIGRATION"]);
   if (mode === "migrate-fail") throw new Error("developer migration refused before changing data");
   for (const { path } of context.documents) {
@@ -16,6 +16,24 @@ if (mode === "migrate" || mode === "migrate-fail") {
   for (const { path } of context.directories) {
     const value = readFileSync(`${path}/migration-input.txt`, "utf8");
     writeFileSync(`${path}/migration-input.txt`, `migrated: ${value}`);
+  }
+  if (mode === "migrate-held") {
+    const directory = context.directories[0]?.path;
+    if (!directory) throw new Error("migration synchronization directory missing");
+    const release = `${directory}/migration-release`;
+    await new Promise((resolve) => {
+      const watcher = watch(directory, () => {
+        if (existsSync(release)) {
+          watcher.close();
+          resolve();
+        }
+      });
+      writeFileSync(`${directory}/migration-ready`, "ready");
+      if (existsSync(release)) {
+        watcher.close();
+        resolve();
+      }
+    });
   }
 } else if (mode === "runtime-parent") {
   const { startOwnedSession } =

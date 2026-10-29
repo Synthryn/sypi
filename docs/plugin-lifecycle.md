@@ -57,11 +57,24 @@ by the plugin.” Approval drains old work and stops old executable writers even
 when both versions declare concurrent writes. Under a new-generation writer
 lease, the new package's one-shot migration entry runs over attributed managed
 documents and executable state directories before replacement hosts start.
+Permission approval is prepared and published before migration. Only enabled
+profiles authorized for both state read and write (including digest-bound grants
+for declared permissions) are supplied. Other profiles' data stays unchanged;
+their plugin remains refused, including on refresh or restart, with the reason
+reported in runtime status. Migration does not grant access to another plugin's data.
+The migration process has the same **full user access** as executable plugins:
+the supplied paths are not filesystem confinement or an OS sandbox.
 SyPi takes **no backups**. The plugin developer owns compatibility, migration
-atomicity and rollback. On failure the old version stays selected and its hosts
-are restarted where possible; a failure may leave partially migrated data and is
-reported as such, not as a data rollback. Unattributed legacy documents cannot
-be guessed or automatically migrated.
+atomicity and rollback. Once migration executes, refusal and cleanup errors retain
+the warning “Data was migrated and not rolled back; the previous version may not
+read it.” The old graph may remain selected, but old-version hosts are not restarted
+over possibly migrated data, even after refresh or restart. A private migration
+boundary records the excluded profiles and previous digest before execution; an
+interrupted attempt is conservatively treated as potentially having changed data.
+Enable and profile reconciliation refuse competing activation while migration
+and publication/refusal cleanup run; saved profile edits are reported as saved
+with failed reconciliation, not as successfully active. Unattributed legacy
+documents cannot be guessed or automatically migrated.
 For an unchanged schema with either concurrent-write flag false, managed approval
 withdraws new admissions to the old package and drains its admitted work before
 stopping its hosts and fencing writers. During this gap new calls are unavailable;

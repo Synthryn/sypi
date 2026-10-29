@@ -168,6 +168,37 @@ export async function migratePluginState(input: StateMigrationInput): Promise<vo
 
 export class StateMigrationCleanupError extends Error {}
 
+export const MIGRATED_DATA_WARNING =
+  "Data was migrated and not rolled back; the previous version may not read it. SyPi made no backup.";
+export class MigratedPluginDataError extends Error {
+  constructor(cause: unknown) {
+    super(`${cause instanceof Error ? cause.message : String(cause)}; ${MIGRATED_DATA_WARNING}`, {
+      cause,
+    });
+  }
+}
+
+export interface PluginMigrationBoundary {
+  readonly previousDigest: string;
+  readonly excludedProfiles: readonly string[];
+}
+export function readPluginMigrationBoundary(path: string): PluginMigrationBoundary | undefined {
+  const value = readPrivateJson(path, 65536);
+  if (value === undefined) return undefined;
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !("previousDigest" in value) ||
+    typeof value.previousDigest !== "string" ||
+    !("excludedProfiles" in value) ||
+    !Array.isArray(value.excludedProfiles) ||
+    !value.excludedProfiles.every((profile) => typeof profile === "string")
+  )
+    throw new Error("invalid plugin migration boundary");
+  return { previousDigest: value.previousDigest, excludedProfiles: value.excludedProfiles };
+}
+
 /** Developer-owned in-place migration: no state copies or rollback promises. */
 export async function runDeclaredStateMigration(
   directory: string,

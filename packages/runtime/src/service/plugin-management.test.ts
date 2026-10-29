@@ -21,6 +21,7 @@ import {
   readFileSync,
   writeFileSync,
   mkdirSync,
+  watch,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,6 +77,7 @@ import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
 import { selectPluginTools } from "../plugins/tools.ts";
 import { notification } from "../../../../tests/helpers/service-provider-rpc.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { openPrivateSubdirectory, writePrivateJsonAtomic } from "../storage/private-files.ts";
 
 it("portable action consumes current attachment binding and fences replaced view", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-portable-action-")));
@@ -1199,6 +1201,159 @@ it("pre-drain preserves standalone observer writes and already queued deliveries
   );
 });
 
+it.each(["readiness", "receipt", "refusal cleanup"] as const)(
+  "fences migration admissions and preserves authority and warning after %s failure",
+  async (failure) => {
+    await managedFixture(
+      async ({
+        management,
+        runtime,
+        artifactPath,
+        sha256,
+        replacement,
+        stateDirectory,
+        workspace,
+        profiles,
+      }) => {
+        const started: { host: ProcessPluginHost; profileId: string }[] = [];
+        const start = ProcessPluginHost.start.bind(ProcessPluginHost);
+        const startup = vi.spyOn(ProcessPluginHost, "start").mockImplementation(async (input) => {
+          const host = await start(input);
+          started.push({ host, profileId: input.instance.profileId });
+          return host;
+        });
+        try {
+          const initial = await management.review("user", artifactPath, sha256);
+          await management.approve("user", initial.reviewId, "profile");
+          const oldGeneration = management.list().generation;
+          const directory = started.find(({ profileId }) => profileId === "profile")?.host
+            .stateDirectory;
+          if (!directory) throw new Error("authorized state directory missing");
+          const inactiveDirectory = join(
+            stateDirectory,
+            createHash("sha256")
+              .update(JSON.stringify(["runtime", "inactive", "fixture", "managed", "managed"]))
+              .digest("hex"),
+          );
+          mkdirSync(inactiveDirectory, { mode: 0o700 });
+          const directories = [
+            ...started.map(({ host }) => host.stateDirectory),
+            inactiveDirectory,
+          ];
+          for (const path of directories) writeFileSync(join(path, "migration-input.txt"), "old");
+          profiles.push({
+            profileId: "inactive",
+            configRevision: "inactive",
+            config: {},
+            packages: [{ origin: "fixture", packageId: "managed", enabled: false }],
+          });
+          const documents = ["profile", "other", "inactive"].map((profileId) => {
+            const owner = [profileId, "fixture", "managed", "managed", "data"];
+            const path = join(
+              openPrivateSubdirectory(stateDirectory, workspace, "plugin-effects"),
+              `${createHash("sha256").update(JSON.stringify(owner)).digest("hex")}.json`,
+            );
+            writePrivateJsonAtomic(path, { owner, revision: "old", value: profileId }, 4096);
+            return path;
+          });
+          const unrelatedOwner = ["profile", "fixture", "another-plugin", "another-plugin", "data"];
+          const unrelated = join(
+            openPrivateSubdirectory(stateDirectory, workspace, "plugin-effects"),
+            `${createHash("sha256").update(JSON.stringify(unrelatedOwner)).digest("hex")}.json`,
+          );
+          writePrivateJsonAtomic(unrelated, { owner: unrelatedOwner, value: "unrelated" }, 4096);
+          const update = replacement("managed", {
+            schema: 2,
+            concurrentGenerationWrites: true,
+            migrateFrom: [1],
+            migration: { kind: "process", command: "node", args: ["peer.mjs", "migrate-held"] },
+          });
+          const review = await management.review("user", update.artifactPath, update.sha256);
+          const barrier = new EventEmitter();
+          const ready = once(barrier, "ready");
+          const watcher = watch(directory, () => {
+            if (existsSync(join(directory, "migration-ready"))) barrier.emit("ready");
+          });
+          const commit = Object.getOwnPropertyDescriptor(InstallReceiptStore.prototype, "commit")
+            ?.value as InstallReceiptStore["commit"];
+          const receipt = vi
+            .spyOn(InstallReceiptStore.prototype, "commit")
+            .mockImplementation(function (this: InstallReceiptStore, ...args) {
+              if (failure !== "readiness") throw new Error("receipt publication refused");
+              return commit.apply(this, args);
+            });
+          startup.mockImplementation(async (input) => {
+            if (failure === "readiness") throw new Error("candidate readiness refused");
+            return start(input);
+          });
+          const shutdown = Object.getOwnPropertyDescriptor(ProcessPluginHost.prototype, "shutdown")
+            ?.value as ProcessPluginHost["shutdown"];
+          const cleanup = vi
+            .spyOn(ProcessPluginHost.prototype, "shutdown")
+            .mockImplementation(function (this: ProcessPluginHost, ...args) {
+              if (failure === "refusal cleanup" && args[0] === "failed")
+                throw new Error("candidate refusal cleanup failed");
+              return shutdown.apply(this, args);
+            });
+          const approval = management
+            .approve("user", review.reviewId, "profile")
+            .catch((error: unknown) => error);
+          try {
+            await Promise.race([
+              ready,
+              approval.then((error: unknown) => {
+                throw error;
+              }),
+            ]);
+            expect(documents.map((path) => JSON.parse(readFileSync(path, "utf8")))).toMatchObject([
+              { value: "migrated: profile" },
+              { value: "other" },
+              { value: "inactive" },
+            ]);
+            expect(readFileSync(unrelated, "utf8")).not.toContain("migrated:");
+            await expect(
+              management.setEnabled("fixture", "managed", "project", true),
+            ).rejects.toThrow("activation in progress");
+            await expect(runtime.refresh()).rejects.toThrow("activation in progress");
+            expect(management.list().generation).toBe(oldGeneration);
+          } finally {
+            watcher.close();
+            writeFileSync(join(directory, "migration-release"), "release");
+          }
+          const error = await approval;
+          expect(error).toBeInstanceOf(Error);
+          expect((error as Error).message).toContain("Data was migrated and not rolled back");
+          expect((error as Error).message).toContain(
+            failure === "refusal cleanup" ? "candidate refusal cleanup failed" : "refused",
+          );
+          expect(management.list().packages[0]?.update).toMatchObject({
+            state: "refused",
+            reason: expect.stringContaining("Data was migrated and not rolled back"),
+          });
+          expect(runtime.dispatcher.discover("profile")).toEqual([]);
+          receipt.mockRestore();
+          cleanup.mockRestore();
+          startup.mockRestore();
+          const refreshFailure = await runtime.refresh().then(
+            () => undefined,
+            (refreshError: unknown) =>
+              refreshError instanceof Error ? refreshError.message : String(refreshError),
+          );
+          expect(refreshFailure?.includes("Data was migrated and not rolled back")).toBe(
+            failure === "refusal cleanup" ? true : undefined,
+          );
+          expect(runtime.dispatcher.discover("profile")).toEqual([]);
+          expect(management.list().packages[0]?.remaining.join(" ")).toContain(
+            "Previous-version hosts remain stopped",
+          );
+        } finally {
+          vi.restoreAllMocks();
+        }
+      },
+    );
+  },
+);
+
 it.each([
   { schema: 1, concurrentGenerationWrites: false, refusal: null, migration: undefined },
   {
@@ -1348,7 +1503,7 @@ it.each([
             expect(outcome === null).toBe(refusal === null);
             expect(outcome ?? "").toContain(refusal ?? "");
             expect(management.list().generation === oldGeneration).toBe(refusal !== null);
-            expect(hosts).toHaveLength(refusal && !migration ? 2 : 4);
+            expect(hosts).toHaveLength(migration ? (refusal ? 2 : 3) : refusal ? 2 : 4);
             expect(management.list().packages[0]?.update?.state).toBe(
               refusal ? "refused" : concurrentGenerationWrites && !migration ? "draining" : "done",
             );
@@ -1358,9 +1513,16 @@ it.each([
               ),
             ).toEqual(
               migration
-                ? Array(3).fill(refusal ? "old executable state" : "migrated: old executable state")
+                ? [
+                    refusal ? "old executable state" : "migrated: old executable state",
+                    "old executable state",
+                    "old executable state",
+                  ]
                 : [],
             );
+            if (migration && refusal) {
+              return;
+            }
             // Old executables retain writable directories, even during compatible overlap.
             const quiescence = runtime.generations
               .quiesceWriters(

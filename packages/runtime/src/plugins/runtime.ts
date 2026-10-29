@@ -55,7 +55,11 @@ import {
   pluginStateWriterIdentity,
   runDeclaredStateMigration,
   StateMigrationCleanupError,
+  readPluginMigrationBoundary,
+  MIGRATED_DATA_WARNING,
+  MigratedPluginDataError,
 } from "./state-migration.ts";
+import { writePrivateJsonAtomic } from "../storage/private-files.ts";
 
 export interface PluginRuntimeProfile {
   readonly profileId: string;
@@ -179,6 +183,20 @@ export function createPluginRuntime(input: {
     string,
     { profileId: string; origin: string; packageId: string }
   >();
+  const migrationPath = (origin: string, id: string) =>
+    join(
+      input.stateDirectory,
+      `plugin-migration-${createHash("sha256").update(packageKey(origin, id)).digest("hex")}.json`,
+    );
+  const migrationRefusal = (origin: string, id: string, digest: string, profileId?: string) => {
+    const boundary = readPluginMigrationBoundary(migrationPath(origin, id));
+    if (!boundary) return undefined;
+    if (digest === boundary.previousDigest)
+      return `${MIGRATED_DATA_WARNING} Previous-version hosts remain stopped.`;
+    if (profileId && boundary.excludedProfiles.includes(profileId))
+      return `Profile ${profileId}: plugin state was not migrated because it was disabled or lacked state authority; plugin remains refused for this profile.`;
+    return undefined;
+  };
   const retirementFailures = new Map<string, { instance: PluginHostInstance; failure: string }>();
   const removing = new Map<string, GraphRevision["packages"][number]>();
   const enabled = (instance: PluginHostInstance) =>
@@ -463,15 +481,17 @@ export function createPluginRuntime(input: {
     for (const { host } of targets) host.fence();
     const results = await Promise.allSettled(
       targets.map(async ({ host, instance }) => {
-        const result = await host.shutdown("failed");
-        if (!["complete", "not_started"].includes(result.cleanup.status)) {
-          const failure = `candidate host cleanup ${result.cleanup.status}`;
-          retirementFailures.set(instance.instanceId, { instance, failure });
-          throw new Error(failure);
+        try {
+          const result = await host.shutdown("failed");
+          if (!["complete", "not_started"].includes(result.cleanup.status))
+            throw new Error(`candidate host cleanup ${result.cleanup.status}`);
+          hosts.delete(instance.instanceId);
+          dispatcher.unbind(instance.instanceId);
+          removal.unbind(instance.instanceId);
+        } catch (error) {
+          retirementFailures.set(instance.instanceId, { instance, failure: String(error) });
+          throw error;
         }
-        hosts.delete(instance.instanceId);
-        dispatcher.unbind(instance.instanceId);
-        removal.unbind(instance.instanceId);
       }),
     );
     generations.discard(graph.revision);
@@ -480,16 +500,30 @@ export function createPluginRuntime(input: {
     );
     if (failures.length) throw new AggregateError(failures, "candidate cleanup incomplete");
   };
-  let migrationCleanupFailure: string | undefined;
+  let migrationCleanupFailure: MigratedPluginDataError | undefined;
   const ready = async (
     graph: GraphRevision,
     resources: ActivationResources,
     retainAll = true,
     restoring = false,
   ) => {
-    if (migrationCleanupFailure) throw new Error(migrationCleanupFailure);
-    if (retirementFailures.size)
-      throw new Error([...retirementFailures.values()].map(({ failure }) => failure).join("; "));
+    if (migrationCleanupFailure) throw migrationCleanupFailure;
+    if (retirementFailures.size) {
+      const error = new Error(
+        [...retirementFailures.values()].map(({ failure }) => failure).join("; "),
+      );
+      if (
+        graph.packages.some(({ review }) =>
+          migrationRefusal(
+            review.manifest.identity.origin,
+            review.manifest.identity.id,
+            review.sha256,
+          ),
+        )
+      )
+        throw new MigratedPluginDataError(error);
+      throw error;
+    }
     // Process supervision is unused until an installed graph needs readiness.
     const [{ ProcessPluginHost }, { PluginHostReservationModel, PLUGIN_HOST_MODEL_CAPACITY }] =
       await Promise.all([import("./process-host.ts"), import("./host-state.ts")]);
@@ -526,16 +560,22 @@ export function createPluginRuntime(input: {
               .profiles()
               .filter(
                 (profile) =>
-                  profile.profileId ===
+                  !migrationRefusal(
+                    review.manifest.identity.origin,
+                    review.manifest.identity.id,
+                    review.sha256,
+                    profile.profileId,
+                  ) &&
+                  (profile.profileId ===
                     approvingProfiles.get(
                       packageKey(review.manifest.identity.origin, review.manifest.identity.id),
                     )?.profileId ||
-                  profile.packages.some(
-                    (item) =>
-                      item.origin === review.manifest.identity.origin &&
-                      item.packageId === review.manifest.identity.id &&
-                      item.enabled,
-                  ),
+                    profile.packages.some(
+                      (item) =>
+                        item.origin === review.manifest.identity.origin &&
+                        item.packageId === review.manifest.identity.id &&
+                        item.enabled,
+                    )),
               )
               .map((profile) => ({
                 instance: {
@@ -837,23 +877,63 @@ export function createPluginRuntime(input: {
         runtimes: { node: process.versions.node },
       },
       migrate: async (graph, resources) => {
-        if (migrationCleanupFailure) throw new Error(migrationCleanupFailure);
+        if (migrationCleanupFailure) throw migrationCleanupFailure;
         const current = generations.current();
         generations.prepare(graph, []);
         try {
           for (const { review, directory } of graph.packages) {
             const manifest = review.manifest;
-            const previous = current.graph.packages.find(
+            const previousPackage = current.graph.packages.find(
               ({ review: installed }) =>
                 installed.manifest.identity.origin === manifest.identity.origin &&
                 installed.manifest.identity.id === manifest.identity.id,
-            )?.review.manifest;
-            if (!previous || previous.state.schema === manifest.state.schema) continue;
+            );
+            const previous = previousPackage?.review.manifest;
+            if (!previousPackage || !previous || previous.state.schema === manifest.state.schema)
+              continue;
             if (
               !manifest.state.migration ||
               !manifest.state.migrateFrom?.includes(previous.state.schema)
             )
               throw new Error("plugin state migration unavailable");
+            const priorBoundary = readPluginMigrationBoundary(
+              migrationPath(manifest.identity.origin, manifest.identity.id),
+            );
+            const profiles = input.profiles();
+            const authorized = new Set(
+              profiles
+                .filter(
+                  (profile) =>
+                    !priorBoundary?.excludedProfiles.includes(profile.profileId) &&
+                    !disabled.has(packageKey(manifest.identity.origin, manifest.identity.id)) &&
+                    profile.packages.some(
+                      (item) =>
+                        item.origin === manifest.identity.origin &&
+                        item.packageId === manifest.identity.id &&
+                        item.enabled,
+                    ) &&
+                    (["state.read", "state.write"] as const).every(
+                      (capability) =>
+                        (profile.permissions?.includes(capability) ?? true) &&
+                        (manifest.permissionMode === "inherit-profile" ||
+                          (manifest.requestedCapabilities.includes(capability) &&
+                            authority(profile.profileId).grants.some((grant) =>
+                              matchesGrant(
+                                grant,
+                                profile.profileId,
+                                workspaceId,
+                                selector(
+                                  manifest.identity.origin,
+                                  manifest.identity.id,
+                                  review.sha256,
+                                  capability,
+                                ),
+                              ),
+                            ))),
+                    ),
+                )
+                .map(({ profileId }) => profileId),
+            );
             const lease = generations.acquire(
               graph.revision,
               "state-writer",
@@ -868,31 +948,35 @@ export function createPluginRuntime(input: {
               ).packageData(manifest.identity.origin, manifest.identity.id);
               if (data.unattributed)
                 throw new Error("unattributed legacy state cannot be migrated safely");
+              writePrivateJsonAtomic(
+                migrationPath(manifest.identity.origin, manifest.identity.id),
+                {
+                  previousDigest: previousPackage.review.sha256,
+                  excludedProfiles: [
+                    ...new Set([
+                      ...(priorBoundary?.excludedProfiles ?? []),
+                      ...profiles.map(({ profileId }) => profileId),
+                      ...data.namespaces.map(({ profileId }) => profileId),
+                    ]),
+                  ].filter((profileId) => !authorized.has(profileId)),
+                },
+                65536,
+              );
               await runDeclaredStateMigration(
                 directory,
                 manifest.state.migration,
                 {
                   fromSchema: previous.state.schema,
                   toSchema: manifest.state.schema,
-                  documents: data.files.map(({ path, owner }) => {
-                    const [profileId, , , namespace, key] = owner;
-                    if (profileId === undefined || namespace === undefined || key === undefined)
-                      throw new Error("invalid plugin state ownership");
-                    return { path, profileId, namespace, key };
-                  }),
-                  directories: [
-                    ...new Set([
-                      ...input.profiles().map(({ profileId }) => profileId),
-                      ...current.bindings
-                        .filter(
-                          ({ instance }) =>
-                            instance.package.origin === manifest.identity.origin &&
-                            instance.package.id === manifest.identity.id,
-                        )
-                        .map(({ instance }) => instance.profileId),
-                      ...data.namespaces.map(({ profileId }) => profileId),
-                    ]),
-                  ]
+                  documents: data.files
+                    .filter(({ owner }) => authorized.has(owner[0] ?? ""))
+                    .map(({ path, owner }) => {
+                      const [profileId, , , namespace, key] = owner;
+                      if (profileId === undefined || namespace === undefined || key === undefined)
+                        throw new Error("invalid plugin state ownership");
+                      return { path, profileId, namespace, key };
+                    }),
+                  directories: [...authorized]
                     .map((profileId) => ({
                       profileId,
                       path: join(
@@ -917,9 +1001,9 @@ export function createPluginRuntime(input: {
             } catch (error) {
               if (error instanceof StateMigrationCleanupError) {
                 reconciled = false;
-                migrationCleanupFailure = error.message;
+                migrationCleanupFailure = new MigratedPluginDataError(error);
               }
-              throw error;
+              throw new MigratedPluginDataError(error);
             } finally {
               if (reconciled) lease.release();
             }
@@ -1040,6 +1124,22 @@ export function createPluginRuntime(input: {
     },
     status(origin, id) {
       const failures = [
+        ...(() => {
+          const installed = store
+            .currentGraphRevisionForAdmission()
+            .packages.find(
+              ({ review }) =>
+                review.manifest.identity.origin === origin && review.manifest.identity.id === id,
+            );
+          if (!installed) return [];
+          const digest = installed.review.sha256;
+          const packageRefusal = migrationRefusal(origin, id, digest);
+          if (packageRefusal) return [packageRefusal];
+          return input.profiles().flatMap(({ profileId }) => {
+            const refusal = migrationRefusal(origin, id, digest, profileId);
+            return refusal ? [refusal] : [];
+          });
+        })(),
         ...(disableFailures.get(packageKey(origin, id)) ?? []),
         ...[...retirementFailures.values()]
           .filter(
@@ -1100,6 +1200,8 @@ export function createPluginRuntime(input: {
       disableFailures.set(packageKey(origin, id), remaining);
     },
     async enable(origin, id) {
+      const release = generations.holdActivation();
+      release();
       disabled.delete(packageKey(origin, id));
       disableFailures.delete(packageKey(origin, id));
       const graph = store.currentGraphRevisionForAdmission();
