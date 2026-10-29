@@ -234,6 +234,12 @@ originals preserve capture metadata; revoked access returns unavailable without
 disclosing the original or its metadata. A runtime crash before publication or
 a failed storage write can leave the original unavailable; neither permits replay.
 
+Both original-output views show capture interruption/limits independently of
+preview or byte-window pagination, including after expiration. Reading every
+stored byte does not make an interrupted capture complete. Unterminated quoted
+credentials and private-key blocks are redacted through the end of captured
+output before storage.
+
 Inactive originals expire after seven days by default. Trusted clients can
 configure this via `client.originals.settings.get/set`; active/queued references
 and durable pins protect retained bytes. Expiration removes original bytes,

@@ -436,7 +436,7 @@ export function redactSensitiveText(
     });
   };
   value = value.replace(
-    /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gu,
+    /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu,
     (match) => {
       changed = true;
       return preserveLines
@@ -448,21 +448,21 @@ export function redactSensitiveText(
     },
   );
   value = value.replace(
-    /\b(authorization)\b(["']?\s*[:=]\s*)(?:Bearer\s+)?(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
+    /\b(authorization)\b(["']?\s*[:=]\s*)(?:Bearer\s+)?(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|[^\s,;&"']+)/giu,
     (match, key: string, separator: string) => {
       changed = true;
       return redacted(match, `${key}${separator}${SECRET_VALUE}`);
     },
   );
   value = value.replace(
-    /\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|token|password|passwd|secret|credential|credentials))\b(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
+    /\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|token|password|passwd|secret|credential|credentials))\b(["']?\s*[:=]\s*)(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|[^\s,;&"']+)/giu,
     (match, key: string, separator: string) => {
       changed = true;
       return redacted(match, `${key}${separator}${SECRET_VALUE}`);
     },
   );
   value = value.replace(
-    /((?:--|\/)(?:access[-_]token|api[-_]key|api[-_]token|auth(?:[-_]token)?|authorization|bearer|client[-_]secret|credential|credentials|oauth2[-_]bearer|password(?:[-_]file)?|passwd|private[-_]key|refresh[-_]token|secret|token(?:[-_]file)?)(?:=\s*|\s+))(?:"[^"]*"|'[^']*'|[^\s,;&"']+)/giu,
+    /((?:--|\/)(?:access[-_]token|api[-_]key|api[-_]token|auth(?:[-_]token)?|authorization|bearer|client[-_]secret|credential|credentials|oauth2[-_]bearer|password(?:[-_]file)?|passwd|private[-_]key|refresh[-_]token|secret|token(?:[-_]file)?)(?:=\s*|\s+))(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|[^\s,;&"']+)/giu,
     (match, prefix: string) => {
       changed = true;
       return redacted(match, `${prefix}${SECRET_VALUE}`);

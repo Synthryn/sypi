@@ -3,6 +3,7 @@ import { createAppSource } from "sytui";
 import { Button, Dialog, Diff, Stack, Text } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
+import { originalCaptureNote } from "../sessions/original-capture.ts";
 
 /** Large results paginate at 80 logical lines, or sooner to fit the viewport. */
 export const RESULT_PAGE_LINES = 80;
@@ -15,6 +16,7 @@ export function createResultView(
   let revision = 0;
   let open = false;
   let message = "";
+  let captureNote = "";
   let lines: string[] = [];
   let diff = false;
   let offset = 0;
@@ -46,6 +48,7 @@ export function createResultView(
         >
           <Stack direction="column" gap={0}>
             <Text text={message} />
+            {captureNote ? <Text text={captureNote} /> : null}
             {diff ? (
               <Diff
                 lines={lines}
@@ -117,12 +120,14 @@ export function createResultView(
       offset = 0;
       lines = [];
       diff = false;
+      captureNote = "";
       message = "Loading retained original; the producer is not rerun.";
       source.invalidate();
       try {
         const { submissionId, effectId } = entry.original;
         const value = await peer.getSessionOriginal(submissionId, effectId);
         if (!current()) return;
+        captureNote = originalCaptureNote(value);
         if (value["status"] !== "available") {
           message =
             value["status"] === "expired"
@@ -151,6 +156,7 @@ export function createResultView(
               Math.min(8192, total - start),
             );
             if (!current()) return;
+            captureNote = originalCaptureNote(part, captureNote);
             if (part["status"] !== "available") {
               message =
                 part["status"] === "expired"

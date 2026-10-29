@@ -17,6 +17,7 @@ import {
 } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { originalCaptureNote } from "./original-capture.ts";
 
 type Peer = Pick<
   RemoteProfilePeer,
@@ -68,6 +69,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
   let message = "Enter the request and tool-call IDs to retrieve stored original bytes.";
   let text = "";
   let encodingNote = "";
+  let captureNote = "";
   /** One displayed byte window of a partial original; never accumulated. */
   let window:
     | { submissionId: string; effectId: string; start: number; end: number; total: number }
@@ -91,6 +93,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       text = "";
       window = undefined;
       encodingNote = "";
+      captureNote = "";
       revision++;
       ids.clear();
     }
@@ -118,6 +121,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
             />
             <Text text={message} />
             {encodingNote ? <Text text={encodingNote} /> : null}
+            {captureNote ? <Text text={captureNote} /> : null}
             {text ? (
               // A stored window can be taller than the dialog; bound it so controls stay reachable.
               <ScrollArea
@@ -218,6 +222,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       if (!trusted(action, "open") || pending) return;
       open = true;
       text = "";
+      captureNote = "";
       selected = undefined;
       source.invalidate();
       await run(async (current) => {
@@ -249,6 +254,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       selected = undefined;
       window = undefined;
       encodingNote = "";
+      captureNote = "";
       await run(async (current) => {
         const value = await read(submissionId, effectId);
         if (!current()) return;
@@ -256,6 +262,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
           message = "Reference changed; read the current reference explicitly.";
           return;
         }
+        captureNote = originalCaptureNote(value);
         if (value["status"] === "expired") {
           message =
             "Original expired. Stored bytes were removed; history and receipts remain. The producer was not rerun.";
@@ -295,6 +302,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       await run(async (current) => {
         const value = await pin(target.submissionId, target.effectId, !target.pinned);
         if (!current()) return;
+        captureNote = originalCaptureNote(value, captureNote);
         if (value["status"] === "pinned" || value["status"] === "unpinned") {
           selected = { ...target, pinned: value["status"] === "pinned" };
           message = selected.pinned
@@ -344,6 +352,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
     await run(async (current) => {
       const value = await range(from.submissionId, from.effectId, start, length);
       if (!current()) return;
+      captureNote = originalCaptureNote(value, captureNote);
       if (value["status"] !== "available") {
         window = undefined;
         encodingNote = "";

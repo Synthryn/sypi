@@ -8320,6 +8320,8 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid parameters");
           const unavailable = () => response(call, { status: "unavailable" });
           const original = await readRetainedOriginal(params["submissionId"], params["effectId"]);
+          if (!original || session !== original.selected || !original.isCurrent())
+            return unavailable();
           if (original?.expired)
             return response(call, {
               status: "expired",
@@ -8330,7 +8332,7 @@ export async function startPrivateRuntimeApplication(
                   }
                 : {}),
             });
-          if (!original || offset > original.bytes.length) return unavailable();
+          if (offset > original.bytes.length) return unavailable();
           const end = Math.min(offset + length, original.bytes.length);
           const bytes = original.bytes.subarray(offset, end);
           if (session !== original.selected || !original.isCurrent()) return unavailable();
@@ -8360,7 +8362,8 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid parameters");
           const unavailable = () => response(call, { status: "unavailable" });
           const original = await readRetainedOriginal(params["submissionId"], params["effectId"]);
-          if (!original) return unavailable();
+          if (!original || session !== original.selected || !original.isCurrent())
+            return unavailable();
           if (original.expired)
             return response(call, {
               status: "expired",
