@@ -1,4 +1,3 @@
-import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import {
@@ -238,7 +237,6 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
     },
     strict: true,
   },
-  WORKSPACE_SEARCH_DEFINITION,
 ] satisfies ControlValue[]);
 
 type FileTurnMode = "bounded" | "loop";
@@ -257,7 +255,6 @@ export function toolDefinitionsWithDescriptions(
     descriptions.edit === undefined &&
     descriptions.write === undefined &&
     descriptions.search === undefined &&
-    descriptions.workspace_search === undefined &&
     descriptions.command === undefined &&
     allowWrite &&
     allowCommand &&
@@ -290,11 +287,9 @@ export function toolDefinitionsWithDescriptions(
                 ? descriptions.write
                 : name === "search"
                   ? descriptions.search
-                  : name === "workspace_search"
-                    ? descriptions.workspace_search
-                    : name === "command"
-                      ? descriptions.command
-                      : undefined;
+                  : name === "command"
+                    ? descriptions.command
+                    : undefined;
       return description === undefined ? compatible : { ...compatible, description };
     }),
   );
@@ -474,7 +469,6 @@ function runFileTurn(
       descriptions.edit,
       descriptions.write,
       descriptions.search,
-      descriptions.workspace_search,
       descriptions.command,
       allowWrite,
       commandExecutor,

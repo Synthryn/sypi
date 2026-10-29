@@ -323,12 +323,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
       const expected = initialRequest ? initialInput : continuationInput;
       expect(input.map(parseResponsesToolOutput)).toEqual(expected.map(parseResponsesToolOutput));
       const tools = body["tools"] as readonly Record<string, unknown>[];
-      expect(tools.map((tool) => tool["name"])).toEqual([
-        "read",
-        "edit",
-        "search",
-        "workspace_search",
-      ]);
+      expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit", "search"]);
       expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
       return syntheticResponse(
         initialRequest ? "response-first-1" : "response-second-1",
@@ -825,7 +820,7 @@ it("admitted file writes require scoped approval and unchanged targets", async (
         (tool) => tool["name"],
       );
       expect(toolNames).toContain("write");
-      expect(toolNames).toEqual(["read", "edit", "write", "search", "workspace_search"]);
+      expect(toolNames).toEqual(["read", "edit", "write", "search"]);
       return syntheticResponse("response-file-write", calls);
     };
 
@@ -1314,12 +1309,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
         expectedInput.map(parseResponsesToolOutput),
       );
       const tools = body["tools"] as readonly Record<string, unknown>[];
-      expect(tools.map((tool) => tool["name"])).toEqual([
-        "read",
-        "edit",
-        "search",
-        "workspace_search",
-      ]);
+      expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit", "search"]);
       expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
       expect(await intentOf(openedJournal, admitted.admission.scope, requestId)).toMatchObject({
         outcome: null,
@@ -1841,12 +1831,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
         const body = requestBody(init);
         mainBodies.push(body);
         const tools = body["tools"] as readonly Record<string, unknown>[];
-        expect(tools.map((tool) => tool["name"])).toEqual([
-          "read",
-          "edit",
-          "search",
-          "workspace_search",
-        ]);
+        expect(tools.map((tool) => tool["name"])).toEqual(["read", "edit", "search"]);
         expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
         const input = body["input"];
         expect(Array.isArray(input)).toBe(true);
@@ -1914,33 +1899,6 @@ it("admitted file loops search authorized bounded ranges", async () => {
       },
       result: searchResult,
     });
-
-    const workspaceSearch = await runScripted("search-workspace", [
-      functionCall(
-        "item-workspace-search",
-        "call-workspace-search",
-        "workspace_search",
-        JSON.stringify({
-          query: "🦊",
-          excludes: [],
-          maxFiles: 100,
-          maxBytes: 100000,
-          maxResults: 10,
-        }),
-      ),
-    ]);
-    expect(workspaceSearch.turn).toMatchObject({ status: "completed" });
-    expect(workspaceSearch.turn.toolResults).toMatchObject([
-      {
-        callId: "call-workspace-search",
-        result: {
-          status: "completed",
-          operation: "workspace-search",
-          matches: expect.arrayContaining([{ path: "allowed/notes.txt", offset: range.offset }]),
-          diagnostics: expect.arrayContaining([{ path: "private.txt", reason: "denied:policy" }]),
-        },
-      },
-    ]);
 
     const denied = await runScripted("search-denied", [
       makeSearchCall("item-denied-search", "call-denied-search", {

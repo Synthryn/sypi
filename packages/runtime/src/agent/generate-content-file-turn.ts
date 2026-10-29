@@ -1,4 +1,3 @@
-import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import {
@@ -191,11 +190,6 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
           additionalProperties: false,
         },
       },
-      {
-        name: WORKSPACE_SEARCH_DEFINITION.name,
-        description: WORKSPACE_SEARCH_DEFINITION.description,
-        parametersJsonSchema: WORKSPACE_SEARCH_DEFINITION.parameters,
-      },
     ],
   },
 ] satisfies ControlValue[]);
@@ -213,7 +207,6 @@ export function toolDefinitionsWithDescriptions(
     descriptions.edit === undefined &&
     descriptions.write === undefined &&
     descriptions.search === undefined &&
-    descriptions.workspace_search === undefined &&
     descriptions.command === undefined &&
     allowWrite &&
     allowCommand
@@ -249,11 +242,9 @@ export function toolDefinitionsWithDescriptions(
                     ? descriptions.write
                     : name === "search"
                       ? descriptions.search
-                      : name === "workspace_search"
-                        ? descriptions.workspace_search
-                        : name === "command"
-                          ? descriptions.command
-                          : undefined;
+                      : name === "command"
+                        ? descriptions.command
+                        : undefined;
           return description === undefined ? tool : { ...tool, description };
         }),
     },
@@ -336,7 +327,7 @@ export function runAdmittedGenerateContentFileLoop(input: {
   );
   const mcpTools = captureSelectedModelTools(
     isReadOnlySubmission(admitted) ? [] : input.mcpTools,
-    ["read", "edit", "write", "search", "workspace_search", "command", "read_skill_resource"],
+    ["read", "edit", "write", "search", "command", "read_skill_resource"],
     [selection.apiKey],
   );
   const declarations = mcpTools.map((tool) => ({
@@ -377,7 +368,6 @@ export function runAdmittedGenerateContentFileLoop(input: {
       descriptions.edit,
       descriptions.write,
       descriptions.search,
-      descriptions.workspace_search,
       descriptions.command,
       allowWrite,
       commandExecutor,

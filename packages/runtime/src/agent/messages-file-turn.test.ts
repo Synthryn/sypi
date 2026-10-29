@@ -279,10 +279,7 @@ it("read-only admission hides effects and denies attempted edits and commands wh
       },
       fetcher: async (_url, init) => {
         const body = requestBody(init);
-        expect((body["tools"] as { name: string }[]).map((tool) => tool.name)).toEqual([
-          "read",
-          "workspace_search",
-        ]);
+        expect((body["tools"] as { name: string }[]).map((tool) => tool.name)).toEqual(["read"]);
         return ++round === 1
           ? syntheticMessagesResponse("read-only-read", [
               toolUse("read-control", "read", { path: "note.txt", range: null }),
@@ -437,12 +434,7 @@ it("admitted Messages writes use scoped create approval", async () => {
       journalScope: admitted.admission.scope,
     });
     const tools = requestBodies[0]?.["tools"] as readonly ControlObject[] | undefined;
-    expect(tools?.map((tool) => tool["name"])).toEqual([
-      "read",
-      "edit",
-      "write",
-      "workspace_search",
-    ]);
+    expect(tools?.map((tool) => tool["name"])).toEqual(["read", "edit", "write"]);
     const continuation = requestBodies[1]?.["messages"] as readonly ControlValue[] | undefined;
     const results = record(continuation?.[2])["content"] as readonly ControlValue[] | undefined;
     expect(JSON.parse(record(results?.[0])["content"] as string)).toMatchObject({
@@ -1039,13 +1031,8 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
     expect(authorizationInputs).toEqual([expectedAuthorizationInput, expectedAuthorizationInput]);
 
     const firstTools = requestBodies[0]?.["tools"] as readonly ControlObject[] | undefined;
-    expect(firstTools?.map((tool) => tool["name"])).toEqual([
-      "read",
-      "edit",
-      "workspace_search",
-      "selected_echo",
-    ]);
-    expect(firstTools?.[3]).toEqual({
+    expect(firstTools?.map((tool) => tool["name"])).toEqual(["read", "edit", "selected_echo"]);
+    expect(firstTools?.[2]).toEqual({
       name: "selected_echo",
       description: "Echo approved input",
       input_schema: entry.descriptor["inputSchema"],
@@ -1056,7 +1043,6 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       .map(({ sourceId }) => sourceId);
     expect(firstToolContributors).toContain("builtin-tool-v1:read");
     expect(firstToolContributors).toContain("builtin-tool-v1:edit");
-    expect(firstToolContributors).toContain("builtin-tool-v1:workspace_search");
     expect(firstToolContributors).toContain("unknown");
 
     const continuation = requestBodies[1]?.["messages"] as readonly ControlValue[] | undefined;
@@ -1129,7 +1115,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       });
       expect(
         (bodies[0]?.["tools"] as readonly ControlObject[] | undefined)?.map((tool) => tool["name"]),
-      ).toEqual(["read", "edit", "workspace_search"]);
+      ).toEqual(["read", "edit"]);
       expect(outcome).toMatchObject({ status: "invalid-tool-batch", reason: "unsupported-tool" });
       expect(calls).toHaveLength(callsBefore);
     }
@@ -1263,16 +1249,12 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       expect(bodies).toHaveLength(change === "before-request" ? 1 : 2);
       expect(
         (bodies[0]?.["tools"] as readonly ControlObject[] | undefined)?.map((tool) => tool["name"]),
-      ).toEqual(
-        change === "before-request"
-          ? ["read", "edit", "workspace_search"]
-          : ["read", "edit", "workspace_search", "selected_echo"],
-      );
+      ).toEqual(change === "before-request" ? ["read", "edit"] : ["read", "edit", "selected_echo"]);
       expect(
         (bodies.at(-1)?.["tools"] as readonly ControlObject[] | undefined)?.map(
           (tool) => tool["name"],
         ),
-      ).toEqual(["read", "edit", "workspace_search"]);
+      ).toEqual(["read", "edit"]);
       expect(calls).toHaveLength(callsBefore);
       expect(replacementObservations).toEqual(change === "replacement" ? [true] : []);
       expect(outcome.toolResults).toMatchObject(
@@ -1357,20 +1339,9 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
         bodies.map((body) =>
           (body["tools"] as readonly ControlObject[]).map((tool) => tool["name"]),
         ),
-      ).toEqual(
-        change === "intent-control" ? [["read", "edit", "workspace_search", "selected_echo"]] : [],
-      );
+      ).toEqual(change === "intent-control" ? [["read", "edit", "selected_echo"]] : []);
       expect(recordedIntents).toMatchObject([
-        {
-          body: {
-            tools: [
-              { name: "read" },
-              { name: "edit" },
-              { name: "workspace_search" },
-              { name: "selected_echo" },
-            ],
-          },
-        },
+        { body: { tools: [{ name: "read" }, { name: "edit" }, { name: "selected_echo" }] } },
       ]);
       expect(contributorObservations).toHaveLength(1);
       expect(contributorObservations.map(({ effectId }) => effectId)).toEqual([

@@ -835,27 +835,6 @@ Presentation polish is still in progress, and physical-terminal qualification
 is not complete. Approval layout and composer keyboard focus remain areas of
 work, so these selectable presentations should not be treated as finished UI.
 
-### Core file tools
-
-Core provides `read`, `read_skill_resource`, `search` (one byte range),
-`workspace_search` (literal text across files), `edit`, and `write`.
-`workspace_search` uses the same read grants, consent and live revocation checks
-as single-file reads. Symlinks and unsupported files are reported as denied.
-Binary NUL and invalid UTF-8 diagnostics replace matches for the scanned file.
-Results contain byte offsets, scanned byte/file counts, exclusions and truncation.
-Scanning streams bounded chunks; a byte-boundary cutoff can leave a partial UTF-8
-character unvalidated. Bytes outside the scanned region are not classified.
-
-Callers supply `query`, `excludes`, `maxFiles` (1–1,000),
-`maxBytes` (1–8,388,608), and `maxResults` (1–1,000).
-The file limit also bounds visited directory entries, including excluded entries.
-Exclusions are relative literal file/directory paths; bare names match at any depth.
-Defaults exclude `.git`, `.hg`, `.svn`, and `node_modules`.
-Trusted runtime callers configure additional exclusions through
-`ManagedFileUserPolicy.searchExcludes.profile` and `.workspace`; these are frozen
-at admission, additive to tool-call exclusions, and disclosed in every result.
-This configuration is not yet exposed through the profile editor or CLI.
-
 ### Private provider integration
 
 Provider selections and settings are still captured by the trusted runtime. The
@@ -875,7 +854,7 @@ provider groups cannot be combined with `--fixture-provider`.
 A trusted in-process caller can supply the private `PrivateRuntimeProvider`
 option in `packages/runtime/src/service/application.ts`; its selected account,
 key, and model are captured for that runtime. It also accepts `toolDescriptions`
-for `read_skill_resource`, `read`, `edit`, `write`, `search`, `workspace_search`, and `command`
+for `read_skill_resource`, `read`, `edit`, `write`, `search`, and `command`
 (non-empty text, at most 4,096 characters each). Credential-bearing text is
 refused. These overrides change descriptions only, not tool availability,
 schemas, or permissions, and are not exposed through the CLI or profile editor.

@@ -182,7 +182,6 @@ const builtinToolNames: readonly string[] = [
   "edit",
   "write",
   "search",
-  "workspace_search",
   "command",
   "read_skill_resource",
 ];

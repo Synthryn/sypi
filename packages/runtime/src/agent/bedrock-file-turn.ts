@@ -1,4 +1,3 @@
-import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
 import {
@@ -208,13 +207,6 @@ const TOOL_DEFINITIONS = freezeFileTurnValue([
       },
     },
   },
-  {
-    toolSpec: {
-      name: WORKSPACE_SEARCH_DEFINITION.name,
-      description: WORKSPACE_SEARCH_DEFINITION.description,
-      inputSchema: { json: WORKSPACE_SEARCH_DEFINITION.parameters },
-    },
-  },
 ] satisfies ControlValue[]);
 
 export function toolDefinitionsWithDescriptions(
@@ -245,11 +237,9 @@ export function toolDefinitionsWithDescriptions(
               ? descriptions.edit
               : name === "write"
                 ? descriptions.write
-                : name === "workspace_search"
-                  ? descriptions.workspace_search
-                  : name === "command"
-                    ? descriptions.command
-                    : undefined;
+                : name === "command"
+                  ? descriptions.command
+                  : undefined;
       return description === undefined ? tool : { toolSpec: { ...spec, description } };
     }),
   );
@@ -341,7 +331,7 @@ export function runAdmittedBedrockConverseFileLoop(input: {
   );
   const mcpTools = captureSelectedModelTools(
     isReadOnlySubmission(admitted) ? [] : input.mcpTools,
-    ["read_skill_resource", "read", "edit", "write", "search", "workspace_search", "command"],
+    ["read_skill_resource", "read", "edit", "write", "search", "command"],
     [selection.apiKey],
   );
   buildToolDefinitions(builtinDefinitions, mcpTools);
@@ -361,7 +351,6 @@ export function runAdmittedBedrockConverseFileLoop(input: {
       descriptions.edit,
       descriptions.write,
       descriptions.search,
-      descriptions.workspace_search,
       descriptions.command,
       allowWrite,
       commandExecutor,

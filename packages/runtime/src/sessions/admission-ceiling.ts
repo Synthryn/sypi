@@ -26,12 +26,7 @@ export function readOnlyToolDefinitions(
       descriptor?.["name"] ??
       object(descriptor?.["function"])?.["name"] ??
       object(descriptor?.["toolSpec"])?.["name"];
-    return (
-      name === "read" ||
-      name === "search" ||
-      name === "workspace_search" ||
-      name === "read_skill_resource"
-    );
+    return name === "read" || name === "search" || name === "read_skill_resource";
   };
   return definitions.flatMap<ControlValue>((tool) => {
     const descriptor = object(tool);
