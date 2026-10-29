@@ -342,6 +342,7 @@ export async function managedPluginToolFixture(
     stateDirectory,
     workspaceDirectory: join(fixture.root, "workspace"),
     runtimeId: "runtime",
+    purgeProfiles: () => [profileId],
     profiles: () => [
       {
         profileId,

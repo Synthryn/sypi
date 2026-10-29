@@ -2417,6 +2417,7 @@ export async function startPrivateRuntimeApplication(
             },
             request: requestPluginConsent,
           },
+          purgeProfiles: () => profileCatalog.listProfiles().map(({ id }) => id),
           profiles: () =>
             profileCatalog.listProfiles().flatMap(({ id }) => {
               const captured = profileCatalog.admit("plugin-runtime", id);

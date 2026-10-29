@@ -44,6 +44,7 @@ export async function managedFixture(
     consentRequests: { target: PluginConsentTarget; settle(allowed: boolean): void }[];
     workspace: string;
     stateDirectory: string;
+    inadmissibleProfiles: Set<string>;
     profiles: {
       profileId: string;
       configRevision: string;
@@ -217,6 +218,7 @@ export async function managedFixture(
       packages: [{ origin: "fixture", packageId: "managed", enabled: true }],
     },
   ];
+  const inadmissibleProfiles = new Set<string>();
   const consent = createGrantService({
     store: journal.grants,
     workspaceId: workspace,
@@ -232,7 +234,8 @@ export async function managedFixture(
       enforcement: consent.enforcement,
       request: (target) => new Promise((settle) => consentRequests.push({ target, settle })),
     },
-    profiles: () => profiles,
+    profiles: () => profiles.filter(({ profileId }) => !inadmissibleProfiles.has(profileId)),
+    purgeProfiles: () => profiles.map(({ profileId }) => profileId),
     ...(profileEnablement
       ? {
           enableProfile: (
@@ -271,6 +274,7 @@ export async function managedFixture(
       workspace,
       stateDirectory: join(root, "state"),
       profiles,
+      inadmissibleProfiles,
       artifactPath,
       sha256,
       replacement(packageId = "managed", state = reviewed.state, version = "0.1.1") {

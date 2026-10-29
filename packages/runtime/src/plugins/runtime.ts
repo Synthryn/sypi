@@ -133,6 +133,8 @@ export function createPluginRuntime(input: {
     captureRestore: (restore: () => void) => void,
   ): void;
   profiles(): readonly PluginRuntimeProfile[];
+  /** All durable profile identities, including profiles currently refused admission. */
+  purgeProfiles(): readonly string[];
   grants?: GrantStore;
   credentials?: NetworkCredentialResolver;
   consent?: {
@@ -1264,7 +1266,7 @@ export function createPluginRuntime(input: {
       const path = migrationPath(origin, id);
       const boundary = readPluginMigrationBoundary(path);
       const profiles = new Set([
-        ...input.profiles().map(({ profileId }) => profileId),
+        ...input.purgeProfiles(),
         ...(boundary?.excludedProfiles ?? []),
         ...recordedProfiles,
       ]);

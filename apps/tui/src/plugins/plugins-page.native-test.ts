@@ -88,6 +88,7 @@ async function fixture(
     workspaceDirectory: workspace,
     runtimeId: "runtime",
     grants: journal.grants,
+    purgeProfiles: () => ["profile"],
     profiles: () => [
       {
         profileId: "profile",

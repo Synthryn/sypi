@@ -273,8 +273,9 @@ external effects. By default plugin state is kept, including across reinstall.
 `purge: true` requires `uninstall: true`. Only after resource retirement and package
 removal succeed, the management owner deletes this exact origin/package's private
 state documents across profiles and namespaces, then executable state directories
-for current profiles, boundary-excluded profiles and profiles recorded in those
-documents. After this cleanup succeeds it clears the migration boundary, allowing
+for all durable profiles (including profiles currently refused admission),
+boundary-excluded profiles and profiles recorded in those documents. After this
+cleanup succeeds it clears the migration boundary, allowing
 an explicitly fresh install with a different schema. Keep-data uninstall preserves
 both the data and the boundary; reinstalling old-schema code remains refused.
 Other packages, origins and core state are untouched. Historical executable

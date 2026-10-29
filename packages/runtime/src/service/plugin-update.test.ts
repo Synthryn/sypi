@@ -205,6 +205,58 @@ it("explicit purge clears a migration fence only after uninstall and data cleanu
   );
 });
 
+it("purge deletes migrated executable data for an inadmissible profile before old-schema reinstall", async () => {
+  await managedFixture(
+    async ({
+      management,
+      runtime,
+      profiles,
+      inadmissibleProfiles,
+      artifactPath,
+      sha256,
+      replacement,
+      stateDirectory,
+    }) => {
+      profiles.splice(1);
+      const initial = await management.review("user", artifactPath, sha256);
+      await management.approve("user", initial.reviewId, "profile");
+      const directory = join(
+        stateDirectory,
+        createHash("sha256")
+          .update(JSON.stringify(["runtime", "profile", "fixture", "managed", "managed"]))
+          .digest("hex"),
+      );
+      const data = join(directory, "migration-input.txt");
+      writeFileSync(data, "old");
+      const update = replacement("managed", {
+        schema: 2,
+        concurrentGenerationWrites: true,
+        migrateFrom: [1],
+        migration: { kind: "process", command: "node", args: ["peer.mjs", "migrate"] },
+      });
+      const review = await management.review("user", update.artifactPath, update.sha256);
+      await management.approve("user", review.reviewId, "profile");
+      expect(readFileSync(data, "utf8")).toBe("migrated: old");
+
+      // A vanished credential binding removes admission, not the durable profile identity.
+      inadmissibleProfiles.add("profile");
+      await runtime.refresh();
+      expect(runtime.dispatcher.discover("profile")).toEqual([]);
+      expect(await management.remove("fixture", "managed", "cancel", true, true)).toEqual({
+        status: "removed",
+        remaining: [],
+      });
+      expect(existsSync(directory)).toBe(false);
+
+      inadmissibleProfiles.delete("profile");
+      const fresh = await management.review("user", artifactPath, sha256);
+      await management.approve("user", fresh.reviewId, "profile");
+      expect(runtime.dispatcher.discover("profile")).not.toEqual([]);
+      expect(existsSync(data)).toBe(false);
+    },
+  );
+});
+
 it("a fenced unchanged package does not block another package's schema migration", async () => {
   await managedFixture(
     async ({
