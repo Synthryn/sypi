@@ -1,6 +1,12 @@
 import { createConnection, Socket } from "node:net";
 import { once } from "node:events";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
+  chmodSync,
+  lstatSync,
+  symlinkSync,
+  unlinkSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -977,3 +983,101 @@ it("targeted catalogue drain does not await unrelated dispatches", async () => {
     rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+it.each(["permissions", "symlink"] as const)(
+  "crashed endpoints refuse unsafe %s without deleting evidence, then reclaim safe endpoints",
+  async (unsafe) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-endpoint-crash-")));
+    const stateDirectory = join(root, "state");
+    const workspaceDirectory = join(root, "workspace");
+    mkdirSync(stateDirectory, { mode: 0o700 });
+    mkdirSync(workspaceDirectory);
+    const child = spawn(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        fileURLToPath(
+          new URL("../../../../tests/fixtures/local-service-process.ts", import.meta.url),
+        ),
+        stateDirectory,
+        workspaceDirectory,
+      ],
+      { stdio: ["ignore", "ignore", "pipe", "ipc"] },
+    );
+    let stderr = "";
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr = (stderr + chunk).slice(-4096);
+    });
+    const closed = new Promise<{ code: number | null; signal: string | null }>((resolveExit) => {
+      child.once("close", (code, signal) => resolveExit({ code, signal }));
+    });
+    let service: Awaited<ReturnType<typeof startPrivateLocalService>> | undefined;
+    try {
+      // Child IPC is the readiness barrier; the selected runner bounds this whole case.
+      await new Promise<void>((resolveReady, reject) => {
+        child.once("message", () => resolveReady());
+        child.once("error", reject);
+        child.once("exit", () => reject(new Error(`runtime exited before readiness: ${stderr}`)));
+      });
+      const paths = ["runtime-user.token", "runtime-model.token", "runtime-plugin.token"].map(
+        (name) => join(stateDirectory, name),
+      );
+      const before = paths.map((path) => readFileSync(path));
+      const unsafePath = join(stateDirectory, "runtime-model.token");
+      const unsafeBytes = readFileSync(unsafePath);
+      const socketPath = join(stateDirectory, "runtime.sock");
+      const socketInode = lstatSync(socketPath).ino;
+      expect(child.kill("SIGKILL")).toBe(true);
+      expect(await closed).toEqual({ code: null, signal: "SIGKILL" });
+      const target = join(root, "unrelated-token");
+      writeFileSync(target, "preserve unrelated bytes", { mode: 0o600 });
+      if (unsafe === "permissions") chmodSync(unsafePath, 0o644);
+      else {
+        unlinkSync(unsafePath);
+        symlinkSync(target, unsafePath);
+      }
+      await expect(
+        startPrivateLocalService({
+          stateDirectory,
+          workspaceDirectory,
+          dispatch: async () => undefined,
+        }),
+      ).rejects.toThrow(/inspect the current owner/u);
+      expect(lstatSync(socketPath).ino).toBe(socketInode);
+      expect(readFileSync(join(stateDirectory, "runtime-user.token"))).toEqual(before[0]);
+      expect(readFileSync(join(stateDirectory, "runtime-plugin.token"))).toEqual(before[2]);
+      expect(readFileSync(target, "utf8")).toBe("preserve unrelated bytes");
+      expect(lstatSync(unsafePath).isSymbolicLink()).toBe(unsafe === "symlink");
+      if (unsafe === "permissions") chmodSync(unsafePath, 0o600);
+      else {
+        unlinkSync(unsafePath);
+        writeFileSync(unsafePath, unsafeBytes, { mode: 0o600 });
+      }
+      service = await startPrivateLocalService({
+        stateDirectory,
+        workspaceDirectory,
+        dispatch: dispatchSocketPathControl,
+      });
+      for (const [index, path] of paths.entries())
+        expect(readFileSync(path)).not.toEqual(before[index]);
+      const client = await connectPrivateLocalService({
+        socketPath: service.socketPath,
+        credentialPath: service.credentialPaths.user,
+      });
+      await client.close();
+      await expect(
+        startPrivateLocalService({
+          stateDirectory,
+          workspaceDirectory,
+          dispatch: async () => undefined,
+        }),
+      ).rejects.toThrow(/inspect the current owner/u);
+    } finally {
+      child.kill("SIGKILL");
+      await closed;
+      await service?.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+  15000,
+);

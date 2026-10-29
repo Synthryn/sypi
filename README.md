@@ -398,6 +398,13 @@ node dist/apps/tui/src/main.js \
   --user-credential "$demo_root/state/runtime-user.token"
 ```
 
+After a runtime crash, restart can reclaim its socket and three private endpoint
+tokens only when all are same-user, mode `0600`, nonsymlink files of the expected
+types and the socket refuses a connection. Reclamation rechecks their identities
+under a dead-owner-recoverable lock before replacing them. A live or uncertain
+owner, unsafe permissions or a partial endpoint remains an error to inspect.
+This rotates transport credentials; it does not replay admitted work or effects.
+
 For a configured provider, omit `--fixture-provider`, set the named API-key
 environment variable before launch, and pass one complete provider group. The
 key itself is never a command-line value:
