@@ -1,3 +1,5 @@
+import { McpHttpConnectionError } from "../mcp/streamable-http-transport.ts";
+import { McpCredentials } from "../mcp/credentials.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import {
   catalogIdentifier,
@@ -3608,8 +3610,10 @@ export async function startPrivateRuntimeApplication(
       publishQueue();
     });
   const mcpAdmission = new RuntimeSubmissionAdmission({ profiles: profileCatalog, journal });
+  const mcpCredentials = new McpCredentials(stateDirectory, workspaceDirectory);
   const mcpConnections = new McpConnectionRuntime({
     workspaceIdentity,
+    credential: (profileId, server) => mcpCredentials.read(profileId, server),
     settings: (profileId) => {
       if (!workspaceIdentityIsCurrent()) throw new Error("runtime workspace identity changed");
       return resolveEffectiveMcpSettings(mcpSettingsStore.read(), workspaceIdentity, profileId);
@@ -4624,6 +4628,8 @@ export async function startPrivateRuntimeApplication(
       "client.mcp.settings.get",
       "client.mcp.settings.set",
       "client.mcp.settings.clear",
+      "client.mcp.credential.set",
+      "client.mcp.credential.clear",
       "client.skills.settings.get",
       "client.skills.settings.set",
       "client.skills.settings.clear",
@@ -6316,6 +6322,37 @@ export async function startPrivateRuntimeApplication(
             controller.abort(new Error("MCP context operation settled"));
             mcpContextOperations.delete(request.operationId);
           }
+        }
+        case "client.mcp.credential.set":
+        case "client.mcp.credential.clear": {
+          const set = call.method === "client.mcp.credential.set";
+          const params = objectParams(
+            call.params,
+            set ? ["profileId", "serverId", "token"] : ["profileId", "serverId"],
+          );
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            !identifier(params["serverId"]) ||
+            (set && typeof params["token"] !== "string")
+          )
+            return rpcError(call, -32602, "invalid MCP credential parameters");
+          if (!workspaceIdentityIsCurrent())
+            return rpcError(call, -32004, "runtime workspace identity changed");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          const server = resolveEffectiveMcpSettings(
+            mcpSettingsStore.read(),
+            workspaceIdentity,
+            profileId,
+          ).servers[params["serverId"]]?.definition;
+          if (!server || server.transport.kind !== "remote")
+            return rpcError(call, -32602, "configured remote MCP server required");
+          if (set) mcpCredentials.set(profileId, server, params["token"] as string);
+          else mcpCredentials.clear(profileId, server);
+          await mcpConnections.reconcile();
+          return response(call, {});
         }
         case "client.mcp.settings.get":
         case "client.mcp.settings.set":
@@ -8709,6 +8746,7 @@ export async function startPrivateRuntimeApplication(
           return rpcError(call, -32601, "method not found");
       }
     } catch (error) {
+      if (error instanceof McpHttpConnectionError) return rpcError(call, -32010, error.message);
       if (error instanceof SavedPluginReconciliationError)
         return rpcError(call, -32010, error.message);
       return rpcError(

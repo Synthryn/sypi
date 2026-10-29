@@ -1133,12 +1133,11 @@ it("modern HTTP preserves endpoint and response-era restrictions without fallbac
     "http://localhost/mcp",
     "http://2130706433/mcp",
     "http://127.1/mcp",
-    "https://127.0.0.1/mcp",
     "http://user@127.0.0.1/mcp",
     "http://192.0.2.1/mcp",
     "http://127.0.0.1/mcp?key=value",
   ]) {
-    expect(() => modernTransport(fetch, { endpoint })).toThrow(/loopback|anonymous/);
+    expect(() => modernTransport(fetch, { endpoint })).toThrow(/loopback|userinfo|query/u);
   }
   expect(() =>
     modernTransport(fetch, {

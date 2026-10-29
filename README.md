@@ -1424,11 +1424,10 @@ ASCII letters, digits, dots, underscores or hyphens, starting with a letter or d
 `{ kind: "stdio", command: "/absolute/path", argv: [] }`; remote transport is
 `{ kind: "remote", url: "https://example.invalid/mcp" }`. These are data only:
 saving or enabling a definition does not start a process, connect to an endpoint,
-discover capabilities, add model context, or grant permission. Accepting an HTTP
-URL does not promise transport support or authorize that destination. Authentication,
-headers, environment and grant fields, unknown fields and URL userinfo are refused.
-Arguments and URL query/fragment text are opaque configuration, not a credential
-store; do not put secrets there. No arbitrary-string secret detection is promised.
+discover capabilities, add model context, or grant permission. HTTPS endpoints may
+be remote; plain HTTP remains limited to canonical literal loopback addresses.
+Authentication, headers, environment and grant fields in settings, unknown fields
+and URL userinfo are refused. Do not put secrets in arguments or URLs.
 
 Settings use a separate private `mcp/settings.json` beneath the runtime state root
 (or the trusted host's `mcpSettingsRootDirectory`), with bounded atomic writes and
@@ -1436,6 +1435,18 @@ revision checks. Projects use the service's canonical workspace identity; profil
 use stable IDs, never display names. Deleted IDs cannot be read or changed through
 these RPCs; reusing a profile name does not inherit its overrides. Previously read
 settings remain independent snapshots, not connected or admitted MCP executions.
+
+For a configured remote server, trusted clients can call
+`setMcpBearerToken(profileId, serverId, token)` (private RPC
+`client.mcp.credential.set`, parameters `{ profileId, serverId, token }`).
+`clearMcpCredential(profileId, serverId)` / `client.mcp.credential.clear`
+revokes it. These operations never connect. Use **Connect** explicitly afterwards.
+Tokens use the existing private credential-store implementation in
+`mcp/auth/auth.json`, separate from model accounts and MCP settings. They are bound
+to the stable profile ID, server ID and exact URL origin (scheme, host, port);
+neither global settings nor profile exports share them. Rotation/revocation fences
+old connections and tool bindings. The current settings panel does not collect
+tokens; credential entry uses the trusted client API, never model/plugin requests.
 
 #### Explicit connection and tool admission
 
@@ -1461,8 +1472,8 @@ Cycle to the exact revision, then explicitly **Save**. The choice is a draft unt
 saved; changing server, refreshing or reopening discards it. Editing never connects
 or grants a server, and an untouched implicit default stays implicit. The enabled
 draft starts from the selected server, so a version-only edit preserves its preference.
-Stdio uses the selected wire revision; anonymous literal-loopback HTTP uses legacy
-SSE for `2024-11-05` and the existing stateless adapter for the other three.
+Stdio uses the selected wire revision; HTTPS and literal-loopback HTTP use legacy
+SSE for `2024-11-05` and the stateless adapter for the other three.
 Explicit `2026-07-28` selects the existing current-era HTTP adapter: request-local
 metadata and `server/discover`, not initialize, GET sessions or legacy fallback.
 Current-era stdio is refused before launch. Unsupported parameter-header tool
@@ -1554,7 +1565,7 @@ MCP consent routes with a separate selector family. Stored reads still require
 current retained permission; an old UUID never grants a fresh remote effect.
 
 Concrete listed resources and prompt retrieval are supported on the explicitly
-selected legacy revisions and anonymous literal-loopback `2026-07-28` HTTP path.
+selected legacy revisions and explicitly configured `2026-07-28` HTTP(S) path.
 URI-template instantiation, subscriptions/listen, input-required continuation,
 automatic model-context inclusion and custom prompt-command mappings are not
 implemented by this viewer. There is no version fallback.
@@ -1583,13 +1594,21 @@ client capability is advertised; server requests for unsupported methods receive
 JSON-RPC `-32601` with the method name. Pre-June structured output is explicitly
 rejected rather than interpreted as a newer revision.
 
-HTTP support is intentionally anonymous literal-loopback only: no redirects,
-ambient cookies, credential headers, remote OAuth or session-ID Streamable HTTP.
-Legacy SSE may discover a session query only on the same approved origin.
-Authentication-required servers and sessionful Streamable HTTP are refused;
-stdio credentials remain the trusted launching host's responsibility, never MCP
-settings. The authorization column describes revision requirements, **not an
-implemented OAuth login**.
+HTTP(S) supports anonymous servers or explicitly stored bearer tokens. TLS
+verification remains enabled; TLS failures and HTTP 401/403 authentication failures
+are reported without retrying anonymously or changing endpoints. All redirects are
+refused, so credentials cannot follow a different origin. Ambient cookies and
+session-ID Streamable HTTP are unsupported. Legacy SSE may discover a session query
+only on the same approved origin. Credential-reflecting JSON responses are refused
+before catalogue/context/tool publication. Stdio credentials remain the trusted
+launching host's responsibility, never MCP settings.
+
+MCP OAuth 2.1 authorization is **not implemented**: no protected-resource metadata
+or authorization-server discovery, issuer/audience validation, dynamic client
+registration, authorization-code/PKCE browser flow and callback/state handling,
+resource-indicator token requests, refresh/rotation or OAuth revocation flow.
+Provider subscription OAuth is separate and does not supply MCP authorization.
+The authorization column describes revision requirements, not an MCP OAuth login.
 
 **UNVERIFIED-OFFLINE:** revision semantics are implemented from offline knowledge,
 with local stdio/HTTP fixtures, not live specification or server verification.

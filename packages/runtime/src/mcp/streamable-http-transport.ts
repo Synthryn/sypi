@@ -10,6 +10,17 @@ import type { CurrentMcpTransport } from "./current-lifecycle.ts";
 
 /** The producer proved that no request crossed the submission boundary. */
 export class McpSubmissionDeniedError extends Error {}
+
+/** Only fixed, credential-free connection failures may cross the private RPC boundary. */
+export class McpHttpConnectionError extends Error {
+  constructor(reason: 401 | 403 | "tls") {
+    super(
+      reason === "tls"
+        ? "MCP HTTPS TLS verification failed"
+        : `MCP HTTP authentication failed (${reason})`,
+    );
+  }
+}
 const PROTOCOL_VERSION = "2025-11-25";
 const MODERN_PROTOCOL_VERSION = "2026-07-28";
 const VERSION_META = "io.modelcontextprotocol/protocolVersion";
@@ -42,8 +53,9 @@ export interface StatelessHttpTransportOptions {
     | typeof MODERN_PROTOCOL_VERSION
     | "2025-06-18"
     | "2025-03-26";
-  /** Captured endpoint; only canonical literal loopback HTTP addresses are accepted. */
+  /** HTTPS or canonical literal-loopback HTTP, without URL credentials. */
   readonly endpoint: string;
+  readonly authentication?: McpHttpAuthentication;
   readonly fetch: (input: string, init: RequestInit) => Promise<Response>;
   readonly signal: AbortSignal;
   readonly isCurrentAuthority: () => boolean;
@@ -57,6 +69,44 @@ export interface StatelessHttpTransportOptions {
     readonly name: string;
     readonly inputSchema: Readonly<Record<string, unknown>>;
   }[];
+}
+
+export interface McpHttpAuthentication {
+  readonly origin: string;
+  readonly header: string;
+  readonly value: string;
+}
+
+function authenticationHeaders(
+  endpoint: string,
+  authentication: McpHttpAuthentication | undefined,
+): Readonly<Record<string, string>> {
+  if (!authentication) return {};
+  if (
+    authentication.origin !== new URL(endpoint).origin ||
+    !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/u.test(authentication.header) ||
+    /^(?:accept|content-.*|host|connection|cookie|proxy-.*|sec-.*|mcp-.*|transfer-encoding|user-agent)$/iu.test(
+      authentication.header,
+    ) ||
+    !/^[\x20-\x7e]+$/u.test(authentication.value) ||
+    authentication.value.trim() !== authentication.value
+  )
+    throw new TypeError("Invalid origin-bound MCP authentication");
+  return { [authentication.header]: authentication.value };
+}
+
+function httpRequestError(error: unknown): Error {
+  let cause: unknown = error;
+  for (let depth = 0; depth < 4 && cause && typeof cause === "object"; depth++) {
+    const value = cause as { code?: unknown; cause?: unknown };
+    if (
+      typeof value.code === "string" &&
+      /CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY_LEAF_SIGNATURE/iu.test(value.code)
+    )
+      return new McpHttpConnectionError("tls");
+    cause = value.cause;
+  }
+  return new Error("MCP HTTP request failed (network or refused redirect)");
 }
 
 interface Deferred<T> {
@@ -95,23 +145,22 @@ function rpcIdKey(id: RpcId): string {
   return typeof id === "string" ? "s:" + id : "n:" + String(id);
 }
 
-function loopbackEndpoint(value: string): string {
-  const authority = /^http:\/\/([^/?#]*)/iu.exec(value)?.[1];
-  if (!authority || authority.includes("@")) {
-    throw new TypeError("MCP HTTP endpoint must be a literal loopback address without userinfo");
+function checkedEndpoint(value: string): string {
+  const authority = /^https?:\/\/([^/?#]*)/iu.exec(value)?.[1];
+  if (!authority || authority.includes("@") || value.includes("\\")) {
+    throw new TypeError("MCP HTTP endpoint must not contain userinfo or ambiguous authority");
   }
   const parsed = new URL(value);
   if (
-    parsed.protocol !== "http:" ||
+    !["http:", "https:"].includes(parsed.protocol) ||
     parsed.username !== "" ||
     parsed.password !== "" ||
     parsed.search !== "" ||
     parsed.hash !== ""
   ) {
-    throw new TypeError(
-      "MCP HTTP endpoint must be anonymous loopback HTTP without query or fragment",
-    );
+    throw new TypeError("MCP HTTP endpoint must not contain credentials, query or fragment");
   }
+  if (parsed.protocol === "https:") return parsed.href;
 
   let host: string;
   if (authority.startsWith("[")) {
@@ -167,9 +216,21 @@ function checkedLimits(limits: StatelessHttpTransportLimits): StatelessHttpTrans
   return Object.freeze({ ...limits });
 }
 
-function normalizeRpc(json: string): { readonly frame: Uint8Array; readonly message: RpcEnvelope } {
-  // Validate grammar without replacing the raw tokens checked by the strict codec.
-  JSON.parse(json);
+function normalizeRpc(
+  json: string,
+  authentication?: McpHttpAuthentication,
+): { readonly frame: Uint8Array; readonly message: RpcEnvelope } {
+  // Inspect decoded JSON too: a peer can escape credential bytes on the wire.
+  const parsed: unknown = JSON.parse(json);
+  if (authentication) {
+    const secret =
+      authentication.header.toLowerCase() === "authorization" &&
+      authentication.value.startsWith("Bearer ")
+        ? authentication.value.slice(7)
+        : authentication.value;
+    if (JSON.stringify(parsed).includes(JSON.stringify(secret).slice(1, -1)))
+      throw new Error("MCP response contains a configured credential");
+  }
   let compact = "";
   let inString = false;
   let escaped = false;
@@ -337,7 +398,9 @@ export function createStatelessHttpTransport(
   if (!signal || typeof isCurrentAuthority !== "function") {
     throw new TypeError("MCP HTTP transport requires live authority and abort inputs");
   }
-  const endpoint = loopbackEndpoint(options.endpoint);
+  const endpoint = checkedEndpoint(options.endpoint);
+  const authentication = options.authentication && Object.freeze({ ...options.authentication });
+  const authHeaders = authenticationHeaders(endpoint, authentication);
   const limits = checkedLimits(options.limits);
   const toolHeaders = modern ? parameterHeaders(options.tools) : undefined;
   const queue: QueuedFrame[] = [];
@@ -528,7 +591,7 @@ export function createStatelessHttpTransport(
             throw new TypeError("MCP HTTP SSE event used an unsupported event name");
           }
           if (event.data === "") return;
-          const normalized = normalizeRpc(event.data);
+          const normalized = normalizeRpc(event.data, authentication);
           acceptMessage(normalized.message, normalized.frame, ownerRequest);
         } catch (error) {
           parserError = asError(error);
@@ -658,6 +721,7 @@ export function createStatelessHttpTransport(
       accept: "application/json, text/event-stream",
       "content-type": "application/json",
       "mcp-protocol-version": protocolVersion,
+      ...authHeaders,
     };
     if (modern) {
       // Per-request cancellation is deliberately refused; close/abort never claims remote rollback.
@@ -737,12 +801,18 @@ export function createStatelessHttpTransport(
           credentials: "omit",
           redirect: "error",
           signal: requestController.signal,
-        }).then(fenceResponse),
+        })
+          .catch((error: unknown) => {
+            throw httpRequestError(error);
+          })
+          .then(fenceResponse),
       );
       assertCurrent();
       if (response === undefined) {
         throw new TypeError("MCP HTTP request did not return a response");
       }
+      if (response.status === 401 || response.status === 403)
+        throw new McpHttpConnectionError(response.status);
       validateResponse(response);
 
       if (message.kind !== "request") {
@@ -774,7 +844,7 @@ export function createStatelessHttpTransport(
         } catch (error) {
           throw new TypeError("MCP HTTP JSON response was not valid UTF-8", { cause: error });
         }
-        const normalized = normalizeRpc(text);
+        const normalized = normalizeRpc(text, authentication);
         if (
           modernHttpError &&
           (normalized.message.kind !== "response" ||
@@ -850,11 +920,9 @@ const checkedResponse = (response: Response, url: string) => {
   )
     throw new TypeError("Legacy MCP redirects are not supported");
   if (response.status === 401 || response.status === 403)
-    throw new Error(
-      "MCP HTTP authentication is unsupported; use an anonymous approved loopback server",
-    );
+    throw new McpHttpConnectionError(response.status);
 };
-/** Legacy 2024 HTTP+SSE: endpoint discovery stays on the approved loopback origin. */
+/** Legacy 2024 HTTP+SSE: endpoint discovery stays on the approved origin. */
 export async function createLegacySseTransport(
   options: Omit<StatelessHttpTransportOptions, "protocolVersion" | "tools"> & {
     readonly protocolVersion: "2024-11-05";
@@ -863,7 +931,9 @@ export async function createLegacySseTransport(
   options = Object.freeze({ ...options });
   if (options.protocolVersion !== "2024-11-05")
     throw new TypeError("Legacy HTTP+SSE requires MCP 2024-11-05");
-  const endpoint = loopbackEndpoint(options.endpoint);
+  const endpoint = checkedEndpoint(options.endpoint);
+  const authentication = options.authentication && Object.freeze({ ...options.authentication });
+  const authHeaders = authenticationHeaders(endpoint, authentication);
   const limits = checkedLimits(options.limits);
   const controller = new AbortController();
   const discovered = deferred<string>();
@@ -918,10 +988,13 @@ export async function createLegacySseTransport(
       options
         .fetch(endpoint, {
           method: "GET",
-          headers: { accept: "text/event-stream" },
+          headers: { accept: "text/event-stream", ...authHeaders },
           credentials: "omit",
           redirect: "error",
           signal: controller.signal,
+        })
+        .catch((error: unknown) => {
+          throw httpRequestError(error);
         })
         .then(fenceResponse),
     );
@@ -950,7 +1023,7 @@ export async function createLegacySseTransport(
         if (event.event === "endpoint") {
           if (postEndpoint) throw new TypeError("Legacy MCP endpoint changed");
           const target = new URL(event.data, endpoint);
-          // Session queries are allowed only on the same literal loopback origin.
+          // Session queries are allowed only on the same approved origin.
           if (
             target.origin !== new URL(endpoint).origin ||
             target.username ||
@@ -965,7 +1038,7 @@ export async function createLegacySseTransport(
         if (event.event !== "message" && event.event !== undefined)
           throw new TypeError("Unsupported legacy MCP SSE event");
         if (!postEndpoint) throw new TypeError("Legacy MCP message preceded endpoint discovery");
-        const { frame } = normalizeRpc(event.data);
+        const { frame } = normalizeRpc(event.data, authentication);
         const receiver = receivers.shift();
         if (receiver) receiver.resolve(frame);
         else {
@@ -1011,11 +1084,14 @@ export async function createLegacySseTransport(
             options
               .fetch(postEndpoint, {
                 method: "POST",
-                headers: { "content-type": "application/json" },
+                headers: { "content-type": "application/json", ...authHeaders },
                 body: new TextDecoder("utf-8", { fatal: true }).decode(frame),
                 credentials: "omit",
                 redirect: "error",
                 signal: controller.signal,
+              })
+              .catch((error: unknown) => {
+                throw httpRequestError(error);
               })
               .then(fenceResponse),
           );

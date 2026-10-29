@@ -1,3 +1,4 @@
+import type { McpCredential } from "./credentials.ts";
 import {
   prepareModernHttpGeneration,
   type ModernHttpGeneration,
@@ -65,6 +66,7 @@ interface Connection {
   readonly identity: string;
   readonly controller: AbortController;
   readonly transport: McpServerSetting["transport"];
+  readonly credential: McpCredential | undefined;
   catalogue: CurrentMcpCatalogue<"tools"> | ModernToolCatalogue | undefined;
   modernGeneration?: ModernHttpGeneration;
   contextCatalogue?: ModernContextCatalogue;
@@ -82,6 +84,8 @@ interface Connection {
 interface McpConnectionRuntimeOptions {
   readonly workspaceIdentity: string;
   readonly settings: (profileId: string) => EffectiveMcpSettings;
+  readonly credential?: (profileId: string, server: McpServerSetting) => McpCredential | undefined;
+  readonly fetch?: (input: string, init: RequestInit) => Promise<Response>;
   readonly launch: (input: {
     readonly profileId: string;
     readonly server: McpServerSetting & {
@@ -124,6 +128,8 @@ export class McpConnectionRuntime {
         ?.definition;
       return (
         current?.enabled === true &&
+        this.#input.credential?.(connection.profileId, current)?.revision ===
+          connection.credential?.revision &&
         JSON.stringify(current.transport) === connection.transportBinding
       );
     } catch {
@@ -185,14 +191,16 @@ export class McpConnectionRuntime {
     const protocolVersion = definition.transport.protocolVersion ?? DEFAULT_MCP_PROTOCOL_VERSION;
     if (protocolVersion === "2026-07-28" && definition.transport.kind !== "remote")
       throw new Error("Current-era stdio is not supported; no process was launched");
+    const credential = this.#input.credential?.(profileId, definition);
     const connection: Connection = {
       profileId,
       serverId,
       transportBinding: JSON.stringify(definition.transport),
       protocolVersion,
-      identity: `sha256:${digest([this.#input.workspaceIdentity, profileId, serverId, definition.transport])}`,
+      identity: `sha256:${digest([this.#input.workspaceIdentity, profileId, serverId, definition.transport, credential?.revision ?? "anonymous"])}`,
       controller: new AbortController(),
       transport: definition.transport,
+      credential,
       catalogue:
         protocolVersion === "2026-07-28"
           ? undefined
@@ -238,7 +246,10 @@ export class McpConnectionRuntime {
                   | Parameters<typeof createStatelessHttpTransport>[0] = {
                   protocolVersion,
                   endpoint: definition.transport.url,
-                  fetch: (url, init) => fetch(url, init),
+                  fetch: this.#input.fetch ?? ((url, init) => fetch(url, init)),
+                  ...(connection.credential
+                    ? { authentication: connection.credential.authentication }
+                    : {}),
                   signal,
                   isCurrentAuthority: current,
                   limits: HTTP_LIMITS,
@@ -321,7 +332,8 @@ export class McpConnectionRuntime {
       const generation = await prepareModernHttpGeneration({
         protocolVersion: "2026-07-28",
         endpoint: connection.transport.url,
-        fetch: (url, init) => fetch(url, init),
+        fetch: this.#input.fetch ?? ((url, init) => fetch(url, init)),
+        ...(connection.credential ? { authentication: connection.credential.authentication } : {}),
         clientInfo: { name: "SyPi", version: "0.5.0" },
         signal: AbortSignal.any([connection.controller.signal, timeout.signal]),
         isCurrentAuthority: () => this.#current(connection),

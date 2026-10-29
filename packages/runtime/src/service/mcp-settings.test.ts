@@ -1,6 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { expect, it } from "vitest";
 import {
   connectPrivateLocalService,
@@ -14,7 +16,7 @@ import {
 } from "../../../protocol/src/rpc-envelope.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 
-it("trusted MCP settings changes persist without activating capabilities", async () => {
+it("trusted MCP settings and credentials preserve authority persistence and explicit auth failures", async () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-mcp-rpc-"));
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
@@ -76,6 +78,10 @@ it("trusted MCP settings changes persist without activating capabilities", async
       source: "profile",
       definition: { enabled: false },
     });
+    const token = "synthetic-private-mcp-bearer";
+    await peer.setMcpBearerToken(profileId, server.id, token);
+    expect(JSON.stringify(await peer.getMcpSettings(profileId))).not.toContain(token);
+    expect(JSON.stringify(await peer.exportProfile(profileId))).not.toContain(token);
     expect(await peer.setMcpSettings(profileId, "global", 0, server)).toEqual({
       status: "conflict",
       revision: 2,
@@ -88,6 +94,20 @@ it("trusted MCP settings changes persist without activating capabilities", async
             encodeRpcRequest(`client.mcp.settings.${method}`, `${principal}-${method}`, {
               profileId,
             }),
+          ),
+        );
+        expect(
+          denied.kind === "response" && "error" in denied ? denied.error.code : undefined,
+        ).toBe(-32001);
+      }
+      for (const method of ["set", "clear"]) {
+        const denied = parseRpcEnvelope(
+          await client.sendFrame(
+            encodeRpcRequest(
+              `client.mcp.credential.${method}`,
+              `${principal}-credential-${method}`,
+              { profileId, serverId: server.id, token: "attacker-token" },
+            ),
           ),
         );
         expect(
@@ -117,6 +137,7 @@ it("trusted MCP settings changes persist without activating capabilities", async
     application = await startPrivateRuntimeApplication(options);
     const reopened = createRemoteProfilePeer(await connect("user"));
     expect(await reopened.getMcpSettings(profileId)).toEqual(captured);
+    await reopened.clearMcpCredential(profileId, server.id);
     expect(await reopened.clearMcpSettings(profileId, "profile", 2, server.id)).toEqual({
       status: "updated",
       revision: 3,
@@ -133,6 +154,38 @@ it("trusted MCP settings changes persist without activating capabilities", async
       "global",
     );
     expect(captured.servers[server.id]?.source).toBe("profile");
+    const authHeaders: (string | undefined)[] = [];
+    const remote = createServer((request, response) => {
+      authHeaders.push(request.headers.authorization);
+      response.writeHead(401).end();
+    });
+    remote.listen(0, "127.0.0.1");
+    await once(remote, "listening");
+    try {
+      const address = remote.address();
+      if (!address || typeof address === "string") throw new Error("missing auth fixture port");
+      await reopened.setMcpSettings(replacement.profile.id, "profile", 3, {
+        ...server,
+        transport: { kind: "remote", url: `http://127.0.0.1:${address.port}/mcp` },
+      });
+      await reopened.setMcpBearerToken(replacement.profile.id, server.id, token);
+      expect(authHeaders).toEqual([]);
+      await expect(reopened.connectMcpServer(replacement.profile.id, server.id)).rejects.toThrow(
+        "MCP HTTP authentication failed (401)",
+      );
+      expect(authHeaders).toEqual(["Bearer " + token]);
+      expect(JSON.stringify(await reopened.exportProfile(replacement.profile.id))).not.toContain(
+        token,
+      );
+    } finally {
+      remote.closeAllConnections();
+      await new Promise<void>((resolve) => remote.close(() => resolve()));
+    }
+    for (const path of readdirSync(options.stateDirectory, { recursive: true, encoding: "utf8" })) {
+      const file = join(options.stateDirectory, path);
+      if (!statSync(file).isFile() || file.endsWith(join("mcp", "auth", "auth.json"))) continue;
+      expect(readFileSync(file).includes(Buffer.from(token))).toBe(false);
+    }
     const malformedPeer = createRemoteProfilePeer({
       async sendFrame(frame) {
         const request = parseRpcEnvelope(frame);

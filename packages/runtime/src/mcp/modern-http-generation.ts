@@ -73,6 +73,7 @@ export async function prepareModernHttpGeneration(
     protocolVersion: input.protocolVersion,
     endpoint: input.endpoint,
     fetch: input.fetch,
+    ...(input.authentication ? { authentication: Object.freeze({ ...input.authentication }) } : {}),
     signal: input.signal,
     isCurrentAuthority: input.isCurrentAuthority,
     limits: Object.freeze({ ...input.limits }),
