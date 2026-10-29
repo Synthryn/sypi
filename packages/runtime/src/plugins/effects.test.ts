@@ -631,6 +631,7 @@ it("managed state refuses a document whose later read response would overflow", 
         value: "saved",
       }),
     ).toMatchObject({ status: "completed" });
+    // "near-max" has the same byte length as "document", so ownership metadata sizes identically.
     const bytes =
       65535 - Buffer.byteLength(JSON.stringify({ ...document, value: ["", "", "", ""] }));
     const value = Array.from({ length: 4 }, (_, index) =>
@@ -640,12 +641,12 @@ it("managed state refuses a document whose later read response would overflow", 
     expect(
       await perform({
         kind: "state.compare-exchange",
-        key: "near-limit",
+        key: "near-max",
         expectedRevision: null,
         value,
       }),
     ).toMatchObject({ status: "refused", effects: "none", reason: "limit-exceeded" });
-    expect(await perform({ kind: "state.read", key: "near-limit" })).toMatchObject({
+    expect(await perform({ kind: "state.read", key: "near-max" })).toMatchObject({
       status: "completed",
       value: { revision: null, value: null },
     });
