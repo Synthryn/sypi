@@ -283,7 +283,12 @@ it("admitted GenerateContent writes use scoped create approval", async () => {
     const declarations = toolGroups?.[0]?.["functionDeclarations"] as
       | readonly ControlObject[]
       | undefined;
-    expect(declarations?.map((tool) => tool["name"])).toEqual(["read", "edit", "write"]);
+    expect(declarations?.map((tool) => tool["name"])).toEqual([
+      "read",
+      "edit",
+      "write",
+      "workspace_search",
+    ]);
     const contents = requestBodies[1]?.["contents"] as readonly ControlValue[] | undefined;
     const resultParts = list(record(contents?.[2])["parts"]);
     expect(record(record(resultParts[0])["functionResponse"])["response"]).toMatchObject({
@@ -515,6 +520,12 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
           {
             name: "edit",
             parametersJsonSchema: { required: ["path", "expectedRevision", "replacement"] },
+          },
+          {
+            name: "workspace_search",
+            parametersJsonSchema: {
+              required: ["query", "excludes", "maxFiles", "maxBytes", "maxResults"],
+            },
           },
         ],
       },
@@ -1471,10 +1482,13 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
         expect(
           requestDeclarations
             .filter(
-              (declaration) => declaration["name"] === "read" || declaration["name"] === "edit",
+              (declaration) =>
+                declaration["name"] === "read" ||
+                declaration["name"] === "edit" ||
+                declaration["name"] === "workspace_search",
             )
             .map((declaration) => declaration["name"]),
-        ).toEqual(["read", "edit"]);
+        ).toEqual(["read", "edit", "workspace_search"]);
       }
       expect(modelParts?.[0]?.["thoughtSignature"]).toBe(
         expected.requests === 2 ? "retained-signature" : undefined,

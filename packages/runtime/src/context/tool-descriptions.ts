@@ -1,6 +1,13 @@
 import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
 
-type FileToolName = "read_skill_resource" | "read" | "edit" | "write" | "search" | "command";
+type FileToolName =
+  | "read_skill_resource"
+  | "read"
+  | "edit"
+  | "write"
+  | "search"
+  | "workspace_search"
+  | "command";
 
 export type FileToolDescriptions = Readonly<Partial<Record<FileToolName, string>>>;
 
@@ -27,6 +34,7 @@ export function captureFileToolDescriptions(value: unknown, apiKey: string): Fil
       key !== "edit" &&
       key !== "write" &&
       key !== "search" &&
+      key !== "workspace_search" &&
       key !== "command"
     ) {
       throw new TypeError("runtime tool descriptions contain an unsupported file tool");

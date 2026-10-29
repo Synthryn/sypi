@@ -10,6 +10,7 @@ export interface FileSearchResult {
   readonly bytesRead: number;
   readonly matches: readonly number[];
   readonly truncated: boolean;
+  readonly diagnostic?: "nul-byte" | "invalid-utf-8";
 }
 
 function checkedQuery(value: unknown): Buffer {
@@ -112,6 +113,7 @@ export async function searchFileRange(
   query: string,
   range: FileReadRange,
   maxResults: number,
+  diagnoseEncoding = false,
 ): Promise<FileSearchResult> {
   const queryBytes = checkedQuery(query);
   const { offset, length } = checkedRange(range);
@@ -123,6 +125,8 @@ export async function searchFileRange(
   let remaining = length;
   let carry: Buffer = Buffer.alloc(0);
   let truncated = false;
+  const decoder = diagnoseEncoding ? new TextDecoder("utf-8", { fatal: true }) : undefined;
+  let diagnostic: FileSearchResult["diagnostic"];
 
   if (length === 0) {
     await readFileRange(fileHandle, { offset, length: 0 });
@@ -132,6 +136,14 @@ export async function searchFileRange(
     const chunk = (await readFileRange(fileHandle, { offset: cursor, length: requestedBytes }))
       .bytes;
     bytesRead += chunk.length;
+    if (decoder) {
+      if (chunk.includes(0)) diagnostic = "nul-byte";
+      try {
+        decoder.decode(chunk, { stream: true });
+      } catch {
+        diagnostic ??= "invalid-utf-8";
+      }
+    }
 
     if (carry.length > 0 && chunk.length > 0 && queryBytes.length > 1) {
       const prefix = chunk.subarray(0, Math.min(queryBytes.length - 1, chunk.length));
@@ -163,5 +175,23 @@ export async function searchFileRange(
     if (truncated || chunk.length === 0 || chunk.length < requestedBytes) break;
   }
 
-  return { offset, requestedBytes: length, bytesRead, matches, truncated };
+  if (
+    decoder &&
+    !truncated &&
+    (remaining > 0 || BigInt(cursor) >= (await fileHandle.stat({ bigint: true })).size)
+  ) {
+    try {
+      decoder.decode();
+    } catch {
+      diagnostic ??= "invalid-utf-8";
+    }
+  }
+  return {
+    offset,
+    requestedBytes: length,
+    bytesRead,
+    matches: diagnostic ? [] : matches,
+    truncated,
+    ...(diagnostic ? { diagnostic } : {}),
+  };
 }
