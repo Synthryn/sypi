@@ -5416,7 +5416,10 @@ export async function startPrivateRuntimeApplication(
             (outgoing) => savedNoticeChannels.get(connectionId)?.(outgoing) ?? false,
           );
           if (request.method === "client.contributions.snapshot")
-            return response(call, portable.snapshot(connectionId, attachmentId));
+            return response(
+              call,
+              portable.snapshot(connectionId, attachmentId, request.params.richKinds),
+            );
           if (request.method === "client.session.subscribe") {
             if (!sameHistoryIdentity(session.identity, request.params.identity))
               return rpcError(call, -32001, "session changed");

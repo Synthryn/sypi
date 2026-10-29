@@ -91,6 +91,7 @@ export function disclosure(preview: InstallationInspectionPreview | null): strin
       `Trust: ${review?.signature ?? "unsigned"}; execution: ${review?.executionTrust ?? "unknown"}`,
       `Host protocol: ${manifest.hostProtocol}; platforms: ${manifest.platforms.join(", ")}`,
       `UI: ${manifest.ui.surfaces.join(", ") || "none"}; portable ${manifest.ui.portable}`,
+      `Rich renderers requested: ${manifest.ui.richRenderers?.join(", ") || "none"}; portable fallback retained`,
       `Static prompt contributions: ${manifest.impact.staticPrompt.join("; ") || "none"}`,
       `Conditional prompt: ${manifest.impact.conditionalPrompt.map((item) => `${item.trigger}: ${item.measurement}`).join("; ") || "none"}`,
       `Model-call triggers: before invocation ${manifest.impact.modelCalls.beforeInvocation}; after invocation ${manifest.impact.modelCalls.afterInvocation}`,

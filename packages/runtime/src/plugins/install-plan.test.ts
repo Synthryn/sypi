@@ -102,6 +102,7 @@ it("pinned installation inspection previews bind declared closure without author
       signature: "unsigned",
       executionTrust: "user-full-access",
       permissions: { mode: "required", capabilities: ["process"] },
+      richRenderers: [],
     });
     expect(Object.isFrozen(first)).toBe(true);
     expect(Object.isFrozen(first.metadataIdentity)).toBe(true);
@@ -193,10 +194,50 @@ it("install review discloses full access, permissions, origin, digest and unsign
         signature: "unsigned",
         executionTrust: "user-full-access",
         permissions: { mode: "inherit-profile" },
+        richRenderers: [],
       },
     ]);
     expect(result.authorizesInstallation).toBe(false);
     expect(result.installReady).toBe(false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("installation review discloses requested rich renderers before approval", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "sypi-rich-review-")));
+  const plugin: PluginManifest = {
+    ...manifest("rich"),
+    ui: {
+      portable: true,
+      surfaces: ["session-panel"],
+      richRenderers: ["table"],
+    },
+  };
+  const input = {
+    rootDirectory: root,
+    manifestPaths: ["plugin.json"],
+    requested: [plugin.identity],
+  };
+  try {
+    await writeFile(join(root, "plugin.json"), JSON.stringify(plugin), { mode: 0o600 });
+    const preview = await inspectPluginInstallation(input, []);
+    expect(preview.status).toBe("inspection-only");
+    if (preview.status !== "inspection-only") throw new Error("expected inspection");
+    expect(preview.review[0]?.richRenderers).toEqual(["table"]);
+    expect(preview.authorizesInstallation).toBe(false);
+    await writeFile(
+      join(root, "plugin.json"),
+      JSON.stringify({
+        ...plugin,
+        ui: {
+          ...plugin.ui,
+          richRenderers: ["script"],
+        },
+      }),
+      { mode: 0o600 },
+    );
+    expect(await inspectPluginInstallation(input, [])).toMatchObject({ status: "rejected" });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

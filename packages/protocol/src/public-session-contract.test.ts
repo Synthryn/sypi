@@ -864,3 +864,43 @@ it("review R1 bounds command registration references by the selected identifier 
     ).toThrow("limit-exceeded");
   }
 });
+
+it("public rich tables negotiate a renderer and retain the portable action contract", () => {
+  expect(
+    negotiatePublicHandshake({
+      ...handshake,
+      protocols: [{ major: 1, minor: 1 }],
+      optionalFeatures: ["view.rich.table.v1"],
+    }).features,
+  ).toContain("view.rich.table.v1");
+  const richView: PublicView = {
+    ...view,
+    rich: { kind: "table", columns: ["Status"], rows: [["Ready"]] },
+  };
+  const frame = encodePublicResult("client.session.open", "rich", {
+    identity,
+    attachmentId: "attachment",
+    snapshot: { ...initial, views: [richView] },
+    viewBindings: [binding],
+  });
+  expect(parsePublicResult("client.session.open", frame, "rich").snapshot.views[0]).toEqual(
+    richView,
+  );
+  expect(() => matchPublicAction(action, "attachment", richView, binding)).not.toThrow();
+  expect(() =>
+    matchPublicAction({ ...action, actionNonce: "foreign" }, "attachment", richView, binding),
+  ).toThrow("nonce-mismatch");
+  expect(() =>
+    encodePublicResult("client.session.open", "rich", {
+      identity,
+      attachmentId: "attachment",
+      snapshot: {
+        ...initial,
+        views: [
+          { ...richView, rich: { kind: "table", columns: ["Status"], rows: [["a", "extra"]] } },
+        ],
+      },
+      viewBindings: [binding],
+    }),
+  ).toThrow("invalid public session contract");
+});

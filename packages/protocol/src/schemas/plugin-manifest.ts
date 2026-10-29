@@ -62,6 +62,7 @@ export interface PluginManifest {
   readonly ui: {
     readonly portable: boolean;
     readonly surfaces: readonly string[];
+    readonly richRenderers?: readonly "table"[];
     readonly layouts?: readonly Extract<ContributionDescriptor, { kind: "layout" }>[];
   };
   readonly state: {

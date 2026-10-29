@@ -492,3 +492,32 @@ it("interactive view requires declared action handler and portable bounds", () =
   };
   expect(isContributionDescriptor(display, mode, true)).toBe(true);
 });
+
+it("rich tables require a portable tree and reject malformed or oversized data", () => {
+  const descriptor = {
+    kind: "view",
+    contributionId: "status",
+    viewId: "status",
+    placement: { surface: "session-panel", position: 0 },
+    requiredInteractions: ["button"],
+    fallback: { kind: "text", text: "Status" },
+    root: { kind: "button", nodeId: "refresh", label: "Refresh" },
+    rich: { kind: "table", columns: ["Name", "Status"], rows: [["Build", "Ready"]] },
+  };
+  expect(isContributionDescriptor(descriptor, mode)).toBe(true);
+  const { root: _root, ...withoutRoot } = descriptor;
+  expect(isContributionDescriptor(withoutRoot, mode)).toBe(false);
+  const { fallback: _fallback, ...withoutFallback } = descriptor;
+  expect(isContributionDescriptor(withoutFallback, mode)).toBe(false);
+  for (const rich of [
+    { ...descriptor.rich, kind: "script" },
+    { ...descriptor.rich, code: "execute" },
+    { ...descriptor.rich, columns: [] },
+    { ...descriptor.rich, rows: [["missing cell"]] },
+    { ...descriptor.rich, rows: Array.from({ length: 65 }, () => ["a", "b"]) },
+    { ...descriptor.rich, columns: Array.from({ length: 9 }, () => "column") },
+    { ...descriptor.rich, rows: [["x".repeat(1025), "b"]] },
+    { ...descriptor.rich, rows: Array.from({ length: 20 }, () => ["x".repeat(1024), "b"]) },
+  ])
+    expect(isContributionDescriptor({ ...descriptor, rich }, mode)).toBe(false);
+});

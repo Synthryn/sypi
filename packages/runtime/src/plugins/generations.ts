@@ -43,7 +43,11 @@ function manifestDeclares(
   )
     return manifest.hooks.some((hook) => hook.event === descriptor.phase);
   if (descriptor.kind === "view")
-    return manifest.ui.portable && manifest.ui.surfaces.includes(descriptor.placement.surface);
+    return (
+      manifest.ui.portable &&
+      manifest.ui.surfaces.includes(descriptor.placement.surface) &&
+      (!descriptor.rich || manifest.ui.richRenderers?.includes(descriptor.rich.kind) === true)
+    );
   if (descriptor.kind === "notification")
     return manifest.ui.portable && manifest.ui.surfaces.includes("session-panel");
   if (descriptor.kind === "component")

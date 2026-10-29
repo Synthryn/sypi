@@ -30,7 +30,13 @@ import type {
   ContributionMode,
   ContributionDescriptor,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
-import type { PublicParams, PublicResult } from "../../../protocol/src/public-session-contract.ts";
+import {
+  encodePublicResult,
+  parsePublicRequest,
+  parsePublicNotification,
+  type PublicParams,
+  type PublicResult,
+} from "../../../protocol/src/public-session-contract.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
 import {
@@ -104,6 +110,7 @@ it("portable action consumes current attachment binding and fences replaced view
     fallback: { kind: "text", text: "Preferences" },
     root: { kind: "button", nodeId: "save", label: "Save" },
     actionHandler: handler,
+    rich: { kind: "table", columns: ["Setting"], rows: [["Preferences"]] },
   };
   const generations = new PluginGenerationRegistry();
   const registry = new ContributionRegistry("portable", mode);
@@ -231,6 +238,7 @@ it("portable action consumes current attachment binding and fences replaced view
               requiredInteractions: ["button"],
               fallback: descriptor.fallback,
               root: descriptor.root,
+              ...(descriptor.rich ? { rich: descriptor.rich } : {}),
             },
           },
         },
@@ -246,10 +254,93 @@ it("portable action consumes current attachment binding and fences replaced view
       ).toMatchObject({ status: "completed" });
     };
     await publish(record.revision);
-    const send = vi.fn<() => boolean>(() => true);
+    const send = vi.fn<(frame: Uint8Array) => boolean>(() => true);
     joiner.attach("connection", "attachment", identity, "profile", send);
     expect(() => joiner.attach("connection", "attachment", identity, "other", () => true)).toThrow(
       "attachment identity changed",
+    );
+    const richSend = vi.fn<(frame: Uint8Array) => boolean>(() => true);
+    joiner.attach("second", "rich-attachment", identity, "profile", richSend);
+    const context = {
+      protocol: { major: 1, minor: 1 },
+      features: ["plugin.contributions.v1"],
+      contributionMode: mode,
+    };
+    const clientFor = (connectionId: string, kinds: readonly "table"[]) =>
+      createPluginClient(
+        {
+          async sendFrame(frame) {
+            const request = parsePublicRequest(frame, undefined, context);
+            if (request.method === "client.contributions.snapshot")
+              return encodePublicResult(
+                request.method,
+                request.id,
+                joiner.snapshot(
+                  connectionId,
+                  request.params.attachmentId,
+                  request.params.richKinds,
+                ),
+                undefined,
+                context,
+              );
+            if (request.method === "client.view.action")
+              return encodePublicResult(
+                request.method,
+                request.id,
+                await joiner.action(connectionId, request.params),
+                undefined,
+                context,
+              );
+            throw new Error("unsupported fixture request");
+          },
+          onFrame: () => () => {},
+          async close() {},
+        },
+        mode,
+        kinds,
+      );
+    const richClient = clientFor("second", ["table"]);
+    const portableClient = clientFor("connection", []);
+    const richSnapshot = await richClient.contributionSnapshot("rich-attachment");
+    const portableSnapshot = await portableClient.contributionSnapshot("attachment");
+    expect(richSnapshot.snapshot.deliveries[0]?.delivery).toMatchObject({
+      view: { rich: descriptor.rich },
+    });
+    expect(portableSnapshot.snapshot.deliveries[0]?.delivery).not.toHaveProperty("view.rich");
+    expect(portableSnapshot.snapshot.records[0]?.descriptor).not.toHaveProperty("rich");
+    const richBinding = richSnapshot.viewBindings[0];
+    const richHandle = richBinding?.actions[0]?.handle;
+    if (!richBinding || !richHandle) throw new Error("missing rich action binding");
+    const richAction: PublicParams<"client.view.action"> = {
+      attachmentId: "rich-attachment",
+      target: richBinding.target,
+      execution: richBinding.execution,
+      scope: richBinding.scope,
+      nodeId: "save",
+      ...richHandle,
+      value: { kind: "press" },
+    };
+    await expect(joiner.action("connection", richAction)).rejects.toThrow("not authorized");
+    expect(await richClient.pluginViewAction(richAction)).toMatchObject({ status: "accepted" });
+    await expect(richClient.pluginViewAction(richAction)).rejects.toThrow("nonce-mismatch");
+    joiner.subscribe("connection", "attachment");
+    joiner.subscribe("second", "rich-attachment");
+    joiner.changed();
+    const portableNotice = send.mock.calls.at(-1)?.[0];
+    const richNotice = richSend.mock.calls.at(-1)?.[0];
+    if (!portableNotice || !richNotice) throw new Error("missing contribution replacements");
+    const richReplacement = parsePublicNotification(richNotice, undefined, context);
+    const portableReplacement = parsePublicNotification(portableNotice, undefined, context);
+    expect(richReplacement.method).toBe("runtime.contributions.changed");
+    expect(portableReplacement.method).toBe("runtime.contributions.changed");
+    if (
+      richReplacement.method !== "runtime.contributions.changed" ||
+      portableReplacement.method !== "runtime.contributions.changed"
+    )
+      throw new Error("unexpected repair");
+    expect(richReplacement.params.snapshot.deliveries[0]?.delivery).toHaveProperty("view.rich");
+    expect(portableReplacement.params.snapshot.deliveries[0]?.delivery).not.toHaveProperty(
+      "view.rich",
     );
     const actionFor = (): PublicParams<"client.view.action"> => {
       const {
@@ -270,7 +361,7 @@ it("portable action consumes current attachment binding and fences replaced view
     };
     const action = actionFor();
     await expect(joiner.action("foreign", action)).rejects.toThrow("not authorized");
-    expect(await joiner.action("connection", action)).toMatchObject({ status: "accepted" });
+    expect(await portableClient.pluginViewAction(action)).toMatchObject({ status: "accepted" });
     await expect(joiner.action("connection", action)).rejects.toThrow("nonce-mismatch");
     const replaced = actionFor();
     const previous = presentation.snapshot()[0];

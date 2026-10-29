@@ -22,6 +22,7 @@ export type InstallationInspectionPreview =
         readonly identity: DeclaredInspection["manifests"][number]["identity"];
         readonly signature: "unsigned";
         readonly executionTrust: "user-full-access" | "declarative-only";
+        readonly richRenderers: readonly "table"[];
         readonly permissions:
           | { readonly mode: "required"; readonly capabilities: readonly string[] }
           | { readonly mode: "inherit-profile" };
@@ -85,6 +86,7 @@ export async function inspectPluginInstallation(
             manifest.entry.kind === "process"
               ? ("user-full-access" as const)
               : ("declarative-only" as const),
+          richRenderers: manifest.ui.richRenderers ?? [],
           permissions: Object.freeze(
             manifest.permissionMode === "inherit-profile"
               ? { mode: "inherit-profile" as const }

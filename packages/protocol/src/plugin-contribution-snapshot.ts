@@ -18,6 +18,7 @@ import {
 import {
   getPublicClientNodeInteractions,
   isPublicClientInteraction,
+  isPublicRichView,
   type PublicClientNode,
   type PublicExecution,
   type PublicIdentity,
@@ -177,7 +178,16 @@ function record(value: unknown, mode: ContributionMode): value is ContributionRe
 function view(value: unknown): value is PublicView {
   if (
     !object(value) ||
-    !exact(value, ["target", "scope", "execution", "requiredInteractions", "fallback", "root"]) ||
+    !exact(value, [
+      "target",
+      "scope",
+      "execution",
+      "requiredInteractions",
+      "fallback",
+      "root",
+      ...(Object.hasOwn(value, "rich") ? ["rich"] : []),
+    ]) ||
+    (Object.hasOwn(value, "rich") && !isPublicRichView(value["rich"])) ||
     !target(value["target"]) ||
     !execution(value["execution"]) ||
     !ids(value["scope"], ["pluginId", "pluginGeneration", "viewId", "viewRevision"]) ||

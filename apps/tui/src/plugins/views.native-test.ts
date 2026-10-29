@@ -30,6 +30,7 @@ void test("portable forms and choices dispatch attachment bound actions and deta
     },
     requiredInteractions: ["group", "text", "input", "choice", "button"],
     fallback: { kind: "text", text: "Preferences" },
+    rich: { kind: "table", columns: ["Job", "State"], rows: [["Compile", "Ready"]] },
     root: {
       kind: "group",
       nodeId: "root",
@@ -87,6 +88,8 @@ void test("portable forms and choices dispatch attachment bound actions and deta
   });
   try {
     assert.match(renderer.screen.captureText(), /Choose preferences/u);
+    assert.match(renderer.screen.captureText(), /Compile/u);
+    assert.match(renderer.screen.captureText(), /Ready/u);
     assert.ok(
       (await renderer.user.clickTarget(renderer.screen.getByRole("textbox", { name: "Name" }))).ok,
     );

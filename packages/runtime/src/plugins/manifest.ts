@@ -442,6 +442,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     !exactKeys(ui, [
       "portable",
       "surfaces",
+      ...(Object.hasOwn(ui, "richRenderers") ? ["richRenderers"] : []),
       ...(Object.hasOwn(ui, "layouts") ? ["layouts"] : []),
     ]) ||
     typeof ui["portable"] !== "boolean" ||
@@ -492,6 +493,15 @@ function parseManifest(value: ControlValue): PluginManifest {
   }
 
   const surfaces = stringArray(ui["surfaces"], 256);
+  const richRenderers =
+    ui["richRenderers"] === undefined ? undefined : stringArray(ui["richRenderers"], 1);
+  if (
+    Object.hasOwn(ui, "richRenderers") &&
+    (!richRenderers ||
+      richRenderers.some((kind) => kind !== "table") ||
+      (richRenderers.length !== 0 && !ui["portable"]))
+  )
+    reject("invalid-metadata");
   const layouts = descriptorArray(ui["layouts"] ?? [], "layout");
   const staticPrompt = stringArray(impact["staticPrompt"], 256);
   const conditionalPrompt = parseConditionalPrompt(impact["conditionalPrompt"]);
@@ -531,6 +541,7 @@ function parseManifest(value: ControlValue): PluginManifest {
     ui: {
       portable: ui["portable"],
       surfaces,
+      ...(richRenderers ? { richRenderers: richRenderers as readonly "table"[] } : {}),
       ...(Object.hasOwn(ui, "layouts") ? { layouts } : {}),
     },
     state: {

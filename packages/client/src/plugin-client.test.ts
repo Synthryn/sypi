@@ -218,3 +218,49 @@ it("plugin management refuses malformed state and removal receipts beside a vali
   await expect(client.reviewPlugin("plugin.tgz", "bad")).rejects.toThrow("invalid plugin artifact");
   expect(calls).toHaveLength(before);
 });
+
+it("plugin client advertises renderer support on every attachment snapshot", async () => {
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+  const requests: unknown[] = [];
+  const replacement = {
+    snapshot: {
+      identity,
+      cursor: { streamId: "stream", sequence: "0" },
+      registryRevision: "registry",
+      configRevision: "config",
+      records: [],
+      deliveries: [],
+    },
+    viewBindings: [],
+  };
+  const connection: PrivateLocalConnection = {
+    async sendFrame(frame) {
+      const request = parseRpcEnvelope(frame);
+      if (request.kind !== "request") throw new Error("request required");
+      requests.push(request.params);
+      return encodePublicResult(
+        "client.contributions.snapshot",
+        String(request.id),
+        replacement,
+        undefined,
+        {
+          protocol: { major: 1, minor: 1 },
+          features: ["plugin.contributions.v1"],
+          contributionMode: portableContributionMode,
+        },
+      );
+    },
+    onFrame: () => () => {},
+    async close() {},
+  };
+  const rich = createPluginClient(connection, portableContributionMode, ["table"]);
+  const portable = createPluginClient(connection, portableContributionMode);
+  expect(await rich.contributionSnapshot("rich-attachment")).toEqual(replacement);
+  expect(await portable.contributionSnapshot("portable-attachment")).toEqual(replacement);
+  await rich.listPluginCommands("rich-attachment");
+  expect(requests).toEqual([
+    { attachmentId: "rich-attachment", richKinds: ["table"] },
+    { attachmentId: "portable-attachment", richKinds: [] },
+    { attachmentId: "rich-attachment", richKinds: ["table"] },
+  ]);
+});

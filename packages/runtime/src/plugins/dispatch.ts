@@ -1118,6 +1118,13 @@ export class PluginPresentationBackend implements EffectBackend {
         delivery.view.scope.viewId !== record.descriptor.viewId
       )
         throw new EffectRefusal("undeclared-contribution");
+      if (
+        delivery.kind !== "notification" &&
+        delivery.view.rich &&
+        (record.descriptor.kind !== "view" ||
+          record.descriptor.rich?.kind !== delivery.view.rich.kind)
+      )
+        throw new EffectRefusal("undeclared-contribution");
       if (!previous && this.records.size >= 128) throw new EffectRefusal("limit-exceeded");
       return record;
     };

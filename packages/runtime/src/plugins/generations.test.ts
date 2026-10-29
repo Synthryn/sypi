@@ -180,3 +180,61 @@ it("prepared registration is manifest bounded frozen and invisible until commit"
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it("rich view registration requires the reviewed manifest renderer declaration", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-rich-declaration-")));
+  const registry = new PluginGenerationRegistry();
+  const instance = {
+    runtimeId: "runtime",
+    instanceId: "rich",
+    profileId: "profile",
+    configRevision: "config",
+    generation: "initial",
+    stateNamespace: "state",
+    package: {
+      origin: "fixture",
+      id: "rich",
+      digest: "digest",
+      version: { major: 1, minor: 0, patch: 0 },
+    },
+  };
+  const descriptor = {
+    kind: "view" as const,
+    contributionId: "status",
+    viewId: "status",
+    placement: { surface: "session-panel" as const, position: 0 },
+    requiredInteractions: ["text"] as const,
+    fallback: { kind: "text" as const, text: "Ready" },
+    root: { kind: "text" as const, nodeId: "status", text: "Ready" },
+    rich: { kind: "table" as const, columns: ["State"], rows: [["Ready"]] },
+  };
+  try {
+    await activatePluginFixture(root, instance, [descriptor], [], registry);
+    const graph = registry.current().graph;
+    const candidate = {
+      ...graph,
+      revision: "undeclared",
+      packages: graph.packages.map((item) => ({
+        ...item,
+        review: {
+          ...item.review,
+          manifest: {
+            ...item.review.manifest,
+            ui: { ...item.review.manifest.ui, richRenderers: [] },
+          },
+        },
+      })),
+    };
+    const rejected = { ...instance, instanceId: "undeclared", generation: candidate.revision };
+    registry.prepare(candidate, [{ instance: rejected, handlers: [], config: {} }]);
+    expect(() => registry.freeze(rejected, [descriptor])).toThrow("reviewed manifest");
+    const allowedGraph = { ...graph, revision: "declared" };
+    const allowed = { ...instance, instanceId: "declared", generation: allowedGraph.revision };
+    registry.prepare(allowedGraph, [{ instance: allowed, handlers: [], config: {} }]);
+    expect(() => registry.freeze(allowed, [descriptor])).not.toThrow();
+    expect(registry.declares(allowed, descriptor)).toBe(true);
+  } finally {
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  }
+});

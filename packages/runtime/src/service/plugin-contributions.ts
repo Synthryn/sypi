@@ -29,6 +29,7 @@ export class AttachmentContributions {
       send: (frame: Uint8Array) => boolean;
       bindings: PublicViewBinding[];
       deliveries: readonly PresentationDelivery[];
+      richKinds: readonly "table"[];
     }
   >();
   private readonly streamId = randomUUID();
@@ -84,6 +85,7 @@ export class AttachmentContributions {
         subscriptionId: null,
         bindings: [],
         deliveries: [],
+        richKinds: [],
       });
   }
   private attachment(connectionId: string, attachmentId: string) {
@@ -92,9 +94,21 @@ export class AttachmentContributions {
       throw new Error("attachment is not authorized");
     return entry;
   }
-  snapshot(connectionId: string, attachmentId: string) {
+  snapshot(connectionId: string, attachmentId: string, richKinds?: readonly "table"[]) {
     const entry = this.attachment(connectionId, attachmentId);
-    const records = this.dispatcher.discover(entry.profileId);
+    if (richKinds) entry.richKinds = [...richKinds];
+    const portable = <T extends { readonly rich?: { readonly kind: "table" } }>(value: T): T => {
+      if (!value.rich || entry.richKinds.includes(value.rich.kind)) return value;
+      const { rich: _rich, ...fallback } = value;
+      return fallback as T;
+    };
+    const records = this.dispatcher
+      .discover(entry.profileId)
+      .map((record) =>
+        record.descriptor.kind === "view"
+          ? { ...record, descriptor: portable(record.descriptor) }
+          : record,
+      );
     const deliveries = this.presentation
       .snapshot()
       .filter(
@@ -103,6 +117,14 @@ export class AttachmentContributions {
           item.occurrence.identity.historyId === entry.identity.historyId &&
           item.occurrence.identity.sessionId === entry.identity.sessionId &&
           item.occurrence.instance.profileId === entry.profileId,
+      )
+      .map((item) =>
+        item.delivery.kind === "notification"
+          ? item
+          : {
+              ...item,
+              delivery: { ...item.delivery, view: portable(item.delivery.view) },
+            },
       );
     const bindings: PublicViewBinding[] = [];
     for (const item of deliveries) {

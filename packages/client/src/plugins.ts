@@ -345,6 +345,7 @@ export function pluginManagementMethods(
             signature: "unsigned",
             executionTrust:
               manifest.entry.kind === "process" ? "user-full-access" : "declarative-only",
+            richRenderers: manifest.ui.richRenderers ?? [],
             permissions:
               manifest.permissionMode === "inherit-profile"
                 ? { mode: "inherit-profile" }

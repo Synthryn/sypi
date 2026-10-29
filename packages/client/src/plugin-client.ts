@@ -29,7 +29,11 @@ export interface PluginContributionClient {
 }
 
 /** Uses the already authenticated private connection; never imports executable plugin code. */
-export function createPluginClient(connection: PrivateLocalConnection, mode: ContributionMode) {
+export function createPluginClient(
+  connection: PrivateLocalConnection,
+  mode: ContributionMode,
+  richKinds: readonly "table"[] = [],
+) {
   const context: PublicDecodeContext = {
     protocol: { major: 1, minor: 1 },
     features: ["plugin.commands.v1", "plugin.contributions.v1"],
@@ -55,10 +59,13 @@ export function createPluginClient(connection: PrivateLocalConnection, mode: Con
   return {
     ...management,
     contributionSnapshot(attachmentId: string) {
-      return request("client.contributions.snapshot", { attachmentId });
+      return request("client.contributions.snapshot", { attachmentId, richKinds });
     },
     async listPluginCommands(attachmentId: string) {
-      const { snapshot } = await request("client.contributions.snapshot", { attachmentId });
+      const { snapshot } = await request("client.contributions.snapshot", {
+        attachmentId,
+        richKinds,
+      });
       return snapshot.records.filter(
         (record) => record.state === "eligible" && record.descriptor.kind === "command",
       );
@@ -97,7 +104,10 @@ export function createPluginClient(connection: PrivateLocalConnection, mode: Con
         subscriptionId = subscribed.subscriptionId;
         // Subscribe first so the initial replacement cannot miss a registry transition.
         listener(
-          await request("client.contributions.snapshot", { attachmentId: params.attachmentId }),
+          await request("client.contributions.snapshot", {
+            attachmentId: params.attachmentId,
+            richKinds,
+          }),
         );
         return async () => {
           remove();

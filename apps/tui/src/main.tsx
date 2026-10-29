@@ -794,7 +794,9 @@ export async function runPrivateNativeApplication(
         });
     };
     workspace = createClientWorkspace({
-      pluginClient: createPluginClient(trackedClientConnection, portableContributionMode),
+      pluginClient: createPluginClient(trackedClientConnection, portableContributionMode, [
+        "table",
+      ]),
       initialSnapshotFrame: initial.snapshotFrame,
       initialSnapshot: initial.runtime,
       ...(options.submitKey === undefined ? {} : { submitKey: options.submitKey }),

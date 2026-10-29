@@ -122,6 +122,33 @@ Existing command, observer, controller, portable view, configuration, workflow,
 reviewer and navigation families retain their separate feature requirements.
 Unknown required features refuse activation, not silently downgrade authority.
 
+### Supervised rich views
+
+A portable `view` descriptor and its published `PublicView` may include
+`rich: {kind: "table", columns: ["Job", "State"], rows: [["Build", "Ready"]]}`.
+Declare `ui.richRenderers: ["table"]` in the manifest; installation review
+discloses this request before approval. Undeclared renderers cannot register.
+Tables are the first supported kind: useful structured status/results without
+introducing a new interactive widget protocol. Data is closed-schema JSON:
+1–8 nonempty column labels (128 UTF-8 bytes each), at most 64 rectangular rows,
+1024 bytes per cell, and at most 16 KiB for the whole rich payload. Ordinary
+negotiated frame limits still apply and may be smaller.
+
+The existing `root` portable tree and `fallback` text remain mandatory.
+Put all required controls and a meaningful portable representation of the data
+in `root`. SyTUI renders the table through its public `Table` API **alongside**
+the entire portable root, so every required interaction uses the same bound
+node IDs and single-use action handles in either representation. No plugin
+code, callbacks, styles, or arbitrary renderer names enter the client.
+
+Public handshakes recognize `view.rich.table.v1`. On the private contribution
+route, `client.contributions.snapshot` advertises attachment-local
+`richKinds: ["table"]`; omitted/empty means portable only. The service removes
+rich data from both registration records and deliveries for unsupported
+attachments, including subscription replacements. `createPluginClient` accepts
+the supported kinds as its third argument (default `[]`); the TUI advertises
+`["table"]`. Capability declarations never grant execution authority.
+
 ## Model-facing tools
 
 A tool descriptor has this shape (the same descriptor belongs in manifest `tools`

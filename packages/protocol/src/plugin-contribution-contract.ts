@@ -22,8 +22,10 @@ import {
   getPublicClientNodeInteractions,
   isPublicClientInteraction,
   isPublicClientNode,
+  isPublicRichView,
   type PublicClientInteraction,
   type PublicClientNode,
+  type PublicRichView,
 } from "./public-session-contract.ts";
 
 export type ContributionFeature =
@@ -132,6 +134,7 @@ export type ContributionDescriptor = NamedContribution &
         readonly requiredInteractions: readonly ContributionInteraction[];
         readonly fallback: ContributionFallback;
         readonly root: PublicClientNode;
+        readonly rich?: PublicRichView;
         readonly actionHandler?: PluginHostHandler | null;
       }
     | {
@@ -734,6 +737,7 @@ export function isContributionDescriptor(
               "fallback",
               "root",
               "actionHandler",
+              ...(Object.hasOwn(value, "rich") ? ["rich"] : []),
             ) &&
             (value["actionHandler"] === null || isPluginHostHandler(value["actionHandler"])) &&
             (!Array.isArray(value["requiredInteractions"]) ||
@@ -742,7 +746,17 @@ export function isContributionDescriptor(
               ) ||
               isPluginHostHandler(value["actionHandler"]))
           : !requireActionHandler &&
-            exact("viewId", "placement", "requiredInteractions", "fallback", "root")) &&
+            exact(
+              "viewId",
+              "placement",
+              "requiredInteractions",
+              "fallback",
+              "root",
+              ...(Object.hasOwn(value, "rich") ? ["rich"] : []),
+            )) &&
+        (!Object.hasOwn(value, "rich") ||
+          (mode.features.includes("contribution.portable.v1") &&
+            isPublicRichView(value["rich"]))) &&
         isPluginHostId(value["viewId"]) &&
         placement(value["placement"], false) &&
         object(value["placement"]) &&

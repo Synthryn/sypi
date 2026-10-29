@@ -8,7 +8,7 @@ import {
   type UIActionContext,
   type UIElement,
 } from "sytui";
-import { Button, Input, Panel, RichText, Stack, Text, TextInputController } from "sytui/ui";
+import { Button, Input, Panel, RichText, Stack, Table, Text, TextInputController } from "sytui/ui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import type { ContributionDelivery } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import {
@@ -193,7 +193,24 @@ export function createPortableContributionView(options: {
                 blocks={[{ kind: "paragraph", text: `${delivery.severity}: ${delivery.text}` }]}
               />
             ) : (
-              renderNode(delivery.view.root, columns)
+              <Stack direction="column" gap={0}>
+                {delivery.view.rich?.kind === "table" ? (
+                  <Table
+                    label="Plugin table"
+                    viewportColumns={columns}
+                    columns={delivery.view.rich.columns.map((label, index) => ({
+                      id: String(index),
+                      label,
+                    }))}
+                    rows={delivery.view.rich.rows.map((cells, index) => ({
+                      id: String(index),
+                      cells,
+                    }))}
+                    navigation={false}
+                  />
+                ) : null}
+                {renderNode(delivery.view.root, columns)}
+              </Stack>
             )}
           </Panel>
           <Text text="── End plugin content ──" />

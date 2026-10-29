@@ -48,6 +48,11 @@ export async function activatePluginFixture(
     ),
     ui: {
       portable: true,
+      ...(descriptors.some((item) => item.kind === "view" && item.rich)
+        ? {
+            richRenderers: ["table"] as const,
+          }
+        : {}),
       layouts: descriptors.filter((item) => item.kind === "layout"),
       surfaces: [
         ...new Set(

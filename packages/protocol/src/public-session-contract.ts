@@ -314,14 +314,45 @@ export function getPublicClientNodeInteractions(
 export function isPublicClientNode(value: unknown): value is PublicClientNode {
   return getPublicClientNodeInteractions(value) !== null;
 }
+
+const richTableShape = object({
+  kind: literal("table"),
+  columns: array(text(128, 1), 8),
+  rows: array(array(text(1024), 8), 64),
+});
+const richTable: typeof richTableShape = (value) => {
+  const result = richTableShape(value);
+  if (
+    result.columns.length === 0 ||
+    result.rows.some((row) => row.length !== result.columns.length) ||
+    Buffer.byteLength(JSON.stringify(result), "utf8") > 16_384
+  )
+    return invalid();
+  return result;
+};
+export type PublicRichView = Infer<typeof richTable>;
+export function isPublicRichView(value: unknown): value is PublicRichView {
+  try {
+    richTable(value as ControlValue);
+    return true;
+  } catch (error) {
+    if (error instanceof SyntaxError) return false;
+    throw error;
+  }
+}
 const fallback = object({ kind: literal("text"), text: content });
-const contributionShape = object({
+const contributionFields = {
   kind: literal("declarative-view"),
   viewId: id,
   requiredInteractions: interactions,
   fallback,
   root: node,
-});
+};
+const portableContributionShape = object(contributionFields);
+const contributionShape = union(
+  portableContributionShape,
+  object({ ...contributionFields, rich: richTable }),
+) as Schema<Infer<typeof portableContributionShape> & { readonly rich?: PublicRichView }>;
 function coverage(root: PublicNode, required: readonly string[]): void {
   if (nodes(root).some((item) => !required.includes(item.kind))) return invalid();
 }
@@ -330,14 +361,18 @@ const contribution: typeof contributionShape = (value) => {
   coverage(result.root, result.requiredInteractions);
   return result;
 };
-const viewShape = object({
+const viewFields = {
   target,
   scope,
   execution,
   requiredInteractions: interactions,
   fallback,
   root: node,
-});
+};
+const portableViewShape = object(viewFields);
+const viewShape = union(portableViewShape, object({ ...viewFields, rich: richTable })) as Schema<
+  Infer<typeof portableViewShape> & { readonly rich?: PublicRichView }
+>;
 const view: typeof viewShape = (value) => {
   const result = viewShape(value);
   coverage(result.root, result.requiredInteractions);
@@ -490,7 +525,10 @@ const methods = {
     result: object({ operationId: id, invocationId: id, status: literal("admitted") }),
   },
   "client.contributions.snapshot": {
-    params: object({ attachmentId: id }),
+    params: union(
+      object({ attachmentId: id }),
+      object({ attachmentId: id, richKinds: unique(array(literal("table"), 1), (kind) => kind) }),
+    ) as Schema<{ readonly attachmentId: string; readonly richKinds?: readonly "table"[] }>,
     result: object({ snapshot: contributionSnapshot, viewBindings: array(binding) }),
   },
   "client.handshake": { params: handshake, result: handshakeResult },
@@ -1059,6 +1097,7 @@ const supportedFeatures: readonly string[] = [
   "view.declarative.v1",
   "plugin.commands.v1",
   "plugin.contributions.v1",
+  "view.rich.table.v1",
 ];
 export function negotiatePublicHandshake(
   input: PublicParams<"client.handshake">,
