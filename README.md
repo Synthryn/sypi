@@ -1436,17 +1436,38 @@ use stable IDs, never display names. Deleted IDs cannot be read or changed throu
 these RPCs; reusing a profile name does not inherit its overrides. Previously read
 settings remain independent snapshots, not connected or admitted MCP executions.
 
-For a configured remote server, trusted clients can call
-`setMcpBearerToken(profileId, serverId, token)` (private RPC
-`client.mcp.credential.set`, parameters `{ profileId, serverId, token }`).
-`clearMcpCredential(profileId, serverId)` / `client.mcp.credential.clear`
-revokes it. These operations never connect. Use **Connect** explicitly afterwards.
-Tokens use the existing private credential-store implementation in
-`mcp/auth/auth.json`, separate from model accounts and MCP settings. They are bound
-to the stable profile ID, server ID and exact URL origin (scheme, host, port);
-neither global settings nor profile exports share them. Rotation/revocation fences
-old connections and tool bindings. The current settings panel does not collect
-tokens; credential entry uses the trusted client API, never model/plugin requests.
+To add a remote server to a profile in the TUI, enter a user-owned MCP JSON file
+path in **Import file path** during onboarding and choose **Preview external configuration**:
+
+```json
+{ "mcpServers": { "example": { "url": "https://example.invalid/mcp" } } }
+```
+
+Review the preview and confirm the import. Servers are imported disabled; open the
+profile's **MCP Settings**, **Refresh**, select the server, choose **Scope profile**,
+then **Enable preference** and **Save**. Existing profiles can also use the trusted
+`setMcpSettings` API above to add a definition.
+
+For an HTTPS server, enter a bearer token in the masked **HTTPS bearer token**
+field and choose **Save token** to set or replace it. Blank input does not remove
+a token; choose **Remove token** explicitly. The field clears when submitted,
+on server/profile changes and on dismissal. Only **token stored** / **no token**
+is read back; unavailable status is not treated as an absent token. Credential
+changes are immediate and separate from profile drafts and **Save**.
+Use **Connect** explicitly afterwards. Authentication failures (401/403) and TLS
+verification failures appear in the panel without echoing server error bodies.
+
+Trusted clients can also call `setMcpBearerToken(profileId, serverId, token)`
+(`client.mcp.credential.set`), `clearMcpCredential(profileId, serverId)`
+(`client.mcp.credential.clear`) and `getMcpCredentialStatus(profileId, serverId)`
+(`client.mcp.credential.status`, boolean-only `{ stored }` reply). Only the user
+principal can use these routes. None connects automatically.
+Tokens use private credential storage in `mcp/auth/auth.json`, separate from model
+accounts and MCP settings: owner-only file permissions, not encryption or a keychain.
+They are bound to the stable profile ID, server ID and exact URL origin (scheme,
+host, port); neither global settings nor profile exports share them. Tokens are
+not added to profile drafts, transcripts or logs. Rotation/revocation fences old
+connections and tool bindings.
 
 #### Explicit connection and tool admission
 
@@ -1455,10 +1476,10 @@ server. Refresh only reads settings/status; Save/Enable never connects. The
 configuration-only editor can also be embedded without connection authority.
 Native connection-panel qualification remains outstanding on the accepted SyTUI
 build; the exercised user journey is the private-client API.
-The panel edits enablement/inheritance, not transport definitions. Add or change
-an existing user-owned server through the trusted settings API above; SyPi does
-not install servers, offer a server catalogue, collect service API keys, or provide
-a browser integration for Alpha v1.
+The panel edits enablement/inheritance and HTTPS bearer tokens, not transport
+definitions. Add definitions through import or the trusted settings API above.
+SyPi does not install servers, offer a server catalogue, or provide a browser
+integration for Alpha v1.
 
 Trusted clients use `listMcpConnections(profileId)`,
 `connectMcpServer(profileId, serverId)` and

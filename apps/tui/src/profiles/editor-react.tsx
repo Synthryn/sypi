@@ -166,6 +166,9 @@ export interface ProfileEditorPeer extends Partial<McpContextPeer> {
   getMcpSettings?: RemoteProfilePeer["getMcpSettings"];
   setMcpSettings?: RemoteProfilePeer["setMcpSettings"];
   clearMcpSettings?: RemoteProfilePeer["clearMcpSettings"];
+  getMcpCredentialStatus?: RemoteProfilePeer["getMcpCredentialStatus"];
+  setMcpBearerToken?: RemoteProfilePeer["setMcpBearerToken"];
+  clearMcpCredential?: RemoteProfilePeer["clearMcpCredential"];
   listProfileGrants?: RemoteProfilePeer["listProfileGrants"];
   revokeProfileGrant?: RemoteProfilePeer["revokeProfileGrant"];
   migrateLegacyCommandGrant?: RemoteProfilePeer["migrateLegacyCommandGrant"];
@@ -5040,6 +5043,15 @@ export function createProfileEditor(
             setMcpSettings,
             clearMcpSettings,
           },
+          ...(peer.getMcpCredentialStatus && peer.setMcpBearerToken && peer.clearMcpCredential
+            ? {
+                credentials: {
+                  getMcpCredentialStatus: peer.getMcpCredentialStatus.bind(peer),
+                  setMcpBearerToken: peer.setMcpBearerToken.bind(peer),
+                  clearMcpCredential: peer.clearMcpCredential.bind(peer),
+                },
+              }
+            : {}),
           ...(mcpConnections ? { connections: mcpConnections } : {}),
           contexts: peer,
           getContextHistory: () =>

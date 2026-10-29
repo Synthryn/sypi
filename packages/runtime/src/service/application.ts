@@ -4630,6 +4630,7 @@ export async function startPrivateRuntimeApplication(
       "client.mcp.settings.clear",
       "client.mcp.credential.set",
       "client.mcp.credential.clear",
+      "client.mcp.credential.status",
       "client.skills.settings.get",
       "client.skills.settings.set",
       "client.skills.settings.clear",
@@ -6324,6 +6325,7 @@ export async function startPrivateRuntimeApplication(
           }
         }
         case "client.mcp.credential.set":
+        case "client.mcp.credential.status":
         case "client.mcp.credential.clear": {
           const set = call.method === "client.mcp.credential.set";
           const params = objectParams(
@@ -6349,6 +6351,8 @@ export async function startPrivateRuntimeApplication(
           ).servers[params["serverId"]]?.definition;
           if (!server || server.transport.kind !== "remote")
             return rpcError(call, -32602, "configured remote MCP server required");
+          if (call.method === "client.mcp.credential.status")
+            return response(call, { stored: mcpCredentials.read(profileId, server) !== undefined });
           if (set) mcpCredentials.set(profileId, server, params["token"] as string);
           else mcpCredentials.clear(profileId, server);
           await mcpConnections.reconcile();

@@ -2330,6 +2330,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           setMcpSettings: peer.setMcpSettings.bind(peer),
           clearMcpSettings: peer.clearMcpSettings.bind(peer),
         },
+        ...(peer.getMcpCredentialStatus && peer.setMcpBearerToken && peer.clearMcpCredential
+          ? {
+              credentials: {
+                getMcpCredentialStatus: peer.getMcpCredentialStatus.bind(peer),
+                setMcpBearerToken: peer.setMcpBearerToken.bind(peer),
+                clearMcpCredential: peer.clearMcpCredential.bind(peer),
+              },
+            }
+          : {}),
         ...(peer.listMcpConnections &&
         peer.connectMcpServer &&
         peer.disconnectMcpServer &&

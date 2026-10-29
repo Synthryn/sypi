@@ -678,6 +678,7 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   ): Promise<McpSettingsMutation>;
   setMcpBearerToken(profileId: string, serverId: string, token: string): Promise<void>;
   clearMcpCredential(profileId: string, serverId: string): Promise<void>;
+  getMcpCredentialStatus(profileId: string, serverId: string): Promise<boolean>;
   openWorkspace(): Promise<RemoteWorkspaceSnapshot>;
   selectProfile(profileId: string): Promise<RemoteWorkspaceSnapshot>;
   listProfiles(): readonly PrivateRuntimeProfileSummary[];
@@ -3687,6 +3688,12 @@ export function createRemoteProfilePeer(
     },
     async clearMcpCredential(profileId, serverId) {
       await call("client.mcp.credential.clear", { profileId, serverId });
+    },
+    async getMcpCredentialStatus(profileId, serverId) {
+      const result = await call("client.mcp.credential.status", { profileId, serverId });
+      if (!record(result) || typeof result["stored"] !== "boolean")
+        throw new Error("private runtime returned an invalid MCP credential status");
+      return result["stored"];
     },
     async loadDraft(profileId): Promise<ResolvedProfile> {
       return cacheView(await call("client.profile.open", { profileId })).resolved;

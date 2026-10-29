@@ -6,7 +6,7 @@ import {
   type UIElement,
   type SytuiControllerSource,
 } from "sytui";
-import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
+import { Button, Input, List, RichText, SecretInput, Stack, Text } from "@sytui/react";
 import { Dialog, ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
 import { legacyReactSlot, renderReactLayout } from "../presentation/react-compat.ts";
 import { collectSceneNodeIds } from "@sytui/jsx";
@@ -27,6 +27,11 @@ import {
   type McpContextView,
   type McpContextHistory,
 } from "./context-view.tsx";
+import {
+  credentialAction,
+  mcpConnectionFailure,
+  supportsBearerToken,
+} from "./credential-controls.ts";
 
 export interface McpEditorIdentity {
   readonly profileId: string;
@@ -60,6 +65,10 @@ function same(left: McpEditorIdentity, right: McpEditorIdentity): boolean {
 
 export function createMcpSettingsEditor(options: {
   readonly peer: Peer;
+  readonly credentials?: Pick<
+    RemoteProfilePeer,
+    "getMcpCredentialStatus" | "setMcpBearerToken" | "clearMcpCredential"
+  >;
   readonly connections?: Pick<
     RemoteProfilePeer,
     "listMcpConnections" | "connectMcpServer" | "disconnectMcpServer" | "refreshMcpTools"
@@ -88,6 +97,9 @@ export function createMcpSettingsEditor(options: {
   let contextGeneration = 0;
   let contextHistory: McpContextHistory | undefined;
   const serverId = new TextInputController({ maxLength: 128 });
+  const bearerToken = new TextInputController({ maxLength: 16_384 });
+  let credentialStored: boolean | undefined;
+  let credentialSequence = 0;
   const listId = allocateNodeId();
   const controlIds = {
     dialog: allocateNodeId(),
@@ -104,6 +116,8 @@ export function createMcpSettingsEditor(options: {
     refreshTools: allocateNodeId(),
     contexts: allocateNodeId(),
     protocol: allocateNodeId(),
+    saveToken: allocateNodeId(),
+    removeToken: allocateNodeId(),
   };
   const scopeIds = {
     global: allocateNodeId(),
@@ -208,10 +222,36 @@ export function createMcpSettingsEditor(options: {
   function replaceSettings(next: EffectiveMcpSettings | undefined): void {
     for (const id of Object.keys(settings?.servers ?? {}))
       Reflect.deleteProperty(actions, `mcp.server.${id}`);
+    clearToken();
     settings = next;
     protocolVersion = undefined;
     enabled = settings?.servers[serverId.snapshot.value]?.definition.enabled ?? false;
     updateRows();
+  }
+  function clearToken(): void {
+    credentialSequence++;
+    credentialStored = undefined;
+    bearerToken.setValue("");
+  }
+  async function readCredentialStatus(): Promise<void> {
+    const controls = options.credentials;
+    const selected = settings?.servers[serverId.snapshot.value];
+    if (!controls || !available() || !supportsBearerToken(selected?.definition.transport)) return;
+    const identity = captured;
+    const id = serverId.snapshot.value;
+    const request = ++credentialSequence;
+    try {
+      const stored = await controls.getMcpCredentialStatus(identity.profileId, id);
+      if (request === credentialSequence && available() && same(identity, captured)) {
+        credentialStored = stored;
+        app.invalidate();
+      }
+    } catch {
+      if (request === credentialSequence && available() && same(identity, captured)) {
+        credentialStored = undefined;
+        app.invalidate();
+      }
+    }
   }
   function reconcile(): void {
     if (disposed || closed) return;
@@ -342,8 +382,8 @@ export function createMcpSettingsEditor(options: {
             </Text>
             {options.connections && (
               <Text>
-                Existing tools servers · selected protocol · anonymous loopback HTTP or legacy
-                stdio.
+                Existing tools servers · selected protocol · HTTPS, anonymous loopback HTTP or
+                legacy stdio.
               </Text>
             )}
             {options.connections && (
@@ -465,6 +505,44 @@ export function createMcpSettingsEditor(options: {
                 />
               }
             </Stack>
+            {options.credentials && supportsBearerToken(selected?.definition.transport) && (
+              <Stack direction="column" gap={0}>
+                <Text>
+                  {credentialStored === undefined
+                    ? "Token status unavailable · Refresh to read"
+                    : credentialStored
+                      ? "token stored"
+                      : "no token"}
+                </Text>
+                <SecretInput
+                  label="HTTPS bearer token"
+                  controller={bearerToken}
+                  disabled={!available() || busy}
+                  columns={columns}
+                  style={controlStyle}
+                />
+                <Stack direction="row" gap={1}>
+                  <Button
+                    id={controlIds.saveToken}
+                    label="Save token"
+                    commandId="mcp.token.save"
+                    disabled={!available() || busy || bearerToken.snapshot.value.length === 0}
+                    style={controlStyle}
+                  >
+                    Save token
+                  </Button>
+                  <Button
+                    id={controlIds.removeToken}
+                    label="Remove token"
+                    commandId="mcp.token.remove"
+                    disabled={!available() || busy}
+                    style={controlStyle}
+                  >
+                    Remove token
+                  </Button>
+                </Stack>
+              </Stack>
+            )}
             <RichText
               columns={columns}
               wrap
@@ -559,8 +637,13 @@ export function createMcpSettingsEditor(options: {
       return rendered;
     },
   });
-  const source = createControllerSource({ source: app, controllers: { serverId, selection } });
+  const source = createControllerSource({
+    source: app,
+    controllers: { serverId, selection, bearerToken },
+  });
   const unsubscribe = serverId.subscribe(() => {
+    clearToken();
+    void readCredentialStatus();
     if (contextView) closeContext();
     protocolVersion = undefined;
     enabled = settings?.servers[serverId.snapshot.value]?.definition.enabled ?? false;
@@ -625,6 +708,8 @@ export function createMcpSettingsEditor(options: {
       const result = await options.peer.getMcpSettings(identity.profileId);
       if (!current(identity, token)) return;
       replaceSettings(result);
+      await readCredentialStatus();
+      if (!current(identity, token)) return;
       if (options.connections) {
         const states = await options.connections.listMcpConnections(identity.profileId);
         if (!current(identity, token)) return;
@@ -691,10 +776,46 @@ export function createMcpSettingsEditor(options: {
           : operation === "refresh-tools"
             ? "Tool metadata refreshed · older bindings are not redirected"
             : "Disconnected";
+    } catch (error) {
+      if (current(identity, token)) status = mcpConnectionFailure(error);
+    } finally {
+      if (current(identity, token)) {
+        busy = false;
+        app.invalidate();
+      }
+    }
+  }
+  async function saveCredential(remove: boolean): Promise<void> {
+    reconcile();
+    const controls = options.credentials;
+    if (!controls || !available() || busy || contextView) return;
+    const id = serverId.snapshot.value;
+    const operation = credentialAction(
+      settings?.servers[id]?.definition.transport,
+      bearerToken.snapshot.value.length > 0,
+      remove,
+    );
+    if (operation === "none") return;
+    const identity = captured;
+    const token = ++sequence;
+    busy = true;
+    try {
+      const request =
+        operation === "set"
+          ? controls.setMcpBearerToken(identity.profileId, id, bearerToken.snapshot.value)
+          : controls.clearMcpCredential(identity.profileId, id);
+      clearToken();
+      app.invalidate();
+      await request;
+      if (!current(identity, token)) return;
+      await readCredentialStatus();
+      if (!current(identity, token)) return;
+      status = "Credential saved · Connect explicitly; no activation or grant";
     } catch {
       if (current(identity, token))
-        status = "Connection unavailable · Refresh to reconcile; no automatic retry";
+        status = "Credential change outcome unknown · Refresh to reconcile";
     } finally {
+      if (current(identity, token)) bearerToken.setValue("");
       if (current(identity, token)) {
         busy = false;
         app.invalidate();
@@ -712,6 +833,8 @@ export function createMcpSettingsEditor(options: {
     };
   }
   function bindActions(): void {
+    actions["mcp.token.save"] = bindAction(() => saveCredential(false));
+    actions["mcp.token.remove"] = bindAction(() => saveCredential(true));
     actions["mcp.contexts"] = bindAction(openContext);
     actions["mcp.refresh-tools"] = bindAction(() => connection("refresh-tools"));
     actions["mcp.connect"] = bindAction(() => connection("connect"));
@@ -795,12 +918,14 @@ export function createMcpSettingsEditor(options: {
     dispose: () => {
       if (disposed) return;
       closeContext();
+      clearToken();
       disposed = true;
       sequence++;
       unsubscribe();
       source.dispose();
       serverId.dispose();
       selection.dispose();
+      bearerToken.dispose();
     },
   };
 }

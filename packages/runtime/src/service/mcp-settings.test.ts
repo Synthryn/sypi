@@ -79,7 +79,20 @@ it("trusted MCP settings and credentials preserve authority persistence and expl
       definition: { enabled: false },
     });
     const token = "synthetic-private-mcp-bearer";
+    expect(await peer.getMcpCredentialStatus(profileId, server.id)).toBe(false);
     await peer.setMcpBearerToken(profileId, server.id, token);
+    expect(await peer.getMcpCredentialStatus(profileId, server.id)).toBe(true);
+    const statusReply = parseRpcEnvelope(
+      await user.sendFrame(
+        encodeRpcRequest("client.mcp.credential.status", "credential-status", {
+          profileId,
+          serverId: server.id,
+        }),
+      ),
+    );
+    expect(
+      statusReply.kind === "response" && "result" in statusReply ? statusReply.result : undefined,
+    ).toEqual({ stored: true });
     expect(JSON.stringify(await peer.getMcpSettings(profileId))).not.toContain(token);
     expect(JSON.stringify(await peer.exportProfile(profileId))).not.toContain(token);
     expect(await peer.setMcpSettings(profileId, "global", 0, server)).toEqual({
@@ -100,7 +113,7 @@ it("trusted MCP settings and credentials preserve authority persistence and expl
           denied.kind === "response" && "error" in denied ? denied.error.code : undefined,
         ).toBe(-32001);
       }
-      for (const method of ["set", "clear"]) {
+      for (const method of ["set", "clear", "status"]) {
         const denied = parseRpcEnvelope(
           await client.sendFrame(
             encodeRpcRequest(
@@ -137,7 +150,9 @@ it("trusted MCP settings and credentials preserve authority persistence and expl
     application = await startPrivateRuntimeApplication(options);
     const reopened = createRemoteProfilePeer(await connect("user"));
     expect(await reopened.getMcpSettings(profileId)).toEqual(captured);
+    expect(await reopened.getMcpCredentialStatus(profileId, server.id)).toBe(true);
     await reopened.clearMcpCredential(profileId, server.id);
+    expect(await reopened.getMcpCredentialStatus(profileId, server.id)).toBe(false);
     expect(await reopened.clearMcpSettings(profileId, "profile", 2, server.id)).toEqual({
       status: "updated",
       revision: 3,
@@ -196,6 +211,9 @@ it("trusted MCP settings and credentials preserve authority persistence and expl
       close: async () => undefined,
     });
     await expect(malformedPeer.getMcpSettings(profileId)).rejects.toThrow("invalid MCP settings");
+    await expect(malformedPeer.getMcpCredentialStatus(profileId, server.id)).rejects.toThrow(
+      "invalid MCP credential status",
+    );
     expect(Object.isFrozen(captured.servers[server.id]?.definition.transport)).toBe(true);
     expect(requests).toBe(0);
   } finally {
