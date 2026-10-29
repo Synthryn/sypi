@@ -104,12 +104,26 @@ Session → Profiles pointer navigation and reselecting the active view remain u
 Closing Profiles is complete when the session input returns and the old editor
 is absent, not when the Profiles button becomes enabled.
 
-The installed-package case `one private package launches either selected SyTUI presentation`
-checks Full and Minimal with both Enter and Control+Enter submission settings.
-Its native readiness check requires Full's `<> Synthryn Workspace` brand header
-(SYPI-244), or Minimal's `Menu`, alongside the connected session and submission
-hint. The package and runtime commands retain their SyPi names; those names are
-not Full's visible brand header.
+The installed-package cases `private package full first use remembers the chosen profile`
+and `private package minimal first use remembers the chosen profile` install the
+prepared archive offline into an isolated prefix. Each starts with fresh runtime
+state and checks the starter, import and blank choices in the installed UI before
+selecting Blank (Full) or General (Minimal) and skipping optional setup. Restarting
+the installed runtime and client must show the same selected profile without first use.
+Both Enter and Control+Enter submission settings remain covered. Native readiness
+requires Full's `<> Synthryn Workspace` brand header (SYPI-244), or Minimal's `Menu`,
+alongside the connected session and submission hint. The package and runtime
+commands retain their SyPi names; those names are not Full's visible brand header.
+
+Prepare with `npm run build`, then run the same Node runner as CI:
+
+```sh
+SYPI_PACKED_PACKAGE=.cache/package/sypi-0.5.0.tgz \
+  node --test --test-concurrency=1 tests/consumer/build-package.test.mjs
+```
+
+Use a 180-second outer deadline and provide `npm_execpath` pointing to the
+prepared npm CLI when running outside npm.
 
 ## Historical forward reopen (local-only)
 

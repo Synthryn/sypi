@@ -851,7 +851,7 @@ test("private package discovers declared skill metadata with its runtime YAML cl
   }
 });
 
-test("one private package launches either selected SyTUI presentation", async (t) => {
+async function qualifyInstalledPresentation(t, presentation) {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
   assert.ok(archive, "SYPI_PACKED_PACKAGE must name the prepared npm pack archive");
   const packedArchive = resolve(ROOT, archive);
@@ -1094,42 +1094,51 @@ test("one private package launches either selected SyTUI presentation", async (t
     mkdirSync(stateDirectory, { mode: 0o700 });
     const physicalStateDirectory = realpathSync(stateDirectory);
     const physicalWorkspaceDirectory = realpathSync(workspaceDirectory);
-    runtimeProcess = spawn(
-      join(binDirectory, "sypi-runtime"),
-      ["--state-directory", physicalStateDirectory, "--workspace", physicalWorkspaceDirectory],
-      {
-        cwd: physicalWorkspaceDirectory,
-        env: installEnvironment,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    runtimeProcess.stderr.setEncoding("utf8");
-    runtimeProcess.stderr.on("data", (chunk) => {
-      if (stderr.length < 16_384) stderr += chunk.slice(0, 16_384 - stderr.length);
-    });
-    lineReader = createInterface({ input: runtimeProcess.stdout });
-    lineReader.on("line", (line) => {
-      stdoutLines.push(line);
-      for (const waiter of outputWaiters) if (waiter.predicate(line)) waiter.resolve(line);
-    });
-    runtimeProcess.on("error", (error) => {
-      runtimeError = error;
-      for (const waiter of outputWaiters) waiter.reject(error);
-    });
-    runtimeExitPromise = new Promise((resolveExit) => {
-      runtimeProcess.once("close", (code, signal) => {
-        runtimeExit = { code, signal };
-        for (const waiter of outputWaiters)
-          waiter.reject(new Error(`runtime exited before readiness or shutdown: ${stderr}`));
-        resolveExit(runtimeExit);
+    async function startInstalledRuntime() {
+      stdoutLines.length = 0;
+      stderr = "";
+      runtimeExit = undefined;
+      runtimeError = undefined;
+      runtimeProcess = spawn(
+        join(binDirectory, "sypi-runtime"),
+        ["--state-directory", physicalStateDirectory, "--workspace", physicalWorkspaceDirectory],
+        {
+          cwd: physicalWorkspaceDirectory,
+          env: installEnvironment,
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+      assert.ok(runtimeProcess.stdout && runtimeProcess.stderr);
+      runtimeProcess.stderr.setEncoding("utf8");
+      runtimeProcess.stderr.on("data", (chunk) => {
+        if (stderr.length < 16_384) stderr += chunk.slice(0, 16_384 - stderr.length);
       });
-    });
+      lineReader = createInterface({ input: runtimeProcess.stdout });
+      lineReader.on("line", (line) => {
+        stdoutLines.push(line);
+        for (const waiter of outputWaiters) if (waiter.predicate(line)) waiter.resolve(line);
+      });
+      runtimeProcess.on("error", (error) => {
+        runtimeError = error;
+        for (const waiter of outputWaiters) waiter.reject(error);
+      });
+      runtimeExitPromise = new Promise((resolveExit) => {
+        runtimeProcess.once("close", (code, signal) => {
+          runtimeExit = { code, signal };
+          for (const waiter of outputWaiters)
+            waiter.reject(new Error(`runtime exited before readiness or shutdown: ${stderr}`));
+          resolveExit(runtimeExit);
+        });
+      });
 
-    const credentialLine = await waitForLine(
-      (line) => line.startsWith("User credential: "),
-      "the user credential path",
-      15_000,
-    );
+      const credentialLine = await waitForLine(
+        (line) => line.startsWith("User credential: "),
+        "the user credential path",
+        15_000,
+      );
+      return credentialLine;
+    }
+    const credentialLine = await startInstalledRuntime();
     const socketLine = stdoutLines.find((line) => line.startsWith("Socket: "));
     assert.ok(stdoutLines.includes("SyPi private runtime ready"));
     assert.ok(socketLine);
@@ -1138,8 +1147,7 @@ test("one private package launches either selected SyTUI presentation", async (t
     assert.equal(socketPath, join(physicalStateDirectory, "runtime.sock"));
     assert.equal(credentialPath, join(physicalStateDirectory, "runtime-user.token"));
 
-    // Runtime-selected installed paths prove the packed client, not workspace modules.
-    // This fixture qualifies returning-user presentation; first-run journeys have native coverage.
+    // Observe first use without selecting a profile before the installed UI opens.
     const { connectPrivateLocalService } = await import(
       pathToFileURL(join(packageRoot, "dist/packages/client/src/local-connection.js")).href
     );
@@ -1151,15 +1159,17 @@ test("one private package launches either selected SyTUI presentation", async (t
       const peer = createRemoteProfilePeer(setupConnection);
       const initial = await peer.openWorkspace();
       assert.equal(initial.onboarding, "first-run");
-      await peer.selectProfile(initial.runtime.profile.id);
+      assert.equal(initial.runtime.profile.label, "Default");
     } finally {
       await setupConnection.close();
     }
 
-    async function launchInstalledPresentation(mode, submitKey, fatalPath) {
+    const chosenProfile = presentation === "full" ? "Blank" : "General";
+    async function launchInstalledPresentation(mode, submitKey, fatalPath, firstUse = false) {
       const presentationArguments = mode === "minimal" ? ["--ui", "minimal"] : [];
       const submitKeyArguments = submitKey === undefined ? [] : ["--submit-key", submitKey];
       const moduleLog = join(scratch, `modules-${mode}-${submitKey ?? "enter"}.jsonl`);
+      rmSync(moduleLog, { force: true });
       const moduleHook = join(scratch, "record-react-loads.mjs");
       writeFileSync(
         moduleHook,
@@ -1205,6 +1215,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         },
         stdio: ["pipe", "pipe", "pipe"],
       });
+      assert.ok(uiProcess.stdin && uiProcess.stdout && uiProcess.stderr);
       const ptyLineReader = createInterface({ input: uiProcess.stderr });
       let output = "";
       let diagnostic = "";
@@ -1241,16 +1252,45 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         ]).finally(() => clearTimeout(timer));
       }
 
-      const readinessLabels = [
+      const sessionLabels = [
         mode === "full" ? "<> Synthryn Workspace" : "Menu",
         submitKey === "control-enter" ? "Ctrl+Enter sends" : "Enter sends",
         "Session",
         "Profiles",
         "Approvals",
-        "Default",
+        chosenProfile,
         "connected",
         "No captured entries",
       ];
+      const firstUseLabels = [
+        "Welcome to SyPi",
+        "Choose your first profile",
+        "General",
+        "Review",
+        "Planning",
+        "Blank",
+        "Import file",
+        "Jump right in",
+      ];
+      const readinessLabels = firstUse ? firstUseLabels : sessionLabels;
+
+      function waitForLabels(labels) {
+        return new Promise((resolveScreen, rejectScreen) => {
+          const check = () => {
+            const screen = terminalText(output);
+            if (!labels.every((label) => screen.includes(label))) return;
+            clearTimeout(timer);
+            uiProcess.stdout.off("data", check);
+            resolveScreen(screen);
+          };
+          const timer = setTimeout(() => {
+            uiProcess.stdout.off("data", check);
+            rejectScreen(new Error(`missing ${JSON.stringify(labels)}: ${terminalText(output)}`));
+          }, 8_000);
+          uiProcess.stdout.on("data", check);
+          check();
+        });
+      }
 
       function checkReady() {
         if (readySettled) return;
@@ -1307,7 +1347,21 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         }, 8_000);
         const ready = await readyScreen;
         if ("error" in ready) throw ready.error;
-        const { info, screen } = ready;
+        const { info } = ready;
+        let screen = ready.screen;
+        if (firstUse) {
+          // At 100x32 the host Quit row precedes the one-row starter buttons.
+          const row = chosenProfile === "Blank" ? 8 : 5;
+          output = "";
+          uiProcess.stdin.write(`\x1b[<0;3;${row}M\x1b[<0;3;${row}m`);
+          await waitForLabels(["Choose model to open the model browser"]);
+          output = "";
+          // Skip the remaining optional setup, not the profile choice.
+          uiProcess.stdin.write("\x1b[<0;3;9M\x1b[<0;3;9m");
+          screen = await waitForLabels(sessionLabels);
+        } else {
+          assert.doesNotMatch(screen, /Welcome to SyPi|Choose your first profile/u);
+        }
         assert.equal(info.processGroup, info.parentProcessGroup);
         assert.equal(info.parentSessionId, info.sessionId);
         assert.equal(info.clientGroup, info.processGroup);
@@ -1341,7 +1395,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
               // Compact editors paint abbreviated buttons; their full accessible labels
               // are covered by native tests rather than an optionally clipped status line.
               if (
-                !text.includes("Profile: Default") ||
+                !text.includes(`Profile: ${chosenProfile}`) ||
                 !text.includes("Save ALL") ||
                 !text.includes("Discard ALL") ||
                 !text.includes("Sidebar layout")
@@ -1455,17 +1509,34 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
       );
     }
 
-    for (const mode of ["full", "minimal"]) {
-      await launchInstalledPresentation(mode);
-      await launchInstalledPresentation(mode, "control-enter");
+    await launchInstalledPresentation(presentation, undefined, undefined, true);
+    const selectedConnection = await connectPrivateLocalService({ socketPath, credentialPath });
+    let chosenId;
+    try {
+      const selected = await createRemoteProfilePeer(selectedConnection).openWorkspace();
+      assert.equal(selected.onboarding, undefined);
+      assert.equal(selected.runtime.profile.label, chosenProfile);
+      chosenId = selected.runtime.profile.id;
+    } finally {
+      await selectedConnection.close();
     }
-    for (const fatalPath of [
-      "uncaughtException",
-      "unhandledRejection",
-      "SIGQUIT",
-      "SIGABRT",
-      "SIGPIPE",
-    ]) {
+    runtimeProcess.kill("SIGTERM");
+    assert.deepEqual(await waitForRuntimeExit(8_000), { code: 0, signal: null }, stderr);
+    lineReader.close();
+    await startInstalledRuntime();
+    await launchInstalledPresentation(presentation);
+    await launchInstalledPresentation(presentation, "control-enter");
+    const reopenedConnection = await connectPrivateLocalService({ socketPath, credentialPath });
+    try {
+      const reopened = await createRemoteProfilePeer(reopenedConnection).openWorkspace();
+      assert.equal(reopened.onboarding, undefined);
+      assert.equal(reopened.runtime.profile.id, chosenId);
+    } finally {
+      await reopenedConnection.close();
+    }
+    for (const fatalPath of presentation === "minimal"
+      ? ["uncaughtException", "unhandledRejection", "SIGQUIT", "SIGABRT", "SIGPIPE"]
+      : []) {
       await launchInstalledPresentation("minimal", undefined, fatalPath);
     }
 
@@ -1497,4 +1568,10 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
   }
   assert.equal(forcedTermination, false, "runtime required forced termination during cleanup");
   assert.equal(cleanupIncomplete, false, `owned processes remain; preserving ${scratch}`);
-});
+}
+
+for (const presentation of ["full", "minimal"]) {
+  test(`private package ${presentation} first use remembers the chosen profile`, async (t) => {
+    await qualifyInstalledPresentation(t, presentation);
+  });
+}
