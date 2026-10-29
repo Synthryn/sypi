@@ -3896,6 +3896,22 @@ export function createProfileEditor(
     },
   });
 
+  // Shared by a normal open and by recovery after an invalid saved sidebar is reset, so
+  // recovered editors show the saved name, instructions and appearance, not stale input.
+  function loadDraftInputs(profileId: string, revision: number): void {
+    resolved = peer.resolveDraft(profileId);
+    setDraftNameInput(peer.getDraftName?.(profileId) ?? identity.label);
+    setInstructionsInput(instructionsValue(resolved));
+    resetSkillsInput();
+    setAppearanceColorInput(resolved);
+    appearanceSourceError = undefined;
+    authReferencesSourceError = undefined;
+    pluginConfigurationSourceError = undefined;
+    instructionsSourceError = undefined;
+    skillsError = undefined;
+    loadProviderBindingChoices(profileId, revision);
+  }
+
   let profileRead: Promise<void> | undefined;
   function loadProfile(statusAfterLoad?: string): Promise<void> {
     const pending = readProfile(statusAfterLoad);
@@ -3943,17 +3959,7 @@ export function createProfileEditor(
           editorState = result.editorState;
           editorCompleted = false;
           editorReadbackRequired = false;
-          resolved = peer.resolveDraft(profileId);
-          setDraftNameInput(peer.getDraftName?.(profileId) ?? identity.label);
-          setInstructionsInput(instructionsValue(resolved));
-          resetSkillsInput();
-          setAppearanceColorInput(resolved);
-          appearanceSourceError = undefined;
-          authReferencesSourceError = undefined;
-          pluginConfigurationSourceError = undefined;
-          instructionsSourceError = undefined;
-          skillsError = undefined;
-          loadProviderBindingChoices(profileId, revision);
+          loadDraftInputs(profileId, revision);
           status = statusAfterLoad ?? "Temporary preview · Save ALL profile changes to publish";
         }
       } catch {
@@ -5399,8 +5405,11 @@ export function createProfileEditor(
       if (!("result" in reply)) throw new Error("stale profile reply");
       const result = reply.result;
       if (result.status === "updated" && result.editorState.profileId === profileId) {
+        const recovering = resolved === null;
         editorState = result.editorState;
-        resolved = peer.resolveDraft(profileId);
+        // Recovery opened without loading inputs; initialize them now from the saved draft.
+        if (recovering) loadDraftInputs(profileId, revision);
+        else resolved = peer.resolveDraft(profileId);
         status = "Sidebar draft updated · review ALL profile changes";
       } else {
         if (result.status === "conflict" || result.status === "unavailable")
