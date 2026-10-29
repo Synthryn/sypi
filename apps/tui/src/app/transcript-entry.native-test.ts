@@ -439,7 +439,10 @@ void test("workspace transcript navigation cannot displace a pending file decisi
 for (const route of ["keyboard", "pointer", "Older"] as const) {
   void test(`older transcript history preserves the reader and bounds four pages via ${route}`, async () => {
     const requests: (string | undefined)[] = [];
-    const { promise: firstPage, resolve: release } = Promise.withResolvers<void>();
+    const gate: { release?: () => void } = {};
+    const firstPage = new Promise<void>((resolve) => {
+      gate.release = resolve;
+    });
     const current = fixture("full", async (identity, profileId, cursor, limit) => {
       assert.equal(limit, 8);
       requests.push(cursor);
@@ -481,8 +484,8 @@ for (const route of ["keyboard", "pointer", "Older"] as const) {
       await current.update(capture("profile-work", "history-1", 12));
       assert.ok(current.text().includes(anchor), "streaming while paging retains the reader");
       assert.doesNotMatch(current.text(), /message-11/u);
-      assert.ok(release);
-      release();
+      assert.ok(gate.release);
+      gate.release?.();
       await current.renderer.screen.waitForText(/Saved history · generic text/u);
       assert.ok(current.text().includes(anchor), "prepend retains the reading anchor");
       for (let page = 1; page < 4; page++) {
@@ -508,7 +511,7 @@ for (const route of ["keyboard", "pointer", "Older"] as const) {
       assert.match(current.text(), /message-12/u);
       assert.equal(current.sent.length, 0);
     } finally {
-      release?.();
+      gate.release?.();
       current.dispose();
     }
   });
