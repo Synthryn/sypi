@@ -387,7 +387,11 @@ it("installed goal uses application commands and consented model checkpoints acr
     toolSent = false;
     await current.submit("Record uncertain external result");
     const beforeResume = requests.length;
-    expect(await current.command("resume")).toEqual({ status: "failed" });
+    expect(await current.command("resume")).toMatchObject({
+      status: "unknown",
+      effects: "unknown",
+      reason: expect.any(String),
+    });
     expect(requests).toHaveLength(beforeResume);
     expect(JSON.stringify(current.presentation.snapshot())).toContain("Deployment outcome unknown");
     checkpoint = undefined;

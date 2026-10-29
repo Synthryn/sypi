@@ -836,7 +836,12 @@ export async function executeFileToolBatch(
                     operation: "plugin-tool",
                     value: invocation.output ?? null,
                     trust: "untrusted",
-                    provenance: binding.plugin as unknown as ControlValue,
+                    provenance: {
+                      key: { ...binding.plugin.key },
+                      version: { ...binding.plugin.package.version },
+                      registrationId: binding.plugin.registrationId,
+                      registrationRevision: binding.plugin.registrationRevision,
+                    },
                   }
                 : { status: "denied", reason: "policy" },
           });

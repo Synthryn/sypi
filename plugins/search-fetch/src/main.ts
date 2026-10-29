@@ -5,7 +5,13 @@ import {
   type PluginHostRequest,
 } from "sypi/sdk/host";
 import type { ContributionMode } from "sypi/sdk/contributions";
-import { WebConsumer, declarations, configuration, type Request } from "./consumer.ts";
+import {
+  WebConsumer,
+  NetworkEffectError,
+  declarations,
+  configuration,
+  type Request,
+} from "./consumer.ts";
 const pending = new Map<
   string,
   {
@@ -65,7 +71,7 @@ async function invoke(frame: PluginHostRequest) {
         instanceId: p.instanceId,
         invocationId: p.invocationId,
         status: "failed",
-        effects: "unknown",
+        effects: error instanceof NetworkEffectError ? error.effects : "unknown",
         reason: String(error).slice(0, 1024),
       },
     });

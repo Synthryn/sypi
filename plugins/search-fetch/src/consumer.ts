@@ -72,6 +72,14 @@ export function extractText(body: string, contentType: string): string {
     .replace(/\s+/gu, " ")
     .trim();
 }
+export class NetworkEffectError extends Error {
+  constructor(
+    status: string,
+    readonly effects: "none" | "known" | "unknown",
+  ) {
+    super(`Network ${status}; not retried`);
+  }
+}
 export class WebConsumer {
   constructor(
     readonly instanceId: string,
@@ -130,7 +138,7 @@ export class WebConsumer {
       actionRevision: admitted.actionRevision,
       remainingMs: admitted.remainingMs,
     });
-    if (result.status !== "completed") throw new Error(`Network ${result.status}; not retried`);
+    if (result.status !== "completed") throw new NetworkEffectError(result.status, result.effects);
     const value = result.value as Record<string, PluginHostJson>;
     if (
       !value ||

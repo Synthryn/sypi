@@ -154,7 +154,7 @@ it("python peer registers invokes and cancels through the same host", async () =
     });
     const cancelled = host.invoke("cancel", scope, handler, "wait");
     host.cancel("cancel", scope);
-    expect(await cancelled).toEqual({ status: "cancelled" });
+    expect(await cancelled).toEqual({ status: "cancelled", effects: "none" });
     expect((await host.shutdown()).cleanup.status).toBe("complete");
   });
 }, 5000);

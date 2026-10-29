@@ -796,6 +796,16 @@ it("application submit delivers the permitted peer result into the next provider
       status: "completed",
       operation: "plugin-tool",
       value: { marker: "executed" },
+      trust: "untrusted",
+      provenance: {
+        key: {
+          ...toolSelector,
+          generation: fixture.scope.generation,
+        },
+        version: { major: 1, minor: 0, patch: 0 },
+        registrationId: expect.any(String),
+        registrationRevision: expect.any(String),
+      },
     });
   } finally {
     detach();

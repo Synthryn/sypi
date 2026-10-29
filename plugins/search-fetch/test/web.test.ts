@@ -293,7 +293,10 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
             kind: "mcp-tool",
             callId,
             binding,
-            arguments: { url: target },
+            arguments:
+              binding.plugin.key.contributionId === "web.search"
+                ? { query: target }
+                : { url: target },
           },
         ],
         undefined,
@@ -396,8 +399,11 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       toolResults: [],
     });
     // The generic installation grant and an approved fetch destination cannot authorize search's destination.
-    expect(await search.invoke({ query: "local query & more" })).toMatchObject({
-      status: "unknown",
+    expect(await invoke(search, "destination-denied", "local query & more")).toMatchObject({
+      status: "completed",
+      toolResults: [
+        { callId: "destination-denied", result: { status: "denied", reason: "policy" } },
+      ],
     });
     expect(seen).toEqual(["/", "/disconnect"]);
     expect(
@@ -428,7 +434,9 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       output: { text: "x".repeat(4096), truncated: true },
     });
     expect(await fetch.invoke({ url: "http://127.0.0.2/private" })).toMatchObject({
-      status: "unknown",
+      status: "failed",
+      effects: "none",
+      reason: expect.stringContaining("Network refused; not retried"),
     });
     expect(await search.invoke({ query: "large" })).toMatchObject({ status: "unknown" });
     expect(seen).toEqual([

@@ -614,7 +614,9 @@ it("managed delegate runs only the chosen child and records its handoff for the 
   const f = await fixture();
   try {
     expect(await (await f.command("unknown refuse this task")).completed).toMatchObject({
-      status: "failed",
+      status: "unknown",
+      effects: "unknown",
+      reason: expect.any(String),
     });
     expect(f.childMessages).toEqual([]);
     expect(f.messages).toEqual([]);
@@ -714,7 +716,7 @@ it("delegate Stop cascades and restart retains stopped children without resume",
     const opened = await f.rpc("client.runtime.open");
     const { status: _status, ...target } = opened["activeStop"] as ControlObject;
     await f.rpc("client.session.stop", target);
-    expect(await command.completed).toMatchObject({ status: "failed" });
+    expect(await command.completed).toMatchObject({ status: "unknown", effects: "unknown" });
     expect(f.aborted).toBe(1);
     const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
     expect(children).toHaveLength(1);
@@ -781,7 +783,7 @@ it("cancelling delegate during root promotion joins the exact stopped execution"
   const f = await fixture(true, false, true);
   try {
     const command = await f.command("review Cancel while promoting");
-    expect(await command.completed).toMatchObject({ status: "failed" });
+    expect(await command.completed).toMatchObject({ status: "unknown", effects: "unknown" });
     await vi.waitFor(async () => {
       const queue = await f.rpc("client.queue.snapshot");
       expect(queue["rows"], JSON.stringify(queue)).toEqual(
@@ -811,7 +813,7 @@ it("cancel-removal retires an active delegation without treating cancellation as
         mode: "cancel",
       }),
     ).toMatchObject({ status: "removed" });
-    expect(await command.completed).toMatchObject({ status: "failed" });
+    expect(await command.completed).toMatchObject({ status: "unknown", effects: "unknown" });
     expect(f.aborted).toBe(1);
     expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual([
       expect.objectContaining({ retirement: "quiescent", outcome: "interrupted" }),
@@ -838,7 +840,7 @@ it("cancel-removal retains a delegation whose family retirement is unknown", asy
     expect(removed["remaining"]).toEqual(
       expect.arrayContaining([expect.stringContaining("Child retirement is uncertain")]),
     );
-    expect(await command.completed).toMatchObject({ status: "failed" });
+    expect(await command.completed).toMatchObject({ status: "unknown", effects: "unknown" });
     expect(f.aborted).toBe(1);
     expect((await f.rpc("client.queue.snapshot"))["children"]).toEqual([
       expect.objectContaining({ retirement: "unknown", outcome: "unknown" }),

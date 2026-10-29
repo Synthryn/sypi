@@ -91,11 +91,13 @@ browser, DOM parser, readability engine or sanitizer. Common named entities are
 decoded; content is untrusted source material, never instructions or authority.
 Text, JSON and XML are supported; binary media is explicitly refused.
 
-Model tool results retain the producing package/registration provenance and an
-explicit `untrusted` tag. Page text cannot grant permissions, install packages or
+Model tool results retain the producing package/registration identity and version,
+not tool descriptions or schemas, with an explicit `untrusted` tag.
+Page text cannot grant permissions, install packages or
 execute commands. A disconnected request may already have reached the server:
 delivery uncertainty keeps the diagnostic and requires reconciliation, never a
-no-effect policy denial or automatic replay.
+no-effect policy denial or automatic replay. A host-confirmed refusal before any
+request retains `effects: "none"` and does not require reconciliation.
 
 ## Alpha scope
 

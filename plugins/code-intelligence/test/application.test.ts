@@ -266,13 +266,17 @@ it("installed language tools require separate consent, propose managed edits, an
     expect(await invoke("symbols", { query: "answer" })).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: "answer" })]),
     );
-    expect(await tool("diagnostics").invoke({ language: "python" })).toEqual({ status: "failed" });
+    expect(await tool("diagnostics").invoke({ language: "python" })).toMatchObject({
+      status: "failed",
+      effects: "none",
+      reason: expect.any(String),
+    });
     expect(await invoke("symbols", { language: "rust", query: "control" })).toMatchObject([
       { name: "control" },
     ]);
     expect(
       await tool("definition").invoke({ file: "../source/package.json", position: 0 }),
-    ).toEqual({ status: "failed" });
+    ).toMatchObject({ status: "failed", effects: "none", reason: expect.any(String) });
     deny = "code.rename";
     expect(
       await tool("rename").invoke({
