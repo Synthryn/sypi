@@ -1,3 +1,4 @@
+import type { HistoryPart, HistoryPosition, HistoryRead } from "../sessions/history-page.ts";
 import {
   getSessionMetadata,
   createSessionCatalogSchema,
@@ -385,6 +386,14 @@ export type JournalCommand =
       readonly sequenceCut: string | null;
       readonly afterSequence: string;
       readonly offset: number;
+    }
+  | {
+      readonly type: "conversation-history-page";
+      readonly identity: EventHistoryIdentity;
+      readonly profileId: string;
+      readonly before: HistoryPosition | null;
+      readonly limit: number;
+      readonly beforeMessageId?: string;
     }
   | {
       readonly type: "conversation-message-search-page";
@@ -1736,6 +1745,121 @@ function readConversationAdmissionsPage(
     admissions: admissions.slice(0, 32),
     more: admissions.length > 32,
   };
+}
+
+function readConversationHistoryPage(
+  database: Database,
+  command: Extract<JournalCommand, { type: "conversation-history-page" }>,
+): HistoryRead {
+  const { identity, profileId, limit } = command;
+  let { before } = command;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 8)
+    throw new TypeError("invalid history limit");
+  const present = database
+    .prepare(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'conversation_records_v1'",
+    )
+    .get();
+  let from = before ?? { sequence: String(BigInt(conversationSequence(database)) + 1n), end: null };
+  if (!present) return { entries: [], before: null, from };
+  if (command.beforeMessageId !== undefined) {
+    const user = command.beforeMessageId.startsWith("user-");
+    const row = database
+      .prepare(
+        `SELECT sequence FROM conversation_records_v1
+       WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ?
+         AND submission_id = ? AND kind = ?
+       ORDER BY length(sequence), sequence LIMIT 1`,
+      )
+      .get(
+        identity.runtimeId,
+        identity.historyId,
+        identity.sessionId,
+        profileId,
+        command.beforeMessageId.slice(user ? 5 : 10),
+        user ? "user-message" : "assistant-message",
+      ) as { sequence: string } | undefined;
+    if (!row) throw new Error("history anchor unavailable");
+    before = { sequence: row.sequence, end: null };
+  }
+  from = before ?? from;
+  const rows = database
+    .prepare(
+      `SELECT records.sequence, records.kind, records.content_json, records.submission_id,
+       canonical.admission_sequence, admission.admission_sequence AS journal_sequence
+     FROM conversation_records_v1 AS records
+     JOIN conversation_submissions_v1 AS canonical
+       ON records.runtime_id = canonical.runtime_id AND records.history_id = canonical.history_id
+       AND records.session_id = canonical.session_id AND records.client_id = canonical.client_id
+       AND records.submission_id = canonical.submission_id AND records.profile_id = canonical.profile_id
+     LEFT JOIN journal_submissions AS admission
+       ON admission.runtime_id = canonical.runtime_id AND admission.history_id = canonical.history_id
+       AND admission.session_id = canonical.session_id AND admission.client_id = canonical.client_id
+       AND admission.submission_id = canonical.submission_id
+     WHERE records.runtime_id = ? AND records.history_id = ? AND records.session_id = ?
+       AND records.profile_id = ? AND records.kind IN ('user-message', 'assistant-message')
+       AND (? IS NULL OR (length(records.sequence), records.sequence) < (?, ?)
+         OR (? IS NOT NULL AND records.sequence = ?))
+     ORDER BY length(records.sequence) DESC, records.sequence DESC LIMIT ?`,
+    )
+    .all(
+      identity.runtimeId,
+      identity.historyId,
+      identity.sessionId,
+      profileId,
+      before?.sequence ?? null,
+      before?.sequence.length ?? 0,
+      before?.sequence ?? "0",
+      before?.end ?? null,
+      before?.sequence ?? "0",
+      limit + 1,
+    ) as {
+    sequence: string;
+    kind: "user-message" | "assistant-message";
+    content_json: string;
+    submission_id: string;
+    admission_sequence: string;
+    journal_sequence: string | null;
+  }[];
+  if (before?.end !== null && before !== null && rows[0]?.sequence !== before.sequence)
+    throw new Error("history continuation unavailable");
+  const entries: HistoryPart[] = [];
+  let position: HistoryPosition | null = null;
+  for (const row of rows) {
+    if (entries.length === limit) break;
+    if (
+      !validSequence(row.sequence) ||
+      row.sequence === "0" ||
+      row.admission_sequence !== row.journal_sequence
+    )
+      throw new Error("history admission unavailable");
+    const bytes = Buffer.from(decodeAssistantText(row.content_json), "utf8");
+    let end = row.sequence === before?.sequence ? (before.end ?? bytes.length) : bytes.length;
+    if (end > bytes.length || (end < bytes.length && ((bytes[end] ?? 0) & 0xc0) === 0x80))
+      throw new Error("invalid history byte boundary");
+    do {
+      let start = Math.max(0, end - 4096);
+      while (start > 0 && ((bytes[start] ?? 0) & 0xc0) === 0x80) start++;
+      const messageId = `${row.kind === "user-message" ? "user" : "assistant"}-${row.submission_id}`;
+      entries.push({
+        id: `history-${row.sequence}-${start}`,
+        messageId,
+        kind: row.kind === "user-message" ? "user" : "assistant",
+        content: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+          bytes.subarray(start, end),
+        ),
+      });
+      position = { sequence: row.sequence, end: start === 0 ? null : start };
+      end = start;
+    } while (end > 0 && entries.length < limit);
+  }
+  const oldestSequence = position?.sequence;
+  const more =
+    position !== null &&
+    (position.end !== null ||
+      (oldestSequence !== undefined &&
+        rows.some((row) => BigInt(row.sequence) < BigInt(oldestSequence))));
+  return { entries: entries.toReversed(), before: more ? position : null, from };
 }
 
 function readConversationTextPage(
@@ -3101,6 +3225,9 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "conversation-text-page":
             value = readConversationTextPage(database, message);
+            break;
+          case "conversation-history-page":
+            value = readConversationHistoryPage(database, message);
             break;
           case "conversation-message-search-page":
             value = readConversationMessageSearchPage(database, message);

@@ -1,3 +1,4 @@
+import type { HistoryPosition, HistoryRead } from "../sessions/history-page.ts";
 import {
   SESSION_CATALOG_PAGE_SIZE,
   catalogRecord,
@@ -924,6 +925,13 @@ export interface PrivateJournal extends QueueJournal {
     clientId: string | null,
     cursor?: string,
   ): Promise<ConversationAdmissionPage>;
+  pageConversationHistory(
+    identity: EventHistoryIdentity,
+    profileId: string,
+    before: HistoryPosition | null,
+    limit: number,
+    beforeMessageId?: string,
+  ): Promise<HistoryRead>;
   pageConversationText(
     scope: ConversationScope,
     cursor?: string,
@@ -1199,6 +1207,15 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
           command: { kind: "attempts", scope, requestId },
         }),
     },
+    pageConversationHistory: (identity, profileId, before, limit, beforeMessageId) =>
+      request({
+        type: "conversation-history-page",
+        identity,
+        profileId,
+        before,
+        limit,
+        ...(beforeMessageId === undefined ? {} : { beforeMessageId }),
+      }),
     pageConversationAdmissions: async (identity, clientId, cursor) => {
       const target = checkedDiscoveryTarget(identity, clientId);
       const encoder = new TextEncoder();

@@ -336,6 +336,7 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
         "transcript.earlier",
         "transcript.later",
         "transcript.live",
+        "transcript.older",
       ]);
       await current.update(replacement);
       const before = current.text();
@@ -358,6 +359,7 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
       "transcript.earlier",
       "transcript.later",
       "transcript.live",
+      "transcript.older",
     ]);
     current.workspace.session.setConnection("disconnected");
     current.workspace.session.setConnection("connected");

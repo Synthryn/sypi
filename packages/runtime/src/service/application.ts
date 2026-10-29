@@ -1,3 +1,5 @@
+import { SessionHistoryPages } from "../sessions/history-pages.ts";
+import { historyIdentifier, historyMessageIdentifier } from "../sessions/history-page.ts";
 import { McpHttpConnectionError } from "../mcp/streamable-http-transport.ts";
 import { McpCredentials } from "../mcp/credentials.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
@@ -3847,6 +3849,8 @@ export async function startPrivateRuntimeApplication(
     throw new Error("selected private profile is unavailable");
   if (rememberedProfileId !== selectedId) profileSelection.remember(selectedId);
   let session = initialSession(stateDirectory, selectedEntry.definition, providers.length > 0);
+  const historyPages = new SessionHistoryPages();
+  let historySelectionGeneration = 0;
   rememberSession(session.profile.id, session);
   await refreshAssistantWindow(session);
   let skillSettingsGeneration = 0;
@@ -4704,6 +4708,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.recorded.page",
       "client.session.recorded.summaries.page",
       "client.session.recorded.preview",
+      "client.session.history.page",
       "client.session.recorded.messages.page",
       "client.session.recorded.messages.search",
       "client.session.recorded.filtered.page",
@@ -7658,6 +7663,7 @@ export async function startPrivateRuntimeApplication(
               const entry = profileCatalog.loadProfile(selectedId);
               if (entry?.status !== "available")
                 return rpcError(call, -32004, "fallback profile unavailable");
+              historySelectionGeneration++;
               session =
                 sessions.get(selectedId) ??
                 initialSession(stateDirectory, entry.definition, providers.length > 0);
@@ -7700,6 +7706,7 @@ export async function startPrivateRuntimeApplication(
           profileCatalog.openDraft(connectionId, selectedId);
           // In-flight submissions retain their session through persistence and publication.
           const retainedSession = sessions.get(selectedId);
+          historySelectionGeneration++;
           session =
             retainedSession ??
             initialSession(stateDirectory, entry.definition, providers.length > 0);
@@ -7877,6 +7884,58 @@ export async function startPrivateRuntimeApplication(
             submissionId: params["submissionId"],
             ...metadata,
           });
+        }
+        case "client.session.history.page": {
+          const params = objectParamsWithOptional(
+            call.params,
+            ["runtimeId", "historyId", "sessionId", "profileId", "limit"],
+            ["cursor", "beforeMessageId"],
+          );
+          const limit = params?.["limit"];
+          const cursor = params?.["cursor"];
+          const beforeMessageId = params?.["beforeMessageId"];
+          if (
+            !params ||
+            !["runtimeId", "historyId", "sessionId", "profileId"].every((key) =>
+              historyIdentifier(params[key]),
+            ) ||
+            typeof limit !== "number" ||
+            !Number.isInteger(limit) ||
+            limit < 1 ||
+            limit > 8 ||
+            (Object.hasOwn(params, "cursor") &&
+              (typeof cursor !== "string" || !/^[a-zA-Z0-9-]{1,128}$/u.test(cursor))) ||
+            (Object.hasOwn(params, "beforeMessageId") &&
+              (cursor !== undefined || !historyMessageIdentifier(beforeMessageId)))
+          )
+            return rpcError(call, -32602, "invalid history selection");
+          const captured = session;
+          const generation = historySelectionGeneration;
+          if (
+            params["profileId"] !== captured.profile.id ||
+            !sameHistoryIdentity(captured.identity, {
+              runtimeId: params["runtimeId"] as string,
+              historyId: params["historyId"] as string,
+              sessionId: params["sessionId"] as string,
+            })
+          )
+            return rpcError(call, -32004, "older history unavailable");
+          try {
+            const page = await historyPages.read(
+              journal,
+              captured.identity,
+              captured.profile.id,
+              `${connectionId}:${generation}`,
+              typeof cursor === "string" ? cursor : undefined,
+              limit,
+              typeof beforeMessageId === "string" ? beforeMessageId : undefined,
+            );
+            if (session !== captured || generation !== historySelectionGeneration)
+              return rpcError(call, -32004, "older history unavailable");
+            return response(call, page);
+          } catch {
+            return rpcError(call, -32004, "older history unavailable");
+          }
         }
         case "client.session.recorded.admissions.page": {
           const params = objectParamsWithOptional(call.params, ["sessionId"], ["cursor"]);

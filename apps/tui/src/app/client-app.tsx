@@ -152,6 +152,7 @@ export interface ClientWorkspaceOptions extends WorkspaceUiOptions {
       | "previewRecordedReply"
       | "pageRecordedMessages"
       | "pageRecordedAdmissions"
+      | "pageSessionHistory"
       | "searchRecordedMessages"
       | "pageFilteredRecordedSessions"
     > &
@@ -1162,6 +1163,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         : undefined,
     shell.composerId,
   );
+  if (options.profilePeer.pageSessionHistory)
+    shell.setHistoryLoader(options.profilePeer.pageSessionHistory.bind(options.profilePeer));
   shell.setOriginalOpener((entry) => {
     void results.show(entry);
   });

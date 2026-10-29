@@ -112,6 +112,21 @@ still own focus, editing and scrolling. React commits and navigation preserve
 the draft and the selected captured-entry anchor. Escape keeps its existing
 modal-first, targeted Stop behavior.
 
+**Earlier entries** at the top, or **Load older history** (Tab then Enter/Space),
+loads a bounded page of saved conversation text for the current profile/session.
+The selected entry stays anchored while older entries are prepended. Only three
+history pages (eight text parts of at most 4096 bytes each per page) retain text;
+**Later entries** refetches evicted newer pages, and **Live** returns directly to
+the captured tail. Streaming does not move a saved-history reading anchor.
+Saved text uses the generic transcript renderer, never historical plugin code or
+tool execution. Tool originals use their separate retained result controls.
+This pager reads canonical user/assistant text only; older tool/plugin publication
+rows outside the captured window are unavailable here, not reconstructed.
+Missing evidence, expired cursors, disconnected or changed identities show
+**Older history unavailable**, not an empty-history claim. Cursors expire on
+runtime restart/profile selection changes and after the runtime's bounded
+256-position cursor cache evicts them.
+
 The shared React profile editor loads on first navigation; programmatic callers
 must await `prepareProfileEditor()` before its synchronous factory. Opening it
 does not save a draft. Retained callbacks cannot edit a replacement profile or

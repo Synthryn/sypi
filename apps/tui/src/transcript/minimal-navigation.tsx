@@ -9,8 +9,19 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
   const model = createTranscriptState(initial, store.invalidate);
   function Navigation({ columns, rows }: { readonly columns: number; readonly rows: number }) {
     useSyncExternalStore(store.subscribe, store.getSnapshot);
-    const { generation, offset, total, last, following, windowSize, entries, results, message } =
-      model.read(columns, rows);
+    const {
+      generation,
+      offset,
+      total,
+      last,
+      following,
+      windowSize,
+      entries,
+      results,
+      message,
+      canLoadOlder,
+      hasNewerHistory,
+    } = model.read(columns, rows);
     if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
     const buttonStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
     return (
@@ -19,7 +30,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
           <Button
             label="Earlier entries"
             commandId={`transcript.earlier.${generation}`}
-            disabled={offset === 0}
+            disabled={offset === 0 && !canLoadOlder}
             style={buttonStyle}
           >
             Earlier
@@ -27,7 +38,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
           <Button
             label="Later entries"
             commandId={`transcript.later.${generation}`}
-            disabled={last >= total}
+            disabled={last >= total && !hasNewerHistory}
             style={buttonStyle}
           >
             Later
@@ -39,6 +50,14 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
             style={buttonStyle}
           >
             Live
+          </Button>
+          <Button
+            label="Load older history"
+            commandId={`transcript.older.${generation}`}
+            disabled={!canLoadOlder}
+            style={buttonStyle}
+          >
+            Older
           </Button>
         </Stack>
         <Text tone="muted" text={message} />
@@ -68,6 +87,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
     },
     revealCapturedEntry: model.revealCapturedEntry,
     setOriginalOpener: model.setOriginalOpener,
+    setHistoryLoader: model.setHistoryLoader,
     updateSnapshot: model.updateSnapshot,
     dispose(): void {
       model.dispose();

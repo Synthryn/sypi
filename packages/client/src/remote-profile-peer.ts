@@ -1,4 +1,10 @@
 import {
+  historyIdentifier,
+  historyMessageIdentifier,
+  parseSessionHistoryPage,
+  type SessionHistoryPage,
+} from "../../runtime/src/sessions/history-page.ts";
+import {
   catalogIdentifier,
   catalogSequence,
   compareSessionCatalogRows,
@@ -583,6 +589,13 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     signal?: AbortSignal,
   ): Promise<void>;
   subscribeSavedSidebarChanges?(listener: () => void): () => void;
+  pageSessionHistory?(
+    identity: EventHistoryIdentity,
+    profileId: string,
+    cursor?: string,
+    limit?: number,
+    beforeMessageId?: string,
+  ): Promise<SessionHistoryPage>;
   pageRecordedAdmissions?(
     identity: EventHistoryIdentity,
     cursor?: string,
@@ -2336,6 +2349,7 @@ export function createRemoteProfilePeer(
     if (envelope.kind !== "response") throw new Error("private runtime omitted an RPC response");
     if (
       (method === "client.session.recorded.preview" ||
+        method === "client.session.history.page" ||
         method === "client.session.recorded.messages.page" ||
         method === "client.session.recorded.messages.search" ||
         method === "client.session.recorded.filtered.page" ||
@@ -3073,6 +3087,58 @@ export function createRemoteProfilePeer(
       )
         throw new Error("private runtime returned invalid admission metadata");
       return value;
+    },
+    async pageSessionHistory(
+      identity,
+      profileId,
+      cursor,
+      limit = 8,
+      beforeMessageId,
+    ): Promise<SessionHistoryPage> {
+      if (
+        !identity ||
+        ![identity.runtimeId, identity.historyId, identity.sessionId, profileId].every(
+          historyIdentifier,
+        ) ||
+        !Number.isInteger(limit) ||
+        limit < 1 ||
+        limit > 8 ||
+        (cursor !== undefined && !/^[a-zA-Z0-9-]{1,128}$/u.test(cursor)) ||
+        (beforeMessageId !== undefined &&
+          (cursor !== undefined || !historyMessageIdentifier(beforeMessageId)))
+      )
+        throw new TypeError("invalid history selection");
+      const requested = { ...identity };
+      const generation = selectionGeneration;
+      const selected = selectedProfileId;
+      if (selected !== undefined && profileId !== selected)
+        throw new Error("older history unavailable");
+      let value: unknown;
+      try {
+        value = await call("client.session.history.page", {
+          ...requested,
+          profileId,
+          limit,
+          ...(cursor === undefined ? {} : { cursor }),
+          ...(beforeMessageId === undefined ? {} : { beforeMessageId }),
+        });
+      } catch {
+        throw new Error("older history unavailable");
+      }
+      const page = parseSessionHistoryPage(value);
+      if (
+        !page ||
+        page.profileId !== profileId ||
+        page.identity.runtimeId !== requested.runtimeId ||
+        page.identity.historyId !== requested.historyId ||
+        page.identity.sessionId !== requested.sessionId ||
+        page.entries.length > limit ||
+        (cursor !== undefined && page.cursor !== cursor) ||
+        generation !== selectionGeneration ||
+        selected !== selectedProfileId
+      )
+        throw new Error("older history unavailable");
+      return page;
     },
     async pageRecordedAdmissions(identity, cursor): Promise<RecordedAdmissionPage> {
       const requested = identity && {

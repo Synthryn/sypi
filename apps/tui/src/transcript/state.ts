@@ -1,5 +1,10 @@
+import { historyMessageIdentifier } from "../../../../packages/runtime/src/sessions/history-page.ts";
 import type { TranscriptEntry } from "sytui/ui";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
+import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { createHistoryWindow } from "./history.ts";
+
+export type TranscriptHistoryLoader = NonNullable<RemoteProfilePeer["pageSessionHistory"]>;
 
 /** Status appears once as the row label, never inside the body text. */
 function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptEntry {
@@ -28,9 +33,32 @@ function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptEntry {
   };
 }
 
-/** Navigation only projects captured entries; it never requests or replays history. */
+/** Saved history is inert text; only the runtime reads retained evidence. */
 export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate: () => void) {
   let snapshot = initial;
+  let entries = initial.transcript;
+  let history = createHistoryWindow();
+  let loadHistory: TranscriptHistoryLoader | undefined;
+  let pending = false;
+  let disposed = false;
+  let historyRequest = 0;
+  let historyMessage = "";
+  function materialize(): void {
+    const retained = history.read();
+    const live = retained.includesTail ? snapshot.transcript : [];
+    const liveIds = new Set(live.map((entry) => entry.id));
+    entries = [
+      ...retained.entries
+        .filter((entry) => !liveIds.has(entry.id))
+        .map((entry) => ({
+          id: entry.id,
+          kind: entry.kind,
+          status: "completed" as const,
+          content: entry.content,
+        })),
+      ...live,
+    ];
+  }
   let openOriginal: ((entry: RuntimeTranscriptEntry) => void) | undefined;
   let generation = 0;
   let following = true;
@@ -39,12 +67,78 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
   let anchorMissing = false;
   let windowSize = 1;
   function start(): number {
-    const maximum = Math.max(0, snapshot.transcript.length - windowSize);
+    const maximum = Math.max(0, entries.length - windowSize);
     if (following) return maximum;
-    const index = snapshot.transcript.findIndex((entry) => entry.id === anchor);
-    return Math.min(maximum, Math.max(0, index < 0 ? lastOffset : index));
+    const index = entries.findIndex((entry) => entry.id === anchor);
+    return Math.max(0, index < 0 ? lastOffset : index);
+  }
+  async function requestHistory(direction: "older" | "newer"): Promise<void> {
+    if (disposed || pending || snapshot.connection !== "connected") return;
+    const request = history.request(direction);
+    if (!request) {
+      historyMessage =
+        direction === "older"
+          ? "Beginning of saved history"
+          : "Newer history unavailable · use Live";
+      invalidate();
+      return;
+    }
+    if (!loadHistory) {
+      historyMessage = "Older history unavailable";
+      invalidate();
+      return;
+    }
+    const captured = generation;
+    const ticket = ++historyRequest;
+    const identity = snapshot.projection.identity;
+    const profileId = snapshot.profile.id;
+    if (following) {
+      anchor = entries[start()]?.id;
+      following = false;
+    }
+    pending = true;
+    historyMessage = "Loading older history…";
+    invalidate();
+    try {
+      const beforeMessageId =
+        request.cursor === undefined
+          ? snapshot.transcript.find(
+              (entry) =>
+                (entry.kind === "user" || entry.kind === "assistant") &&
+                historyMessageIdentifier(entry.id),
+            )?.id
+          : undefined;
+      const page = await loadHistory(identity, profileId, request.cursor, 8, beforeMessageId);
+      if (disposed || captured !== generation || ticket !== historyRequest) return;
+      if (
+        page.profileId !== profileId ||
+        page.identity.runtimeId !== identity.runtimeId ||
+        page.identity.historyId !== identity.historyId ||
+        page.identity.sessionId !== identity.sessionId
+      )
+        throw new Error("history owner changed");
+      history.accept(request.index, page);
+      materialize();
+      if (!entries.some((entry) => entry.id === anchor)) {
+        anchor = entries[direction === "older" ? entries.length - windowSize : 0]?.id;
+        anchorMissing = true;
+      }
+      historyMessage =
+        page.nextCursor === null ? "Beginning of saved history" : "Saved history · generic text";
+    } catch {
+      if (!disposed && captured === generation && ticket === historyRequest)
+        historyMessage = "Older history unavailable";
+    } finally {
+      if (!disposed && captured === generation && ticket === historyRequest) {
+        pending = false;
+        invalidate();
+      }
+    }
   }
   return {
+    setHistoryLoader(this: void, loader: TranscriptHistoryLoader) {
+      loadHistory = loader;
+    },
     setOriginalOpener(this: void, opener: (entry: RuntimeTranscriptEntry) => void) {
       openOriginal = opener;
     },
@@ -52,7 +146,7 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
       const compact = columns < 40 || rows < 12;
       windowSize = compact ? 1 : Math.max(1, Math.min(3, Math.floor((rows - 3) / 4)));
       const offset = start();
-      const total = snapshot.transcript.length;
+      const total = entries.length;
       const last = Math.min(total, offset + windowSize);
       return {
         generation,
@@ -61,35 +155,44 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
         last,
         following,
         windowSize,
-        entries: snapshot.transcript.slice(offset, offset + windowSize).map(transcriptRow),
-        results: snapshot.transcript
-          .slice(offset, offset + windowSize)
-          .filter((entry) => entry.original),
-        message: anchorMissing
-          ? total === 0
-            ? "Reading entry unavailable; no captured entries"
-            : "Reading entry unavailable; nearest captured entry"
-          : total === 0
-            ? "No captured entries"
-            : `${following ? "Live" : "Reading"} ${offset + 1}–${last}/${total}${!following && last < total ? " · newer captured entries" : ""}`,
+        canLoadOlder: !pending && snapshot.connection === "connected",
+        hasNewerHistory: !history.read().includesTail,
+        entries: entries.slice(offset, offset + windowSize).map(transcriptRow),
+        results: entries.slice(offset, offset + windowSize).filter((entry) => entry.original),
+        message:
+          (anchorMissing
+            ? total === 0
+              ? "Reading entry unavailable; no captured entries"
+              : "Reading entry unavailable; nearest captured entry"
+            : total === 0
+              ? "No captured entries"
+              : `${following ? "Live" : "Reading"} ${offset + 1}–${last}/${total}${!following && last < total ? " · newer captured entries" : ""}`) +
+          (historyMessage ? ` · ${historyMessage}` : ""),
       };
     },
     get actions() {
       const capturedGeneration = generation;
       function move(delta: number): void {
-        if (capturedGeneration !== generation || snapshot.transcript.length === 0) return;
-        lastOffset = Math.min(
-          Math.max(0, snapshot.transcript.length - windowSize),
-          Math.max(0, start() + delta),
-        );
-        anchor = snapshot.transcript[lastOffset]?.id;
+        if (capturedGeneration !== generation) return;
+        if (delta < 0 && start() === 0) {
+          void requestHistory("older");
+          return;
+        }
+        if (delta > 0 && start() + windowSize >= entries.length && !history.read().includesTail) {
+          void requestHistory("newer");
+          return;
+        }
+        if (entries.length === 0) return;
+        lastOffset = Math.min(Math.max(0, entries.length - 1), Math.max(0, start() + delta));
+        anchor = entries[lastOffset]?.id;
         following = false;
         anchorMissing = false;
         invalidate();
+        if (delta < 0 && lastOffset === 0) void requestHistory("older");
       }
       return {
         ...Object.fromEntries(
-          snapshot.transcript
+          entries
             .filter((entry) => entry.original)
             .map((entry) => [
               `transcript.result.${generation}.${entry.id}`,
@@ -97,16 +200,25 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
                 if (
                   capturedGeneration === generation &&
                   snapshot.connection === "connected" &&
-                  snapshot.transcript.includes(entry)
+                  entries.includes(entry)
                 )
                   openOriginal?.(entry);
               },
             ]),
         ),
+        [`transcript.older.${generation}`]: () => {
+          if (capturedGeneration === generation) return requestHistory("older");
+          return undefined;
+        },
         [`transcript.earlier.${generation}`]: () => move(-1),
         [`transcript.later.${generation}`]: () => move(1),
         [`transcript.live.${generation}`]: () => {
           if (capturedGeneration !== generation) return;
+          history = createHistoryWindow();
+          pending = false;
+          historyRequest++;
+          historyMessage = "";
+          materialize();
           following = true;
           anchor = undefined;
           anchorMissing = false;
@@ -116,7 +228,14 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
     },
     revealCapturedEntry(this: void, entry: RuntimeClientSnapshot["transcript"][number]): boolean {
       if (snapshot.connection !== "connected") return false;
-      const index = snapshot.transcript.indexOf(entry);
+      if (!snapshot.transcript.includes(entry)) return false;
+      if (!history.read().includesTail) {
+        history = createHistoryWindow();
+        pending = false;
+        historyRequest++;
+        materialize();
+      }
+      const index = entries.indexOf(entry);
       if (index < 0) return false;
       anchor = entry.id;
       lastOffset = index;
@@ -131,30 +250,32 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
         snapshot.projection.identity.runtimeId === next.projection.identity.runtimeId &&
         snapshot.projection.identity.historyId === next.projection.identity.historyId &&
         snapshot.projection.identity.sessionId === next.projection.identity.sessionId;
-      if (!sameScope) {
+      const connectionChanged = snapshot.connection !== next.connection;
+      if (!sameScope || connectionChanged) {
         generation++;
-        following = true;
-        anchor = undefined;
-        anchorMissing = false;
-        lastOffset = 0;
-      } else {
-        if (snapshot.connection !== next.connection) generation++;
-        if (!following) {
-          lastOffset = start();
-          if (!next.transcript.some((entry) => entry.id === anchor)) {
-            anchorMissing = true;
-            anchor =
-              next.transcript[
-                Math.min(lastOffset, Math.max(0, next.transcript.length - windowSize))
-              ]?.id;
-          }
+        history = createHistoryWindow();
+        pending = false;
+        historyMessage =
+          next.connection === "disconnected" ? "Older history unavailable · disconnected" : "";
+        if (!sameScope) {
+          following = true;
+          anchor = undefined;
+          anchorMissing = false;
+          lastOffset = 0;
         }
       }
+      if (!following) lastOffset = start();
       snapshot = next;
+      materialize();
+      if (!following && !entries.some((entry) => entry.id === anchor)) {
+        anchorMissing = true;
+        anchor = entries[Math.min(lastOffset, Math.max(0, entries.length - windowSize))]?.id;
+      }
       invalidate();
     },
     dispose(): void {
       generation++;
+      disposed = true;
     },
   };
 }
