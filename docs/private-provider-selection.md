@@ -98,6 +98,11 @@ identity, including deleted definitions. Explicit Resume revalidates the frozen
 selection and refuses a deleted profile or unavailable bindings. Removing an
 unstarted row does not block the causal request cut of later work; running and
 unknown-effect predecessors still require reconciliation.
+Earlier accepted messages without complete canonical conversation history also
+block continuation, including legacy display-only admissions with no queue row.
+Start a new session rather than silently omitting that history. Only never-started
+queued, suspended or removed entries are exempt; work dispatched before the current
+submission's first dispatch remains a predecessor even if admitted later.
 Legacy pre-v3 receipts retain their original recovery labels and cannot become
 queue rows. A current-wire retry whose fingerprint differs returns `conflict`
 without changing the old receipt or recreating execution authority.

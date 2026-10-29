@@ -87,6 +87,11 @@ it("seeks only first dispatch evidence despite unrelated history and repeated la
   };
   const journal = await openJournal(path);
   try {
+    await journal.admit({
+      scope: { ...scope, submissionId: "unstarted" },
+      payload: null,
+      enqueue,
+    });
     const admitted = await journal.admit({ scope, payload: null, enqueue });
     await journal.transitionQueue({ scope, expectedVersion: admitted.sequence, state: "running" });
     await journal.recordIntent(scope, "current-effect", {});
@@ -178,13 +183,20 @@ it("seeks only first dispatch evidence despite unrelated history and repeated la
       ),
     ).toEqual(["user"]);
     expect(examined).toBe(6);
-    for (const name of ["journal_queue_events_v3", "started", "journal_effects", "effect"]) {
+    for (const name of [
+      "journal_queue_events_v3",
+      "started",
+      "journal_effects",
+      "effect",
+      "admitted_start",
+      "admitted_effect",
+    ]) {
       expect(
         plans.some((line) => line.includes(`SEARCH ${name} USING COVERING INDEX journal_`)),
       ).toBe(true);
     }
     expect(plans.join(" | ")).not.toMatch(
-      /SCAN (?:journal_queue_events_v3|journal_events|journal_effects|started|effect)\b/u,
+      /SCAN (?:journal_queue_events_v3|journal_events|journal_effects|started|effect|admitted_start|admitted_effect)\b/u,
     );
     expect(plans.join(" | ")).toContain("journal_queue_events_dispatch_v10");
     expect(plans.join(" | ")).toContain("journal_effects_dispatch_v10");
@@ -201,6 +213,27 @@ it("seeks only first dispatch evidence despite unrelated history and repeated la
       .run();
     expect(() =>
       captureConversationCut(observed, { ...request, requestId: "effect-blocked" }),
+    ).toThrow("every earlier submission completes");
+    database
+      .prepare("UPDATE journal_effects SET intent_sequence = '1000' WHERE effect_id = 'effect-0'")
+      .run();
+    // Losing the queue row must not turn an earlier display-only admission into safe history.
+    database
+      .prepare(
+        `DELETE FROM journal_queue_events_v3 WHERE admission_sequence = (
+          SELECT admission_sequence FROM journal_submissions WHERE submission_id = 'unstarted'
+        )`,
+      )
+      .run();
+    database
+      .prepare(
+        `DELETE FROM journal_queue_v3 WHERE admission_sequence = (
+          SELECT admission_sequence FROM journal_submissions WHERE submission_id = 'unstarted'
+        )`,
+      )
+      .run();
+    expect(() =>
+      captureConversationCut(observed, { ...request, requestId: "legacy-blocked" }),
     ).toThrow("every earlier submission completes");
   } finally {
     database.close();
