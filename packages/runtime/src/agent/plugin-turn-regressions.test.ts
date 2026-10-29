@@ -16,13 +16,18 @@ import {
 } from "../context/request-context.ts";
 import { runPluginTurn } from "./plugin-turn.ts";
 import { bindCompactionHost, type ContextReadback } from "../context/compaction.ts";
+import { bindRequestTransforms } from "../plugins/request-transforms.ts";
+import type { ProviderPrepareInput } from "../../../protocol/src/plugin-customization-contract.ts";
+import type { PluginTransformInput } from "../../../protocol/src/plugin-hooks-contract.ts";
+import type { PluginInvocationResult } from "../plugins/process-host.ts";
+import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 
 const selector = (contributionId: string) => ({
   origin: "fixture",
   packageId: "route",
   contributionId,
 });
-async function fixture(loop: boolean) {
+async function fixture(loop: boolean, compact = false) {
   const plugin = await managedPluginToolFixture();
   const journal = await openJournal(join(plugin.root, "turn.sqlite"));
   writeFileSync(join(plugin.root, "workspace", "missing.txt"), "read control");
@@ -38,6 +43,17 @@ async function fixture(loop: boolean) {
             revision: "saved",
             sections: {
               instructions: { local: { text: "PROFILE_INSTRUCTION_SENTINEL" } },
+              ...(compact
+                ? {
+                    context: {
+                      local: {
+                        method: "truncate",
+                        boundary: "next-request",
+                        warningThreshold: 80,
+                      },
+                    },
+                  }
+                : {}),
               pluginConfiguration: {
                 local: {
                   hostSelections: {
@@ -48,7 +64,7 @@ async function fixture(loop: boolean) {
                   },
                 },
               },
-              ...(!loop
+              ...(!loop || compact
                 ? {
                     authReferences: {
                       local: {
@@ -490,3 +506,177 @@ it("extension model preparation offers consent and blocks an irreducible active 
     await f.close();
   }
 });
+
+it.each([false, true])(
+  "compaction preserves exactly-once transforms and bounds prepared text (expanded=%s)",
+  async (expanded) => {
+    const f = await fixture(true, true);
+    const base = await f.admit("transformed-compaction");
+    if (!base.customization) throw new Error("missing customization");
+    const binding = base.customization.bindings[0];
+    if (!binding) throw new Error("missing binding");
+    const hooks = [
+      { id: "redact-instructions", phase: "model.before_request" as const },
+      { id: "redact-messages", phase: "message.before_request" as const },
+    ];
+    const admitted = {
+      ...base,
+      customization: {
+        ...base.customization,
+        bindings: [
+          ...base.customization.bindings,
+          ...hooks.map(({ id }) => ({
+            ...binding,
+            registrationId: id,
+            key: { ...binding.key, contributionId: id },
+          })),
+        ],
+      },
+    };
+    const descriptor = f.plugin.dispatcher.customizationDescriptor.bind(f.plugin.dispatcher);
+    const descriptors = vi
+      .spyOn(f.plugin.dispatcher, "customizationDescriptor")
+      .mockImplementation((runId, reference) => {
+        const hook = hooks.find(({ id }) => id === reference.registrationId);
+        return hook
+          ? {
+              kind: "transforming-hook",
+              contributionId: hook.id,
+              phase: hook.phase,
+              handler: {
+                id: hook.id,
+                inputContract: "hook-input-v1",
+                outputContract: "hook-output-v1",
+              },
+            }
+          : descriptor(runId, reference);
+      });
+    const transformed: string[] = [];
+    const invoke = vi
+      .spyOn(f.plugin.dispatcher, "invokeCustomization")
+      .mockImplementation(async (...args): Promise<PluginInvocationResult> => {
+        if (args[4] === "transform") {
+          const input = args[1] as unknown as PluginTransformInput;
+          transformed.push(input.phase);
+          return {
+            status: "completed",
+            output:
+              input.phase === "model.before_request"
+                ? { status: "replaced", value: { instructions: ["REDACTED_INSTRUCTIONS"] } }
+                : input.phase === "message.before_request"
+                  ? {
+                      status: "replaced",
+                      value: {
+                        messages: input.messages.map((message) => ({
+                          ...message,
+                          text: message.text.replace("Run requested tool", "REDACTED_USER"),
+                        })),
+                      },
+                    }
+                  : { status: "unchanged" },
+          };
+        }
+        if (args[4] === "prepare") {
+          const request = args[1] as unknown as ProviderPrepareInput;
+          return {
+            status: "completed",
+            output: {
+              modelId: request.modelId,
+              options: { ...request.options },
+              messages: request.messages.map((message) =>
+                message.kind === "user"
+                  ? {
+                      ...message,
+                      text: `${message.text} [prepared]${expanded ? " expansion".repeat(600) : ""}`,
+                    }
+                  : message,
+              ),
+            } as unknown as PluginHostJson,
+          };
+        }
+        if (args[4] === "complete") {
+          return {
+            status: "completed",
+            output: { output: [{ kind: "assistant", text: "answer" }] },
+          };
+        }
+        const turn = args[6];
+        if (!turn) throw new Error("missing turn service");
+        await turn.model(
+          {
+            kind: "model.request",
+            turnId: turn.snapshot.turnId,
+            contextRevision: turn.snapshot.contextRevision,
+            messages: turn.snapshot.conversation,
+            tools: [],
+            options: { effort: null, maxOutputTokens: 32 },
+          },
+          new AbortController().signal,
+        );
+        return { status: "completed", output: { status: "completed", finalText: "done" } };
+      });
+    const states: ContextReadback[] = [];
+    let preflights = 0;
+    bindCompactionHost(f.journal, {
+      limits: () => ({
+        contextWindow: ++preflights === 1 ? null : 1500,
+        maxInputTokens: null,
+        maxOutputTokens: null,
+        source: "test",
+      }),
+      publish: (state) => states.push(state),
+      decide: async () => "once",
+    });
+    const requests: unknown[] = [];
+    try {
+      bindRequestTransforms(admitted, f.plugin.dispatcher);
+      await f.journal.conversation.appendRecord({
+        ...admitted.admission.scope,
+        profileId: admitted.execution.profileId,
+        recordId: "older-context",
+        kind: "assistant-message",
+        content: { text: "Older completed conversation. ".repeat(240) },
+        provider: { providerId: "messages", accountBindingId: "account" },
+      });
+      const result = await runPluginTurn({
+        admitted,
+        journal: f.journal,
+        dispatcher: f.plugin.dispatcher,
+        tools: [],
+        provider: "messages",
+        selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+        maxOutputTokens: 32,
+        maxModelRequests: 1,
+        fetcher: async (_url, init) => {
+          if (typeof init?.body !== "string") throw new Error("missing request body");
+          requests.push(JSON.parse(init.body));
+          return messageResponse();
+        },
+      });
+      expect(result).toEqual(
+        expanded ? { status: "context-unavailable" } : { status: "completed", text: "done" },
+      );
+      expect(states.filter((state) => state.state === "committed")).toHaveLength(1);
+      const transformedRequest = expect.objectContaining({
+        system: "REDACTED_INSTRUCTIONS",
+        messages: expect.arrayContaining([
+          { role: "user", content: "REDACTED_USER [prepared]" },
+          {
+            role: "assistant",
+            content: expect.stringContaining("Derived context"),
+          },
+        ]),
+      });
+      expect(requests).toEqual(expanded ? [] : [transformedRequest]);
+      const sent = JSON.stringify(requests);
+      expect(sent).not.toContain("PROFILE_INSTRUCTION_SENTINEL");
+      expect(sent).not.toContain("Run requested tool");
+      expect(sent).not.toContain("Older completed conversation.");
+      expect(transformed).toEqual(["model.before_request", "message.before_request"]);
+    } finally {
+      invoke.mockRestore();
+      descriptors.mockRestore();
+      await f.close();
+    }
+  },
+);

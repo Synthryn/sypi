@@ -13,6 +13,7 @@ import { EffectRefusal, type EffectBackend, type EffectBackendContext } from "./
 
 export interface RuntimeTurnService {
   readonly snapshot: LoopInput;
+  readonly effectsAllowed?: () => boolean;
   model(
     effect: Extract<PluginTurnEffectSpec, { kind: "model.request" }>,
     signal: AbortSignal,

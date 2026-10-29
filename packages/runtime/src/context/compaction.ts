@@ -481,3 +481,27 @@ export async function compactProviderRequest(input: {
   const finalized = await input.context.finalize();
   return { body: { ...preparedBody, ...finalized.fields }, contributors: finalized.contributors };
 }
+
+/** Preparation may expand text, but cannot trigger another compaction or repeat hooks. */
+export function assertPreparedRequestCapacity(input: {
+  readonly journal: OpenJournal;
+  readonly admitted: Admitted;
+  readonly provider: string;
+  readonly model: string;
+  readonly body: ControlObject;
+  readonly outputReserve: number;
+}): void {
+  const settings = contextSettings(
+    input.admitted.admission.profile.profile.sections.context?.values ?? {},
+  );
+  const capacity = assessContextCapacity({
+    observation: estimateRequestTokens(input.body),
+    limits:
+      hosts.get(input.journal)?.limits(input.provider, input.model, input.admitted) ??
+      UNKNOWN_MODEL_LIMITS,
+    outputReserve: input.outputReserve,
+    warningThreshold: settings.warningThreshold,
+  });
+  if (capacity.trigger === "known-overflow" || capacity.trigger === "estimated-overflow")
+    throw new ContextBlockedError("Prepared request exceeds the context allowance.");
+}

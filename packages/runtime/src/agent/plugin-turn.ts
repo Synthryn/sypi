@@ -28,10 +28,15 @@ import type { ConversationRequestCut } from "../storage/conversation.ts";
 import type { PluginCommandDispatcher, CommandOwner } from "../plugins/dispatch.ts";
 import {
   requestNormalized,
+  normalizedRequestBody,
   summarizeNormalized,
   type NormalizedOutcome,
 } from "../providers/normalized.ts";
-import { preflightCompaction, ContextBlockedError } from "../context/compaction.ts";
+import {
+  preflightCompaction,
+  assertPreparedRequestCapacity,
+  ContextBlockedError,
+} from "../context/compaction.ts";
 import {
   requestContributor,
   withToolContributors,
@@ -370,6 +375,78 @@ export async function runPluginTurn(
           )
         )
           throw new Error("selected provider does not declare tool-call support");
+        const requestContext = await captureProviderRequestContext({
+          journal,
+          admitted,
+          requestId,
+          planning: true,
+          skipRequestTransforms: true,
+          signal,
+          provider: input.provider,
+          accountBindingId: input.selection.accountId,
+          apiKey: input.selection.apiKey,
+          model: input.selection.model,
+          ...(input.provider === "bedrock-converse"
+            ? {
+                bedrockRegion: input.selection.region,
+                bedrockMaxOutputTokens: input.maxOutputTokens,
+              }
+            : {}),
+          ...(chatOptions
+            ? { service: chatOptions.service, chatCompletionsOptions: chatOptions }
+            : {}),
+        });
+        // Compact before provider preparation and hooks; projections contain canonical text.
+        let compactedMessages: TurnMessage[] | undefined;
+        const initialBody = normalizedRequestBody(input.provider, request);
+        let projected = initialBody;
+        const compacted = await preflightCompaction({
+          journal,
+          admitted,
+          cut: requestContext.cut,
+          provider: input.provider,
+          model: input.selection.model,
+          body: initialBody,
+          outputReserve: request.options.maxOutputTokens,
+          signal,
+          project: async (checkpoint) => {
+            const removed = new Set(checkpoint.plan.sourceSequences);
+            compactedMessages = conversationMessages({
+              ...requestContext.cut,
+              checkpoint,
+              records: requestContext.cut.records.filter((record) => !removed.has(record.sequence)),
+            });
+            compactedMessages.unshift(
+              ...request.messages.filter((message) => message.kind === "system"),
+            );
+            projected = normalizedRequestBody(input.provider, {
+              ...request,
+              messages: compactedMessages,
+            });
+            return projected;
+          },
+          rebuild: async () => projected,
+          summarize: async (summaryBody, effectId) => {
+            const receipt = await journal.recordIntent(
+              scope,
+              effectId,
+              buildProviderRequestIntent({
+                provider: input.provider,
+                phase: "loop-round",
+                accountId: input.selection.accountId,
+                model: input.selection.model,
+                body: summaryBody,
+              }),
+            );
+            if (!receipt.created) throw new Error("summary intent already exists");
+            const summary = await summarizeNormalized({ ...input, signal }, summaryBody);
+            credentialFree(summary.text);
+            await settle(effectId, summary.usage, summary.outcome);
+            return summary;
+          },
+        });
+        if (compactedMessages && compacted !== initialBody)
+          request = { ...request, messages: compactedMessages };
         credentialFree(request);
         if (provider) {
           const prepared = await dispatcher.invokeCustomization(
@@ -454,76 +531,29 @@ export async function runPluginTurn(
           throw error;
         }
         credentialFree(request);
-        const requestContext = await captureProviderRequestContext({
-          journal,
-          admitted,
-          requestId,
-          planning: true,
-          skipRequestTransforms: true,
-          signal,
-          provider: input.provider,
-          accountBindingId: input.selection.accountId,
-          apiKey: input.selection.apiKey,
-          model: input.selection.model,
-          ...(input.provider === "bedrock-converse"
-            ? {
-                bedrockRegion: input.selection.region,
-                bedrockMaxOutputTokens: input.maxOutputTokens,
-              }
-            : {}),
-          ...(chatOptions
-            ? { service: chatOptions.service, chatCompletionsOptions: chatOptions }
-            : {}),
-        });
         const response = await requestNormalized({
           ...input,
           request,
           signal,
           prepareBody: async (body) => {
-            let projected = body;
-            const prepared = await preflightCompaction({
+            assertPreparedRequestCapacity({
               journal,
               admitted,
-              cut: requestContext.cut,
               provider: input.provider,
               model: input.selection.model,
               body,
               outputReserve: request.options.maxOutputTokens,
-              signal,
-              project: async (checkpoint) => {
-                projected = { ...body, ...(await requestContext.project(checkpoint)) };
-                return projected;
-              },
-              rebuild: async () => projected,
-              summarize: async (summaryBody, effectId) => {
-                const receipt = await journal.recordIntent(
-                  scope,
-                  effectId,
-                  buildProviderRequestIntent({
-                    provider: input.provider,
-                    phase: "loop-round",
-                    accountId: input.selection.accountId,
-                    model: input.selection.model,
-                    body: summaryBody,
-                  }),
-                );
-                if (!receipt.created) throw new Error("summary intent already exists");
-                const summary = await summarizeNormalized({ ...input, signal }, summaryBody);
-                credentialFree(summary.text);
-                await settle(effectId, summary.usage, summary.outcome);
-                return summary;
-              },
             });
             const intent = buildProviderRequestIntent({
               provider: input.provider,
               phase: "loop-round",
               accountId: input.selection.accountId,
               model: input.selection.model,
-              body: prepared,
+              body,
             });
             validateProviderRequestCapacity({
               provider: input.provider,
-              body: prepared,
+              body,
               model: input.selection.model,
               intent,
               ...(chatOptions ? { chatCompletionsOptions: chatOptions } : {}),
@@ -538,7 +568,7 @@ export async function runPluginTurn(
                 intentSequence: receipt.sequence,
                 contributors: withToolContributors(
                   // Normalized plugin edits have no trusted canonical source identity.
-                  Object.entries(prepared)
+                  Object.entries(body)
                     .flatMap(([key, value]) => {
                       if (["system", "instructions", "systemInstruction"].includes(key) && value)
                         return [requestContributor("profile-instructions", input.provider, 0)];
@@ -581,13 +611,13 @@ export async function runPluginTurn(
                     })
                     .map((contributor, ordinal) => ({ ...contributor, ordinal })),
                   input.provider,
-                  Array.isArray(prepared["tools"]) ? prepared["tools"] : [],
+                  Array.isArray(body["tools"]) ? body["tools"] : [],
                 ),
               });
             } catch {
               // Observational sidecar failures cannot replay a provider request.
             }
-            return prepared;
+            return body;
           },
           onResponse: async (usage, outcome) =>
             settle(requestId, { ...usage, request: usageCalls.length + 1 }, outcome),
@@ -837,7 +867,7 @@ export async function runPluginTurn(
             admitted.execution.runId,
             "loop",
             input.signal,
-            { snapshot, model, tool },
+            { snapshot, model, tool, effectsAllowed: () => !transformFailure },
           );
           if (result.status === "cancelled")
             throw new DOMException("Plugin run cancelled", "AbortError");

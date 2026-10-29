@@ -14,6 +14,198 @@ import { reflectsSelectedCredential } from "./safe-progress.ts";
 import { reportedUsage, type ClientTurnUsageCall } from "../usage/reported.ts";
 export type NormalizedOutcome = "completed" | "failed" | "cancelled" | "unknown";
 
+export function normalizedRequestBody(
+  provider: Parameters<typeof requestNormalized>[0]["provider"],
+  request: ProviderPrepareInput,
+): ControlObject {
+  const alias = (message: Extract<TurnMessage, { kind: "tool-call" }>) => {
+    const offer = request.tools.find(
+      (tool) => JSON.stringify(tool.target) === JSON.stringify(message.tool),
+    );
+    if (!offer) throw new Error("normalized history contains an unselected tool");
+    return offer.alias;
+  };
+  const system = request.messages
+    .flatMap((message) => (message.kind === "system" ? [message.text] : []))
+    .join("\n");
+  if (provider === "responses")
+    return {
+      input: request.messages.map((message) =>
+        message.kind === "tool-call"
+          ? {
+              type: "function_call",
+              call_id: message.callId,
+              name: alias(message),
+              arguments: JSON.stringify(message.arguments),
+            }
+          : message.kind === "tool-result"
+            ? {
+                type: "function_call_output",
+                call_id: message.callId,
+                output: JSON.stringify(message.result),
+              }
+            : { role: message.kind, content: message.text },
+      ),
+      tools: request.tools.map((tool) => ({
+        type: "function",
+        name: tool.alias,
+        description: tool.description,
+        parameters: tool.inputSchema,
+      })),
+      max_output_tokens: request.options.maxOutputTokens,
+    } as unknown as ControlObject;
+  if (provider === "chat-completions")
+    return {
+      messages: request.messages.map((message) =>
+        message.kind === "tool-call"
+          ? {
+              role: "assistant",
+              content: null,
+              tool_calls: [
+                {
+                  id: message.callId,
+                  type: "function",
+                  function: { name: alias(message), arguments: JSON.stringify(message.arguments) },
+                },
+              ],
+            }
+          : message.kind === "tool-result"
+            ? {
+                role: "tool",
+                tool_call_id: message.callId,
+                content: JSON.stringify(message.result),
+              }
+            : { role: message.kind, content: message.text },
+      ),
+      tools: request.tools.map((tool) => ({
+        type: "function",
+        function: {
+          name: tool.alias,
+          description: tool.description,
+          parameters: tool.inputSchema,
+        },
+      })),
+    } as unknown as ControlObject;
+  if (provider === "messages")
+    return {
+      messages: request.messages
+        .filter((message) => message.kind !== "system")
+        .map((message) =>
+          message.kind === "tool-call"
+            ? {
+                role: "assistant",
+                content: [
+                  {
+                    type: "tool_use",
+                    id: message.callId,
+                    name: alias(message),
+                    input: message.arguments,
+                  },
+                ],
+              }
+            : message.kind === "tool-result"
+              ? {
+                  role: "user",
+                  content: [
+                    {
+                      type: "tool_result",
+                      tool_use_id: message.callId,
+                      content: JSON.stringify(message.result),
+                    },
+                  ],
+                }
+              : { role: message.kind, content: message.text },
+        ),
+      system,
+      max_tokens: request.options.maxOutputTokens,
+      tools: request.tools.map((tool) => ({
+        name: tool.alias,
+        description: tool.description,
+        input_schema: tool.inputSchema,
+      })),
+    } as unknown as ControlObject;
+  if (provider === "generate-content") {
+    const callNames = new Map(
+      request.messages.flatMap((message) =>
+        message.kind === "tool-call" ? [[message.callId, alias(message)] as const] : [],
+      ),
+    );
+    return {
+      contents: request.messages
+        .filter((message) => message.kind !== "system")
+        .map((message) => ({
+          role: message.kind === "assistant" || message.kind === "tool-call" ? "model" : "user",
+          parts: [
+            message.kind === "tool-call"
+              ? {
+                  functionCall: {
+                    id: message.callId,
+                    name: alias(message),
+                    args: message.arguments,
+                  },
+                }
+              : message.kind === "tool-result"
+                ? {
+                    functionResponse: {
+                      id: message.callId,
+                      name: callNames.get(message.callId),
+                      response: message.result,
+                    },
+                  }
+                : { text: message.text },
+          ],
+        })),
+      ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+      generationConfig: { maxOutputTokens: request.options.maxOutputTokens },
+      tools: [
+        {
+          functionDeclarations: request.tools.map((tool) => ({
+            name: tool.alias,
+            description: tool.description,
+            parameters: tool.inputSchema,
+          })),
+        },
+      ],
+    } as unknown as ControlObject;
+  }
+  return {
+    messages: request.messages
+      .filter((message) => message.kind !== "system")
+      .map((message) => ({
+        role: message.kind === "assistant" || message.kind === "tool-call" ? "assistant" : "user",
+        content: [
+          message.kind === "tool-call"
+            ? {
+                toolUse: {
+                  toolUseId: message.callId,
+                  name: alias(message),
+                  input: message.arguments,
+                },
+              }
+            : message.kind === "tool-result"
+              ? {
+                  toolResult: {
+                    toolUseId: message.callId,
+                    content: [{ text: JSON.stringify(message.result) }],
+                  },
+                }
+              : { text: message.text },
+        ],
+      })),
+    ...(system ? { system: [{ text: system }] } : {}),
+    inferenceConfig: { maxTokens: request.options.maxOutputTokens },
+    toolConfig: {
+      tools: request.tools.map((tool) => ({
+        toolSpec: {
+          name: tool.alias,
+          description: tool.description,
+          inputSchema: { json: tool.inputSchema },
+        },
+      })),
+    },
+  } as unknown as ControlObject;
+}
+
 export async function requestNormalized(input: {
   readonly provider:
     | "responses"
@@ -32,38 +224,7 @@ export async function requestNormalized(input: {
   const { request, selection, signal } = input;
   const prepare = input.prepareBody ?? (async (body: ControlObject) => body);
   const tools = new Map(request.tools.map((tool) => [tool.alias, tool]));
-  const alias = (message: Extract<TurnMessage, { kind: "tool-call" }>) => {
-    const offer = request.tools.find(
-      (tool) => JSON.stringify(tool.target) === JSON.stringify(message.tool),
-    );
-    if (!offer) throw new Error("normalized history contains an unselected tool");
-    return offer.alias;
-  };
-  const system = request.messages
-    .flatMap((message) => (message.kind === "system" ? [message.text] : []))
-    .join("\n");
-  const callNames = new Map(
-    request.messages.flatMap((message) =>
-      message.kind === "tool-call" ? [[message.callId, alias(message)] as const] : [],
-    ),
-  );
-  const chatMessages = request.messages.map((message) =>
-    message.kind === "tool-call"
-      ? {
-          role: "assistant",
-          content: null,
-          tool_calls: [
-            {
-              id: message.callId,
-              type: "function",
-              function: { name: alias(message), arguments: JSON.stringify(message.arguments) },
-            },
-          ],
-        }
-      : message.kind === "tool-result"
-        ? { role: "tool", tool_call_id: message.callId, content: JSON.stringify(message.result) }
-        : { role: message.kind, content: message.text },
-  );
+  const body = normalizedRequestBody(input.provider, request);
   const common = {
     selection: { ...selection, model: request.modelId },
     ...(signal ? { signal } : {}),
@@ -71,35 +232,10 @@ export async function requestNormalized(input: {
   let text = "";
   let calls: readonly { id: string; name: string; args: unknown }[] = [];
   if (input.provider === "responses") {
-    const history = request.messages.map((message) =>
-      message.kind === "tool-call"
-        ? {
-            type: "function_call",
-            call_id: message.callId,
-            name: alias(message),
-            arguments: JSON.stringify(message.arguments),
-          }
-        : message.kind === "tool-result"
-          ? {
-              type: "function_call_output",
-              call_id: message.callId,
-              output: JSON.stringify(message.result),
-            }
-          : { role: message.kind, content: message.text },
-    );
     const response = await requestResponses(
       {
         ...common,
-        body: await prepare({
-          input: history,
-          tools: request.tools.map((tool) => ({
-            type: "function",
-            name: tool.alias,
-            description: tool.description,
-            parameters: tool.inputSchema,
-          })),
-          max_output_tokens: request.options.maxOutputTokens,
-        } as unknown as ControlObject),
+        body: await prepare(body),
       },
       input.fetcher,
     );
@@ -125,17 +261,7 @@ export async function requestNormalized(input: {
       {
         ...common,
         ...input.chat,
-        body: await prepare({
-          messages: chatMessages,
-          tools: request.tools.map((tool) => ({
-            type: "function",
-            function: {
-              name: tool.alias,
-              description: tool.description,
-              parameters: tool.inputSchema,
-            },
-          })),
-        } as unknown as ControlObject),
+        body: await prepare(body),
       },
       input.fetcher,
     );
@@ -157,49 +283,10 @@ export async function requestNormalized(input: {
       args: JSON.parse(call.arguments),
     }));
   } else if (input.provider === "messages") {
-    const messages = request.messages
-      .filter((message) => message.kind !== "system")
-      .map((message) =>
-        message.kind === "tool-call"
-          ? {
-              role: "assistant",
-              content: [
-                {
-                  type: "tool_use",
-                  id: message.callId,
-                  name: alias(message),
-                  input: message.arguments,
-                },
-              ],
-            }
-          : message.kind === "tool-result"
-            ? {
-                role: "user",
-                content: [
-                  {
-                    type: "tool_result",
-                    tool_use_id: message.callId,
-                    content: JSON.stringify(message.result),
-                  },
-                ],
-              }
-            : { role: message.kind, content: message.text },
-      );
     const response = await requestMessages(
       {
         ...common,
-        body: await prepare({
-          messages,
-          system: request.messages
-            .flatMap((message) => (message.kind === "system" ? [message.text] : []))
-            .join("\n"),
-          max_tokens: request.options.maxOutputTokens,
-          tools: request.tools.map((tool) => ({
-            name: tool.alias,
-            description: tool.description,
-            input_schema: tool.inputSchema,
-          })),
-        } as unknown as ControlObject),
+        body: await prepare(body),
       },
       input.fetcher,
     );
@@ -217,43 +304,10 @@ export async function requestNormalized(input: {
     text = response.text;
     calls = response.toolCalls.map((call) => ({ id: call.id, name: call.name, args: call.input }));
   } else if (input.provider === "generate-content") {
-    const contents = request.messages
-      .filter((message) => message.kind !== "system")
-      .map((message) => ({
-        role: message.kind === "assistant" || message.kind === "tool-call" ? "model" : "user",
-        parts: [
-          message.kind === "tool-call"
-            ? {
-                functionCall: { id: message.callId, name: alias(message), args: message.arguments },
-              }
-            : message.kind === "tool-result"
-              ? {
-                  functionResponse: {
-                    id: message.callId,
-                    name: callNames.get(message.callId),
-                    response: message.result,
-                  },
-                }
-              : { text: message.text },
-        ],
-      }));
     const response = await requestGenerateContent(
       {
         ...common,
-        body: await prepare({
-          contents,
-          ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-          generationConfig: { maxOutputTokens: request.options.maxOutputTokens },
-          tools: [
-            {
-              functionDeclarations: request.tools.map((tool) => ({
-                name: tool.alias,
-                description: tool.description,
-                parameters: tool.inputSchema,
-              })),
-            },
-          ],
-        } as unknown as ControlObject),
+        body: await prepare(body),
       },
       input.fetcher,
     );
@@ -277,47 +331,11 @@ export async function requestNormalized(input: {
     }));
   } else {
     if (!selection.region) throw new Error("Bedrock region is unavailable");
-    const messages = request.messages
-      .filter((message) => message.kind !== "system")
-      .map((message) => ({
-        role: message.kind === "assistant" || message.kind === "tool-call" ? "assistant" : "user",
-        content: [
-          message.kind === "tool-call"
-            ? {
-                toolUse: {
-                  toolUseId: message.callId,
-                  name: alias(message),
-                  input: message.arguments,
-                },
-              }
-            : message.kind === "tool-result"
-              ? {
-                  toolResult: {
-                    toolUseId: message.callId,
-                    content: [{ text: JSON.stringify(message.result) }],
-                  },
-                }
-              : { text: message.text },
-        ],
-      }));
     const response = await requestBedrockConverse(
       {
         ...common,
         selection: { ...common.selection, region: selection.region },
-        body: await prepare({
-          messages,
-          ...(system ? { system: [{ text: system }] } : {}),
-          inferenceConfig: { maxTokens: request.options.maxOutputTokens },
-          toolConfig: {
-            tools: request.tools.map((tool) => ({
-              toolSpec: {
-                name: tool.alias,
-                description: tool.description,
-                inputSchema: { json: tool.inputSchema },
-              },
-            })),
-          },
-        } as unknown as ControlObject),
+        body: await prepare(body),
       },
       input.fetcher,
     );

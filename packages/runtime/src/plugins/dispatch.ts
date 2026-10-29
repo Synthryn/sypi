@@ -384,6 +384,7 @@ export class PluginCommandDispatcher {
       registryLease: string;
       instanceId?: string;
       contributionId?: string;
+      effectsAllowed?: () => boolean;
     }
   >();
   readonly registry: ContributionRegistry;
@@ -705,6 +706,7 @@ export class PluginCommandDispatcher {
       registryLease: lease.id,
       instanceId: binding.instance.instanceId,
       contributionId: descriptor.contributionId,
+      ...(turn?.effectsAllowed ? { effectsAllowed: turn.effectsAllowed } : {}),
     });
     const releaseTurn = turn ? this.turns.bind(operationId, turn) : undefined;
     if (phase === "loop") this.loopOperations.add(operationId);
@@ -931,6 +933,12 @@ export class PluginCommandDispatcher {
       if (!previous) this.operations.delete(scope.operationId);
       lease.release();
     }
+  }
+  allowsEffects(occurrence: EffectOccurrenceInput): boolean {
+    return (
+      !occurrence.operationId ||
+      this.operations.get(occurrence.operationId)?.effectsAllowed?.() !== false
+    );
   }
   captureOccurrence(
     instance: PluginHostInstance,

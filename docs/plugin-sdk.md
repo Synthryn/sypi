@@ -583,8 +583,13 @@ contain it are refused before any hook runs. Stop cancels the hook in flight and
 no further hooks. Contributor receipts list transformed instructions or turns with an
 unknown source rather than crediting the original profile, Skill or message. Child
 runs apply the transforms captured with their parent's admission. Extension loops and
-providers compose with request hooks at each managed `model.request` boundary, after
-provider preparation and before serialization and capacity checks. Instruction hooks
-receive the normalized system text; message hooks receive normalized user/assistant
-text with request-local ids. Tool-call/result messages are not editable. Hooks cannot
-change the selected tools, model, options, authority or host-counted limits.
+providers compose with request hooks exactly once at each managed `model.request`
+boundary. Next-request compaction runs before provider preparation and these hooks,
+so canonical checkpoint projections cannot restore text that they replaced. The
+serialized result still passes host capacity checks; preparation that expands it
+beyond the allowance is blocked without repeating hooks. Instruction hooks receive the
+normalized system text; message hooks receive normalized user/assistant text with
+request-local ids. Tool-call/result messages are not editable. A failed request
+transform immediately fences every effect of the owning loop operation, including
+already-admitted and new child starts. Hooks cannot change the selected tools, model,
+options, authority or host-counted limits.

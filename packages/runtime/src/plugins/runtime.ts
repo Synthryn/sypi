@@ -309,6 +309,7 @@ export function createPluginRuntime(input: {
                 ? revocationEpoch(snapshot)
                 : snapshot.epoch,
             allowed:
+              dispatcher.allowsEffects(occurrence) &&
               (enabled(occurrence.instance) ||
                 dispatcher.retainsLoop(occurrence.instance.instanceId)) &&
               hosts.has(occurrence.instance.instanceId) &&

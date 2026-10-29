@@ -92,9 +92,9 @@ async function fixture(extensionLoop = false) {
               hostChildWork: {
                 roles: [
                   {
-                    origin: "local:sypi-subagents",
-                    packageId: "subagents",
-                    contributionId: "delegate",
+                    origin: extensionLoop ? "fixture:composition" : "local:sypi-subagents",
+                    packageId: extensionLoop ? "loop" : "subagents",
+                    contributionId: extensionLoop ? "loop" : "delegate",
                     roleId: "review",
                     revision: "role-1",
                     label: "Offline reviewer",
@@ -251,8 +251,14 @@ async function fixture(extensionLoop = false) {
         }),
       ).toMatchObject({ status: "admitted" });
       const ended = object((await terminal).params);
+      const invocations = await Promise.all(
+        invokes.mock.results.slice(invoked).map((result) => result.value),
+      );
       if (expectedStatus !== "completed") expect(ended["outcomeUnknown"]).not.toBe(true);
-      expect(ended).toMatchObject(
+      expect(
+        ended,
+        JSON.stringify({ invocations, status: ended["status"], text: ended["text"] }),
+      ).toMatchObject(
         expectedStatus === "completed"
           ? { status: "completed", text: "done" }
           : { status: expectedStatus },
@@ -274,9 +280,7 @@ async function fixture(extensionLoop = false) {
         modelRequests: sent.length,
         toolCalls: results.length,
         handlers: invokes.mock.calls.slice(invoked).map((call) => call[2].id),
-        invocations: await Promise.all(
-          invokes.mock.results.slice(invoked).map((result) => result.value),
-        ),
+        invocations,
       };
     },
     async command(name: string, text?: string) {
@@ -520,6 +524,58 @@ it("installed extension loops compose request transforms and refuse failed or au
       await f.plugins.setPluginEnabled("fixture:composition", id, "profile", false);
     }
   } finally {
+    await f.close();
+  }
+}, 40_000);
+
+it("a failed request transform fences both admitted and new loop child effects", async () => {
+  const f = await fixture(true);
+  const errors: unknown[] = [];
+  const detach = f.peer.onPluginApproval((approval) => {
+    void f.peer.decidePluginApproval(approval, "allow-once").catch((error: unknown) => {
+      errors.push(error);
+    });
+  });
+  try {
+    await f.install(
+      contributionArchive(f.root, "loop", [
+        {
+          kind: "loop",
+          contributionId: "loop",
+          label: "Child admission loop",
+          handler: {
+            id: "request-child-loop",
+            inputContract: "turn.loop.input.v1",
+            outputContract: "turn.loop.output.v1",
+          },
+          inputContract: "turn.loop.input.v1",
+          outputContract: "turn.loop.output.v1",
+        },
+      ]),
+    );
+    const control = await f.turn(false);
+    expect(control.modelRequests).toBe(2);
+    expect(control.requests.some((request) => request["model"] === "synthetic-child")).toBe(true);
+
+    await f.install(transformArchive(f.root, "fail-transform", ["fail-transform"]));
+    const run = await f.turn(false, "failed");
+    expect(run.requests).toEqual([]);
+    const loop = run.invocations.find(
+      (result) =>
+        result.status === "completed" && typeof object(result.output)["finalText"] === "string",
+    );
+    if (loop?.status !== "completed") throw new Error("Missing loop result");
+    expect(JSON.parse(object(loop.output)["finalText"] as string)).toMatchObject({
+      status: "failed",
+      effects: "none",
+      child: {
+        execute: { status: "refused", effects: "none", reason: "not-authorized" },
+        admit: { refused: "not-authorized" },
+      },
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    detach();
     await f.close();
   }
 }, 40_000);
