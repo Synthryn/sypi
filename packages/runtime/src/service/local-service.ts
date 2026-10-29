@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { constants, lstatSync, unlinkSync, type Stats } from "node:fs";
+import { constants, lstatSync, unlinkSync } from "node:fs";
 import { chmod, lstat, open, readFile, realpath, unlink } from "node:fs/promises";
-import { createConnection, createServer, type Server, type Socket } from "node:net";
+import { createServer, type Server, type Socket } from "node:net";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
@@ -12,7 +12,11 @@ import {
   type RpcId,
 } from "../../../protocol/src/rpc-envelope.ts";
 import { createPrivateStreamReader } from "../../../protocol/src/private-stream.ts";
-import { withPrivateFileLock } from "../storage/private-files.ts";
+import {
+  acquirePrivateFileLock,
+  PrivateFileBusyError,
+  type PrivateFileLease,
+} from "../storage/private-files.ts";
 
 const AUTH_METHOD = "runtime.private.authenticate";
 const SOCKET_NAME = "runtime.sock";
@@ -152,57 +156,32 @@ async function unlinkOwnedSocket(path: string, device: number, inode: number): P
 const OWNER_CONFLICT =
   "private runtime credentials already exist; inspect the current owner before retrying";
 
-async function reclaimCrashedEndpoint(
+function reclaimCrashedEndpoint(
   socketPath: string,
   credentialPaths: Readonly<Record<PrivateLocalPrincipal, string>>,
   uid: number,
-): Promise<void> {
-  const paths = [socketPath, ...Object.values(credentialPaths)];
-  let previous: Stats[];
-  try {
-    previous = paths.map((path) => lstatSync(path));
-  } catch (error) {
-    // Partial or absent endpoints are not evidence of a crashed owner.
-    if (isNodeError(error) && error.code === "ENOENT") return;
-    throw error;
-  }
-  const valid = (info: Stats, index: number) =>
-    (index === 0 ? info.isSocket() : info.isFile() && info.nlink === 1) &&
-    info.uid === uid &&
-    (info.mode & 0o777) === 0o600;
-  if (!previous.every(valid)) throw new Error(OWNER_CONFLICT);
-  await new Promise<void>((resolveDead, reject) => {
-    const socket = createConnection({ path: socketPath });
-    socket.once("connect", () => {
-      socket.destroy();
-      reject(new Error(OWNER_CONFLICT));
-    });
-    socket.once("error", (error) => {
-      socket.destroy();
-      if (isNodeError(error) && (error.code === "ECONNREFUSED" || error.code === "ENOENT"))
-        resolveDead();
-      else reject(new Error(OWNER_CONFLICT, { cause: error }));
-    });
-    socket.setTimeout(1000, () => {
-      socket.destroy();
-      reject(new Error(OWNER_CONFLICT));
-    });
-  });
-  // Serialize dead-owner reclaimers and recheck every inode before removing any.
-  // The private-file lock itself only reclaims recorded PIDs proven gone (ESRCH).
-  withPrivateFileLock(socketPath, () => {
-    const current = paths.map((path) => lstatSync(path));
-    if (
-      !current.every(
-        (info, index) =>
-          valid(info, index) &&
-          info.dev === previous[index]?.dev &&
-          info.ino === previous[index]?.ino,
+): void {
+  // The lifetime lease has already proved the previous recorded PID is gone.
+  const entries = [socketPath, ...Object.values(credentialPaths)].flatMap((path, index) => {
+    try {
+      const info = lstatSync(path);
+      if (
+        !(index === 0 ? info.isSocket() : info.isFile() && info.nlink === 1) ||
+        info.uid !== uid ||
+        (info.mode & 0o777) !== 0o600
       )
-    )
-      throw new Error(OWNER_CONFLICT);
-    for (const path of paths) unlinkSync(path);
+        throw new Error(OWNER_CONFLICT);
+      return [{ path, info }];
+    } catch (error) {
+      if (isNodeError(error) && error.code === "ENOENT") return [];
+      throw error;
+    }
   });
+  for (const { path, info } of entries) {
+    const current = lstatSync(path);
+    if (current.dev !== info.dev || current.ino !== info.ino) throw new Error(OWNER_CONFLICT);
+  }
+  for (const { path } of entries) unlinkSync(path);
 }
 
 async function removeCredential(credential: OwnedCredential): Promise<void> {
@@ -356,6 +335,15 @@ export async function startPrivateLocalService(input: {
     model: resolve(statePath, TOKEN_NAMES.model),
     plugin: resolve(statePath, TOKEN_NAMES.plugin),
   });
+  let lease: PrivateFileLease;
+  try {
+    lease = acquirePrivateFileLock(socketPath, () =>
+      reclaimCrashedEndpoint(socketPath, credentialPaths, uid),
+    );
+  } catch (error) {
+    if (error instanceof PrivateFileBusyError) throw new Error(OWNER_CONFLICT, { cause: error });
+    throw error;
+  }
   const credentials: OwnedCredential[] = [];
   const activeDispatches = new Map<Promise<void>, string>();
   let server: Server | undefined;
@@ -379,7 +367,6 @@ export async function startPrivateLocalService(input: {
   };
 
   try {
-    await reclaimCrashedEndpoint(socketPath, credentialPaths, uid);
     for (const principal of ["user", "model", "plugin"] as const) {
       credentials.push(await createCredential(credentialPaths[principal], principal, uid));
     }
@@ -614,6 +601,7 @@ export async function startPrivateLocalService(input: {
           if (errors.length > 0) {
             throw new AggregateError(errors, "could not cleanly stop the private runtime");
           }
+          lease.release();
         })();
         return closePromise;
       },
@@ -646,6 +634,7 @@ export async function startPrivateLocalService(input: {
         { cause: error },
       );
     }
+    lease.release();
     throw error;
   }
 }

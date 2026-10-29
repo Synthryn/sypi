@@ -221,9 +221,9 @@ export function writePrivateJsonAtomic(
   if (cleanupFailed) throw cleanupError;
 }
 
-function reconcileDeadLock(lock: string): void {
+function reconcileDeadLock(lock: string, onDeadOwner?: () => void): void {
   const bytes = readPrivateBytes(lock, 256);
-  if (!bytes) return;
+  if (!bytes) throw new PrivateFileBusyError();
   let owner: { pid?: unknown; token?: unknown };
   try {
     owner = JSON.parse(bytes.toString("utf8")) as typeof owner;
@@ -254,14 +254,20 @@ function reconcileDeadLock(lock: string): void {
   }
   try {
     // Serialize reclaimers of this exact dead owner, never unlink a replacement lock.
-    if (readPrivateBytes(lock, 256)?.equals(bytes)) unlinkSync(lock);
+    if (!readPrivateBytes(lock, 256)?.equals(bytes)) throw new PrivateFileBusyError();
+    onDeadOwner?.();
+    unlinkSync(lock);
   } finally {
     closeSync(fd);
     unlinkSync(guard);
   }
 }
 
-export function withPrivateFileLock<T>(path: string, action: () => T): T {
+export interface PrivateFileLease {
+  release(): void;
+}
+
+export function acquirePrivateFileLock(path: string, onDeadOwner?: () => void): PrivateFileLease {
   privateDirectory(dirname(path));
   const lock = `${path}.lock`;
   const token = JSON.stringify({ pid: process.pid, token: randomBytes(16).toString("hex") });
@@ -274,7 +280,7 @@ export function withPrivateFileLock<T>(path: string, action: () => T): T {
     );
   } catch (error) {
     if (errno(error) !== "EEXIST") throw error;
-    reconcileDeadLock(lock);
+    reconcileDeadLock(lock, onDeadOwner);
     try {
       fd = openSync(
         lock,
@@ -304,6 +310,16 @@ export function withPrivateFileLock<T>(path: string, action: () => T): T {
     }
   }
 
+  return {
+    release() {
+      const bytes = readPrivateBytes(lock, 256);
+      if (bytes?.toString("utf8") === token) unlinkSync(lock);
+    },
+  };
+}
+
+export function withPrivateFileLock<T>(path: string, action: () => T): T {
+  const lease = acquirePrivateFileLock(path);
   let result!: T;
   let actionError: unknown;
   let actionFailed = false;
@@ -316,8 +332,7 @@ export function withPrivateFileLock<T>(path: string, action: () => T): T {
 
   let cleanupError: unknown;
   try {
-    const bytes = readPrivateBytes(lock, 256);
-    if (bytes?.toString("utf8") === token) unlinkSync(lock);
+    lease.release();
   } catch (error) {
     cleanupError = error;
   }

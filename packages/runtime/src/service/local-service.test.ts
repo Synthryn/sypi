@@ -984,8 +984,8 @@ it("targeted catalogue drain does not await unrelated dispatches", async () => {
   }
 });
 
-it.each(["permissions", "symlink"] as const)(
-  "crashed endpoints refuse unsafe %s without deleting evidence, then reclaim safe endpoints",
+it.each(["permissions", "symlink", "bind-before-listen"] as const)(
+  "crashed endpoints guard %s and reclaim only after the owner dies",
   async (unsafe) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-endpoint-crash-")));
     const stateDirectory = join(root, "state");
@@ -1001,8 +1001,9 @@ it.each(["permissions", "symlink"] as const)(
         ),
         stateDirectory,
         workspaceDirectory,
+        ...(unsafe === "bind-before-listen" ? ["bind-barrier"] : []),
       ],
-      { stdio: ["ignore", "ignore", "pipe", "ipc"] },
+      { stdio: ["pipe", "ignore", "pipe", "ipc"] },
     );
     let stderr = "";
     const childStderr = child.stderr;
@@ -1029,29 +1030,42 @@ it.each(["permissions", "symlink"] as const)(
       const unsafeBytes = readFileSync(unsafePath);
       const socketPath = join(stateDirectory, "runtime.sock");
       const socketInode = lstatSync(socketPath).ino;
+      const refuseContender = async () => {
+        await expect(
+          startPrivateLocalService({
+            stateDirectory,
+            workspaceDirectory,
+            dispatch: async () => undefined,
+          }),
+        ).rejects.toThrow(/inspect the current owner/u);
+      };
+      await refuseContender();
+      expect(lstatSync(socketPath).ino).toBe(socketInode);
+      expect(paths.map((path) => readFileSync(path))).toEqual(before);
+      if (unsafe === "bind-before-listen") {
+        const ready = once(child, "message");
+        if (!child.stdin) throw new Error("missing child barrier pipe");
+        child.stdin.end("x");
+        await ready;
+        await refuseContender();
+      }
       expect(child.kill("SIGKILL")).toBe(true);
       expect(await closed).toEqual({ code: null, signal: "SIGKILL" });
       const target = join(root, "unrelated-token");
       writeFileSync(target, "preserve unrelated bytes", { mode: 0o600 });
       if (unsafe === "permissions") chmodSync(unsafePath, 0o644);
-      else {
+      else if (unsafe === "symlink") {
         unlinkSync(unsafePath);
         symlinkSync(target, unsafePath);
       }
-      await expect(
-        startPrivateLocalService({
-          stateDirectory,
-          workspaceDirectory,
-          dispatch: async () => undefined,
-        }),
-      ).rejects.toThrow(/inspect the current owner/u);
+      if (unsafe !== "bind-before-listen") await refuseContender();
       expect(lstatSync(socketPath).ino).toBe(socketInode);
       expect(readFileSync(join(stateDirectory, "runtime-user.token"))).toEqual(before[0]);
       expect(readFileSync(join(stateDirectory, "runtime-plugin.token"))).toEqual(before[2]);
       expect(readFileSync(target, "utf8")).toBe("preserve unrelated bytes");
       expect(lstatSync(unsafePath).isSymbolicLink()).toBe(unsafe === "symlink");
       if (unsafe === "permissions") chmodSync(unsafePath, 0o600);
-      else {
+      else if (unsafe === "symlink") {
         unlinkSync(unsafePath);
         writeFileSync(unsafePath, unsafeBytes, { mode: 0o600 });
       }

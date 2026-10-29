@@ -13,6 +13,7 @@ import {
   createRemoteProfilePeer,
   privateRuntimeCommandApproval,
 } from "../../packages/client/src/remote-profile-peer.ts";
+import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import { openJournal, type JournalScope } from "../../packages/runtime/src/storage/journal.ts";
 import type { GraphRevision } from "../../packages/runtime/src/plugins/install-receipts.ts";
@@ -292,6 +293,13 @@ it("SIGKILL during staged migration retains the old generation and writer fence"
       credentialPath: after.credentialPath,
     });
     await createRemoteProfilePeer(connection).openWorkspace();
+    const plugins = await createPluginClient(connection, "portable").listPlugins();
+    assert.equal(plugins.generation, before.graph.revision);
+    assert.equal(plugins.packages.length, 1);
+    assert.equal(plugins.packages[0]?.binding.manifest.identity.id, "crash");
+    assert.equal(plugins.packages[0]?.enabled, true);
+    assert.equal(plugins.packages[0]?.state, "active");
+    assert.deepEqual(plugins.packages[0]?.remaining, []);
     second.child.send("inspect");
     const inspected = await second.next("inspected");
     assert.deepEqual(inspected.graph, before.graph);

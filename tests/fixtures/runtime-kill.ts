@@ -7,6 +7,7 @@ import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-
 import { activateLocalGraph } from "../../packages/runtime/src/plugins/activation.ts";
 import { PluginGenerationRegistry } from "../../packages/runtime/src/plugins/generations.ts";
 import { InstallReceiptStore } from "../../packages/runtime/src/plugins/install-receipts.ts";
+import { portableContributionMode } from "../../packages/runtime/src/plugins/runtime.ts";
 import { migratePluginState } from "../../packages/runtime/src/plugins/state-migration.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import {
@@ -36,17 +37,28 @@ if (boundary === "migration" && !store.currentGraphRevisionForAdmission().packag
   const manifest: PluginManifest = {
     ...source,
     identity: { ...source.identity, origin: "fixture", id: "crash" },
-    entry: { kind: "declarative" },
+    entry: {
+      kind: "process",
+      command: "node",
+      args: ["peer.mjs", "route", "null", "[]", JSON.stringify(portableContributionMode)],
+    },
     platforms: [qualification.platform],
-    runtimes: [],
     commands: [],
     tools: [],
     hooks: [],
+    requestedCapabilities: [],
     state: { schema: 1, concurrentGenerationWrites: false },
   };
   writeFileSync(join(directory, "plugin-manifest.json"), JSON.stringify(manifest));
+  writeFileSync(
+    join(directory, "peer.mjs"),
+    readFileSync(new URL("./protocol-peer/live-peer.mjs", import.meta.url)),
+  );
   const artifactPath = join(root, "plugin.tgz");
-  c({ cwd: directory, gzip: true, sync: true, file: artifactPath }, ["plugin-manifest.json"]);
+  c({ cwd: directory, gzip: true, sync: true, file: artifactPath }, [
+    "plugin-manifest.json",
+    "peer.mjs",
+  ]);
   const review = {
     manifest,
     sha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
@@ -60,6 +72,7 @@ if (boundary === "migration" && !store.currentGraphRevisionForAdmission().packag
   writePrivateJsonAtomic(statePath, { oldFormat: "preserved" }, 4096);
 }
 const graph = store.currentGraphRevisionForAdmission();
+// This separate registry proves only the migration writer fence, not application activation.
 registry.commit(graph, [], () => graph);
 let requests = 0;
 const application = await startPrivateRuntimeApplication({
@@ -145,7 +158,7 @@ process.on("message", (message) => {
       ],
       requested: [installed.review.manifest.identity],
       qualification,
-      generations: { registry, bindings: () => [] },
+      generations: { registry, bindings: () => [], replacesWriters: () => false },
       ready: async (candidate) => {
         await migratePluginState({
           registry,

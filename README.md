@@ -398,12 +398,14 @@ node dist/apps/tui/src/main.js \
   --user-credential "$demo_root/state/runtime-user.token"
 ```
 
-After a runtime crash, restart can reclaim its socket and three private endpoint
-tokens only when all are same-user, mode `0600`, nonsymlink files of the expected
-types and the socket refuses a connection. Reclamation rechecks their identities
-under a dead-owner-recoverable lock before replacing them. A live or uncertain
-owner, unsafe permissions or a partial endpoint remains an error to inspect.
-This rotates transport credentials; it does not replay admitted work or effects.
+The runtime acquires an owner-only lifetime lease before creating endpoint tokens
+or binding its socket. Restart can reclaim a crashed owner's remaining socket and
+tokens only when the lease's recorded PID is provably absent (`ESRCH`), and every
+remaining endpoint is same-user, mode `0600`, nonsymlink and of the expected type.
+A refused connection or stale heartbeat never proves death. Live/reused PIDs,
+unknown or missing ownership records, and unsafe endpoints require inspection;
+PID reuse is conservatively refused. Each lease has a fresh random owner token.
+Reclamation rotates transport credentials; it does not replay work or effects.
 
 For a configured provider, omit `--fixture-provider`, set the named API-key
 environment variable before launch, and pass one complete provider group. The
