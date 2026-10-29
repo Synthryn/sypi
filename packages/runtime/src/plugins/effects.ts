@@ -721,7 +721,8 @@ export class PrivateEffectState implements EffectBackend {
                     actionId: "\u0000".repeat(256),
                     status: "completed",
                     effects: "known",
-                    value: { revision, value: effect.value, mutation },
+                    // Same shape and cast as the state.read response above.
+                    value: { revision, value: effect.value, mutation } as unknown as PluginHostJson,
                     reason: null,
                   },
                 },

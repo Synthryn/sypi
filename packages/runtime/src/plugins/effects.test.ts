@@ -651,18 +651,14 @@ it("managed state refuses a document whose later read response would overflow", 
     });
     const read = await perform({ kind: "state.read", key: "document" });
     expect(read).toMatchObject({ status: "completed", value: { value: "saved" } });
-    if (
-      !read.value ||
-      typeof read.value !== "object" ||
-      Array.isArray(read.value) ||
-      typeof read.value["revision"] !== "string"
-    )
-      throw new Error("Missing managed revision");
+    // Array.isArray does not narrow readonly JSON arrays, so read the record field directly.
+    const revision = (read.value as { readonly revision?: unknown } | null | undefined)?.revision;
+    if (typeof revision !== "string") throw new Error("Missing managed revision");
     expect(
       await perform({
         kind: "state.compare-exchange",
         key: "document",
-        expectedRevision: read.value["revision"],
+        expectedRevision: revision,
         value: null,
       }),
     ).toMatchObject({ status: "completed" });
