@@ -598,3 +598,189 @@ it("public client reopens a closed intent store with an unknown command effect w
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
+
+it("repeated reconnect during a running turn and approval never duplicates submission, approval, effect or transcript", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-reconnect-chaos-")));
+  const workspaceDirectory = join(root, "workspace");
+  const stateDirectory = join(root, "state");
+  mkdirSync(workspaceDirectory);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  const node = realpathSync(process.execPath);
+  let entered!: () => void;
+  let release!: () => void;
+  const fetching = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const clients: PrivateLocalConnection[] = [];
+  const observers: NotificationObserver[] = [];
+  let requests = 0;
+  let application: PrivateRuntimeApplication | undefined;
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      commandPolicy: {
+        grants: [{ id: "node", executable: node, directory: "." }],
+        limits: { deadlineMs: 2_000, cleanupBudgetMs: 1_000, terminationGraceMs: 100 },
+      },
+      provider: {
+        label: "Reconnect fixture",
+        credentialReference: "fixture-credential",
+        modelReference: "fixture-model",
+        selection: { accountId: "selected", apiKey: "fixture-only-key", model: "fixture-model" },
+        fetcher: async () => {
+          requests++;
+          assert.ok(requests <= 2, "reconnect must not repeat a provider request");
+          if (requests === 1) {
+            entered();
+            await gate;
+            return response("command-response", [
+              {
+                id: "command-item",
+                type: "function_call",
+                call_id: "once",
+                name: "command",
+                arguments: JSON.stringify({
+                  executable: node,
+                  argv: ["-e", "require('node:fs').appendFileSync('effects.txt', 'once\\n')"],
+                  cwd: ".",
+                  why: "Record a single effect across client reconnects.",
+                }),
+              },
+            ]);
+          }
+          return response("answer-response", [
+            {
+              id: "answer",
+              type: "message",
+              status: "completed",
+              role: "assistant",
+              content: [{ type: "output_text", text: "Completed exactly once." }],
+            },
+          ]);
+        },
+      },
+    });
+    const connect = async (clientInstanceId = "reconnecting-user") => {
+      assert.ok(application);
+      const connection = await connectPrivateLocalService({
+        clientInstanceId,
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      clients.push(connection);
+      return connection;
+    };
+    // Keep a controller attached: this tests reconnect, not the separately configurable last-client exit policy.
+    const keeper = await connect("keeper");
+    const observer = notifications(keeper);
+    observers.push(observer);
+    let connection = await connect();
+    const opened = await createRemoteProfilePeer(connection).openWorkspace();
+    const original = Promise.allSettled([
+      connection.sendFrame(
+        encodeRpcRequest("client.session.submit", "original", {
+          sequenceId: "reconnect-sequence",
+          payload: { text: "Run the command exactly once." },
+          selectionRevision: opened.runtime.selectionRevision,
+        }),
+      ),
+    ]);
+    await fetching;
+    for (let index = 0; index < 3; index++) {
+      await connection.close();
+      connection = await connect();
+      const view = await createRemoteProfilePeer(connection).openWorkspace();
+      assert.equal(
+        view.runtime.projection.submissions.filter((entry) => entry.terminal === null).length,
+        1,
+      );
+      assert.equal(requests, 1);
+    }
+    const pending = observer.next("runtime.command.approval.pending");
+    release();
+    const approval = privateRuntimeCommandApproval(await pending);
+    assert.ok(approval);
+    for (let index = 0; index < 3; index++) {
+      await connection.close();
+      connection = await connect();
+      const peer = createRemoteProfilePeer(connection);
+      const view = await peer.openWorkspace();
+      const replay = parseRpcEnvelope(
+        await connection.sendFrame(
+          encodeRpcRequest("client.session.submit", `approval-retry-${index}`, {
+            sequenceId: "reconnect-sequence",
+            payload: { text: "Run the command exactly once." },
+            selectionRevision: view.runtime.selectionRevision,
+          }),
+        ),
+      );
+      assert.ok(replay.kind === "response" && "result" in replay);
+      const replayed = await peer.openWorkspace();
+      assert.equal(
+        replayed.runtime.projection.submissions.filter(
+          (entry) => entry.submissionId === "reconnect-sequence",
+        ).length,
+        1,
+      );
+      assert.deepEqual((await peer.getCommandState()).pendingApproval, approval);
+      assert.equal(existsSync(join(workspaceDirectory, "effects.txt")), false);
+      assert.equal(requests, 1);
+    }
+    const peer = createRemoteProfilePeer(connection);
+    const terminal = observer.next("runtime.session.terminal");
+    const decision = {
+      approvalId: approval.approvalId,
+      callId: approval.callId,
+      execution: approval.execution,
+      binding: approval.bindings.decision,
+    };
+    await peer.decideCommandApproval(decision, "allow-once");
+    await terminal;
+    await original;
+    assert.equal(readFileSync(join(workspaceDirectory, "effects.txt"), "utf8"), "once\n");
+    const before = await peer.openWorkspace();
+    const retry = parseRpcEnvelope(
+      await connection.sendFrame(
+        encodeRpcRequest("client.session.submit", "retry", {
+          sequenceId: "reconnect-sequence",
+          payload: { text: "Run the command exactly once." },
+          selectionRevision: before.runtime.selectionRevision,
+        }),
+      ),
+    );
+    assert.equal(retry.kind, "response");
+    assert.ok(retry.kind === "response" && "result" in retry);
+    await peer.decideCommandApproval(decision, "allow-once");
+    const after = await peer.openWorkspace();
+    assert.deepEqual(after.runtime.transcript, before.runtime.transcript);
+    assert.equal(
+      after.runtime.projection.submissions.filter(
+        (entry) => entry.submissionId === "reconnect-sequence",
+      ).length,
+      1,
+    );
+    assert.equal(
+      after.runtime.transcript.filter((entry) => entry.content === "Run the command exactly once.")
+        .length,
+      1,
+    );
+    assert.equal(
+      after.runtime.transcript.filter((entry) => entry.content === "Completed exactly once.")
+        .length,
+      1,
+    );
+    assert.equal((await peer.getCommandState()).pendingApproval, undefined);
+    assert.equal(requests, 2);
+    assert.equal(readFileSync(join(workspaceDirectory, "effects.txt"), "utf8"), "once\n");
+  } finally {
+    release();
+    for (const observer of observers) observer.close();
+    await Promise.all(clients.map((client) => client.close()));
+    await application?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 20_000);
