@@ -39,8 +39,11 @@ export interface OptionalAppearanceSettings {
 
 export interface SidebarLayoutV1 {
   readonly version: 1;
+  readonly rails?: Readonly<
+    Record<"left" | "right", { readonly width: number; readonly collapsed: boolean }>
+  >;
   readonly modules: readonly {
-    readonly key: "core.runtime-context";
+    readonly key: "core.runtime-context" | "core.approvals";
     readonly visible: boolean;
     readonly side: "left" | "right";
     readonly position: number;
@@ -64,17 +67,33 @@ export function validateSidebarLayout(value: unknown): SidebarValidation {
   const modules = value["modules"];
   if (
     value["version"] !== 1 ||
-    Object.keys(value).length !== 2 ||
+    Object.keys(value).some((key) => !["version", "modules", "rails"].includes(key)) ||
     !Array.isArray(modules) ||
     modules.length > 32
   )
     return { status: "invalid", reason: "invalid-sidebar" };
+  if (value["rails"] !== undefined) {
+    const rails = value["rails"];
+    if (!record(rails) || Object.keys(rails).length !== 2)
+      return { status: "invalid", reason: "invalid-sidebar" };
+    for (const side of ["left", "right"]) {
+      const rail = rails[side];
+      if (
+        !record(rail) ||
+        Object.keys(rail).length !== 2 ||
+        typeof rail["width"] !== "number" ||
+        !Number.isFinite(rail["width"]) ||
+        typeof rail["collapsed"] !== "boolean"
+      )
+        return { status: "invalid", reason: "invalid-sidebar" };
+    }
+  }
   const keys = new Set<string>();
   for (const module of modules) {
     if (
       !record(module) ||
       Object.keys(module).length !== 5 ||
-      module["key"] !== "core.runtime-context" ||
+      (module["key"] !== "core.runtime-context" && module["key"] !== "core.approvals") ||
       keys.has(module["key"]) ||
       typeof module["visible"] !== "boolean" ||
       typeof module["expanded"] !== "boolean" ||
@@ -103,6 +122,27 @@ export const OPTIONAL_APPEARANCE_SCHEMA_FIELDS = {
     kind: "object",
     fields: {
       version: { kind: "number", required: true },
+      rails: {
+        kind: "object",
+        fields: {
+          left: {
+            kind: "object",
+            fields: {
+              width: { kind: "number", required: true },
+              collapsed: { kind: "boolean", required: true },
+            },
+            required: true,
+          },
+          right: {
+            kind: "object",
+            fields: {
+              width: { kind: "number", required: true },
+              collapsed: { kind: "boolean", required: true },
+            },
+            required: true,
+          },
+        },
+      },
       modules: {
         kind: "array",
         required: true,

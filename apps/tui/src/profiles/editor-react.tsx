@@ -115,6 +115,12 @@ import {
 } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import { selectSidebarModules } from "../shell/sidebar-layout.ts";
 import {
+  railPreferences,
+  RAIL_MIN_WIDTH,
+  RAIL_MAX_WIDTH,
+  type RailSide,
+} from "../shell/workspace-rails.ts";
+import {
   PROFILE_SETTING_FIELDS,
   profileSettingDefinition,
   type ProfileSettingDefinition,
@@ -580,6 +586,9 @@ export function createProfileEditor(
   let editorState: PrivateProfileEditorState | undefined;
   let sidebarOpen = false;
   let sidebarMenuOpen = false;
+  let sidebarModuleKey: "core.runtime-context" | "core.approvals" = "core.runtime-context";
+  let railsOpen = false;
+  let railSide: RailSide = "left";
   let exportPreview: ProfileTransferPreview | undefined;
   let exportPreviewOpen = false;
   let sidebarGeneration = 0;
@@ -1553,7 +1562,9 @@ export function createProfileEditor(
       const searchSidebar =
         searchSidebarState?.profileId === identity.id &&
         searchSidebarState.sidebar.status === "ready"
-          ? selectSidebarModules(searchSidebarState.sidebar.value?.modules)[0]
+          ? selectSidebarModules(searchSidebarState.sidebar.value?.modules).find(
+              ({ preference }) => preference.key === "core.runtime-context",
+            )
           : undefined;
       const searchSkills = settingsSearchOpen
         ? searchProfile?.sections.skills?.values["selectedSkillIds"]
@@ -3602,6 +3613,7 @@ export function createProfileEditor(
             invokerId={profileActionId("profile.sidebar.open")}
             closeCommandId="profile.sidebar.close"
             closeOnEscape={true}
+            style={{ layout: { gap: 0, padding: 0 } }}
           >
             <Text text={wholeProfileSummary()} />
             <RichText
@@ -3617,19 +3629,35 @@ export function createProfileEditor(
               if (!state || state.profileId !== identity.id)
                 return <Text text="Sidebar layout unavailable" />;
               if (state.sidebar.status !== "ready") return <Text text={state.sidebar.reason} />;
-              const row = selectSidebarModules(state.sidebar.value?.modules)[0];
+              const row = selectSidebarModules(state.sidebar.value?.modules).find(
+                ({ preference }) => preference.key === sidebarModuleKey,
+              );
               if (!row) return <Text text="No registered sidebar modules" />;
               return (
                 <>
                   <Button
+                    id={profileActionId("profile.sidebar.rails.open")}
+                    commandId="profile.sidebar.rails.open"
+                    label="Workspace rails"
+                    disabled={!canWrite || saving}
+                    {...compactInputProps}
+                  />
+                  <Button
+                    commandId="profile.sidebar.module"
+                    label={`Edit ${sidebarModuleKey === "core.runtime-context" ? "Approval summary" : "Runtime context"}`}
+                    disabled={saving}
+                    {...compactInputProps}
+                  />
+                  <Button
                     id={profileActionId("profile.sidebar.core.runtime-context")}
-                    label="Runtime context"
+                    label={row.definition.title}
                     commandId="profile.sidebar.navigate"
                     disabled={!canWrite}
+                    {...compactInputProps}
                     bindings={[
                       createActionBinding({
                         commandId: "profile.sidebar.navigate",
-                        title: "Select Runtime context",
+                        title: `Select ${row.definition.title}`,
                         keyboardRoutes: ["ArrowUp", "ArrowDown"].map((key) => ({ keys: [key] })),
                         pointerRoutes: [{ gesture: "activate", button: "primary" }],
                       }),
@@ -3662,19 +3690,21 @@ export function createProfileEditor(
                   <Button
                     id={profileActionId("profile.sidebar.menu.open")}
                     commandId="profile.sidebar.menu"
-                    label="Runtime context menu"
+                    label={`${row.definition.title} menu`}
                     disabled={!canWrite || saving}
+                    {...compactInputProps}
                   />
                   {sidebarMenuOpen ? (
                     <Dialog
                       open
-                      label="Runtime context menu"
-                      title="Runtime context"
+                      label={`${row.definition.title} menu`}
+                      title={row.definition.title}
                       columns={columns}
                       id={profileActionId(`profile.sidebar.menu.${sidebarGeneration}`)}
                       invokerId={profileActionId("profile.sidebar.core.runtime-context")}
                       closeCommandId="profile.sidebar.menu.close"
                       closeOnEscape={true}
+                      style={{ layout: { gap: 0, padding: 0 } }}
                     >
                       <Stack direction="column" gap={0}>
                         <RichText
@@ -3687,47 +3717,54 @@ export function createProfileEditor(
                         <Button
                           id={profileActionId("profile.sidebar.visible")}
                           commandId="profile.sidebar.visible"
-                          label={
-                            row.preference.visible ? "Hide Runtime context" : "Show Runtime context"
-                          }
+                          label={`${row.preference.visible ? "Hide" : "Show"} ${row.definition.title}`}
                           disabled={!canWrite || saving}
+                          {...compactInputProps}
                         />
                         <Button
                           id={profileActionId("profile.sidebar.side")}
                           commandId="profile.sidebar.side"
                           label={`Move ${row.preference.side === "left" ? "right" : "left"}`}
                           disabled={!canWrite || saving}
+                          {...compactInputProps}
                         />
                         <Button
                           id={profileActionId("profile.sidebar.up")}
-                          label="Move up · only registered module"
-                          disabled
+                          label="Move up"
+                          commandId="profile.sidebar.up"
+                          disabled={!canWrite || saving || row.preference.position === 0}
+                          {...compactInputProps}
                         />
                         <Button
                           id={profileActionId("profile.sidebar.down")}
-                          label="Move down · only registered module"
-                          disabled
+                          label="Move down"
+                          commandId="profile.sidebar.down"
+                          disabled={!canWrite || saving || row.preference.position === 31}
+                          {...compactInputProps}
                         />
                         <Button
                           id={profileActionId("profile.sidebar.expanded")}
                           commandId="profile.sidebar.expanded"
                           label={
                             row.preference.expanded
-                              ? "Collapse Runtime context"
-                              : "Expand Runtime context"
+                              ? `Collapse ${row.definition.title}`
+                              : `Expand ${row.definition.title}`
                           }
                           disabled={!canWrite || saving}
+                          {...compactInputProps}
                         />
                         <Button
                           id={profileActionId("profile.sidebar.reset")}
                           commandId="profile.sidebar.reset"
                           label="Reset private layout override"
                           disabled={!canWrite || saving || !state.sidebar.localOverridePresent}
+                          {...compactInputProps}
                         />
                         <Button
                           id={profileActionId("profile.sidebar.menu.close")}
                           commandId="profile.sidebar.menu.close"
                           label="Close module menu"
+                          {...compactInputProps}
                         />
                       </Stack>
                     </Dialog>
@@ -3739,6 +3776,58 @@ export function createProfileEditor(
               id={profileActionId("profile.sidebar.close")}
               commandId="profile.sidebar.close"
               label="Close sidebar layout"
+              {...compactInputProps}
+            />
+          </Dialog>
+          <Dialog
+            open={railsOpen && sidebarOpen}
+            label="Workspace rails"
+            title="Workspace rails"
+            columns={columns}
+            invokerId={profileActionId("profile.sidebar.rails.open")}
+            closeCommandId="profile.sidebar.rails.close"
+            closeOnEscape={true}
+            style={{ layout: { gap: 0, padding: 0 } }}
+          >
+            <Text text={displayStatus} />
+            {(() => {
+              const state = peer.getProfileEditorState?.(identity.id);
+              if (state?.sidebar.status !== "ready") return <Text text="Layout unavailable" />;
+              const rail = railPreferences(state.sidebar.value?.rails)[railSide];
+              return (
+                <Stack direction="column" gap={0}>
+                  <Text text={`${railSide} rail · ${rail.width} cells`} />
+                  <Button
+                    commandId="profile.sidebar.rails.side"
+                    label={`Edit ${railSide === "left" ? "right" : "left"} rail`}
+                    disabled={saving}
+                    {...compactInputProps}
+                  />
+                  <Button
+                    commandId={`profile.sidebar.rail.${railSide}.toggle`}
+                    label={`${rail.collapsed ? "Restore" : "Collapse"} ${railSide} rail`}
+                    disabled={!canWrite || saving}
+                    {...compactInputProps}
+                  />
+                  <Button
+                    commandId={`profile.sidebar.rail.${railSide}.narrower`}
+                    label={`Narrower ${railSide} rail`}
+                    disabled={!canWrite || saving || rail.width <= RAIL_MIN_WIDTH}
+                    {...compactInputProps}
+                  />
+                  <Button
+                    commandId={`profile.sidebar.rail.${railSide}.wider`}
+                    label={`Wider ${railSide} rail`}
+                    disabled={!canWrite || saving || rail.width >= RAIL_MAX_WIDTH}
+                    {...compactInputProps}
+                  />
+                </Stack>
+              );
+            })()}
+            <Button
+              commandId="profile.sidebar.rails.close"
+              label="Close workspace rails"
+              {...compactInputProps}
             />
           </Dialog>
           <Dialog
@@ -5195,7 +5284,19 @@ export function createProfileEditor(
   });
   const unsubscribeEditorSource = source.subscribe(() => editorSource.invalidate());
   type SettingsAction = (context?: UIActionContext) => void | Promise<void>;
-  async function updateSidebar(action: "visible" | "side" | "expanded" | "reset"): Promise<void> {
+  async function updateSidebar(
+    action:
+      | "visible"
+      | "side"
+      | "expanded"
+      | "reset"
+      | "up"
+      | "down"
+      | "toggle"
+      | "narrower"
+      | "wider",
+    targetRail?: RailSide,
+  ): Promise<void> {
     if (
       !guarded ||
       !sidebarOpen ||
@@ -5216,28 +5317,52 @@ export function createProfileEditor(
       initialState.sidebar.status !== "ready"
     )
       return;
-    const row = selectSidebarModules(initialState.sidebar.value?.modules)[0];
+    const selections = selectSidebarModules(initialState.sidebar.value?.modules);
+    const row = selections.find(({ preference }) => preference.key === sidebarModuleKey);
     if (!row) return;
+    const rails = { ...railPreferences(initialState.sidebar.value?.rails) };
+    if (targetRail) {
+      const rail = rails[targetRail];
+      rails[targetRail] = {
+        collapsed: action === "toggle" ? !rail.collapsed : rail.collapsed,
+        width: Math.max(
+          RAIL_MIN_WIDTH,
+          Math.min(
+            RAIL_MAX_WIDTH,
+            rail.width + (action === "wider" ? 1 : action === "narrower" ? -1 : 0),
+          ),
+        ),
+      };
+    }
     const layout: SidebarLayoutV1 | null =
       action === "reset"
         ? null
         : {
             version: 1,
-            modules: [
-              {
-                key: "core.runtime-context",
-                position: 0,
-                visible: action === "visible" ? !row.preference.visible : row.preference.visible,
-                expanded:
-                  action === "expanded" ? !row.preference.expanded : row.preference.expanded,
-                side:
-                  action === "side"
-                    ? row.preference.side === "left"
-                      ? "right"
-                      : "left"
-                    : row.preference.side,
-              },
-            ],
+            rails,
+            modules: selections.map(({ preference }) => ({
+              ...preference,
+              key: preference.key === "core.approvals" ? "core.approvals" : "core.runtime-context",
+              ...(preference.key === sidebarModuleKey && !targetRail
+                ? {
+                    visible: action === "visible" ? !preference.visible : preference.visible,
+                    expanded: action === "expanded" ? !preference.expanded : preference.expanded,
+                    side:
+                      action === "side"
+                        ? preference.side === "left"
+                          ? "right"
+                          : "left"
+                        : preference.side,
+                    position: Math.max(
+                      0,
+                      Math.min(
+                        31,
+                        preference.position + (action === "up" ? -1 : action === "down" ? 1 : 0),
+                      ),
+                    ),
+                  }
+                : {}),
+            })),
           };
     saving = true;
     refresh();
@@ -5499,11 +5624,13 @@ export function createProfileEditor(
       )
         return;
       sidebarGeneration++;
+      sidebarModuleKey = "core.runtime-context";
       sidebarOpen = true;
       refresh();
     },
     "profile.sidebar.close": () => {
       sidebarMenuOpen = false;
+      railsOpen = false;
       sidebarOpen = false;
       refresh();
     },
@@ -5519,7 +5646,7 @@ export function createProfileEditor(
     },
     "profile.sidebar.navigate": () => {
       if (sidebarOpen) {
-        status = "Runtime context selected · only registered module";
+        status = `${sidebarModuleKey === "core.runtime-context" ? "Runtime context" : "Approval summary"} selected`;
         refresh();
       }
     },
@@ -5527,6 +5654,38 @@ export function createProfileEditor(
     "profile.sidebar.side": () => updateSidebar("side"),
     "profile.sidebar.expanded": () => updateSidebar("expanded"),
     "profile.sidebar.reset": () => updateSidebar("reset"),
+    "profile.sidebar.up": () => updateSidebar("up"),
+    "profile.sidebar.down": () => updateSidebar("down"),
+    "profile.sidebar.module": () => {
+      sidebarGeneration++;
+      sidebarModuleKey =
+        sidebarModuleKey === "core.runtime-context" ? "core.approvals" : "core.runtime-context";
+      sidebarMenuOpen = false;
+      refresh();
+    },
+    "profile.sidebar.rails.open": () => {
+      if (!sidebarOpen || saving) return;
+      railsOpen = true;
+      refresh();
+    },
+    "profile.sidebar.rails.close": () => {
+      railsOpen = false;
+      refresh();
+    },
+    "profile.sidebar.rails.side": () => {
+      if (saving) return;
+      railSide = railSide === "left" ? "right" : "left";
+      sidebarGeneration++;
+      refresh();
+    },
+    ...Object.fromEntries(
+      (["left", "right"] as const).flatMap((side) =>
+        (["toggle", "narrower", "wider"] as const).map((action) => [
+          `profile.sidebar.rail.${side}.${action}`,
+          () => updateSidebar(action, side),
+        ]),
+      ),
+    ),
     "profile.export.preview": async () => {
       const exportProfile = peer.exportProfile?.bind(peer);
       if (!exportProfile || disposed || closed || saving || pendingDraftMutations || !isConnected())
@@ -6680,6 +6839,11 @@ export function createProfileEditor(
     },
     requestClose(): void {
       clearInstructionPreview();
+      if (railsOpen) {
+        railsOpen = false;
+        refresh();
+        return;
+      }
       if (sidebarMenuOpen) {
         sidebarMenuOpen = false;
         refresh();
@@ -7786,6 +7950,7 @@ export function createProfileEditor(
       closeSettings();
       sidebarOpen = false;
       sidebarMenuOpen = false;
+      railsOpen = false;
       exportPreviewOpen = false;
       exportPreview = undefined;
       sidebarGeneration++;

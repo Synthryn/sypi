@@ -84,3 +84,32 @@ it("accepts supported appearance values and rejects unowned controls", () => {
     expect(parseAppearanceSettingsPatch(invalid)).toBeUndefined();
   }
 });
+
+it("validates independent rail preferences and approval module contents at the private patch boundary", () => {
+  const rails = { left: { width: 32, collapsed: true }, right: { width: 24, collapsed: false } };
+  const sidebar = {
+    version: 1,
+    rails,
+    modules: [{ key: "core.approvals", visible: true, side: "right", position: 1, expanded: true }],
+  };
+  expect(parseAppearanceSettingsPatch({ profileId: "layout", updates: { sidebar } })).toEqual({
+    profileId: "layout",
+    updates: { sidebar },
+  });
+  for (const invalid of [
+    { left: rails.left },
+    { ...rails, extra: rails.left },
+    { ...rails, left: { width: NaN, collapsed: true } },
+    { ...rails, left: { width: Infinity, collapsed: true } },
+    { ...rails, left: { width: "32", collapsed: true } },
+    { ...rails, left: { width: 32, collapsed: "true" } },
+    { ...rails, left: { ...rails.left, extra: true } },
+  ]) {
+    expect(
+      parseAppearanceSettingsPatch({
+        profileId: "layout",
+        updates: { sidebar: { ...sidebar, rails: invalid } },
+      }),
+    ).toBeUndefined();
+  }
+});

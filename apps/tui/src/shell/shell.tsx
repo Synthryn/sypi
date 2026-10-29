@@ -25,6 +25,7 @@ import type { ExecutionIdentity } from "../../../../packages/protocol/src/handsh
 import type { PrivateSavedSidebarRead } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type { PrivateRuntimeSnapshot } from "../../../../packages/runtime/src/service/application.ts";
 import { selectSidebarModules } from "./sidebar-layout.ts";
+import { resolveWorkspaceRails } from "./workspace-rails.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { MultilineComposerOptions } from "../composer/state.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
@@ -322,12 +323,36 @@ export function createRuntimeClientShell(
         const rows = context?.viewport.rows ?? 24;
         const savedSidebar = getSavedSidebar?.();
         const sidebarState = savedSidebar?.state;
-        const runtimeModule =
+        const modules =
           !getSavedSidebar || sidebarState?.status === "ready"
             ? selectSidebarModules(
                 sidebarState?.status === "ready" ? sidebarState.value?.modules : undefined,
-              )[0]
-            : undefined;
+              )
+            : [];
+        const runtimeModule = modules.find(
+          ({ definition }) => definition.key === "core.runtime-context",
+        );
+        const rails = resolveWorkspaceRails(
+          columns,
+          rows,
+          sidebarState?.status === "ready" ? sidebarState.value?.rails : undefined,
+          {
+            left: modules.some(
+              (module) => module.effectiveVisible && module.preference.side === "left",
+            ),
+            right: modules.some(
+              (module) => module.effectiveVisible && module.preference.side === "right",
+            ),
+          },
+          spacing === "comfortable",
+        );
+        const moduleOnRail = (key: string) =>
+          modules.some(
+            (module) =>
+              module.definition.key === key &&
+              module.effectiveVisible &&
+              rails[module.preference.side] > 0,
+          );
         const sidebarNotice =
           getSavedSidebar && sidebarState?.status !== "ready"
             ? `Saved sidebar unavailable${sidebarState ? ` · ${sidebarState.reason}` : " · refresh required"}`
@@ -337,8 +362,8 @@ export function createRuntimeClientShell(
           resolveViewportTree(transcript.view(width, height), {
             viewport: { columns: width, rows: Math.max(1, height) },
           });
-        const sidebarVisible = rows >= 20 && columns >= (spacing === "comfortable" ? 68 : 60);
-        const contentColumns = sidebarVisible ? columns - 20 : columns;
+        const sidebarVisible = rails.left > 0 || rails.right > 0;
+        const contentColumns = rails.content;
         const execution = activeExecution(current.projection);
         const pending = current.projection.waitingApprovals;
         const firstPending = pending[0];
@@ -446,6 +471,17 @@ export function createRuntimeClientShell(
             <Text {...textProps(palette.muted, "fg-muted", "muted")} text="Info only" />
           </Panel>
         );
+        const approvalModule = modules.find(
+          ({ definition }) => definition.key === "core.approvals",
+        );
+        const railApprovals =
+          approvalModule?.preference.expanded === false ? (
+            <Panel label="approvals">
+              <Text text={`${pending.length} pending · Info only`} />
+            </Panel>
+          ) : (
+            approvalsPanel
+          );
 
         const queueRows =
           current.queue?.rows.filter(
@@ -584,7 +620,7 @@ export function createRuntimeClientShell(
             </ScrollArea>
           </Stack>
         ) : null;
-        const compactContent = !sidebarVisible && rows < 28;
+        const compactContent = rows < 28 && (!sidebarVisible || !moduleOnRail("core.approvals"));
         const compactLineStyle = { layout: { height: { kind: "cells" as const, value: 1 } } };
         // Short terminals trade the redundant empty approvals summary for readable conversation space.
         const transcriptRows = compactContent
@@ -689,13 +725,20 @@ export function createRuntimeClientShell(
             statusBarLabel="session status"
           >
             <Stack direction="row" className="row grow h-full overflow-clip">
-              {sidebarVisible && runtimeModule?.preference.side !== "right" ? (
+              {rails.left > 0 ? (
                 <Stack
                   direction="column"
-                  style={{ layout: { width: { kind: "cells", value: 20 } } }}
+                  style={{ layout: { width: { kind: "cells", value: rails.left } } }}
                 >
-                  {contextModule}
-                  {approvalsPanel}
+                  {modules
+                    .filter(
+                      (module) => module.effectiveVisible && module.preference.side === "left",
+                    )
+                    .map((module) =>
+                      module.definition.key === "core.runtime-context"
+                        ? contextModule
+                        : railApprovals,
+                    )}
                 </Stack>
               ) : null}
               <Stack
@@ -712,8 +755,8 @@ export function createRuntimeClientShell(
                 {sidebarNotice ? <Text text={sidebarNotice} /> : null}
                 {compactContent ? (
                   <Stack {...fullSurfaceStyle(palette.raised)} direction="column" gap={0}>
-                    {detailsButton}
-                    {rows > 18 || pending.length > 0 ? (
+                    {!moduleOnRail("core.runtime-context") ? detailsButton : null}
+                    {!moduleOnRail("core.approvals") && (rows > 18 || pending.length > 0) ? (
                       <Panel label="approvals">
                         <Text
                           style={compactLineStyle}
@@ -727,10 +770,12 @@ export function createRuntimeClientShell(
                       </Panel>
                     ) : null}
                   </Stack>
-                ) : !sidebarVisible ? (
+                ) : !moduleOnRail("core.runtime-context") || !moduleOnRail("core.approvals") ? (
                   <Stack className={cx("col", "gap-1")} direction="column" gap={1}>
-                    {detailsButton}
-                    {approvalsPanel}
+                    {!moduleOnRail("core.runtime-context") ? detailsButton : null}
+                    {!moduleOnRail("core.approvals") && approvalModule?.effectiveVisible
+                      ? approvalsPanel
+                      : null}
                   </Stack>
                 ) : null}
                 <Panel
@@ -769,13 +814,20 @@ export function createRuntimeClientShell(
                   )}
                 </Panel>
               </Stack>
-              {sidebarVisible && runtimeModule?.preference.side === "right" ? (
+              {rails.right > 0 ? (
                 <Stack
                   direction="column"
-                  style={{ layout: { width: { kind: "cells", value: 20 } } }}
+                  style={{ layout: { width: { kind: "cells", value: rails.right } } }}
                 >
-                  {contextModule}
-                  {approvalsPanel}
+                  {modules
+                    .filter(
+                      (module) => module.effectiveVisible && module.preference.side === "right",
+                    )
+                    .map((module) =>
+                      module.definition.key === "core.runtime-context"
+                        ? contextModule
+                        : railApprovals,
+                    )}
                 </Stack>
               ) : null}
             </Stack>

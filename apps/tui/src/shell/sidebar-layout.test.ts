@@ -1,8 +1,12 @@
 import { expect, it } from "vitest";
 import { CORE_SIDEBAR_MODULES, selectSidebarModules } from "./sidebar-layout.ts";
 
+const runtimeCatalogue = CORE_SIDEBAR_MODULES.filter(
+  (module) => module.key === "core.runtime-context",
+);
+
 it("sidebar module selection preserves actual defaults and applies explicit visibility side and expansion", () => {
-  expect(selectSidebarModules(undefined)).toEqual([
+  expect(selectSidebarModules(undefined, runtimeCatalogue)).toEqual([
     {
       definition: {
         key: "core.runtime-context",
@@ -24,15 +28,18 @@ it("sidebar module selection preserves actual defaults and applies explicit visi
   ]);
 
   expect(
-    selectSidebarModules([
-      {
-        key: "core.runtime-context",
-        visible: false,
-        side: "right",
-        position: 2,
-        expanded: false,
-      },
-    ]),
+    selectSidebarModules(
+      [
+        {
+          key: "core.runtime-context",
+          visible: false,
+          side: "right",
+          position: 2,
+          expanded: false,
+        },
+      ],
+      runtimeCatalogue,
+    ),
   ).toEqual([
     {
       definition: {
@@ -64,7 +71,7 @@ it("sidebar module selection orders eligible registered modules without inventin
     defaultExpanded: false,
     available: false,
   } as const;
-  const catalogue = [...CORE_SIDEBAR_MODULES, secondaryModule];
+  const catalogue = [...runtimeCatalogue, secondaryModule];
 
   const sideOrdered = selectSidebarModules(
     [
@@ -149,16 +156,19 @@ it("sidebar module selection isolates input and output values and ignores unregi
     position: 7,
     expanded: false,
   };
-  const selections = selectSidebarModules([
-    preference,
-    {
-      key: "unregistered.module",
-      visible: true,
-      side: "left",
-      position: 0,
-      expanded: true,
-    },
-  ]);
+  const selections = selectSidebarModules(
+    [
+      preference,
+      {
+        key: "unregistered.module",
+        visible: true,
+        side: "left",
+        position: 0,
+        expanded: true,
+      },
+    ],
+    runtimeCatalogue,
+  );
   const [selection] = selections;
 
   expect(selections).toHaveLength(1);
@@ -174,4 +184,21 @@ it("sidebar module selection isolates input and output values and ignores unregi
 
   preference.visible = false;
   expect(selection?.preference.visible).toBe(true);
+});
+
+it("keeps both core modules on one rail until the user explicitly separates their contents", () => {
+  const defaults = selectSidebarModules(undefined);
+  expect(defaults.map(({ preference }) => [preference.key, preference.side])).toEqual([
+    ["core.runtime-context", "left"],
+    ["core.approvals", "left"],
+  ]);
+  const moved = selectSidebarModules([
+    { key: "core.runtime-context", visible: true, side: "right", expanded: true, position: 0 },
+  ]);
+  expect(moved.every(({ preference }) => preference.side === "right")).toBe(true);
+  const split = selectSidebarModules([
+    { key: "core.runtime-context", visible: true, side: "left", expanded: true, position: 0 },
+    { key: "core.approvals", visible: true, side: "right", expanded: true, position: 0 },
+  ]);
+  expect(split.map(({ preference }) => preference.side)).toEqual(["left", "right"]);
 });

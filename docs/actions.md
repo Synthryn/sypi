@@ -231,7 +231,8 @@ pages instead.
 | Recover draft           | Open profile editor; Read back draft (after an uncertain write)                                                                                                                                            | K             | P            | K                | P               |
 | Settings navigation     | Search profile settings → Search fields → matching field → Show section; Models; MCP preferences; Permissions → Grants; Context settings; section toggles                                                  | K             | P            | K                | P               |
 | Appearance              | Theme/preset; individual color fields; contrast/text display; context/usage indicators; preview; Save ALL profile changes                                                                                  | K             | P            | K                | P               |
-| Sidebar layout          | Sidebar layout → Runtime context: show/hide, left/right, expand/collapse, reset local override → Close sidebar layout → Save ALL profile changes                                                           | K             | P            | K                | P               |
+| Sidebar layout          | Sidebar layout → Runtime context / Edit Approval summary: show/hide, left/right, order, expand/collapse, reset local override → Close sidebar layout → Save ALL profile changes                            | K             | P            | K                | P               |
+| Workspace rails         | Sidebar layout → Workspace rails → Edit left/right rail → Collapse/Restore, Narrower/Wider → Close workspace rails → Close sidebar layout → Save ALL profile changes                                       | K             | P            | K                | P               |
 | Inheritance             | Section source ID → Follow / Freeze / Detach / Inherit; source-order controls; conflict resolution; effective provenance                                                                                   | K             | P            | K                | P               |
 | Provider references     | Credential reference / Model reference; configured binding selection; clear local references; inherited/local detail toggle                                                                                | K             | P            | K                | P               |
 | Instructions and Skills | Edit instructions; follow/freeze/detach/inherit sources; Skill choices; Preview composed instructions → scroll → Back to instructions                                                                      | K             | P            | K                | P               |
@@ -242,8 +243,19 @@ pages instead.
 Saved layout changes preserve the focused message draft, including its caret and
 selection. After a successful current-profile preference load, the saved sidebar
 refreshes independently; a refused sidebar read never replaces the conversation.
-Only Runtime context is currently configurable. Rail-width editing and additional
-module kinds are not available in this editor.
+Both core modules default to one rail; their side/order/visibility and each rail's
+collapsed state and requested width persist in the guarded private profile layout.
+The six `profile.sidebar.rail.{left,right}.{toggle,narrower,wider}` actions use
+normal focused-button Enter/Space and pointer activation. The selector routes are
+`profile.sidebar.module`, `profile.sidebar.rails.open`, `.side` and `.close`.
+No drag gesture or new global shortcut is required. Widths are 16–40 cells; Full
+keeps 40 content columns, auto-collapsing below 60 columns (68 Comfortable) or
+20 rows, and collapsing the right rail first when both minimum rails cannot fit.
+See [Workspace rails](keyboard.md#workspace-rails) for restore and narrow-width
+behavior. These new rail routes still require native keyboard/pointer qualification
+at 40×16, 60×24 and wide two-rail sizes; the pure allocation cases are separate.
+Extension top/bottom/side slots compose around this surface; `main-replacement`
+bypasses core rails while the independent host controls remain available.
 
 ## Providers, MCP, approvals and packages
 

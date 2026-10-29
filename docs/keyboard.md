@@ -155,6 +155,35 @@ replaced registrations must be selected again before editing. Hiding a layout
 never uninstalls its package or grants authority. The JSON control remains for
 advanced placement; independent rail sizing is separate.
 
+### Workspace rails
+
+Open **Profiles → Sidebar layout → Workspace rails**. Tab/Shift+Tab selects a
+control; Enter/Space activates it, or click it. **Edit right rail** / **Edit left
+rail** selects the independent rail. **Collapse/Restore left/right rail** retains
+its contents and requested width. **Narrower/Wider left/right rail** changes the
+requested width by one cell (16–40 cells, default 20). Close the nested dialogs,
+then **Save ALL profile changes** to persist; Discard restores the saved layout.
+Escape closes Workspace rails before Sidebar layout, never cancelling work behind it.
+
+The sidebar editor switches between **Runtime context** and **Approval summary**
+with **Edit Approval summary** / **Edit Runtime context**. Its module menu changes
+visibility, side, order and expansion independently. Both default to one left rail;
+old layouts keep both on their existing side until explicitly moved.
+
+Full reserves at least 40 columns for conversation/composer and host approval
+surfaces whenever the terminal itself is at least 40 columns wide. Rails shrink
+before that space does. Below 60 columns (68 with Comfortable spacing), or below
+20 rows, both auto-collapse into the existing compact view. If two 16-cell rails
+cannot fit alongside those 40 columns, the right rail auto-collapses first.
+Empty rails consume no space. Resizing back restores saved widths and visibility,
+not explicitly collapsed rails; no resize edits preferences, draft or session state.
+The documented narrow qualification target is 40×16; smaller terminals cannot
+provide the 40-column minimum. Minimal keeps its compact presentation.
+
+Plugin top/bottom/side regions continue to compose around the session surface;
+a `main-replacement` layout bypasses core rails and retains the independent host
+approval/Stop/Restore controls. Restoring core reuses the saved rail preferences.
+
 The Context section and **Context follow source ID** search result show the
 current draft's actual source: live follow, frozen snapshot or local/configured.
 Typing a different source ID is only a requested target until **Context follow**

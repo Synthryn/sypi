@@ -32,6 +32,14 @@ export const CORE_SIDEBAR_MODULES: readonly SidebarModuleDefinition[] = Object.f
     defaultExpanded: true,
     available: true,
   }),
+  Object.freeze<SidebarModuleDefinition>({
+    key: "core.approvals",
+    title: "Approval summary",
+    defaultSide: "left",
+    defaultPosition: 1,
+    defaultExpanded: true,
+    available: true,
+  }),
 ]);
 
 /** `undefined` means no preferences; callers must handle unreadable saved data. */
@@ -49,7 +57,11 @@ export function selectSidebarModules(
           ? {
               key: definition.key,
               visible: true,
-              side: definition.defaultSide,
+              side:
+                definition.key === "core.approvals"
+                  ? (preferences?.find((entry) => entry.key === "core.runtime-context")?.side ??
+                    definition.defaultSide)
+                  : definition.defaultSide,
               position: definition.defaultPosition,
               expanded: definition.defaultExpanded,
             }

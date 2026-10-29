@@ -133,6 +133,7 @@ export function createProfileEditorPeer(
       else
         local["sidebar"] = {
           version: sidebar.version,
+          ...(sidebar.rails === undefined ? {} : { rails: structuredClone(sidebar.rails) }),
           modules: sidebar.modules.map((module) => ({ ...module })),
         };
       try {
