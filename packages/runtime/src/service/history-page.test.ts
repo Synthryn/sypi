@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
+import { openSessionViewStore } from "../storage/session-views.ts";
 
 it("pages canonical history backwards with bounded Unicode parts and no producer calls", async () => {
   const f = await recordedServiceFixture("history-page", "client.session.history.page");
@@ -110,6 +111,55 @@ it("pages canonical history backwards with bounded Unicode parts and no producer
       "older history unavailable",
     );
     expect((await read(f.identity, profileId, undefined, 3)).entries).toEqual(first.entries);
+  } finally {
+    await f.close();
+  }
+});
+
+it("marks only canonical captured messages as initial paging anchors", async () => {
+  const f = await recordedServiceFixture("history-status-anchor", "client.session.history.page");
+  try {
+    const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
+    const views = openSessionViewStore(f);
+    for (const submissionId of ["status-only", "canonical"]) {
+      const scope = { identity: f.identity, profileId, clientId: "private-user", submissionId };
+      await f.journal.admit({ scope, payload: null });
+      if (submissionId === "canonical") {
+        await f.journal.conversation.appendRecord({
+          ...scope,
+          recordId: "user",
+          kind: "user-message",
+          content: { text: "question" },
+        });
+        await f.journal.conversation.appendRecord({
+          ...scope,
+          recordId: "assistant",
+          kind: "assistant-message",
+          content: { text: "answer" },
+          provider: { providerId: "offline-provider", accountBindingId: "offline-account" },
+        });
+      }
+      const journal = await f.journal.readSubmission(scope);
+      if (!journal) throw new Error("missing admitted submission");
+      views.saveSessionView({
+        ...scope,
+        sequence: journal.admissionSequence,
+        status: "stopped",
+        journal,
+      });
+    }
+    await f.peer.selectProfile(profileId);
+    const transcript = (await f.peer.openWorkspace()).runtime.transcript;
+    expect(transcript.find((entry) => entry.id === "assistant-status-only")).toMatchObject({
+      content: "Stopped before any reply",
+    });
+    expect(
+      transcript.find((entry) => entry.id === "assistant-status-only")?.canonicalMessage,
+    ).toBeUndefined();
+    expect(transcript.filter((entry) => entry.canonicalMessage).map((entry) => entry.id)).toEqual([
+      "user-canonical",
+      "assistant-canonical",
+    ]);
   } finally {
     await f.close();
   }

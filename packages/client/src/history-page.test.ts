@@ -56,3 +56,51 @@ it("validates history response identity, cursor, bounds and correlation", async 
     "invalid history selection",
   );
 });
+
+it("retains canonical message metadata without treating saved status rows as anchors", async () => {
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "profile" };
+  const entries = [
+    {
+      id: "assistant-stopped",
+      kind: "assistant",
+      status: "cancelled",
+      title: "assistant",
+      content: "Stopped before any reply",
+    },
+    {
+      id: "user-saved",
+      kind: "user",
+      status: "completed",
+      title: "you",
+      content: "question",
+      canonicalMessage: true,
+    },
+    {
+      id: "assistant-saved",
+      kind: "assistant",
+      status: "completed",
+      title: "assistant",
+      content: "answer",
+      canonicalMessage: true,
+    },
+  ];
+  const workspace = {
+    frame: `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" }, recent: [] })}\n`,
+    profile: { id: "profile", label: "Work" },
+    profiles: [{ id: "profile", label: "Work", revision: "saved:1" }],
+    providerLabel: "Offline",
+    nextDestination: {
+      profileId: "profile",
+      status: "configured",
+      family: "responses",
+      model: "offline",
+    },
+    transcript: entries,
+  };
+  const { peer, response } = scriptedRemotePeer(workspace);
+  expect((await peer.openWorkspace()).runtime.transcript).toEqual(entries);
+  response.result = { ...workspace, transcript: [{ ...entries[0], canonicalMessage: "yes" }] };
+  await expect(peer.openWorkspace()).rejects.toThrow(
+    "private runtime returned invalid canonical message metadata",
+  );
+});

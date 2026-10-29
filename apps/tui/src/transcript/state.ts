@@ -103,9 +103,7 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
       const beforeMessageId =
         request.cursor === undefined
           ? snapshot.transcript.find(
-              (entry) =>
-                (entry.kind === "user" || entry.kind === "assistant") &&
-                historyMessageIdentifier(entry.id),
+              (entry) => entry.canonicalMessage === true && historyMessageIdentifier(entry.id),
             )?.id
           : undefined;
       const page = await loadHistory(identity, profileId, request.cursor, 8, beforeMessageId);

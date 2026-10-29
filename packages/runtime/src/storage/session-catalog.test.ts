@@ -60,6 +60,7 @@ it("session metadata upgrades version seven without changing execution or conver
     let records: Record<string, SQLOutputValue>[];
     try {
       // The seven-format fixture retains the unchanged execution/conversation schema and real rows.
+      old.exec("DROP INDEX conversation_records_display_sequence_v9");
       old.exec(
         "DROP TABLE session_catalogue_v1; DELETE FROM journal_meta WHERE key = 'session_catalogue_revision'; UPDATE journal_meta SET value = 'journal-candidate-v7-child-work' WHERE key = 'format'",
       );
@@ -112,7 +113,7 @@ it("session metadata upgrades version seven without changing execution or conver
       const format = upgraded
         .prepare("SELECT value FROM journal_meta WHERE key = 'format'")
         .get()?.["value"];
-      expect(assertJournalSchemaVersion(format)).toBe(8);
+      expect(assertJournalSchemaVersion(format)).toBe(9);
       expect(() => assertJournalSchemaVersion(format, 7)).toThrow(Error);
       expect(
         upgraded.prepare("SELECT * FROM conversation_records_v1 ORDER BY sequence").all(),

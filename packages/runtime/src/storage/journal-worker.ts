@@ -80,7 +80,9 @@ const CONVERSATION_FORMAT = "conversation-records-v1";
 const MAX_SEQUENCE_DIGITS = 128;
 export const MAX_JOURNAL_DISCOVERY_RESULTS = 64;
 const CATALOG_FORMAT = "journal-candidate-v8-session-catalogue";
-const JOURNAL_SCHEMA_VERSION = 8;
+const HISTORY_FORMAT = "journal-candidate-v9-history-paging";
+const JOURNAL_SCHEMA_VERSION = 9;
+const HISTORY_INDEX = "conversation_records_display_sequence_v9";
 const LATEST_ADMISSION_INDEX = "journal_submissions_session_latest_v1";
 
 /** Reuse journal_meta's format gate: binary rollback never authorizes a store downgrade. */
@@ -105,7 +107,9 @@ export function assertJournalSchemaVersion(
                   ? 7
                   : format === CATALOG_FORMAT
                     ? 8
-                    : undefined;
+                    : format === HISTORY_FORMAT
+                      ? 9
+                      : undefined;
   if (version === undefined || version > supported)
     throw new Error(
       `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
@@ -119,7 +123,7 @@ export function upgradeJournalSchema(database: Database): void {
       | { value: string }
       | undefined;
     const version = assertJournalSchemaVersion(row?.value);
-    if (version === 8) return;
+    if (version === JOURNAL_SCHEMA_VERSION) return;
     if (version === 1)
       database.exec(`CREATE INDEX ${LATEST_ADMISSION_INDEX} ON journal_submissions(
       runtime_id, history_id, client_id, session_id,
@@ -156,8 +160,13 @@ export function upgradeJournalSchema(database: Database): void {
     if (version < 5) createGrantSettingsSchema(database);
     if (version < 6) createCompactionSchema(database);
     if (version < 7) createChildSchema(database);
-    createSessionCatalogSchema(database);
-    database.exec(`UPDATE journal_meta SET value = '${CATALOG_FORMAT}' WHERE key = 'format'`);
+    if (version < 8) createSessionCatalogSchema(database);
+    // A scalar key lets SQLite seek past equal-width sequences; expression tuples do not.
+    database.exec(`CREATE INDEX ${HISTORY_INDEX}
+      ON conversation_records_v1(runtime_id, history_id, session_id, profile_id,
+        (printf('%03d', length(sequence)) || sequence))
+      WHERE kind IN ('user-message', 'assistant-message')`);
+    database.exec(`UPDATE journal_meta SET value = '${HISTORY_FORMAT}' WHERE key = 'format'`);
   });
 }
 
@@ -1747,7 +1756,7 @@ function readConversationAdmissionsPage(
   };
 }
 
-function readConversationHistoryPage(
+export function readConversationHistoryPage(
   database: Database,
   command: Extract<JournalCommand, { type: "conversation-history-page" }>,
 ): HistoryRead {
@@ -1798,20 +1807,17 @@ function readConversationHistoryPage(
        AND admission.submission_id = canonical.submission_id
      WHERE records.runtime_id = ? AND records.history_id = ? AND records.session_id = ?
        AND records.profile_id = ? AND records.kind IN ('user-message', 'assistant-message')
-       AND (? IS NULL OR (length(records.sequence), records.sequence) < (?, ?)
-         OR (? IS NOT NULL AND records.sequence = ?))
-     ORDER BY length(records.sequence) DESC, records.sequence DESC LIMIT ?`,
+       ${before === null ? "" : `AND (printf('%03d', length(records.sequence)) || records.sequence) ${before.end === null ? "<" : "<="} ?`}
+     ORDER BY (printf('%03d', length(records.sequence)) || records.sequence) DESC LIMIT ?`,
     )
     .all(
       identity.runtimeId,
       identity.historyId,
       identity.sessionId,
       profileId,
-      before?.sequence ?? null,
-      before?.sequence.length ?? 0,
-      before?.sequence ?? "0",
-      before?.end ?? null,
-      before?.sequence ?? "0",
+      ...(before === null
+        ? []
+        : [`${String(before.sequence.length).padStart(3, "0")}${before.sequence}`]),
       limit + 1,
     ) as {
     sequence: string;
@@ -2838,7 +2844,7 @@ async function openDatabase(
       ...COMPACTION_SCHEMA_OBJECTS,
       ...CHILD_SCHEMA_OBJECTS,
     ]);
-    const catalogSchema = isExactSchema(objects, [
+    const catalogSchemaObjects = [
       ...currentConversationSchemaObjects,
       LATEST_ADMISSION_INDEX,
       "journal_queue_v3",
@@ -2849,7 +2855,9 @@ async function openDatabase(
       ...COMPACTION_SCHEMA_OBJECTS,
       ...CHILD_SCHEMA_OBJECTS,
       ...SESSION_CATALOG_SCHEMA_OBJECTS,
-    ]);
+    ];
+    const catalogSchema = isExactSchema(objects, catalogSchemaObjects);
+    const historySchema = isExactSchema(objects, [...catalogSchemaObjects, HISTORY_INDEX]);
     if (objects.length === 0) {
       const mode = database.prepare("PRAGMA journal_mode = WAL").get() as
         | { readonly journal_mode: string }
@@ -2914,7 +2922,8 @@ async function openDatabase(
         !settingsSchema &&
         !compactionSchema &&
         !childSchema &&
-        !catalogSchema
+        !catalogSchema &&
+        !historySchema
       ) {
         throw new Error(
           "unsupported SQLite journal schema; refusing implicit migration or downgrade",
@@ -2933,7 +2942,8 @@ async function openDatabase(
         (schemaVersion === 5) !== settingsSchema ||
         (schemaVersion === 6) !== compactionSchema ||
         (schemaVersion === 7) !== childSchema ||
-        (schemaVersion === 8) !== catalogSchema
+        (schemaVersion === 8) !== catalogSchema ||
+        (schemaVersion === 9) !== historySchema
       )
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");

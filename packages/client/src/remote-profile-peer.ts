@@ -1136,6 +1136,9 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
         (!record(original) || !text(original["submissionId"]) || !text(original["effectId"]))
       )
         throw new Error("private runtime returned an invalid original reference");
+      const canonicalMessage = entry["canonicalMessage"];
+      if (canonicalMessage !== undefined && canonicalMessage !== true)
+        throw new Error("private runtime returned invalid canonical message metadata");
       if (entry["kind"] === "user") {
         if (status !== "completed")
           throw new Error("private runtime returned an invalid transcript status");
@@ -1145,6 +1148,7 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
           status: "completed" as const,
           title: entry["title"],
           content: entry["content"],
+          ...(canonicalMessage === true ? { canonicalMessage: true as const } : {}),
         };
       }
       return {
@@ -1153,6 +1157,7 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
         status: status as "completed" | "failed" | "cancelled" | "unknown",
         title: entry["title"],
         content: entry["content"],
+        ...(canonicalMessage === true ? { canonicalMessage: true as const } : {}),
         ...(record(original)
           ? {
               original: {

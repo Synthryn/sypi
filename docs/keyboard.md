@@ -114,6 +114,9 @@ modal-first, targeted Stop behavior.
 
 **Earlier entries** at the top, or **Load older history** (Tab then Enter/Space),
 loads a bounded page of saved conversation text for the current profile/session.
+The initial boundary uses canonical saved-message metadata, not synthesized run
+status rows. Saved-message paging seeks a display-only index, so tool-result
+volume does not increase the rows examined per page.
 The selected entry stays anchored while older entries are prepended. Only three
 history pages (eight text parts of at most 4096 bytes each per page) retain text;
 **Later entries** refetches evicted newer pages, and **Live** returns directly to

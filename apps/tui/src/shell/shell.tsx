@@ -54,7 +54,10 @@ export type RuntimeTranscriptEntry = (
       readonly title?: string;
       readonly content: string;
     }
-) & { readonly original?: { readonly submissionId: string; readonly effectId: string } };
+) & {
+  readonly canonicalMessage?: true;
+  readonly original?: { readonly submissionId: string; readonly effectId: string };
+};
 
 export interface RuntimeClientSnapshot {
   readonly connection: "connected" | "disconnected";

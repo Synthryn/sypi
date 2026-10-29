@@ -118,3 +118,42 @@ it("reports unavailable history and keeps captured content usable", async () => 
   expect(state.read(80, 24).message).toContain("Older history unavailable");
   expect(state.read(80, 24).entries[0]?.content).toBe("live text");
 });
+
+it("pages past a status-only first entry using the oldest canonical captured message", async () => {
+  for (const canonical of [false, true]) {
+    const initial = snapshot();
+    const state = createTranscriptState(
+      {
+        ...initial,
+        transcript: [
+          {
+            id: "assistant-stopped",
+            kind: "assistant",
+            status: "cancelled",
+            content: "Stopped before any reply",
+          },
+          ...(canonical
+            ? [
+                {
+                  id: "user-saved",
+                  kind: "user" as const,
+                  status: "completed" as const,
+                  content: "saved question",
+                  canonicalMessage: true as const,
+                },
+              ]
+            : []),
+        ],
+      },
+      () => {},
+    );
+    state.setHistoryLoader(async (_identity, _profile, _cursor, _limit, beforeMessageId) => {
+      expect(beforeMessageId).toBe(canonical ? "user-saved" : undefined);
+      if (beforeMessageId === "assistant-stopped") throw new Error("history anchor unavailable");
+      return page(0);
+    });
+    await Promise.resolve(state.actions["transcript.older.0"]?.());
+    expect(state.read(80, 24).total).toBe(canonical ? 10 : 9);
+    expect(state.read(80, 24).message).not.toContain("Older history unavailable");
+  }
+});

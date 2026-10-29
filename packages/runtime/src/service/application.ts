@@ -488,6 +488,7 @@ export interface PrivateRuntimeSnapshot {
     readonly title: string;
     readonly content: string;
     readonly original?: { readonly submissionId: string; readonly effectId: string };
+    readonly canonicalMessage?: true;
   }[];
   readonly providerLabel: string;
   readonly nextDestination: PrivateNextDestination;
@@ -1424,6 +1425,7 @@ function visibleTranscriptEntries(
     submissionId: view.submissionId,
     entry: {
       id: `assistant-${view.submissionId}`,
+      ...(assistantText?.has(assistantDisplayKey(view)) ? { canonicalMessage: true as const } : {}),
       kind: "assistant" as const,
       status:
         view.status === "completed"
@@ -1502,6 +1504,7 @@ function transcript(
       : [
           {
             id: `user-${scope.submissionId}`,
+            canonicalMessage: true as const,
             kind: "user" as const,
             status: "completed" as const,
             title: "you",
