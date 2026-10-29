@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync as SqliteDatabase, DatabaseSync as QueueDatabase } from "node:sqlite";
+import { setImmediate as yieldToCheckpoint } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { expect, it, vi } from "vitest";
@@ -1681,26 +1682,47 @@ it("reopens consistently after interrupting a reader-blocked WAL checkpoint", as
 const database = new DatabaseSync(${JSON.stringify(databasePath)});
 database.exec("PRAGMA busy_timeout = 10000");
 process.stdout.write("checkpoint-start\\n");
-database.prepare("PRAGMA wal_checkpoint(RESTART)").get();
-process.stdout.write("checkpoint-finished\\n");
+const status = database.prepare("PRAGMA wal_checkpoint(RESTART)").get();
+process.stdout.write("checkpoint-finished " + JSON.stringify(status) + "\\n");
 database.close();
 `,
     );
     child = spawn(process.execPath, [childPath], { stdio: ["ignore", "pipe", "pipe"] });
     const closed = once(child, "close");
-    const stdout = child.stdout;
-    if (!stdout) throw new Error("missing checkpoint pipe");
-    await once(stdout, "data");
-    // SQLITE_BUSY here identifies another live checkpointer, not the held reader.
-    let checkpointBusy = false;
-    for (let attempt = 0; attempt < 100; attempt++) {
-      const status = observer.prepare("PRAGMA wal_checkpoint(PASSIVE)").get();
-      if (status?.["busy"] === 1) {
-        checkpointBusy = true;
-        break;
-      }
-    }
-    expect(checkpointBusy).toBe(true);
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr?.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    let status;
+    const deadline = performance.now() + 2000;
+    // The start message precedes lock acquisition. Only BUSY proves checkpoint ownership.
+    do {
+      await yieldToCheckpoint();
+      status = observer.prepare("PRAGMA wal_checkpoint(PASSIVE)").get();
+    } while (
+      (status?.["busy"] !== 1 || !stdout.includes("checkpoint-start\n")) &&
+      child.exitCode === null &&
+      child.signalCode === null &&
+      !stdout.includes("checkpoint-finished") &&
+      performance.now() < deadline
+    );
+    expect(
+      {
+        status,
+        stdout,
+        stderr,
+      },
+      "child must own the checkpoint lock before interruption",
+    ).toMatchObject({
+      status: { busy: 1 },
+      stdout: "checkpoint-start\n",
+    });
     expect(child.kill("SIGKILL")).toBe(true);
     expect(await closed).toEqual([null, "SIGKILL"]);
     reader.exec("ROLLBACK");
