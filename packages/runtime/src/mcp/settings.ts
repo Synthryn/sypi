@@ -23,6 +23,8 @@ export interface McpServerSetting {
   readonly id: string;
   readonly name: string;
   readonly enabled: boolean;
+  /** Explicit user command names (without slash) mapped to server prompt names. */
+  readonly promptCommands?: Readonly<Record<string, string>>;
   readonly transport:
     | {
         readonly kind: "stdio";
@@ -92,7 +94,19 @@ function identity(value: unknown): string {
 }
 export function parseMcpServerSetting(value: unknown): McpServerSetting {
   const input = object(value);
-  keys(input, ["id", "name", "enabled", "transport"]);
+  keys(input, ["id", "name", "enabled", "transport", "promptCommands"]);
+  let promptCommands: Readonly<Record<string, string>> | undefined;
+  if (input["promptCommands"] !== undefined) {
+    const entries = Object.entries(object(input["promptCommands"]));
+    if (entries.length > 32) throw new TypeError("too many MCP prompt commands");
+    const commands: Record<string, string> = Object.create(null);
+    for (const [command, prompt] of entries) {
+      if (!/^[a-z][a-z0-9_-]{0,63}$/u.test(command))
+        throw new TypeError("invalid MCP prompt command");
+      commands[command] = text(prompt);
+    }
+    promptCommands = Object.freeze(commands);
+  }
   const id = identity(input["id"]);
   const name = text(input["name"]);
   if (typeof input["enabled"] !== "boolean") throw new TypeError("MCP enabled must be boolean");
@@ -114,6 +128,7 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
       id,
       name,
       enabled: input["enabled"],
+      ...(promptCommands === undefined ? {} : { promptCommands }),
       transport: Object.freeze({
         kind: "stdio",
         command,
@@ -135,6 +150,7 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
     id,
     name,
     enabled: input["enabled"],
+    ...(promptCommands === undefined ? {} : { promptCommands }),
     transport: Object.freeze({
       kind: "remote",
       url,
@@ -223,6 +239,8 @@ export class McpSettingsStore {
   }
   set(target: McpSettingsTarget, expectedRevision: number, value: unknown): McpSettingsMutation {
     const server = parseMcpServerSetting(value);
+    if (target.scope !== "profile" && Object.keys(server.promptCommands ?? {}).length)
+      throw new TypeError("MCP prompt commands require profile settings");
     return this.#change(target, expectedRevision, server.id, server);
   }
   clear(

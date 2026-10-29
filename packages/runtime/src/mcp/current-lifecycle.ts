@@ -37,6 +37,8 @@ const LOGGING_LEVELS = new Set([
 export interface CurrentMcpTransport {
   send(frame: Uint8Array): Promise<void>;
   receive(): Promise<Uint8Array>;
+  /** Opens the legacy HTTP notification channel after capability negotiation. */
+  listen?(): Promise<void>;
   close(): void;
 }
 

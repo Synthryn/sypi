@@ -50,6 +50,11 @@ export interface McpSettingsEditor {
   readonly source: SytuiControllerSource<null>;
   readonly actions: Readonly<Record<string, Action>>;
   getActionOrigins(): readonly Readonly<{ commandId: string; nodeId: string }>[];
+  invokePromptCommand(
+    serverId: string,
+    command: string,
+    argumentsValue: Readonly<Record<string, string>>,
+  ): Promise<void>;
   reopen(): void;
   invalidate(): void;
   dispose(): void;
@@ -81,6 +86,7 @@ export function createMcpSettingsEditor(options: {
   readonly onClose: () => void;
   readonly invokerId: string;
   readonly renderTaskControls?: (columns: number) => UIElement;
+  readonly onPromptInput?: (text: string) => void;
 }): McpSettingsEditor {
   let captured = { ...options.getIdentity() };
   let settings: EffectiveMcpSettings | undefined;
@@ -99,6 +105,8 @@ export function createMcpSettingsEditor(options: {
   let contextGeneration = 0;
   let contextHistory: McpContextHistory | undefined;
   const serverId = new TextInputController({ maxLength: 128 });
+  const promptCommands = new TextInputController({ maxLength: 8192 });
+  promptCommands.setValue("{}");
   let bearerToken = replaceBearerTokenController();
   let bearerTokenGeneration = 0;
   let credentialStored: boolean | undefined;
@@ -173,6 +181,7 @@ export function createMcpSettingsEditor(options: {
         if (contextView === view) closeContext();
       },
       ...(options.renderTaskControls ? { renderTaskControls: options.renderTaskControls } : {}),
+      ...(options.onPromptInput ? { onPromptInput: options.onPromptInput } : {}),
     });
     contextView = view;
     unsubscribeContext = view.source.subscribe(() => app.invalidate());
@@ -229,6 +238,9 @@ export function createMcpSettingsEditor(options: {
     settings = next;
     protocolVersion = undefined;
     enabled = settings?.servers[serverId.snapshot.value]?.definition.enabled ?? false;
+    promptCommands.setValue(
+      JSON.stringify(settings?.servers[serverId.snapshot.value]?.definition.promptCommands ?? {}),
+    );
     updateRows();
   }
   function clearToken(): void {
@@ -514,6 +526,12 @@ export function createMcpSettingsEditor(options: {
                 />
               }
             </Stack>
+            <Input
+              label="Prompt commands JSON (profile only)"
+              controller={promptCommands}
+              disabled={!available() || busy || scope !== "profile"}
+              style={controlStyle}
+            />
             {options.credentials && supportsBearerToken(selected?.definition.transport) && (
               <Stack direction="column" gap={0}>
                 <Text>{`Token origin: ${selected?.definition.transport.kind === "remote" ? new URL(selected.definition.transport.url).origin : ""}`}</Text>
@@ -650,7 +668,7 @@ export function createMcpSettingsEditor(options: {
   });
   const source = createControllerSource({
     source: app,
-    controllers: { serverId, selection },
+    controllers: { serverId, selection, promptCommands },
   });
   let unsubscribeBearerToken = bearerToken.subscribe(() => app.invalidate());
   const unsubscribe = serverId.subscribe(() => {
@@ -659,6 +677,9 @@ export function createMcpSettingsEditor(options: {
     if (contextView) closeContext();
     protocolVersion = undefined;
     enabled = settings?.servers[serverId.snapshot.value]?.definition.enabled ?? false;
+    promptCommands.setValue(
+      JSON.stringify(settings?.servers[serverId.snapshot.value]?.definition.promptCommands ?? {}),
+    );
     updateRows();
     app.invalidate();
   });
@@ -682,6 +703,24 @@ export function createMcpSettingsEditor(options: {
     const targetScope = scope;
     const targetEnabled = enabled;
     const targetProtocol = protocolVersion;
+    let mappedCommands: Readonly<Record<string, string>> | undefined;
+    if (operation === "save" && targetScope === "profile") {
+      try {
+        const value: unknown = JSON.parse(promptCommands.snapshot.value);
+        if (
+          !value ||
+          typeof value !== "object" ||
+          Array.isArray(value) ||
+          Object.values(value).some((prompt) => typeof prompt !== "string")
+        )
+          throw new Error("invalid commands");
+        mappedCommands = value as Readonly<Record<string, string>>;
+      } catch {
+        status = "Prompt commands require a JSON object of command names to prompt names";
+        app.invalidate();
+        return;
+      }
+    }
     busy = true;
     app.invalidate();
     try {
@@ -695,6 +734,7 @@ export function createMcpSettingsEditor(options: {
                 {
                   ...definition,
                   enabled: targetEnabled,
+                  ...(mappedCommands === undefined ? {} : { promptCommands: mappedCommands }),
                   ...(targetProtocol === undefined
                     ? {}
                     : {
@@ -923,6 +963,18 @@ export function createMcpSettingsEditor(options: {
     actions,
     getActionOrigins: () => actionOrigins,
     reopen,
+    async invokePromptCommand(id, command, argumentsValue) {
+      await run("refresh");
+      if (!available() || busy) return;
+      serverId.setValue(id);
+      openContext();
+      if (!contextView) {
+        status = "Prompt command unavailable · Connect the enabled server explicitly";
+        app.invalidate();
+        return;
+      }
+      await contextView.invokePromptCommand(command, argumentsValue);
+    },
     invalidate: () => {
       if (disposed || closed) return;
       reconcile();
@@ -937,6 +989,7 @@ export function createMcpSettingsEditor(options: {
       unsubscribeBearerToken();
       source.dispose();
       serverId.dispose();
+      promptCommands.dispose();
       selection.dispose();
       bearerToken.dispose();
     },

@@ -6260,11 +6260,17 @@ export async function startPrivateRuntimeApplication(
             });
           let selected: SelectedMcpContext;
           try {
-            selected = mcpConnections.selectContext(
-              request.profileId,
-              request.serverId,
-              request.reference,
-            );
+            selected = request.reference.startsWith("command:")
+              ? await mcpConnections.selectPromptCommand(
+                  request.profileId,
+                  request.serverId,
+                  request.reference.slice(8),
+                )
+              : mcpConnections.selectContext(
+                  request.profileId,
+                  request.serverId,
+                  request.reference,
+                );
           } catch {
             return response(call, {
               status: "unavailable",

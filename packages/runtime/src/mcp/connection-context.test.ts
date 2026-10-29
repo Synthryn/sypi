@@ -10,12 +10,18 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import { McpConnectionRuntime } from "./connection-runtime.ts";
 import { McpSettingsStore, resolveEffectiveMcpSettings } from "./settings.ts";
 
-async function configured(contextReply: NonNullable<RevisionPeerOptions["contextReply"]>) {
+async function configured(
+  contextReply: NonNullable<RevisionPeerOptions["contextReply"]>,
+  capabilities: ControlObject = {
+    resources: { listChanged: true },
+    prompts: { listChanged: true },
+  },
+) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-context-"));
   const workspace = join(root, "workspace");
   mkdirSync(workspace, { mode: 0o700 });
   const peer = await httpRevisionFixture("2026-07-28", {
-    capabilities: { resources: { listChanged: true }, prompts: { listChanged: true } },
+    capabilities,
     contextReply,
     requireClientInfo: true,
     omitResultType: true,
@@ -136,8 +142,10 @@ it("current HTTP context selection supports resource and prompt only servers wit
     });
     expect(f.peer.messages.map((message) => (message as ControlObject)["method"])).toEqual([
       "server/discover",
+      "subscriptions/listen",
       "resources/list",
       "prompts/list",
+      "subscriptions/listen",
       "resources/read",
       "prompts/get",
     ]);
@@ -197,6 +205,90 @@ it("current HTTP context completion rejects input-required and remains explicitl
       value: { contents: [{ text: "explicit completed read" }] },
     });
     expect(reads).toBe(2);
+  } finally {
+    await f.close();
+  }
+}, 6000);
+
+it("explicit profile prompt mappings require invocation consent and never auto expand", async () => {
+  let gets = 0;
+  let receivedArguments: ControlValue | undefined;
+  const f = await configured((message) => {
+    const metadata = listed(message);
+    if (metadata) return metadata;
+    if (message["method"] === "prompts/get") {
+      gets++;
+      receivedArguments = params(message)["arguments"];
+      return { messages: [{ role: "user", content: { type: "text", text: "Mapped prompt" } }] };
+    }
+    return undefined;
+  });
+  try {
+    await f.runtime.connect(f.target.profileId, "peer", new AbortController().signal);
+    await expect(
+      f.runtime.selectPromptCommand(f.target.profileId, "peer", "review"),
+    ).rejects.toThrow("not mapped");
+    f.settings.set(f.target, 1, { ...f.server, promptCommands: { "review-code": "review" } });
+    expect(gets).toBe(0);
+    const selected = await f.runtime.selectPromptCommand(f.target.profileId, "peer", "review-code");
+    expect(selected.entry).toMatchObject({
+      family: "prompts",
+      target: "review",
+      provenance: {
+        protocolVersion: "2026-07-28",
+      },
+    });
+    expect(gets).toBe(0);
+    expect(
+      await selected.invoke({
+        arguments: { code: "selected code" },
+        authorizeInvocation: () => false,
+      }),
+    ).toEqual({ status: "denied" });
+    expect(gets).toBe(0);
+    expect(
+      await selected.invoke({
+        arguments: { code: "selected code" },
+        authorizeInvocation: () => true,
+      }),
+    ).toMatchObject({
+      status: "completed",
+      value: { messages: [{ content: { text: "Mapped prompt" } }] },
+    });
+    expect(gets).toBe(1);
+    expect(receivedArguments).toEqual({ code: "selected code" });
+    f.settings.set(f.target, 2, { ...f.server, promptCommands: { "review-code": "different" } });
+    expect(selected.current()).toBe(false);
+    expect(await selected.invoke({ arguments: {}, authorizeInvocation: () => true })).toEqual({
+      status: "denied",
+    });
+    expect(gets).toBe(1);
+    f.settings.set(f.target, 3, { ...f.server, enabled: false });
+    await f.runtime.reconcile();
+    expect(f.runtime.status(f.target.profileId)[0]?.status).toBe("disconnected");
+  } finally {
+    await f.close();
+  }
+}, 6000);
+
+it("subscribe-only connections listen without browsing and retire when disabled", async () => {
+  const f = await configured(listed, { resources: { subscribe: true }, prompts: {} });
+  try {
+    await f.runtime.connect(f.target.profileId, "peer", new AbortController().signal);
+    expect(f.peer.messages.map((message) => (message as ControlObject)["method"])).toEqual([
+      "server/discover",
+      "resources/list",
+      "prompts/list",
+      "subscriptions/listen",
+    ]);
+    expect((f.peer.messages.at(-1) as ControlObject)["params"]).toMatchObject({
+      notifications: { resourceSubscriptions: ["file:///project/readme.txt"] },
+    });
+    expect(f.peer.listeners).toBe(1);
+    f.settings.set(f.target, 1, { ...f.server, enabled: false });
+    await f.runtime.reconcile();
+    await f.peer.waitForListeners(0);
+    expect(f.runtime.status(f.target.profileId)[0]?.status).toBe("disconnected");
   } finally {
     await f.close();
   }

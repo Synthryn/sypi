@@ -1693,11 +1693,37 @@ The requesting connection receives `runtime.mcp.context.approval.pending`;
 MCP consent routes with a separate selector family. Stored reads still require
 current retained permission; an old UUID never grants a fresh remote effect.
 
-Concrete listed resources and prompt retrieval are supported on the explicitly
-selected legacy revisions and explicitly configured `2026-07-28` HTTP(S) path.
-URI-template instantiation, subscriptions/listen, input-required continuation,
-automatic model-context inclusion and custom prompt-command mappings are not
-implemented by this viewer. There is no version fallback.
+To map a prompt, select **profile** scope in MCP preferences and edit
+**Prompt commands JSON (profile only)**, for example `{"review-code":"review"}`.
+Save the preference, explicitly Connect the server, then invoke
+`/review-code {"code":"review this"}` in the composer or command search. Only
+explicit mappings enter the slash list; server discovery never creates commands.
+Duplicate names use the existing command picker with server provenance. Retrieval
+still requires exact context consent. The result is inserted as visible, attributed,
+untrusted input for review, never submitted automatically. Outputs that exceed the
+composer's capacity remain available in the stored context viewer without truncation.
+
+Trusted clients set `promptCommands` through `setMcpSettings` in profile scope, then
+use `invokeMcpContext` with `reference: "command:review-code"` and string arguments.
+The runtime resolves the current configured mapping; a mapping is not a tool grant.
+The existing original-output API returns the completed result and its provenance.
+
+Enabled, explicitly connected servers negotiate update listening: legacy transports
+receive advertised list changes (HTTP opens its GET SSE channel). Connections
+advertising resource subscriptions discover listed resource metadata and register
+`resources/subscribe` on legacy transports; explicit `2026-07-28` HTTP uses
+capability-filtered `subscriptions/listen` with the listed URIs.
+Updates invalidate the affected generation; they do not
+refresh catalogs, fetch resource content, alter stored originals or silently replace
+admitted declarations. Disable, credential revocation and disconnect retire listeners.
+A closed listener does not automatically reconnect; explicitly reconnect or refresh.
+Raw catalog entries retain their source `generation` and carry a scoped
+`catalogueRevision`; private context references and admitted tool bindings include
+both. Treat the resulting private generation strings as opaque.
+
+Concrete resources and prompt retrieval support the selected legacy revisions and
+explicit `2026-07-28` HTTP(S). URI-template instantiation, input-required continuation
+and automatic model-context inclusion remain unsupported. There is no version fallback.
 
 #### MCP wire compatibility (offline)
 

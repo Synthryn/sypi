@@ -68,6 +68,10 @@ export class ModernContextCatalogue {
   ): readonly CurrentMcpCatalogueEntry<CurrentMcpContextFamily>[] | undefined {
     return this.#current() ? this.#states[family].entries : undefined;
   }
+  invalidate(family: CurrentMcpContextFamily): void {
+    this.#states[family].revision++;
+    delete this.#states[family].entries;
+  }
   #notification(method: string): void {
     for (const family of CONTEXT_FAMILIES) {
       const state = this.#states[family];
@@ -144,6 +148,7 @@ export class ModernContextCatalogue {
             account: this.#scope.account,
             version: this.#scope.version,
             generation: this.#scope.generation,
+            catalogueRevision: revision,
             ...(this.#scope.serverIdentity === undefined
               ? {}
               : { serverIdentity: this.#scope.serverIdentity }),

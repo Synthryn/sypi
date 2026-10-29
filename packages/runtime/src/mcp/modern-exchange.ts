@@ -18,7 +18,13 @@ export interface ModernMcpRequest {
 }
 export function prepareModernMcpRequest(
   generation: ModernHttpGeneration,
-  method: "tools/call" | "resources/list" | "resources/read" | "prompts/list" | "prompts/get",
+  method:
+    | "tools/call"
+    | "resources/list"
+    | "resources/read"
+    | "prompts/list"
+    | "prompts/get"
+    | "subscriptions/listen",
   params: ControlObject,
 ): ModernMcpRequest {
   const id = randomUUID();

@@ -55,6 +55,10 @@ export type McpContextViewAction = (context?: UIActionContext) => void | Promise
 export interface McpContextView {
   readonly source: SytuiControllerSource<null>;
   readonly actions: Readonly<Record<string, McpContextViewAction>>;
+  invokePromptCommand(
+    command: string,
+    argumentsValue: Readonly<Record<string, string>>,
+  ): Promise<void>;
   dispose(): void;
 }
 export function supportsMcpContextPeer(
@@ -100,6 +104,7 @@ export function createMcpContextView(options: {
   readonly history: McpContextHistory;
   readonly onClose: () => void;
   readonly renderTaskControls?: (columns: number) => UIElement;
+  readonly onPromptInput?: (text: string) => void;
 }): McpContextView {
   const captured = { ...options.getIdentity() };
   const identityKey = key(captured);
@@ -254,7 +259,8 @@ export function createMcpContextView(options: {
       target.operationId !== pending.operationId ||
       target.execution.profileId !== captured.profileId ||
       target.serverId !== options.serverId ||
-      target.reference !== pending.reference
+      (target.reference !== pending.reference &&
+        !(pending.reference.startsWith("command:") && target.operation === "prompt.get"))
     )
       return;
     approval = target;
@@ -342,11 +348,14 @@ export function createMcpContextView(options: {
       }
     }
   }
-  async function retrieve(): Promise<void> {
+  async function retrieve(mapped?: {
+    command: string;
+    argumentsValue: Readonly<Record<string, string>>;
+  }): Promise<void> {
     const entry = selected();
-    if (!current() || busy() || !entry) return;
+    if (!current() || busy() || (!entry && !mapped)) return;
     let argumentsValue: Record<string, string> = {};
-    if (entry.family === "prompts") {
+    if (!mapped && entry?.family === "prompts") {
       try {
         const value: unknown = JSON.parse(args.snapshot.value);
         if (
@@ -363,12 +372,14 @@ export function createMcpContextView(options: {
         return;
       }
     }
+    const reference = mapped ? `command:${mapped.command}` : entry?.reference;
+    if (!reference) return;
     const request: McpContextRequest = {
       operationId: randomUUID(),
       profileId: captured.profileId,
       serverId: options.serverId,
-      reference: entry.reference,
-      arguments: Object.freeze({ ...argumentsValue }),
+      reference,
+      arguments: Object.freeze({ ...(mapped?.argumentsValue ?? argumentsValue) }),
     };
     const record: McpContextHistoryEntry = {
       reference: { operationId: request.operationId, profileId: captured.profileId },
@@ -394,8 +405,37 @@ export function createMcpContextView(options: {
       consent.update(null, "", true);
       status = record.message;
       invalidate();
-      if (result.status === "completed") await readOriginal(record.reference, 0);
+      if (result.status === "completed") {
+        await readOriginal(record.reference, 0);
+        if (mapped && options.onPromptInput && current()) {
+          let offset = 0;
+          const chunks: string[] = [];
+          for (;;) {
+            const chunk = await options.peer.getMcpContextOriginal(record.reference, offset);
+            if (!current()) return;
+            if (chunk.status !== "available") throw new Error("Prompt output unavailable");
+            chunks.push(chunk.text);
+            offset += Buffer.byteLength(chunk.text, "utf8");
+            if (!chunk.truncated) break;
+          }
+          const value: unknown = JSON.parse(chunks.join(""));
+          if (!value || typeof value !== "object" || !("result" in value))
+            throw new Error("Prompt output malformed");
+          const text = `[MCP prompt /${mapped.command} · server ${options.serverId} · untrusted server content]\n${JSON.stringify(value.result, null, 2)}`;
+          options.onPromptInput(text);
+          status = "Prompt inserted as visible input · review before sending";
+          invalidate();
+        }
+      }
     } catch {
+      if (record.status === "completed") {
+        if (current()) {
+          status =
+            "Prompt completed · Input insertion unavailable or exceeds composer capacity; read stored output";
+          invalidate();
+        }
+        return;
+      }
       if (options.history.get(historyKey) === record) {
         record.status = "unknown";
         record.message = "Context outcome unknown · Read stored output; no automatic retry";
@@ -738,6 +778,7 @@ export function createMcpContextView(options: {
   return {
     source,
     actions,
+    invokePromptCommand: (command, argumentsValue) => retrieve({ command, argumentsValue }),
     dispose() {
       if (disposed) return;
       if (pending) {

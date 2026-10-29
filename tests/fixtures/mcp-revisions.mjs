@@ -2,6 +2,7 @@ import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { EventEmitter } from "node:events";
 
 const CONTEXT_METHODS = Object.freeze({
   "resources/list": true,
@@ -131,6 +132,8 @@ export async function httpRevisionFixture(version, options = {}) {
   let stream;
   let emit;
   const messages = [];
+  const listeners = new Set();
+  const listenerEvents = new EventEmitter();
   const peer = revisionPeer(version, (message) => emit(message), options);
   const server = createServer(async (request, response) => {
     if (version === "2026-07-28" && request.method !== "POST") {
@@ -141,6 +144,18 @@ export async function httpRevisionFixture(version, options = {}) {
       stream = response;
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.write("event: endpoint\ndata: /messages?session=fixture\n\n");
+      return;
+    }
+    if (request.method === "GET") {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.flushHeaders();
+      const listener = { response, notifications: {}, id: undefined };
+      listeners.add(listener);
+      listenerEvents.emit("change", listeners.size);
+      response.on("close", () => {
+        listeners.delete(listener);
+        listenerEvents.emit("change", listeners.size);
+      });
       return;
     }
     let body = "";
@@ -175,6 +190,27 @@ export async function httpRevisionFixture(version, options = {}) {
         );
         return;
       }
+      if (message.method === "subscriptions/listen") {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        const listener = { response, notifications: message.params.notifications, id: message.id };
+        listeners.add(listener);
+        listenerEvents.emit("change", listeners.size);
+        response.on("close", () => {
+          listeners.delete(listener);
+          listenerEvents.emit("change", listeners.size);
+        });
+        response.write(
+          `data: ${JSON.stringify({
+            jsonrpc: "2.0",
+            method: "notifications/subscriptions/acknowledged",
+            params: {
+              _meta: { "io.modelcontextprotocol/subscriptionId": message.id },
+              notifications: message.params.notifications,
+            },
+          })}\n\n`,
+        );
+        return;
+      }
       emit = (value) => {
         if (options.omitResultType && value.result) delete value.result.resultType;
         if (
@@ -196,6 +232,12 @@ export async function httpRevisionFixture(version, options = {}) {
       peer(message);
       response.writeHead(202).end();
     } else {
+      if (message.method === "resources/subscribe") {
+        response
+          .writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {} }));
+        return;
+      }
       emit = (value) => {
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify(value));
@@ -211,6 +253,50 @@ export async function httpRevisionFixture(version, options = {}) {
   return {
     endpoint: `http://127.0.0.1:${server.address().port}/mcp`,
     messages,
+    get listeners() {
+      return listeners.size;
+    },
+    waitForListeners(count) {
+      if (listeners.size === count) return Promise.resolve();
+      return new Promise((resolve) => {
+        const changed = (size) => {
+          if (size !== count) return;
+          listenerEvents.off("change", changed);
+          resolve();
+        };
+        listenerEvents.on("change", changed);
+      });
+    },
+    notify(method, params = {}) {
+      for (const listener of listeners) {
+        const field = {
+          "notifications/tools/list_changed": "toolsListChanged",
+          "notifications/prompts/list_changed": "promptsListChanged",
+          "notifications/resources/list_changed": "resourcesListChanged",
+        }[method];
+        if (
+          listener.id !== undefined &&
+          (field
+            ? listener.notifications[field] !== true
+            : !listener.notifications.resourceSubscriptions?.includes(params.uri))
+        )
+          continue;
+        listener.response.write(
+          `data: ${JSON.stringify({
+            jsonrpc: "2.0",
+            method,
+            params: {
+              ...params,
+              ...(listener.id === undefined
+                ? {}
+                : {
+                    _meta: { "io.modelcontextprotocol/subscriptionId": listener.id },
+                  }),
+            },
+          })}\n\n`,
+        );
+      }
+    },
     async close() {
       server.closeAllConnections();
       await new Promise((resolve, reject) =>

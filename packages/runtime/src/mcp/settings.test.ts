@@ -182,3 +182,44 @@ it("private HTTPS destinations require an explicit boolean setting", () => {
     }),
   ).toThrow("MCP allowPrivateAddresses must be boolean");
 });
+
+it("prompt command mappings persist only as explicit profile preferences", () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-mcp-mappings-"));
+  try {
+    const workspaceDirectory = join(root, "workspace");
+    mkdirSync(workspaceDirectory, { mode: 0o700 });
+    const store = new McpSettingsStore({ rootDirectory: join(root, "state"), workspaceDirectory });
+    const target = {
+      scope: "profile" as const,
+      workspaceIdentity: realpathSync(workspaceDirectory),
+      profileId: "profile-a",
+    };
+    const server = {
+      id: "peer",
+      name: "Prompts",
+      enabled: true,
+      transport: { kind: "remote" as const, url: "https://example.invalid/mcp" },
+      promptCommands: { "review-code": "review" },
+    };
+    expect(() => store.set({ ...target, scope: "project" }, 0, server)).toThrow("profile settings");
+    expect(store.set(target, 0, server)).toEqual({ status: "updated", revision: 1 });
+    expect(
+      resolveEffectiveMcpSettings(store.read(), target.workspaceIdentity, "profile-a").servers[
+        "peer"
+      ]?.definition.promptCommands,
+    ).toEqual({ "review-code": "review" });
+    expect(
+      resolveEffectiveMcpSettings(store.read(), target.workspaceIdentity, "profile-b").servers[
+        "peer"
+      ],
+    ).toBeUndefined();
+    expect(() =>
+      store.set(target, 1, { ...server, promptCommands: { "/review": "review" } }),
+    ).toThrow("invalid MCP prompt command");
+    expect(() => store.set(target, 1, { ...server, promptCommands: { review: 42 } })).toThrow(
+      "invalid MCP settings string",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

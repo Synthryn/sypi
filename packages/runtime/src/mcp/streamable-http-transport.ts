@@ -503,6 +503,8 @@ export function createStatelessHttpTransport(
 
   const acceptMessage = (message: RpcEnvelope, frame: Uint8Array, ownerRequest: string) => {
     assertCurrent();
+    if (ownerRequest === "" && message.kind !== "notification")
+      stopWith(new TypeError("MCP HTTP listener accepts notifications only"));
     if (modern && clientResponses.has(ownerRequest)) {
       stopWith(new TypeError("MCP HTTP stream sent a message after its final response"));
     }
@@ -651,7 +653,7 @@ export function createStatelessHttpTransport(
           if (lineBytes > 0) {
             throw new TypeError("MCP HTTP SSE ended with an unfinished line");
           }
-          if (!clientResponses.has(ownerRequest)) {
+          if (ownerRequest !== "" && !clientResponses.has(ownerRequest)) {
             throw new TypeError("MCP HTTP SSE ended without its correlated JSON-RPC response");
           }
           clientRequests.delete(ownerRequest);
@@ -675,7 +677,7 @@ export function createStatelessHttpTransport(
       stopWith(asError(error));
     } finally {
       readers.delete(reader);
-      if (activePosts > 0) activePosts--;
+      if (ownerRequest !== "" && activePosts > 0) activePosts--;
       try {
         reader.releaseLock();
       } catch {
@@ -888,6 +890,34 @@ export function createStatelessHttpTransport(
 
   return {
     send,
+    async listen() {
+      if (modern) throw new TypeError("Modern MCP uses subscriptions/listen");
+      assertCurrent();
+      const response = await raceStopped(
+        fetch(endpoint, {
+          method: "GET",
+          headers: {
+            accept: "text/event-stream",
+            "mcp-protocol-version": protocolVersion,
+            ...authHeaders,
+          },
+          credentials: "omit",
+          redirect: "error",
+          signal: requestController.signal,
+        }).then(fenceResponse),
+      );
+      assertCurrent();
+      validateResponse(response);
+      if (
+        response.status !== 200 ||
+        mediaType(response) !== "text/event-stream" ||
+        !response.body
+      ) {
+        await response.body?.cancel();
+        throw new Error("MCP server advertised updates but its notification stream is unavailable");
+      }
+      void consumeSse(response.body, "").catch((error: unknown) => terminate(asError(error)));
+    },
     receive() {
       assertCurrent();
       const queued = queue.shift();

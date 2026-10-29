@@ -23,5 +23,8 @@ export function httpRevisionFixture(
 ): Promise<{
   readonly endpoint: string;
   readonly messages: readonly unknown[];
+  readonly listeners: number;
+  waitForListeners(count: number): Promise<void>;
+  notify(method: string, params?: ControlObject): void;
   close(): Promise<void>;
 }>;

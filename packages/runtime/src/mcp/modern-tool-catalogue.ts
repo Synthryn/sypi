@@ -89,6 +89,9 @@ export class ModernToolCatalogue {
   get entries(): readonly CurrentMcpCatalogueEntry<"tools">[] | undefined {
     return this.#current() ? this.#entries : undefined;
   }
+  invalidate(): void {
+    this.#invalidated = true;
+  }
 
   async invokeTool(input: CurrentMcpToolInvocation): Promise<CurrentMcpInvocationResult> {
     const current = () =>

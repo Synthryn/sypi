@@ -937,6 +937,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let approvalOwnerResyncRequested = false;
   let stopProjectionNeedsResync = false;
   let approvalProjectionNeedsResync = false;
+  let mcpCommandOwner = "";
+  let mcpCommands: { serverId: string; command: string; prompt: string }[] = [];
+  let mcpPromptDraft: string | undefined;
   const mutateQueue = options.queuePeer?.mutateQueue;
   const shell = createRuntimeClientShell(
     options.initialSnapshot,
@@ -1018,13 +1021,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       const name = match?.[1];
       if (
         !name ||
-        !pluginNavigationCommands().some(
+        ![...pluginNavigationCommands(), ...mcpNavigationCommands()].some(
           (entry) => entry.label.toLowerCase() === name.toLowerCase(),
         )
       )
         return false;
       if (!globalSearchContext().connected) return true;
-      const commands = pluginNavigationCommands().filter(
+      const commands = [...pluginNavigationCommands(), ...mcpNavigationCommands()].filter(
         (entry) => entry.label.toLowerCase() === name.toLowerCase(),
       );
       if (commands.length === 1) commands[0]?.navigate(match?.[2]);
@@ -2235,6 +2238,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function closeMcpSettings(): void {
     mcpSettingsOpen = false;
     mcpSettingsGeneration++;
+    mcpCommandOwner = "";
     unsubscribeMcpSettings?.();
     unsubscribeMcpSettings = undefined;
     const instance = mcpSettings;
@@ -2364,6 +2368,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           : {}),
         contexts: peer,
         getContextHistory: getMcpContextHistory,
+        onPromptInput: (text) => {
+          const draft = shell.draft.snapshot.value;
+          const next = draft === mcpPromptDraft ? text : `${draft}${draft ? "\n\n" : ""}${text}`;
+          if (next.length > 4096)
+            throw new Error("Prompt exceeds composer capacity; read stored output");
+          shell.draft.setValue(next);
+          mcpPromptDraft = undefined;
+        },
         getIdentity: mcpSettingsContext,
         onClose: () => {
           closeMcpSettings();
@@ -2929,7 +2941,67 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         return navigate ? [{ id, label, owner: "SyPi workspace", available, navigate }] : [];
       }),
       ...pluginNavigationCommands().map((entry) => ({ ...entry, invokeWithText: entry.navigate })),
+      ...mcpNavigationCommands().map((entry) => ({ ...entry, invokeWithText: entry.navigate })),
     ];
+  }
+
+  function mcpNavigationCommands() {
+    const profileId = runtimeSnapshot.profile.id;
+    const owner = JSON.stringify([runtimeSnapshot.projection.identity, profileId]);
+    if (owner !== mcpCommandOwner) {
+      mcpCommandOwner = owner;
+      mcpCommands = [];
+      void options.profilePeer
+        .getMcpSettings?.(profileId)
+        .then((settings) => {
+          if (disposed || mcpCommandOwner !== owner) return undefined;
+          mcpCommands = Object.entries(settings.servers).flatMap(([serverId, setting]) =>
+            setting.source === "profile" && setting.definition.enabled
+              ? Object.entries(setting.definition.promptCommands ?? {}).map(
+                  ([command, prompt]) => ({
+                    serverId,
+                    command,
+                    prompt,
+                  }),
+                )
+              : [],
+          );
+          invalidate();
+          return undefined;
+        })
+        .catch(() => {});
+    }
+    return mcpCommands.map(({ serverId, command, prompt }) => ({
+      id: `mcp.prompt.${serverId}.${command}`,
+      label: command,
+      owner: `MCP ${serverId}`,
+      description: `Untrusted server prompt: ${prompt}`,
+      available: true,
+      navigate: (text?: string) => {
+        if (disposed || mcpCommandOwner !== owner) return;
+        let argumentsValue: Record<string, string>;
+        try {
+          const value: unknown = JSON.parse(text?.trim() || "{}");
+          if (
+            !value ||
+            typeof value !== "object" ||
+            Array.isArray(value) ||
+            Object.values(value).some((argument) => typeof argument !== "string")
+          )
+            throw new Error("Invalid MCP prompt arguments");
+          argumentsValue = value as Record<string, string>;
+        } catch {
+          contributionStatus = "MCP prompt arguments must be a JSON object of string values";
+          invalidate();
+          return;
+        }
+        const draft = shell.draft.snapshot.value;
+        mcpPromptDraft =
+          /^\/(\S+)(?:\s|$)/u.exec(draft.trim())?.[1] === command ? draft : undefined;
+        showMcpSettings();
+        void mcpSettings?.invokePromptCommand(serverId, command, argumentsValue);
+      },
+    }));
   }
 
   function pluginNavigationCommands() {
@@ -3935,6 +4007,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !pluginsPage &&
         !mcpSettingsOpen;
       const shownDestination = currentNextDestination();
+      mcpNavigationCommands();
       const destinationNotice = sessionViewSelected
         ? destinationChangeNotice(
             admittedDestinations.get(historyKey(runtimeSnapshot.projection.identity)),

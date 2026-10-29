@@ -589,3 +589,59 @@ it("a context-only legacy MCP server never needs synthetic tool capability", asy
     catalogue.disable();
   }
 }, 6000);
+
+it("legacy resource subscriptions invalidate generations and retire on disable", async () => {
+  const transport = new FramedTransport();
+  configureServer(transport, { resources: { subscribe: true, listChanged: true } });
+  const initialize = transport.onSend;
+  transport.onSend = (message) => {
+    initialize(message);
+    if (message.kind !== "request") return;
+    if (message.method === "resources/list")
+      response(transport, message.id, { resources: [{ uri: "file:///watched", name: "Watched" }] });
+    if (message.method === "resources/subscribe") response(transport, message.id, {});
+  };
+  const catalogue = new CurrentMcpCatalogue("resources");
+  try {
+    const first = (await catalogue.enable(scope("watched", transport)))[0];
+    if (!first) throw new Error("Missing subscribed resource");
+    expect(transport.sent).toContainEqual(
+      expect.objectContaining({
+        kind: "request",
+        method: "resources/subscribe",
+        params: { uri: "file:///watched" },
+      }),
+    );
+    transport.push(
+      encodeRpcNotification("notifications/resources/updated", { uri: "file:///watched" }),
+    );
+    transport.push(encodeRpcRequest("ping", "updated-fence", {}));
+    await transport.waitForSent(
+      (message) => message.kind === "response" && message.id === "updated-fence",
+    );
+    expect(catalogue.entries).toBeUndefined();
+    expect(
+      await catalogue.invokeContext({
+        entry: first,
+        arguments: {},
+        authorizeInvocation: () => true,
+      }),
+    ).toEqual({ status: "denied" });
+    const second = (await catalogue.refresh())[0];
+    expect(second?.provenance.catalogueRevision).not.toBe(first.provenance.catalogueRevision);
+    transport.push(encodeRpcNotification("notifications/resources/list_changed"));
+    transport.push(encodeRpcRequest("ping", "list-fence", {}));
+    await transport.waitForSent(
+      (message) => message.kind === "response" && message.id === "list-fence",
+    );
+    expect(catalogue.entries).toBeUndefined();
+    catalogue.disable();
+    expect(transport.closeCount).toBe(1);
+    transport.push(
+      encodeRpcNotification("notifications/resources/updated", { uri: "file:///watched" }),
+    );
+    expect(catalogue.entries).toBeUndefined();
+  } finally {
+    catalogue.disable();
+  }
+}, 6000);

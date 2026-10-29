@@ -84,6 +84,7 @@ async function connect(f: RecordedServiceFixture, endpoint: string) {
     name: "Explicit context fixture",
     enabled: true,
     transport: { kind: "remote", url: endpoint, protocolVersion: "2026-07-28" },
+    promptCommands: { "review-code": "review" },
   });
   await f.peer.connectMcpServer(profileId, "context-peer");
   const peer = controls(f.peer);
@@ -230,10 +231,29 @@ it("MCP resource and prompt reads require distinct private-user consent and reta
     expect(ended).toBe(true);
     expect(JSON.parse(chunks.join("")).result.contents[0].text).toBe(longText);
     expect(reads).toBe(2);
-    const prompt = c.request(c.prompt.reference, { code: "reviewed code" });
+    expect(gets).toBe(0); // Saving/discovery never expands a mapped prompt.
+    const deniedPrompt = c.request("command:review-code", { code: "reviewed code" });
+    observed = queue.next();
+    pending = c.peer.invokeMcpContext(deniedPrompt);
+    approval = await Promise.race([
+      observed,
+      pending.then((result) => {
+        throw new Error(`Mapped prompt completed before consent: ${JSON.stringify(result)}`);
+      }),
+    ]);
+    expect(approval.operation).toBe("prompt.get");
+    await decide(c.peer, approval, "deny");
+    expect(await pending).toMatchObject({ status: "denied" });
+    expect(gets).toBe(0);
+    const prompt = c.request("command:review-code", { code: "reviewed code" });
     observed = queue.next();
     pending = c.peer.invokeMcpContext(prompt);
-    approval = await observed;
+    approval = await Promise.race([
+      observed,
+      pending.then((result) => {
+        throw new Error(`Mapped prompt completed before consent: ${JSON.stringify(result)}`);
+      }),
+    ]);
     expect(approval.operation).toBe("prompt.get");
     await decide(c.peer, approval, "allow-once");
     expect(await pending).toMatchObject({ status: "completed" });

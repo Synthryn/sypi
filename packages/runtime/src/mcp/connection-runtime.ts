@@ -9,6 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
 import type { McpContextEntry, McpContextPage } from "../../../protocol/src/mcp-context.ts";
 import { ModernContextCatalogue } from "./modern-context-catalogue.ts";
+import { listenModernMcp } from "./modern-listener.ts";
 import { mcpContextDeclarationBinding } from "./context-consent.ts";
 import type { SelectedMcpContext } from "./context-operation.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
@@ -73,6 +74,7 @@ interface Connection {
   modernGeneration?: ModernHttpGeneration;
   contextCatalogue?: ModernContextCatalogue;
   contexts?: ContextSnapshot;
+  stopListening?: () => void;
   contextPending: boolean;
   discoveryGeneration: number;
   refreshing: boolean;
@@ -319,6 +321,17 @@ export class McpConnectionRuntime {
         }
         if (!current()) throw new Error("MCP configuration changed during connection");
         connection.status = "connected";
+        const resources = connection.modernGeneration?.capabilities["resources"];
+        if (
+          (connection.catalogue instanceof CurrentMcpCatalogue &&
+            connection.catalogue.supportsResourceSubscription) ||
+          (resources !== null &&
+            typeof resources === "object" &&
+            !Array.isArray(resources) &&
+            "subscribe" in resources &&
+            resources["subscribe"] === true)
+        )
+          await this.pageContexts(profileId, serverId);
       } catch (error) {
         connection.status = "unavailable";
         if (connection.catalogue instanceof CurrentMcpCatalogue) connection.catalogue.disable();
@@ -337,6 +350,8 @@ export class McpConnectionRuntime {
   }
 
   async #loadModern(connection: Connection): Promise<void> {
+    connection.stopListening?.();
+    delete connection.stopListening;
     if (connection.transport.kind !== "remote") throw new Error("Current-era MCP requires HTTP");
     if (!connection.fetch) throw new Error("MCP destination is not prepared");
     const timeout = new AbortController();
@@ -384,9 +399,43 @@ export class McpConnectionRuntime {
       delete connection.contexts;
       connection.discoveryGeneration = revision;
       connection.excludedTools = generation.excludedTools;
+      await this.#listenModern(connection, []);
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async #listenModern(connection: Connection, resources: readonly string[]): Promise<void> {
+    const generation = connection.modernGeneration;
+    if (!generation) return;
+    connection.stopListening?.();
+    delete connection.stopListening;
+    const invalidate = (method: string) => {
+      if (
+        method === "notifications/tools/list_changed" &&
+        connection.catalogue instanceof ModernToolCatalogue
+      )
+        connection.catalogue.invalidate();
+      if (method === "notifications/prompts/list_changed")
+        connection.contextCatalogue?.invalidate("prompts");
+      if (
+        method === "notifications/resources/list_changed" ||
+        method === "notifications/resources/updated"
+      )
+        connection.contextCatalogue?.invalidate("resources");
+    };
+    connection.stopListening = await listenModernMcp({
+      generation,
+      resources,
+      signal: connection.controller.signal,
+      current: () => this.#current(connection) && connection.modernGeneration === generation,
+      notification: invalidate,
+      unavailable: () => {
+        invalidate("notifications/tools/list_changed");
+        invalidate("notifications/prompts/list_changed");
+        invalidate("notifications/resources/list_changed");
+      },
+    });
   }
 
   async refreshTools(profileId: string, serverId: string): Promise<void> {
@@ -472,6 +521,14 @@ export class McpConnectionRuntime {
             rawEntries.push(...entries);
           }
         }
+        if (connection.modernGeneration) {
+          await this.#listenModern(
+            connection,
+            rawEntries.flatMap((entry) =>
+              entry.provenance.family === "resources" ? [entry.provenance.uri] : [],
+            ),
+          );
+        }
         if (!this.#current(connection))
           throw new Error("MCP configuration changed during context discovery");
         const binding = digest([connection.identity, randomUUID()]);
@@ -490,7 +547,7 @@ export class McpConnectionRuntime {
                 raw.descriptor,
                 connection.protocolVersion,
               ),
-              generation: String(raw.provenance.generation),
+              generation: `${raw.provenance.generation}:${raw.provenance.catalogueRevision ?? 0}`,
             }),
           });
           return { raw, view, bytes: Buffer.byteLength(JSON.stringify(view), "utf8") };
@@ -534,6 +591,41 @@ export class McpConnectionRuntime {
       entries: Object.freeze(entries),
       ...(index < snapshot.entries.length ? { nextCursor: `${snapshot.binding}:${index}` } : {}),
     };
+  }
+
+  async selectPromptCommand(
+    profileId: string,
+    serverId: string,
+    command: string,
+  ): Promise<SelectedMcpContext> {
+    const configured = () => {
+      const setting = this.#input.settings(profileId).servers[serverId];
+      return setting?.source === "profile" && setting.definition.enabled
+        ? setting.definition.promptCommands?.[command]
+        : undefined;
+    };
+    const prompt = configured();
+    if (!prompt) throw new Error("MCP prompt command is not mapped in this profile");
+    let page = await this.pageContexts(profileId, serverId);
+    for (;;) {
+      const entry = page.entries.find(
+        (candidate) => candidate.family === "prompts" && candidate.target === prompt,
+      );
+      if (entry) {
+        const selected = this.selectContext(profileId, serverId, entry.reference);
+        return {
+          ...selected,
+          current: () => configured() === prompt && selected.current(),
+          invoke: (input) =>
+            selected.invoke({
+              ...input,
+              authorizeInvocation: () => configured() === prompt && input.authorizeInvocation(),
+            }),
+        };
+      }
+      if (!page.nextCursor) throw new Error("Mapped MCP prompt is not advertised");
+      page = await this.pageContexts(profileId, serverId, page.nextCursor);
+    }
   }
 
   selectContext(profileId: string, serverId: string, reference: string): SelectedMcpContext {
@@ -580,7 +672,7 @@ export class McpConnectionRuntime {
       const entries = item.catalogue?.entries;
       if (entries === undefined) continue;
       references[`mcp:${item.serverId}`] =
-        `${item.identity}:${digest(entries.map((entry) => entry.descriptor))}`;
+        `${item.identity}:${digest(entries.map((entry) => [entry.descriptor, entry.provenance.generation, entry.provenance.catalogueRevision]))}`;
     }
     return Object.freeze(references);
   }
@@ -601,7 +693,8 @@ export class McpConnectionRuntime {
           !catalogue ||
           !entries ||
           !this.#current(connection) ||
-          `${connection.identity}:${digest(entries.map((entry) => entry.descriptor))}` !== binding
+          `${connection.identity}:${digest(entries.map((entry) => [entry.descriptor, entry.provenance.generation, entry.provenance.catalogueRevision]))}` !==
+            binding
         )
           throw new Error(
             "Admitted MCP binding is unavailable; no connection or effect was replayed",
@@ -630,6 +723,8 @@ export class McpConnectionRuntime {
     const pending = connection.pending;
     connection.status = "disconnected";
     connection.controller.abort(new Error("User disconnected MCP server"));
+    connection.stopListening?.();
+    delete connection.stopListening;
     if (connection.catalogue instanceof CurrentMcpCatalogue) connection.catalogue.disable();
     // A canceled acquisition can still be unwinding an approval/journal operation.
     if (pending) await pending.catch(() => {});

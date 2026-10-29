@@ -129,7 +129,11 @@ export function parseMcpContextRequest(value: ControlValue): McpContextRequest {
     !fields(value, ["operationId", "profileId", "serverId", "reference", "arguments"]) ||
     !reference({ operationId: value["operationId"], profileId: value["profileId"] }) ||
     !identifier(value["serverId"]) ||
-    !hash(value["reference"]) ||
+    !(
+      hash(value["reference"]) ||
+      (typeof value["reference"] === "string" &&
+        /^command:[a-z][a-z0-9_-]{0,63}$/u.test(value["reference"]))
+    ) ||
     !object(value["arguments"]) ||
     Object.entries(value["arguments"]).some(
       ([key, argument]) => !key || typeof argument !== "string",

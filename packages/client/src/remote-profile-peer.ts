@@ -1752,7 +1752,26 @@ function mcpMutation(value: unknown): McpSettingsMutation {
   return Object.freeze({ status, revision });
 }
 function mcpServer(value: unknown): McpServerSetting {
-  const input = mcpObject(value, ["id", "name", "enabled", "transport"]);
+  const rawSetting = resultObject(value);
+  const input = mcpObject(value, [
+    "id",
+    "name",
+    "enabled",
+    "transport",
+    ...(Object.hasOwn(rawSetting, "promptCommands") ? ["promptCommands"] : []),
+  ]);
+  let promptCommands: Readonly<Record<string, string>> | undefined;
+  if (Object.hasOwn(input, "promptCommands")) {
+    const commands = resultObject(input["promptCommands"]);
+    if (
+      Object.keys(commands).length > 32 ||
+      Object.entries(commands).some(
+        ([command, prompt]) => !/^[a-z][a-z0-9_-]{0,63}$/u.test(command) || !mcpString(prompt),
+      )
+    )
+      throw new Error("private runtime returned invalid MCP prompt commands");
+    promptCommands = Object.freeze({ ...commands }) as Readonly<Record<string, string>>;
+  }
   const id = input["id"];
   const name = input["name"];
   const enabled = input["enabled"];
@@ -1788,6 +1807,7 @@ function mcpServer(value: unknown): McpServerSetting {
       id,
       name,
       enabled,
+      ...(promptCommands === undefined ? {} : { promptCommands }),
       transport: Object.freeze({
         kind: "stdio",
         command,
@@ -1810,6 +1830,7 @@ function mcpServer(value: unknown): McpServerSetting {
     id,
     name,
     enabled,
+    ...(promptCommands === undefined ? {} : { promptCommands }),
     transport: Object.freeze({
       kind: "remote",
       url,
@@ -3711,7 +3732,8 @@ export function createRemoteProfilePeer(
           owner &&
           owner.profileId === approval.execution.profileId &&
           owner.serverId === approval.serverId &&
-          owner.reference === approval.reference
+          (owner.reference === approval.reference ||
+            (owner.reference.startsWith("command:") && approval.operation === "prompt.get"))
         )
           listener(approval);
       });

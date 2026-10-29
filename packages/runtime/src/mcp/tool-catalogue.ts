@@ -58,6 +58,7 @@ export interface CurrentMcpCatalogueProvenance {
   readonly version: string;
   readonly generation: string | number;
   readonly serverIdentity?: string;
+  readonly catalogueRevision?: number;
 }
 
 type CatalogueIdentity =
@@ -128,6 +129,8 @@ interface ActiveCatalogue extends CatalogueState {
   readonly timeoutMs: number;
   readonly provenance: CurrentMcpCatalogueProvenance;
   ready: boolean;
+  subscribe: boolean;
+  readonly subscriptions: Set<string>;
   transport?: CurrentMcpTransport;
   closeTransport?: () => void;
   abortListener?: () => void;
@@ -558,6 +561,7 @@ function managedTransport(transport: CurrentMcpTransport): {
       send: (frame) =>
         closed ? Promise.reject(new Error("MCP transport is closed")) : transport.send(frame),
       receive: () => transport.receive(),
+      ...(transport.listen ? { listen: transport.listen.bind(transport) } : {}),
       close,
     },
     close: () => close(),
@@ -736,6 +740,10 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
   get isBusy(): boolean {
     const active = this.#active;
     return Boolean(active && (active.pending || active.refresh || active.invocation));
+  }
+  get supportsResourceSubscription(): boolean {
+    const active = this.#active;
+    return active !== undefined && this.#isCurrent(active) && active.subscribe;
   }
 
   supportsFamily(family: CurrentMcpCatalogueFamily): boolean {
@@ -916,6 +924,8 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
           : { serverIdentity: selectedScope.serverIdentity }),
       }),
       ready: false,
+      subscribe: false,
+      subscriptions: new Set(),
       supported: false,
       catalogues: {},
       listChanged: false,
@@ -969,6 +979,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         state.supported = capability !== undefined;
         state.listChanged = capability?.["listChanged"] === true;
       }
+      active.subscribe = object(initialization.capabilities["resources"])?.["subscribe"] === true;
       if (
         !active.supported &&
         !(
@@ -982,6 +993,13 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         );
       active.ready = true;
       void this.#readLoop(active);
+      if (
+        active.subscribe ||
+        Object.keys(CATALOGUE_FAMILIES).some(
+          (family) => this.#state(active, family as CurrentMcpCatalogueFamily).listChanged,
+        )
+      )
+        await active.transport.listen?.();
       return await this.refresh();
     } catch (error) {
       if (this.#active === active && !(error instanceof CatalogueInvalidatedError)) {
@@ -1118,7 +1136,14 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         }
         identities.add(key);
         entries.push(
-          catalogueEntry(freezeMetadata(descriptor) as ControlObject, active.provenance, identity),
+          catalogueEntry(
+            freezeMetadata(descriptor) as ControlObject,
+            {
+              ...active.provenance,
+              catalogueRevision: revision,
+            },
+            identity,
+          ),
         );
       }
 
@@ -1141,6 +1166,28 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         `MCP ${CATALOGUE_FAMILIES[family].label} list changed during refresh`,
       );
     state.entries = Object.freeze(entries);
+    if (family === "resources" && active.subscribe) {
+      for (const entry of entries) {
+        if (entry.provenance.family !== "resources") continue;
+        const uri = entry.provenance.uri;
+        if (active.subscriptions.has(uri)) continue;
+        if (active.subscriptions.size >= MAX_CATALOGUE_ITEMS)
+          throw new RangeError("MCP resource subscription capacity exceeded");
+        const id = randomUUID();
+        const result = deferred<CatalogueResponse>();
+        const pending: PendingRequest = { id, result };
+        const transport = active.transport;
+        if (!transport) throw new Error("MCP transport unavailable");
+        active.pending = pending;
+        await transport.send(encodeRpcRequest("resources/subscribe", id, { uri }));
+        const response = await result.promise;
+        this.#assertCurrent(active);
+        if ("error" in response) throw new Error("MCP resource subscription refused");
+        active.subscriptions.add(uri);
+      }
+      if (state.revision !== revision)
+        throw new CatalogueInvalidatedError("MCP resource changed during subscription");
+    }
     this.#notify(active.entries);
     this.#assertCurrent(active);
     if (state.revision !== revision)
@@ -1255,6 +1302,18 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         }
         if (message.kind === "notification") {
           let changed = false;
+          const updatedUri = object(message.params)?.["uri"];
+          if (
+            message.method === "notifications/resources/updated" &&
+            active.subscribe &&
+            typeof updatedUri === "string" &&
+            active.subscriptions.has(updatedUri)
+          ) {
+            const state = this.#state(active, "resources");
+            state.revision++;
+            delete state.entries;
+            changed = true;
+          }
           for (const family of Object.keys(CATALOGUE_FAMILIES) as CurrentMcpCatalogueFamily[]) {
             const state = this.#state(active, family);
             if (message.method === CATALOGUE_FAMILIES[family].listChanged && state.listChanged) {
