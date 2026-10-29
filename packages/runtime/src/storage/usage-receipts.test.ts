@@ -22,6 +22,7 @@ import {
   settleProviderUsage,
   type UsageObservation,
 } from "../usage/reported.ts";
+import { requestChatCompletions } from "../providers/chat-completions.ts";
 
 function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new Error(`missing ${label}`);
@@ -356,6 +357,7 @@ it("reported spend survives receipt storage without turning missing or invalid c
         effectId: `spend-${index}`,
         resultSequence: "2",
         call: reportedUsage("chat-completions", index + 1, {
+          provider: "openrouter-chat-completions",
           usage: { prompt_tokens: 12, ...(cost === undefined ? {} : { cost }) },
         }),
       };
@@ -366,6 +368,70 @@ it("reported spend survives receipt storage without turning missing or invalid c
       expect(read.call.costUsd ?? null).toBe(
         typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null,
       );
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("incomplete adapter responses retain validated USD spend through persistence", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-incomplete-spend-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  try {
+    for (const finishReason of ["length", "content_filter"]) {
+      const result = await requestChatCompletions(
+        {
+          selection: { accountId: "account", apiKey: "synthetic-key", model: "test-model" },
+          service: "openrouter",
+          openrouter: { only: ["anthropic"], dataCollection: "deny", allowFallbacks: false },
+          body: { messages: [{ role: "user", content: "Hello" }] },
+        },
+        async () =>
+          new Response(
+            JSON.stringify({
+              id: "completion",
+              object: "chat.completion",
+              created: 1_800_000_000,
+              model: "test-model",
+              system_fingerprint: null,
+              choices: [
+                {
+                  index: 0,
+                  message: { role: "assistant", content: "Partial" },
+                  finish_reason: finishReason,
+                },
+              ],
+              usage: {
+                prompt_tokens: 12,
+                completion_tokens: 2,
+                total_tokens: 14,
+                cost: 0.00012,
+                private_metadata: "not retained",
+              },
+            }),
+            { headers: { "content-type": "application/json" } },
+          ),
+      );
+      expect(result.status).toBe("incomplete");
+      expect(result.usage).not.toHaveProperty("private_metadata");
+      const observation: UsageObservation = {
+        scope: {
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "profile" },
+          clientId: "client",
+          submissionId: "submission",
+        },
+        effectId: finishReason,
+        resultSequence: "2",
+        call: reportedUsage("chat-completions", 1, result),
+      };
+      openUsageReceiptStore({ stateDirectory, workspaceDirectory }).record(observation);
+      const read = openUsageReceiptStore({ stateDirectory, workspaceDirectory }).read(observation);
+      expect(read.status).toBe("present");
+      if (read.status !== "present") throw new Error("missing incomplete spend");
+      expect(read.call.costUsd).toBe(0.00012);
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });

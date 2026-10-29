@@ -1,5 +1,4 @@
 /** @jsxImportSource sytui */
-import { subscriptionUsageText } from "../../../../packages/protocol/src/subscription-usage.ts";
 
 import { renderPluginLayout } from "../plugins/layout.tsx";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
@@ -2126,7 +2125,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               binding.credentialReference === refs["credentialReference"] &&
               binding.modelReference === refs["modelReference"],
           );
-          return `Current profile account ${typeof refs["credentialReference"] === "string" ? refs["credentialReference"] : "unknown"} observation (not this saved request): ${subscriptionUsageText(selectedBinding?.subscriptionUsage)}`;
+          return {
+            accountReference:
+              typeof refs["credentialReference"] === "string"
+                ? refs["credentialReference"]
+                : "unknown",
+            usage: selectedBinding?.subscriptionUsage,
+          };
         },
       },
       () => {

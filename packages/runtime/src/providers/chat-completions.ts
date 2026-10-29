@@ -471,6 +471,8 @@ export function safeFailureUsage(
     }
     if (Object.keys(details).length > 0) counts[objectField] = Object.freeze(details);
   }
+  const cost = usage["cost"];
+  if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) counts["cost"] = cost;
   return Object.freeze(counts);
 }
 

@@ -12,8 +12,11 @@ import {
   requestContributor,
   type ContributorReadback,
 } from "../../../../packages/runtime/src/usage/contributors.ts";
-import { createSavedUsageView, type SavedUsageContext } from "./receipts.tsx";
-import { subscriptionUsageText } from "../../../../packages/protocol/src/subscription-usage.ts";
+import {
+  createSavedUsageView,
+  type SavedUsageContext,
+  type SubscriptionObservation,
+} from "./receipts.tsx";
 
 const initial: SavedUsageContext = {
   identity: { runtimeId: "runtime", historyId: "history", sessionId: "profile" },
@@ -884,8 +887,19 @@ void test(
 
 for (const presentation of ["Full", "Minimal"] as const) {
   void test(`${presentation} subscription usage distinguishes reported reset unavailable and hidden`, async () => {
-    let subscription: string | undefined =
-      "Subscription usage · UNVERIFIED-OFFLINE · 42% used; reset 2026-10-23T18:00:00.000Z";
+    let subscription: SubscriptionObservation | undefined = {
+      usage: {
+        observedAt: "2026-10-23T10:00:00.000Z",
+        windows: [
+          {
+            name: "five-hour",
+            usedPercent: 42,
+            resetsAt: "2026-10-23T18:00:00.000Z",
+            windowMinutes: 300,
+          },
+        ],
+      },
+    };
     const view = createSavedUsageView(
       initial,
       {
@@ -899,6 +913,9 @@ for (const presentation of ["Full", "Minimal"] as const) {
         getSubscriptionUsage: async () => subscription,
       },
       () => {},
+      undefined,
+      undefined,
+      () => Date.parse("2026-10-23T10:02:00.000Z"),
     );
     const renderer = testRender(view.source, {
       viewport: {
@@ -914,7 +931,7 @@ for (const presentation of ["Full", "Minimal"] as const) {
         renderer.screen.captureText().replace(/\s/gu, ""),
         /42%used;reset2026-10-23T18:00:00.000Z/,
       );
-      subscription = "Subscription usage unavailable · no timestamped quota reported";
+      subscription = { usage: undefined };
       await activateButton(renderer, "Refresh", "pointer");
       assert.match(renderer.screen.captureText(), /Subscription usage unavailable/);
       subscription = undefined;
@@ -927,8 +944,8 @@ for (const presentation of ["Full", "Minimal"] as const) {
   });
 }
 
-const allowance = subscriptionUsageText(
-  {
+const allowance: SubscriptionObservation = {
+  usage: {
     observedAt: "2026-10-29T10:00:00.000Z",
     windows: [
       {
@@ -939,8 +956,7 @@ const allowance = subscriptionUsageText(
       },
     ],
   },
-  Date.parse("2026-10-29T10:02:00.000Z"),
-);
+};
 
 for (const scenario of [
   "stale allowance displays observation age",
@@ -950,8 +966,11 @@ for (const scenario of [
 ] as const) {
   void test(scenario, { timeout: 15_000 }, async (t) => {
     let failed = false;
+    let receiptsFailed = false;
+    let now = Date.parse("2026-10-29T10:02:00.000Z");
     const known = scenario === "known API spend matches saved receipts";
     const call = reportedUsage("chat-completions", 1, {
+      provider: "openrouter-chat-completions",
       usage: { prompt_tokens: 12, ...(known ? { cost: 0.00012 } : {}) },
     });
     const receipt = parseUsageReadback({
@@ -984,13 +1003,19 @@ for (const scenario of [
     const view = createSavedUsageView(
       initial,
       {
-        getSessionUsage: async () => receipt,
+        getSessionUsage: async () => {
+          if (receiptsFailed) throw new Error("offline");
+          return receipt;
+        },
         getSubscriptionUsage: async () => {
           if (failed) throw new Error("offline");
           return allowance;
         },
       },
       () => {},
+      undefined,
+      undefined,
+      () => now,
     );
     const renderer = testRender(view.source, {
       viewport: { columns: 120, rows: 48 },
@@ -1009,10 +1034,22 @@ for (const scenario of [
       assert.match(capture(), /42% used/u);
     } else if (scenario === "failed refresh retains stale allowance and error") {
       failed = true;
+      now = Date.parse("2026-10-29T15:01:00.000Z");
       await activateButton(renderer, "Refresh", "pointer");
-      assert.match(capture(), /42% used/u);
+      assert.doesNotMatch(capture(), /42% used/u);
+      assert.match(capture(), /reset 2026-10-29T15:00:00.000Z has passed/u);
+      assert.match(capture(), /current usage unknown until a new observation/u);
+      assert.match(capture().replace(/\s/gu, ""), /observed2026-10-29T10:00:00.000Z/u);
       assert.match(capture(), /stale; refresh failed/u);
-      assert.match(capture(), /age 120 s/u);
+      assert.match(capture(), /age 18060 s/u);
+      receiptsFailed = true;
+      now = Date.parse("2026-10-29T15:02:00.000Z");
+      await activateButton(renderer, "Refresh", "pointer");
+      assert.match(capture(), /Saved receipts refresh failed/u);
+      assert.match(capture(), /stale; refresh failed/u);
+      assert.match(capture(), /age 18120 s/u);
+      assert.match(capture().replace(/\s/gu, ""), /observed2026-10-29T10:00:00.000Z/u);
+      assert.doesNotMatch(capture(), /42% used/u);
     } else if (known) {
       assert.equal(receipt.calls[0]?.call.costUsd, 0.00012);
       assert.match(capture(), /Provider-reported API spend \(USD\): 0.00012/u);

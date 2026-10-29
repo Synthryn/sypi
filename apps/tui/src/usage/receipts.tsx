@@ -7,6 +7,15 @@ import type { EventHistoryIdentity } from "../../../../packages/protocol/src/eve
 import type { UsageReadback } from "../../../../packages/runtime/src/usage/reported.ts";
 import type { ContributorReadback } from "../../../../packages/runtime/src/usage/contributors.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import {
+  subscriptionUsageText,
+  type SubscriptionUsage,
+} from "../../../../packages/protocol/src/subscription-usage.ts";
+
+export interface SubscriptionObservation {
+  readonly accountReference?: string;
+  readonly usage: SubscriptionUsage | undefined;
+}
 
 export interface SavedUsageContext {
   readonly identity: EventHistoryIdentity;
@@ -55,11 +64,12 @@ export function createSavedUsageView(
   initial: SavedUsageContext,
   peer: Pick<RemoteProfilePeer, "getSessionUsage"> &
     Partial<Pick<RemoteProfilePeer, "getSessionContributors">> & {
-      getSubscriptionUsage?: () => Promise<string | undefined>;
+      getSubscriptionUsage?: () => Promise<SubscriptionObservation | undefined>;
     },
   onClose: () => void,
   renderTaskControls?: (columns: number) => UIElement,
   dialogId = allocateNodeId(),
+  now: () => number = Date.now,
 ) {
   let context = { ...initial, identity: { ...initial.identity } };
   let selectedKey = key(initial);
@@ -68,7 +78,8 @@ export function createSavedUsageView(
   let pending = false;
   let receipt: UsageReadback | null = null;
   let contributors: ContributorReadback | null = null;
-  let subscriptionUsage: string | undefined;
+  let subscriptionUsage: SubscriptionObservation | undefined;
+  let subscriptionFailed = false;
   let requestPage = 0;
   let contributorPage = 0;
   let page = 0;
@@ -84,6 +95,7 @@ export function createSavedUsageView(
     receipt = null;
     contributors = null;
     subscriptionUsage = undefined;
+    subscriptionFailed = false;
     requestPage = 0;
     contributorPage = 0;
     inspectedAt = null;
@@ -156,7 +168,12 @@ export function createSavedUsageView(
           `Saved request API spend (USD): ${known.length ? total : "unknown"}${known.length < receipt.calls.length ? " · partial; missing receipt spend unknown" : ""}`,
         );
       }
-      if (subscriptionUsage !== undefined) paragraphs.push(subscriptionUsage);
+      if (subscriptionUsage !== undefined || subscriptionFailed) {
+        const account = subscriptionUsage?.accountReference;
+        paragraphs.push(
+          `${subscriptionFailed ? "stale; refresh failed. · " : ""}${account === undefined ? "" : `Current profile account ${account} observation (not this saved request): `}${subscriptionUsageText(subscriptionUsage?.usage, now())}`,
+        );
+      }
       return (
         <Dialog
           id={dialogId}
@@ -338,11 +355,13 @@ export function createSavedUsageView(
     refresh();
     try {
       const result = await peer.getSessionUsage(selected.profileId, selected.submissionId);
-      let subscription: string | undefined;
+      let subscription: SubscriptionObservation | undefined;
+      let failed = false;
       try {
         subscription = await peer.getSubscriptionUsage?.();
       } catch {
-        subscription = `${subscriptionUsage ?? "Subscription usage unknown"} · stale; refresh failed.`;
+        subscription = subscriptionUsage;
+        failed = true;
       }
       if (disposed || generation !== requestGeneration) return;
       if (
@@ -354,18 +373,20 @@ export function createSavedUsageView(
       ) {
         receipt = null;
         subscriptionUsage = undefined;
+        subscriptionFailed = false;
         status = "Saved receipt identity mismatch; evidence unavailable.";
       } else {
         page = 0;
         receipt = result;
         subscriptionUsage = subscription;
-        inspectedAt = new Date().toISOString();
+        subscriptionFailed = failed;
+        inspectedAt = new Date(now()).toISOString();
         status = `Saved receipts: ${result.status}. Counts are independent provider-reported fields, not additive billing totals.`;
       }
     } catch {
       if (!disposed && generation === requestGeneration) {
         status = "Saved receipts refresh failed; last known evidence is stale.";
-        if (subscriptionUsage !== undefined) subscriptionUsage += " · stale; refresh failed.";
+        if (subscriptionUsage !== undefined) subscriptionFailed = true;
       }
     } finally {
       if (!disposed && generation === requestGeneration) {

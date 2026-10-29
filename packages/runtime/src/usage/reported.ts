@@ -49,7 +49,11 @@ export type ClientTurnUsageCall = (
     }
 ) & { readonly costUsd?: number | null };
 
-type UsageSource = { readonly usage?: unknown; readonly usageMetadata?: unknown };
+type UsageSource = {
+  readonly provider?: unknown;
+  readonly usage?: unknown;
+  readonly usageMetadata?: unknown;
+};
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -147,7 +151,7 @@ export function chatCompletionsUsageCalls(
   results: readonly UsageSource[],
 ): readonly ClientTurnUsageCall[] {
   return Object.freeze(
-    results.map(({ usage }, index) =>
+    results.map(({ provider, usage }, index) =>
       Object.freeze({
         request: index + 1,
         provider: "chat-completions" as const,
@@ -171,7 +175,9 @@ export function chatCompletionsUsageCalls(
               ),
             }
           : {}),
-        ...(isRecord(usage) && Object.hasOwn(usage, "cost")
+        ...(provider === "openrouter-chat-completions" &&
+        isRecord(usage) &&
+        Object.hasOwn(usage, "cost")
           ? {
               costUsd:
                 typeof usage["cost"] === "number" &&
