@@ -814,11 +814,13 @@ it("saved sidebar explicit same sequence refresh and connection epoch transition
 });
 
 it("saved sidebar stale failures preserve newer cache while current failures invalidate", async () => {
-  const transportSecret = new Error("/private/transport-message", {
-    cause: new Error("/private/nested-cause"),
+  // Unique markers: a checkout under /private/tmp must not satisfy or break the leak checks.
+  const secret = "sypi-transport-secret-7f3a";
+  const transportSecret = new Error(`/private/${secret}-message`, {
+    cause: new Error(`/private/${secret}-nested-cause`),
   });
-  transportSecret.name = "/private/transport-name";
-  transportSecret.stack = "/private/transport-stack";
+  transportSecret.name = `/private/${secret}-name`;
+  transportSecret.stack = `/private/${secret}-stack`;
   const pending: {
     reply: (value: ControlObject) => void;
     rpcError: () => void;
@@ -884,9 +886,9 @@ it("saved sidebar stale failures preserve newer cache while current failures inv
       throw new Error("current workspace rejection missing");
     expect(Object.hasOwn(settled.error, "cause")).toBe(false);
     expect(settled.error).not.toBe(transportSecret);
-    expect(settled.error.message).not.toContain("/private/");
-    expect(settled.error.name).not.toContain("/private/");
-    expect(settled.error.stack ?? "").not.toContain("/private/");
+    expect(settled.error.message).not.toContain(secret);
+    expect(settled.error.name).not.toContain(secret);
+    expect(settled.error.stack ?? "").not.toContain(secret);
     expect(peer.getSavedSidebar?.("layout")).toBeUndefined();
   }
   const nonErrorRead = peer.openWorkspace();
@@ -896,7 +898,7 @@ it("saved sidebar stale failures preserve newer cache while current failures inv
   );
   const nonErrorRequest = pending[index];
   if (!nonErrorRequest) throw new Error("non-error rejection request missing");
-  nonErrorRequest.reject("/private/non-error-rejection");
+  nonErrorRequest.reject(`/private/${secret}-non-error-rejection`);
   const nonErrorSettled = await nonErrorOutcome;
   expect(nonErrorSettled).toMatchObject({
     status: "rejected",
@@ -907,8 +909,8 @@ it("saved sidebar stale failures preserve newer cache while current failures inv
   if (nonErrorSettled.status !== "rejected" || !(nonErrorSettled.error instanceof Error))
     throw new Error("non-error workspace rejection missing");
   expect(Object.hasOwn(nonErrorSettled.error, "cause")).toBe(false);
-  expect(nonErrorSettled.error.name).not.toContain("/private/");
-  expect(nonErrorSettled.error.stack ?? "").not.toContain("/private/");
+  expect(nonErrorSettled.error.name).not.toContain(secret);
+  expect(nonErrorSettled.error.stack ?? "").not.toContain(secret);
   const synchronous = createRemoteProfilePeer({
     sendFrame() {
       throw transportSecret;
