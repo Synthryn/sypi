@@ -1022,7 +1022,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       const match = /^\/(\S+)(?:\s+([\s\S]*))?$/u.exec(text.trim());
       const name = match?.[1];
       const navigationCommands = [...pluginNavigationCommands(), ...mcpNavigationCommands()];
-      const hold = mcpPromptCommandHold(text, mcpMappingsState);
+      const known =
+        name !== undefined &&
+        navigationCommands.some((entry) => entry.label.toLowerCase() === name.toLowerCase());
+      // Only an otherwise-unknown slash command might be a not-yet-loaded MCP prompt mapping.
+      const hold = known ? undefined : mcpPromptCommandHold(text, mcpMappingsState);
       if (hold) {
         contributionStatus = hold;
         invalidate();
@@ -2958,7 +2962,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (owner !== mcpCommandOwner) {
       mcpCommandOwner = owner;
       mcpCommands = [];
-      mcpMappingsState = options.profilePeer.getMcpSettings ? "loading" : "failed";
+      // A client without MCP settings has no prompt mappings to wait for.
+      mcpMappingsState = options.profilePeer.getMcpSettings ? "loading" : "ready";
       void options.profilePeer
         .getMcpSettings?.(profileId)
         .then((settings) => {
