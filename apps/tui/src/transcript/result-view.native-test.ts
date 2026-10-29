@@ -332,16 +332,13 @@ void test("native transcript distinguishes unknown tool outcomes from confirmed 
   }
 });
 
-async function readableDiff(columns: number) {
+async function readableDiff(columns: number, longContent = `${"x".repeat(180)} reachable-tail-💎`) {
   const patch = [
     "--- 資料/a-very-long-retained-file-name.txt",
     "+++ 資料/a-very-long-retained-file-name.txt",
     "@@ -1 +1,60 @@",
     "-old first",
-    ...Array.from(
-      { length: 60 },
-      (_, index) => `+first ${index + 1} ${"x".repeat(180)} reachable-tail-💎`,
-    ),
+    ...Array.from({ length: 60 }, (_, index) => `+first ${index + 1} ${longContent}`),
     "@@ -80 +100 @@",
     "-old last",
     "+new last 💎",
@@ -468,6 +465,20 @@ for (const [width, mode] of [
       await click("Close result");
       assert.equal(renderer.screen.queryFocused(), shell.composerId);
       assert.equal(shell.draft.snapshot.value, "preserved diff draft");
+    } finally {
+      fixture.dispose();
+    }
+  });
+  void test(`retained wide diff at ${width} columns reaches its tail`, async () => {
+    const fixture = await readableDiff(width, `${"界".repeat(100)}TAIL`);
+    const { renderer, click } = fixture;
+    try {
+      assert.doesNotMatch(renderer.screen.captureText(), /TAIL/u);
+      for (let column = 0; column < 220; column += width === 160 ? 62 : 46) {
+        if (renderer.screen.captureText().includes("TAIL")) break;
+        await click("Right");
+      }
+      assert.match(renderer.screen.captureText(), /TAIL/u);
     } finally {
       fixture.dispose();
     }

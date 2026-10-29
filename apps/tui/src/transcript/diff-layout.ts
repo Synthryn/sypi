@@ -12,6 +12,19 @@ export function diffLayout(columns: number, rows: number, preferSplit = true) {
   };
 }
 
+/** Horizontal offsets and their bound use terminal cells, not UTF-16 units. */
+export function diffPageWidth(lines: readonly string[], offset: number, pageSize: number): number {
+  let widest = 0;
+  for (let index = offset; index < Math.min(lines.length, offset + pageSize); index++) {
+    const line = lines[index];
+    if (line === undefined) continue;
+    let cells = 0;
+    for (const width of graphemeMetrics(line).widths) cells += width;
+    widest = Math.max(widest, cells);
+  }
+  return widest;
+}
+
 export function diffHunks(lines: readonly string[]): number[] {
   return lines.flatMap((line, index) =>
     /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/u.test(line) ? [index] : [],

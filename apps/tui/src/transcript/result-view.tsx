@@ -4,7 +4,13 @@ import { Button, Dialog, Diff, Stack, Text } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { originalCaptureNote } from "../sessions/original-capture.ts";
-import { adjacentHunk, diffHunks, diffLayout, newHunkSource } from "./diff-layout.ts";
+import {
+  adjacentHunk,
+  diffHunks,
+  diffLayout,
+  diffPageWidth,
+  newHunkSource,
+} from "./diff-layout.ts";
 import { diffPage } from "./diff-page.ts";
 
 export type ResultCopy = (text: string) => Promise<string>;
@@ -211,9 +217,7 @@ export function createResultView(
       source.invalidate();
     },
     "results.right": () => {
-      if (
-        left < Math.max(0, ...lines.slice(offset, offset + pageSize).map((line) => line.length))
-      ) {
+      if (left < diffPageWidth(lines, offset, pageSize)) {
         left += contentColumns;
         source.invalidate();
       }

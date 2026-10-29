@@ -4,6 +4,7 @@ import {
   diffHunks,
   diffLayout,
   diffLineWindow,
+  diffPageWidth,
   newHunkSource,
 } from "./diff-layout.ts";
 import { diffPage } from "./diff-page.ts";
@@ -51,6 +52,13 @@ describe("retained diff layout", () => {
     expect(newHunkSource(lines, hunks, 10)).toBe("after");
     const deletion = ["@@ -1 +1 @@", "--- old text", "+new text"];
     expect(newHunkSource(deletion, [0], 0)).toBe("new text");
+  });
+
+  it("bounds horizontal paging in terminal cells for wide and mixed lines", () => {
+    expect(diffPageWidth(["界".repeat(100)], 0, 1)).toBe(200);
+    expect(diffPageWidth(["+" + "界".repeat(100) + "TAIL💎é"], 0, 1)).toBe(208);
+    expect(diffPageWidth(["界".repeat(100), "+short", "+界TAIL"], 1, 2)).toBe(7);
+    expect(diffPageWidth([], 0, 1)).toBe(0);
   });
 
   it("makes long Unicode lines reachable without splitting graphemes or patch markers", () => {

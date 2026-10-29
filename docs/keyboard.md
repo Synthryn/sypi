@@ -298,7 +298,8 @@ At 120 columns or wider, diffs default to side-by-side. **Use unified** /
 Layout switches and resizing preserve the patch-line and horizontal location.
 **Previous hunk** / **Next hunk** select a hunk; while the diff is focused,
 `[` / `]` do the same. Hunk navigation resets horizontal paging.
-**Left** / **Right** reveal long lines and filenames in grapheme-safe windows.
+**Left** / **Right** reveal long lines and filenames in grapheme-safe windows,
+measured in terminal cells so double-width Unicode tails remain reachable.
 
 **Copy patch** sends the complete
 retained patch, not just the visible page or decorative line-number gutters.
