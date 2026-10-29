@@ -471,3 +471,136 @@ void test("wrapped transcript text stays beside the sidebar without losing chara
     }
   }
 });
+
+void test("workspace rails preserve composer approval and preferences across terminal sizes", async () => {
+  const sidebar = {
+    profileId: "profile-1",
+    status: "ready" as const,
+    basis: {
+      savedRevision: "saved",
+      builtinRevision: "builtin",
+      configuredRevision: null,
+      revisions: [],
+    },
+    localOverridePresent: true,
+    provenance: {},
+    warnings: [],
+    value: {
+      version: 1 as const,
+      rails: {
+        left: { width: 23, collapsed: false },
+        right: { width: 27, collapsed: false },
+      },
+      modules: [
+        {
+          key: "core.runtime-context" as const,
+          side: "left" as const,
+          visible: true,
+          position: 0,
+          expanded: true,
+        },
+        {
+          key: "core.approvals" as const,
+          side: "right" as const,
+          visible: true,
+          position: 0,
+          expanded: true,
+        },
+      ],
+    },
+  };
+  const original = structuredClone(sidebar);
+  const shell = createRuntimeClientShell(
+    {
+      connection: "connected",
+      profile: { id: "profile-1", label: "Work" },
+      projection: runtimeProjection(firstExecution, true),
+      transcript: [
+        { id: "history", kind: "assistant", status: "running", content: "Retained conversation" },
+      ],
+      selectionRevision: JSON.stringify(firstExecution),
+    },
+    async () => {
+      throw new Error("Resizing must not submit a request");
+    },
+    false,
+    undefined,
+    "full",
+    {},
+    () => ({ producer: { epoch: "native-rails", sequence: 1 }, state: sidebar }),
+  );
+  const renderer = testRender(shell.source, {
+    viewport: { columns: 120, rows: 40 },
+    actions: shell.actions,
+  });
+  try {
+    for (const viewport of [
+      { columns: 120, rows: 40 },
+      { columns: 40, rows: 16 },
+      { columns: 60, rows: 24 },
+      { columns: 120, rows: 40 },
+    ]) {
+      assert.ok((await renderer.user.resize(viewport)).ok);
+      await renderer.user.idle();
+      const detail = `${viewport.columns}x${viewport.rows}\n${renderer.screen.captureText()}`;
+      const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+      const bounds = composer.node?.bounds;
+      assert.ok(bounds && bounds.width > 0 && bounds.height > 0, detail);
+      assert.ok(
+        bounds.column >= 0 &&
+          bounds.row >= 0 &&
+          bounds.column + bounds.width <= viewport.columns &&
+          bounds.row + bounds.height <= viewport.rows,
+        detail,
+      );
+      const clicked = await renderer.user.clickTarget(composer);
+      assert.ok(clicked.ok && clicked.value.handled, detail);
+      renderer.screen.assertFocus(composer.nodeId);
+      if (viewport.columns === 120 && composer.node?.value) {
+        assert.equal(composer.node.value, "Retained draft", detail);
+      }
+      assert.ok((await renderer.user.fill("Retained draft")).ok, detail);
+      assert.match(renderer.screen.captureText(), /approval-1/u);
+      const approval = renderer.screen.getByRole("region", { name: "approvals" }).node?.bounds;
+      assert.ok(approval && approval.width > 0 && approval.height > 0, detail);
+      assert.ok(
+        approval.column >= 0 &&
+          approval.row >= 0 &&
+          approval.column + approval.width <= viewport.columns &&
+          approval.row + approval.height <= viewport.rows,
+        detail,
+      );
+      if (viewport.columns === 120) {
+        assert.equal(
+          renderer.screen.getByRole("region", { name: "runtime context" }).node?.bounds?.width,
+          23,
+          detail,
+        );
+        assert.equal(approval.width, 27, detail);
+      } else if (viewport.columns === 40) {
+        assert.equal(
+          renderer.screen.queryByRole("region", { name: "runtime context" }),
+          null,
+          detail,
+        );
+        assert.equal(bounds.column, 0, detail);
+        assert.ok(
+          renderer.screen.getByRole("button", { name: "Runtime context details" }).node?.bounds,
+          detail,
+        );
+      } else {
+        assert.equal(
+          renderer.screen.getByRole("region", { name: "runtime context" }).node?.bounds?.width,
+          20,
+          detail,
+        );
+        assert.equal(bounds.column, 20, detail);
+        assert.ok(approval.column >= 20, detail);
+      }
+      assert.deepEqual(sidebar, original);
+    }
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    shell.dispose();
+  }
+});

@@ -3810,24 +3810,28 @@ export function createProfileEditor(
                 <Stack direction="column" gap={0}>
                   <Text text={`${railSide} rail · ${rail.width} cells`} />
                   <Button
+                    id={profileActionId("profile.sidebar.rails.side")}
                     commandId="profile.sidebar.rails.side"
                     label={`Edit ${railSide === "left" ? "right" : "left"} rail`}
                     disabled={saving}
                     {...compactInputProps}
                   />
                   <Button
+                    id={profileActionId(`profile.sidebar.rail.${railSide}.toggle`)}
                     commandId={`profile.sidebar.rail.${railSide}.toggle`}
                     label={`${rail.collapsed ? "Restore" : "Collapse"} ${railSide} rail`}
                     disabled={!canWrite || saving}
                     {...compactInputProps}
                   />
                   <Button
+                    id={profileActionId(`profile.sidebar.rail.${railSide}.narrower`)}
                     commandId={`profile.sidebar.rail.${railSide}.narrower`}
                     label={`Narrower ${railSide} rail`}
                     disabled={!canWrite || saving || rail.width <= RAIL_MIN_WIDTH}
                     {...compactInputProps}
                   />
                   <Button
+                    id={profileActionId(`profile.sidebar.rail.${railSide}.wider`)}
                     commandId={`profile.sidebar.rail.${railSide}.wider`}
                     label={`Wider ${railSide} rail`}
                     disabled={!canWrite || saving || rail.width >= RAIL_MAX_WIDTH}
@@ -3837,6 +3841,7 @@ export function createProfileEditor(
               );
             })()}
             <Button
+              id={profileActionId("profile.sidebar.rails.close")}
               commandId="profile.sidebar.rails.close"
               label="Close workspace rails"
               {...compactInputProps}

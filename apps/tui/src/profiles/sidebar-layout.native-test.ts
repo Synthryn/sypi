@@ -24,10 +24,51 @@ function fixture(
   change: (peer: ProfileEditorPeer) => ProfileEditorPeer = (peer) => peer,
   viewport: (typeof viewports)[number] = viewports[0],
   onText?: ComponentTestRendererOptions["onText"],
+  savedSidebar?: "invalid" | "normal",
 ) {
   assert.ok(viewport);
   const catalog = new ProfileDraftCatalog({
-    profiles: new Map(),
+    profiles: new Map(
+      savedSidebar
+        ? [
+            [
+              "layout",
+              {
+                status: "available" as const,
+                definition: {
+                  id: "layout",
+                  displayName: "Saved recovery name",
+                  revision: "saved",
+                  sections: {
+                    instructions: { local: { text: "Saved recovery instructions" } },
+                    skills: { local: { selectedSkillIds: ["saved-skill"] } },
+                    appearance: {
+                      local: {
+                        theme: "dark",
+                        contrast: "high",
+                        spacing: "compact",
+                        colors: { coral: "#123456" },
+                        sidebar: {
+                          version: 1,
+                          modules: [
+                            {
+                              key: savedSidebar === "invalid" ? "unknown" : "core.runtime-context",
+                              visible: true,
+                              side: "left",
+                              position: 0,
+                              expanded: true,
+                            },
+                          ],
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          ]
+        : [],
+    ),
     schemas: {
       authReferences: { kind: "object", fields: {} },
       appearance: {
@@ -48,13 +89,14 @@ function fixture(
     },
     bindings: { credential: new Set(), model: new Set() },
   });
-  assert.equal(
-    catalog.createProfile("layout", "Original", {
-      appearance: { local: { contrast: "high", spacing: "compact" } },
-      instructions: { local: { text: "Original instructions" } },
-    }).status,
-    "created",
-  );
+  if (!savedSidebar)
+    assert.equal(
+      catalog.createProfile("layout", "Original", {
+        appearance: { local: { contrast: "high", spacing: "compact" } },
+        instructions: { local: { text: "Original instructions" } },
+      }).status,
+      "created",
+    );
   assert.equal(catalog.createProfile("other", "Other").status, "created");
   const peer = change(createProfileEditorPeer(catalog, "editor"));
   let closes = 0;
@@ -72,6 +114,7 @@ function fixture(
     "profile.close.save": () => editor.saveAndClose(),
     "profile.close.discard": () => editor.discardAndClose(),
     "profile.instructions.section": () => editor.showInstructionsControls(),
+    "profile.section.toggle": () => editor.toggleCompactSection(),
   };
   const actions = new Proxy(direct, {
     get: (target, key) => {
@@ -180,7 +223,10 @@ function fixture(
       name === "Runtime context" ? "profile.sidebar.navigate" : undefined,
     );
     const result = await renderer.user.clickTarget(target);
-    assert.ok(result.ok, `${viewport.columns}x${viewport.rows}: click ${name}`);
+    assert.ok(
+      result.ok,
+      `${viewport.columns}x${viewport.rows}: click ${name}\n${JSON.stringify(result, (_key, value: unknown) => (typeof value === "bigint" ? String(value) : value))}\n${renderer.screen.captureText()}`,
+    );
     const trace = assertDispatch(result.value, before);
     await renderer.user.idle();
     if (name === "Runtime context") {
@@ -996,6 +1042,151 @@ void test("sidebar keyboard pointer and stale profile outcomes remain generation
       assert.equal(f.renderer.screen.queryFocused(), focus);
     } finally {
       releaseName();
+      f.dispose();
+    }
+  }
+});
+
+void test("workspace rail keyboard and pointer edits survive Save Discard and reopen", async () => {
+  const f = fixture();
+  async function activate(name: string) {
+    const target = f.renderer.screen.getByRole("button", { name });
+    for (
+      let remaining = f.renderer.output.interaction.commandTargets.length + 1;
+      f.renderer.screen.queryFocused() !== target.nodeId && remaining > 0;
+      remaining--
+    ) {
+      assert.ok((await f.renderer.user.keyboard({ key: "Tab" })).ok);
+    }
+    f.renderer.screen.assertFocus(target.nodeId);
+    const result = await f.renderer.user.keyboard({ key: "Enter" });
+    assert.ok(result.ok);
+    assert.equal(result.value.handled, true);
+    assert.equal(result.value.route, "keyboard");
+    await f.renderer.user.idle();
+  }
+  const rails = () => {
+    const sidebar = f.peer.getProfileEditorState?.("layout")?.sidebar;
+    assert.ok(sidebar?.status === "ready");
+    return sidebar.value?.rails;
+  };
+  try {
+    await f.renderer.user.idle();
+    await f.waitForEditor(
+      () =>
+        f.editor.getActionOrigins().some((origin) => origin.commandId === "profile.sidebar.open"),
+      "guarded sidebar ready",
+    );
+    await f.click("Sidebar layout");
+    await f.click("Workspace rails");
+    for (const side of ["left", "right"] as const) {
+      if (side === "right") await f.click("Edit right rail");
+      await activate(`Collapse ${side} rail`);
+      assert.equal(rails()?.[side].collapsed, true);
+      await activate(`Restore ${side} rail`);
+      assert.equal(rails()?.[side].collapsed, false);
+      await activate(`Wider ${side} rail`);
+      assert.equal(rails()?.[side].width, 21);
+      await f.click(`Wider ${side} rail`);
+      assert.equal(rails()?.[side].width, 22);
+      await f.click(`Narrower ${side} rail`);
+      assert.equal(rails()?.[side].width, 21);
+      await f.click(`Collapse ${side} rail`);
+      assert.equal(rails()?.[side].collapsed, true);
+      await f.click(`Restore ${side} rail`);
+      assert.equal(rails()?.[side].collapsed, false);
+    }
+    await f.click("Collapse right rail");
+    await f.click("Wider right rail");
+    const saved = rails();
+    await f.click("Close workspace rails");
+    await f.click("Close sidebar layout");
+    await f.click("Save ALL profile changes");
+    await f.click("Open profile editor");
+    assert.deepEqual(rails(), saved);
+    await f.click("Sidebar layout");
+    await f.click("Workspace rails");
+    await f.click("Restore right rail");
+    await f.click("Narrower right rail");
+    await f.click("Edit left rail");
+    await f.click("Collapse left rail");
+    await f.click("Narrower left rail");
+    assert.notDeepEqual(rails(), saved);
+    await f.click("Close workspace rails");
+    await f.click("Close sidebar layout");
+    await f.click("Discard ALL profile changes");
+    await f.click("Open profile editor");
+    assert.deepEqual(rails(), saved);
+  } finally {
+    f.dispose();
+  }
+});
+
+void test("sidebar reset recovers saved inputs without losing original instructions", async () => {
+  for (const kind of ["invalid", "normal"] as const) {
+    const f = fixture(undefined, viewports[0], undefined, kind);
+    try {
+      await f.renderer.user.idle();
+      await f.waitForEditor(
+        () =>
+          f.editor.getActionOrigins().some((origin) => origin.commandId === "profile.sidebar.open"),
+        "saved sidebar ready",
+      );
+      assert.equal(
+        f.peer.getProfileEditorState?.("layout")?.sidebar.status,
+        kind === "invalid" ? "invalid" : "ready",
+      );
+      await f.click("Sidebar layout");
+      if (kind === "normal") await f.click("Runtime context menu");
+      await f.click("Reset private layout override");
+      if (kind === "normal") await f.click("Close module menu");
+      await f.click("Close sidebar layout");
+      assert.equal(
+        f.renderer.screen.getByRole("textbox", { name: "Profile name" }).node?.value,
+        "Saved recovery name",
+      );
+      await f.click("Show Skills controls");
+      assert.equal(
+        f.renderer.screen.getByRole("textbox", { name: "Profile selected Skill IDs (JSON array)" })
+          .node?.value,
+        '["saved-skill"]',
+      );
+      await f.click("Show appearance controls");
+      assert.equal(
+        f.renderer.screen.getByRole("switch", { name: "Dark appearance" }).node?.state.checked,
+        true,
+      );
+      assert.equal(
+        f.renderer.screen.getByRole("textbox", { name: "Appearance follow source ID" }).node?.value,
+        "",
+      );
+      await f.click("Show instructions controls");
+      const input = f.renderer.screen.getByRole("textbox", { name: "Profile instructions" });
+      assert.equal(input.node?.value, "Saved recovery instructions");
+      assert.ok((await f.renderer.user.clickTarget(input)).ok);
+      assert.ok((await f.renderer.user.keyboard({ key: "End" })).ok);
+      assert.ok((await f.renderer.user.type(" appended")).ok);
+      await f.renderer.user.idle();
+      await f.click("Save ALL profile changes");
+      const saved = f.catalog.resolve("observer", "layout");
+      assert.equal(
+        saved.sections.instructions.values["text"],
+        "Saved recovery instructions appended",
+      );
+      assert.deepEqual(saved.sections.skills.values["selectedSkillIds"], ["saved-skill"]);
+      assert.equal(saved.sections.appearance.values["contrast"], "high");
+      assert.equal(saved.sections.appearance.values["spacing"], "compact");
+      assert.equal(
+        JSON.stringify(saved.sections.appearance.values["colors"]),
+        '{"coral":"#123456"}',
+      );
+      assert.equal(f.catalog.getDraftName("observer", "layout"), "Saved recovery name");
+      await f.click("Open profile editor");
+      assert.equal(
+        f.renderer.screen.getByRole("textbox", { name: "Profile instructions" }).node?.value,
+        "Saved recovery instructions appended",
+      );
+    } finally {
       f.dispose();
     }
   }

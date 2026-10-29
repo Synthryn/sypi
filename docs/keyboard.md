@@ -184,6 +184,9 @@ then **Save ALL profile changes** to persist; Discard restores the saved layout.
 Widths must be integer cell counts from 16 through 40; invalid saved or imported
 sidebar layouts are rejected, not silently normalized.
 Escape closes Workspace rails before Sidebar layout, never cancelling work behind it.
+If a saved sidebar is invalid, **Reset private layout override** repairs only the
+sidebar. The editor reloads the saved name, instructions, Skills and appearance
+inputs; further edits and Save retain that original profile content.
 
 The sidebar editor switches between **Runtime context** and **Approval summary**
 with **Edit Approval summary** / **Edit Runtime context**. Its module menu changes
