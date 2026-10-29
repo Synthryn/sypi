@@ -653,6 +653,9 @@ export function createStatelessHttpTransport(
           if (lineBytes > 0) {
             throw new TypeError("MCP HTTP SSE ended with an unfinished line");
           }
+          if (ownerRequest === "") {
+            throw new Error("MCP HTTP notification stream ended unexpectedly");
+          }
           if (ownerRequest !== "" && !clientResponses.has(ownerRequest)) {
             throw new TypeError("MCP HTTP SSE ended without its correlated JSON-RPC response");
           }

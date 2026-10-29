@@ -44,6 +44,7 @@ import type { SavedSessionRequest } from "../../../../packages/runtime/src/usage
 import { createModelBrowser, type ModelDraftState } from "../providers/model-browser.tsx";
 import { createMcpSettingsEditor, type McpSettingsEditor } from "../mcp/settings-editor.tsx";
 import type { McpContextHistory } from "../mcp/context-view.tsx";
+import { mcpPromptCommandHold, type McpPromptMappingsState } from "../mcp/prompt-command.ts";
 import { createPluginsPage, type PluginsPage } from "../plugins/plugins-page.tsx";
 import { randomUUID } from "node:crypto";
 import type { PluginContributionClient } from "../../../../packages/client/src/plugin-client.ts";
@@ -939,6 +940,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let approvalProjectionNeedsResync = false;
   let mcpCommandOwner = "";
   let mcpCommands: { serverId: string; command: string; prompt: string }[] = [];
+  let mcpMappingsState: McpPromptMappingsState = "loading";
   let mcpPromptDraft: string | undefined;
   const mutateQueue = options.queuePeer?.mutateQueue;
   const shell = createRuntimeClientShell(
@@ -1019,15 +1021,20 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     (text) => {
       const match = /^\/(\S+)(?:\s+([\s\S]*))?$/u.exec(text.trim());
       const name = match?.[1];
+      const navigationCommands = [...pluginNavigationCommands(), ...mcpNavigationCommands()];
+      const hold = mcpPromptCommandHold(text, mcpMappingsState);
+      if (hold) {
+        contributionStatus = hold;
+        invalidate();
+        return true;
+      }
       if (
         !name ||
-        ![...pluginNavigationCommands(), ...mcpNavigationCommands()].some(
-          (entry) => entry.label.toLowerCase() === name.toLowerCase(),
-        )
+        !navigationCommands.some((entry) => entry.label.toLowerCase() === name.toLowerCase())
       )
         return false;
       if (!globalSearchContext().connected) return true;
-      const commands = [...pluginNavigationCommands(), ...mcpNavigationCommands()].filter(
+      const commands = navigationCommands.filter(
         (entry) => entry.label.toLowerCase() === name.toLowerCase(),
       );
       if (commands.length === 1) commands[0]?.navigate(match?.[2]);
@@ -2951,6 +2958,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (owner !== mcpCommandOwner) {
       mcpCommandOwner = owner;
       mcpCommands = [];
+      mcpMappingsState = options.profilePeer.getMcpSettings ? "loading" : "failed";
       void options.profilePeer
         .getMcpSettings?.(profileId)
         .then((settings) => {
@@ -2966,10 +2974,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 )
               : [],
           );
+          mcpMappingsState = "ready";
           invalidate();
           return undefined;
         })
-        .catch(() => {});
+        .catch(() => {
+          if (disposed || mcpCommandOwner !== owner) return;
+          mcpMappingsState = "failed";
+          invalidate();
+        });
     }
     return mcpCommands.map(({ serverId, command, prompt }) => ({
       id: `mcp.prompt.${serverId}.${command}`,

@@ -1702,6 +1702,8 @@ Duplicate names use the existing command picker with server provenance. Retrieva
 still requires exact context consent. The result is inserted as visible, attributed,
 untrusted input for review, never submitted automatically. Outputs that exceed the
 composer's capacity remain available in the stored context viewer without truncation.
+While prompt mappings are loading or unavailable, slash-command submission keeps
+the draft and displays a status instead of sending it as a model message.
 
 Trusted clients set `promptCommands` through `setMcpSettings` in profile scope, then
 use `invokeMcpContext` with `reference: "command:review-code"` and string arguments.
@@ -1716,7 +1718,9 @@ capability-filtered `subscriptions/listen` with the listed URIs.
 Updates invalidate the affected generation; they do not
 refresh catalogs, fetch resource content, alter stored originals or silently replace
 admitted declarations. Disable, credential revocation and disconnect retire listeners.
-A closed listener does not automatically reconnect; explicitly reconnect or refresh.
+A closed listener invalidates its catalogues and retires its transport, including
+a graceful HTTP notification-stream closure. It does not automatically reconnect;
+explicitly reconnect or refresh.
 Raw catalog entries retain their source `generation` and carry a scoped
 `catalogueRevision`; private context references and admitted tool bindings include
 both. Treat the resulting private generation strings as opaque.

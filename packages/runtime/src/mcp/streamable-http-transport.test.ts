@@ -204,6 +204,58 @@ it("anonymous loopback HTTP transport completes initialization and catalogue lis
   }
 });
 
+it("a live notification listener preserves selections until graceful EOF retires its generation", async () => {
+  let listener!: ReadableStreamDefaultController<Uint8Array>;
+  let real!: CurrentMcpTransport;
+  const failed = deferred<Error>();
+  const catalogue = new CurrentMcpCatalogue("tools", { onError: (error) => failed.resolve(error) });
+  const fetch: typeof globalThis.fetch = async (_input, init) => {
+    if (init?.method === "GET") {
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            listener = controller;
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    }
+    const message = request(init);
+    if (message.kind !== "request") return new Response(null, { status: 202 });
+    const result =
+      message.method === "initialize"
+        ? { ...INIT_RESULT, capabilities: { tools: { listChanged: true } } }
+        : message.method === "tools/list"
+          ? { tools: [{ name: "echo", inputSchema: { type: "object" } }] }
+          : { content: [{ type: "text", text: "live control" }] };
+    return new Response(wireJson(encodeRpcResponse(message.id, { result })), {
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    const entries = await catalogue.enable(
+      scope(new AbortController().signal, (signal) => (real = transport(fetch, signal))),
+    );
+    const entry = entries[0];
+    if (!entry) throw new Error("missing control tool");
+    expect(
+      await catalogue.invokeTool({ entry, arguments: {}, authorizeInvocation: () => true }),
+    ).toMatchObject({ status: "completed", value: { content: [{ text: "live control" }] } });
+    expect(catalogue.entries).toEqual(entries);
+    listener.close();
+    expect((await failed.promise).message).toContain("notification stream ended unexpectedly");
+    expect(catalogue.entries).toBeUndefined();
+    expect(
+      await catalogue.invokeTool({ entry, arguments: {}, authorizeInvocation: () => true }),
+    ).toEqual({ status: "denied" });
+    await expect(real.send(encodeRpcRequest("tools/list", "after-eof"))).rejects.toThrow(
+      "notification stream ended unexpectedly",
+    );
+  } finally {
+    catalogue.disable();
+  }
+}, 1000);
+
 it("anonymous loopback HTTP transport fences revoked and closed work", async () => {
   let fetchCalls = 0;
   let cancelCount = 0;
