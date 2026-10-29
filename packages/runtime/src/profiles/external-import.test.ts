@@ -1,11 +1,16 @@
+import * as fs from "node:fs/promises";
 import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { previewExternalImport } from "./external-import.ts";
 import { parsePortableCoreProfile } from "./import-export.ts";
 import { resolveProfile, type ResolutionInput } from "./resolve.ts";
+
+vi.mock("node:fs/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof fs>()),
+}));
 
 it("offline format fixtures preview independent instructions skills and disabled MCP without secrets or source mutation", async () => {
   const root = await mkdtemp(join(tmpdir(), "sypi-migration-"));
@@ -236,6 +241,168 @@ it("previews selected structural settings without activating authority or exposi
     for (let index = 0; index < 34; index++) deep = { nested: deep };
     await writeFile(selected, JSON.stringify(deep));
     await expect(previewExternalImport(selected)).rejects.toThrow("at most 32 levels");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("omits structured credential components while preserving harmless proposals", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-components-"));
+  try {
+    const file = join(root, "settings.json");
+    for (const settings of [
+      { headers: { Authorization: "Bearer opaque-client-value" } },
+      { headers: { Authorization: "Custom opaque-client-value" } },
+      {
+        headers: {
+          Authorization: `Basic ${Buffer.from("reader:opaque-client-value").toString("base64")}`,
+        },
+      },
+      { env: { AUTH: "Bearer opaque-client-value" } },
+      { env: { AUTH: "API_KEY=opaque-client-value" } },
+      { endpoint: "https://reader:opaque-client-value@example.invalid/v1" },
+      { endpoint: "https://opaque-client-value:password@example.invalid/v1" },
+      { endpoint: "https://example.invalid/v1?access_token=opaque-client-value" },
+      { endpoint: "https://example.invalid/v1?auth=opaque-client-value" },
+      { endpoint: "https://example.invalid/v1?token=opaque%2Dclient%2Dvalue" },
+    ]) {
+      await writeFile(
+        file,
+        JSON.stringify({
+          ...settings,
+          model: "opaque-client-value",
+          agents: { helper: { description: "Harmless description", model: "example/small" } },
+          "opaque-client-value": true,
+          mcpServers: {
+            safe: { command: "/usr/bin/example", args: ["--read-only"] },
+            unsafe: { command: "/usr/bin/example", args: ["opaque-client-value"] },
+          },
+        }),
+      );
+      const preview = await previewExternalImport(file);
+      expect(JSON.stringify(preview)).not.toContain("opaque-client-value");
+      expect(preview.unsupported).toContain("model: invalid or credential-bearing value omitted");
+      expect(preview.mapped).toContain(
+        "agents.helper.description → Harmless description (preview only; configure separately, not imported)",
+      );
+      expect(preview.mapped).toContain(
+        "agents.helper.model → example/small (preview only; configure separately, not imported)",
+      );
+      expect(preview.servers.map((server) => server.id)).toEqual(["safe"]);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("refuses credential-bearing server identities and sanitizes malformed settings diagnostics", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-identities-"));
+  try {
+    const file = join(root, "settings.json");
+    for (const definition of [{ command: "/usr/bin/example" }, null]) {
+      await writeFile(
+        file,
+        JSON.stringify({
+          apiKey: "opaque-client-value",
+          mcpServers: {
+            "opaque-client-value": definition,
+            safe: { command: "/usr/bin/example" },
+          },
+        }),
+      );
+      const preview = await previewExternalImport(file);
+      expect(preview.servers.map((server) => [server.id, server.name])).toEqual([["safe", "safe"]]);
+      expect(JSON.stringify(preview)).not.toContain("opaque-client-value");
+      expect(preview.secretReferences).toContain(
+        "mcpServers.[credential omitted]: credential-bearing server identifier omitted",
+      );
+    }
+    await writeFile(file, JSON.stringify({ apiKey: "permission", permission: [] }));
+    await expect(previewExternalImport(file)).rejects.toThrow(
+      "[credential omitted]: use a JSON object",
+    );
+    await writeFile(
+      file,
+      JSON.stringify({
+        apiKey: "safe",
+        mcpServers: { safe: { command: "/usr/bin/example" }, ordinary: { env: null } },
+      }),
+    );
+    await expect(previewExternalImport(file)).rejects.toThrow(
+      "mcpServers.ordinary.env: use a JSON object",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("refuses source replacement between inspection and opening", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-source-race-"));
+  const originalLstat = fs.lstat;
+  try {
+    const file = join(root, "instructions.md");
+    const replacement = join(root, "replacement.md");
+    await writeFile(replacement, "Replacement text");
+    for (const kind of ["symlink", "regular"]) {
+      await writeFile(file, "Original text");
+      let inspections = 0;
+      const spy = vi.spyOn(fs, "lstat").mockImplementation(async (...args) => {
+        const info = await originalLstat(...args);
+        if (args[0] === file && ++inspections === 2) {
+          await rm(file);
+          if (kind === "symlink") await symlink(replacement, file);
+          else await writeFile(file, "Replacement text");
+        }
+        return info;
+      });
+      try {
+        await expect(previewExternalImport(file)).rejects.toThrow(/source:/u);
+      } finally {
+        spy.mockRestore();
+        await rm(file);
+      }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("caps handle reads when a source grows after handle inspection", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-source-growth-"));
+  const originalOpen = fs.open;
+  try {
+    const file = join(root, "instructions.md");
+    await writeFile(file, "Original text");
+    const readLengths: number[] = [];
+    const spy = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+      const handle = await originalOpen(...args);
+      const originalStat = handle.stat.bind(handle);
+      vi.spyOn(handle, "stat").mockImplementation(async () => {
+        const info = await originalStat();
+        await writeFile(file, "x".repeat(1_048_578));
+        return info;
+      });
+      const originalRead = handle.read.bind(handle);
+      vi.spyOn(handle, "read").mockImplementation(
+        async (...readArgs: Parameters<typeof handle.read>) => {
+          if (ArrayBuffer.isView(readArgs[0])) readLengths.push(readArgs[0].byteLength);
+          return originalRead(...readArgs);
+        },
+      );
+      return handle;
+    });
+    try {
+      await expect(previewExternalImport(file)).rejects.toThrow("at most 1 MiB");
+      expect(readLengths.length).toBeGreaterThan(0);
+      expect(Math.max(...readLengths)).toBe(1_048_577);
+    } finally {
+      spy.mockRestore();
+    }
+    const control = join(root, "settings.json");
+    await writeFile(control, JSON.stringify({ model: "example/small" }).padEnd(1_048_576, " "));
+    expect((await previewExternalImport(control)).mapped).toContain(
+      "model → example/small (preview only; configure separately, not imported)",
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

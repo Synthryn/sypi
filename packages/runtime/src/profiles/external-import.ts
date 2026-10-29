@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { parseMcpServerSetting, type McpServerSetting } from "../mcp/settings.ts";
@@ -21,27 +22,78 @@ function record(value: unknown, field: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function collectSecrets(root: Record<string, unknown>): string[] {
+  const secrets = new Set<string>();
+  const add = (value: string) => {
+    if (value) secrets.add(value);
+  };
+  const visit = (value: unknown, sensitive: boolean, depth: number) => {
+    if (depth > 32) throw new TypeError("source JSON: keep nesting at most 32 levels.");
+    if (typeof value === "string") {
+      if (sensitive) {
+        add(value);
+        const credential = /^[A-Za-z][A-Za-z0-9_-]*\s+(\S+)$/u.exec(value)?.[1];
+        if (credential) {
+          add(credential);
+          if (/^Basic\s/iu.test(value)) {
+            const decoded = Buffer.from(credential, "base64").toString("utf8");
+            const colon = decoded.indexOf(":");
+            if (colon >= 0) {
+              add(decoded.slice(0, colon));
+              add(decoded.slice(colon + 1));
+            }
+          }
+        }
+        const assignment = /^[A-Za-z_][A-Za-z0-9_]*=(.*)$/su.exec(value)?.[1];
+        if (assignment) add(assignment.replace(/^(['"])(.*)\1$/su, "$2"));
+      }
+      try {
+        const url = new URL(value);
+        for (const component of [url.username, url.password]) {
+          add(component);
+          try {
+            add(decodeURIComponent(component));
+          } catch {
+            // Keep the encoded component when percent escapes are malformed.
+          }
+        }
+        for (const [key, component] of url.searchParams)
+          if (secretKey.test(key) || /^(?:auth|access|signature|sig)$/iu.test(key)) add(component);
+      } catch {
+        // Non-URL settings have no URL credential components.
+      }
+    } else if (value && typeof value === "object") {
+      for (const [key, child] of Object.entries(value))
+        visit(
+          child,
+          sensitive || secretKey.test(key) || key === "env" || key === "headers",
+          depth + 1,
+        );
+    }
+  };
+  visit(root, false, 0);
+  return [...secrets].toSorted((a, b) => b.length - a.length);
+}
+
+function scrubSecrets(text: string, secrets: readonly string[], reference = false): string {
+  for (const secret of secrets) text = text.replaceAll(secret, "[credential omitted]");
+  return reference ? text : redactSensitiveText(text).value;
+}
+
 function previewSettings(
   root: Record<string, unknown>,
   mapped: string[],
   unsupported: string[],
   secretReferences: string[],
+  secrets: string[],
 ): { known: Set<string>; secrets: string[] } {
   const known = new Set<string>(["mcpServers"]);
-  const secrets: string[] = [];
   const visit = (value: unknown, field: string, depth: number) => {
     if (depth > 32) throw new TypeError("source JSON: keep nesting at most 32 levels.");
     if (!value || typeof value !== "object") return;
     for (const [key, child] of Object.entries(value)) {
       const path = field ? `${field}.${key}` : key;
       if (secretKey.test(key) || key === "env" || key === "headers") {
-        const collect = (item: unknown, level: number) => {
-          if (level > 32) throw new TypeError("source JSON: keep nesting at most 32 levels.");
-          if (typeof item === "string" && item) secrets.push(item);
-          else if (item && typeof item === "object")
-            for (const nested of Object.values(item)) collect(nested, level + 1);
-        };
-        collect(child, depth);
         if (!path.startsWith("mcpServers."))
           secretReferences.push(
             `${sourceLabel(path)}: key present: requires explicit import into the credential store; use Provider login → API key → Save API key separately`,
@@ -63,7 +115,7 @@ function previewSettings(
     known.add("model");
     proposal("model", root["model"]);
   }
-  // Structural provider options: https://opencode.ai/docs/providers/#base-url
+  // Structural provider options are review-only proposals.
   if (Object.hasOwn(root, "provider")) {
     known.add("provider");
     for (const [id, raw] of Object.entries(record(root["provider"], "provider"))) {
@@ -73,8 +125,9 @@ function previewSettings(
         if (key === "options") {
           for (const [option, setting] of Object.entries(record(value, "provider options"))) {
             const name = `${field}.options.${option}`;
-            if (option === "baseURL" && safe(setting)) {
+            if (option === "baseURL") {
               try {
+                if (!safe(setting)) throw new TypeError("private URL");
                 const url = new URL(setting);
                 if (
                   !["http:", "https:"].includes(url.protocol) ||
@@ -138,12 +191,27 @@ async function readSource(path: string): Promise<string> {
     throw new TypeError("source: choose a regular UTF-8 file at most 1 MiB, not a symbolic link.");
   let file;
   try {
-    file = await open(path, "r");
+    file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   } catch {
     throw new TypeError("source: choose a readable regular UTF-8 file.");
   }
   try {
-    return await file.readFile("utf8");
+    const opened = await file.stat();
+    if (
+      !opened.isFile() ||
+      opened.dev !== info.dev ||
+      opened.ino !== info.ino ||
+      opened.size > 1_048_576
+    )
+      throw new TypeError("source: choose an unchanged regular UTF-8 file at most 1 MiB.");
+    const buffer = Buffer.allocUnsafe(1_048_577);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await file.read(buffer, length, buffer.length - length, null);
+      if (bytesRead === 0) return buffer.toString("utf8", 0, length);
+      length += bytesRead;
+    }
+    throw new TypeError("source: choose a regular UTF-8 file at most 1 MiB.");
   } finally {
     await file.close();
   }
@@ -207,87 +275,98 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
       throw new TypeError("source JSON: fix JSON syntax in a separate copy, then preview again.");
     }
     const root = record(decoded, "source");
-    const { known, secrets } = previewSettings(root, mapped, unsupported, secretReferences);
-    const configs = Object.hasOwn(root, "mcpServers")
-      ? record(root["mcpServers"], "mcpServers")
-      : {};
-    if (Object.keys(configs).length > 128)
-      throw new TypeError("mcpServers: keep at most 128 servers.");
-    for (const key of Object.keys(root)) if (!known.has(key)) unsupported.push(key);
-    // Unknown values and field names can themselves contain credentials.
-    const scrub = (text: string, reference: boolean) => {
-      for (const secret of secrets) text = text.replaceAll(secret, "[credential omitted]");
-      return reference ? text : redactSensitiveText(text).value;
-    };
-    for (const [id, raw] of Object.entries(configs)) {
-      const field = sourceLabel(`mcpServers.${id}`);
-      const config = record(raw, field);
-      const privateValues = Object.entries(config).flatMap(([key, value]) =>
-        key === "env" || key === "headers"
-          ? Object.values(record(value, `${field}.${key}`)).filter(
-              (item): item is string => typeof item === "string" && item.length > 0,
-            )
-          : secretKey.test(key) && typeof value === "string" && value.length > 0
-            ? [value]
-            : [],
-      );
-      let sensitive = false;
-      for (const [key, value] of Object.entries(config)) {
-        if (key === "env" || key === "headers") {
-          for (const reference of Object.keys(record(value, `${field}.${key}`)))
-            secretReferences.push(
-              `${sourceLabel(`${field}.${key}.${reference}`)}: referenced only, never imported`,
-            );
-        } else if (secretKey.test(key))
-          secretReferences.push(
-            `${sourceLabel(`${field}.${key}`)}: referenced only, never imported`,
-          );
-        else if (!["command", "args", "url"].includes(key)) unsupported.push(`${field}.${key}`);
-        if (["command", "args", "url"].includes(key)) {
-          const encoded = JSON.stringify(value);
-          if (
-            secretText.test(encoded) ||
-            secrets.some((secret) => encoded.includes(secret)) ||
-            privateValues.some((secret) => encoded.includes(secret)) ||
-            (key === "args" &&
-              Array.isArray(value) &&
-              value.some((arg: unknown) => typeof arg === "string" && secretKey.test(arg)))
-          )
-            sensitive = true;
+    const secrets = collectSecrets(root);
+    try {
+      const { known } = previewSettings(root, mapped, unsupported, secretReferences, secrets);
+      const configs = Object.hasOwn(root, "mcpServers")
+        ? record(root["mcpServers"], "mcpServers")
+        : {};
+      if (Object.keys(configs).length > 128)
+        throw new TypeError("mcpServers: keep at most 128 servers.");
+      for (const key of Object.keys(root)) if (!known.has(key)) unsupported.push(key);
+      for (const [id, raw] of Object.entries(configs)) {
+        const field = scrubSecrets(`mcpServers.${id}`, secrets);
+        if (secretText.test(id) || secrets.some((secret) => id.includes(secret))) {
+          secretReferences.push(`${field}: credential-bearing server identifier omitted`);
+          continue;
         }
-      }
-      if (sensitive) {
-        secretReferences.push(`${field}: secret-like transport omitted; configure it separately`);
-        continue;
-      }
-      try {
-        if (typeof config["url"] === "string") {
-          const url = new URL(config["url"]);
-          if (url.search || url.hash || url.username || url.password) {
-            secretReferences.push(`${field}.url: credential-bearing URL omitted`);
-            continue;
+        const config = record(raw, field);
+        const privateValues = Object.entries(config).flatMap(([key, value]) =>
+          key === "env" || key === "headers"
+            ? Object.values(record(value, `${field}.${key}`)).filter(
+                (item): item is string => typeof item === "string" && item.length > 0,
+              )
+            : secretKey.test(key) && typeof value === "string" && value.length > 0
+              ? [value]
+              : [],
+        );
+        let sensitive = false;
+        for (const [key, value] of Object.entries(config)) {
+          if (key === "env" || key === "headers") {
+            for (const reference of Object.keys(record(value, `${field}.${key}`)))
+              secretReferences.push(
+                `${sourceLabel(`${field}.${key}.${reference}`)}: referenced only, never imported`,
+              );
+          } else if (secretKey.test(key))
+            secretReferences.push(
+              `${sourceLabel(`${field}.${key}`)}: referenced only, never imported`,
+            );
+          else if (!["command", "args", "url"].includes(key)) unsupported.push(`${field}.${key}`);
+          if (["command", "args", "url"].includes(key)) {
+            const encoded = JSON.stringify(value);
+            if (
+              secretText.test(encoded) ||
+              secrets.some((secret) => encoded.includes(secret)) ||
+              privateValues.some((secret) => encoded.includes(secret)) ||
+              (key === "args" &&
+                Array.isArray(value) &&
+                value.some((arg: unknown) => typeof arg === "string" && secretKey.test(arg)))
+            )
+              sensitive = true;
           }
         }
-        const server = parseMcpServerSetting({
-          id,
-          name: id,
-          enabled: false,
-          transport:
-            config["url"] === undefined
-              ? { kind: "stdio", command: config["command"], argv: config["args"] ?? [] }
-              : { kind: "remote", url: config["url"] },
-        });
-        servers.push(server);
-        mapped.push(`${field} → profile MCP server (disabled; enable separately after review)`);
-      } catch {
-        unsupported.push(
-          `${field}: use a valid server ID and an absolute command with string args, or an HTTP(S) URL without credentials`,
-        );
+        if (sensitive) {
+          secretReferences.push(`${field}: secret-like transport omitted; configure it separately`);
+          continue;
+        }
+        try {
+          if (typeof config["url"] === "string") {
+            const url = new URL(config["url"]);
+            if (url.search || url.hash || url.username || url.password) {
+              secretReferences.push(`${field}.url: credential-bearing URL omitted`);
+              continue;
+            }
+          }
+          const server = parseMcpServerSetting({
+            id,
+            name: id,
+            enabled: false,
+            transport:
+              config["url"] === undefined
+                ? { kind: "stdio", command: config["command"], argv: config["args"] ?? [] }
+                : { kind: "remote", url: config["url"] },
+          });
+          servers.push(server);
+          mapped.push(`${field} → profile MCP server (disabled; enable separately after review)`);
+        } catch {
+          unsupported.push(
+            `${field}: use a valid server ID and an absolute command with string args, or an HTTP(S) URL without credentials`,
+          );
+        }
       }
+      for (const list of [mapped, unsupported, secretReferences])
+        for (const [index, text] of list.entries())
+          list[index] = scrubSecrets(text, secrets, list === secretReferences);
+    } catch (error) {
+      // Credentials in the original error must not escape through its cause or stack.
+      // oxlint-disable-next-line eslint/preserve-caught-error
+      throw new TypeError(
+        scrubSecrets(
+          error instanceof Error ? error.message : "source JSON: invalid settings.",
+          secrets,
+        ),
+      );
     }
-    for (const list of [mapped, unsupported, secretReferences])
-      for (const [index, text] of list.entries())
-        list[index] = scrub(text, list === secretReferences);
   } else {
     instructions(await readSource(path), "instruction file");
   }
