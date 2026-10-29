@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
-import { lstat, open, readdir } from "node:fs/promises";
-import { extname, join } from "node:path";
-import { isAlias, parseDocument, visit as visitYaml } from "yaml";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAlias, isCollection, isPair, parseDocument, visit as visitYaml } from "yaml";
 import { parseMcpServerSetting, type McpServerSetting } from "../mcp/settings.ts";
 import { parseSkillInstructions } from "../skills/discovery.ts";
 import { parsePortableCoreProfile, type PortableCoreProfile } from "./import-export.ts";
@@ -224,9 +224,30 @@ function previewSettings(
     if (secretKey.test(key) || key === "env" || key === "headers") known.add(key);
   return { known, secrets };
 }
-async function readSource(path: string): Promise<string> {
+interface ImportSource {
+  readonly root: string;
+  readonly relativePath: string;
+}
+
+async function checkImportPath(source: ImportSource): Promise<string> {
+  let current = source.root;
+  for (const part of source.relativePath.split("/")) {
+    const info = await lstat(current);
+    if (!info.isDirectory() || info.isSymbolicLink())
+      throw new TypeError("source: linked or non-directory parent refused.");
+    current = join(current, part);
+  }
+  const canonical = await realpath(current);
+  const within = relative(await realpath(source.root), canonical);
+  if (isAbsolute(within) || within === ".." || within.startsWith(`..${sep}`))
+    throw new TypeError("source: path outside the selected root refused.");
+  return canonical;
+}
+
+async function readSource(path: string, source?: ImportSource): Promise<string> {
   let info;
   try {
+    if (source) await checkImportPath(source);
     info = await lstat(path);
   } catch {
     throw new TypeError("source: choose a readable regular UTF-8 file.");
@@ -251,6 +272,13 @@ async function readSource(path: string): Promise<string> {
       opened.size > 1_048_576
     )
       throw new TypeError("source: choose an unchanged regular UTF-8 file at most 1 MiB.");
+    if (source) {
+      // Bind the post-open canonical path to this handle before reading any bytes.
+      const canonical = await checkImportPath(source);
+      const checked = await lstat(canonical);
+      if (!checked.isFile() || checked.dev !== opened.dev || checked.ino !== opened.ino)
+        throw new TypeError("source: changed path refused.");
+    }
     const buffer = Buffer.allocUnsafe(1_048_577);
     let length = 0;
     while (length < buffer.length) {
@@ -264,7 +292,7 @@ async function readSource(path: string): Promise<string> {
   }
 }
 
-export interface ImportCandidate {
+export interface ImportCandidate extends ImportSource {
   readonly product: string;
   readonly path: string;
   readonly shape: string;
@@ -302,15 +330,17 @@ function parseSettings(source: string, extension: string): Record<string, unknow
         schema: "core",
         uniqueKeys: true,
         strict: true,
+        logLevel: "silent",
       });
       if (document.errors.length || document.warnings.length) throw new Error("syntax");
       visitYaml(document, (_key, node, path) => {
         if (path.length > 64 || isAlias(node)) throw new Error("nesting or alias");
+        if (isPair(node) && isCollection(node.key)) throw new Error("collection key");
       });
       return record(document.toJS({ maxAliasCount: 0 }), "source");
     } catch {
       throw new TypeError(
-        "source YAML: use a mapping, at most 32 levels, without aliases or custom tags.",
+        "source YAML: use a mapping with scalar keys, at most 32 levels, without aliases or custom tags.",
       );
     }
   }
@@ -376,6 +406,7 @@ export async function discoverImportCandidates(roots: {
   const seen = new Set<string>();
   for (const [product, scope, location] of importLocations) {
     const path = join(roots[scope], location);
+    const source = { root: resolve(roots[scope]), relativePath: location };
     if (seen.has(path)) continue;
     seen.add(path);
     // Reject linked parent directories as well as linked leaves; do not traverse resource trees.
@@ -391,6 +422,7 @@ export async function discoverImportCandidates(roots: {
       candidates.push({
         product,
         path,
+        ...source,
         shape: "unreadable or linked path",
         version: "unknown",
         status: "unsupported",
@@ -407,7 +439,7 @@ export async function discoverImportCandidates(roots: {
         shape =
           extension === ".toml" ? "TOML; parser unavailable" : "resource directory; not scanned";
       } else {
-        const root = parseSettings(await readSource(path), extension);
+        const root = parseSettings(await readSource(path, source), extension);
         collectSecrets(root);
         shape += " settings object";
         const keys = Object.keys(root);
@@ -446,7 +478,7 @@ export async function discoverImportCandidates(roots: {
       shape = "unreadable, unsafe or malformed settings";
       version = "unknown";
     }
-    candidates.push({ product, path, shape, version, status });
+    candidates.push({ product, path, ...source, shape, version, status });
   }
   return candidates;
 }
@@ -458,13 +490,13 @@ export async function previewImportCandidate(
     throw new TypeError(
       `${candidate.shape} · ${candidate.version}. No settings translated. Source unchanged.`,
     );
-  return previewExternalImport(candidate.path, true);
+  return previewExternalImport(join(candidate.root, candidate.relativePath), candidate);
 }
 
 /** Reads selected offline formats only; no commands, configuration writes or source edits. */
 export async function previewExternalImport(
   path: string,
-  discovered = false,
+  discovered?: ImportSource,
 ): Promise<ExternalImportPreview> {
   const mapped: string[] = [],
     unsupported: string[] = [],
@@ -489,6 +521,7 @@ export async function previewExternalImport(
       "source: choose a readable instruction file, MCP JSON file or skills directory.",
     );
   }
+  if (discovered && !info.isFile()) throw new TypeError("source: choose a regular settings file.");
   if (info.isDirectory() && !info.isSymbolicLink()) {
     const entries = await readdir(path, { withFileTypes: true });
     if (entries.length > 256)
@@ -514,7 +547,7 @@ export async function previewExternalImport(
       );
     }
   } else if ([".json", ".jsonc", ".yml", ".yaml", ".toml"].includes(extname(path).toLowerCase())) {
-    const source = await readSource(path);
+    const source = await readSource(path, discovered);
     const root = parseSettings(source, extname(path).toLowerCase());
     if (discovered && (Object.hasOwn(root, "version") || Object.hasOwn(root, "formatVersion")))
       throw new TypeError("source: unknown explicit version; no settings translated.");

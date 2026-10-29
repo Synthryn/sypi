@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
-import { discoverImportCandidates, previewImportCandidate } from "./external-import.ts";
+import {
+  discoverImportCandidates,
+  previewExternalImport,
+  previewImportCandidate,
+} from "./external-import.ts";
 
 interface Fixture {
   product: string;
@@ -45,7 +49,19 @@ it("discovers fixed source shapes and previews only the selected independent cop
         assert.equal(candidate.status, "ready");
         const preview = await previewImportCandidate(candidate);
         assert.ok(!JSON.stringify(preview).includes("synthetic-private-value"));
-        assert.ok(preview.servers.every((server) => !server.enabled));
+        assert.deepEqual(
+          preview.servers,
+          fixture.path === ".claude.json"
+            ? [
+                {
+                  id: "example",
+                  name: "example",
+                  enabled: false,
+                  transport: { kind: "stdio", command: "/usr/bin/example", argv: [] },
+                },
+              ]
+            : [],
+        );
         if (fixture.source.includes('"model"') || fixture.source.startsWith("model:"))
           assert.ok(preview.mapped.some((field) => field.startsWith("model →")));
         if (fixture.source.includes("never-run")) {
@@ -128,6 +144,79 @@ it("rejects YAML aliases custom tags excessive nesting and symbolic source paths
     const [parent] = await discoverImportCandidates({ home: root, project: join(root, "absent") });
     expect(parent?.status).toBe("unsupported");
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("refuses a discovered parent replaced by an outside symlink while allowing a nested control", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-discovery-"));
+  const home = join(root, "home");
+  const outside = join(root, "outside");
+  const fixture = fixtures.find((item) => item.path.endsWith(".yml"));
+  assert.ok(fixture);
+  const path = join(home, fixture.path);
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await mkdir(outside);
+    await writeFile(path, "model: example/small\n");
+    await writeFile(join(outside, "config.yml"), "model: outside/private\n");
+    const [candidate] = await discoverImportCandidates({
+      home,
+      project: join(root, "absent"),
+    });
+    assert.ok(candidate);
+    expect(candidate.status).toBe("ready");
+    expect((await previewImportCandidate(candidate)).mapped).toContain(
+      "model → example/small (preview only; configure separately, not imported)",
+    );
+    await rename(dirname(path), join(root, "original"));
+    await symlink(outside, dirname(path));
+    await expect(previewImportCandidate(candidate)).rejects.toThrow(/source:/u);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("refuses collection YAML keys without emitting private warnings and allows scalar mappings", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sypi-discovery-"));
+  const fixture = fixtures.find((item) => item.path.endsWith(".yml"));
+  assert.ok(fixture);
+  const path = join(root, fixture.path);
+  const warnings: Error[] = [];
+  const onWarning = (warning: Error) => warnings.push(warning);
+  process.on("warning", onWarning);
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, "model: example/small\n");
+    const [candidate] = await discoverImportCandidates({
+      home: root,
+      project: join(root, "absent"),
+    });
+    assert.ok(candidate);
+    expect((await previewImportCandidate(candidate)).mapped).toContain(
+      "model → example/small (preview only; configure separately, not imported)",
+    );
+    for (const key of ["[synthetic-private-value]", "{private: synthetic-private-value}"]) {
+      await writeFile(path, `? ${key}\n: ignored\nmodel: example/small\n`);
+      const [malformed] = await discoverImportCandidates({
+        home: root,
+        project: join(root, "absent"),
+      });
+      expect(malformed?.status).toBe("malformed");
+      expect(JSON.stringify(malformed)).not.toContain("synthetic-private-value");
+      await expect(previewImportCandidate(candidate)).rejects.toThrow(
+        "source YAML: use a mapping with scalar keys",
+      );
+      await expect(previewExternalImport(path)).rejects.toThrow(
+        "source YAML: use a mapping with scalar keys",
+      );
+    }
+    const drained = Promise.withResolvers<void>();
+    process.nextTick(drained.resolve);
+    await drained.promise;
+    expect(warnings).toEqual([]);
+  } finally {
+    process.off("warning", onWarning);
     await rm(root, { recursive: true, force: true });
   }
 });
