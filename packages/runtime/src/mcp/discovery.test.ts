@@ -65,6 +65,9 @@ it("legacy profiles publish all tools; pinned profiles publish only exact pinned
       expect(tools.map((tool) => tool.entry.descriptor["name"])).toEqual(
         discovery ? ["lookup"] : ["lookup", "weather"],
       );
+      expect(f.runtime.status(f.execution.profileId)[0]?.stalePinnedTools).toEqual(
+        discovery ? ["missing"] : [],
+      );
       const tool = tools[0];
       if (!tool || "plugin" in tool) throw new Error("missing permitted control");
       expect(
@@ -83,6 +86,9 @@ it("legacy profiles publish all tools; pinned profiles publish only exact pinned
         }),
       ).toEqual({ status: "denied" });
       expect(f.select()).toEqual([]);
+      expect(f.runtime.status(f.execution.profileId)[0]?.stalePinnedTools).toEqual(
+        discovery ? null : [],
+      );
     } finally {
       await f.close();
     }
@@ -130,6 +136,7 @@ it("on-demand publishes only search until a bounded match, without authorizing u
         false,
         false,
         false,
+        tools,
         before,
       ),
     ).toEqual({ status: "invalid", reason: "unsupported-tool" });

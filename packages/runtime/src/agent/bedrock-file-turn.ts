@@ -677,6 +677,7 @@ async function executeFileLoop(
       admitted.tools.write !== undefined,
       input.commandExecutor !== undefined,
       input.admitted.skillResources !== undefined,
+      mcpTools,
       advertisedMcpTools,
     );
     if (batch.status !== "valid") {

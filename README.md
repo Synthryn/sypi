@@ -1643,6 +1643,15 @@ schema. Missing bindings refuse Resume without replay. Changing profiles cannot
 borrow another profile's connection. Disable, disconnect and transport replacement
 withdraw discovery/new calls and close the captured transport.
 
+Discovery publication applies to extension providers and custom loops too:
+unpublished tools are withheld, and discovery never authorizes a call from the
+same provider response. A discovered tool becomes callable on a following request
+that advertises it. Trusted connection status reports `stalePinnedTools`: exact
+configured pin names absent from the current catalogue, `[]` when all pins resolve
+(or pinning is not selected), and `null` when a pinned server has no current
+catalogue. Pins are retained for correction or a later catalogue refresh; missing
+names never broaden publication.
+
 Pending Connect belongs to its initiating private-user connection and is canceled
 on client loss or host shutdown. Once connected, the server is profile/runtime
 owned rather than owned by that UI socket; this does not change model-run detach

@@ -5,6 +5,10 @@ const discoveryCatalogues = new WeakSet<object>();
 export const isMcpDiscoveryCatalogue = (catalogue: object): boolean =>
   discoveryCatalogues.has(catalogue);
 
+const onDemandCatalogues = new WeakSet<object>();
+export const isOnDemandMcpCatalogue = (catalogue: object): boolean =>
+  onDemandCatalogues.has(catalogue);
+
 /** Selection-local publication never changes a server's identity or invocation authority. */
 export function configureMcpDiscovery(
   groups: readonly {
@@ -29,18 +33,17 @@ export function configureMcpDiscovery(
           published = true;
         },
       });
-      return {
-        ...tool,
-        catalogue: {
-          get entries() {
-            return published && current() ? tool.catalogue.entries : [];
-          },
-          invokeTool: (input) =>
-            published && current()
-              ? tool.catalogue.invokeTool(input)
-              : Promise.resolve({ status: "denied" as const }),
-        } satisfies SelectedMcpTool["catalogue"],
+      const catalogue: SelectedMcpTool["catalogue"] = {
+        get entries() {
+          return published && current() ? tool.catalogue.entries : [];
+        },
+        invokeTool: (input) =>
+          published && current()
+            ? tool.catalogue.invokeTool(input)
+            : Promise.resolve({ status: "denied" as const }),
       };
+      onDemandCatalogues.add(catalogue);
+      return { ...tool, catalogue };
     });
   });
   const first = pending[0];

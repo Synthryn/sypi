@@ -45,6 +45,7 @@ export interface McpConnectionStatus {
   readonly commandOutcome: "not-applicable" | "not-started" | "running" | "completed" | "unknown";
   readonly protocolVersion: McpServerProtocolVersion;
   readonly excludedTools: readonly string[];
+  readonly stalePinnedTools: readonly string[] | null;
 }
 
 const CONTEXT_FAMILIES = ["resources", "prompts"] as const;
@@ -148,6 +149,8 @@ export class McpConnectionRuntime {
         const connection = this.#connections.get(key(profileId, serverId));
         const current = connection !== undefined && this.#current(connection);
         const contexts = connection === undefined ? undefined : this.#contextCatalogue(connection);
+        const entries = current ? connection.catalogue?.entries : undefined;
+        const discovery = definition.discovery;
         return {
           profileId,
           serverId,
@@ -166,6 +169,14 @@ export class McpConnectionRuntime {
             definition.transport.protocolVersion ??
             DEFAULT_MCP_PROTOCOL_VERSION,
           excludedTools: connection?.excludedTools ?? EMPTY_EXCLUDED_TOOLS,
+          stalePinnedTools:
+            discovery?.strategy !== "pinned"
+              ? []
+              : entries
+                ? discovery.tools.filter(
+                    (name) => !entries.some((entry) => entry.provenance.name === name),
+                  )
+                : null,
           commandOutcome:
             connection?.commandOutcome ??
             (definition.transport.kind === "stdio" ? "not-started" : "not-applicable"),

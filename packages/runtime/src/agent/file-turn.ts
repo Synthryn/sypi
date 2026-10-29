@@ -838,6 +838,7 @@ async function executeTurn(
       allowWrite,
       commandExecutor !== undefined,
       admitted.skillResources !== undefined,
+      mcpTools,
       advertisedMcpTools,
     );
     if (batch.status !== "valid") {

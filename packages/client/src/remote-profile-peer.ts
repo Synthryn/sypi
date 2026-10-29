@@ -1859,12 +1859,14 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         "protocolVersion",
         "commandOutcome",
         "excludedTools",
+        "stalePinnedTools",
       ]);
       const serverId = entry["serverId"];
       const status = entry["status"];
       const tools = entry["tools"];
       const commandOutcome = entry["commandOutcome"];
       const excludedTools = entry["excludedTools"];
+      const stalePinnedTools = entry["stalePinnedTools"];
       if (
         entry["profileId"] !== profileId ||
         !mcpString(serverId) ||
@@ -1881,6 +1883,10 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         !Array.isArray(excludedTools) ||
         excludedTools.length > 500 ||
         excludedTools.some((name: unknown) => !mcpString(name)) ||
+        (stalePinnedTools !== null &&
+          (!Array.isArray(stalePinnedTools) ||
+            stalePinnedTools.length > 500 ||
+            stalePinnedTools.some((name: unknown) => !mcpString(name)))) ||
         typeof tools !== "number" ||
         !Number.isSafeInteger(tools) ||
         tools < 0 ||
@@ -1896,6 +1902,8 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         tools,
         commandOutcome,
         excludedTools: Object.freeze([...excludedTools] as string[]),
+        stalePinnedTools:
+          stalePinnedTools === null ? null : Object.freeze([...stalePinnedTools] as string[]),
         protocolVersion: entry["protocolVersion"],
       });
     }),

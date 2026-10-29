@@ -1,3 +1,4 @@
+import { isOnDemandMcpCatalogue } from "../mcp/discovery.ts";
 import type { PluginHookTool } from "../../../protocol/src/plugin-hooks-contract.ts";
 import {
   hasRequestTransforms,
@@ -458,6 +459,7 @@ export function prepareFileToolBatch(
   allowCommand = false,
   allowSkillResources = false,
   mcpTools: readonly SelectedModelTool[] = [],
+  advertisedMcpTools?: readonly SelectedModelTool[],
 ): FileToolBatch {
   const ids = new Set<string>();
   const items = new Set<string>();
@@ -490,6 +492,14 @@ export function prepareFileToolBatch(
     const selected = mcpTools.filter((tool) => tool.alias === call.name);
     if (selected.length > 1) return { status: "invalid", reason: "unsupported-tool" };
     if (selected[0]) {
+      // Legacy selections retain denied-result handling; on-demand calls need publication.
+      if (
+        isOnDemandMcpCatalogue(selected[0].catalogue) &&
+        !(advertisedMcpTools
+          ? advertisedMcpTools.includes(selected[0])
+          : selected[0].catalogue.entries?.some((entry) => entry === selected[0]?.entry))
+      )
+        return { status: "invalid", reason: "unsupported-tool" };
       parsed.push(
         Object.freeze({
           kind: "mcp-tool",
