@@ -49,8 +49,8 @@ Managed state compatibility is declared by `state.schema` and
 `state.concurrentGenerationWrites`. A replacement with the same schema and both
 old and new concurrent-write flags true activates without waiting for old work;
 both generations share the existing state, including late writes (no one-time copy).
-A schema change without `state.migrateFrom` naming the selected schema and a
-`state.migration` process entry is refused before candidate code starts.
+A schema change without `state.migrateFrom` naming the effective persisted schema
+and a `state.migration` process entry is refused before candidate code starts.
 A declared migration adds this explicit warning to review before approval:
 “this update changes the plugin's stored data format; your data will be migrated
 by the plugin.” Approval drains old work and stops old executable writers even
@@ -73,6 +73,10 @@ migration boundary records the target schema and excluded profiles before execut
 independently of the archive digest. The boundary stays uncertain until the migration
 process succeeds; uncertain or unreadable records refuse activation rather than
 replaying migration. After success, repacking old-schema code cannot bypass the fence.
+Recovery qualification uses that persisted schema even if publication left an older
+graph selected: matching-schema code needs no migration declaration; newer-schema
+code must migrate from the persisted schema, not the stale graph. Updating another
+package skips unchanged fenced packages without restarting their refused hosts.
 Excluded profiles remain absent from readiness and ordinary-save host reconciliation.
 Enable and profile reconciliation refuse competing activation while migration
 and publication/refusal cleanup run; saved profile edits are reported as saved
@@ -268,8 +272,16 @@ external effects. By default plugin state is kept, including across reinstall.
 
 `purge: true` requires `uninstall: true`. Only after resource retirement and package
 removal succeed, the management owner deletes this exact origin/package's private
-state documents across profiles and namespaces. Other packages, origins and core
-state are untouched. `listPlugins().packages[].stateData.namespaces` lists
+state documents across profiles and namespaces, then executable state directories
+for current profiles, boundary-excluded profiles and profiles recorded in those
+documents. After this cleanup succeeds it clears the migration boundary, allowing
+an explicitly fresh install with a different schema. Keep-data uninstall preserves
+both the data and the boundary; reinstalling old-schema code remains refused.
+Other packages, origins and core state are untouched. Historical executable
+directories without attributable profile ownership may remain; the successful purge
+result reports “unattributed historical directories may remain” when hash-only
+directories remain. Deleted profile IDs are not reused, so these directories cannot
+feed state to a fresh install. `listPlugins().packages[].stateData.namespaces` lists
 `{profileId, namespace}` entries; `unattributed` warns of older hash-only documents
 whose owners cannot be recovered safely. New writes record authenticated ownership;
 reading an older document by its exact authenticated key records its ownership.

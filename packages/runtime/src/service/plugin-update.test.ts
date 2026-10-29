@@ -12,9 +12,14 @@ import { ProcessPluginHost } from "../plugins/process-host.ts";
 import { pluginStateWriterIdentity } from "../plugins/state-migration.ts";
 import { InstallReceiptStore } from "../plugins/install-receipts.ts";
 import { openPrivateSubdirectory, writePrivateJsonAtomic } from "../storage/private-files.ts";
-it.each(["readiness", "receipt"] as const)(
-  "repacked old-schema approval stays refused after post-migration %s failure",
-  async (failure) => {
+it.each([
+  { failure: "readiness", schema: 2 },
+  { failure: "receipt", schema: 2 },
+  { failure: "readiness", schema: 3 },
+  { failure: "receipt", schema: 3 },
+] as const)(
+  "repacked old-schema approval stays refused after post-migration $failure failure and recovers to schema $schema",
+  async ({ failure, schema }) => {
     await managedFixture(
       async ({
         management,
@@ -64,14 +69,22 @@ it.each(["readiness", "receipt"] as const)(
           "Data was migrated and not rolled back",
         );
         expect(runtime.dispatcher.discover("profile")).toEqual([]);
-        // The migrated schema remains usable without running its migration twice.
+        // Recover from the persisted schema, not the stale selected graph's schema.
         const compatible = replacement(
           "managed",
           {
-            schema: 2,
+            schema,
             concurrentGenerationWrites: true,
-            migrateFrom: [1],
-            migration: { kind: "process", command: "node", args: ["peer.mjs", "migrate-fail"] },
+            ...(schema === 3
+              ? {
+                  migrateFrom: [2],
+                  migration: {
+                    kind: "process" as const,
+                    command: "node",
+                    args: ["peer.mjs", "migrate"],
+                  },
+                }
+              : {}),
           },
           "0.1.2",
         );
@@ -81,11 +94,187 @@ it.each(["readiness", "receipt"] as const)(
           compatible.sha256,
         );
         await management.approve("user", permitted.reviewId, "profile");
+        expect(readFileSync(data, "utf8")).toBe(
+          schema === 3 ? "migrated: migrated: old" : "migrated: old",
+        );
         expect(runtime.dispatcher.discover("profile")).not.toEqual([]);
       },
     );
   },
 );
+
+it("explicit purge clears a migration fence only after uninstall and data cleanup", async () => {
+  await managedFixture(
+    async ({
+      management,
+      runtime,
+      profiles,
+      artifactPath,
+      sha256,
+      replacement,
+      stateDirectory,
+    }) => {
+      profiles.splice(1);
+      const initial = await management.review("user", artifactPath, sha256);
+      await management.approve("user", initial.reviewId, "profile");
+      const directory = join(
+        stateDirectory,
+        createHash("sha256")
+          .update(JSON.stringify(["runtime", "profile", "fixture", "managed", "managed"]))
+          .digest("hex"),
+      );
+      const data = join(directory, "migration-input.txt");
+      writeFileSync(data, "old");
+      const boundary = join(
+        stateDirectory,
+        `plugin-migration-${createHash("sha256")
+          .update(JSON.stringify(["fixture", "managed"]))
+          .digest("hex")}.json`,
+      );
+      const update = replacement("managed", {
+        schema: 2,
+        concurrentGenerationWrites: true,
+        migrateFrom: [1],
+        migration: { kind: "process", command: "node", args: ["peer.mjs", "migrate"] },
+      });
+      const review = await management.review("user", update.artifactPath, update.sha256);
+      const commit = vi
+        .spyOn(InstallReceiptStore.prototype, "commit")
+        .mockImplementationOnce(() => {
+          throw new Error("publication refused");
+        });
+      try {
+        await expect(management.approve("user", review.reviewId, "profile")).rejects.toThrow(
+          "Data was migrated and not rolled back",
+        );
+      } finally {
+        commit.mockRestore();
+      }
+      expect(await management.remove("fixture", "managed", "drain", true)).toEqual({
+        status: "removed",
+        remaining: [],
+      });
+      expect(existsSync(boundary)).toBe(true);
+      expect(readFileSync(data, "utf8")).toBe("migrated: old");
+      const old = await management.review("user", artifactPath, sha256);
+      await expect(management.approve("user", old.reviewId, "profile")).rejects.toThrow(
+        "Data was migrated and not rolled back",
+      );
+      expect(runtime.dispatcher.discover("profile")).toEqual([]);
+      const compatible = replacement("managed", { schema: 2, concurrentGenerationWrites: true });
+      const recovery = await management.review("user", compatible.artifactPath, compatible.sha256);
+      await management.approve("user", recovery.reviewId, "profile");
+      const lease = runtime.generations.acquire(management.list().generation, "resource", "purge");
+      try {
+        expect(await management.remove("fixture", "managed", "cancel", true, true)).toMatchObject({
+          status: "removal-incomplete",
+        });
+        expect(existsSync(boundary)).toBe(true);
+        expect(existsSync(data)).toBe(true);
+      } finally {
+        lease.release();
+      }
+      const purge = vi
+        .spyOn(PrivateEffectState.prototype, "purgePackage")
+        .mockReturnValueOnce(["document deletion incomplete"]);
+      try {
+        expect(await management.remove("fixture", "managed", "cancel", true, true)).toEqual({
+          status: "removal-incomplete",
+          remaining: ["document deletion incomplete"],
+        });
+        expect(existsSync(boundary)).toBe(true);
+        expect(existsSync(data)).toBe(true);
+      } finally {
+        purge.mockRestore();
+      }
+      const historical = join(stateDirectory, "a".repeat(64));
+      mkdirSync(historical, { mode: 0o700 });
+      const removed = await management.remove("fixture", "managed", "cancel", true, true);
+      expect(existsSync(boundary)).toBe(false);
+      expect(removed).toEqual({
+        status: "removed",
+        remaining: ["unattributed historical directories may remain"],
+      });
+      expect(existsSync(directory)).toBe(false);
+      expect(existsSync(historical)).toBe(true);
+      const fresh = await management.review("user", artifactPath, sha256);
+      await management.approve("user", fresh.reviewId, "profile");
+      expect(existsSync(data)).toBe(false);
+      expect(runtime.dispatcher.discover("profile")).not.toEqual([]);
+    },
+  );
+});
+
+it("a fenced unchanged package does not block another package's schema migration", async () => {
+  await managedFixture(
+    async ({
+      management,
+      runtime,
+      profiles,
+      artifactPath,
+      sha256,
+      replacement,
+      stateDirectory,
+    }) => {
+      profiles.splice(1);
+      const profile = profiles[0];
+      if (!profile) throw new Error("profile missing");
+      profile.packages.push({ origin: "fixture", packageId: "unrelated", enabled: true });
+      const initial = await management.review("user", artifactPath, sha256);
+      await management.approve("user", initial.reviewId, "profile");
+      const other = replacement("unrelated");
+      const installed = await management.review("user", other.artifactPath, other.sha256);
+      await management.approve("user", installed.reviewId, "profile");
+      const data = (id: string) =>
+        join(
+          stateDirectory,
+          createHash("sha256")
+            .update(JSON.stringify(["runtime", "profile", "fixture", id, id]))
+            .digest("hex"),
+          "migration-input.txt",
+        );
+      writeFileSync(data("managed"), "fenced data");
+      writeFileSync(data("unrelated"), "unrelated data");
+      const state = {
+        schema: 2,
+        concurrentGenerationWrites: true,
+        migrateFrom: [1],
+        migration: { kind: "process" as const, command: "node", args: ["peer.mjs", "migrate"] },
+      };
+      const update = replacement("managed", state);
+      const review = await management.review("user", update.artifactPath, update.sha256);
+      const commit = vi
+        .spyOn(InstallReceiptStore.prototype, "commit")
+        .mockImplementationOnce(() => {
+          throw new Error("publication refused");
+        });
+      try {
+        await expect(management.approve("user", review.reviewId, "profile")).rejects.toThrow(
+          "Data was migrated and not rolled back",
+        );
+      } finally {
+        commit.mockRestore();
+      }
+      const updateOther = replacement("unrelated", state, "0.1.2");
+      const reviewedOther = await management.review(
+        "user",
+        updateOther.artifactPath,
+        updateOther.sha256,
+      );
+      await management.approve("user", reviewedOther.reviewId, "profile");
+      expect(readFileSync(data("managed"), "utf8")).toBe("migrated: fenced data");
+      expect(readFileSync(data("unrelated"), "utf8")).toBe("migrated: unrelated data");
+      expect([
+        ...new Set(runtime.dispatcher.discover("profile").map(({ key }) => key.packageId)),
+      ]).toEqual(["unrelated"]);
+      expect(
+        management
+          .list()
+          .packages.find(({ binding }) => binding.manifest.identity.id === "managed"),
+      ).toMatchObject({ state: "failed" });
+    },
+  );
+});
 
 it("ordinary saves retain non-concurrent migrated hosts with an excluded enabled profile", async () => {
   await managedFixture(

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { resolve, relative, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -895,6 +895,9 @@ export function createPluginRuntime(input: {
         platform: `${process.platform}-${process.arch}`,
         runtimes: { node: process.versions.node },
       },
+      stateSchema: (identity, selectedSchema) =>
+        readPluginMigrationBoundary(migrationPath(identity.origin, identity.id))?.schema ??
+        selectedSchema,
       migrate: async (graph, resources) => {
         if (migrationCleanupFailure) throw migrationCleanupFailure;
         const current = generations.current();
@@ -907,6 +910,7 @@ export function createPluginRuntime(input: {
                 installed.manifest.identity.origin === manifest.identity.origin &&
                 installed.manifest.identity.id === manifest.identity.id,
             );
+            if (!previousPackage || previousPackage.review.sha256 === review.sha256) continue;
             const previous = previousPackage?.review.manifest;
             const priorBoundary = readPluginMigrationBoundary(
               migrationPath(manifest.identity.origin, manifest.identity.id),
@@ -1254,6 +1258,32 @@ export function createPluginRuntime(input: {
         disabled.add(packageKey(origin, id));
         throw error;
       }
+    },
+    purgeData: async (origin, id, recordedProfiles) => {
+      if (migrationCleanupFailure) throw migrationCleanupFailure;
+      const path = migrationPath(origin, id);
+      const boundary = readPluginMigrationBoundary(path);
+      const profiles = new Set([
+        ...input.profiles().map(({ profileId }) => profileId),
+        ...(boundary?.excludedProfiles ?? []),
+        ...recordedProfiles,
+      ]);
+      for (const profileId of profiles)
+        rmSync(
+          join(
+            input.stateDirectory,
+            createHash("sha256")
+              .update(JSON.stringify([input.runtimeId, profileId, origin, id, id]))
+              .digest("hex"),
+          ),
+          { recursive: true, force: true },
+        );
+      const historical = readdirSync(input.stateDirectory, { withFileTypes: true }).some(
+        (entry) => entry.isDirectory() && /^[a-f0-9]{64}$/u.test(entry.name),
+      );
+      // Only explicit data deletion, after process and document cleanup, permits a fresh schema.
+      rmSync(path, { force: true });
+      return historical ? ["unattributed historical directories may remain"] : [];
     },
     remove: async (origin, id, mode, uninstall) => {
       const key = packageKey(origin, id);

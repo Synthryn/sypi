@@ -66,6 +66,12 @@ export interface PluginManagementHost {
     mode: "drain" | "cancel",
     uninstall: boolean,
   ): Promise<PluginRemovalResult>;
+  /** Called only after uninstall and attributed document deletion complete. */
+  purgeData?(
+    origin: string,
+    packageId: string,
+    recordedProfiles: readonly string[],
+  ): Promise<readonly string[]>;
 }
 export interface PluginInstallReview {
   readonly reviewId: string;
@@ -145,6 +151,7 @@ export class PrivatePluginManagement {
   private readonly removed = new Map<string, InstalledPlugins["packages"][number]>();
   private readonly projectIdentity: string;
   private readonly uninstalled = new Set<string>();
+  private readonly purgeProfiles = new Map<string, Set<string>>();
   private readonly updates = new Map<string, PluginUpdateProgress>();
   private readonly updateOperations = new Map<
     string,
@@ -344,8 +351,17 @@ export class PrivatePluginManagement {
       if (result.status === "removed" && uninstall) this.uninstalled.add(key);
       if (result.status === "removed" && purge) {
         try {
+          const profiles = this.purgeProfiles.get(key) ?? new Set<string>();
+          this.purgeProfiles.set(key, profiles);
+          for (const { profileId } of this.state.packageData(origin, packageId).namespaces)
+            profiles.add(profileId);
           const remaining = this.state.purgePackage(origin, packageId);
           if (remaining.length) result = { status: "removal-incomplete", remaining };
+          else
+            result = {
+              status: "removed",
+              remaining: (await this.host.purgeData?.(origin, packageId, [...profiles])) ?? [],
+            };
         } catch {
           result = {
             status: "removal-incomplete",
@@ -360,6 +376,7 @@ export class PrivatePluginManagement {
       else {
         this.removed.delete(key);
         this.uninstalled.delete(key);
+        this.purgeProfiles.delete(key);
       }
       return result;
     } finally {
@@ -514,8 +531,16 @@ export class PrivatePluginManagement {
         ({ review: installed }) =>
           installed.manifest.identity.origin === review.manifest.identity.origin &&
           installed.manifest.identity.id === review.manifest.identity.id &&
-          installed.manifest.state.schema !== review.manifest.state.schema &&
-          review.manifest.state.migrateFrom?.includes(installed.manifest.state.schema),
+          (this.host.activation.stateSchema?.(
+            review.manifest.identity,
+            installed.manifest.state.schema,
+          ) ?? installed.manifest.state.schema) !== review.manifest.state.schema &&
+          review.manifest.state.migrateFrom?.includes(
+            this.host.activation.stateSchema?.(
+              review.manifest.identity,
+              installed.manifest.state.schema,
+            ) ?? installed.manifest.state.schema,
+          ),
       )
         ? `${LABEL}. Warning: this update changes the plugin's stored data format; your data will be migrated by the plugin. SyPi takes no backups; compatibility and rollback are the plugin developer's responsibility.`
         : LABEL,
@@ -557,6 +582,10 @@ export class PrivatePluginManagement {
           review.manifest.identity.origin === identity.origin &&
           review.manifest.identity.id === identity.id,
       )?.review;
+      const previousSchema = previous
+        ? (this.host.activation.stateSchema?.(identity, previous.manifest.state.schema) ??
+          previous.manifest.state.schema)
+        : selected.review.manifest.state.schema;
       if (previous)
         this.updateOperations.set(key, {
           kind: "update",
@@ -570,8 +599,8 @@ export class PrivatePluginManagement {
         previous.sha256 !== selected.review.sha256 &&
         previous.manifest.state &&
         selected.review.manifest.state &&
-        (previous.manifest.state.schema !== selected.review.manifest.state.schema
-          ? selected.review.manifest.state.migrateFrom?.includes(previous.manifest.state.schema)
+        (previousSchema !== selected.review.manifest.state.schema
+          ? selected.review.manifest.state.migrateFrom?.includes(previousSchema)
           : !(
               previous.manifest.state.concurrentGenerationWrites &&
               selected.review.manifest.state.concurrentGenerationWrites
@@ -606,8 +635,7 @@ export class PrivatePluginManagement {
       });
       let permissions: PluginPermissionPublication | undefined;
       const changesSchema =
-        previous !== undefined &&
-        previous.manifest.state.schema !== selected.review.manifest.state.schema;
+        previous !== undefined && previousSchema !== selected.review.manifest.state.schema;
       const preparePermissions = async () => {
         if (profileId !== undefined)
           permissions = await this.host.approvePermissions?.(

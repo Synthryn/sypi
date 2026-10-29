@@ -22,6 +22,8 @@ export interface LocalActivationInput {
   /** Resolve only when the complete selected graph is usable; reject to keep the old graph. */
   readonly ready: (graph: GraphRevision, resources: ActivationResources) => Promise<void>;
   readonly migrate?: (graph: GraphRevision, resources: ActivationResources) => Promise<void>;
+  /** Persisted data may be newer than the selected graph after publication refusal. */
+  readonly stateSchema?: (identity: PluginManifestIdentity, selectedSchema: number) => number;
   readonly prepare?: (() => Promise<void>) | undefined;
   readonly refused?: (graph: GraphRevision) => void | Promise<void>;
   readonly committed?: (graph: GraphRevision) => void;
@@ -75,19 +77,27 @@ export async function activateLocalGraph(
           item.review.manifest.identity.origin === review.manifest.identity.origin &&
           item.review.manifest.identity.id === review.manifest.identity.id,
       )?.review;
+      const previousSchema = previous
+        ? (input.stateSchema?.(review.manifest.identity, previous.manifest.state.schema) ??
+          previous.manifest.state.schema)
+        : review.manifest.state.schema;
       if (
         previous &&
         previous.sha256 !== review.sha256 &&
         previous.manifest.state &&
         review.manifest.state &&
-        previous.manifest.state.schema !== review.manifest.state.schema &&
-        (!review.manifest.state.migrateFrom?.includes(previous.manifest.state.schema) ||
+        previousSchema !== review.manifest.state.schema &&
+        (!review.manifest.state.migrateFrom?.includes(previousSchema) ||
           !review.manifest.state.migration ||
           !input.migrate)
-      )
-        throw new Error(
-          `plugin state schema change ${previous.manifest.state?.schema} -> ${review.manifest.state?.schema}: no supported migration declaration`,
+      ) {
+        const error = new Error(
+          `plugin state schema change ${previousSchema} -> ${review.manifest.state?.schema}: no supported migration declaration`,
         );
+        throw previousSchema !== previous.manifest.state.schema
+          ? new MigratedPluginDataError(error)
+          : error;
+      }
     }
     const graph: GraphRevision = {
       revision: randomUUID(),
@@ -156,7 +166,9 @@ export async function activateLocalGraph(
               ({ review: previous }) =>
                 previous.manifest.identity.origin === review.manifest.identity.origin &&
                 previous.manifest.identity.id === review.manifest.identity.id &&
-                previous.manifest.state.schema !== review.manifest.state.schema,
+                previous.sha256 !== review.sha256 &&
+                (input.stateSchema?.(review.manifest.identity, previous.manifest.state.schema) ??
+                  previous.manifest.state.schema) !== review.manifest.state.schema,
             ),
           )
         ) {
