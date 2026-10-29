@@ -49,11 +49,13 @@ profiles identified by attributed managed documents. Historical hashed directori
 whose profile ownership is no longer identifiable are retained, not guessed.
 
 SyPi takes **no backups**, and does not undo in-place writes on failure or a later
-readiness refusal. The old version remains selected and is restarted where
-possible, but usability depends on the developer preserving compatibility or
-implementing their own atomic migration/rollback. Unattributed legacy documents
-are not guessed. These entries have the same unsigned full-user-access trust
-boundary as other executable package code; writer leases are not a sandbox.
+readiness refusal. The old graph may remain selected, but previous-version hosts
+remain stopped over possibly migrated data, including after refresh or restart.
+A persisted migration boundary refuses uncertain or incompatible schemas rather
+than replaying migration; excluded profiles remain refused. The developer owns
+compatibility and atomic migration/rollback. Unattributed legacy documents are
+not guessed. Migration has the same unsigned full-user-access trust boundary as
+other executable package code; writer leases are not a sandbox.
 
 ### Bounded network reads
 
@@ -287,7 +289,8 @@ no account/model fallback.
 
 ## Loop, provider, tools and layout execution
 
-Selected loop and provider contributions execute in the isolated plugin host.
+Selected loop and provider contributions execute in a separate full-user-access
+plugin process, not an OS sandbox.
 Selected tools remain subject to per-tool grants; nested effects require their
 own permissions and never inherit authority from a loop or tool invocation.
 Selection never grants credentials or replaces host consent, transport or effect
@@ -325,8 +328,9 @@ and selected-loop tool offers contain only core `read`, `search` and
 executor also refuses attempted mutation, command, MCP and plugin tool calls
 under this ceiling, independently of profile grants. Existing read consent and
 revocation checks still apply. Omitting the option preserves ordinary admission;
-no other admission value is accepted. Standalone plugin commands cannot currently
-submit a model turn through the host effect API.
+no other admission value is accepted. User-originated plugin commands can submit
+a read-only model turn through `model.submit` as described above; other callback
+origins cannot.
 
 Normalized `ToolSchema` preserves core constraints: nullable type unions,
 `minLength`, optional `maxLength`, string `pattern`, numeric bounds and closed

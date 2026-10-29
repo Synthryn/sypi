@@ -4,9 +4,9 @@ SyPi is under development. This checkout now has a private compiled native TUI
 entry point and local runtime for profile editing, authenticated local-socket
 requests, managed file operations, and separately granted bounded POSIX
 commands. Command execution is absent by default and is not an OS sandbox. It
-has no installer or release package, does not
-adopt existing user data, and does not claim protected-service operation or
-full security support.
+has reviewed local plugin installation and a private development archive, not
+a public release installer. Imports require explicit review and independent
+copies; no protected-service operation or full security support is claimed.
 
 ## Current source
 
@@ -24,6 +24,9 @@ full security support.
   `tests/platform/` contains narrow synthetic OS probes. Neither is broad
   platform or security support.
 
+See the [Capability and blocker inventory](docs/capability-support.md) for
+source/evidence distinctions and remaining Alpha requirements.
+
 Command approval settlements are broadcast only to authenticated user clients.
 Observing workspaces remove the exact settled request and promote the next queued
 approval; trusted reconciliation after a lost reply does not repeat settled requests.
@@ -38,18 +41,20 @@ backend. First-party service options require no paid service or additional API k
 only AI model/provider authentication belongs in first-party setup. Third-party
 plugins may independently offer paid/key-based integrations. Search requires an
 explicit compatible local or key-free endpoint; no free public endpoint is
-guaranteed. Browser engines are opt-in and compatibility-specific, never forced or
-automatically downloaded. No provider or browser is
-silently installed. Disabled tools add no schema/prompt bytes. The package is
+guaranteed. Alpha v1 includes no first-party browser engine, automation or browser
+MCP setup; independently managed third-party integrations are outside its scope.
+No provider is silently installed. Disabled tools add no schema/prompt bytes to
+new selections; admitted work retains its captured generation. The package is
 absent from the core artifact.
 
 ## Accountless package discovery
 
 **Plugins → Browse** lists the bundled, versioned catalog of goal, memory, plan,
-search-fetch, notifications, code-intelligence and subagents. Setup offers the
-same browser after saving the profile; package selection is optional and skippable.
+search-fetch, notifications, code-intelligence, subagents and reducer. Setup offers
+the same browser after saving the profile; package selection is optional and skippable.
 Browse shows official/community attribution, **unsigned** status, exact source,
-version and archive SHA-256. Curation is not a signature or sandbox.
+version and archive SHA-256. Executable packages have **full user access**;
+managed permissions are not an OS sandbox. Curation is not a signature.
 
 Choose a separately obtained local `.tgz` matching the catalog pin, then **Review
 local .tgz / update** and explicitly **Approve reviewed installation** after reading
@@ -153,18 +158,19 @@ a public release package. Startup never builds, installs, or runs checks.
 
 ## CI and platform qualification
 
-The required CI and future release target is Linux x86_64 with glibc. Other
-platform implementations remain experimental/unverified; WSL2 is the intended
-Windows development route, not a tested support claim. The artifact identities
-above are not Linux qualification.
+Linux and macOS are active Alpha support targets, not a claim that every target
+is qualified. Required CI uses Linux x86_64 with glibc; the development tuple above
+is macOS arm64 only and does not qualify Linux or other macOS architectures.
+Windows is unqualified; portability intent or WSL use is not Windows support.
 
 Forgejo owns CI in `.forgejo/workflows/ci.yml`; the GitHub mirror has no active
-workflow. Push checks run only on `sypi/reworkv2`; pull requests retain actual
-history validation. Superseded same-ref runs are cancelled. All jobs use the
-serial `homelab` runner with its 3-CPU, 2176-MiB, 256-PID, no-swap containment
-and at most 20 minutes per job. No services, host socket, production access or
-cross-platform matrix is required. Compiler and selected-test concurrency is
-one. npm uses a job-local cache under runner temporary storage; no private SDK
+workflow. Push triggers include `dev`, `staging`, `master` and `sypi/reworkv2`;
+pull requests retain actual history validation. Cancellation and qualification
+selection depend on the ref/tier; see the workflow for the exact gates and deadlines.
+Jobs use the serial `homelab` runner with 3 CPUs, 2176 MiB, 256 PIDs and no swap.
+No services, host socket, production access or cross-platform matrix is required.
+Compiler and selected-test concurrency is one. npm uses a job-local cache under
+runner temporary storage; no private SDK
 archives, dependency cache or validated artifacts enter a shared Actions cache.
 Incremental typecheck output remains local to the job. Shared cache access across
 trusted and fork references is not qualified, so development-output caching is
@@ -194,10 +200,10 @@ checks the existing manifest pin before requesting packages. The existing
 Do not put credentials in URLs or source. Fork pull requests without the secret
 cannot prepare dependencies and fail rather than silently skip the gate.
 
-CI runs the full `npm run check`, the five selected protocol/measurement files,
-and exact-selection isolation proof. These checks do not cover native TUI,
-packaging, or runtime qualification. Manual workflow dispatch additionally gates a clean private archive build and
-the existing packed-runtime/native-presentation consumer tests. Its Linux
+CI selects checks by ref/tier in `.forgejo/workflows/ci.yml`; the bounded tier
+contracts are covered by `scripts/ci-tier.test.mjs`. A configured gate is not
+evidence that it passed. Packed-runtime/native-presentation consumer qualification
+additionally requires a clean private archive build. Its Linux
 preflight requires actual pinned ELF64 x86_64 addons and successful loading on
 glibc Linux. The currently pinned Mac-only artifacts cannot pass that gate. This is
 private qualification, not publication or a release workflow. Clean release and
@@ -729,7 +735,8 @@ stderr previews (up to 256 bytes each), exit/signal status, truncation, and the
 owned process-group cleanup result. Recognized credential patterns and control
 characters are sanitized before command output is journaled, sent back to the
 model, or shown in the TUI; this is a bounded heuristic, not universal secret
-detection. The sanitized model result is capped at 384 KiB per stream. Partial
+detection. The model-facing command result is capped at 8 KiB per stream;
+the separate sanitized command-output projection has a 384 KiB ceiling. Partial
 or unknown outcomes are labeled for reconciliation and are never presented as
 successful results or replayed.
 
@@ -804,12 +811,10 @@ attaches its input explicitly to preserve invoker focus. Compact instructions
 keep editing and follow/freeze/detach controls visible; starter creation remains
 available from the full settings section.
 
-Performance notes: ten interleaved local Darwin arm64 startup pairs measured Full
-median readiness at 1011.32 ms before the React migration and 1074.50 ms after it
-(+63.18 ms, +6.25%). This accepted cost includes Full's visible React composer and
-transcript at the first frame; they are not deferred. Minimal measured
-1000.91 ms → 1034.71 ms (+3.38%). These local measurements are not a
-cross-platform performance guarantee.
+Performance measurements are workload-, artifact- and host-specific, not a
+speed or cost guarantee. See [`bench/README.md`](bench/README.md) for the
+measurement protocol. Historical startup figures do not qualify this snapshot;
+current Alpha resource and responsiveness qualification remains separate.
 
 Saved sidebar rail widths are rounded and clamped to 16–40 columns on read;
 non-numeric or non-finite widths use the 20-column default. New edits and imports
@@ -1086,10 +1091,11 @@ for the documented function-tool flow.
 The private adapters send text history and local function tools only in this
 slice; actual model support remains provider-dependent. Unsupported media and
 incompatible provider/account opaque history are refused rather than silently
-dropped. There is no custom gateway/base-URL support, model catalog,
-live-account qualification, or claim that documented
-model IDs are enabled for a given account. Synthetic stream tests do not
-establish live access, cost, or compatibility for every model. A configured
+dropped. There is no arbitrary remote gateway/base-URL support; the explicit
+loopback route and bounded reported-model queries described above are separate.
+There is no live-account qualification or claim that documented model IDs are
+enabled for a given account. Synthetic stream tests do not establish live
+access, cost, or compatibility for every model. A configured
 provider label may identify the service, while the TUI destination preview
 truthfully remains Chat Completions plus the explicitly selected model.
 
@@ -1566,9 +1572,11 @@ preparation and refuses busy calls; a failed refresh withdraws stale metadata.
 Subscriptions and multi-round-trip input continuation remain unsupported; an
 input-required result never causes an automatic retry.
 
-No mismatch is relabelled or negotiated down. Public/authenticated endpoints and
-a transport-definition editor remain unsupported on this first-party path; the lower-level wire matrix below is not
-broader CLI support. No additional service key or paid service is a prerequisite.
+No mismatch is relabelled or negotiated down. MCP OAuth login and a
+transport-definition editor remain unsupported on this first-party path; anonymous
+HTTP(S) and explicitly stored bearer tokens are supported as described below.
+The lower-level wire matrix is not complete protocol support. No additional
+service key or paid service is a prerequisite.
 
 Stdio uses the existing exact command grant, WHY/context review, approval mode,
 live revocation and owned-process cleanup. Human command approval is separate

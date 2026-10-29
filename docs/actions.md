@@ -292,5 +292,6 @@ current guarded draft into an editable JSON list.
 updates that exact draft; a stale preview refuses and requires another Review.
 Both are focusable buttons with pointer and Enter activation. Tab moves from the
 JSON input to Apply. The existing Save ALL profile changes action publishes the
-settings; applying alone cannot alter settings for future admissions. Existing
-admissions retain their original package settings.
+settings; applying already affects that client's future admissions through its
+draft, but does not publish saved settings to other clients or later sessions.
+Existing admissions retain their original package settings.

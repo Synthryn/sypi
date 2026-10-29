@@ -18,6 +18,15 @@ claimed. Manifest identity digests remain metadata identity fields: the separate
 reviewed archive digest identifies the complete `.tgz` bytes (a manifest cannot
 contain the digest of its own enclosing archive).
 
+The shipped source manifests currently use an all-zero development
+`identity.digest`; it is not an artifact-integrity or publisher-authentication
+claim. Use the catalog's separate `manifestSha256` and `artifactSha256` pins,
+and the reviewed archive digest, for their respective byte identities.
+Manifest `platforms` and runtime ranges declare admission compatibility, not
+passing host qualification. Process packages retain full user access even when
+`requestedCapabilities` is empty: that array limits managed SyPi effects,
+not arbitrary filesystem, network or subprocess access by package code.
+
 The private runtime review also binds the installed graph used for its disclosure.
 If another approval changes that graph during inspection or before confirmation,
 request a fresh review; the old preview cannot authorize the later graph.

@@ -1,9 +1,10 @@
 # Runtime permission records
 
-The private runtime journal owns profile permission records. Journal format v5
-(`journal-candidate-v5-profile-settings`) upgrades v1–v4 transactionally and stores
-profile-owned command approval modes. Older binaries refuse the new schema;
-unknown/newer formats refuse rather than reset authority.
+The private runtime journal owns profile permission records. Journal format 10
+(`journal-candidate-v10-dispatch-evidence`) upgrades supported v1–v9 stores
+transactionally. Profile-owned command approval modes were introduced in v5;
+older binaries refuse formats above their supported maximum rather than reset
+authority. Unknown/newer formats refuse.
 The private `openJournal(...).grants` API is runtime-only, not an SDK authority API.
 Use the canonical runtime-home journal for every workspace, not separate workspace
 copies. Profile ids are durable principals: copying/importing a profile must issue
