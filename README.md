@@ -749,6 +749,10 @@ original eligible at the next maintenance boundary. Reads return the distinct
 `expired` state, not an empty result or a producer retry. Current grants still apply
 to both available and expired original retrieval. Model search-result retrieval
 also reports `expired` without rerunning the search.
+Collection also expires aged, unpinned original files whose submission or effect
+has no durable journal reference. Pins acquired while a candidate is being read
+are rechecked before deletion. An interrupted unlink retains its expiration
+tombstone and retries on a later collection pass; it never reruns the producer.
 
 Private authenticated-user APIs: `getOriginalRetentionSettings()` and
 `setOriginalRetentionSettings(expectedRevision, retentionDays)` use revision-checked

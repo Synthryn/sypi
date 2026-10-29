@@ -1,4 +1,13 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -171,6 +180,160 @@ it("expires only original bytes at seven days, retaining durable pins, queued ro
     expect(readdirSync(directory).filter((name) => name.endsWith(".json"))).toHaveLength(1);
   } finally {
     await collector.close();
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("collects unreferenced originals but fences a durable pin acquired after selection", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-orphan-"));
+  const directory = join(root, "originals");
+  const database = join(root, "journal.sqlite");
+  let journal = await openJournal(database);
+  const scope: JournalScope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+    clientId: "user",
+    submissionId: "result",
+  };
+  const collectorInput = {
+    directory,
+    now: () => 8 * ORIGINAL_DAY_MS,
+    retentionDays: () => 7,
+    protectedNow: () => false,
+  };
+  let collector = createOriginalCollector({ ...collectorInput, journal });
+  try {
+    await journal.admit({ scope, payload: { text: "original" } });
+    const intent = await journal.recordIntent(scope, "call", { kind: "fixture" });
+    if (!intent.effect) throw new Error("missing fixture effect");
+    const effect = intent.effect;
+    await createOriginalStore({ directory, scope, journal, now: () => 0 }).capture(effect, {
+      result: { text: "retained bytes" },
+    });
+    await journal.recordResult(scope, "call", "completed");
+    const name = readdirSync(directory).find((entry) => entry.endsWith(".json"));
+    if (!name) throw new Error("missing original");
+    const path = join(directory, name);
+    const orphan = join(directory, `original-${"a".repeat(64)}.json`);
+    const record = JSON.parse(readFileSync(path, "utf8"));
+    record.scope.submissionId = "never-admitted";
+    writeFileSync(orphan, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+    // Use an aged lifetime from the real capture, not the new file's wall clock.
+    writeFileSync(`${orphan}.lifetime`, readFileSync(`${path}.lifetime`), { mode: 0o600 });
+    await journal.close();
+    journal = await openJournal(database);
+    let pinned = false;
+    collector = createOriginalCollector({
+      ...collectorInput,
+      journal: {
+        ...journal,
+        readSubmission: async (selected) => {
+          const result = await journal.readSubmission(selected);
+          if (selected.submissionId === scope.submissionId) {
+            pinned =
+              (await createOriginalStore({ directory, scope, journal }).pin(effect, true)) ===
+              "pinned";
+          }
+          return result;
+        },
+      },
+    });
+    expect(await collector.collect()).toBe(1);
+    expect(pinned).toBe(true);
+    expect(existsSync(orphan)).toBe(false);
+    expect(await createOriginalStore({ directory, scope, journal }).read(effect)).toHaveProperty(
+      "result.text",
+      "retained bytes",
+    );
+    await collector.close();
+    await journal.close();
+    journal = await openJournal(database);
+    collector = createOriginalCollector({ ...collectorInput, journal });
+    expect(await collector.collect()).toBe(0);
+    expect(await createOriginalStore({ directory, scope, journal }).pin(effect, false)).toBe(
+      "unpinned",
+    );
+    expect(await collector.collect()).toBe(1);
+    expect(existsSync(path)).toBe(false);
+    expect(await journal.readSubmission(scope)).toMatchObject({
+      effects: [{ outcome: "completed", resultSequence: "3" }],
+    });
+  } finally {
+    await collector?.close();
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("resumes an interrupted unlink from its durable expiration tombstone", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-unlink-"));
+  const directory = join(root, "originals");
+  const database = join(root, "journal.sqlite");
+  let journal = await openJournal(database);
+  const scope: JournalScope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+    clientId: "user",
+    submissionId: "result",
+  };
+  let collector = createOriginalCollector({
+    directory,
+    journal,
+    now: () => 8 * ORIGINAL_DAY_MS,
+    retentionDays: () => 7,
+    protectedNow: () => false,
+  });
+  try {
+    await journal.admit({ scope, payload: { text: "original" } });
+    const intent = await journal.recordIntent(scope, "call", { kind: "fixture" });
+    if (!intent.effect) throw new Error("missing fixture effect");
+    const effect = intent.effect;
+    await createOriginalStore({ directory, scope, journal, now: () => 0 }).capture(effect, {
+      result: { text: "original bytes" },
+    });
+    await journal.recordResult(scope, "call", "completed");
+    const name = readdirSync(directory).find((entry) => entry.endsWith(".json"));
+    if (!name) throw new Error("missing original");
+    const path = join(directory, name);
+    let checks = 0;
+    collector = createOriginalCollector({
+      directory,
+      journal,
+      now: () => 8 * ORIGINAL_DAY_MS,
+      retentionDays: () => 7,
+      protectedNow: () => {
+        if (++checks === 2) {
+          // Force a real unlink failure after selection, without filesystem permission assumptions.
+          renameSync(path, `${path}.saved`);
+          mkdirSync(path);
+        }
+        return false;
+      },
+    });
+    await expect(collector.collect()).rejects.toThrow(/EISDIR|EPERM/u);
+    expect(JSON.parse(readFileSync(`${path}.lifetime`, "utf8"))).toMatchObject({ expired: true });
+    rmSync(path, { recursive: true });
+    renameSync(`${path}.saved`, path);
+    await collector.close();
+    await journal.close();
+    journal = await openJournal(database);
+    collector = createOriginalCollector({
+      directory,
+      journal,
+      now: () => 8 * ORIGINAL_DAY_MS,
+      retentionDays: () => 7,
+      protectedNow: () => false,
+    });
+    expect(await collector.collect()).toBe(1);
+    expect(existsSync(path)).toBe(false);
+    expect(await createOriginalStore({ directory, scope, journal }).read(effect)).toHaveProperty(
+      "result.status",
+      "expired",
+    );
+    expect(await journal.readSubmission(scope)).toMatchObject({
+      effects: [{ outcome: "completed", resultSequence: "3" }],
+    });
+  } finally {
+    await collector?.close();
     await journal.close();
     rmSync(root, { recursive: true, force: true });
   }

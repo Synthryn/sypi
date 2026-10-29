@@ -1,5 +1,5 @@
 import { GRANT_TABLES, GRANT_SETTINGS_TABLE, type ConsentOffer } from "../permissions/grants.ts";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +18,8 @@ import {
   assertJournalSchemaVersion,
   LATEST_ADMISSION_QUERY,
   upgradeJournalSchema,
+  type JournalCommand,
+  type JournalMessage,
 } from "./journal-worker.ts";
 
 it("recovery preserves one admitted submission and unknown effects", async () => {
@@ -1558,6 +1560,174 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
     newer.close();
     await expect(openJournal(path)).rejects.toThrow("refusing downgrade");
   } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("refuses a real SQLITE_FULL transaction without losing transcript and recovers capacity", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-full-"));
+  const databasePath = join(root, "journal.sqlite");
+  const quotaPath = join(root, "quota");
+  const module = new URL("./journal-worker.ts", import.meta.url).href;
+  // Limit the production connection, since max_page_count is connection-local in WAL mode.
+  const worker = new Worker(
+    `const { DatabaseSync } = require("node:sqlite");
+const { existsSync } = require("node:fs");
+const exec = DatabaseSync.prototype.exec;
+DatabaseSync.prototype.exec = function(sql) {
+  if (sql === "BEGIN IMMEDIATE") {
+    const pages = this.prepare("PRAGMA page_count").get().page_count;
+    exec.call(this, "PRAGMA max_page_count = " + (existsSync(${JSON.stringify(quotaPath)}) ? pages : 1073741823));
+  }
+  return exec.call(this, sql);
+};
+import(${JSON.stringify(module)});`,
+    { eval: true, workerData: { kind: "sypi-journal-candidate", databasePath } },
+  );
+  const send = worker.postMessage.bind(worker);
+  let id = 0;
+  const request = async (command: JournalCommand) => {
+    const response = once(worker, "message");
+    send({ ...command, id: ++id });
+    const [message] = (await response) as [JournalMessage];
+    if (message.kind !== "response" || message.id !== id) throw new Error("unexpected response");
+    if (message.error) throw new Error(message.error.message);
+    return message.value;
+  };
+  const scope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+    clientId: "user",
+    submissionId: "submission",
+    profileId: "profile",
+  };
+  const write = (recordId: string, text: string) => ({
+    type: "conversation-append" as const,
+    write: {
+      scope,
+      recordId,
+      kind: "assistant-message" as const,
+      effectId: null,
+      contentJson: JSON.stringify({ text }),
+      providerId: "fixture",
+      accountBindingId: "fixture-account",
+      opaqueJson: null,
+    },
+  });
+  try {
+    const [ready] = (await once(worker, "message")) as [JournalMessage];
+    expect(ready.kind).toBe("ready");
+    await request({ type: "admit", scope, payloadDigest: "a".repeat(64) });
+    await request(write("earlier", "earlier transcript"));
+    writeFileSync(quotaPath, "");
+    await expect(request(write("too-large", "x".repeat(256 * 1024)))).rejects.toThrow(
+      /database or disk is full/u,
+    );
+    expect(await request({ type: "last-sequence" })).toBe("1");
+    expect(await request({ type: "conversation-read-assistant-text", scope })).toBe(
+      "earlier transcript",
+    );
+    rmSync(quotaPath);
+    expect(await request(write("recovered", "capacity returned"))).toMatchObject({ sequence: "2" });
+    const exited = once(worker, "exit");
+    await request({ type: "close" });
+    await exited;
+    const journal = await openJournal(databasePath);
+    try {
+      expect(await journal.conversation.readLatestAssistantText(scope)).toBe("capacity returned");
+      const database = new SqliteDatabase(databasePath);
+      try {
+        expect(database.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+        expect(
+          database.prepare("SELECT record_id FROM conversation_records_v1 ORDER BY sequence").all(),
+        ).toEqual([{ record_id: "earlier" }, { record_id: "recovered" }]);
+      } finally {
+        database.close();
+      }
+    } finally {
+      await journal.close();
+    }
+  } finally {
+    await worker.terminate();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("reopens consistently after interrupting a reader-blocked WAL checkpoint", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-checkpoint-"));
+  const databasePath = join(root, "journal.sqlite");
+  const childPath = join(root, "checkpoint.mjs");
+  const scope: JournalScope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+    clientId: "user",
+    submissionId: "earlier",
+  };
+  let journal = await openJournal(databasePath);
+  const reader = new SqliteDatabase(databasePath);
+  const observer = new SqliteDatabase(databasePath);
+  let child: ChildProcess | undefined;
+  try {
+    await journal.admit({ scope, payload: { text: "earlier" } });
+    reader.exec("BEGIN");
+    expect(reader.prepare("SELECT count(*) AS count FROM journal_events").get()).toEqual({
+      count: 1,
+    });
+    const later = { ...scope, submissionId: "later" };
+    await journal.admit({ scope: later, payload: { text: "later" } });
+    await journal.recordIntent(later, "effect", { kind: "fixture" });
+    writeFileSync(
+      childPath,
+      `import { DatabaseSync } from "node:sqlite";
+const database = new DatabaseSync(${JSON.stringify(databasePath)});
+database.exec("PRAGMA busy_timeout = 10000");
+process.stdout.write("checkpoint-start\\n");
+database.prepare("PRAGMA wal_checkpoint(RESTART)").get();
+process.stdout.write("checkpoint-finished\\n");
+database.close();
+`,
+    );
+    child = spawn(process.execPath, [childPath], { stdio: ["ignore", "pipe", "pipe"] });
+    const closed = once(child, "close");
+    const stdout = child.stdout;
+    if (!stdout) throw new Error("missing checkpoint pipe");
+    await once(stdout, "data");
+    // SQLITE_BUSY here identifies another live checkpointer, not the held reader.
+    let checkpointBusy = false;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const status = observer.prepare("PRAGMA wal_checkpoint(PASSIVE)").get();
+      if (status?.["busy"] === 1) {
+        checkpointBusy = true;
+        break;
+      }
+    }
+    expect(checkpointBusy).toBe(true);
+    expect(child.kill("SIGKILL")).toBe(true);
+    expect(await closed).toEqual([null, "SIGKILL"]);
+    reader.exec("ROLLBACK");
+    await journal.close();
+    journal = await openJournal(databasePath);
+    expect(await journal.lastSequence()).toBe("3");
+    expect(await journal.readSubmission(scope)).toMatchObject({ admissionSequence: "1" });
+    expect(await journal.readSubmission(later)).toMatchObject({
+      admissionSequence: "2",
+      effects: [{ intentSequence: "3", recovery: "outcome-unknown" }],
+    });
+    expect(observer.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+    expect(observer.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()).toEqual({
+      busy: 0,
+      log: 0,
+      checkpointed: 0,
+    });
+    expect(await journal.recordResult(later, "effect", "completed")).toMatchObject({
+      sequence: "4",
+    });
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+      await once(child, "close");
+    }
+    reader.close();
+    observer.close();
     await journal.close();
     rmSync(root, { recursive: true, force: true });
   }

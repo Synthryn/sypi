@@ -531,19 +531,23 @@ export function createOriginalCollector(input: {
         const scope = scopeValue(record?.["scope"]);
         if (!scope || record?.["format"] !== ORIGINAL_FORMAT || input.protectedNow(scope)) continue;
         const submission = await input.journal.readSubmission(scope);
+        if (
+          submission?.queue &&
+          ["queued", "running", "suspended"].includes(submission.queue.state)
+        )
+          continue;
         const effect = submission?.effects.find((item) => item.effectId === record?.["effectId"]);
         if (
-          !submission ||
-          !effect ||
-          (effect.outcome !== "completed" &&
+          submission &&
+          effect &&
+          ((effect.outcome !== "completed" &&
             !(
               effect.outcome === null &&
               controlObject(controlObject(record["result"])?.["result"])?.["status"] === "partial"
             )) ||
-          effect.operationDigest !== record["operationDigest"] ||
-          effect.intentSequence !== record["intentSequence"] ||
-          submission.payloadDigest !== record["requestDigest"] ||
-          (submission.queue && ["queued", "running", "suspended"].includes(submission.queue.state))
+            effect.operationDigest !== record["operationDigest"] ||
+            effect.intentSequence !== record["intentSequence"] ||
+            submission.payloadDigest !== record["requestDigest"])
         )
           continue;
         if (
