@@ -498,7 +498,12 @@ void test(
         assert.match(color as string, /^#([\da-f]{2})\1\1$/iu);
       }
       await clickButton("Session", "workspace.session");
-      assertSelectedNavigation(renderer, "Session", "truecolor:8a8a8a", "truecolor:000000");
+      assertSelectedNavigation(
+        renderer,
+        "Session",
+        presentationPalette("mono").indigo,
+        "truecolor:000000",
+      );
       await clickButton("Profiles", "workspace.profiles");
 
       fullBarrier.holdNext("client.profile.save", childProfileId);
