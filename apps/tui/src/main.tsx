@@ -55,6 +55,7 @@ import {
   selectPresentation,
   type PresentationMode,
 } from "./presentation/select.ts";
+import { sypiTheme } from "./presentation/theme.ts";
 
 const ESCAPE_TRANSPORT_TIMEOUT_MS = 100;
 
@@ -1052,6 +1053,7 @@ export async function runPrivateNativeApplication(
       app = createApp({
         source: activeWorkspace.source,
         actions: activeWorkspace.actions,
+        theme: sypiTheme(),
         keymap: activeWorkspace.keymap,
         keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
         advanced: { interrupts: { enabled: false } },
