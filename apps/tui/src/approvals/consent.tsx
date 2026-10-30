@@ -9,6 +9,7 @@ import type {
   SelectorOffer,
 } from "../../../../packages/runtime/src/service/grants.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { describeScope } from "./scope-text.ts";
 
 /** Only runtime-issued selectors are selectable; controls retain their displayed revision. */
 export interface ConsentControlsOptions<T, Command extends string = "consent.activate"> {
@@ -28,6 +29,8 @@ export function createConsentControls<T, Command extends string = "consent.activ
   let confirmation: { decision: GrantDecision; offer: SelectorOffer } | null = null;
   let pending = false;
   let message = "";
+  // Plain-language scope by default; the exact selector is one toggle away.
+  let showExact = false;
   let generation = 0;
   const ids = new Map<string, string>();
   const nodes = new Map<string, () => void | Promise<void>>();
@@ -226,6 +229,7 @@ export function createConsentControls<T, Command extends string = "consent.activ
                         },
                         disabled,
                         offer.id,
+                        `${offer.selector.family === "command" ? offer.selector.mode : offer.selector.family}${offer.id === selectedId ? " (selected)" : ""} · ${describeScope(offer.selector)}`,
                       )}
                       <RichText
                         columns={columns}
@@ -233,13 +237,37 @@ export function createConsentControls<T, Command extends string = "consent.activ
                         blocks={[
                           {
                             kind: "paragraph",
-                            text: `${offer.highRisk ? "HIGH RISK · " : ""}${offer.risk} · Future selector: ${JSON.stringify(offer.selector)}`,
+                            text: `${offer.highRisk ? "HIGH RISK · " : ""}${offer.risk} · Allows: ${describeScope(offer.selector)}`,
                           },
                         ]}
                       />
+                      {showExact ? (
+                        <RichText
+                          columns={columns}
+                          wrap
+                          blocks={[
+                            {
+                              kind: "paragraph",
+                              text: `Exact selector: ${JSON.stringify(offer.selector)}`,
+                            },
+                          ]}
+                        />
+                      ) : null}
                     </Stack>
                   </Fragment>
                 ))
+            : null}
+          {offers
+            ? button(
+                showExact ? "Hide exact scope" : "Show exact scope",
+                () => {
+                  showExact = !showExact;
+                  generation++;
+                  options.invalidate();
+                },
+                false,
+                "exact-scope",
+              )
             : null}
           {offers?.persistentUnavailableReason ? (
             <Text text={`Persistent choices disabled: ${offers.persistentUnavailableReason}`} />
