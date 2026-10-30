@@ -2832,15 +2832,15 @@ export function createProfileEditor(
                     {(compactAppearanceEditor ? [0] : [0, 4]).map((start) => (
                       <Stack
                         key={`presets-${start}`}
-                        className={cx("row", "gap-1")}
+                        className={cx("row", compactAppearanceEditor ? undefined : "gap-1")}
                         direction="row"
-                        gap={1}
+                        gap={compactAppearanceEditor ? 0 : 1}
                       >
                         {NAMED_APPEARANCE_PRESETS.slice(
                           start,
                           compactAppearanceEditor ? undefined : start + 4,
                         ).map(({ id, name }) => {
-                          const text = compactAppearanceEditor ? name.slice(0, 4).trim() : name;
+                          const text = compactAppearanceEditor ? name.slice(0, 3) : name;
                           return (
                             <Button
                               key={id}
