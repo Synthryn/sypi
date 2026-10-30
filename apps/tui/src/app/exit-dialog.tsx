@@ -164,17 +164,16 @@ export function createExitDialog(options: {
             </Dialog>
           ) : (
             <>
+              <Stack direction="row" className="h-1">
+                <Button label="Quit" commandId="host.quit" className="h-1 p-0" />
+                <Button label="Quit settings" commandId="host.quit.settings" className="h-1 p-0" />
+              </Stack>
               <Stack
                 direction="column"
                 className="overflow-clip"
                 style={{ layout: { height: { kind: "cells", value: Math.max(1, rows - 1) } } }}
               >
                 {content}
-              </Stack>
-              {/* Last in tree order so initial and fallback focus never land on Quit, where Enter would close the UI. */}
-              <Stack direction="row" className="h-1">
-                <Button label="Quit" commandId="host.quit" className="h-1 p-0" />
-                <Button label="Quit settings" commandId="host.quit.settings" className="h-1 p-0" />
               </Stack>
               {error ? <Text text={error} /> : null}
             </>

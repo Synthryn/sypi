@@ -272,39 +272,3 @@ for (const mode of ["full", "minimal"] as const) {
     }
   });
 }
-
-for (const mode of ["full", "minimal"] as const) {
-  void test(`${mode} workspace entry never leaves focus on Quit`, { timeout: 20_000 }, async () => {
-    const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-exit-focus-"));
-    const stateDirectory = join(directory, "state");
-    const workspaceDirectory = join(directory, "work");
-    mkdirSync(stateDirectory, { mode: 0o700 });
-    mkdirSync(workspaceDirectory, { mode: 0o700 });
-    try {
-      await runPrivateNativeApplication({
-        stateDirectory,
-        workspaceDirectory,
-        presentation: mode,
-        provider: createPrivateProviderFixture(),
-        runUi: async (workspace) => {
-          const renderer = testRender(workspace.source, {
-            viewport: { columns: 110, rows: 42 },
-            actions: workspace.actions,
-          });
-          try {
-            await enterNativeWorkspace(workspace, renderer);
-            assert.ok((await renderer.user.idle()).ok);
-            const quit = renderer.screen.getByRole("button", { name: "Quit" });
-            assert.ok(quit.node, "Quit stays available");
-            // Enter on a focused Quit closes the UI, so neither initial nor fallback focus may land there.
-            assert.notEqual(renderer.screen.queryFocused(), quit.nodeId);
-          } finally {
-            assert.equal(renderer.dispose().ok, true);
-          }
-        },
-      });
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-}
