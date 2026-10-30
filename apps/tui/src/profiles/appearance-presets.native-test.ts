@@ -556,7 +556,7 @@ void test(
       assert.equal(reopened.sections.appearance.values["contrast"], "high");
       assert.equal(
         (reopened.sections.appearance.values["colors"] as Record<string, unknown>)["canvas"],
-        "#111111",
+        `#${presentationPalette("mono").canvas.slice("truecolor:".length)}`,
       );
       const savedProfile = peer.listProfiles().find(({ id }) => id === childProfileId);
       assert.ok(savedProfile);
