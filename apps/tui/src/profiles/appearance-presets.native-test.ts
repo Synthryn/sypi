@@ -28,6 +28,7 @@ import {
   selectPresentation,
   type PresentationMode,
 } from "../presentation/select.ts";
+import { presentationPalette } from "../presentation/theme.ts";
 await prepareFullPresentation();
 await prepareReactSurfaces();
 
@@ -464,8 +465,8 @@ void test(
       assertSelectedNavigation(
         renderer,
         "Session",
-        FULL_PALETTE.indigo,
-        FULL_PALETTE.selectionForeground,
+        presentationPalette("midnight").indigo,
+        presentationPalette("midnight").selectionForeground,
       );
       await clickButton("Profiles", "workspace.profiles");
 

@@ -187,7 +187,6 @@ export function createExitDialog(options: {
             </Dialog>
           ) : (
             <>
-              {overlayChrome ? null : quitChrome}
               <Stack
                 direction="column"
                 className="overflow-clip"
@@ -199,11 +198,14 @@ export function createExitDialog(options: {
               >
                 {content}
               </Stack>
+              {/* Narrow terminals keep quit controls below the content so the brand stays on top. */}
               {overlayChrome ? (
                 <Overlay layer="chrome" placementRow={0} placementRight={0}>
                   {quitChrome}
                 </Overlay>
-              ) : null}
+              ) : (
+                quitChrome
+              )}
               {error ? <Text text={error} /> : null}
             </>
           )}

@@ -30,6 +30,10 @@ import {
   selectPresentation,
   type PresentationMode,
 } from "../presentation/select.ts";
+import { FULL_PALETTE } from "../presentation/full.tsx";
+
+// Setting ink equal to the Full action fill exercises the low-contrast text fallback.
+const CORAL_HEX = `#${FULL_PALETTE.coral.slice("truecolor:".length)}`;
 await prepareFullPresentation();
 await prepareReactSurfaces();
 
@@ -569,14 +573,14 @@ void test(
       );
 
       step = "preview a valid color and show its low-contrast warning";
-      await fillTextbox("Appearance color", "#d36e67");
+      await fillTextbox("Appearance color", CORAL_HEX);
       assert.match(renderer.screen.captureText(), /Low contrast .*for ink/u);
       await clickButton("Preview appearance color", "profile.appearance.color.preview");
       assert.equal(
         (
           peer.resolveDraft(childId).sections.appearance.values["colors"] as Record<string, unknown>
         )["ink"],
-        "#d36e67",
+        CORAL_HEX,
       );
       assert.equal(
         peer.resolveDraft(childId).sections.appearance.provenance["/colors/ink"]?.profileId,
@@ -592,7 +596,7 @@ void test(
         "#334455",
       );
       await clickButton("Session", "workspace.session");
-      assertPaintPair(renderer, "truecolor:d36e67", "truecolor:000000");
+      assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
       await clickButton("Profiles", "workspace.profiles");
 
       step = "verify contrast mode changes painted cells through keyboard input";
@@ -607,11 +611,11 @@ void test(
       assert.ok(disabledContrast.value.pointer?.activated);
       assert.ok((await renderer.user.idle()).ok);
       await clickButton("Session", "workspace.session");
-      assertPaintPair(renderer, "truecolor:d36e67", "truecolor:d36e67");
+      assertPaintPair(renderer, FULL_PALETTE.coral, FULL_PALETTE.coral);
       await clickButton("Profiles", "workspace.profiles");
       await pressEnterOnSwitch(renderer, "High contrast", "profile.appearance.contrast.toggle");
       await clickButton("Session", "workspace.session");
-      assertPaintPair(renderer, "truecolor:d36e67", "truecolor:000000");
+      assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
       await clickButton("Profiles", "workspace.profiles");
       await clickButton("Optional appearance colors", "profile.appearance.optional.colors");
 
@@ -626,12 +630,12 @@ void test(
         (
           peer.resolveDraft(childId).sections.appearance.values["colors"] as Record<string, unknown>
         )["ink"],
-        "#d36e67",
+        CORAL_HEX,
       );
       await selectProfile(childId, "Appearance child");
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Appearance color" }).node?.value,
-        "#d36e67",
+        CORAL_HEX,
       );
       const savedPreview = readiness.expectNextProfileSave(childId);
       await clickButton("Save ALL profile changes", "profile.save");
@@ -641,7 +645,7 @@ void test(
         (
           peer.resolveDraft(childId).sections.appearance.values["colors"] as Record<string, unknown>
         )["ink"],
-        "#d36e67",
+        CORAL_HEX,
       );
 
       step = "reopen the saved profile in Minimal at 40x24";
@@ -651,7 +655,7 @@ void test(
       assert.ok(peer && renderer && readiness);
       await selectProfile(childId, "Appearance child");
       await clickButton("Session", "workspace.session");
-      assertPaintPair(renderer, "truecolor:d36e67", "truecolor:000000");
+      assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
       await clickButton("Profiles", "workspace.profiles");
       await clickButton("Edit optional appearance", "profile.appearance.optional.toggle");
       await selectColorRole("ink");
@@ -660,11 +664,11 @@ void test(
       assertReachable("button", "Save ALL profile changes", 40, 24);
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Appearance color" }).node?.value,
-        "#d36e67",
+        CORAL_HEX,
       );
       assert.match(renderer.screen.captureText(), />Profiles/u);
       await clickButton("Session", "workspace.session");
-      assertPaintPair(renderer, "truecolor:d36e67", "truecolor:000000");
+      assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
       await clickButton("Profiles", "workspace.profiles");
 
       step = "verify compact spacing changes Minimal control geometry";
@@ -709,7 +713,7 @@ void test(
       await settleDraft();
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Appearance color" }).node?.value,
-        "#d36e67",
+        CORAL_HEX,
       );
       assert.equal(peer.hasUnsavedChanges(childId), false);
 
