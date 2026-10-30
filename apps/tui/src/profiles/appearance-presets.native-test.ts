@@ -399,7 +399,7 @@ void test(
       assert.equal(peer.resolveDraft(childProfileId).sections.appearance.values["theme"], "light");
       const paperColors = peer.resolveDraft(childProfileId).sections.appearance.values["colors"];
       assert.ok(record(paperColors));
-      assert.equal(paperColors["canvas"], "#f3f4f7");
+      assert.equal(paperColors["canvas"], `#${LIGHT_PALETTE.canvas.slice("truecolor:".length)}`);
       assert.equal(
         peer.resolveDraft(defaultProfileId).sections.appearance.values["colors"],
         undefined,

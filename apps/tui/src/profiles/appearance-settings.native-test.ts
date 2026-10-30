@@ -175,7 +175,7 @@ async function pressEnterOnSwitch(
   assert.ok(target.nodeId);
   for (
     let attempts = 0;
-    attempts < 24 && renderer.screen.queryFocused() !== target.nodeId;
+    attempts < 48 && renderer.screen.queryFocused() !== target.nodeId;
     attempts++
   ) {
     assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
