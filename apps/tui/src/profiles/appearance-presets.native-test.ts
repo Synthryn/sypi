@@ -589,6 +589,8 @@ void test(
       await clickButton("Profiles", "workspace.profiles");
       assertVisibleBounds(renderer, "button", "Save ALL profile changes", 40, 24);
       assertVisibleBounds(renderer, "button", "Discard ALL profile changes", 40, 24);
+      // Presets are color choices: compact editors show them on the Colors tab.
+      await clickButton("Optional appearance colors", "profile.appearance.optional.colors");
       assertVisibleBounds(renderer, "button", "Preview Monochrome palette", 40, 24);
       await clickButton("Discard ALL profile changes", "profile.discard");
       assert.equal(peer.hasUnsavedChanges(childProfileId), false);
