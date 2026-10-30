@@ -8,6 +8,7 @@ import test from "node:test";
 import { ComponentTestRendererException, testRender } from "@sytui/testing";
 import type { AppSource } from "sytui";
 import { runPrivateNativeApplication } from "../main.tsx";
+import { FULL_PALETTE } from "./full.tsx";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
 
 const controls = ["Session", "Profiles", "Approvals", "Stop"] as const;
@@ -130,7 +131,7 @@ function assertNativeVisibleWordOnRow(
 function captureBrandRow(renderer: ReturnType<typeof testRender>, columns: number) {
   const header = captureFrameRow(renderer, 0);
   assert.ok(
-    renderer.screen.captureText().split("\n")[0]?.includes("Synthryn"),
+    renderer.screen.captureText().split("\n")[0]?.includes("SyPi"),
     "brand is not visible in the top row",
   );
   for (const span of header) {
@@ -229,7 +230,7 @@ void test(
             assertNativeVisibleWordOnRow(renderer, "runtime", renderer.frame.rows - 2);
             assertNativeVisibleWordOnRow(renderer, "connected", renderer.frame.rows - 2);
             let text = renderer.screen.captureText();
-            assert.match(text, /<> Synthryn Workspace/u);
+            assert.match(text, /◆ SyPi Workspace/u);
             assert.match(text, /▸Session/u);
             renderer.screen.getByRole("button", { name: "Session" });
             assert.equal(
@@ -240,28 +241,28 @@ void test(
             const wideHeader = captureBrandRow(renderer, 100);
             const headerStyles = wideHeader.map(({ style }) => JSON.stringify(style));
             assert.ok(
-              headerStyles.some((style) => style.includes('"background":"truecolor:222630"')),
-              "Full header does not render the charcoal surface",
+              headerStyles.some((style) => style.includes(`"foreground":"${FULL_PALETTE.coral}"`)),
+              "Full header does not render the accent mark",
             );
             assert.ok(
-              headerStyles.some((style) => style.includes('"foreground":"truecolor:625ac5"')),
-              "Full header does not render the indigo mark",
-            );
-            assert.ok(
-              headerStyles.some((style) => style.includes('"foreground":"truecolor:e8eaf2"')),
-              "Full header does not render the mist wordmark",
+              headerStyles.some((style) => style.includes(`"foreground":"${FULL_PALETTE.mist}"`)),
+              "Full header does not render the wordmark",
             );
             const wideControls = captureControls(renderer, 100, 32);
             assertNoControlOverlap(wideControls);
             const selectedStyles =
               wideControls.find(({ name }) => name === "Session")?.styles ?? [];
             assert.ok(
-              selectedStyles.some((style) => style.includes('"background":"truecolor:625ac5"')),
-              "selected Full navigation does not render indigo",
+              selectedStyles.some((style) =>
+                style.includes(`"background":"${FULL_PALETTE.indigo}"`),
+              ),
+              "selected Full navigation does not render the selection fill",
             );
             assert.ok(
-              selectedStyles.some((style) => style.includes('"foreground":"truecolor:e8eaf2"')),
-              "selected Full navigation does not render mist text",
+              selectedStyles.some((style) =>
+                style.includes(`"foreground":"${FULL_PALETTE.selectionForeground}"`),
+              ),
+              "selected Full navigation does not render selection text",
             );
             const markerSpan = renderer.frame.spans.find((span) => span.text.includes("▸"));
             assert.ok(markerSpan, "selected Full navigation marker is not visible");
@@ -269,8 +270,8 @@ void test(
               (span) => span.startColumn === markerSpan.startColumn && span.text.includes("▸"),
             );
             assert.ok(selectedMarker, "selected Full navigation marker has no style evidence");
-            assert.equal(selectedMarker.style.foreground, "truecolor:e8eaf2");
-            assert.equal(selectedMarker.style.background, "truecolor:625ac5");
+            assert.equal(selectedMarker.style.foreground, FULL_PALETTE.selectionForeground);
+            assert.equal(selectedMarker.style.background, FULL_PALETTE.indigo);
             assert.notEqual(
               selectedMarker.style.foreground,
               selectedMarker.style.background,
@@ -281,12 +282,14 @@ void test(
             assert.ok(primaryBounds, "composer Send has no visible bounds");
             const primaryStyles = captureStyles(renderer, primaryBounds);
             assert.ok(
-              primaryStyles.some((style) => style.includes('"background":"truecolor:d36e67"')),
-              "composer Send does not render the coral primary action",
+              primaryStyles.some((style) => style.includes(`"background":"${FULL_PALETTE.coral}"`)),
+              "composer Send does not render the accent primary action",
             );
             assert.ok(
-              primaryStyles.some((style) => style.includes('"foreground":"truecolor:191b22"')),
-              "composer Send does not render ink text on coral",
+              primaryStyles.some((style) =>
+                style.includes(`"foreground":"${FULL_PALETTE.actionForeground}"`),
+              ),
+              "composer Send does not render action text on the accent",
             );
             captures.push({
               name: "wide session",
@@ -362,7 +365,7 @@ void test(
             assert.equal(renderer.native.applied.columns, 40);
             assert.equal(renderer.native.applied.rows, 24);
             text = renderer.screen.captureText();
-            assert.match(text, /<> Synthryn Workspace/u);
+            assert.match(text, /◆ SyPi Workspace/u);
             assert.equal(
               renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
               "Studio draft",
@@ -463,7 +466,7 @@ void test(
             assert.equal(fallback.native.applied.columns, 40);
             assert.equal(fallback.native.applied.rows, 24);
             let text = fallback.screen.captureText();
-            assert.match(text, /<> Synthryn Workspace/u);
+            assert.match(text, /◆ SyPi Workspace/u);
             assert.match(text, />Profiles/u);
             const selectedProfiles = fallback.screen.getByRole("button", { name: "Profiles" });
             assert.equal(selectedProfiles.node?.state.selected, true);

@@ -1,5 +1,6 @@
 import { withUIThemeGlyphs } from "@sytui/ui";
 import { defineTheme, type SytuiTheme } from "sytui";
+import type { PresentationPalette } from "./select.ts";
 
 interface DesignPalette {
   readonly mode: "dark" | "light";
@@ -129,4 +130,21 @@ export function sypiTheme(id: DesignThemeId = "synthryn"): SytuiTheme {
       glyphs: {},
     }),
   );
+}
+
+/** The inline presentation palette for one design theme; it agrees with the theme tokens. */
+export function presentationPalette(id: DesignThemeId): PresentationPalette {
+  const palette: DesignPalette = DESIGN_THEMES[id];
+  return {
+    canvas: color(palette.canvas),
+    surface: color(palette.surface),
+    raised: color(palette.hover),
+    actionForeground: color(palette.mode === "dark" ? palette.canvas : palette.surface),
+    indigo: color(palette.focus),
+    selectionForeground: color(palette.mode === "dark" ? palette.canvas : palette.surface),
+    mist: color(palette.text),
+    muted: color(palette.muted),
+    coral: color(palette.accent),
+    border: color(palette.line),
+  };
 }

@@ -10,32 +10,11 @@ import {
   type PresentationPalette,
   type WorkspacePresentation,
 } from "./select.ts";
+import { presentationPalette } from "./theme.ts";
 
-export const FULL_PALETTE: PresentationPalette = {
-  canvas: "truecolor:191b22",
-  surface: "truecolor:222630",
-  raised: "truecolor:2c3140",
-  actionForeground: "truecolor:191b22",
-  indigo: "truecolor:625ac5",
-  selectionForeground: "truecolor:e8eaf2",
-  mist: "truecolor:e8eaf2",
-  muted: "truecolor:a6afbe",
-  coral: "truecolor:d36e67",
-  border: "truecolor:3a4050",
-};
+export const FULL_PALETTE: PresentationPalette = presentationPalette("synthryn");
 
-export const LIGHT_PALETTE = {
-  canvas: "truecolor:f3f4f7",
-  surface: "truecolor:ffffff",
-  raised: "truecolor:e5e7ef",
-  actionForeground: "truecolor:ffffff",
-  indigo: "truecolor:4f46b5",
-  selectionForeground: "truecolor:ffffff",
-  mist: "truecolor:1d2430",
-  muted: "truecolor:535f70",
-  coral: "truecolor:b6423b",
-  border: "truecolor:c1c8d3",
-} as const satisfies PresentationPalette;
+export const LIGHT_PALETTE: PresentationPalette = presentationPalette("paper");
 
 function appearanceSettingColor(value: string): string {
   const match = /^truecolor:([\da-f]{6})$/iu.exec(value);
@@ -64,23 +43,32 @@ function paletteSettings(
   };
 }
 
-const MONOCHROME_PALETTE = {
-  canvas: "truecolor:111111",
-  surface: "truecolor:1f1f1f",
-  raised: "truecolor:2e2e2e",
-  actionForeground: "truecolor:111111",
-  indigo: "truecolor:8a8a8a",
-  selectionForeground: "truecolor:f5f5f5",
-  mist: "truecolor:f5f5f5",
-  muted: "truecolor:b8b8b8",
-  coral: "truecolor:dedede",
-  border: "truecolor:707070",
-} as const satisfies PresentationPalette;
+const MONOCHROME_PALETTE: PresentationPalette = presentationPalette("mono");
 
 export const NAMED_APPEARANCE_PRESETS = [
+  { name: "Synthryn Dark", theme: "dark", settings: paletteSettings(FULL_PALETTE, "normal") },
   { name: "Paper", theme: "light", settings: paletteSettings(LIGHT_PALETTE, "normal") },
-  { name: "Midnight", theme: "dark", settings: paletteSettings(FULL_PALETTE, "normal") },
+  {
+    name: "Midnight",
+    theme: "dark",
+    settings: paletteSettings(presentationPalette("midnight"), "normal"),
+  },
   { name: "Monochrome", theme: "dark", settings: paletteSettings(MONOCHROME_PALETTE, "high") },
+  {
+    name: "Forest",
+    theme: "dark",
+    settings: paletteSettings(presentationPalette("forest"), "normal"),
+  },
+  {
+    name: "Ember",
+    theme: "dark",
+    settings: paletteSettings(presentationPalette("ember"), "normal"),
+  },
+  {
+    name: "Slate",
+    theme: "dark",
+    settings: paletteSettings(presentationPalette("slate"), "normal"),
+  },
 ] as const satisfies readonly {
   readonly name: string;
   readonly theme: "light" | "dark";
@@ -136,8 +124,6 @@ export const renderFullPresentation: WorkspacePresentation = (frame) => {
     rows: Math.max(1, rows - (frame.toolbarRows ?? 4) - (showBrand ? 1 : 0) - inset * 2),
   });
   const canvasForeground = appearanceTextColor(palette.mist, palette.canvas, palette.contrast);
-  const surfaceForeground = appearanceTextColor(palette.mist, palette.surface, palette.contrast);
-  const raisedForeground = appearanceTextColor(palette.mist, palette.raised, palette.contrast);
   return (
     <Stack
       className={cx("col", "h-full", "overflow-clip", "bg-canvas")}
@@ -145,31 +131,23 @@ export const renderFullPresentation: WorkspacePresentation = (frame) => {
       style={{ paint: { background: palette.canvas, foreground: canvasForeground } }}
     >
       {showBrand ? (
-        <Stack
-          className={cx("row", "gap-1", "items-center", "px-1", "bg-surface")}
-          direction="row"
-          style={{ paint: { background: palette.surface, foreground: surfaceForeground } }}
-        >
+        <Stack className={cx("row", "gap-1", "items-center", "px-1")} direction="row">
           <Text
             className="bold"
-            text="<>"
+            text={palette.textDisplay === "ascii" ? "*" : "◆"}
             style={{
               paint: {
-                foreground: appearanceTextColor(palette.indigo, palette.surface, palette.contrast),
+                foreground: appearanceTextColor(palette.coral, palette.canvas, palette.contrast),
               },
             }}
           />
-          <Text
-            className="bold"
-            text="Synthryn"
-            style={{ paint: { foreground: surfaceForeground } }}
-          />
+          <Text className="bold" text="SyPi" style={{ paint: { foreground: canvasForeground } }} />
           {columns >= 32 ? (
             <Text
               text="Workspace"
               style={{
                 paint: {
-                  foreground: appearanceTextColor(palette.muted, palette.surface, palette.contrast),
+                  foreground: appearanceTextColor(palette.muted, palette.canvas, palette.contrast),
                 },
               }}
             />
@@ -177,9 +155,9 @@ export const renderFullPresentation: WorkspacePresentation = (frame) => {
         </Stack>
       ) : null}
       <Stack
-        className={cx("row", framed ? "px-1" : undefined, "bg-raised")}
+        className={cx("row", framed ? "px-1" : undefined)}
         direction="row"
-        style={{ paint: { background: palette.raised, foreground: raisedForeground } }}
+        style={{ paint: { foreground: canvasForeground } }}
       >
         {frame.renderToolbar("full")}
       </Stack>

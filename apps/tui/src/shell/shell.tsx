@@ -371,10 +371,10 @@ export function createRuntimeClientShell(
         const pending = current.projection.waitingApprovals;
         const firstPending = pending[0];
         const infoPanelClass = sidebarVisible
-          ? cx("col", "gap-1", "p-1", "bg-raised", "border-border")
+          ? cx("col", "gap-1", "p-1", "rounded", "bg-surface", "border-border")
           : columns <= 40
-            ? cx("col", "px-1", "bg-raised", "border-border")
-            : cx("col", "p-1", "bg-raised", "border-border");
+            ? cx("col", "px-1", "rounded", "bg-surface", "border-border")
+            : cx("col", "p-1", "rounded", "bg-surface", "border-border");
         const message = composerMessage();
 
         const displayedComposerMessage =
@@ -438,13 +438,14 @@ export function createRuntimeClientShell(
         );
         const approvalsPanel = (
           <Panel {...fullSurfaceStyle(palette.raised)} className={infoPanelClass} label="approvals">
+            <Text {...textProps(palette.mist, "bold", undefined, "bold")} text="Approvals" />
             <Text
               {...textProps(
                 pending.length === 0 ? palette.muted : palette.indigo,
                 undefined,
                 pending.length === 0 ? "muted" : "accent",
               )}
-              text={pending.length === 0 ? "No pending approvals" : `${pending.length} pending`}
+              text={pending.length === 0 ? "None pending" : `${pending.length} pending`}
             />
             {firstPending ? (
               <Text
@@ -788,6 +789,7 @@ export function createRuntimeClientShell(
                     "col",
                     compactContent ? undefined : "gap-1",
                     compactContent ? undefined : "py-1",
+                    "rounded",
                     "bg-surface",
                     "border-border",
                     "grow",
@@ -804,6 +806,7 @@ export function createRuntimeClientShell(
                     "col",
                     compactContent ? undefined : "gap-1",
                     compactContent ? undefined : "py-1",
+                    "rounded",
                     "bg-surface",
                     "border-border",
                   )}

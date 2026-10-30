@@ -164,9 +164,19 @@ export function createExitDialog(options: {
             </Dialog>
           ) : (
             <>
-              <Stack direction="row" className="h-1">
-                <Button label="Quit" commandId="host.quit" className="h-1 p-0" />
-                <Button label="Quit settings" commandId="host.quit.settings" className="h-1 p-0" />
+              <Stack direction="row" gap={2} className="row h-1 justify-end px-1">
+                <Button
+                  label="Quit settings"
+                  commandId="host.quit.settings"
+                  className="h-1 p-0 fg-muted"
+                  style={{ layout: { width: { kind: "cells", value: 13 } } }}
+                />
+                <Button
+                  label="Quit"
+                  commandId="host.quit"
+                  className="h-1 p-0 fg-muted"
+                  style={{ layout: { width: { kind: "cells", value: 4 } } }}
+                />
               </Stack>
               <Stack
                 direction="column"

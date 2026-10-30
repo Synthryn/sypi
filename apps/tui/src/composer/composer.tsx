@@ -97,15 +97,25 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
               Collapse draft (F4)
             </Button>
           ) : null}
-          <Button
-            commandId="message.submit"
-            label="send"
-            disabled={state.disabled}
-            {...(state.submitColors === undefined ? {} : { style: { paint: state.submitColors } })}
-          >
-            send
-          </Button>
-          <Text text={state.message ?? idleSubmitHint ?? ""} />
+          <Stack direction="row" gap={1} className="row items-center w-full">
+            <Text className="grow fg-muted truncate" text={state.message ?? idleSubmitHint ?? ""} />
+            <Button
+              commandId="message.submit"
+              label="send"
+              disabled={state.disabled}
+              className="bold"
+              style={{
+                layout: {
+                  width: { kind: "cells", value: 8 },
+                  height: { kind: "cells", value: 1 },
+                  padding: 0,
+                },
+                ...(state.submitColors === undefined ? {} : { paint: state.submitColors }),
+              }}
+            >
+              Send
+            </Button>
+          </Stack>
         </Stack>,
         {},
       );
