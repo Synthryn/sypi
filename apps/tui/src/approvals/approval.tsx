@@ -258,7 +258,13 @@ export function createFileApprovalView(
           {compact ? header : null}
           <Text
             className="fg-accent bold"
-            text={approval ? "Review the requested file change" : "No pending file approval"}
+            text={
+              approval
+                ? operation === "read"
+                  ? "Review the requested file read"
+                  : "Review the requested file change"
+                : "No pending file approval"
+            }
             tone={approval ? "accent" : "muted"}
           />
           {approval ? (
@@ -378,39 +384,45 @@ export function createFileApprovalView(
                   },
                 ]}
               />
-              <RichText
-                label="replacement digest"
-                columns={textColumns}
-                wrap
-                blocks={[
-                  {
-                    kind: "paragraph",
-                    runs: [
+              {operation === "read" ? null : (
+                <>
+                  <RichText
+                    label="replacement digest"
+                    columns={textColumns}
+                    wrap
+                    blocks={[
                       {
-                        text: `Replacement digest: ${approval.replacementDigest}`,
-                        tone: "muted",
+                        kind: "paragraph",
+                        runs: [
+                          {
+                            text: `Replacement digest: ${approval.replacementDigest}`,
+                            tone: "muted",
+                          },
+                        ],
                       },
-                    ],
-                  },
-                ]}
-              />
-              <Text
-                className="fg-accent bold"
-                text={
-                  operation === "create" ? "Requested new file content" : "Requested replacement"
-                }
-                tone="accent"
-              />
-              <Panel
-                className={cx("col", "p-1", "bg-raised", "border-border")}
-                label="replacement content"
-              >
-                <RichText
-                  columns={textColumns}
-                  wrap
-                  blocks={[{ kind: "paragraph", text: approval.replacement }]}
-                />
-              </Panel>
+                    ]}
+                  />
+                  <Text
+                    className="fg-accent bold"
+                    text={
+                      operation === "create"
+                        ? "Requested new file content"
+                        : "Requested replacement"
+                    }
+                    tone="accent"
+                  />
+                  <Panel
+                    className={cx("col", "p-1", "bg-raised", "border-border")}
+                    label="replacement content"
+                  >
+                    <RichText
+                      columns={textColumns}
+                      wrap
+                      blocks={[{ kind: "paragraph", text: approval.replacement }]}
+                    />
+                  </Panel>
+                </>
+              )}
             </>
           ) : null}
           {consent?.render(textColumns, decisionPending) ?? null}

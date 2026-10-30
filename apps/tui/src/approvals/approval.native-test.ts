@@ -1714,3 +1714,47 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
     view.dispose();
   }
 });
+
+for (const operation of ["read", "edit"] as const) {
+  void test(`${operation} file approval discloses only what the operation changes`, async () => {
+    const view = createFileApprovalView(
+      {
+        approval: {
+          approvalId: `${operation}-disclosure`,
+          approvalBinding: "binding",
+          operation,
+          grantId: "grant",
+          execution: { profileId: "profile", runId: "run", generation: "g", configRevision: "c" },
+          path: "allowed/notes.txt",
+          resourcePath: "/workspace/allowed/notes.txt",
+          expectedRevision: "r",
+          replacementDigest: operation === "read" ? "" : "sha256:replacement",
+          replacement: operation === "read" ? "" : "new notes",
+        },
+        status: "",
+        pendingDecision: false,
+      },
+      { approve: () => assert.fail("not approved"), deny: () => assert.fail("not denied") },
+    );
+    const renderer = testRender(view.source, {
+      viewport: { columns: 100, rows: 40 },
+      actions: view.actions,
+    });
+    try {
+      await renderer.user.idle();
+      const text = renderer.screen.captureText();
+      if (operation === "read") {
+        assert.match(text, /Review the requested file read/u);
+        assert.doesNotMatch(text, /file change|Requested replacement|Replacement digest/u);
+      } else {
+        assert.match(text, /Review the requested file change/u);
+        assert.match(text, /Replacement digest: sha256:replacement/u);
+        assert.match(text, /Requested replacement/u);
+        assert.match(text, /new notes/u);
+      }
+    } finally {
+      assert.equal(renderer.dispose().ok, true);
+      view.dispose();
+    }
+  });
+}
