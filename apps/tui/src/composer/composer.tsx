@@ -113,7 +113,7 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
                 ...(state.submitColors === undefined ? {} : { paint: state.submitColors }),
               }}
             >
-              Send
+              send
             </Button>
           </Stack>
         </Stack>,

@@ -5095,7 +5095,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   });
 
   for (const preset of NAMED_APPEARANCE_PRESETS) {
-    actions[`profile.appearance.preset.${preset.name.toLowerCase()}`] = () =>
+    actions[`profile.appearance.preset.${preset.id}`] = () =>
       disposed ? undefined : editor.previewAppearancePreset(preset.name);
   }
 

@@ -2828,21 +2828,28 @@ export function createProfileEditor(
                 {hasAppearanceSettings && (!compact || compactAppearanceEditor) ? (
                   <>
                     <Text className="fg-accent bold" text="Optional appearance" tone="accent" />
-                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                      {NAMED_APPEARANCE_PRESETS.map(({ name }) => (
-                        <Button
-                          key={name}
-                          label={`Preview ${name} palette`}
-                          commandId={`profile.appearance.preset.${name.toLowerCase()}`}
-                          id={profileActionId(`profile.appearance.preset.${name.toLowerCase()}`)}
-                          disabled={!canUpdateAppearanceSettings}
-                          className="bg-raised"
-                          {...compactButtonProps(name)}
-                        >
-                          {name}
-                        </Button>
-                      ))}
-                    </Stack>
+                    {[0, 4].map((start) => (
+                      <Stack
+                        key={`presets-${start}`}
+                        className={cx("row", "gap-1")}
+                        direction="row"
+                        gap={1}
+                      >
+                        {NAMED_APPEARANCE_PRESETS.slice(start, start + 4).map(({ id, name }) => (
+                          <Button
+                            key={id}
+                            label={`Preview ${name} palette`}
+                            commandId={`profile.appearance.preset.${id}`}
+                            id={profileActionId(`profile.appearance.preset.${id}`)}
+                            disabled={!canUpdateAppearanceSettings}
+                            className="bg-raised"
+                            {...compactButtonProps(name)}
+                          >
+                            {name}
+                          </Button>
+                        ))}
+                      </Stack>
+                    ))}
                     {compactAppearanceEditor ? (
                       <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                         <Button

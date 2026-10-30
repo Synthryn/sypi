@@ -1,6 +1,6 @@
 /** @jsxImportSource sytui */
 import { createAppSource, type AppSource, type UIActionContext } from "sytui";
-import { Button, Checkbox, Dialog, Stack, Text } from "sytui/ui";
+import { Button, Checkbox, Dialog, Overlay, Stack, Text } from "sytui/ui";
 import { resolveViewportTree } from "@sytui/jsx";
 import type { QuitChoice } from "../../../../packages/runtime/src/service/quit-settings.ts";
 
@@ -93,14 +93,37 @@ export function createExitDialog(options: {
     render: (_revision, context) => {
       const columns = context?.viewport?.columns ?? 80;
       const rows = context?.viewport?.rows ?? 24;
+      // Wide terminals overlay the quit controls on the top row's right edge, like a title bar.
+      const overlayChrome = columns >= 80;
       const content = dialog
         ? null
         : options.source.render(options.source.getSnapshot(), {
             ...context,
-            viewport: { columns, rows: Math.max(1, rows - 1) },
+            viewport: { columns, rows: overlayChrome ? rows : Math.max(1, rows - 1) },
           });
       for (const id of Object.keys(actions)) Reflect.deleteProperty(actions, id);
       Object.assign(actions, dialog ? {} : options.actions, hostActions);
+      const quitChrome = (
+        <Stack
+          direction="row"
+          gap={2}
+          className="row h-1 justify-end px-1"
+          {...(overlayChrome ? { style: { layout: { width: { kind: "cells", value: 21 } } } } : {})}
+        >
+          <Button
+            label="Quit settings"
+            commandId="host.quit.settings"
+            className="h-1 p-0 fg-muted"
+            style={{ layout: { width: { kind: "cells", value: 13 } } }}
+          />
+          <Button
+            label="Quit"
+            commandId="host.quit"
+            className="h-1 p-0 fg-muted"
+            style={{ layout: { width: { kind: "cells", value: 4 } } }}
+          />
+        </Stack>
+      );
       return resolveViewportTree(
         <Stack direction="column" className="col w-full h-full">
           {dialog ? (
@@ -164,27 +187,23 @@ export function createExitDialog(options: {
             </Dialog>
           ) : (
             <>
-              <Stack direction="row" gap={2} className="row h-1 justify-end px-1">
-                <Button
-                  label="Quit settings"
-                  commandId="host.quit.settings"
-                  className="h-1 p-0 fg-muted"
-                  style={{ layout: { width: { kind: "cells", value: 13 } } }}
-                />
-                <Button
-                  label="Quit"
-                  commandId="host.quit"
-                  className="h-1 p-0 fg-muted"
-                  style={{ layout: { width: { kind: "cells", value: 4 } } }}
-                />
-              </Stack>
+              {overlayChrome ? null : quitChrome}
               <Stack
                 direction="column"
                 className="overflow-clip"
-                style={{ layout: { height: { kind: "cells", value: Math.max(1, rows - 1) } } }}
+                style={{
+                  layout: {
+                    height: { kind: "cells", value: overlayChrome ? rows : Math.max(1, rows - 1) },
+                  },
+                }}
               >
                 {content}
               </Stack>
+              {overlayChrome ? (
+                <Overlay layer="chrome" placementRow={0} placementRight={0}>
+                  {quitChrome}
+                </Overlay>
+              ) : null}
               {error ? <Text text={error} /> : null}
             </>
           )}

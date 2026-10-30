@@ -46,30 +46,50 @@ function paletteSettings(
 const MONOCHROME_PALETTE: PresentationPalette = presentationPalette("mono");
 
 export const NAMED_APPEARANCE_PRESETS = [
-  { name: "Synthryn Dark", theme: "dark", settings: paletteSettings(FULL_PALETTE, "normal") },
-  { name: "Paper", theme: "light", settings: paletteSettings(LIGHT_PALETTE, "normal") },
   {
+    id: "synthryn",
+    name: "Synthryn Dark",
+    theme: "dark",
+    settings: paletteSettings(FULL_PALETTE, "normal"),
+  },
+  {
+    id: "paper",
+    name: "Paper",
+    theme: "light",
+    settings: paletteSettings(LIGHT_PALETTE, "normal"),
+  },
+  {
+    id: "midnight",
     name: "Midnight",
     theme: "dark",
     settings: paletteSettings(presentationPalette("midnight"), "normal"),
   },
-  { name: "Monochrome", theme: "dark", settings: paletteSettings(MONOCHROME_PALETTE, "high") },
   {
+    id: "monochrome",
+    name: "Monochrome",
+    theme: "dark",
+    settings: paletteSettings(MONOCHROME_PALETTE, "high"),
+  },
+  {
+    id: "forest",
     name: "Forest",
     theme: "dark",
     settings: paletteSettings(presentationPalette("forest"), "normal"),
   },
   {
+    id: "ember",
     name: "Ember",
     theme: "dark",
     settings: paletteSettings(presentationPalette("ember"), "normal"),
   },
   {
+    id: "slate",
     name: "Slate",
     theme: "dark",
     settings: paletteSettings(presentationPalette("slate"), "normal"),
   },
 ] as const satisfies readonly {
+  readonly id: string;
   readonly name: string;
   readonly theme: "light" | "dark";
   readonly settings: OptionalAppearanceSettings;
