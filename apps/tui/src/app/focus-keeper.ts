@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks";
 import type { SytuiApp } from "sytui";
 
 type FocusApp = Pick<SytuiApp<unknown>, "interaction" | "snapshot" | "whenIdle">;
@@ -22,6 +23,7 @@ export function keepPreferredFocus(
   let scheduled = false;
   let disposed = false;
   let startupRetries = STARTUP_RETRIES;
+  const owner = new AsyncResource("sypi.focus-keeper");
   const settle = (): void => {
     scheduled = false;
     if (disposed) return;
@@ -52,8 +54,10 @@ export function keepPreferredFocus(
       return;
     }
     scheduled = true;
-    // Source notifications run inside the render queue, which cannot await itself.
-    setImmediate(() => {
+    // Checks start from source notifications and action callbacks that own the render
+    // queue; SyTUI refuses whenIdle from that async context. Waiting from the keeper's own
+    // context is safe because no callback awaits the check.
+    owner.runInAsyncScope(() => {
       void app.whenIdle().then(settle, () => {
         scheduled = false;
       });
