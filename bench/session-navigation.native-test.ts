@@ -134,11 +134,17 @@ void test("user navigates three hundred saved sessions through native Library pa
     const expectedPages = Math.ceil(SESSIONS / SESSION_CATALOG_PAGE_SIZE);
     const rendered = (sessionId: string) =>
       view.screen.queryByRole("listitem", { name: rowName(sessionId) }) !== null;
-    const press = async (key: "End" | "Home", commandId: string) => {
+    const press = async (key: "End" | "Home", commandId: string, sessionId: string) => {
       const move = await view.user.keyboard({ key });
       assert.ok(move.ok);
       assert.equal(move.value.command?.commandId, commandId);
       await idle();
+      // The List publishes its active row as its semantic value.
+      assert.equal(
+        view.screen.getByRole("list", { name: "Recorded identities" }).node?.value,
+        rowName(sessionId),
+        `${key} makes ${sessionId} the active row`,
+      );
     };
     for (let index = 0; index < expectedPages; index++) {
       const current = pages.at(-1);
@@ -163,7 +169,7 @@ void test("user navigates three hundred saved sessions through native Library pa
       // Full pages exceed the native List window, so only key movement can render the tail.
       const windowed = !rendered(last);
       assert.equal(windowed, current.length === SESSION_CATALOG_PAGE_SIZE);
-      await press("End", "selection.last");
+      await press("End", "selection.last", last);
       visibleRow(last);
       if (windowed) assert.equal(rendered(first), false, "End scrolls the head out of the window");
       const tail = await view.user.clickTarget(visibleRow(last));
@@ -171,7 +177,7 @@ void test("user navigates three hundred saved sessions through native Library pa
       assert.match(tail.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
       await idle();
       assert.match(selectedLine() ?? "", new RegExp(`${last} `, "u"));
-      await press("Home", "selection.first");
+      await press("Home", "selection.first", first);
       visibleRow(first);
       if (windowed) assert.equal(rendered(last), false, "Home scrolls the tail out of the window");
 
