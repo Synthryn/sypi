@@ -4685,12 +4685,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         );
         // Return this same resolved tree so downstream discovery cannot evaluate factories twice.
         rendered = resolveViewportTree(
-          <Stack
-            className="col w-full h-full"
-            direction="column"
-            gap={0}
-            style={view === "approval" ? HOST_CHROME_STYLE : undefined}
-          >
+          <Stack className="col w-full h-full" direction="column" gap={0}>
+            {/* One reserved host-chrome row marks the view; inheriting it inverted every line. */}
+            {view === "approval" ? (
+              <Text text=" SyPi · Host approval " style={HOST_CHROME_STYLE} />
+            ) : null}
             {renderedWorkspace}
             {pluginsPage?.source.render(pluginsPage.source.getSnapshot(), context) ?? null}
             {view === "session"
