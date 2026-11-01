@@ -87,12 +87,12 @@ network/model latency or billed calls were involved.
 - Node v22.23.2 at
   `/Users/dev/.local/share/mise/installs/node/22.23.2/bin/node`;
   TypeScript 7.0.2, Vitest 4.1.10, React 19.3.0.
-- SyTUI dependency pin: `e03bb1f957446388e5dbe2764b5cdb3c2ce837cc`.
+- SyTUI dependency pin: `a02b609d3b66a5e736ef3424b3ffcba2c4d937e0`.
   Consumed native binary:
   `/Users/dev/Projects/sypi/node_modules/@sytui/host-node/dist/native/sytui-napi.node`,
-  SHA-256 `8efd757de2512b3769d7eba4a09c4a0c4037b796cadee8df0aec176837546090`.
+  SHA-256 `2f7e88c9e65a6836bd4c8e86ec86ec3ee5253404963d9faa935ceb0c87800173`.
 - `package-lock.json` SHA-256:
-  `ddc84c094f1ea10bd9b35c0f357e56e2b5f69e467e78210b420275ef78efb0e2`.
+  `4d75b11e72f8b7996015c1a21d88963ebef21b082069c7f3b56caf8ef9c10c43`.
 - Public native **test renderer**, 100×42 cells, no physical terminal or
   multiplexer exercised. Shell environment: `TERM=dumb`, `TERM_PROGRAM=herdr`,
   `TMUX` unset. This does not qualify that terminal application.
