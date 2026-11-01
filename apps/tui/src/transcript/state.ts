@@ -41,6 +41,19 @@ function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptRow {
   };
 }
 
+/** Earlier/Later/Live/Older controls and the position message. */
+const TRANSCRIPT_CONTROL_ROWS = 3;
+/** Upper bound on materialized entries, independent of terminal height. */
+const MAX_TRANSCRIPT_WINDOW = 48;
+
+/** Heading, separation, wrapped body lines and an optional result control. */
+function entryRows(entry: RuntimeTranscriptEntry, width: number): number {
+  const body = transcriptRow(entry)
+    .content.split("\n")
+    .reduce((total, line) => total + Math.max(1, Math.ceil(line.length / width)), 0);
+  return 2 + body + (entry.original ? 1 : 0);
+}
+
 /** Saved history is inert text; only the runtime reads retained evidence. */
 export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate: () => void) {
   let snapshot = initial;
@@ -74,6 +87,26 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
   let lastOffset = 0;
   let anchorMissing = false;
   let windowSize = 1;
+  /** Fill the reader with whole entries: from the tail when live, from the anchor when reading. */
+  function fittingWindow(columns: number, rows: number): number {
+    const budget = rows - TRANSCRIPT_CONTROL_ROWS;
+    const width = Math.max(1, columns - 2);
+    const from = following ? entries.length - 1 : start();
+    let used = 0;
+    let count = 0;
+    for (
+      let index = from;
+      index >= 0 && index < entries.length && count < MAX_TRANSCRIPT_WINDOW;
+      index += following ? -1 : 1
+    ) {
+      const entry = entries[index];
+      if (entry === undefined) break;
+      used += entryRows(entry, width);
+      if (count > 0 && used > budget) break;
+      count += 1;
+    }
+    return Math.max(1, count);
+  }
   function start(): number {
     const maximum = Math.max(0, entries.length - windowSize);
     if (following) return maximum;
@@ -150,7 +183,7 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
     },
     read(columns: number, rows: number) {
       const compact = columns < 40 || rows < 12;
-      windowSize = compact ? 1 : Math.max(1, Math.min(3, Math.floor((rows - 3) / 4)));
+      windowSize = compact ? 1 : fittingWindow(columns, rows);
       const offset = start();
       const total = entries.length;
       const last = Math.min(total, offset + windowSize);

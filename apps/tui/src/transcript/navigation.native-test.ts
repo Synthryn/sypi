@@ -27,6 +27,13 @@ function createReactNavigation(initial: RuntimeClientSnapshot) {
   };
 }
 
+/** The reader's visible 1-based entry range, as announced to the user. */
+function position(text: string, mode: "Live" | "Reading") {
+  const match = new RegExp(`${mode} (\\d+)–(\\d+)/(\\d+)`, "u").exec(text);
+  assert.ok(match, `missing ${mode} position:\n${text}`);
+  return { first: Number(match[1]), last: Number(match[2]), total: Number(match[3]) };
+}
+
 function snapshot(count: number): RuntimeClientSnapshot {
   return {
     connection: "connected",
@@ -102,16 +109,28 @@ for (const createNavigation of [createTranscriptNavigation, createReactNavigatio
     const initial = snapshot(10);
     const fixture = render(initial);
     try {
-      assert.match(fixture.text(), /Live 8–10\/10/u);
+      const live = position(fixture.text(), "Live");
+      assert.equal(live.last, 10);
+      assert.ok(live.first > 1, "the live window stays bounded");
+      const size = live.last - live.first;
       await fixture.click("Earlier entries");
-      assert.match(fixture.text(), /Reading 7–9\/10/u);
+      assert.deepEqual(position(fixture.text(), "Reading"), {
+        first: live.first - 1,
+        last: live.last - 1,
+        total: 10,
+      });
       const keyboard = await fixture.renderer.user.keyboard({ key: "Enter" });
       assert.ok(keyboard.ok);
       assert.equal(keyboard.value.keyboard?.handled, true);
       assert.equal(keyboard.value.command?.commandId, "transcript.earlier.0");
       await fixture.renderer.user.idle();
       await fixture.navigation.source.whenIdle();
-      assert.match(fixture.text(), /Reading 6–8\/10/u);
+      const anchored = live.first - 2;
+      assert.deepEqual(position(fixture.text(), "Reading"), {
+        first: anchored,
+        last: anchored + size,
+        total: 10,
+      });
       const appended = snapshot(12);
       await fixture.update({
         ...appended,
@@ -119,13 +138,25 @@ for (const createNavigation of [createTranscriptNavigation, createReactNavigatio
           entry.id === "entry-5" ? { ...entry, content: "updated-anchor" } : entry,
         ),
       });
-      assert.match(fixture.text(), /Reading 6–8\/12/u);
+      assert.deepEqual(position(fixture.text(), "Reading"), {
+        first: anchored,
+        last: anchored + size,
+        total: 12,
+      });
       assert.match(fixture.text(), /updated-anchor/u);
       assert.doesNotMatch(fixture.text(), /message-11/u);
       await fixture.click("Later entries");
-      assert.match(fixture.text(), /Reading 7–9\/12/u);
+      assert.deepEqual(position(fixture.text(), "Reading"), {
+        first: anchored + 1,
+        last: anchored + 1 + size,
+        total: 12,
+      });
       await fixture.click("Follow live tail");
-      assert.match(fixture.text(), /Live 10–12\/12/u);
+      assert.deepEqual(position(fixture.text(), "Live"), {
+        first: 12 - size,
+        last: 12,
+        total: 12,
+      });
       assert.match(fixture.text(), /message-11/u);
     } finally {
       fixture.dispose();
@@ -182,8 +213,10 @@ for (const createNavigation of [createTranscriptNavigation, createReactNavigatio
   void test(`${createNavigation.name}: transcript bounds long captured windows and keeps compact controls reachable`, async () => {
     const fixture = render(snapshot(50));
     try {
-      assert.match(fixture.text(), /Live 48–50\/50/u);
-      assert.doesNotMatch(fixture.text(), /message-46/u);
+      const live = position(fixture.text(), "Live");
+      assert.equal(live.last, 50);
+      assert.ok(live.first > 1, "the live window stays bounded");
+      assert.doesNotMatch(fixture.text(), new RegExp(`message-${String(live.first - 2)}\\b`, "u"));
       const resize = await fixture.renderer.user.resize({ columns: 40, rows: 8 });
       assert.ok(resize.ok);
       await fixture.renderer.user.idle();
@@ -207,16 +240,17 @@ for (const createNavigation of [createTranscriptNavigation, createReactNavigatio
   });
 
   void test(`${createNavigation.name}: transcript missing anchor falls back honestly and empty or single captures stay usable`, async () => {
-    const initial = snapshot(6);
+    const initial = snapshot(24);
     const fixture = render(initial);
     try {
       await fixture.click("Earlier entries");
+      const anchor = position(fixture.text(), "Reading").first - 1;
       await fixture.update({
         ...initial,
-        transcript: initial.transcript.filter((entry) => entry.id !== "entry-2"),
+        transcript: initial.transcript.filter((entry) => entry.id !== `entry-${String(anchor)}`),
       });
       assert.match(fixture.text(), /Reading entry unavailable/u);
-      assert.match(fixture.text(), /message-3/u);
+      assert.match(fixture.text(), new RegExp(`message-${String(anchor + 1)}\\b`, "u"));
       await fixture.click("Follow live tail");
       assert.doesNotMatch(fixture.text(), /Reading entry unavailable/u);
       await fixture.update(snapshot(0));
