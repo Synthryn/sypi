@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/sqlite-warning.ts";
 import { createAppSource, createApp, type SytuiApp } from "sytui";
 import { copyResultToTerminal } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
@@ -1249,6 +1250,7 @@ function isMainModule(): boolean {
 }
 
 if (isMainModule()) {
+  silenceSqliteExperimentalWarning();
   void main().catch((error: unknown) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;

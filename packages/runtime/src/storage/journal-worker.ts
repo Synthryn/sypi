@@ -1,3 +1,4 @@
+import { silenceSqliteExperimentalWarning } from "../sqlite-warning.ts";
 import type { HistoryPart, HistoryPosition, HistoryRead } from "../sessions/history-page.ts";
 import {
   getSessionMetadata,
@@ -3089,6 +3090,7 @@ function errorValue(error: unknown): { readonly name: string; readonly message: 
 async function startWorker(databasePath: string): Promise<void> {
   const port = parentPort;
   if (!port) return;
+  silenceSqliteExperimentalWarning();
   const send = port.postMessage.bind(port);
   let opened: { readonly database: Database; readonly build: JournalBuild } | undefined;
   try {

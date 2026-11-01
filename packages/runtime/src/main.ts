@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { silenceSqliteExperimentalWarning } from "./sqlite-warning.ts";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -427,6 +428,7 @@ function isMainModule(): boolean {
 }
 
 if (isMainModule()) {
+  silenceSqliteExperimentalWarning();
   void main().catch((error: unknown) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
