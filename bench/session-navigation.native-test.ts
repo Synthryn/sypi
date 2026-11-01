@@ -161,25 +161,33 @@ void test("user navigates three hundred saved sessions through native Library pa
       // A new page never inherits the previous page's selection.
       assert.equal(selectedLine(), undefined, `page ${index} starts without a selection`);
 
-      const pointer = await view.user.clickTarget(visibleRow(first));
+      // Click an inactive row: keyboard focus must follow the click into the list.
+      const clicked = current[1] ?? first;
+      const pointer = await view.user.clickTarget(visibleRow(clicked));
       assert.ok(pointer.ok);
       assert.match(pointer.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
       await idle();
-      assert.match(selectedLine() ?? "", new RegExp(`${first} `, "u"));
+      assert.match(selectedLine() ?? "", new RegExp(`${clicked} `, "u"));
       // Full pages exceed the native List window, so only key movement can render the tail.
       const windowed = !rendered(last);
       assert.equal(windowed, current.length === SESSION_CATALOG_PAGE_SIZE);
       await press("End", "selection.last", last);
       visibleRow(last);
       if (windowed) assert.equal(rendered(first), false, "End scrolls the head out of the window");
-      const tail = await view.user.clickTarget(visibleRow(last));
-      assert.ok(tail.ok);
-      assert.match(tail.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
+      // Focus follows the active row across the window move, so Enter selects it.
+      const selectTail = await view.user.keyboard({ key: "Enter" });
+      assert.ok(selectTail.ok);
+      assert.match(selectTail.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
       await idle();
       assert.match(selectedLine() ?? "", new RegExp(`${last} `, "u"));
       await press("Home", "selection.first", first);
       visibleRow(first);
       if (windowed) assert.equal(rendered(last), false, "Home scrolls the tail out of the window");
+      const selectHead = await view.user.keyboard({ key: "Enter" });
+      assert.ok(selectHead.ok);
+      assert.match(selectHead.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
+      await idle();
+      assert.match(selectedLine() ?? "", new RegExp(`${first} `, "u"));
 
       if (index === expectedPages - 1) break;
       await pressButton("Next", "library.next");

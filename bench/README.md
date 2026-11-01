@@ -73,7 +73,8 @@ for the benchmark/runtime/client only. No escaped-descendant or OS-sandbox claim
 
 `session-navigation.native-test.ts` pages the native Library through 300 real
 journal admissions in a temporary SQLite store at 80x32. It uses pointer Refresh,
-Next and Previous, plus End/Home and row selection on every page. It asserts that
+Next and Previous; on every page it clicks an inactive row, then uses End/Home followed
+by keyboard-only Enter, so focus must follow both the click and the List's window moves. It asserts that
 each admission appears exactly once, Next reaches the oldest admission and is then
 disabled, Previous/Next restore identical pages, and nothing beyond catalog pages is
 read or written. It needs no environment variables. Its `sypi.session-navigation.sample`
