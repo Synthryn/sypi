@@ -7,7 +7,8 @@ const STARTUP_RETRY_MS = 25;
 const STARTUP_RETRIES = 200;
 
 /**
- * Returns keyboard focus to the preferred target when a frame, not the user, moved it.
+ * Returns keyboard focus to the preferred target when a frame, not the user, moved it to
+ * the framework's first focus-order fallback.
  * SyTUI falls back to the first focus-order node (the top-row Quit control) at startup and
  * whenever the focused node disappears, so Enter would act on Quit instead of the composer.
  * Focus the user chose by key or pointer is left alone: a change after input counts as
@@ -30,12 +31,14 @@ export function keepPreferredFocus(
     const inputs = app.snapshot.inputEvents;
     const focus = app.interaction.snapshot.focusedNodeId;
     const target = preferred();
-    const previousVanished =
-      typeof lastFocus === "bigint" &&
-      app.interaction.artifacts?.focusOrder.includes(lastFocus) !== true;
+    const order = app.interaction.artifacts?.focusOrder ?? [];
+    const previousVanished = typeof lastFocus === "bigint" && !order.includes(lastFocus);
+    // Only the framework's generic choice is replaced: a dismissed dialog that restores its
+    // invoker lands elsewhere and keeps that focus.
     if (
       target !== undefined &&
       focus !== lastFocus &&
+      focus === (order[0] ?? null) &&
       focus !== BigInt(target) &&
       (inputs === lastInputs || previousVanished)
     ) {

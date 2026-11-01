@@ -75,6 +75,26 @@ it("returns to the composer when the node the user pressed disappears", async ()
   expect(state.focused).toBe(COMPOSER);
 });
 
+it("keeps the invoker a dismissed dialog restored", async () => {
+  const SEARCH = 4n;
+  const DIALOG = 5n;
+  const { state, app } = terminal([QUIT, SEARCH, COMPOSER], COMPOSER);
+  const keeper = keepPreferredFocus(app, () => "2");
+  await settle(keeper.check);
+  // The user opens Search; its dialog takes focus.
+  state.inputs += 1;
+  state.order = [QUIT, SEARCH, COMPOSER, DIALOG];
+  state.focused = DIALOG;
+  await settle(keeper.check);
+  // Escape closes the dialog and SyTUI restores Search, which opened it.
+  state.inputs += 1;
+  state.order = [QUIT, SEARCH, COMPOSER];
+  state.focused = SEARCH;
+  await settle(keeper.check);
+  expect(state.focused).toBe(SEARCH);
+  expect(state.requests).toEqual([]);
+});
+
 it("leaves focus unchanged when the composer is not rendered", async () => {
   const { state, app } = terminal([QUIT, BUTTON], QUIT);
   await settle(keepPreferredFocus(app, () => "2").check);
