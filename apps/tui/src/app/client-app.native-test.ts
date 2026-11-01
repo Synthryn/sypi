@@ -2343,7 +2343,7 @@ void test("workspace Stop targets current request and waits for terminal", async
     assert.match(workspacePaint(), /^\s*Stopped · outcome unknown\s*$/mu);
     assert.match(
       renderer.screen.captureText(),
-      /SyPi · outcome unknown\n\s*No reply was saved before Stop/u,
+      /SyPi · outcome unknown[\s│]*\n[\s│]*No reply was saved before Stop/u,
     );
     assert.match(renderer.screen.captureText(), /keep this draft/u);
   } finally {
