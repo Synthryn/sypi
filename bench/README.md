@@ -98,12 +98,12 @@ network/model latency or billed calls were involved.
 - Node v22.23.2 at
   `/Users/dev/.local/share/mise/installs/node/22.23.2/bin/node`;
   TypeScript 7.0.2, Vitest 4.1.10, React 19.3.0.
-- SyTUI dependency pin: `7e6191c35378f14b5f4d6d855d98357d38ea4a89`.
+- SyTUI dependency pin: `e03bb1f957446388e5dbe2764b5cdb3c2ce837cc`.
   Consumed native binary:
   `/Users/dev/Projects/sypi/node_modules/@sytui/host-node/dist/native/sytui-napi.node`,
-  SHA-256 `0869a6dd3aa3e7f4d60e35350ee95059296d9b758815419e8a7a8158c036c45d`.
+  SHA-256 `8efd757de2512b3769d7eba4a09c4a0c4037b796cadee8df0aec176837546090`.
 - `package-lock.json` SHA-256:
-  `4d75b11e72f8b7996015c1a21d88963ebef21b082069c7f3b56caf8ef9c10c43`.
+  `ddc84c094f1ea10bd9b35c0f357e56e2b5f69e467e78210b420275ef78efb0e2`.
 - Public native **test renderer**, 100×42 cells, no physical terminal or
   multiplexer exercised. Shell environment: `TERM=dumb`, `TERM_PROGRAM=herdr`,
   `TMUX` unset. This does not qualify that terminal application.
@@ -191,7 +191,7 @@ members such as `package/../../../../../../../Projects/sypi/node_modules/node_mo
 That archive reflects the symlinked-dependency preparation, not a diagnosed
 product defect. Unsafe extraction was not enabled; no packed-install claim is
 made. Archive SHA-256:
-`8055fbd27c5da1cf89e9de0a8cafaa2a360734f308614419737cc35f6d68cabf`.
+`90785e7a31ced06ee923b26487ce47701d452fd12efc8f176c1cffca68fe7eed`.
 
 ### Responsiveness and resources
 
