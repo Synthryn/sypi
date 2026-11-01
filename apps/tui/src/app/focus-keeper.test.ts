@@ -37,7 +37,7 @@ function terminal(order: bigint[], focused: bigint | null) {
 
 async function settle(check: () => void) {
   check();
-  await Promise.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
   await Promise.resolve();
 }
 

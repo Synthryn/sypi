@@ -52,8 +52,11 @@ export function keepPreferredFocus(
       return;
     }
     scheduled = true;
-    void app.whenIdle().then(settle, () => {
-      scheduled = false;
+    // Source notifications run inside the render queue, which cannot await itself.
+    setImmediate(() => {
+      void app.whenIdle().then(settle, () => {
+        scheduled = false;
+      });
     });
   }
   return {
