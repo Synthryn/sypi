@@ -1,0 +1,79 @@
+import { expect, it } from "vitest";
+import { keepPreferredFocus } from "./focus-keeper.ts";
+
+// A stand-in for the SyTUI app: it owns focus, input counting and the focus order, the
+// three facts the keeper reads. Its focus() accepts only nodes in the current order.
+function terminal(order: bigint[], focused: bigint | null) {
+  const state = { order, focused, inputs: 0, requests: [] as bigint[] };
+  const app = {
+    snapshot: {
+      get inputEvents() {
+        return state.inputs;
+      },
+    },
+    interaction: {
+      get snapshot() {
+        return { focusedNodeId: state.focused, terminalFocused: true, viewport: null };
+      },
+      get artifacts() {
+        return { focusOrder: state.order };
+      },
+      focus(nodeId: bigint) {
+        state.requests.push(nodeId);
+        if (!state.order.includes(nodeId)) {
+          return { ok: false as const, error: { code: "interaction-focus-invalid" } };
+        }
+        state.focused = nodeId;
+        return { ok: true as const, value: nodeId };
+      },
+    },
+    whenIdle: () => Promise.resolve(),
+  };
+  return { state, app: app as unknown as Parameters<typeof keepPreferredFocus>[0] };
+}
+
+async function settle(check: () => void) {
+  check();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+const QUIT = 1n;
+const COMPOSER = 2n;
+const BUTTON = 3n;
+
+it("moves the startup fallback from Quit to the composer", async () => {
+  const { state, app } = terminal([QUIT, COMPOSER], QUIT);
+  await settle(keepPreferredFocus(app, () => "2").check);
+  expect(state.focused).toBe(COMPOSER);
+});
+
+it("keeps focus the user moved by key or pointer", async () => {
+  const { state, app } = terminal([QUIT, COMPOSER], QUIT);
+  const keeper = keepPreferredFocus(app, () => "2");
+  await settle(keeper.check);
+  state.inputs += 1;
+  state.focused = QUIT;
+  await settle(keeper.check);
+  expect(state.focused).toBe(QUIT);
+  expect(state.requests).toEqual([COMPOSER]);
+});
+
+it("returns to the composer when the node the user pressed disappears", async () => {
+  const { state, app } = terminal([QUIT, BUTTON], BUTTON);
+  const keeper = keepPreferredFocus(app, () => "2");
+  await settle(keeper.check);
+  expect(state.focused).toBe(BUTTON);
+  // Finishing onboarding: the pressed button leaves and the framework falls back to Quit.
+  state.inputs += 1;
+  state.order = [QUIT, COMPOSER];
+  state.focused = QUIT;
+  await settle(keeper.check);
+  expect(state.focused).toBe(COMPOSER);
+});
+
+it("leaves focus unchanged when the composer is not rendered", async () => {
+  const { state, app } = terminal([QUIT, BUTTON], QUIT);
+  await settle(keepPreferredFocus(app, () => "2").check);
+  expect(state.focused).toBe(QUIT);
+});

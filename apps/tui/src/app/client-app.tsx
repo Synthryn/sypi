@@ -5181,6 +5181,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     keymap,
     session,
     source,
+    /** The message editor that should hold focus when no user choice applies. */
+    composerNodeId: shell.composerId,
     getPendingApproval: () => approval,
     disconnect,
     updateQueue: applyQueue,

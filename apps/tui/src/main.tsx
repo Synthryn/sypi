@@ -5,6 +5,7 @@ import { createAppSource, createApp, type SytuiApp } from "sytui";
 import { copyResultToTerminal } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
 import { createExitDialog } from "./app/exit-dialog.tsx";
+import { keepPreferredFocus } from "./app/focus-keeper.ts";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { createOnboarding } from "./app/onboarding.tsx";
@@ -1075,6 +1076,8 @@ export async function runPrivateNativeApplication(
         },
       });
       const terminalApp = app;
+      const focusKeeper = keepPreferredFocus(terminalApp, () => baseWorkspace.composerNodeId);
+      const offFocusKeeper = activeWorkspace.source.subscribe(focusKeeper.check);
       // createApp leaves process ownership to us; fatal cleanup must bypass the quit dialog.
       let fatalSignal: NodeJS.Signals | undefined;
       let fatalFailure: { cause: unknown } | undefined;
@@ -1097,8 +1100,15 @@ export async function runPrivateNativeApplication(
       process.on("SIGTERM", requestQuit);
       process.on("SIGHUP", requestQuit);
       try {
-        result = await withWholeMillisecondTimers(() => terminalApp.run());
+        result = await withWholeMillisecondTimers(() => {
+          const running = terminalApp.run();
+          // The first frame takes the framework's first focus-order fallback.
+          focusKeeper.check();
+          return running;
+        });
       } finally {
+        focusKeeper.dispose();
+        offFocusKeeper();
         process.removeListener("SIGINT", requestQuit);
         process.removeListener("SIGTERM", requestQuit);
         process.removeListener("SIGHUP", requestQuit);
