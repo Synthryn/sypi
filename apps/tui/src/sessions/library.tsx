@@ -1,4 +1,5 @@
 /** @jsxImportSource @sytui/react */
+import type { ReactNode } from "react";
 import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
 import { renderReactLayout } from "../presentation/react-compat.ts";
 import {
@@ -722,9 +723,15 @@ export function createRecordedSessionLibrary(
       }
       publishedMetadata = undefined;
       const compact = columns < 80 || rows <= 24;
-      const toolbarRows = columns < 60 ? 5 : 1;
-      const queryRows = columns < 80 ? 3 : 1;
+      const toolbarRows = columns < 60 ? 2 : 1;
+      // Selected line plus action rows; narrow terminals give each entry button its own row.
+      const selectionRows = columns < 60 ? 4 : 3;
+      const queryRows = columns < 60 ? 3 : columns < 80 ? 2 : 1;
+      // Short terminals drop the informational notice so previews keep their excerpt rows.
+      const readOnlyNotice = rows >= 20;
       const hasList = Boolean(page && !loading && available());
+      // The page count is informational unless it reports that nothing matched.
+      const identityCount = hasList && (rows >= 20 || visible().length === 0);
       const hasSelection = Boolean(selected && available());
       const searchNotice = hasList && !recordedReply;
       const boundedResults = hasList && (page?.truncated || (page?.sessions.length ?? 0) > 32);
@@ -772,14 +779,16 @@ export function createRecordedSessionLibrary(
             : 0;
       // Every display/control row below is one cell; reserve a real List viewport.
       const fixedRows =
-        2 + // heading and read-only notice
+        1 + // heading
+        Number(columns < 60) + // narrow heading keeps its entry buttons on their own row
+        Number(readOnlyNotice) +
         1 + // filter
         toolbarRows +
         queryRows +
         1 + // paging status
         Number(searchNotice) +
-        (hasSelection ? 3 + previewStatusRows + provenance.length : 0) +
-        Number(hasList) + // identity count
+        (hasSelection ? selectionRows + previewStatusRows + provenance.length : 0) +
+        Number(identityCount) +
         Number(boundedResults);
       const bodyCapacity = Math.max(1, Math.min(3, rows - fixedRows - Number(hasList)));
       const excerptTruncated =
@@ -854,24 +863,33 @@ export function createRecordedSessionLibrary(
       );
       const root = renderReactLayout(
         <Stack direction="column" gap={0} className="grow min-h-0">
-          <Stack direction="row" gap={1} style={rowStyle}>
-            <Text
-              text={columns < 60 ? "Library" : "Recorded session identities"}
-              className="bold"
-              style={rowStyle}
-            />
-            {searchButton}
-            {filtersButton}
-          </Stack>
-          <Text text="Saved-session preferences; no attach, resume or replay." style={rowStyle} />
+          {columns < 60 ? (
+            // Narrow terminals keep both entry buttons visible below the title.
+            <>
+              <Text text="Library" className="bold" style={rowStyle} />
+              <Stack direction="row" gap={1} style={rowStyle}>
+                {searchButton}
+                {filtersButton}
+              </Stack>
+            </>
+          ) : (
+            <Stack direction="row" gap={1} style={rowStyle}>
+              <Text text="Recorded session identities" className="bold" style={rowStyle} />
+              {searchButton}
+              {filtersButton}
+            </Stack>
+          )}
+          {readOnlyNotice ? (
+            <Text text="Saved-session preferences; no attach, resume or replay." style={rowStyle} />
+          ) : null}
           <Input
             style={rowStyle}
             controller={filter}
             label="Search session titles"
             disabled={!available() || loading}
           />
-          <Stack direction={columns < 80 ? "column" : "row"} gap={0}>
-            <Stack direction="row" gap={1} style={rowStyle}>
+          {(() => {
+            const profileButton = (
               <Button
                 label={
                   query.profileId === null
@@ -890,20 +908,24 @@ export function createRecordedSessionLibrary(
                     ? "Profile: current"
                     : "Profile: saved"}
               </Button>
+            );
+            const stateButton = (
               <Button
                 label={`State: ${query.recovery === null ? "all" : query.recovery === "outcome-unknown" ? "unknown" : query.recovery}`}
                 commandId="library.query.recovery"
                 disabled={!available() || loading}
                 style={rowStyle}
               >{`State: ${query.recovery === null ? "all" : query.recovery === "outcome-unknown" ? "unknown" : query.recovery}`}</Button>
-            </Stack>
-            <Stack direction="row" gap={1} style={rowStyle}>
+            );
+            const viewButton = (
               <Button
                 label={`View: ${query.view}`}
                 commandId="library.query.view"
                 disabled={!available() || loading}
                 style={rowStyle}
               >{`View: ${query.view}`}</Button>
+            );
+            const pinnedButton = (
               <Button
                 label={query.pinnedOnly ? "Pinned: only" : "Pinned: any"}
                 commandId="library.query.pinned"
@@ -912,57 +934,131 @@ export function createRecordedSessionLibrary(
               >
                 {query.pinnedOnly ? "Pinned: only" : "Pinned: any"}
               </Button>
+            );
+            const orderButton = (
+              <Button
+                label={`Order: ${query.order}`}
+                commandId="library.query.order"
+                disabled={!available() || loading}
+                style={rowStyle}
+              >{`Order: ${query.order}`}</Button>
+            );
+            const row = (...buttons: ReactNode[]) => (
+              <Stack direction="row" gap={1} style={rowStyle}>
+                {buttons}
+              </Stack>
+            );
+            if (queryRows === 1)
+              return row(profileButton, stateButton, viewButton, pinnedButton, orderButton);
+            if (queryRows === 2)
+              return (
+                <Stack direction="column" gap={0}>
+                  {row(profileButton, stateButton, viewButton)}
+                  {row(pinnedButton, orderButton)}
+                </Stack>
+              );
+            return (
+              <Stack direction="column" gap={0}>
+                {row(profileButton, stateButton)}
+                {row(viewButton, pinnedButton)}
+                {orderButton}
+              </Stack>
+            );
+          })()}
+          {columns < 60 ? (
+            // Narrow terminals keep paging and exit controls on two rows.
+            <>
+              <Stack direction="row" gap={1} style={rowStyle}>
+                <Button
+                  label="Refresh"
+                  commandId="library.refresh"
+                  disabled={!available() || loading}
+                  style={rowStyle}
+                >
+                  Refresh
+                </Button>
+                <Button
+                  style={rowStyle}
+                  label="Previous"
+                  commandId="library.previous"
+                  disabled={!available() || loading || previous.length === 0}
+                >
+                  Previous
+                </Button>
+                <Button
+                  style={rowStyle}
+                  label="Next"
+                  commandId="library.next"
+                  disabled={!available() || loading || !page?.nextCursor}
+                >
+                  Next
+                </Button>
+              </Stack>
+              <Stack direction="row" gap={1} style={rowStyle}>
+                <Button label="Close" commandId="library.close" style={rowStyle}>
+                  Close
+                </Button>
+                <Button
+                  label="Select sessions"
+                  commandId="library.bulk"
+                  disabled={
+                    !available() ||
+                    loading ||
+                    !page?.sessions.length ||
+                    !peer?.getSessionMetadata ||
+                    !peer?.updateSessionMetadata
+                  }
+                  style={rowStyle}
+                >
+                  Select sessions
+                </Button>
+              </Stack>
+            </>
+          ) : (
+            <Stack direction="row" gap={compact ? 0 : 1}>
+              <Button
+                label="Refresh"
+                commandId="library.refresh"
+                disabled={!available() || loading}
+                style={rowStyle}
+              >
+                Refresh
+              </Button>
+              <Button
+                style={rowStyle}
+                label="Previous"
+                commandId="library.previous"
+                disabled={!available() || loading || previous.length === 0}
+              >
+                Previous
+              </Button>
+              <Button
+                style={rowStyle}
+                label="Next"
+                commandId="library.next"
+                disabled={!available() || loading || !page?.nextCursor}
+              >
+                Next
+              </Button>
+              <Button label="Close" commandId="library.close" style={rowStyle}>
+                Close
+              </Button>
+              <Button
+                label="Select sessions"
+                commandId="library.bulk"
+                disabled={
+                  !available() ||
+                  loading ||
+                  !page?.sessions.length ||
+                  !peer?.getSessionMetadata ||
+                  !peer?.updateSessionMetadata
+                }
+                style={rowStyle}
+              >
+                Select sessions
+              </Button>
             </Stack>
-            <Button
-              label={`Order: ${query.order}`}
-              commandId="library.query.order"
-              disabled={!available() || loading}
-              style={rowStyle}
-            >{`Order: ${query.order}`}</Button>
-          </Stack>
-          <Stack direction={columns < 60 ? "column" : "row"} gap={compact ? 0 : 1}>
-            <Button
-              label="Refresh"
-              commandId="library.refresh"
-              disabled={!available() || loading}
-              style={rowStyle}
-            >
-              Refresh
-            </Button>
-            <Button
-              style={rowStyle}
-              label="Previous"
-              commandId="library.previous"
-              disabled={!available() || loading || previous.length === 0}
-            >
-              Previous
-            </Button>
-            <Button
-              style={rowStyle}
-              label="Next"
-              commandId="library.next"
-              disabled={!available() || loading || !page?.nextCursor}
-            >
-              Next
-            </Button>
-            <Button label="Close" commandId="library.close" style={rowStyle}>
-              Close
-            </Button>
-            <Button
-              label="Select sessions"
-              commandId="library.bulk"
-              disabled={
-                !available() ||
-                loading ||
-                !page?.sessions.length ||
-                !peer?.getSessionMetadata ||
-                !peer?.updateSessionMetadata
-              }
-              style={rowStyle}
-            >
-              Select sessions
-            </Button>
-          </Stack>
+          )}
           <Stack direction="column" gap={0}>
             <Text
               style={rowStyle}
@@ -987,7 +1083,12 @@ export function createRecordedSessionLibrary(
             <Stack
               direction="column"
               gap={0}
-              style={{ layout: { height: { kind: "cells", value: 3 + previewRows }, padding: 0 } }}
+              style={{
+                layout: {
+                  height: { kind: "cells", value: selectionRows + previewRows },
+                  padding: 0,
+                },
+              }}
             >
               <Text text={selectedLine?.text ?? "Selected identity"} style={rowStyle} />
               <Stack direction="row" gap={1} style={rowStyle}>
@@ -1009,10 +1110,17 @@ export function createRecordedSessionLibrary(
                   Session details
                 </Button>
               </Stack>
-              <Stack direction="row" gap={1} style={rowStyle}>
-                {readButton}
-                {admissionButton}
-              </Stack>
+              {columns < 60 ? (
+                <>
+                  {readButton}
+                  {admissionButton}
+                </>
+              ) : (
+                <Stack direction="row" gap={1} style={rowStyle}>
+                  {readButton}
+                  {admissionButton}
+                </Stack>
+              )}
               {recordedReply?.kind === "pending" ? (
                 <Stack
                   direction="column"
@@ -1094,16 +1202,18 @@ export function createRecordedSessionLibrary(
           ) : null}
           {page && !loading && available() ? (
             <>
-              <Text
-                style={rowStyle}
-                text={
-                  visible().length === 0
-                    ? page.sessions.length === 0
-                      ? "No saved sessions match"
-                      : "No saved sessions match"
-                    : `${visible().length} identities on this page`
-                }
-              />
+              {identityCount ? (
+                <Text
+                  style={rowStyle}
+                  text={
+                    visible().length === 0
+                      ? page.sessions.length === 0
+                        ? "No saved sessions match"
+                        : "No saved sessions match"
+                      : `${visible().length} identities on this page`
+                  }
+                />
+              ) : null}
               <List
                 id={listId}
                 label="Recorded identities"
