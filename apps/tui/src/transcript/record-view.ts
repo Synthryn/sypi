@@ -63,7 +63,7 @@ function transcriptBlock(row: TranscriptRow): UIChild {
   if (row.role === "tool") {
     return Stack({
       direction: "column",
-      className: "col bg-surface px-1",
+      className: "col bg-raised px-1",
       children: [
         RichText({
           label: `${row.heading} tool`,
@@ -79,7 +79,7 @@ function transcriptBlock(row: TranscriptRow): UIChild {
   }
   return Stack({
     direction: "column",
-    className: "col",
+    className: "col pt-1",
     children: [
       RichText({
         label: `${row.heading} heading`,
