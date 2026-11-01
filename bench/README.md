@@ -73,7 +73,8 @@ for the benchmark/runtime/client only. No escaped-descendant or OS-sandbox claim
 
 `session-navigation.native-test.ts` pages the native Library through 300 real
 journal admissions in a temporary SQLite store at 80x32. It uses pointer Refresh,
-Next and Previous, plus End/Home and row selection on every page. It asserts that
+Next and Previous, and on every page End/Home followed by keyboard-only Enter, so
+focus must follow the active row across the List's window moves. It asserts that
 each admission appears exactly once, Next reaches the oldest admission and is then
 disabled, Previous/Next restore identical pages, and nothing beyond catalog pages is
 read or written. It needs no environment variables. Its `sypi.session-navigation.sample`
@@ -97,7 +98,7 @@ network/model latency or billed calls were involved.
 - Node v22.23.2 at
   `/Users/dev/.local/share/mise/installs/node/22.23.2/bin/node`;
   TypeScript 7.0.2, Vitest 4.1.10, React 19.3.0.
-- SyTUI dependency pin: `8b6f17ded7e6a4c5fc32d8f90a7f1ee44cf0111c`.
+- SyTUI dependency pin: `7e6191c35378f14b5f4d6d855d98357d38ea4a89`.
   Consumed native binary:
   `/Users/dev/Projects/sypi/node_modules/@sytui/host-node/dist/native/sytui-napi.node`,
   SHA-256 `0869a6dd3aa3e7f4d60e35350ee95059296d9b758815419e8a7a8158c036c45d`.
@@ -190,7 +191,7 @@ members such as `package/../../../../../../../Projects/sypi/node_modules/node_mo
 That archive reflects the symlinked-dependency preparation, not a diagnosed
 product defect. Unsafe extraction was not enabled; no packed-install claim is
 made. Archive SHA-256:
-`dbd5d83565c8bd94bb98b96342f0efba1710df17b7008332b34f15b131a92b7d`.
+`8055fbd27c5da1cf89e9de0a8cafaa2a360734f308614419737cc35f6d68cabf`.
 
 ### Responsiveness and resources
 
