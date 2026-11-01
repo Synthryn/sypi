@@ -788,7 +788,8 @@ export function createRuntimeClientShell(
                   className={cx(
                     "col",
                     compactContent ? undefined : "gap-1",
-                    compactContent ? undefined : "py-1",
+                    // The rounded line border takes the rows the vertical padding used to.
+                    compactContent ? undefined : "border",
                     "rounded",
                     "bg-surface",
                     "border-border",
@@ -797,7 +798,10 @@ export function createRuntimeClientShell(
                   )}
                   label="conversation"
                 >
-                  {fitTranscript(contentColumns, transcriptRows)}
+                  {fitTranscript(
+                    compactContent ? contentColumns : Math.max(1, contentColumns - 2),
+                    transcriptRows,
+                  )}
                 </Panel>
                 {queuePanel}
                 <Panel
@@ -805,7 +809,7 @@ export function createRuntimeClientShell(
                   className={cx(
                     "col",
                     compactContent ? undefined : "gap-1",
-                    compactContent ? undefined : "py-1",
+                    compactContent ? undefined : "border",
                     "rounded",
                     "bg-surface",
                     "border-border",
