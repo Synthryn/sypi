@@ -410,9 +410,14 @@ export function createOnboarding(options: {
                     <>
                       {(["General", "Review", "Planning", "Blank"] as const).map((starter) => (
                         <Stack key={starter} direction="row" gap={2} className="row">
-                          {starter === "Blank"
-                            ? button(starter, () => choose())
-                            : button(starter, () => choose(starter))}
+                          <Stack
+                            direction="row"
+                            style={{ layout: { width: { kind: "cells", value: 10 } } }}
+                          >
+                            {starter === "Blank"
+                              ? button(starter, () => choose())
+                              : button(starter, () => choose(starter))}
+                          </Stack>
                           <Text className="fg-muted" tone="muted" text={STARTER_SUMMARY[starter]} />
                         </Stack>
                       ))}
