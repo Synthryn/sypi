@@ -71,6 +71,16 @@ is `ps`'s lifetime average, not an interval-utilization estimate; per-process
 cumulative CPU times are retained, while `localCpuMs` uses Node's user+system CPU
 for the benchmark/runtime/client only. No escaped-descendant or OS-sandbox claim.
 
+`session-navigation.native-test.ts` pages the native Library through 300 real
+journal admissions in a temporary SQLite store at 80x32. It uses pointer Refresh,
+Next and Previous, plus End/Home and row selection on every page. It asserts that
+each admission appears exactly once, Next reaches the oldest admission and is then
+disabled, Previous/Next restore identical pages, and nothing beyond catalog pages is
+read or written. It needs no environment variables. Its `sypi.session-navigation.sample`
+diagnostic reports per-read journal time, per-click settled navigation time and the
+test process's own peak RSS. Those are samples of this fixture, not budgets, and not
+end-to-end RPC or process-tree memory.
+
 ## Local Mac evaluation — 2026-10-29 (SYPI-104)
 
 This is a bounded Alpha G7 / PI-034 evaluation, **not Linux CI or release
