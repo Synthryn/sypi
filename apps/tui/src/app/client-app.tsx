@@ -4135,9 +4135,22 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               ]),
         ];
         const available = Math.max(1, viewport.columns - (mode === "full" ? 2 : 0));
+        const contextUsage =
+          view === "session" &&
+          showContextUsage &&
+          viewport.rows >= 20 &&
+          options.profilePeer.getContextState
+            ? toolbarText("contextUsage", contextView.usage())
+            : undefined;
+        // Minimal keeps context usage beside its short menu instead of spending a row on it.
+        const menuContext = mode === "minimal" && region === "menu" && contextUsage;
         const wanted = region === "priority" ? [] : menu;
         const rest = region === "menu" || region === "navigation" ? [] : priority;
-        const rows = packToolbarRows([...wanted, ...rest], available, toolbarRowGap);
+        const rows = packToolbarRows(
+          [...wanted, ...(menuContext ? [contextUsage] : []), ...rest],
+          available,
+          toolbarRowGap,
+        );
         // Transient notices keep their own row so they read as messages, not controls.
         if (region === "menu" || region === "navigation") return rows;
         if (stopStatus)
@@ -4147,14 +4160,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           rows.push([
             toolbarText("destinationChange", displayAppearanceText(destinationNotice, textDisplay)),
           ]);
-        if (
-          view === "session" &&
-          showContextUsage &&
-          viewport.rows >= 20 &&
-          (region === undefined || region === "priority") &&
-          options.profilePeer.getContextState
-        )
-          rows.push([toolbarText("contextUsage", contextView.usage())]);
+        if (contextUsage && !(mode === "minimal" && region === "priority"))
+          rows.push([contextUsage]);
         return rows;
       };
       const frame: WorkspacePresentationFrame = {
