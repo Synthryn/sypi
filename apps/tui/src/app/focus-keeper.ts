@@ -2,6 +2,9 @@ import type { SytuiApp } from "sytui";
 
 type FocusApp = Pick<SytuiApp<unknown>, "interaction" | "snapshot" | "whenIdle">;
 
+const STARTUP_RETRY_MS = 25;
+const STARTUP_RETRIES = 200;
+
 /**
  * Returns keyboard focus to the preferred target when a frame, not the user, moved it.
  * SyTUI falls back to the first focus-order node (the top-row Quit control) at startup and
@@ -18,6 +21,7 @@ export function keepPreferredFocus(
   let lastInputs = 0;
   let scheduled = false;
   let disposed = false;
+  let startupRetries = STARTUP_RETRIES;
   const settle = (): void => {
     scheduled = false;
     if (disposed) return;
@@ -39,14 +43,21 @@ export function keepPreferredFocus(
     lastFocus = app.interaction.snapshot.focusedNodeId;
     lastInputs = inputs;
   };
+  function check(): void {
+    if (scheduled || disposed) return;
+    // SyTUI refuses focus until the app is active and no publication marks that moment,
+    // so the startup check waits a bounded time for the terminal to finish opening.
+    if (app.snapshot.state === "new" || app.snapshot.state === "opening") {
+      if (startupRetries-- > 0) setTimeout(check, STARTUP_RETRY_MS).unref();
+      return;
+    }
+    scheduled = true;
+    void app.whenIdle().then(settle, () => {
+      scheduled = false;
+    });
+  }
   return {
-    check(): void {
-      if (scheduled || disposed) return;
-      scheduled = true;
-      void app.whenIdle().then(settle, () => {
-        scheduled = false;
-      });
-    },
+    check,
     dispose(): void {
       disposed = true;
     },

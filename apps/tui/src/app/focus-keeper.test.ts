@@ -1,14 +1,17 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { keepPreferredFocus } from "./focus-keeper.ts";
 
 // A stand-in for the SyTUI app: it owns focus, input counting and the focus order, the
 // three facts the keeper reads. Its focus() accepts only nodes in the current order.
 function terminal(order: bigint[], focused: bigint | null) {
-  const state = { order, focused, inputs: 0, requests: [] as bigint[] };
+  const state = { order, focused, inputs: 0, requests: [] as bigint[], app: "active" };
   const app = {
     snapshot: {
       get inputEvents() {
         return state.inputs;
+      },
+      get state() {
+        return state.app;
       },
     },
     interaction: {
@@ -76,4 +79,22 @@ it("leaves focus unchanged when the composer is not rendered", async () => {
   const { state, app } = terminal([QUIT, BUTTON], QUIT);
   await settle(keepPreferredFocus(app, () => "2").check);
   expect(state.focused).toBe(QUIT);
+});
+
+it("waits for the app to open before correcting the startup fallback", async () => {
+  vi.useFakeTimers();
+  try {
+    const { state, app } = terminal([QUIT, COMPOSER], QUIT);
+    state.app = "opening";
+    const keeper = keepPreferredFocus(app, () => "2");
+    keeper.check();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state.requests).toEqual([]);
+    state.app = "active";
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state.focused).toBe(COMPOSER);
+    keeper.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
 });
