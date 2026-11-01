@@ -4,6 +4,7 @@ import { createAppSource } from "sytui";
 import { Button, Stack, Text, Transcript } from "@sytui/react";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createTranscriptState } from "./state.ts";
+import { transcriptRecords } from "./record-view.ts";
 
 export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
   const model = createTranscriptState(initial, () => source.invalidate());
@@ -62,7 +63,7 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
         <Text tone="muted" text={message} />
         <Transcript
           columns={columns}
-          entries={entries}
+          {...transcriptRecords(entries)}
           maxMaterialized={windowSize}
           label="Captured transcript"
           emptyLabel="No captured messages"

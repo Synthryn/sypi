@@ -3,6 +3,7 @@ import { Button, Stack, Text, Transcript, useSyncExternalStore } from "@sytui/re
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createPresentationStore } from "../presentation/react-store.ts";
 import { createTranscriptState } from "./state.ts";
+import { transcriptRecords } from "./record-view.ts";
 
 export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot) {
   const store = createPresentationStore();
@@ -63,7 +64,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
         <Text tone="muted" text={message} />
         <Transcript
           columns={columns}
-          entries={entries}
+          {...transcriptRecords(entries)}
           maxMaterialized={windowSize}
           label="Captured transcript"
           emptyLabel="No captured messages"

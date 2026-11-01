@@ -1,35 +1,43 @@
 import { historyMessageIdentifier } from "../../../../packages/runtime/src/sessions/history-page.ts";
-import type { TranscriptEntry } from "sytui/ui";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createHistoryWindow } from "./history.ts";
+import type { TranscriptRow } from "./record-view.ts";
 
 export type TranscriptHistoryLoader = NonNullable<RemoteProfilePeer["pageSessionHistory"]>;
 
-/** Status appears once as the row label, never inside the body text. */
-function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptEntry {
+/** Status appears once in the row heading, never inside the body text. */
+function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptRow {
   if (entry.kind === "user")
-    return { id: entry.id, content: entry.content, kind: "plain", label: "You", role: "user" };
+    return { id: entry.id, role: "user", heading: "You", state: "done", content: entry.content };
   const outcomeUnknown =
     entry.status === "unknown" ||
     entry.title === "outcome unknown" ||
     entry.title === "interrupted work";
-  const state =
-    entry.status === "running"
-      ? " · running"
-      : entry.status === "cancelled"
-        ? " · stopped"
-        : entry.status === "failed" || entry.status === "unknown"
-          ? outcomeUnknown
-            ? " · outcome unknown"
-            : " · failed"
-          : "";
   return {
     id: entry.id,
+    role: entry.kind === "tool" ? "tool" : "assistant",
+    heading:
+      entry.kind === "tool"
+        ? (entry.title ?? "Tool")
+        : entry.kind === "reasoning"
+          ? "Thinking"
+          : entry.kind === "system"
+            ? "System"
+            : "SyPi",
+    state:
+      entry.status === "running"
+        ? "running"
+        : entry.status === "queued"
+          ? "queued"
+          : entry.status === "cancelled"
+            ? "stopped"
+            : entry.status === "failed" || entry.status === "unknown"
+              ? outcomeUnknown
+                ? "unknown"
+                : "failed"
+              : "done",
     content: entry.error === undefined ? entry.content : `${entry.content}\n${entry.error}`,
-    kind: entry.kind === "tool" ? "plain" : "markdown",
-    label: `${entry.kind === "tool" ? (entry.title ?? "Tool") : "Assistant"}${state}`,
-    role: entry.kind === "assistant" ? "assistant" : entry.kind === "tool" ? "tool" : "system",
   };
 }
 
