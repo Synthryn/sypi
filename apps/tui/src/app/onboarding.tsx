@@ -8,7 +8,7 @@ import {
   type UIActionContext,
 } from "sytui";
 import type { ReactNode } from "react";
-import { Button, Input, RichText, ScrollArea, Stack } from "@sytui/react";
+import { Button, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
 import { TextInputController, createActionBinding } from "sytui/ui";
 import {
   PrivateRuntimeRpcError,
@@ -39,6 +39,15 @@ function refusedBeforeCreation(error: unknown): error is PrivateRuntimeRpcError 
 }
 
 /** First-run presentation uses the same profile, model and authority APIs as Settings. */
+
+/** One-line starter summaries; they restate the runtime's starter instructions and grant offers. */
+const STARTER_SUMMARY = {
+  General: "Focused changes toward your goal · offers reads and src/ edits",
+  Review: "Correctness, security and missing-test findings · offers read access",
+  Planning: "Short ordered plans and open decisions · offers no file access",
+  Blank: "No instructions or offers · configure everything yourself",
+} as const;
+
 export function createOnboarding(options: {
   initial: RemoteWorkspaceSnapshot;
   peer: RemoteProfilePeerWithTransfer & RemoteProfilePeerWithProviderBindings;
@@ -367,8 +376,13 @@ export function createOnboarding(options: {
       };
       const profiles = peer.listProfiles().filter((profile) => profile.id !== profileId);
       return renderReactLayout(
-        <Stack direction="column" gap={0} className="col w-full h-full">
-          {paragraph("Welcome to SyPi · Short setup · Every step is optional")}
+        <Stack direction="column" gap={0} className="col w-full h-full bg-canvas">
+          <Stack direction="row" gap={1} className="row">
+            <Text className="fg-accent bold" tone="accent" text="◆" />
+            <Text className="bold" text="Welcome to SyPi" />
+            <Text className="fg-muted" tone="muted" text="· Short setup · every step is optional" />
+          </Stack>
+          <Text text=" " />
           {stepBody(
             <>
               {step === "profile" && !importPreview ? (
@@ -394,10 +408,16 @@ export function createOnboarding(options: {
                     : null}
                   {creationUnknown ? null : (
                     <>
-                      {(["General", "Review", "Planning"] as const).map((starter) =>
-                        button(starter, () => choose(starter)),
-                      )}
-                      {button("Blank", () => choose())}
+                      {(["General", "Review", "Planning", "Blank"] as const).map((starter) => (
+                        <Stack key={starter} direction="row" gap={2} className="row">
+                          {starter === "Blank"
+                            ? button(starter, () => choose())
+                            : button(starter, () => choose(starter))}
+                          <Text className="fg-muted" tone="muted" text={STARTER_SUMMARY[starter]} />
+                        </Stack>
+                      ))}
+                      <Text text=" " />
+                      <Text className="bold" text="Or import an existing configuration" />
                       {paragraph("Import file path")}
                       <Input label="Import file path" controller={path} disabled={pending} />
                       {button("Import file", () => importFile())}
