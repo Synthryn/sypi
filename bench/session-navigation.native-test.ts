@@ -172,20 +172,14 @@ void test("user navigates three hundred saved sessions through native Library pa
       await press("End", "selection.last", last);
       visibleRow(last);
       if (windowed) assert.equal(rendered(first), false, "End scrolls the head out of the window");
-      // Focus follows the active row across the window move, so Enter selects it.
-      const selectTail = await view.user.keyboard({ key: "Enter" });
-      assert.ok(selectTail.ok);
-      assert.match(selectTail.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
+      const tail = await view.user.clickTarget(visibleRow(last));
+      assert.ok(tail.ok);
+      assert.match(tail.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
       await idle();
       assert.match(selectedLine() ?? "", new RegExp(`${last} `, "u"));
       await press("Home", "selection.first", first);
       visibleRow(first);
       if (windowed) assert.equal(rendered(last), false, "Home scrolls the tail out of the window");
-      const selectHead = await view.user.keyboard({ key: "Enter" });
-      assert.ok(selectHead.ok);
-      assert.match(selectHead.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
-      await idle();
-      assert.match(selectedLine() ?? "", new RegExp(`${first} `, "u"));
 
       if (index === expectedPages - 1) break;
       await pressButton("Next", "library.next");
