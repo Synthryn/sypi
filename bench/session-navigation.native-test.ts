@@ -33,7 +33,7 @@ const rowName = (sessionId: string) =>
 
 void test("user navigates three hundred saved sessions through native Library pages", async (t) => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-navigation-"));
-  const journal = await openJournal(join(directory, "journal.sqlite"));
+  let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   const context: RecordedLibraryContext = Object.freeze({
     connectionId: "navigation-ui",
     profileId: "profile-a",
@@ -44,27 +44,33 @@ void test("user navigates three hundred saved sessions through native Library pa
   const navigationMs: number[] = [];
   const pages: string[][] = [];
   let effects = 0;
-  const forbidden = (name: string) => () => {
+  const forbidden = (name: string) => (): never => {
     effects++;
     throw new Error(`Library navigation must not call ${name}`);
   };
   const peer = {
     async pageSessionCatalog(query: SessionCatalogQuery, cursor?: string) {
       const started = performance.now();
+      assert.ok(journal, "journal is open");
       const result = await journal.pageSessionCatalog(collection, query, cursor);
       pageReadMs.push(performance.now() - started);
       pages.push(result.sessions.map((session) => session.identity.sessionId));
       return result;
     },
-    openWorkspace: forbidden("openWorkspace"),
-    selectProfile: forbidden("selectProfile"),
-    getSessionOriginal: forbidden("getSessionOriginal"),
-    stopSession: forbidden("stopSession"),
-    readRecordedReply: forbidden("readRecordedReply"),
+    // Every other Library peer operation reads saved text, metadata or filtered views.
+    getSessionMetadata: forbidden("getSessionMetadata"),
+    updateSessionMetadata: forbidden("updateSessionMetadata"),
+    previewRecordedReply: forbidden("previewRecordedReply"),
+    pageRecordedMessages: forbidden("pageRecordedMessages"),
+    pageRecordedAdmissions: forbidden("pageRecordedAdmissions"),
+    searchRecordedMessages: forbidden("searchRecordedMessages"),
+    pageFilteredRecordedSessions: forbidden("pageFilteredRecordedSessions"),
   };
   let library: ReturnType<typeof createRecordedSessionLibrary> | undefined;
   let renderer: ReturnType<typeof testRender> | undefined;
+  let primary: unknown;
   try {
+    journal = await openJournal(join(directory, "journal.sqlite"));
     const admitted: string[] = [];
     for (let index = 0; index < SESSIONS; index++) {
       const sessionId = `session-${String(index).padStart(3, "0")}`;
@@ -92,7 +98,7 @@ void test("user navigates three hundred saved sessions through native Library pa
       await mounted.source.whenIdle();
       assert.ok((await view.user.idle()).ok);
     };
-    const press = async (name: string, commandId: string) => {
+    const pressButton = async (name: string, commandId: string) => {
       const button = view.screen.getByRole("button", { name });
       assert.equal(button.node?.state.disabled ?? false, false, `${name} must be enabled`);
       const started = performance.now();
@@ -123,14 +129,29 @@ void test("user navigates three hundred saved sessions through native Library pa
 
     assert.equal(view.native.acknowledgement.accepted, true);
     assert.equal(pages.length, 0, "mounting must not page in the background");
-    await press("Refresh", "library.refresh");
+    await pressButton("Refresh", "library.refresh");
 
-    for (let index = 0; ; index++) {
+    const expectedPages = Math.ceil(SESSIONS / SESSION_CATALOG_PAGE_SIZE);
+    const rendered = (sessionId: string) =>
+      view.screen.queryByRole("listitem", { name: rowName(sessionId) }) !== null;
+    const press = async (key: "End" | "Home", commandId: string) => {
+      const move = await view.user.keyboard({ key });
+      assert.ok(move.ok);
+      assert.equal(move.value.command?.commandId, commandId);
+      await idle();
+    };
+    for (let index = 0; index < expectedPages; index++) {
       const current = pages.at(-1);
       assert.ok(current && current.length > 0, `page ${index} has sessions`);
+      assert.equal(pages.length, index + 1, `page ${index} was read once`);
       const first = current[0];
       const last = current.at(-1);
       assert.ok(first !== undefined && last !== undefined);
+      const earlier = new Set(pages.slice(0, -1).flat());
+      assert.ok(
+        current.every((sessionId) => !earlier.has(sessionId)),
+        `page ${index} makes progress`,
+      );
       // A new page never inherits the previous page's selection.
       assert.equal(selectedLine(), undefined, `page ${index} starts without a selection`);
 
@@ -139,49 +160,45 @@ void test("user navigates three hundred saved sessions through native Library pa
       assert.match(pointer.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
       await idle();
       assert.match(selectedLine() ?? "", new RegExp(`${first} `, "u"));
-      assert.equal(view.screen.queryFocused(), visibleRow(first).nodeId);
-
-      const end = await view.user.keyboard({ key: "End" });
-      assert.ok(end.ok);
-      assert.equal(end.value.command?.commandId, "selection.last");
-      await idle();
-      // The native List renders a window; End must scroll the page tail into it.
+      // Full pages exceed the native List window, so only key movement can render the tail.
+      const windowed = !rendered(last);
+      assert.equal(windowed, current.length === SESSION_CATALOG_PAGE_SIZE);
+      await press("End", "selection.last");
+      visibleRow(last);
+      if (windowed) assert.equal(rendered(first), false, "End scrolls the head out of the window");
       const tail = await view.user.clickTarget(visibleRow(last));
       assert.ok(tail.ok);
       assert.match(tail.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
       await idle();
-      assert.match(selectedLine() ?? "", new RegExp(`${last} `, "u"), "End reaches the page tail");
-      const home = await view.user.keyboard({ key: "Home" });
-      assert.ok(home.ok);
-      assert.equal(home.value.command?.commandId, "selection.first");
-      await idle();
-      assert.ok(visibleRow(first).node?.bounds, "Home returns the page head to the window");
+      assert.match(selectedLine() ?? "", new RegExp(`${last} `, "u"));
+      await press("Home", "selection.first");
+      visibleRow(first);
+      if (windowed) assert.equal(rendered(last), false, "Home scrolls the tail out of the window");
 
-      if (current.length < SESSION_CATALOG_PAGE_SIZE) {
-        assert.equal(
-          view.screen.getByRole("button", { name: "Next" }).node?.state.disabled,
-          true,
-          "the oldest page disables Next",
-        );
-        break;
-      }
-      await press("Next", "library.next");
+      if (index === expectedPages - 1) break;
+      await pressButton("Next", "library.next");
     }
+    assert.ok((pages.at(-1)?.length ?? 0) < SESSION_CATALOG_PAGE_SIZE, "the last page is short");
+    assert.equal(
+      view.screen.getByRole("button", { name: "Next" }).node?.state.disabled,
+      true,
+      "the oldest page disables Next",
+    );
 
     const seen = pages.flat();
     assert.equal(seen.length, SESSIONS, "every admission appears exactly once across pages");
     assert.equal(new Set(seen).size, SESSIONS, "no duplicate identities across pages");
     assert.deepEqual([...seen].toSorted(), [...admitted].toSorted(), "no admission is omitted");
     assert.equal(seen.at(-1), "session-000", "Next reaches the oldest admission");
-    assert.equal(pages.length, Math.ceil(SESSIONS / SESSION_CATALOG_PAGE_SIZE));
+    assert.equal(pages.length, expectedPages);
 
     const oldest = pages.at(-1);
     const beforeOldest = pages.at(-2);
     assert.ok(oldest && beforeOldest);
-    await press("Previous", "library.previous");
+    await pressButton("Previous", "library.previous");
     assert.deepEqual(pages.at(-1), beforeOldest, "Previous restores the same page");
     assert.equal(selectedLine(), undefined);
-    await press("Next", "library.next");
+    await pressButton("Next", "library.next");
     assert.deepEqual(pages.at(-1), oldest, "Next returns to the same oldest page");
 
     assert.equal(effects, 0, "navigation reads only catalog pages");
@@ -204,13 +221,24 @@ void test("user navigates three hundred saved sessions through native Library pa
         heapUsedBytes: memory.heapUsed,
       }),
     );
-  } finally {
-    try {
-      if (renderer) assert.equal(renderer.dispose().ok, true);
-    } finally {
-      library?.dispose();
-      await journal.close();
-      rmSync(directory, { recursive: true, force: true });
-    }
+  } catch (error) {
+    primary = error;
   }
+  // Each owned resource is released even when the workload or an earlier release fails.
+  const failures: unknown[] = [];
+  const release = async (step: () => unknown) => {
+    try {
+      await step();
+    } catch (error) {
+      failures.push(error);
+    }
+  };
+  await release(() => {
+    if (renderer) assert.equal(renderer.dispose().ok, true);
+  });
+  await release(() => library?.dispose());
+  await release(() => journal?.close());
+  await release(() => rmSync(directory, { recursive: true, force: true }));
+  if (primary !== undefined) throw primary;
+  if (failures.length > 0) throw new AggregateError(failures, "navigation cleanup failed");
 });
