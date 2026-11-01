@@ -97,7 +97,7 @@ network/model latency or billed calls were involved.
 - Node v22.23.2 at
   `/Users/dev/.local/share/mise/installs/node/22.23.2/bin/node`;
   TypeScript 7.0.2, Vitest 4.1.10, React 19.3.0.
-- SyTUI dependency pin: `0b1b0cd5b5fc169c0b8d62b0c65a2bdb8c38ebde`.
+- SyTUI dependency pin: `69f704700624f3eeae56a61beb7e047440e119cc`.
   Consumed native binary:
   `/Users/dev/Projects/sypi/node_modules/@sytui/host-node/dist/native/sytui-napi.node`,
   SHA-256 `0869a6dd3aa3e7f4d60e35350ee95059296d9b758815419e8a7a8158c036c45d`.
@@ -190,7 +190,7 @@ members such as `package/../../../../../../../Projects/sypi/node_modules/node_mo
 That archive reflects the symlinked-dependency preparation, not a diagnosed
 product defect. Unsafe extraction was not enabled; no packed-install claim is
 made. Archive SHA-256:
-`2af207171710ac39adce4344f9c6fc34f5635cfc33a2e75f92e4519aebca214c`.
+`9edcc17cf9655edef3aacecbc4b82824691f598db87817a183b61a955e3bbc1f`.
 
 ### Responsiveness and resources
 
