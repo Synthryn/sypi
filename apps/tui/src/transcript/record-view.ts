@@ -79,8 +79,10 @@ function transcriptBlock(row: TranscriptRow): UIChild {
   }
   return Stack({
     direction: "column",
-    className: "col pt-1",
+    className: "col",
     children: [
+      // Cell layouts ignore padding utilities here; an empty row separates speakers.
+      Text({ text: " " }),
       RichText({
         label: `${row.heading} heading`,
         selectable: false,
