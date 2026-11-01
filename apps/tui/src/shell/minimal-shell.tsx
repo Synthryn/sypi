@@ -57,6 +57,16 @@ export function createMinimalShell(
           },
         }
       : { className: "fg-muted", tone: "muted" as const };
+    const accent = applyPalette
+      ? {
+          className: "bold",
+          style: {
+            paint: {
+              foreground: appearanceTextColor(palette.coral, palette.canvas, palette.contrast),
+            },
+          },
+        }
+      : { className: "fg-accent bold", tone: "accent" as const };
     const queueRows =
       snapshot.queue?.rows.filter(
         (row) =>
@@ -72,7 +82,11 @@ export function createMinimalShell(
           ),
       ) ?? [];
     const expanded = columns >= 60 || state.queueExpanded;
-    const queueHeight = snapshot.queue
+    // An idle, empty queue is noise in Minimal; it appears once there is anything to act on.
+    const showQueue =
+      snapshot.queue !== undefined &&
+      (queueRows.length > 0 || snapshot.queue.paused || state.queueError.length > 0);
+    const queueHeight = showQueue
       ? Math.min(
           Math.max(rows <= 14 ? 1 : 3, Math.min(Math.floor(rows / 3), rows - 14)),
           4 + (expanded ? queueRows.length * 3 : 0),
@@ -111,20 +125,26 @@ export function createMinimalShell(
         direction="column"
         label="Minimal session"
       >
-        <Text
-          {...muted}
-          text={displayAppearanceText(
-            `${snapshot.connection} · ${snapshot.profile.label}${snapshot.projection.waitingApprovals.length ? ` · ${snapshot.projection.waitingApprovals.length} approvals` : ""}`,
-            palette.textDisplay,
-          )}
-        />
+        <Stack className="row" direction="row" gap={1}>
+          <Text {...accent} text="SyPi" />
+          <Text
+            {...muted}
+            className="grow fg-muted"
+            text={displayAppearanceText(
+              `· ${snapshot.profile.label} · ${snapshot.connection}${snapshot.projection.waitingApprovals.length ? ` · ${snapshot.projection.waitingApprovals.length} approvals` : ""}`,
+              palette.textDisplay,
+            )}
+          />
+          <Button
+            id={contextDetailsInvoker}
+            label="Runtime context details"
+            commandId="session.context.details"
+            style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+          >
+            context
+          </Button>
+        </Stack>
         {state.sidebarNotice ? <Text text={state.sidebarNotice} /> : null}
-        <Button
-          id={contextDetailsInvoker}
-          label="Runtime context details"
-          commandId="session.context.details"
-          style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
-        />
         <Panel {...surface(palette.canvas)} className="col grow overflow-clip" label="conversation">
           <Navigation
             columns={columns}
@@ -134,7 +154,7 @@ export function createMinimalShell(
             )}
           />
         </Panel>
-        {snapshot.queue ? (
+        {showQueue && snapshot.queue ? (
           <Stack
             direction="column"
             gap={0}
@@ -226,6 +246,7 @@ export function createMinimalShell(
             </ScrollArea>
           </Stack>
         ) : null}
+        <Text {...accent} text={"─".repeat(Math.max(0, columns))} />
         <Panel
           {...surface(palette.surface)}
           className="col gap-1 bg-surface border-border"
