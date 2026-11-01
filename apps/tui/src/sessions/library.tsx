@@ -1220,6 +1220,7 @@ export function createRecordedSessionLibrary(
                 controller={selection}
                 maxVisibleItems={maxVisibleItems}
                 scrollCommandId="library.scroll"
+                focusAllItems
                 items={visible().map(({ id, row }) => ({
                   id,
                   label: titleLabel(row),
