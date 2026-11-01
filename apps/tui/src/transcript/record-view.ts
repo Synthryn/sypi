@@ -1,4 +1,11 @@
-import { Markdown, RichText, Stack, Text, type TranscriptRecord } from "sytui/ui";
+import {
+  Markdown,
+  RichText,
+  Stack,
+  Text,
+  type TranscriptRecord,
+  type TranscriptRecordRenderContext,
+} from "sytui/ui";
 import type { UIChild } from "@sytui/jsx";
 
 export type TranscriptRowState = "done" | "queued" | "running" | "stopped" | "failed" | "unknown";
@@ -42,7 +49,10 @@ const STATE_TONE = {
 /** Records carry identity and body; the renderer recovers the role from the same window. */
 export function transcriptRecords(rows: readonly TranscriptRow[]): {
   readonly records: readonly TranscriptRecord[];
-  readonly renderRecord: (record: TranscriptRecord) => UIChild;
+  readonly renderRecord: (
+    record: TranscriptRecord,
+    context: TranscriptRecordRenderContext,
+  ) => UIChild;
 } {
   const byId = new Map(rows.map((row) => [row.id, row]));
   return {
@@ -51,14 +61,16 @@ export function transcriptRecords(rows: readonly TranscriptRow[]): {
       content: row.content,
       kind: row.role === "assistant" ? "markdown" : "plain",
     })),
-    renderRecord(record) {
+    renderRecord(record, context) {
       const row = typeof record.id === "string" ? byId.get(record.id) : undefined;
-      return row === undefined ? Text({ text: record.content ?? "" }) : transcriptBlock(row);
+      return row === undefined
+        ? Text({ text: record.content ?? "" })
+        : transcriptBlock(row, context.index > 0);
     },
   };
 }
 
-function transcriptBlock(row: TranscriptRow): UIChild {
+function transcriptBlock(row: TranscriptRow, separated: boolean): UIChild {
   const heading = `${row.heading}${STATE_TEXT[row.state]}`;
   if (row.role === "tool") {
     return Stack({
@@ -82,7 +94,7 @@ function transcriptBlock(row: TranscriptRow): UIChild {
     className: "col",
     children: [
       // Cell layouts ignore padding utilities here; an empty row separates speakers.
-      Text({ text: " " }),
+      ...(separated ? [Text({ text: " " })] : []),
       RichText({
         label: `${row.heading} heading`,
         selectable: false,
