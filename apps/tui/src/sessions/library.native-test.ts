@@ -206,7 +206,8 @@ void test("Library message search returns to its retained recorded selection", a
         "selected",
       );
       assert.ok(renderer.screen.getByRole("button", { name: "Read messages" }));
-      assert.equal(catalogs, 1);
+      // Browse plus the explicit title search; closing child views refetches nothing.
+      assert.equal(catalogs, 2);
       assert.deepEqual(searches, ["needle"]);
     } finally {
       renderer.dispose();
@@ -366,7 +367,8 @@ void test("Library chooses an older admission and returns without refetching met
       "chosen",
     );
     assert.ok(renderer.screen.getByRole("button", { name: "Choose saved admission" }));
-    assert.equal(catalogs, 1);
+    // Browse plus the explicit title search; closing child views refetches nothing.
+    assert.equal(catalogs, 2);
     assert.equal(previews, 0);
     assert.equal(texts.length, 1);
   } finally {
@@ -827,6 +829,13 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     const unfiltered = await renderer.user.fill("");
     assert.ok(unfiltered.ok);
     await idle();
+    // Title search is indexed: an edited query clears the page until Refresh runs it.
+    await click("Refresh", "library.refresh");
+    await settlePage(1, {
+      sessions: [identity("first"), identity("second")],
+      nextCursor: "next-page",
+      truncated: false,
+    });
 
     await select("first");
     assert.equal(previews.length, 0, "selection does not read saved replies");
@@ -860,6 +869,12 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     const clearFilter = await renderer.user.fill("");
     assert.ok(clearFilter.ok);
     await idle();
+    await click("Refresh", "library.refresh");
+    await settlePage(2, {
+      sessions: [identity("first"), identity("second")],
+      nextCursor: "next-page",
+      truncated: false,
+    });
     await select("second");
     await click("Preview saved reply", "library.preview");
     assert.equal(previews.length, 3);
@@ -885,9 +900,9 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     await click("Preview saved reply", "library.preview");
     assert.equal(previews.length, 4);
     await click("Next", "library.next");
-    assert.equal(pages.length, 2, "page navigation stays responsive during a reply read");
-    assert.equal(pages[1]?.cursor, "next-page");
-    await settlePage(1, page("third-page"));
+    assert.equal(pages.length, 4, "page navigation stays responsive during a reply read");
+    assert.equal(pages[3]?.cursor, "next-page");
+    await settlePage(3, page("third-page"));
     await settlePreview(3, replyPreview(identity("second"), "late page reply must stay hidden"));
     assert.doesNotMatch(renderer.screen.captureText(), /late page reply must stay hidden/u);
 
@@ -913,7 +928,7 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     library.updateContext(context, peer);
     await idle();
     await click("Refresh", "library.refresh");
-    await settlePage(2, page("mismatch"));
+    await settlePage(4, page("mismatch"));
     await select("mismatch");
     await click("Preview saved reply", "library.preview");
     await settlePreview(5, {
@@ -1511,6 +1526,8 @@ void test("Library filtered sessions return to their retained selection", async 
       await click("textbox", "Search session titles");
       assert.ok((await renderer.user.fill("selected")).ok);
       await idle();
+      // Title search is indexed: Refresh runs the edited query.
+      await click("button", "Refresh");
       await click("listitem", "recorded-runtime / recorded-history / selected");
       await click("button", "Filter recorded sessions");
       assert.deepEqual(queries, []);
@@ -1548,7 +1565,8 @@ void test("Library filtered sessions return to their retained selection", async 
       );
       assert.match(renderer.screen.captureText(), /Selected identity:/u);
       assert.ok(renderer.screen.getByRole("button", { name: "Read messages" }));
-      assert.equal(catalogs, 1);
+      // Browse plus the explicit title search; closing child views refetches nothing.
+      assert.equal(catalogs, 2);
       await click("button", "Search saved messages");
       assert.ok(renderer.screen.getByRole("textbox", { name: "Saved text query" }));
       await click("button", "Close");
