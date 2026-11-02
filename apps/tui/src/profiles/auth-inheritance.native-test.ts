@@ -25,8 +25,9 @@ const schemas: SectionSchemas = {
   authReferences: {
     kind: "object",
     fields: {
-      credentialReference: { kind: "string", required: true, binding: "credential" },
-      modelReference: { kind: "string", required: true, binding: "model" },
+      // Bindings are optional as in the runtime: built-in credentials are never inherited.
+      credentialReference: { kind: "string", binding: "credential" },
+      modelReference: { kind: "string", binding: "model" },
     },
   },
   appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
@@ -95,16 +96,21 @@ function assertAction(
   assert.equal(action.value.pointer?.activated, true);
 }
 
+/** Joins visible rows so narrow-viewport wrapping does not split a phrase. */
+function unwrapped(frame: string): string {
+  return frame
+    .split("\n")
+    .map((row) => row.trim())
+    .join("");
+}
+
 function assertVisibleProvenance(
   frame: string,
   label: string,
   source: FieldProvenance | undefined,
 ): void {
   assert.ok(source, `${label} provenance is unavailable`);
-  const visibleRows = frame
-    .split("\n")
-    .map((row) => row.trim())
-    .join("");
+  const visibleRows = unwrapped(frame);
   const owner = source.profileId ?? "configured";
   const heading = visibleRows.indexOf(`${label}: ${source.kind}`);
   const ownerIndex = visibleRows.indexOf(owner, heading + label.length + source.kind.length + 2);
@@ -317,11 +323,12 @@ void test("profile auth inheritance controls keep independent section sources", 
     const initial = renderer.screen.captureText();
     assert.ok(initial.includes("Auth references: local / configured"), initial);
     const initialProfile = catalog.resolve(clientId, workProfile.id);
-    assertVisibleProvenance(
-      initial,
-      "Credential reference source",
+    // Built-in auth references are not inherited (SYPI-21), so Work starts without a credential.
+    assert.equal(
       initialProfile.sections.authReferences.provenance["/credentialReference"],
+      undefined,
     );
+    assert.ok(unwrapped(initial).includes("Credential reference source: unavailable"), initial);
     assert.ok(!initial.includes("configured-credential"), initial);
     assert.ok(!initial.includes("configured-model"), initial);
     assert.equal(renderer.screen.queryByRole("textbox", { name: "Credential reference" }), null);
@@ -444,10 +451,8 @@ void test("profile auth inheritance controls keep independent section sources", 
     );
     assert.deepEqual(detachedDraft?.sections.appearance, appearanceBeforeFreeze);
     profile = catalog.resolve(clientId, workProfile.id);
-    assert.equal(
-      profile.sections.authReferences.values["credentialReference"],
-      "configured-credential",
-    );
+    // Detaching keeps only local values; the built-in credential does not fill the gap.
+    assert.equal(profile.sections.authReferences.values["credentialReference"], undefined);
     assert.equal(profile.sections.authReferences.values["modelReference"], "configured-model");
     assert.equal(profile.sections.appearance.values["theme"], "dark");
     frame = renderer.screen.captureText();
@@ -478,11 +483,8 @@ void test("profile auth inheritance controls keep independent section sources", 
     frame = renderer.screen.captureText();
     assert.ok(frame.includes("Auth"), frame);
     profile = catalog.resolve(clientId, workProfile.id);
-    assertVisibleProvenance(
-      frame,
-      "Credential reference source",
-      profile.sections.authReferences.provenance["/credentialReference"],
-    );
+    assert.equal(profile.sections.authReferences.provenance["/credentialReference"], undefined);
+    assert.ok(unwrapped(frame).includes("Credential reference source: unavailable"), frame);
     assert.ok(!frame.includes("Appearance: dark"), frame);
     assert.ok(!frame.includes("configured-credential"), frame);
     assert.ok(!frame.includes("configured-model"), frame);
