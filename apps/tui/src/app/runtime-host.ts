@@ -1,6 +1,8 @@
 import { fork } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
+import { runtimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 
 const UI_FLAGS = [
   "--ui",
@@ -11,7 +13,12 @@ const UI_FLAGS = [
 ];
 
 /** The CLI's runtime owns a separate session, so closing a terminal cannot kill admitted work. */
-export async function attachOrStartRuntime(stateDirectory: string, args: readonly string[]) {
+export async function attachOrStartRuntime(
+  stateDirectory: string,
+  workspaceDirectory: string,
+  args: readonly string[],
+  runtimeEntry = new URL("../../../../packages/runtime/src/main.js", import.meta.url),
+) {
   const socketPath = resolve(stateDirectory, "runtime.sock");
   const userCredentialPath = resolve(stateDirectory, "runtime-user.token");
   const socket = await lstat(socketPath).catch((error: unknown) => {
@@ -19,19 +26,26 @@ export async function attachOrStartRuntime(stateDirectory: string, args: readonl
       return undefined;
     throw error;
   });
-  if (socket) return { socketPath, userCredentialPath };
+  if (socket) {
+    const served = runtimeWorkspace(stateDirectory);
+    if (served === undefined)
+      throw new Error(
+        `A SyPi runtime that does not report its workspace is using ${stateDirectory}; quit it or choose another --state-directory`,
+      );
+    if (served !== realpathSync(workspaceDirectory))
+      throw new Error(
+        `The SyPi runtime using ${stateDirectory} serves ${served}; quit that session or choose another --state-directory`,
+      );
+    return { socketPath, userCredentialPath };
+  }
   const runtimeArgs = args.filter((_arg, index) => {
     return !UI_FLAGS.includes(args[index] ?? "") && !UI_FLAGS.includes(args[index - 1] ?? "");
   });
-  const child = fork(
-    new URL("../../../../packages/runtime/src/main.js", import.meta.url),
-    runtimeArgs,
-    {
-      detached: true,
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
-      execArgv: [],
-    },
-  );
+  const child = fork(runtimeEntry, runtimeArgs, {
+    detached: true,
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+    execArgv: [],
+  });
   try {
     await new Promise<void>((accept, reject) => {
       const timer = setTimeout(() => {
@@ -42,19 +56,23 @@ export async function attachOrStartRuntime(stateDirectory: string, args: readonl
         clearTimeout(timer);
         reject(error);
       });
-      child.once("exit", (code) => {
+      let reason: string | undefined;
+      // close follows exit and the IPC channel, so a sent failure reason has arrived by then.
+      child.once("close", (code) => {
         clearTimeout(timer);
-        reject(new Error(`Runtime startup failed (${code ?? "signal"})`));
+        reject(new Error(`Runtime startup failed: ${reason ?? `exit ${code ?? "signal"}`}`));
       });
       child.once("message", (message) => {
+        const record = message !== null && typeof message === "object" ? message : undefined;
+        const kind: unknown = record && Reflect.get(record, "kind");
+        const failure: unknown =
+          record && kind === "runtime-failed" && Reflect.get(record, "message");
+        if (typeof failure === "string") {
+          reason = failure.slice(0, 500);
+          return;
+        }
         clearTimeout(timer);
-        if (
-          message !== null &&
-          typeof message === "object" &&
-          "kind" in message &&
-          message.kind === "runtime-ready"
-        )
-          accept();
+        if (kind === "runtime-ready") accept();
         else reject(new Error("Invalid runtime startup receipt"));
       });
     });

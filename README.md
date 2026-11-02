@@ -574,8 +574,11 @@ The CLI starts a separate headless runtime and reattaches when reopened with the
 same state directory. Keeping work running detaches only the UI; it does not
 restart or resume interrupted work. Explicit quit decisions update the runtime's
 existing last-user-detach policy rather than introducing a second stop policy.
-Launch flags do **not** reconfigure an already-running runtime: its workspace,
-provider, permissions, and detach policy remain those of its original invocation.
+Launch flags do **not** reconfigure an already-running runtime: its provider,
+permissions, and detach policy remain those of its original invocation. Launching
+for a different workspace than the running runtime serves is refused with that
+workspace named, as is a running runtime that does not report its workspace; a
+runtime that fails to start reports its reason instead of only an exit status.
 UI presentation flags still apply to the new UI. To change runtime launch flags,
 stop its work, close all attached UIs, and wait for the idle runtime to exit before
 launching again with the new flags.

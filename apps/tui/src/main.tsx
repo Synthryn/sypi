@@ -1240,7 +1240,11 @@ async function main(): Promise<void> {
     );
     return;
   }
-  const attach = await attachOrStartRuntime(parsed.runtime.stateDirectory, process.argv.slice(2));
+  const attach = await attachOrStartRuntime(
+    parsed.runtime.stateDirectory,
+    parsed.runtime.workspaceDirectory,
+    process.argv.slice(2),
+  );
   reportRunReceipt(
     await runPrivateNativeApplication({
       attach,
