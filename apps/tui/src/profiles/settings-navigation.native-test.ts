@@ -234,6 +234,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
     const modelRequests: ReturnType<typeof peer.listProviderBindings>[] = [];
     const mcpRequests: ReturnType<typeof peer.getMcpSettings>[] = [];
     const mcpWrites: ReturnType<typeof peer.setMcpSettings>[] = [];
+    const mcpConnectionReads: ReturnType<typeof peer.listMcpConnections>[] = [];
     const themeRequests: ReturnType<typeof peer.setAppearanceTheme>[] = [];
     const workspaceRequests: ReturnType<typeof peer.openWorkspace>[] = [];
     const guardedOpens: ReturnType<typeof peer.openProfileEditor>[] = [];
@@ -310,6 +311,10 @@ void test("profile settings navigation preserves drafts across model and MCP pre
             return result;
           })();
           return entries.record(mutationRequests, request);
+        },
+        listMcpConnections: (id) => {
+          assert.equal(id, profileId);
+          return entries.record(mcpConnectionReads, peer.listMcpConnections(id));
         },
         setMcpSettings: (...args) => {
           assert.equal(args[0], profileId);
@@ -447,10 +452,16 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       await settleRequest(profileLoads, requestIndex);
       await renderer.screen.waitForText(/Draft read back/u);
     }
+    // A preferences read finishes with the connection status read that follows it.
+    async function settleMcpRead(requestIndex: number, connectionIndex: number): Promise<void> {
+      await settleRequest(mcpRequests, requestIndex);
+      await settleRequest(mcpConnectionReads, connectionIndex);
+    }
     async function refreshMcp(route: (name: string) => Promise<void>): Promise<void> {
       const requestIndex = mcpRequests.length;
+      const connectionIndex = mcpConnectionReads.length;
       await route("Refresh");
-      await settleRequest(mcpRequests, requestIndex);
+      await settleMcpRead(requestIndex, connectionIndex);
       await renderer.screen.waitForText(/Preferences loaded/u);
     }
     try {
@@ -675,7 +686,9 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       assert.equal(
         (
           await renderer.user.clickTarget(
-            renderer.screen.getByRole("listitem", { name: "inert: enabled · global" }),
+            renderer.screen.getByRole("listitem", {
+              name: "inert: enabled · global · disconnected",
+            }),
           )
         ).ok,
         true,
@@ -684,10 +697,11 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       await click("Disable preference");
       readStarted = deferred();
       const saveReadIndex = mcpRequests.length;
+      const saveConnectionIndex = mcpConnectionReads.length;
       assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
       assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
       await entries.bound(readStarted.promise, "MCP save readback entry");
-      await settleRequest(mcpRequests, saveReadIndex);
+      await settleMcpRead(saveReadIndex, saveConnectionIndex);
       await renderer.screen.waitForText(/Preference saved · no activation or grant/u);
       assert.ok(observed.has("mcp.save"));
       const changed = await peer.getMcpSettings(profileId);
