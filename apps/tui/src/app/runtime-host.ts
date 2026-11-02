@@ -1,6 +1,7 @@
 import { fork } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { lstat } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { resolve } from "node:path";
 import { runtimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 
@@ -26,7 +27,7 @@ export async function attachOrStartRuntime(
       return undefined;
     throw error;
   });
-  if (socket) {
+  if (socket && (await runtimeListening(socketPath))) {
     const served = runtimeWorkspace(stateDirectory);
     if (served === undefined)
       throw new Error(
@@ -80,4 +81,19 @@ export async function attachOrStartRuntime(
     child.unref();
   }
   return { socketPath, userCredentialPath };
+}
+
+// A crashed runtime leaves its socket behind; a replacement runtime reclaims it.
+function runtimeListening(socketPath: string): Promise<boolean> {
+  return new Promise((accept, reject) => {
+    const probe = createConnection(socketPath);
+    probe.once("connect", () => {
+      probe.destroy();
+      accept(true);
+    });
+    probe.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "ECONNREFUSED" || error.code === "ENOENT") accept(false);
+      else reject(error);
+    });
+  });
 }
