@@ -1114,7 +1114,8 @@ export function createProfileEditor(
       const rows = context?.viewport.rows ?? 24;
       const compact = columns <= 40 || rows < 42;
       const compactHeader = columns <= 60;
-      const dense = compact || rows < 64;
+      // The wide editor stacks every section; padding it would push later sections off screen.
+      const dense = compact || rows < 64 || compactSection !== "instructions";
       const compactAppearanceEditor = compact && optionalAppearanceOpen;
       const showAllSettings = !compact && compactSection !== "instructions";
       const showFullInstructions = !compact && compactSection === "instructions";
