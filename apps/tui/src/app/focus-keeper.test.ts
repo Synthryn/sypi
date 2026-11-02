@@ -118,3 +118,21 @@ it("waits for the app to open before correcting the startup fallback", async () 
     vi.useRealTimers();
   }
 });
+
+it("focuses a requested control once, even after the user moved focus", async () => {
+  const { state, app } = terminal([QUIT, COMPOSER, BUTTON], COMPOSER);
+  const pending = ["3"];
+  const keeper = keepPreferredFocus(
+    app,
+    () => "2",
+    () => pending.shift(),
+  );
+  state.inputs += 1;
+  await settle(keeper.check);
+  expect(state.focused).toBe(BUTTON);
+  state.inputs += 1;
+  state.focused = COMPOSER;
+  await settle(keeper.check);
+  expect(state.focused).toBe(COMPOSER);
+  expect(state.requests).toEqual([BUTTON]);
+});

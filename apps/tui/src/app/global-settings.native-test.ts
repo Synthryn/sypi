@@ -115,7 +115,7 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
         renderer.screen.captureText().includes(`Context warning threshold: ${value}`),
       "owned current-profile field inspection",
     );
-    assert.match(renderer.screen.captureText(), /Exact-field focus is unavailable/u);
+    assert.match(renderer.screen.captureText(), /Show section scrolls to the field/u);
   }
   return {
     service,

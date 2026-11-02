@@ -18,6 +18,7 @@ const STARTUP_RETRIES = 200;
 export function keepPreferredFocus(
   app: FocusApp,
   preferred: () => string | undefined,
+  takeRequest: () => string | undefined = () => undefined,
 ): { readonly check: () => void; readonly dispose: () => void } {
   let lastFocus: bigint | null | undefined;
   let lastInputs = 0;
@@ -28,6 +29,9 @@ export function keepPreferredFocus(
   const settle = (): void => {
     scheduled = false;
     if (disposed) return;
+    // An explicit request, made by the user's own action, wins over the fallback rules.
+    const request = takeRequest();
+    if (request !== undefined) app.interaction.focus(BigInt(request));
     const inputs = app.snapshot.inputEvents;
     const focus = app.interaction.snapshot.focusedNodeId;
     const target = preferred();

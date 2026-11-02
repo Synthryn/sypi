@@ -18,6 +18,7 @@ import { recordedServiceFixture } from "../../../../tests/helpers/recorded-servi
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 
 import { createProfileEditorPeer } from "./catalog-peer.ts";
+import { PROFILE_SETTING_DEFINITIONS } from "./setting-catalogue.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { prepareFullPresentation } from "../presentation/select.ts";
@@ -701,7 +702,7 @@ void test(
     assert.ok(
       renderer.screen.captureText().includes(`Source: inherited from ${parent.profile.id}`),
     );
-    assert.match(renderer.screen.captureText(), /Exact-field focus is unavailable/u);
+    assert.match(renderer.screen.captureText(), /Show section scrolls to the field/u);
     const showSection = renderer.screen.getByRole("button", { name: "Show section" });
     for (
       let count = 0;
@@ -956,14 +957,14 @@ void test(
     await query("Dark appearance");
     await click("listitem", "Dark appearance");
     await staleClose();
-    assert.match(renderer.screen.captureText(), /Exact-field focus is unavailable/u);
+    assert.match(renderer.screen.captureText(), /Show section scrolls to the field/u);
     const staleSessionShow = await capture("profile.search.show", "button", "Show section");
     await click("button", "Close search");
     await click("button", "Search profile settings");
     await query("Dark appearance");
     await click("listitem", "Dark appearance");
     await staleSessionShow();
-    assert.match(renderer.screen.captureText(), /Exact-field focus is unavailable/u);
+    assert.match(renderer.screen.captureText(), /Show section scrolls to the field/u);
     assertSearchInvoker(renderer);
     await click("button", "Show section");
     assert.equal(renderer.screen.queryFocused(), assertSearchInvoker(renderer));
@@ -989,140 +990,156 @@ void test(
   },
 );
 
+async function familySearchFixture(
+  context: { after: (cleanup: () => void) => void },
+  viewport: { columns: number; rows: number },
+  appearanceSettings = false,
+) {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-field-families-"));
+  context.after(() => rmSync(temporary, { recursive: true, force: true }));
+  const stateDirectory = join(temporary, "state");
+  const workspaceDirectory = join(temporary, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const catalog = openPrivateProfileCatalog({
+    profiles: new Map(),
+    schemas: {
+      ...schemas,
+      appearance: {
+        kind: "object",
+        fields: {
+          theme: { kind: "string", required: true },
+          ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS,
+        },
+      },
+    },
+    stateDirectory,
+    workspaceDirectory,
+    builtin: {
+      revision: "builtin-families",
+      sections: {
+        authReferences: {},
+        appearance: { theme: "light" },
+        permissionRequests: {},
+        pluginConfiguration: {},
+      },
+    },
+    bindings: { credential: new Set(), model: new Set() },
+  });
+  const parent = catalog.createProfile(randomUUID(), "Family parent", {
+    appearance: {
+      local: {
+        theme: "dark",
+        contextUsage: "hide",
+        subscriptionUsage: "show",
+        sidebar: {
+          version: 1,
+          modules: [
+            {
+              key: "core.runtime-context",
+              visible: true,
+              side: "right",
+              position: 0,
+              expanded: false,
+            },
+          ],
+        },
+      },
+    },
+    context: {
+      local: {
+        warningThreshold: 83,
+        compaction: "ask",
+        boundary: "next-run",
+        method: "truncate",
+        summaryPrompt: "Private summary text must not become a search preview",
+      },
+    },
+    skills: { local: { selectedSkillIds: ["review"] } },
+  });
+  assert.equal(parent.status, "created");
+  if (parent.status !== "created") throw new Error("family parent unavailable");
+  const child = catalog.createProfile(randomUUID(), "Family child", {
+    appearance: {
+      source: { kind: "follow", profileId: parent.profile.id, section: "appearance" },
+    },
+    context: { source: { kind: "follow", profileId: parent.profile.id, section: "context" } },
+    skills: { source: { kind: "follow", profileId: parent.profile.id, section: "skills" } },
+  });
+  assert.equal(child.status, "created");
+  if (child.status !== "created") throw new Error("family child unavailable");
+  const peer = createProfileEditorPeer(catalog, "family-search-user");
+  peer.openDraft(child.profile.id);
+  await peer.updateDraftName?.(child.profile.id, "Unsaved family name");
+  const editor = createProfileEditor(
+    { id: child.profile.id, label: "Family child" },
+    appearanceSettings
+      ? {
+          ...peer,
+          // Renders the optional appearance controls; search never edits them.
+          setAppearanceSettings: () => Promise.reject(new Error("search must not edit")),
+        }
+      : peer,
+    () => {},
+  );
+  const renderer = testRender(editor.source, {
+    viewport,
+    actions: editor.actions,
+  });
+  context.after(() => {
+    assert.ok(renderer.dispose().ok);
+    editor.dispose();
+  });
+  await waitForNativeWorkspace(
+    editor,
+    renderer,
+    () => {
+      const button = renderer.screen.queryByRole("button", { name: "Search profile settings" });
+      return !!button?.node?.bounds && !button.node.state.disabled;
+    },
+    "searchable current profile",
+  );
+  const before = plainJson(peer.resolveDraft(child.profile.id));
+  const savedBefore = plainJson(catalog.loadProfile(child.profile.id));
+  const click = async (name: string) => {
+    assert.ok(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+      renderer.screen.captureText(),
+    );
+    assert.ok((await renderer.user.idle()).ok);
+  };
+  const select = async (name: string, keyboard = false) => {
+    await click("Search profile settings");
+    assert.ok(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("textbox", { name: "Search fields" }),
+        )
+      ).ok,
+    );
+    assert.ok((await renderer.user.fill(name)).ok);
+    assert.ok((await renderer.user.idle()).ok);
+    const result = renderer.screen.getByRole("listitem", { name });
+    if (keyboard) {
+      assert.ok(result.nodeId);
+      for (let step = 0; step < 20 && renderer.screen.queryFocused() !== result.nodeId; step++) {
+        assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
+        assert.ok((await renderer.user.idle()).ok);
+      }
+      renderer.screen.assertFocus(result.nodeId);
+      assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+    } else assert.ok((await renderer.user.clickTarget(result)).ok);
+    assert.ok((await renderer.user.idle()).ok);
+  };
+  return { catalog, parent, child, peer, editor, renderer, before, savedBefore, click, select };
+}
+
 void test(
   "profile field search exposes Context Skills indicators and sidebar without changing inherited drafts",
   { timeout: 25_000 },
   async (context) => {
-    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-field-families-"));
-    context.after(() => rmSync(temporary, { recursive: true, force: true }));
-    const stateDirectory = join(temporary, "state");
-    const workspaceDirectory = join(temporary, "workspace");
-    mkdirSync(stateDirectory, { mode: 0o700 });
-    mkdirSync(workspaceDirectory, { mode: 0o700 });
-    const catalog = openPrivateProfileCatalog({
-      profiles: new Map(),
-      schemas: {
-        ...schemas,
-        appearance: {
-          kind: "object",
-          fields: {
-            theme: { kind: "string", required: true },
-            ...OPTIONAL_APPEARANCE_SCHEMA_FIELDS,
-          },
-        },
-      },
-      stateDirectory,
-      workspaceDirectory,
-      builtin: {
-        revision: "builtin-families",
-        sections: {
-          authReferences: {},
-          appearance: { theme: "light" },
-          permissionRequests: {},
-          pluginConfiguration: {},
-        },
-      },
-      bindings: { credential: new Set(), model: new Set() },
-    });
-    const parent = catalog.createProfile(randomUUID(), "Family parent", {
-      appearance: {
-        local: {
-          theme: "dark",
-          contextUsage: "hide",
-          subscriptionUsage: "show",
-          sidebar: {
-            version: 1,
-            modules: [
-              {
-                key: "core.runtime-context",
-                visible: true,
-                side: "right",
-                position: 0,
-                expanded: false,
-              },
-            ],
-          },
-        },
-      },
-      context: {
-        local: {
-          warningThreshold: 83,
-          compaction: "ask",
-          boundary: "next-run",
-          method: "truncate",
-          summaryPrompt: "Private summary text must not become a search preview",
-        },
-      },
-      skills: { local: { selectedSkillIds: ["review"] } },
-    });
-    assert.equal(parent.status, "created");
-    if (parent.status !== "created") throw new Error("family parent unavailable");
-    const child = catalog.createProfile(randomUUID(), "Family child", {
-      appearance: {
-        source: { kind: "follow", profileId: parent.profile.id, section: "appearance" },
-      },
-      context: { source: { kind: "follow", profileId: parent.profile.id, section: "context" } },
-      skills: { source: { kind: "follow", profileId: parent.profile.id, section: "skills" } },
-    });
-    assert.equal(child.status, "created");
-    if (child.status !== "created") throw new Error("family child unavailable");
-    const peer = createProfileEditorPeer(catalog, "family-search-user");
-    peer.openDraft(child.profile.id);
-    await peer.updateDraftName?.(child.profile.id, "Unsaved family name");
-    const editor = createProfileEditor(
-      { id: child.profile.id, label: "Family child" },
-      peer,
-      () => {},
-    );
-    const renderer = testRender(editor.source, {
-      viewport: { columns: 80, rows: 40 },
-      actions: editor.actions,
-    });
-    context.after(() => {
-      assert.ok(renderer.dispose().ok);
-      editor.dispose();
-    });
-    await waitForNativeWorkspace(
-      editor,
-      renderer,
-      () => {
-        const button = renderer.screen.queryByRole("button", { name: "Search profile settings" });
-        return !!button?.node?.bounds && !button.node.state.disabled;
-      },
-      "searchable current profile",
-    );
-    const before = plainJson(peer.resolveDraft(child.profile.id));
-    const savedBefore = plainJson(catalog.loadProfile(child.profile.id));
-    const click = async (name: string) => {
-      assert.ok(
-        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
-        renderer.screen.captureText(),
-      );
-      assert.ok((await renderer.user.idle()).ok);
-    };
-    const select = async (name: string, keyboard = false) => {
-      await click("Search profile settings");
-      assert.ok(
-        (
-          await renderer.user.clickTarget(
-            renderer.screen.getByRole("textbox", { name: "Search fields" }),
-          )
-        ).ok,
-      );
-      assert.ok((await renderer.user.fill(name)).ok);
-      assert.ok((await renderer.user.idle()).ok);
-      const result = renderer.screen.getByRole("listitem", { name });
-      if (keyboard) {
-        assert.ok(result.nodeId);
-        for (let step = 0; step < 20 && renderer.screen.queryFocused() !== result.nodeId; step++) {
-          assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
-          assert.ok((await renderer.user.idle()).ok);
-        }
-        renderer.screen.assertFocus(result.nodeId);
-        assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
-      } else assert.ok((await renderer.user.clickTarget(result)).ok);
-      assert.ok((await renderer.user.idle()).ok);
-    };
+    const { catalog, parent, child, peer, renderer, before, savedBefore, click, select } =
+      await familySearchFixture(context, { columns: 80, rows: 40 });
     const inherited = () =>
       assert.ok(
         renderer.screen.captureText().includes(`Source: inherited from ${parent.profile.id}`),
@@ -1170,6 +1187,79 @@ void test(
     assert.equal(peer.getDraftName?.(child.profile.id), "Unsaved family name");
   },
 );
+
+// Every colour role shares the one Appearance color input, so one role stands for them all.
+const REVEAL_GROUPS = [
+  ["appearance"],
+  ["authReferences", "pluginConfiguration", "instructions", "context", "skills"],
+] as const;
+for (const sections of REVEAL_GROUPS) {
+  void test(
+    `settings search Show section reveals ${sections.join(", ")} field controls within a small viewport`,
+    { timeout: 60_000 },
+    async (context) => {
+      const fields = PROFILE_SETTING_DEFINITIONS.filter(
+        (field) =>
+          (sections as readonly string[]).includes(field.section) &&
+          (!field.id.startsWith("color.") || field.id === "color.canvas"),
+      );
+      const viewport = { columns: 40, rows: 28 };
+      const { peer, editor, renderer, child, before, click } = await familySearchFixture(
+        context,
+        viewport,
+        true,
+      );
+      // Credential and model references are read-only summaries: they are revealed, not focused.
+      const readOnly = new Set(["credentialReference", "modelReference"]);
+      const unlisted: string[] = [];
+      for (const field of fields) {
+        await click("Search profile settings");
+        assert.ok(
+          (
+            await renderer.user.clickTarget(
+              renderer.screen.getByRole("textbox", { name: "Search fields" }),
+            )
+          ).ok,
+        );
+        assert.ok((await renderer.user.fill(field.label)).ok);
+        assert.ok((await renderer.user.idle()).ok);
+        const result = renderer.screen.queryByRole("listitem", { name: field.label });
+        if (!result) {
+          unlisted.push(field.id);
+          await click("Close search");
+          continue;
+        }
+        assert.ok((await renderer.user.clickTarget(result)).ok, renderer.screen.captureText());
+        assert.ok((await renderer.user.idle()).ok);
+        await click("Show section");
+        assert.ok((await renderer.user.idle()).ok);
+        const requested = editor.takeFocusRequest();
+        const detail = `${field.id}\n${renderer.screen.captureText()}`;
+        assert.ok(requested, detail);
+        assert.equal(editor.takeFocusRequest(), undefined, `${field.id}: request is consumed once`);
+        const node = renderer.output.accessibility.nodes.find((entry) => entry.id === requested);
+        const bounds = node?.bounds;
+        assert.ok(
+          bounds &&
+            bounds.width > 0 &&
+            bounds.height > 0 &&
+            bounds.row >= 0 &&
+            bounds.row + bounds.height <= viewport.rows &&
+            bounds.column + bounds.width <= viewport.columns,
+          detail,
+        );
+        assert.equal(
+          renderer.output.interaction.focusOrder.some((id) => String(id) === requested),
+          // A disabled entry point (no model catalogue in this fixture) is revealed, not focused.
+          !readOnly.has(field.id) && node !== undefined && !node.state.disabled,
+          detail,
+        );
+      }
+      assert.deepEqual(unlisted, []);
+      assert.deepEqual(plainJson(peer.resolveDraft(child.profile.id)), before);
+    },
+  );
+}
 
 void test(
   "Context source search reflects actual follow state without applying typed targets",

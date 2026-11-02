@@ -5183,6 +5183,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     source,
     /** The message editor that should hold focus when no user choice applies. */
     composerNodeId: shell.composerId,
+    /** A control the profile editor asked to focus, such as a settings-search result. */
+    takeFocusRequest: (): string | undefined =>
+      editorLive ? editor.takeFocusRequest() : undefined,
     getPendingApproval: () => approval,
     disconnect,
     updateQueue: applyQueue,

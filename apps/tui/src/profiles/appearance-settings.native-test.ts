@@ -374,6 +374,38 @@ void test(
       );
     }
 
+    // Small viewports scroll the settings sections; reach a control the way a user would.
+    async function revealSetting(role: "button" | "textbox" | "switch", name: string) {
+      if (!renderer) throw new Error("workspace renderer is unavailable");
+      const view = renderer;
+      const area = view.screen.getByRole("region", { name: "Profile settings viewport" }).node
+        ?.bounds;
+      assert.ok(area, "settings viewport has no bounds");
+      const visible = () => {
+        const bounds = view.screen.getByRole(role, { name }).node?.bounds;
+        return (
+          !!bounds && bounds.row >= area.row && bounds.row + bounds.height <= area.row + area.height
+        );
+      };
+      for (let attempt = 0; attempt < 24 && !visible(); attempt++) {
+        assert.ok(
+          (
+            await view.user.pointer({
+              column: area.column,
+              row: area.row,
+              action: "wheel",
+              delta: 1,
+            })
+          ).ok,
+        );
+        assert.ok((await view.user.idle()).ok);
+      }
+      assert.ok(
+        visible(),
+        `${name} stays outside the settings viewport\n${view.screen.captureText()}`,
+      );
+    }
+
     function toolbarGap(leftName: string, rightName: string): number {
       if (!renderer) throw new Error("workspace renderer is unavailable");
       const left = renderer.screen.getByRole("button", { name: leftName }).node?.bounds;
@@ -675,6 +707,7 @@ void test(
       await clickButton("Optional appearance modes", "profile.appearance.optional.modes");
       assertReachable("switch", "High contrast", 40, 24);
       assertReachable("switch", "Compact spacing", 40, 24);
+      await revealSetting("switch", "ASCII text");
       assertReachable("switch", "ASCII text", 40, 24);
       assertReachable("button", "Stop", 40, 24);
       assert.equal(toolbarGap("Session", "Profiles"), 0);

@@ -1076,7 +1076,11 @@ export async function runPrivateNativeApplication(
         },
       });
       const terminalApp = app;
-      const focusKeeper = keepPreferredFocus(terminalApp, () => baseWorkspace.composerNodeId);
+      const focusKeeper = keepPreferredFocus(
+        terminalApp,
+        () => baseWorkspace.composerNodeId,
+        baseWorkspace.takeFocusRequest,
+      );
       const offFocusKeeper = activeWorkspace.source.subscribe(focusKeeper.check);
       // createApp leaves process ownership to us; fatal cleanup must bypass the quit dialog.
       let fatalSignal: NodeJS.Signals | undefined;
