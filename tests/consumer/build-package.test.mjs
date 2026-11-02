@@ -1260,7 +1260,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
       }
 
       const sessionLabels = [
-        mode === "full" ? "<> Synthryn Workspace" : "Menu",
+        mode === "full" ? "◆ SyPi Workspace" : "Menu",
         submitKey === "control-enter" ? "Ctrl+Enter sends" : "Enter sends",
         "Session",
         "Profiles",
@@ -1299,9 +1299,11 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         });
       }
 
-      function clickText(label) {
+      // A terminal reports a press only once the app has enabled mouse reporting.
+      async function clickText(label, frame = output) {
+        if (!mouseReporting) await mouseReady.promise;
         const placements = [
-          ...output.matchAll(
+          ...frame.matchAll(
             new RegExp(
               String.raw`\x1b\[(\d*)(?:;(\d*))?[Hf]([\s\S]*?)(?=\x1b\[\d*(?:;\d*)?[Hf]|$)`,
               "gu",
@@ -1317,7 +1319,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         });
         const index = text.lastIndexOf(label);
         const placement = spans.findLast((span) => span.start <= index);
-        assert.ok(placement, `no terminal placement for ${label}: ${terminalText(output)}`);
+        assert.ok(placement, `no terminal placement for ${label}: ${terminalText(frame)}`);
         const column = placement.column + index - placement.start;
         const row = placement.row;
         uiProcess.stdin.write(`\x1b[<0;${column};${row}M\x1b[<0;${column};${row}m`);
@@ -1351,8 +1353,24 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
       }
 
       uiProcess.stdout.setEncoding("utf8");
+      // Output is reset between steps, so terminal modes are tracked across all of it.
+      let modeTail = "";
+      let cursorHidden = false;
+      let mouseReporting = false;
+      let mouseReady = Promise.withResolvers();
       uiProcess.stdout.on("data", (chunk) => {
         output = (output + chunk).slice(-512 * 1024);
+        for (const [, terminalMode, state] of (modeTail + chunk).matchAll(TERMINAL_MODE_SEQUENCE)) {
+          if (terminalMode === "25") cursorHidden = state === "l";
+          else if (state === "h") {
+            mouseReporting = true;
+            mouseReady.resolve();
+          } else {
+            mouseReporting = false;
+            mouseReady = Promise.withResolvers();
+          }
+        }
+        modeTail = chunk.slice(-7);
         checkReady();
       });
       ptyLineReader.on("line", (line) => {
@@ -1382,17 +1400,19 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         let screen = ready.screen;
         if (firstUse && workflow) {
           // Keep the explicitly seeded offline binding; new starter profiles are unbound.
-          clickText("Jump right in");
+          output = "";
+          uiProcess.stdin.write(JUMP_RIGHT_IN_KEYS);
           screen = await waitForLabels(sessionLabels);
         } else if (firstUse) {
-          // At 100x32 the host Quit row precedes the one-row starter buttons.
-          const row = chosenProfile === "Blank" ? 8 : 5;
+          // Pointer input is discarded until the mouse-mode lease is acquired just after the
+          // first frame, so onboarding is driven by keyboard: Tab reaches General first.
+          const starters = ["General", "Review", "Planning", "Blank"];
           output = "";
-          uiProcess.stdin.write(`\x1b[<0;3;${row}M\x1b[<0;3;${row}m`);
+          uiProcess.stdin.write("\t".repeat(starters.indexOf(chosenProfile) + 1) + "\r");
           await waitForLabels(["Choose model to open the model browser"]);
-          output = "";
           // Skip the remaining optional setup, not the profile choice.
-          uiProcess.stdin.write("\x1b[<0;3;9M\x1b[<0;3;9m");
+          output = "";
+          uiProcess.stdin.write(JUMP_RIGHT_IN_KEYS);
           screen = await waitForLabels(sessionLabels);
         } else {
           assert.doesNotMatch(screen, /Welcome to SyPi|Choose your first profile/u);
@@ -1411,8 +1431,8 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
           output.includes("\x1b["),
           "installed client must render through terminal control output",
         );
-        if (mode === "full") assert.match(screen, /Synthryn/u);
-        else assert.doesNotMatch(screen, /Synthryn/u);
+        if (mode === "full") assert.match(screen, /◆ SyPi Workspace/u);
+        else assert.doesNotMatch(screen, /SyPi Workspace/u);
         assert.doesNotMatch(screen, /\b(?:loading|error|failed|disconnected)\b/iu);
         const loadedModules = () =>
           existsSync(moduleLog)
@@ -1425,7 +1445,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
         );
         if (workflow) {
           await waitForLabels(["Message this session"]);
-          clickText("Message this session");
+          await clickText("Message this session");
           output = "";
           uiProcess.stdin.write("Inspect notes.txt\r");
           await waitForLabels(["Operation: file read", "Allow Once"]);
@@ -1433,9 +1453,11 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
             readFileSync(preservedWorkspaceFile, "utf8"),
             "preserve this workspace file\n",
           );
-          clickText("Allow Once");
+          await clickText("Allow Once");
+          // The approval card leaves; later clicks must use placements painted after it.
+          output = "";
           await waitForLabels(["Installed turn complete.", "Message this session"]);
-          clickText("Message this session");
+          await clickText("Message this session");
           output = "";
           uiProcess.stdin.write("Stop this turn\r");
           await waitForLabels(["Installed stream waiting."]);
@@ -1470,8 +1492,10 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
             }, 8_000);
             uiProcess.stdout.on("data", checkEditor);
           });
-          // The host quit toolbar adds one row above the fixed Full toolbar.
-          uiProcess.stdin.write("\x1b[<0;22;3M\x1b[<0;22;3m");
+          // The navigation row names Profiles before Plugins; other text may say Profiles.
+          const workspaceFrame = output;
+          output = "";
+          await clickText("Profiles  Plugins", workspaceFrame);
           await editorReady;
           assert.equal(loadedModules().includes("profiles/editor-react.js"), true);
         }
@@ -1494,7 +1518,7 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
           `${fatalPath ?? "quit"} restores PTY modes`,
         );
         assert.ok(output.includes("\x1b[?1049l"), "alternate screen restored");
-        assert.ok(output.includes("\x1b[?25h"), "cursor restored");
+        assert.equal(cursorHidden, false, "cursor visible after exit");
         if (fatalPath?.startsWith("SIG")) {
           assert.equal(clientReaped.status, -{ SIGQUIT: 3, SIGABRT: 6, SIGPIPE: 13 }[fatalPath]);
         } else if (fatalPath) {
@@ -1750,6 +1774,11 @@ register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
   assert.equal(forcedTermination, false, "runtime required forced termination during cleanup");
   assert.equal(cleanupIncomplete, false, `owned processes remain; preserving ${scratch}`);
 }
+
+// Cursor visibility (25) and SGR mouse reporting (1006) set/reset sequences.
+const TERMINAL_MODE_SEQUENCE = new RegExp(String.raw`\x1b\[\?(25|1006)([hl])`, "gu");
+// Shift+Tab from no focus reaches Quit, then Quit settings, then Jump right in.
+const JUMP_RIGHT_IN_KEYS = "\x1b[Z\x1b[Z\x1b[Z\r";
 
 for (const presentation of ["full", "minimal"]) {
   test(`private package ${presentation} first use and turn approval stop quit parity`, async (t) => {
