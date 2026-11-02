@@ -538,6 +538,8 @@ export function createProfileEditor(
     readonly isDeleted: (profileId: string) => boolean;
     readonly captureSuccess: (profileId: string) => () => void;
   },
+  /** Focuses a control when the frame being rendered publishes. */
+  requestFocus: (nodeId: string) => void = () => undefined,
 ) {
   type SettingsDialog = "models" | "mcp" | "grants";
   let settingsDialog: SettingsDialog | undefined;
@@ -710,7 +712,6 @@ export function createProfileEditor(
   let fieldReveal:
     | { readonly nodeId: string; readonly scrolls: boolean; renders: number }
     | undefined;
-  let fieldFocusRequest: string | undefined;
   let instructionPreviewOpen = false;
   let instructionPreviewGeneration = 0;
   let instructionPreviewText: string | undefined;
@@ -1213,7 +1214,7 @@ export function createProfileEditor(
         // number of commits for the control to appear before publishing the request.
         if (revealed) {
           fieldReveal = undefined;
-          fieldFocusRequest = nodeId;
+          requestFocus(nodeId);
         } else if (fieldReveal.renders > FIELD_REVEAL_RENDERS) fieldReveal = undefined;
         else queueMicrotask(refresh);
       } else if (fieldReveal) queueMicrotask(refresh);
@@ -6050,7 +6051,6 @@ export function createProfileEditor(
       if (field.color) switchAppearanceColorRole(field.color);
       settingsSearchOpen = false;
       settingsSearchGeneration++;
-      fieldFocusRequest = undefined;
       // Sidebar fields live in the module menu of the Sidebar layout dialog; opening both is
       // navigation only and changes no preference.
       if (field.id.startsWith("sidebar.")) {
@@ -6657,12 +6657,6 @@ export function createProfileEditor(
       return identity.id;
     },
     settingsSearchAvailable: canSearchSettings,
-    /** Returns, once, the control settings search revealed for the host to focus. */
-    takeFocusRequest(): string | undefined {
-      const request = fieldFocusRequest;
-      fieldFocusRequest = undefined;
-      return request;
-    },
     async whenReady(expectedProfileId: string): Promise<boolean> {
       const pending = profileRead;
       const revision = selectionRevision;

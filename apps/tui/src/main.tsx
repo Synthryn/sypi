@@ -5,7 +5,6 @@ import { createAppSource, createApp, type SytuiApp } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
 import { createExitDialog } from "./app/exit-dialog.tsx";
-import { keepPreferredFocus } from "./app/focus-keeper.ts";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { createOnboarding } from "./app/onboarding.tsx";
@@ -779,6 +778,7 @@ export async function runPrivateNativeApplication(
       ]),
       initialSnapshotFrame: initial.snapshotFrame,
       initialSnapshot: initial.runtime,
+      requestFocus: (nodeId) => app?.interaction.focusOnPublish(BigInt(nodeId)),
       copyResult: async (text) =>
         app === undefined
           ? "Clipboard unavailable; nothing copied."
@@ -1012,8 +1012,8 @@ export async function runPrivateNativeApplication(
         keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
         advanced: { interrupts: { enabled: false } },
         interactionOptions: {
+          defaultFocusTarget: () => BigInt(baseWorkspace.composerNodeId),
           onKey: (event) => {
-            focusKeeper.beforeKey();
             if (
               (event.key.toLowerCase() === "c" && event.modifiers.includes("ctrl")) ||
               event.key.toLowerCase() === "control-c"
@@ -1029,12 +1029,6 @@ export async function runPrivateNativeApplication(
         },
       });
       const terminalApp = app;
-      const focusKeeper = keepPreferredFocus(
-        terminalApp,
-        () => baseWorkspace.composerNodeId,
-        baseWorkspace.takeFocusRequest,
-      );
-      const offFocusKeeper = activeWorkspace.source.subscribe(focusKeeper.check);
       // createApp leaves process ownership to us; fatal cleanup must bypass the quit dialog.
       let fatalSignal: NodeJS.Signals | undefined;
       let fatalFailure: { cause: unknown } | undefined;
@@ -1057,13 +1051,8 @@ export async function runPrivateNativeApplication(
       process.on("SIGTERM", requestQuit);
       process.on("SIGHUP", requestQuit);
       try {
-        const running = terminalApp.run();
-        // The first frame takes the framework's first focus-order fallback.
-        focusKeeper.check();
-        result = await running;
+        result = await terminalApp.run();
       } finally {
-        focusKeeper.dispose();
-        offFocusKeeper();
         process.removeListener("SIGINT", requestQuit);
         process.removeListener("SIGTERM", requestQuit);
         process.removeListener("SIGHUP", requestQuit);

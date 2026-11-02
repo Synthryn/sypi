@@ -1074,6 +1074,7 @@ async function familySearchFixture(
   const peer = createProfileEditorPeer(catalog, "family-search-user");
   peer.openDraft(child.profile.id);
   await peer.updateDraftName?.(child.profile.id, "Unsaved family name");
+  const focusRequests: string[] = [];
   const editor = createProfileEditor(
     { id: child.profile.id, label: "Family child" },
     appearanceSettings
@@ -1084,6 +1085,15 @@ async function familySearchFixture(
         }
       : peer,
     () => {},
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    (nodeId) => focusRequests.push(nodeId),
   );
   const renderer = testRender(editor.source, {
     viewport,
@@ -1134,15 +1144,38 @@ async function familySearchFixture(
     } else assert.ok((await renderer.user.clickTarget(result)).ok);
     assert.ok((await renderer.user.idle()).ok);
   };
-  return { catalog, parent, child, peer, editor, renderer, before, savedBefore, click, select };
+  return {
+    catalog,
+    parent,
+    child,
+    peer,
+    editor,
+    renderer,
+    before,
+    savedBefore,
+    click,
+    select,
+    focusRequests,
+  };
 }
 
 void test(
   "profile field search exposes Context Skills indicators and sidebar without changing inherited drafts",
   { timeout: 25_000 },
   async (context) => {
-    const { catalog, parent, child, peer, editor, renderer, before, savedBefore, click, select } =
-      await familySearchFixture(context, { columns: 80, rows: 40 });
+    const {
+      catalog,
+      parent,
+      child,
+      peer,
+
+      renderer,
+      before,
+      savedBefore,
+      click,
+      select,
+      focusRequests,
+    } = await familySearchFixture(context, { columns: 80, rows: 40 });
     const inherited = () =>
       assert.ok(
         renderer.screen.captureText().includes(`Source: inherited from ${parent.profile.id}`),
@@ -1175,7 +1208,7 @@ void test(
     assert.ok(renderer.screen.getByRole("dialog", { name: "Sidebar layout" }));
     assert.ok(renderer.screen.getByRole("dialog", { name: "Runtime context menu" }));
     assert.equal(
-      editor.takeFocusRequest(),
+      focusRequests.at(-1),
       renderer.screen.getByRole("button", { name: "Move left" }).nodeId,
     );
     await click("Close module menu");
@@ -1244,7 +1277,7 @@ for (const sections of REVEAL_GROUPS) {
           (!field.id.startsWith("color.") || field.id === "color.canvas"),
       );
       const viewport = { columns: 40, rows: 28 };
-      const { peer, editor, renderer, child, before, click } = await familySearchFixture(
+      const { peer, renderer, child, before, click, focusRequests } = await familySearchFixture(
         context,
         viewport,
         true,
@@ -1273,10 +1306,10 @@ for (const sections of REVEAL_GROUPS) {
         assert.ok((await renderer.user.idle()).ok);
         await click("Show section");
         assert.ok((await renderer.user.idle()).ok);
-        const requested = editor.takeFocusRequest();
+        const requested = focusRequests.shift();
         const detail = `${field.id}\n${renderer.screen.captureText()}`;
         assert.ok(requested, detail);
-        assert.equal(editor.takeFocusRequest(), undefined, `${field.id}: request is consumed once`);
+        assert.equal(focusRequests.length, 0, `${field.id}: one focus request per reveal`);
         const node = renderer.output.accessibility.nodes.find((entry) => entry.id === requested);
         const expected = EXPECTED_CONTROL[field.id];
         assert.ok(expected, `${field.id} has no expected control`);
