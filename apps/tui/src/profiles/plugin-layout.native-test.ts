@@ -84,7 +84,7 @@ void test(
         ),
       };
       const renderer = testRender(editor.source, {
-        viewport: { columns: 160, rows: 100 },
+        viewport: { columns: 120, rows: 50 },
         actions,
       });
       disposeUi = () => {
