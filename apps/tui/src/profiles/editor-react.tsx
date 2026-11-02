@@ -2693,6 +2693,69 @@ export function createProfileEditor(
                       ]}
                       {...compactInputProps}
                     />
+                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                      <Button
+                        label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
+                        commandId="profile.theme.revert"
+                        id={profileActionId("profile.theme.revert")}
+                        disabled={!canRevertTheme}
+                        className="bg-raised"
+                        {...compactButtonProps(
+                          hasThemeRevert ? "Revert theme" : "Revert unsupported",
+                        )}
+                      >
+                        {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
+                      </Button>
+                      <Button
+                        label={appearanceFreezeLabel}
+                        commandId="profile.appearance.freeze"
+                        id={profileActionId("profile.appearance.freeze")}
+                        disabled={!canFreezeAppearance}
+                        className="bg-raised"
+                        {...compactButtonProps(appearanceFreezeText)}
+                      >
+                        {appearanceFreezeText}
+                      </Button>
+                      <Button
+                        label={appearanceDetachLabel}
+                        commandId="profile.appearance.detach"
+                        id={profileActionId("profile.appearance.detach")}
+                        disabled={!canDetachAppearance}
+                        className="bg-raised"
+                        {...compactButtonProps(appearanceDetachText)}
+                      >
+                        {appearanceDetachText}
+                      </Button>
+                    </Stack>
+                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                      <Text className="fg-muted" text="Follow ID:" tone="muted" />
+                      <Input
+                        controller={appearanceSourceId}
+                        disabled={!canChooseAppearanceSource}
+                        label="Appearance follow source ID"
+                        placeholder="Saved profile ID"
+                        style={{
+                          layout: {
+                            width: { kind: "cells", value: appearanceSourceInputWidth },
+                            ...compactInputStyle?.layout,
+                          },
+                        }}
+                      />
+                      <Button
+                        label={
+                          hasAppearanceFollow
+                            ? "Follow appearance source"
+                            : "Source choice unsupported"
+                        }
+                        commandId="profile.appearance.follow"
+                        id={profileActionId("profile.appearance.follow")}
+                        disabled={!canChooseAppearanceSource}
+                        className="bg-raised"
+                        style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                      >
+                        Set
+                      </Button>
+                    </Stack>
                     <Text text="Registered plugin layouts · presentation only, never installation or permission" />
                     <Stack direction="row" gap={1}>
                       <Button
@@ -2760,69 +2823,6 @@ export function createProfileEditor(
                       id={profileActionId("profile.layout.apply")}
                       disabled={!canUpdateAppearanceSettings}
                     />
-                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                      <Button
-                        label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
-                        commandId="profile.theme.revert"
-                        id={profileActionId("profile.theme.revert")}
-                        disabled={!canRevertTheme}
-                        className="bg-raised"
-                        {...compactButtonProps(
-                          hasThemeRevert ? "Revert theme" : "Revert unsupported",
-                        )}
-                      >
-                        {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
-                      </Button>
-                      <Button
-                        label={appearanceFreezeLabel}
-                        commandId="profile.appearance.freeze"
-                        id={profileActionId("profile.appearance.freeze")}
-                        disabled={!canFreezeAppearance}
-                        className="bg-raised"
-                        {...compactButtonProps(appearanceFreezeText)}
-                      >
-                        {appearanceFreezeText}
-                      </Button>
-                      <Button
-                        label={appearanceDetachLabel}
-                        commandId="profile.appearance.detach"
-                        id={profileActionId("profile.appearance.detach")}
-                        disabled={!canDetachAppearance}
-                        className="bg-raised"
-                        {...compactButtonProps(appearanceDetachText)}
-                      >
-                        {appearanceDetachText}
-                      </Button>
-                    </Stack>
-                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                      <Text className="fg-muted" text="Follow ID:" tone="muted" />
-                      <Input
-                        controller={appearanceSourceId}
-                        disabled={!canChooseAppearanceSource}
-                        label="Appearance follow source ID"
-                        placeholder="Saved profile ID"
-                        style={{
-                          layout: {
-                            width: { kind: "cells", value: appearanceSourceInputWidth },
-                            ...compactInputStyle?.layout,
-                          },
-                        }}
-                      />
-                      <Button
-                        label={
-                          hasAppearanceFollow
-                            ? "Follow appearance source"
-                            : "Source choice unsupported"
-                        }
-                        commandId="profile.appearance.follow"
-                        id={profileActionId("profile.appearance.follow")}
-                        disabled={!canChooseAppearanceSource}
-                        className="bg-raised"
-                        style={{ layout: { width: { kind: "cells", value: 8 } } }}
-                      >
-                        Set
-                      </Button>
-                    </Stack>
                   </>
                 ) : null}
                 {hasAppearanceSettings && (!compact || compactAppearanceEditor) ? (
