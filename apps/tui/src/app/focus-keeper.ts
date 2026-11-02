@@ -19,15 +19,19 @@ export function keepPreferredFocus(
   app: FocusApp,
   preferred: () => string | undefined,
   takeRequest: () => string | undefined = () => undefined,
-): { readonly check: () => void; readonly dispose: () => void } {
+): {
+  readonly check: () => void;
+  readonly beforeKey: () => void;
+  readonly dispose: () => void;
+} {
   let lastFocus: bigint | null | undefined;
   let lastInputs = 0;
   let scheduled = false;
+  let immediate = false;
   let disposed = false;
   let startupRetries = STARTUP_RETRIES;
   const owner = new AsyncResource("sypi.focus-keeper");
-  const settle = (): void => {
-    scheduled = false;
+  const apply = (): void => {
     if (disposed) return;
     // An explicit request, made by the user's own action, wins over the fallback rules.
     const request = takeRequest();
@@ -52,8 +56,24 @@ export function keepPreferredFocus(
     lastFocus = app.interaction.snapshot.focusedNodeId;
     lastInputs = inputs;
   };
+  const settle = (): void => {
+    scheduled = false;
+    apply();
+  };
   function check(): void {
-    if (scheduled || disposed) return;
+    if (disposed) return;
+    if (scheduled) {
+      // Streaming can keep the app from becoming idle for the whole turn, so later frames
+      // also get a prompt check once the notifying render has published.
+      if (!immediate) {
+        immediate = true;
+        setImmediate(() => {
+          immediate = false;
+          if (app.snapshot.state === "active") apply();
+        }).unref();
+      }
+      return;
+    }
     // SyTUI refuses focus until the app is active and no publication marks that moment,
     // so the startup check waits a bounded time for the terminal to finish opening.
     if (app.snapshot.state === "new" || app.snapshot.state === "opening") {
@@ -72,6 +92,10 @@ export function keepPreferredFocus(
   }
   return {
     check,
+    // A key settles first so it reaches the composer instead of the fallback control.
+    beforeKey(): void {
+      if (!disposed && app.snapshot.state === "active") apply();
+    },
     dispose(): void {
       disposed = true;
     },

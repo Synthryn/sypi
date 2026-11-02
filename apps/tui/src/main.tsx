@@ -1061,6 +1061,7 @@ export async function runPrivateNativeApplication(
         advanced: { interrupts: { enabled: false } },
         interactionOptions: {
           onKey: (event) => {
+            focusKeeper.beforeKey();
             if (
               (event.key.toLowerCase() === "c" && event.modifiers.includes("ctrl")) ||
               event.key.toLowerCase() === "control-c"

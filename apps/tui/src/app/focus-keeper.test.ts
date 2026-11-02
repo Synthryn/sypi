@@ -136,3 +136,33 @@ it("focuses a requested control once, even after the user moved focus", async ()
   expect(state.focused).toBe(COMPOSER);
   expect(state.requests).toEqual([BUTTON]);
 });
+
+it("returns a key to the composer before the busy app becomes idle", async () => {
+  const { state, app } = terminal([QUIT, BUTTON, COMPOSER], BUTTON);
+  const keeper = keepPreferredFocus(app, () => "2");
+  await settle(keeper.check);
+  // Streaming continues after an approval decision, so the app never reports idle.
+  app.whenIdle = () => new Promise<void>(() => {});
+  state.inputs += 1;
+  state.order = [QUIT, COMPOSER];
+  state.focused = QUIT;
+  keeper.check();
+  expect(state.focused).toBe(QUIT);
+  keeper.beforeKey();
+  expect(state.focused).toBe(COMPOSER);
+});
+
+it("corrects a fallback from later frames while an earlier idle wait is still pending", async () => {
+  const { state, app } = terminal([QUIT, BUTTON, COMPOSER], BUTTON);
+  const keeper = keepPreferredFocus(app, () => "2");
+  await settle(keeper.check);
+  app.whenIdle = () => new Promise<void>(() => {});
+  // The approval decision removes its button while the turn keeps streaming.
+  state.inputs += 1;
+  keeper.check();
+  state.order = [QUIT, COMPOSER];
+  state.focused = QUIT;
+  keeper.check();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(state.focused).toBe(COMPOSER);
+});
