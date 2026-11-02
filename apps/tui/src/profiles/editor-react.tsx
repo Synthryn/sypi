@@ -927,8 +927,9 @@ export function createProfileEditor(
 
   // Typed, unpreviewed colour input for roles other than the selected one.
   const pendingColorInputs = new Map<AppearanceColorRole, string>();
-  function setAppearanceColorInput(profile: ResolvedProfile | null): void {
-    pendingColorInputs.clear();
+  /** A preview refreshes the active role only; loads, resets and discards drop every role. */
+  function setAppearanceColorInput(profile: ResolvedProfile | null, previewOnly = false): void {
+    if (!previewOnly) pendingColorInputs.clear();
     appearanceColorInput.setValue(appearanceColor(profile, selectedAppearanceColorRole));
   }
   /** Switch the colour editor's role, keeping each role's typed input until it is used. */
@@ -4632,7 +4633,7 @@ export function createProfileEditor(
       const updated = await enqueueDraftMutation(() => setAppearanceSettings(profileId, patch));
       if (disposed || revision !== selectionRevision || identity.id !== profileId) return;
       resolved = updated;
-      setAppearanceColorInput(updated);
+      setAppearanceColorInput(updated, true);
       saving = false;
       status = updated.draftError ? "Preview rejected · saved value kept" : successStatus;
     } catch {
@@ -4682,7 +4683,7 @@ export function createProfileEditor(
       });
       if (!stillSelected()) return;
       resolved = updated;
-      setAppearanceColorInput(updated);
+      setAppearanceColorInput(updated, true);
       saving = false;
       status = updated.draftError
         ? "Preview rejected · saved value kept"
@@ -4691,7 +4692,7 @@ export function createProfileEditor(
       if (!stillSelected()) return;
       try {
         resolved = peer.resolveDraft(profileId);
-        setAppearanceColorInput(resolved);
+        setAppearanceColorInput(resolved, true);
       } catch {
         resolved = null;
       }

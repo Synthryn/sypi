@@ -604,6 +604,11 @@ void test(
         "#334455",
       );
 
+      step = "keep another role's typed color across a preview";
+      await selectColorRole("canvas");
+      await fillTextbox("Appearance color", "#112233");
+      await selectColorRole("ink");
+
       step = "preview a valid color and show its low-contrast warning";
       await fillTextbox("Appearance color", CORAL_HEX);
       assert.match(renderer.screen.captureText(), /Low contrast .*for ink/u);
@@ -627,6 +632,13 @@ void test(
         )["ink"],
         "#334455",
       );
+      await selectColorRole("canvas");
+      assert.equal(
+        renderer.screen.getByRole("textbox", { name: "Appearance color" }).node?.value,
+        "#112233",
+        "the canvas input typed before the ink preview survives it",
+      );
+      await selectColorRole("ink");
       await clickButton("Session", "workspace.session");
       assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
       await clickButton("Profiles", "workspace.profiles");
