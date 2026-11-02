@@ -2,7 +2,7 @@
 
 import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/sqlite-warning.ts";
 import { createAppSource, createApp, type SytuiApp } from "sytui";
-import { copyResultToTerminal } from "./transcript/result-clipboard.ts";
+import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
 import { createExitDialog } from "./app/exit-dialog.tsx";
 import { keepPreferredFocus } from "./app/focus-keeper.ts";
@@ -779,33 +779,10 @@ export async function runPrivateNativeApplication(
       ]),
       initialSnapshotFrame: initial.snapshotFrame,
       initialSnapshot: initial.runtime,
-      copyResult: async (text) => {
-        const route = app?.capabilities.snapshot;
-        if (!route || !process.stdout?.isTTY) return "Clipboard unavailable on this output route.";
-        return copyResultToTerminal(
-          text,
-          {
-            routeId: route.route,
-            routeGeneration: route.routeGeneration,
-            observedAt: "0",
-            topology: [
-              {
-                kind: process.env["TMUX"] ? "tmux" : "terminal",
-                name: process.env["TMUX"] ? "tmux" : "terminal",
-                version: null,
-                configurationHash: null,
-              },
-            ],
-          },
-          (bytes) => {
-            const current = app?.capabilities.snapshot;
-            if (current?.route !== route.route || current.routeGeneration !== route.routeGeneration)
-              return false;
-            process.stdout.write(bytes);
-            return true;
-          },
-        );
-      },
+      copyResult: async (text) =>
+        app === undefined
+          ? "Clipboard unavailable; nothing copied."
+          : clipboardWriteStatus(await app.clipboard.write(text)),
       ...(options.submitKey === undefined ? {} : { submitKey: options.submitKey }),
       profilePeer,
       providerLabel: initial.providerLabel,

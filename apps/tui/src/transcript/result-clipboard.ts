@@ -1,20 +1,9 @@
-import { createClipboardCapability } from "@sytui/controllers";
-import { encodeOsc52ClipboardWrite } from "@sytui/host-node";
+import type { SytuiClipboardWriteReceipt } from "sytui";
 
-/** OSC 52 has no acknowledgement: transport acceptance is not clipboard success. */
-export async function copyResultToTerminal(
-  text: string,
-  route: Parameters<typeof encodeOsc52ClipboardWrite>[0],
-  write: (bytes: Uint8Array) => boolean,
-): Promise<string> {
-  const clipboard = createClipboardCapability({
-    policy: { read: "deny", requireUserGesture: true },
-    writeText: (value) => write(encodeOsc52ClipboardWrite(route, value)),
-  });
-  const receipt = await clipboard.writeText(text, { userGesture: true });
+/** Status text for one clipboard write. OSC 52 has no acknowledgement, so a
+ * written sequence is never reported as copied. */
+export function clipboardWriteStatus(receipt: SytuiClipboardWriteReceipt): string {
   return receipt.ok
-    ? receipt.value.removedControls > 0
-      ? "OSC 52 sent without controls; acceptance unconfirmed."
-      : "OSC 52 sent; clipboard acceptance unconfirmed."
+    ? "OSC 52 sent; clipboard acceptance unconfirmed."
     : "Clipboard unavailable; nothing copied.";
 }

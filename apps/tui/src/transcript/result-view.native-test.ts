@@ -8,7 +8,7 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { createRuntimeClientShell, type RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 import { createResultView } from "./result-view.tsx";
-import { copyResultToTerminal } from "./result-clipboard.ts";
+import { clipboardWriteStatus } from "./result-clipboard.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -358,26 +358,12 @@ async function readableDiff(columns: number, longContent = `${"x".repeat(180)} r
     },
     () => "work",
     shell.composerId,
-    (text) =>
-      copyResultToTerminal(
-        text,
-        {
-          routeId: "direct",
-          routeGeneration: "1",
-          observedAt: "0",
-          topology: [
-            { kind: "terminal", name: "terminal", version: null, configurationHash: null },
-          ],
-        },
-        (bytes) => {
-          const osc = Buffer.from(bytes).toString();
-          assert.ok(osc.startsWith("\x1b]52;c;"));
-          assert.ok(osc.endsWith("\x07"));
-          assert.match(osc.slice(7, -1), /^[A-Za-z0-9+/=]*$/u);
-          writes.push(Buffer.from(osc.slice(7, -1), "base64").toString());
-          return true;
-        },
-      ),
+    (text) => {
+      writes.push(text);
+      return Promise.resolve(
+        clipboardWriteStatus({ ok: true, transport: "osc52", acceptance: "unconfirmed" }),
+      );
+    },
   );
   const source = createAppSource({
     initialState: null,
@@ -611,32 +597,17 @@ void test("retained diff copies exact patch and selected new hunk source through
   }
 });
 
-void test("retained diff clipboard rejects unavailable and oversized writes", async () => {
-  const route = {
-    routeId: "direct",
-    routeGeneration: "1",
-    observedAt: "0",
-    topology: [
-      { kind: "terminal" as const, name: "terminal", version: null, configurationHash: null },
-    ],
-  };
-  assert.match(await copyResultToTerminal("source", route, () => false), /nothing copied/u);
-  let writes = 0;
-  assert.match(
-    await copyResultToTerminal("x".repeat(4_194_305), route, () => {
-      writes++;
-      return true;
-    }),
-    /nothing copied/u,
+void test("clipboard status never claims a confirmed copy", () => {
+  assert.equal(
+    clipboardWriteStatus({ ok: true, transport: "osc52", acceptance: "unconfirmed" }),
+    "OSC 52 sent; clipboard acceptance unconfirmed.",
   );
-  assert.equal(writes, 0);
-  let permitted = "";
-  assert.match(
-    await copyResultToTerminal("source 💎", route, (bytes) => {
-      permitted = Buffer.from(bytes).toString();
-      return true;
+  assert.equal(
+    clipboardWriteStatus({
+      ok: false,
+      code: "SYTUI_CLIPBOARD_UNAVAILABLE",
+      message: "clipboard writes need a native physical terminal",
     }),
-    /acceptance unconfirmed/u,
+    "Clipboard unavailable; nothing copied.",
   );
-  assert.equal(permitted, `\x1b]52;c;${Buffer.from("source 💎").toString("base64")}\x07`);
 });
