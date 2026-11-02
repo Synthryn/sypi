@@ -12,8 +12,8 @@ disposal.
 ## Reproduction prerequisites
 
 - Use the offline package closure pinned to SyTUI source revision
-  `96c1fa75a90ccfb558e2c5a1803b95f58d10dc91` and manifest SHA-256
-  `6f4aea9c8e89e68e1c8b42e75d87c063f7e787a071e3216a3641f86b3b643a58`, not
+  `f6df35ac670029e1fa24c5c8d576c4361005d2b6` and manifest SHA-256
+  `7e80e86a3e5c49dee7d6354483b66091378ac66544159ce64fccde3d133793f6`, not
   workspace source aliases.
 - Use Node 22.23.2 with the matching darwin-arm64 Node-API 4 artifact
   (`0869a6dd3aa3e7f4d60e35350ee95059296d9b758815419e8a7a8158c036c45d`) and
