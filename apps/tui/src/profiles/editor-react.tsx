@@ -56,7 +56,7 @@ import {
 import {
   createReactViewSource,
   createPresentationSource,
-  legacyReactSlot,
+  nativeSlot,
   renderReactLayout,
 } from "../presentation/react-compat.ts";
 import type {
@@ -2012,7 +2012,7 @@ export function createProfileEditor(
                 : {}),
             }}
           >
-            {legacyReactSlot(renderTaskControls?.(columns))}
+            {nativeSlot(renderTaskControls?.(columns))}
             <Text text="Current draft/configuration snapshot" />
             <Text text="Not an admitted task or a future request" />
             <Stack direction="row" gap={1}>
@@ -5224,7 +5224,7 @@ export function createProfileEditor(
         >
           Back to settings
         </Button>
-        {legacyReactSlot(renderTaskControls?.(columns))}
+        {nativeSlot(renderTaskControls?.(columns))}
       </Stack>,
       {},
     );

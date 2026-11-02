@@ -9,7 +9,7 @@ import {
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
 import { Dialog, ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
-import { legacyReactSlot, renderReactLayout } from "../presentation/react-compat.ts";
+import { nativeSlot, renderReactLayout } from "../presentation/react-compat.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createProviderLogin } from "./login.tsx";
@@ -92,7 +92,7 @@ export function createModelBrowser(
   onClose: () => void,
   invokerId: string,
   draftState: ModelDraftState = { unknownDrafts: new Set(), pendingDrafts: new Set() },
-  renderTaskControls?: () => UIElement,
+  renderTaskControls?: (columns: number) => UIElement,
 ) {
   let identity = { ...getContext() };
   let revision = 0;
@@ -732,7 +732,7 @@ export function createModelBrowser(
         invokerId,
         children: renderReactLayout(
           <Stack direction="column" gap={0}>
-            {legacyReactSlot(renderTaskControls?.())}
+            {nativeSlot(renderTaskControls?.(columns))}
             {login ? (
               <Button
                 id={controlIds.login}

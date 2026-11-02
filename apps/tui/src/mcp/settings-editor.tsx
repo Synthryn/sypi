@@ -8,7 +8,7 @@ import {
 } from "sytui";
 import { Button, Input, List, RichText, SecretInput, Stack, Text } from "@sytui/react";
 import { Dialog, ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
-import { legacyReactSlot, renderReactLayout } from "../presentation/react-compat.ts";
+import { nativeSlot, renderReactLayout } from "../presentation/react-compat.ts";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -394,7 +394,7 @@ export function createMcpSettingsEditor(options: {
         closeId: controlIds.close,
         children: renderReactLayout(
           <Stack direction="column" gap={0}>
-            {legacyReactSlot(options.renderTaskControls?.(columns))}
+            {nativeSlot(options.renderTaskControls?.(columns))}
             <Text>Enablement is a preference, not permission or a connection.</Text>
             <Text>
               {options.connections

@@ -30,7 +30,7 @@ import type { McpContextApproval } from "../../../../packages/runtime/src/mcp/co
 import type { ApprovalOffers } from "../../../../packages/runtime/src/service/grants.ts";
 import { createConsentControls } from "../approvals/consent.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
-import { legacyReactSlot, renderReactLayout } from "../presentation/react-compat.ts";
+import { nativeSlot, renderReactLayout } from "../presentation/react-compat.ts";
 import type { McpEditorIdentity } from "./settings-editor.tsx";
 
 export type McpContextPeer = Required<
@@ -626,7 +626,7 @@ export function createMcpContextView(options: {
             </>
           ) : null}
           <Text text={status} style={rowStyle} />
-          {options.renderTaskControls ? legacyReactSlot(options.renderTaskControls(columns)) : null}
+          {options.renderTaskControls ? nativeSlot(options.renderTaskControls(columns)) : null}
         </Stack>,
         {},
       );

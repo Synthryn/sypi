@@ -1,5 +1,5 @@
-import { createRoot } from "@sytui/react";
-import { Fragment, StrictMode, createElement as reactElement, type ReactNode } from "react";
+import { NativeElement, createRoot } from "@sytui/react";
+import { StrictMode, createElement as reactElement, type ReactNode } from "react";
 import { createAppSource, type AppSource, type UIViewport } from "sytui";
 import { createElement, resolveViewportTree, type UIElement } from "@sytui/jsx";
 
@@ -85,14 +85,9 @@ export function createReactViewSource<State>(options: {
   };
 }
 
-/** Legacy destinations remain caller-owned, including their controller IDs. */
-export function legacyReactSlot(element: UIElement | null | undefined): ReactNode {
-  if (!element) return null;
-  return reactElement(
-    element.kind === "fragment" ? Fragment : element.kind,
-    { ...element.props, ...(element.key === null ? {} : { key: element.key }) },
-    ...element.children.map(legacyReactSlot),
-  );
+/** Place a caller-owned native element in React by identity, keeping its controllers. */
+export function nativeSlot(element: UIElement | null | undefined): ReactNode {
+  return element ? reactElement(NativeElement, { element }) : null;
 }
 
 export { createAppSource as createPresentationSource } from "sytui";
