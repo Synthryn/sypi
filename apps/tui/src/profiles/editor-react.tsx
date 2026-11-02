@@ -513,6 +513,7 @@ function scrollPlacement(
 }
 
 const FIELD_REVEAL_RENDERS = 4;
+const SECTIONS_PAGE_ROWS = 5;
 
 function clampScroll(placement: MeasuredPlacement, row: number): number {
   return Math.max(
@@ -697,8 +698,8 @@ export function createProfileEditor(
   const sectionsScrollBinding = createActionBinding({
     commandId: "profile.sections.scroll",
     title: "Scroll profile settings",
-    // Arrow keys stay with the focused field; the wheel scrolls the sections.
-    keyboardRoutes: [],
+    // Arrow keys stay with lists and fields; the viewport pages and takes the wheel.
+    keyboardRoutes: [{ keys: ["PageUp"] }, { keys: ["PageDown"] }],
     pointerRoutes: [{ gesture: "scroll", button: null }],
   });
   let sectionsScrollRow = 0;
@@ -924,8 +925,22 @@ export function createProfileEditor(
   let appearanceColorRoleOpen = false;
   const appearanceColorInput = new TextInputController({ maxLength: 64 });
 
+  // Typed, unpreviewed colour input for roles other than the selected one.
+  const pendingColorInputs = new Map<AppearanceColorRole, string>();
   function setAppearanceColorInput(profile: ResolvedProfile | null): void {
+    pendingColorInputs.clear();
     appearanceColorInput.setValue(appearanceColor(profile, selectedAppearanceColorRole));
+  }
+  /** Switch the colour editor's role, keeping each role's typed input until it is used. */
+  function switchAppearanceColorRole(role: AppearanceColorRole): void {
+    if (role === selectedAppearanceColorRole) return;
+    const typed = appearanceColorInput.snapshot.value;
+    if (typed !== appearanceColor(resolved, selectedAppearanceColorRole))
+      pendingColorInputs.set(selectedAppearanceColorRole, typed);
+    else pendingColorInputs.delete(selectedAppearanceColorRole);
+    selectedAppearanceColorRole = role;
+    appearanceColorInput.setValue(pendingColorInputs.get(role) ?? appearanceColor(resolved, role));
+    pendingColorInputs.delete(role);
   }
 
   function setDraftNameInput(value: string): void {
@@ -1154,10 +1169,13 @@ export function createProfileEditor(
         context,
         profileActionId("profile.sections.scroll"),
       );
+      // Movement starts from the applied offset, which a shrunken section may have clamped.
       if (sectionsPlacement)
         sectionsScrollRow = clampScroll(
           sectionsPlacement.placement,
-          sectionsScrollRow + sectionsScrollDelta,
+          sectionsScrollDelta === 0
+            ? sectionsScrollRow
+            : sectionsPlacement.placement.scrollOffset.rows + sectionsScrollDelta,
         );
       sectionsScrollDelta = 0;
       if (fieldReveal && fieldReveal.renders++ > 0) {
@@ -1951,7 +1969,7 @@ export function createProfileEditor(
               ]
             : [NativeText({ text: "Choose a field to inspect its effective value and source" })]),
           NativeText({
-            text: "Show section scrolls to the field and focuses its control; it never edits the field.",
+            text: "Show section scrolls to the field and focuses its control (model controls: Models); it never edits the field.",
           }),
         ],
       });
@@ -2746,11 +2764,7 @@ export function createProfileEditor(
               offsetRow={sectionsScrollRow}
               scrollCommandId="profile.sections.scroll"
               bindings={[sectionsScrollBinding]}
-              // The fields are the tab stops; the viewport only takes the wheel.
-              style={{
-                layout: { height: { kind: "fraction", weight: 1 } },
-                interaction: { focusable: false },
-              }}
+              style={{ layout: { height: { kind: "fraction", weight: 1 } } }}
             >
               <Stack direction="column" gap={dense ? 0 : 1}>
                 {resolved?.draftError ? (
@@ -4905,7 +4919,7 @@ export function createProfileEditor(
     }
     if (fieldId.startsWith("color.")) return profileActionId("profile.field.color");
     if (fieldId.startsWith("modelControls.")) return settingsControlIds.models;
-    if (fieldId.startsWith("sidebar.")) return profileActionId("profile.sidebar.open");
+    if (fieldId.startsWith("sidebar.")) return profileActionId(`profile.${fieldId}`);
     return profileActionId(`profile.field.${fieldId}`);
   }
 
@@ -6032,12 +6046,19 @@ export function createProfileEditor(
         !field.id.endsWith(".source") &&
         !field.id.startsWith("sidebar.");
       optionalAppearanceTab = field.color ? "colors" : "modes";
+      if (field.color) switchAppearanceColorRole(field.color);
       settingsSearchOpen = false;
       settingsSearchGeneration++;
       fieldFocusRequest = undefined;
+      // Sidebar fields live in the module menu of the Sidebar layout dialog; opening both is
+      // navigation only and changes no preference.
+      if (field.id.startsWith("sidebar.")) {
+        void settingsActions["profile.sidebar.open"]?.();
+        if (sidebarOpen) sidebarMenuOpen = true;
+      }
       fieldReveal = {
         nodeId: fieldControlNodeId(field.id),
-        // The name and the Models/Sidebar entry points sit above the scrolled sections.
+        // The name, the Models entry point and the sidebar menu sit outside the sections.
         scrolls: !(
           field.id === "name" ||
           field.id.startsWith("modelControls.") ||
@@ -6051,10 +6072,14 @@ export function createProfileEditor(
       if (
         !input ||
         input.nodeId !== profileActionId("profile.sections.scroll") ||
-        input.inputRoute !== "pointer"
+        !["keyboard", "pointer"].includes(input.inputRoute)
       )
         return;
-      sectionsScrollDelta = input.pointer?.wheel?.deltaRow ?? input.pointer?.dy ?? 0;
+      // Clipped fields leave the focus order, so paging is the keyboard path to them.
+      sectionsScrollDelta =
+        input.inputRoute === "keyboard"
+          ? (input.key === "pageup" ? -1 : input.key === "pagedown" ? 1 : 0) * SECTIONS_PAGE_ROWS
+          : (input.pointer?.wheel?.deltaRow ?? input.pointer?.dy ?? 0);
       refresh();
     },
     "profile.settings.models": () => openSettings("models"),
@@ -6731,9 +6756,8 @@ export function createProfileEditor(
         !APPEARANCE_COLOR_ROLES.includes(role)
       )
         return;
-      selectedAppearanceColorRole = role;
+      switchAppearanceColorRole(role);
       appearanceColorRoleOpen = false;
-      setAppearanceColorInput(resolved);
       refresh();
     },
     selectProviderBindingChoice(context: UIActionContext): void {

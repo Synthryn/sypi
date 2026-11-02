@@ -477,7 +477,7 @@ void test(
       assert.ok((await renderer.user.fill(value)).ok);
       await idle();
     }
-    async function showColor(label: string) {
+    async function showColor(label: string, expected = "#123456") {
       await click("Search profile settings");
       await fill("Search fields", label);
       assert.ok(
@@ -489,7 +489,7 @@ void test(
       assert.equal(previewAttempts, 0, "section selection must not attempt a preview");
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Appearance color" }).node?.value,
-        "#123456",
+        expected,
       );
     }
     await idle();
@@ -499,7 +499,10 @@ void test(
     const before = plainJson(peer.resolveDraft("search"));
     const savedBefore = plainJson(catalog.resolve("search-saved-observer", "search"));
     await showColor("Appearance color indigo");
-    await showColor("Appearance color canvas");
+    // Showing another role edits that role; the indigo input waits, unpreviewed, for its return.
+    await showColor("Appearance color canvas", "");
+    assert.match(renderer.screen.captureText(), /Color canvas/u);
+    await showColor("Appearance color indigo");
     assert.match(renderer.screen.captureText(), /Color indigo/u);
     await click("Search profile settings");
     assert.equal(
@@ -1138,7 +1141,7 @@ void test(
   "profile field search exposes Context Skills indicators and sidebar without changing inherited drafts",
   { timeout: 25_000 },
   async (context) => {
-    const { catalog, parent, child, peer, renderer, before, savedBefore, click, select } =
+    const { catalog, parent, child, peer, editor, renderer, before, savedBefore, click, select } =
       await familySearchFixture(context, { columns: 80, rows: 40 });
     const inherited = () =>
       assert.ok(
@@ -1168,9 +1171,14 @@ void test(
     assert.match(renderer.screen.captureText(), /Runtime context side: right/u);
     inherited();
     await click("Show section");
-    await click("Sidebar layout");
+    // Show opens the Sidebar layout dialog and its module menu without changing the preference.
     assert.ok(renderer.screen.getByRole("dialog", { name: "Sidebar layout" }));
-    assert.ok(renderer.screen.getByRole("button", { name: "Runtime context" }));
+    assert.ok(renderer.screen.getByRole("dialog", { name: "Runtime context menu" }));
+    assert.equal(
+      editor.takeFocusRequest(),
+      renderer.screen.getByRole("button", { name: "Move left" }).nodeId,
+    );
+    await click("Close module menu");
     await click("Close sidebar layout");
     await select("Context summary prompt");
     assert.match(
@@ -1188,6 +1196,38 @@ void test(
   },
 );
 
+// The control each field lives in, named as a user sees it (the oracle for the reveal).
+const EXPECTED_CONTROL: Readonly<Record<string, RegExp>> = {
+  name: /^Profile name$/u,
+  theme: /^Dark appearance$/u,
+  contrast: /^High contrast$/u,
+  spacing: /^Compact spacing$/u,
+  textDisplay: /^ASCII text$/u,
+  contextUsage: /^Context usage: /u,
+  subscriptionUsage: /^Subscription usage: /u,
+  "color.canvas": /^Appearance color$/u,
+  credentialReference: /^Credential reference source$/u,
+  modelReference: /^Model reference source$/u,
+  "modelControls.effort": /^Models$/u,
+  "modelControls.thinking": /^Models$/u,
+  "modelControls.budget": /^Models$/u,
+  instructions: /^Profile instructions$/u,
+  "context.warningThreshold": /^Context warning threshold percent$/u,
+  "context.compaction": /^Context compaction: /u,
+  "context.boundary": /^Context boundary: /u,
+  "context.method": /^Context method: /u,
+  "context.summaryPrompt": /^Custom summary prompt$/u,
+  "context.source": /^Context follow source ID$/u,
+  "skills.selectedSkillIds": /^Profile selected Skill IDs \(JSON array\)$/u,
+  "skills.source": /^Skills follow source ID$/u,
+  "sidebar.visible": /^(Hide|Show) Runtime context$/u,
+  "sidebar.side": /^Move (left|right)$/u,
+  "sidebar.expanded": /^(Collapse|Expand) Runtime context$/u,
+  "appearance.source": /^Appearance follow source ID$/u,
+  "authReferences.source": /^Auth reference follow source ID$/u,
+  "pluginConfiguration.source": /^Plugin configuration follow source ID$/u,
+  "instructions.source": /^Instructions follow source ID$/u,
+};
 // Every colour role shares the one Appearance color input, so one role stands for them all.
 const REVEAL_GROUPS = [
   ["appearance"],
@@ -1238,6 +1278,9 @@ for (const sections of REVEAL_GROUPS) {
         assert.ok(requested, detail);
         assert.equal(editor.takeFocusRequest(), undefined, `${field.id}: request is consumed once`);
         const node = renderer.output.accessibility.nodes.find((entry) => entry.id === requested);
+        const expected = EXPECTED_CONTROL[field.id];
+        assert.ok(expected, `${field.id} has no expected control`);
+        assert.match(node?.name ?? "", expected, detail);
         const bounds = node?.bounds;
         assert.ok(
           bounds &&
@@ -1254,6 +1297,12 @@ for (const sections of REVEAL_GROUPS) {
           !readOnly.has(field.id) && node !== undefined && !node.state.disabled,
           detail,
         );
+        // The searched colour role is the one the input edits.
+        if (field.color) assert.match(renderer.screen.captureText(), /Color canvas/u, detail);
+        if (field.id.startsWith("sidebar.")) {
+          await click("Close module menu");
+          await click("Close sidebar layout");
+        }
       }
       assert.deepEqual(unlisted, []);
       assert.deepEqual(plainJson(peer.resolveDraft(child.profile.id)), before);

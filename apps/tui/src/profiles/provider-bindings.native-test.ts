@@ -378,7 +378,8 @@ void test(
       async function focusProviderChoice(label: string): Promise<void> {
         if (!renderer) throw new Error("native profile editor is unavailable");
         const focusedChoiceTarget = renderer.screen.getByRole("listitem", { name: label });
-        for (let attempt = 0; attempt < 32; attempt++) {
+        // The editor has ~35 tab stops before the choices, including the settings viewport.
+        for (let attempt = 0; attempt < 48; attempt++) {
           if (renderer.screen.queryFocused() === focusedChoiceTarget.nodeId) return;
           const result = await renderer.user.keyboard({ key: "Tab" });
           if (!result.ok) throw new Error(`${result.error.code}: provider choice focus failed`);

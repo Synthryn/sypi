@@ -374,30 +374,30 @@ void test(
       );
     }
 
-    // Small viewports scroll the settings sections; reach a control the way a user would.
+    // Small viewports clip the settings sections and clipped controls leave the focus order,
+    // so a keyboard user Tabs to the settings viewport and pages it.
     async function revealSetting(role: "button" | "textbox" | "switch", name: string) {
       if (!renderer) throw new Error("workspace renderer is unavailable");
       const view = renderer;
-      const area = view.screen.getByRole("region", { name: "Profile settings viewport" }).node
-        ?.bounds;
+      const viewportNode = view.screen.getByRole("region", { name: "Profile settings viewport" });
+      const area = viewportNode.node?.bounds;
       assert.ok(area, "settings viewport has no bounds");
       const visible = () => {
-        const bounds = view.screen.getByRole(role, { name }).node?.bounds;
+        const bounds = view.screen.queryByRole(role, { name })?.node?.bounds;
         return (
           !!bounds && bounds.row >= area.row && bounds.row + bounds.height <= area.row + area.height
         );
       };
-      for (let attempt = 0; attempt < 24 && !visible(); attempt++) {
-        assert.ok(
-          (
-            await view.user.pointer({
-              column: area.column,
-              row: area.row,
-              action: "wheel",
-              delta: 1,
-            })
-          ).ok,
-        );
+      assert.equal(visible(), false, `${name} is already visible; nothing to reveal`);
+      for (
+        let attempt = 0;
+        attempt < 80 && view.screen.queryFocused() !== viewportNode.nodeId;
+        attempt++
+      )
+        assert.ok((await view.user.keyboard({ key: "Tab" })).ok);
+      view.screen.assertFocus(viewportNode.nodeId);
+      for (let attempt = 0; attempt < 12 && !visible(); attempt++) {
+        assert.ok((await view.user.keyboard({ key: "PageDown" })).ok);
         assert.ok((await view.user.idle()).ok);
       }
       assert.ok(
