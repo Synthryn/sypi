@@ -137,7 +137,7 @@ export function sypiTheme(id: DesignThemeId = "synthryn"): SytuiTheme {
       },
       tokenAliases: { accent: "brand" },
       utilityAliases: {
-        card: "col gap-1 p-1 rounded bg-surface border-border",
+        card: "col gap-1 p-1 rounded-lg bg-surface border-border shadow-md",
         "focus-card": "focus:border-focus",
       },
       glyphs: {},

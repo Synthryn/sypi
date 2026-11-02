@@ -371,10 +371,10 @@ export function createRuntimeClientShell(
         const pending = current.projection.waitingApprovals;
         const firstPending = pending[0];
         const infoPanelClass = sidebarVisible
-          ? cx("col", "gap-1", "p-1", "rounded", "bg-surface", "border-border")
+          ? cx("col", "gap-1", "p-1", "rounded-lg", "bg-surface", "border-border", "shadow-md")
           : columns <= 40
-            ? cx("col", "px-1", "rounded", "bg-surface", "border-border")
-            : cx("col", "p-1", "rounded", "bg-surface", "border-border");
+            ? cx("col", "px-1", "rounded-lg", "bg-surface", "border-border")
+            : cx("col", "p-1", "rounded-lg", "bg-surface", "border-border", "shadow-md");
         const message = composerMessage();
 
         const displayedComposerMessage =
@@ -790,7 +790,7 @@ export function createRuntimeClientShell(
                     compactContent ? undefined : "gap-1",
                     // The rounded line border takes the rows the vertical padding used to.
                     compactContent ? undefined : "border",
-                    "rounded",
+                    "rounded-lg",
                     "bg-surface",
                     "border-border",
                     "grow",
@@ -810,9 +810,10 @@ export function createRuntimeClientShell(
                     "col",
                     compactContent ? undefined : "gap-1",
                     compactContent ? undefined : "border",
-                    "rounded",
+                    "rounded-lg",
                     "bg-surface",
                     "border-border",
+                    "shadow-lg",
                   )}
                   label="message composer"
                 >

@@ -330,7 +330,7 @@ void test("client draft survives runtime events and disconnection", async (testC
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       draftText,
     );
-    assert.match(renderer.screen.captureText(), /^\s*draft\s*$/mu);
+    assert.match(renderer.screen.captureText(), /^[\s│]*draft[\s│]*$/mu);
 
     const firstPending = pending[0];
     assert.ok(firstPending);
@@ -342,7 +342,7 @@ void test("client draft survives runtime events and disconnection", async (testC
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       draftText,
     );
-    assert.match(renderer.screen.captureText(), /^\s*draft\s*$/mu);
+    assert.match(renderer.screen.captureText(), /^[\s│]*draft[\s│]*$/mu);
 
     shell.updateSnapshot({
       connection: "connected",
@@ -373,7 +373,7 @@ void test("client draft survives runtime events and disconnection", async (testC
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       draftText,
     );
-    assert.match(compactFrame, /^\s*draft\s*$/mu);
+    assert.match(compactFrame, /^[\s│]*draft[\s│]*$/mu);
     await inContextDetails(renderer, (frame) => {
       assertVisibleContext(frame, "profile", "Research");
       assertVisibleContext(frame, "profile", "profile-2");
@@ -388,7 +388,7 @@ void test("client draft survives runtime events and disconnection", async (testC
     assert.equal(renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value, "");
     // The runtime-owned entry stays in the transcript once the composer draft is consumed.
     assert.equal((await renderer.user.resize({ columns: 40, rows: 32 })).ok, true);
-    assert.match(renderer.screen.captureText(), /^\s*draft\s*$/mu);
+    assert.match(renderer.screen.captureText(), /^[\s│]*draft[\s│]*$/mu);
   } catch (cause) {
     const composer = renderer.screen.queryByRole("textbox", { name: "Message input" });
     const transcript = renderer.screen.queryByRole("region", { name: "runtime transcript" });
@@ -458,10 +458,11 @@ void test("wrapped transcript text stays beside the sidebar without losing chara
     try {
       const lines = renderer.screen.captureText().split(/\r?\n/u);
       // The sidebar owns the first 20 cells; transcript text must be complete to its right.
+      // The conversation panel's rounded line border frames the transcript.
       const column = lines
         .map((line) => line.slice(20))
         .join("")
-        .replace(/\s+/gu, "");
+        .replace(/[\s│╭╮╰╯─]+/gu, "");
       assert.ok(
         column.includes(content.replace(/\s+/gu, "")),
         `transcript lost characters at ${columns}x${rows}`,
