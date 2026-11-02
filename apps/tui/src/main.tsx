@@ -681,7 +681,7 @@ export async function runPrivateNativeApplication(
   let approvalConnection: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
   let approvalPeer: ReturnType<typeof createRemoteProfilePeer> | undefined;
   let workspace: PrivateNativeWorkspace | undefined;
-  let app: SytuiApp<number> | undefined;
+  let app: SytuiApp<null> | undefined;
   let disposeOnboarding: (() => void) | undefined;
   let unsubscribe: (() => void) | undefined;
   let unsubscribeClientDisconnect: (() => void) | undefined;
@@ -1004,8 +1004,17 @@ export async function runPrivateNativeApplication(
       const requestQuit = () => {
         void exitDialog.requestQuit();
       };
+      // One persistent React root owns the app; the workspace stays a native
+      // source inside it until its surfaces move to React.
+      const [{ createRoot, NativeSource }, { createElement: reactElement }] = await Promise.all([
+        import("@sytui/react"),
+        import("react"),
+      ]);
+      const root = createRoot();
+      root.render(reactElement(NativeSource, { source: activeWorkspace.source }));
       app = createApp({
-        source: activeWorkspace.source,
+        // The root's bridge source; closing the app unmounts the root.
+        source: root.source,
         actions: activeWorkspace.actions,
         theme: sypiTheme(),
         keymap: activeWorkspace.keymap,
