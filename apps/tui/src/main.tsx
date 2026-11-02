@@ -61,31 +61,6 @@ import { sypiTheme } from "./presentation/theme.ts";
 
 const ESCAPE_TRANSPORT_TIMEOUT_MS = 100;
 
-// SyTUI's Node host flushes a held lone Escape with a fractional-millisecond setTimeout and treats
-// a timer that fires before its deadline as a fatal host fault, ending the UI. Node truncates
-// fractional delays, so that happened for roughly one Escape in ten. Rounding up only during the
-// run avoids it; remove once SyTUI tolerates early timers.
-async function withWholeMillisecondTimers<T>(run: () => Promise<T>): Promise<T> {
-  const nativeSetTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = ((
-    handler: Parameters<typeof setTimeout>[0],
-    ms?: number,
-    ...args: unknown[]
-  ) =>
-    nativeSetTimeout(
-      handler,
-      typeof ms === "number" && ms > 0 && ms <= 1000 && !Number.isInteger(ms)
-        ? Math.ceil(ms) + 1
-        : ms,
-      ...args,
-    )) as typeof setTimeout;
-  try {
-    return await run();
-  } finally {
-    globalThis.setTimeout = nativeSetTimeout;
-  }
-}
-
 function isControlObject(value: ControlValue): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -1105,12 +1080,10 @@ export async function runPrivateNativeApplication(
       process.on("SIGTERM", requestQuit);
       process.on("SIGHUP", requestQuit);
       try {
-        result = await withWholeMillisecondTimers(() => {
-          const running = terminalApp.run();
-          // The first frame takes the framework's first focus-order fallback.
-          focusKeeper.check();
-          return running;
-        });
+        const running = terminalApp.run();
+        // The first frame takes the framework's first focus-order fallback.
+        focusKeeper.check();
+        result = await running;
       } finally {
         focusKeeper.dispose();
         offFocusKeeper();
