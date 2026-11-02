@@ -57,11 +57,10 @@ export async function attachOrStartRuntime(
         clearTimeout(timer);
         reject(error);
       });
-      let reason: string | undefined;
-      // close follows exit and the IPC channel, so a sent failure reason has arrived by then.
+      // close also waits for the IPC channel, so a sent failure receipt is handled first.
       child.once("close", (code) => {
         clearTimeout(timer);
-        reject(new Error(`Runtime startup failed: ${reason ?? `exit ${code ?? "signal"}`}`));
+        reject(new Error(`Runtime startup failed: exit ${code ?? "signal"}`));
       });
       child.once("message", (message) => {
         const record = message !== null && typeof message === "object" ? message : undefined;
@@ -69,7 +68,10 @@ export async function attachOrStartRuntime(
         const failure: unknown =
           record && kind === "runtime-failed" && Reflect.get(record, "message");
         if (typeof failure === "string") {
-          reason = failure.slice(0, 500);
+          clearTimeout(timer);
+          // A failed runtime can keep helpers alive after reporting; it serves nobody.
+          child.kill("SIGTERM");
+          reject(new Error(`Runtime startup failed: ${failure.slice(0, 500)}`));
           return;
         }
         clearTimeout(timer);

@@ -17,6 +17,7 @@ import {
   PrivateFileBusyError,
   type PrivateFileLease,
 } from "../storage/private-files.ts";
+import { clearRuntimeWorkspace, recordRuntimeWorkspace } from "./runtime-workspace.ts";
 
 const AUTH_METHOD = "runtime.private.authenticate";
 const SOCKET_NAME = "runtime.sock";
@@ -89,7 +90,7 @@ async function resolveDirectories(stateDirectory: string, workspaceDirectory: st
   if (ownsPath(canonicalWorkspace, statePath)) {
     throw new Error("private runtime state directory must be outside the model workspace");
   }
-  return { statePath, uid };
+  return { statePath, canonicalWorkspace, uid };
 }
 
 async function createCredential(
@@ -315,7 +316,7 @@ export async function startPrivateLocalService(input: {
     sendNotice: (frame: Uint8Array) => boolean,
   ) => void;
 }): Promise<PrivateLocalService> {
-  const { statePath, uid } = await resolveDirectories(
+  const { statePath, canonicalWorkspace, uid } = await resolveDirectories(
     input.stateDirectory,
     input.workspaceDirectory,
   );
@@ -355,6 +356,11 @@ export async function startPrivateLocalService(input: {
 
   const cleanupCredentials = async () => {
     const errors: unknown[] = [];
+    try {
+      clearRuntimeWorkspace(statePath);
+    } catch (error) {
+      errors.push(error);
+    }
     for (const credential of credentials) {
       try {
         await removeCredential(credential);
@@ -371,6 +377,9 @@ export async function startPrivateLocalService(input: {
       credentials.push(await createCredential(credentialPaths[principal], principal, uid));
     }
     await input.onOwnershipAcquired?.();
+    // Published under the lease before listening, so no client can reach this endpoint
+    // through a crashed predecessor's record.
+    recordRuntimeWorkspace(statePath, canonicalWorkspace);
 
     const activeServer = createServer((socket) => {
       if (stopping) {

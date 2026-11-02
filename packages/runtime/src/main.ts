@@ -11,7 +11,6 @@ import {
   type PrivateRuntimeProvider,
 } from "./service/application.ts";
 import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
-import { clearRuntimeWorkspace, recordRuntimeWorkspace } from "./service/runtime-workspace.ts";
 import type { CommandApprovalMode, RuntimeCommandPolicy } from "./sessions/command-execution.ts";
 import type { CommandRisk, CommandReviewerSelection } from "./commands/command-review.ts";
 
@@ -336,12 +335,6 @@ export async function runPrivateHeadlessRuntime(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<void> {
   const runtime = await startPrivateRuntimeApplication(options);
-  try {
-    recordRuntimeWorkspace(options.stateDirectory, options.workspaceDirectory);
-  } catch (error) {
-    await runtime.close();
-    throw error;
-  }
   let stop!: () => void;
   const stopped = new Promise<void>((resolveStop) => {
     stop = resolveStop;
@@ -367,11 +360,7 @@ export async function runPrivateHeadlessRuntime(
   } finally {
     process.removeListener("SIGINT", stop);
     process.removeListener("SIGTERM", stop);
-    try {
-      await runtime.close();
-    } finally {
-      clearRuntimeWorkspace(options.stateDirectory);
-    }
+    await runtime.close();
   }
 }
 

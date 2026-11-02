@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { recordRuntimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import { attachOrStartRuntime } from "./runtime-host.ts";
@@ -93,4 +94,17 @@ it("starts a replacement when a crashed runtime left its socket behind", async (
       RUNTIME,
     ),
   ).rejects.toThrowError(/^Runtime startup failed: /u);
+});
+
+it("reports a startup failure even when the failed runtime keeps running", async () => {
+  // A runtime whose failed startup leaves a helper alive, so it never exits on its own.
+  const lingering = join(root, "lingering-runtime.mjs");
+  writeFileSync(
+    lingering,
+    `setInterval(() => {}, 1000);
+process.send({ kind: "runtime-failed", message: "journal is locked by another owner" });`,
+  );
+  await expect(
+    attachOrStartRuntime(state, first, [], pathToFileURL(lingering)),
+  ).rejects.toThrowError("Runtime startup failed: journal is locked by another owner");
 });
