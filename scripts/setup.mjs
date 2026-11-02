@@ -21,8 +21,8 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MANIFEST_SHA256 = "7e80e86a3e5c49dee7d6354483b66091378ac66544159ce64fccde3d133793f6";
-const SOURCE_REVISION = "f6df35ac670029e1fa24c5c8d576c4361005d2b6";
+const MANIFEST_SHA256 = "a9641205f1ffd80fb9b4a4024b19c5b0bd7b460a0b826adbac7af593fa08e24d";
+const SOURCE_REVISION = "243654c7a63bca6c718724f2e60440f2ed19f748";
 const MATERIALIZED = new Set([
   "sytui",
   "@sytui/controllers",

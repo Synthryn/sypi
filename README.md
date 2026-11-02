@@ -126,8 +126,8 @@ separate contracts.
 
 Use Node.js 22.23.2 or newer in the Node 22 line, with SQLite 3.51.3. Prepare
 the SyTUI bundle pinned to source revision
-`f6df35ac670029e1fa24c5c8d576c4361005d2b6`, with manifest SHA-256
-`7e80e86a3e5c49dee7d6354483b66091378ac66544159ce64fccde3d133793f6`. Its
+`243654c7a63bca6c718724f2e60440f2ed19f748`, with manifest SHA-256
+`a9641205f1ffd80fb9b4a4024b19c5b0bd7b460a0b826adbac7af593fa08e24d`. Its
 darwin-arm64 native artifact SHA-256 is
 `0869a6dd3aa3e7f4d60e35350ee95059296d9b758815419e8a7a8158c036c45d`, with
 attestation SHA-256
