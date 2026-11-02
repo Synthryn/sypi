@@ -240,6 +240,11 @@ function fixture(
     return trace;
   }
   async function fill(name: string, value: string, phase = "edit profile draft") {
+    // The editor resolves its profile asynchronously; fields stay disabled until that settles.
+    await waitForEditor(
+      () => renderer.screen.queryByRole("textbox", { name })?.node?.state.disabled === false,
+      `${phase}: ${name} becomes editable`,
+    );
     const target = renderer.screen.getByRole("textbox", { name });
     const bounds = target.node?.bounds;
     const clicked = await renderer.user.clickTarget(target);
@@ -576,6 +581,12 @@ void test("sidebar whole profile actions serialize queued edits and never reopen
     });
     try {
       await f.renderer.user.idle();
+      await f.waitForEditor(
+        () =>
+          f.renderer.screen.queryByRole("textbox", { name: "Profile name" })?.node?.state
+            .disabled === false,
+        "Profile name becomes editable",
+      );
       await f.renderer.user.clickTarget(
         f.renderer.screen.getByRole("textbox", { name: "Profile name" }),
       );

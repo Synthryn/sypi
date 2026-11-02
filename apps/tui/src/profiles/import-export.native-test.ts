@@ -79,6 +79,8 @@ void test("sidebar portable preview discloses private layout omission", async ()
       });
       try {
         await renderer.user.idle();
+        await editor.source.whenIdle();
+        await renderer.user.idle();
         const bounds = renderer.screen.getByRole("button", { name: "Portable export preview" }).node
           ?.bounds;
         assert.ok(
