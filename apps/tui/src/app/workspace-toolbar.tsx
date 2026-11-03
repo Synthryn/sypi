@@ -77,7 +77,7 @@ export function WorkspaceToolbar({ view }: { view: WorkspaceToolbarView }): Reac
     applyPalette
       ? {
           semantics: { role: "button" as const, state: { selected: active } },
-          ...(active ? { className: "bold" } : {}),
+          className: active ? "bold rounded-none" : "rounded-none",
           style: {
             layout: BUTTON_LAYOUT,
             paint: active
@@ -96,7 +96,7 @@ export function WorkspaceToolbar({ view }: { view: WorkspaceToolbarView }): Reac
         }
       : {
           semantics: { role: "button" as const, state: { selected: active } },
-          className: active ? "fg-accent bold" : "fg-muted",
+          className: active ? "fg-accent bold rounded-none" : "fg-muted rounded-none",
           style: { layout: BUTTON_LAYOUT },
         };
   const selection = (
@@ -204,6 +204,7 @@ export function WorkspaceToolbar({ view }: { view: WorkspaceToolbarView }): Reac
         disabled={view.stopDisabled}
         {...(applyPalette
           ? {
+              className: "rounded-none",
               style: {
                 layout: BUTTON_LAYOUT,
                 paint: {
@@ -211,7 +212,7 @@ export function WorkspaceToolbar({ view }: { view: WorkspaceToolbarView }): Reac
                 },
               },
             }
-          : { className: "fg-muted", style: { layout: BUTTON_LAYOUT } })}
+          : { className: "fg-muted rounded-none", style: { layout: BUTTON_LAYOUT } })}
       >
         Stop
       </Button>

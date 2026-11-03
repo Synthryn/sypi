@@ -23,7 +23,6 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
       hasNewerHistory,
     } = model.read(columns, rows);
     if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
-    const buttonStyle = ONE_ROW_BUTTON.style;
     return (
       <Stack direction="column" gap={0} className="col overflow-clip">
         <Stack direction="row" gap={1} className="row">
@@ -77,7 +76,7 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             key={entry.id}
             label={`Expand result ${entry.title ?? entry.id}`}
             commandId={`transcript.result.${generation}.${entry.id}`}
-            style={buttonStyle}
+            {...ONE_ROW_BUTTON}
           />
         ))}
       </Stack>

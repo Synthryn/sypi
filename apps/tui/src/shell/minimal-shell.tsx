@@ -10,6 +10,7 @@ import {
   type PresentationPalette,
 } from "../presentation/select.ts";
 import type { RuntimeClientSnapshot } from "./shell.tsx";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 export interface MinimalShellState {
   readonly snapshot: RuntimeClientSnapshot;
@@ -141,7 +142,7 @@ export function createMinimalShell(
             id={contextDetailsInvoker}
             label="Runtime context details"
             commandId="session.context.details"
-            style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+            {...ONE_ROW_BUTTON}
           >
             context
           </Button>
@@ -178,6 +179,7 @@ export function createMinimalShell(
               />
               {snapshot.queue.paused ? (
                 <Button
+                  className="rounded-none"
                   style={queueLine}
                   label="Resume queue"
                   commandId="queue.continue"
@@ -186,6 +188,7 @@ export function createMinimalShell(
               ) : null}
               {columns < 60 ? (
                 <Button
+                  className="rounded-none"
                   style={queueLine}
                   label={state.queueExpanded ? "Collapse queue" : "Expand queue"}
                   commandId="queue.expand"
@@ -194,6 +197,7 @@ export function createMinimalShell(
               {state.queueError ? <Text style={queueLine} text={state.queueError} /> : null}
               {queueRows.some((row) => row.state === "running") ? (
                 <Button
+                  className="rounded-none"
                   style={queueLine}
                   label="Stop and continue queue"
                   commandId="workspace.stop-continue-pointer"
@@ -227,6 +231,7 @@ export function createMinimalShell(
                           ))}
                         {row.state === "queued" || row.state === "suspended" ? (
                           <Button
+                            className="rounded-none"
                             style={queueLine}
                             label={`Remove ${index + 1}`}
                             commandId={`queue.remove.${key}`}
@@ -235,6 +240,7 @@ export function createMinimalShell(
                         ) : null}
                         {row.state === "suspended" ? (
                           <Button
+                            className="rounded-none"
                             style={queueLine}
                             label={`Resume ${index + 1}`}
                             commandId={`queue.resume.${key}`}

@@ -38,6 +38,7 @@ import type { PrivateRuntimeSnapshot } from "../../../../packages/runtime/src/se
 import { selectSidebarModules } from "./sidebar-layout.ts";
 import { resolveWorkspaceRails } from "./workspace-rails.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { StatusIcon } from "../presentation/status-icon.tsx";
 import { createReactBridge } from "../presentation/react-bridge.tsx";
 import { createPresentationStore } from "../presentation/react-store.ts";
@@ -422,7 +423,7 @@ export function createRuntimeClientShell(
         id={contextDetailsInvoker}
         label="Runtime context details"
         commandId="session.context.details"
-        style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+        {...ONE_ROW_BUTTON}
       />
     );
     const contextModule = runtimeModule?.effectiveVisible ? (
@@ -568,6 +569,7 @@ export function createRuntimeClientShell(
           />
           {current.queue.paused ? (
             <Button
+              className="rounded-none"
               style={queueLine}
               label="Resume queue"
               commandId="queue.continue"
@@ -576,6 +578,7 @@ export function createRuntimeClientShell(
           ) : null}
           {columns < 60 ? (
             <Button
+              className="rounded-none"
               style={queueLine}
               label={queueExpanded ? "Collapse queue" : "Expand queue"}
               commandId="queue.expand"
@@ -584,6 +587,7 @@ export function createRuntimeClientShell(
           {queueError ? <Text style={queueLine} text={queueError} /> : null}
           {queueRows.some((row) => row.state === "running") ? (
             <Button
+              className="rounded-none"
               style={queueLine}
               label="Stop and continue queue"
               commandId="workspace.stop-continue-pointer"
@@ -616,6 +620,7 @@ export function createRuntimeClientShell(
                       ))}
                     {row.state === "queued" || row.state === "suspended" ? (
                       <Button
+                        className="rounded-none"
                         style={queueLine}
                         label={`Remove ${index + 1}`}
                         commandId={`queue.remove.${key}`}
@@ -624,6 +629,7 @@ export function createRuntimeClientShell(
                     ) : null}
                     {row.state === "suspended" ? (
                       <Button
+                        className="rounded-none"
                         style={queueLine}
                         label={`Resume ${index + 1}`}
                         commandId={`queue.resume.${key}`}
