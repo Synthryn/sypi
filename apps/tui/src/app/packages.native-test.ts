@@ -10,6 +10,7 @@ import { connectPrivateLocalService } from "../../../../packages/client/src/loca
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import { portableContributionMode } from "../../../../packages/runtime/src/plugins/runtime.ts";
+import { withDeadline } from "../../../../tests/helpers/deadline.ts";
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
@@ -77,7 +78,9 @@ for (const presentationMode of ["full", "minimal"] as const) {
               ),
           },
           requestResync: (reason) => {
-            throw new Error(reason);
+            // Publishing a workflow changes the retained plugin history; the host asks for a
+            // session refresh, which the test does not serve.
+            if (reason !== "plugin-history-changed") throw new Error(reason);
           },
           sendFrame: async () => {
             modelSubmissions++;
@@ -92,7 +95,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
           assert.equal(renderer.dispose().ok, true);
           workspace.source.dispose();
         };
-        await subscribed;
+        await withDeadline(subscribed, 10000, "contribution subscription");
         await renderer.user.idle();
         for (const name of ["goal", "plan"]) {
           expectedText = `${name} from composer`;
@@ -113,7 +116,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
               .ok,
             true,
           );
-          await publication;
+          await withDeadline(publication, 10000, `${name} publication`);
           await renderer.user.idle();
           assert.ok(
             renderer.screen.captureText().includes(expectedText),

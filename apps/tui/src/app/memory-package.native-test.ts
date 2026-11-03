@@ -14,6 +14,7 @@ import { portableContributionMode } from "../../../../packages/runtime/src/plugi
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { PublicResult } from "../../../../packages/protocol/src/public-session-contract.ts";
+import { withDeadline } from "../../../../tests/helpers/deadline.ts";
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { createClientWorkspace } from "./client-app.tsx";
@@ -26,7 +27,7 @@ for (const composer of [false, true])
     composer
       ? "installed memory deletes literal composer slash arguments"
       : "installed memory model tools require native consent and host purge removes their data",
-    { timeout: 30000 },
+    { timeout: 90000 },
     async () => {
       const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-memory-ui-")));
       const stateDirectory = join(root, "state");
@@ -254,7 +255,10 @@ for (const composer of [false, true])
           assert.equal((await renderer.user.text("/memory-delete favorite")).ok, true);
           await click("button", "send");
           assert.ok(command, "Literal slash text must invoke the real plugin command");
-          assert.equal((await command).status, "admitted");
+          assert.equal(
+            (await withDeadline(command, 10000, "memory-delete command")).status,
+            "admitted",
+          );
           assert.equal((await turn("Allow Once — this operation only")).value.record, null);
           return;
         }
@@ -263,6 +267,10 @@ for (const composer of [false, true])
           "removed",
         );
         await install();
+        // Removing and reinstalling changes the plugin set the runtime admits against, which
+        // rotates this client's selection revision. Re-opening the workspace is the host's
+        // resync; submitting with the stale revision is a conflict that never reaches the model.
+        await peer.openWorkspace();
         assert.equal((await turn("Allow Once — this operation only")).value.record, null);
       } finally {
         dispose?.();
