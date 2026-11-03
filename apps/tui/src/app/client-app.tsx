@@ -1524,8 +1524,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     for (const [id, action] of profileActionBases) registerProfileAction(id, action);
   }
   const globalSearchInvokerId = "workspace.global-search.invoker";
-  // The decision node last given focus; see focusNewDecision.
-  let focusedDecisionNodeId: string | null = null;
   const approvalView = createFileApprovalView(
     { approval, status: approvalStatus, pendingDecision: approvalPending },
     {
@@ -3426,14 +3424,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       status: displayAppearanceText(approvalStatus, currentPalette()?.textDisplay),
       pendingDecision: approvalPending || !transportAvailable,
     });
-    focusNewDecision();
-  }
-
-  // A newly pending decision takes focus (on Deny) so Enter never acts on another control.
-  function focusNewDecision(): void {
-    const nodeId = commandApprovalView.decisionFocusNodeId() ?? approvalView.decisionFocusNodeId();
-    if (nodeId !== null && nodeId !== focusedDecisionNodeId) options.requestFocus?.(nodeId);
-    focusedDecisionNodeId = nodeId;
   }
 
   function commandStopStatus(): string {
@@ -3472,7 +3462,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     } finally {
       refreshingCommandView = false;
     }
-    focusNewDecision();
   }
 
   function continuedProfileLabel(profileId: string): string {
