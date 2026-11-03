@@ -172,12 +172,21 @@ const sameIdentity = (left: EventHistoryIdentity, right: EventHistoryIdentity) =
   left.historyId === right.historyId &&
   left.sessionId === right.sessionId;
 function displayLine(text: string, columns: number) {
-  const lines = wrapRichTextLines(createRichTextModel([{ text }]), Math.max(1, columns - 1));
-  const truncated = lines.length > 1;
-  return {
-    text: `${lines[0]?.text ?? ""}${truncated ? "…" : ""}`,
-    truncated,
-  };
+  const width = Math.max(1, columns - 1);
+  const fits = (candidate: string) =>
+    wrapRichTextLines(createRichTextModel([{ text: candidate }]), width).length <= 1;
+  if (fits(text)) return { text, truncated: false };
+  // Word wrapping moves an overlong identifier to the next row and would leave only its label;
+  // keep the longest code-point prefix that still occupies one row so the identity stays visible.
+  const characters = Array.from(text);
+  let low = 0;
+  let high = characters.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(characters.slice(0, middle).join(""))) low = middle;
+    else high = middle - 1;
+  }
+  return { text: `${characters.slice(0, low).join("")}…`, truncated: true };
 }
 const rowStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
 
