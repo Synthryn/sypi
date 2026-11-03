@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
@@ -40,7 +39,8 @@ for (const presentationMode of ["full", "minimal"] as const) {
       { timeout: 15000 },
       async () => {
         if (presentationMode === "minimal") await prepareMinimalPresentation();
-        const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugin-consent-ui-")));
+        // The default macOS TMPDIR overflows the private socket path limit.
+        const root = realpathSync(mkdtempSync(join("/tmp", "sypi-plugin-consent-ui-")));
         const stateDirectory = join(root, "state");
         const workspaceDirectory = join(root, "workspace");
         mkdirSync(stateDirectory, { mode: 0o700 });
