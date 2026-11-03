@@ -3,7 +3,7 @@ import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { UIActionContext } from "sytui";
 import type { ReactNode } from "react";
-import { Button, Input, NativeSource, RichText, ScrollArea, Stack, Text } from "@sytui/react";
+import { Button, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
 import { TextInputController, createActionBinding, cx } from "sytui/ui";
 import {
   PrivateRuntimeRpcError,
@@ -650,7 +650,7 @@ export function createOnboarding(options: {
           {button("Jump right in", () => finish(true))}
           {status ? paragraph(status) : null}
           {packagePage ? (
-            <NativeSource source={packagePage.source} />
+            <packagePage.source.Component />
           ) : browser ? (
             <browser.source.Component />
           ) : null}

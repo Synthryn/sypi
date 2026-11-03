@@ -1,25 +1,14 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
+import { Button, Dialog, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
+import type { UIActionContext, UIElement } from "sytui";
+import { TextInputController, createActionBinding } from "sytui/ui";
 import {
-  createAppSource,
-  createControllerSource,
-  createInputRef,
-  type SytuiControllerSource,
-  type UIActionContext,
-} from "sytui";
-import {
-  Button,
-  Dialog,
-  Input,
-  RichText,
-  ScrollArea,
-  Stack,
-  Text,
-  TextInputController,
-  createActionBinding,
-} from "sytui/ui";
+  createControlledReactView,
+  type ControlledReactViewSource,
+} from "../presentation/react-bridge.tsx";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
 import type {
@@ -41,7 +30,7 @@ import { disclosure, registryDisclosure, requestDisclosure } from "./impact.tsx"
 
 type Action = (context?: UIActionContext) => void | Promise<void>;
 export interface PluginsPage {
-  readonly source: SytuiControllerSource<null>;
+  readonly source: ControlledReactViewSource;
   readonly actions: Record<string, Action>;
   readonly getActionOrigins: () => readonly { commandId: string; nodeId: string }[];
   readonly refresh: () => Promise<void>;
@@ -66,13 +55,9 @@ export function createPluginsPage(options: {
     : readBundledPackageCatalog();
   let browsing = options.initialView === "browse";
   let catalogSelection: CatalogEntry | undefined;
-  const pathRef = createInputRef(path);
   const destinationId = new TextInputController({ maxLength: 128 });
   const destinationUrl = new TextInputController({ maxLength: 4096 });
   const credentialReference = new TextInputController({ maxLength: 128 });
-  const destinationIdRef = createInputRef(destinationId);
-  const destinationUrlRef = createInputRef(destinationUrl);
-  const credentialReferenceRef = createInputRef(credentialReference);
   let destinationsOpen = false;
   let destinations: readonly NetworkDestination[] = [];
   let destinationMethod: NetworkDestination["method"] = "POST";
@@ -127,6 +112,7 @@ export function createPluginsPage(options: {
     bind(command, callback);
     return (
       <Button
+        key={identity}
         id={id(identity)}
         commandId={command}
         label={label}
@@ -141,7 +127,7 @@ export function createPluginsPage(options: {
     if (busy || !available()) return;
     busy = true;
     const token = ++epoch;
-    app.invalidate();
+    source.invalidate();
     try {
       await operation();
     } catch {
@@ -155,7 +141,7 @@ export function createPluginsPage(options: {
     } finally {
       if (!disposed && token === epoch) {
         busy = false;
-        app.invalidate();
+        source.invalidate();
       }
     }
   }
@@ -167,10 +153,32 @@ export function createPluginsPage(options: {
     selected = Math.min(selected, Math.max(0, result.packages.length - 1));
     status = "Installed packages loaded";
   }
-  const app = createAppSource({
+  const source = createControlledReactView({
     initialState: null,
+    controllers: { path, destinationId, destinationUrl, credentialReference },
+    // The resolved tree is the only place the controls' scene node ids appear.
+    observe: (tree: UIElement) => {
+      const nextOrigins: { commandId: string; nodeId: string }[] = [];
+      function visit(node: UIElement): void {
+        const bindings = node.props["bindings"];
+        if (Array.isArray(bindings))
+          for (const actionBinding of bindings) {
+            if (
+              actionBinding &&
+              typeof actionBinding === "object" &&
+              "commandId" in actionBinding &&
+              typeof actionBinding.commandId === "string"
+            )
+              for (const nodeId of collectSceneNodeIds({ ...node, children: [] }))
+                nextOrigins.push({ commandId: actionBinding.commandId, nodeId });
+          }
+        for (const child of node.children) visit(child);
+      }
+      visit(tree);
+      origins = nextOrigins;
+    },
     render: (_state, context) => {
-      const columns = context?.viewport.columns ?? 80;
+      const columns = context.viewport.columns;
       const item = browsing ? undefined : installed?.packages[selected];
       const displayedReview = review;
       const binding = review?.binding ?? item?.binding;
@@ -182,9 +190,7 @@ export function createPluginsPage(options: {
         : 1;
       const detailRows = Math.max(
         1,
-        (context?.viewport.rows ?? 24) -
-          (review ? 17 : item ? 25 : 14) -
-          Math.max(0, labelRows - 1),
+        context.viewport.rows - (review ? 17 : item ? 25 : 14) - Math.max(0, labelRows - 1),
       );
       const details =
         binding && manifest
@@ -278,13 +284,11 @@ export function createPluginsPage(options: {
               } catch {
                 status = "Refresh failed";
               }
-              app.invalidate();
+              source.invalidate();
             },
             false,
           )}
-          {pathRef.attach(
-            <Input label="Local .tgz path" controller={path} disabled={busy || !available()} />,
-          )}
+          <Input label="Local .tgz path" controller={path} disabled={busy || !available()} />
           {button(
             "plugins.review",
             "Review local .tgz / update",
@@ -362,7 +366,7 @@ export function createPluginsPage(options: {
           {review
             ? button("plugins.reject", "Discard review", () => {
                 review = undefined;
-                app.invalidate();
+                source.invalidate();
               })
             : null}
           {!review && item ? (
@@ -380,7 +384,7 @@ export function createPluginsPage(options: {
                           mode === "drain"
                             ? "Draining old work"
                             : "Old work cancellation requested";
-                        app.invalidate();
+                        source.invalidate();
                         try {
                           installed = await options.peer.settlePluginUpdate(
                             item.binding.manifest.identity.origin,
@@ -395,7 +399,7 @@ export function createPluginsPage(options: {
                           status = "Update control failed; Refresh to reconcile";
                         } finally {
                           updateControlBusy = false;
-                          app.invalidate();
+                          source.invalidate();
                         }
                       },
                       updateControlBusy,
@@ -405,7 +409,7 @@ export function createPluginsPage(options: {
               ) : null}
               {button("plugins.scope", `Edit scope: ${scope}`, () => {
                 scope = scope === "project" ? "global" : scope === "global" ? "profile" : "project";
-                app.invalidate();
+                source.invalidate();
               })}
               {([true, false, null] as const).map((enabled) =>
                 button(
@@ -426,7 +430,7 @@ export function createPluginsPage(options: {
               {button("plugins.remove-mode", `Removal mode: ${removalMode}`, () => {
                 removalMode = removalMode === "drain" ? "cancel" : "drain";
                 removalConfirmation = undefined;
-                app.invalidate();
+                source.invalidate();
               })}
               <Text
                 text={
@@ -447,7 +451,7 @@ export function createPluginsPage(options: {
                     if (removalConfirmation !== choice) {
                       removalConfirmation = choice;
                       offset = 0;
-                      app.invalidate();
+                      source.invalidate();
                       return;
                     }
                     return run(async () => {
@@ -493,7 +497,7 @@ export function createPluginsPage(options: {
             layout: {
               padding: 0,
               gap: 0,
-              height: { kind: "cells", value: Math.max(1, (context?.viewport.rows ?? 24) - 2) },
+              height: { kind: "cells", value: Math.max(1, context.viewport.rows - 2) },
               width: { kind: "cells", value: Math.max(1, columns - 2) },
             },
           }}
@@ -507,7 +511,7 @@ export function createPluginsPage(options: {
             gap={0}
             style={{
               layout: {
-                height: { kind: "cells", value: Math.max(1, (context?.viewport.rows ?? 24) - 4) },
+                height: { kind: "cells", value: Math.max(1, context.viewport.rows - 4) },
                 minHeight: 0,
                 overflow: "clip",
               },
@@ -523,7 +527,7 @@ export function createPluginsPage(options: {
                   status = browsing
                     ? `Bundled catalog revision ${catalog.revision} · No account · No network fetch`
                     : "Installed packages";
-                  app.invalidate();
+                  source.invalidate();
                 })
               : null}
             {destinationsOpen ? (
@@ -537,25 +541,19 @@ export function createPluginsPage(options: {
                   separately trusted third-party integrations; never reuse AI-provider keys for
                   another service.
                 </Text>
-                {destinationIdRef.attach(
-                  <Input label="Destination id" controller={destinationId} disabled={busy} />,
-                )}
-                {destinationUrlRef.attach(
-                  <Input label="Destination URL" controller={destinationUrl} disabled={busy} />,
-                )}
-                {credentialReferenceRef.attach(
-                  <Input
-                    label="Credential reference (optional)"
-                    controller={credentialReference}
-                    disabled={busy}
-                  />,
-                )}
+                <Input label="Destination id" controller={destinationId} disabled={busy} />
+                <Input label="Destination URL" controller={destinationUrl} disabled={busy} />
+                <Input
+                  label="Credential reference (optional)"
+                  controller={credentialReference}
+                  disabled={busy}
+                />
                 {button(
                   "destinations.method",
                   `Method: ${destinationMethod}`,
                   () => {
                     destinationMethod = destinationMethod === "POST" ? "GET" : "POST";
-                    app.invalidate();
+                    source.invalidate();
                   },
                   busy,
                 )}
@@ -565,7 +563,7 @@ export function createPluginsPage(options: {
                   () => {
                     allowPrivateAddresses = !allowPrivateAddresses;
                     if (!allowPrivateAddresses) loopbackDevelopment = false;
-                    app.invalidate();
+                    source.invalidate();
                   },
                 )}
                 {button(
@@ -574,7 +572,7 @@ export function createPluginsPage(options: {
                   () => {
                     loopbackDevelopment = !loopbackDevelopment;
                     if (loopbackDevelopment) allowPrivateAddresses = true;
-                    app.invalidate();
+                    source.invalidate();
                   },
                 )}
                 {button(
@@ -618,7 +616,7 @@ export function createPluginsPage(options: {
                 )}
                 {button("destinations.back", "Back to plugins", () => {
                   destinationsOpen = false;
-                  app.invalidate();
+                  source.invalidate();
                 })}
                 <ScrollArea
                   followEnd={false}
@@ -630,13 +628,13 @@ export function createPluginsPage(options: {
                     layout: {
                       height: {
                         kind: "cells",
-                        value: Math.max(1, (context?.viewport.rows ?? 24) - 19),
+                        value: Math.max(1, context.viewport.rows - 19),
                       },
                     },
                   }}
                 >
                   {destinations.map((destination, index) => (
-                    <Stack direction="column" gap={0}>
+                    <Stack key={index} direction="column" gap={0}>
                       {button(`destinations.edit.${index}`, `Edit ${destination.id}`, () => {
                         destinationId.setValue(destination.id);
                         destinationUrl.setValue(destination.url);
@@ -644,7 +642,7 @@ export function createPluginsPage(options: {
                         destinationMethod = destination.method;
                         allowPrivateAddresses = destination.allowPrivateAddresses;
                         loopbackDevelopment = destination.loopbackDevelopment;
-                        app.invalidate();
+                        source.invalidate();
                       })}
                       <Text>{`id: ${destination.id}; revision: ${destination.revision}`}</Text>
                     </Stack>
@@ -703,7 +701,7 @@ export function createPluginsPage(options: {
                             review = undefined;
                             offset = 0;
                             status = `Selected ${entry.id}; choose a local .tgz and review`;
-                            app.invalidate();
+                            source.invalidate();
                           },
                         ),
                       )
@@ -717,7 +715,7 @@ export function createPluginsPage(options: {
                             selected = index;
                             removalConfirmation = undefined;
                             offset = 0;
-                            app.invalidate();
+                            source.invalidate();
                           },
                         ),
                       )
@@ -749,33 +747,11 @@ export function createPluginsPage(options: {
       ] as const) {
         bind(`plugins.scroll${key}`, () => {
           offset = key === ".Home" ? 0 : Math.max(0, offset + delta);
-          app.invalidate();
+          source.invalidate();
         });
       }
-      const nextOrigins: { commandId: string; nodeId: string }[] = [];
-      function visit(node: typeof rendered): void {
-        const bindings = node.props["bindings"];
-        if (Array.isArray(bindings))
-          for (const actionBinding of bindings) {
-            if (
-              actionBinding &&
-              typeof actionBinding === "object" &&
-              "commandId" in actionBinding &&
-              typeof actionBinding.commandId === "string"
-            )
-              for (const nodeId of collectSceneNodeIds({ ...node, children: [] }))
-                nextOrigins.push({ commandId: actionBinding.commandId, nodeId });
-          }
-        for (const child of node.children) visit(child);
-      }
-      visit(rendered);
-      origins = nextOrigins;
       return rendered;
     },
-  });
-  const source = createControllerSource({
-    source: app,
-    controllers: { path, destinationId, destinationUrl, credentialReference },
   });
   let observedPath = path.snapshot.value;
   const unsubscribe = path.subscribe(() => {
@@ -785,10 +761,10 @@ export function createPluginsPage(options: {
       observedPath = path.snapshot.value;
       review = undefined;
     }
-    app.invalidate();
+    source.invalidate();
   });
   const destinationSubscriptions = [destinationId, destinationUrl, credentialReference].map(
-    (controller) => controller.subscribe(() => app.invalidate()),
+    (controller) => controller.subscribe(() => source.invalidate()),
   );
   return {
     source,
