@@ -1,13 +1,11 @@
 /** @jsxImportSource @sytui/react */
 import type { ReactNode } from "react";
 import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
-import { renderReactLayout } from "../presentation/react-compat.ts";
 import {
-  createAppSource,
-  createControllerSource,
-  type UIActionContext,
-  type SytuiControllerSource,
-} from "sytui";
+  createControlledReactView,
+  type ControlledReactViewSource,
+} from "../presentation/react-bridge.tsx";
+import type { UIActionContext } from "sytui";
 import {
   ListController,
   TextInputController,
@@ -144,7 +142,7 @@ export interface RecordedLibrarySelection {
 }
 
 export interface RecordedSessionLibrary {
-  readonly source: SytuiControllerSource<null>;
+  readonly source: ControlledReactViewSource;
   readonly actions: RecordedLibraryActions;
   openSelection(selection: RecordedLibrarySelection): Promise<void>;
   updateContext(context: RecordedLibraryContext, peer: RecordedSessionPeer | undefined): void;
@@ -247,7 +245,7 @@ export function createRecordedSessionLibrary(
     const instance = bulk;
     bulk = undefined;
     instance?.dispose();
-    if (!disposed) appSource.invalidate();
+    if (!disposed) source.invalidate();
   }
   function forwardBulk(command: string, action: UIActionContext | undefined) {
     if (!action || !bulk || disposed || closed) return;
@@ -262,7 +260,7 @@ export function createRecordedSessionLibrary(
     filtersEntryId = allocateNodeId();
     filtersEntryOrigins = [];
     instance?.dispose();
-    if (!disposed) appSource.invalidate();
+    if (!disposed) source.invalidate();
   }
   function forwardFilters(command: string, action: UIActionContext | undefined) {
     if (!action) return;
@@ -278,7 +276,7 @@ export function createRecordedSessionLibrary(
     searchEntryId = allocateNodeId();
     searchEntryOrigins = [];
     instance?.dispose();
-    if (!disposed) appSource.invalidate();
+    if (!disposed) source.invalidate();
   }
   function forwardSearch(command: string, action: UIActionContext | undefined) {
     if (!action) return;
@@ -295,7 +293,7 @@ export function createRecordedSessionLibrary(
     admissionEntryId = allocateNodeId();
     admissionEntryOrigins = [];
     instance?.dispose();
-    if (!disposed) appSource.invalidate();
+    if (!disposed) source.invalidate();
   }
   function closeMessages() {
     unsubscribeMessages?.();
@@ -306,7 +304,7 @@ export function createRecordedSessionLibrary(
     entryId = allocateNodeId();
     entryOrigins = [];
     instance?.dispose();
-    if (!disposed) appSource.invalidate();
+    if (!disposed) source.invalidate();
   }
   function forwardMessages(
     command: keyof ReturnType<typeof createRecordedMessagesViewer>["actions"],
@@ -430,7 +428,7 @@ export function createRecordedSessionLibrary(
       visibleRows.map(({ id, row }) => ({ id, label: titleLabel(row) })),
       { activeId: null, selectedIds: [] },
     );
-    appSource.invalidate();
+    source.invalidate();
   }
   function loadName(): void {
     if (!metadataRow) return;
@@ -495,7 +493,7 @@ export function createRecordedSessionLibrary(
       });
     } catch {
       status = "Invalid name · use at most512 UTF-8 bytes without control characters";
-      appSource.invalidate();
+      source.invalidate();
       return;
     }
     const expectedRevision =
@@ -507,7 +505,7 @@ export function createRecordedSessionLibrary(
     const request = ++revision;
     metadataBusy = true;
     status = "Saving session preferences";
-    appSource.invalidate();
+    source.invalidate();
     try {
       const result = await requestPeer.updateSessionMetadata(
         target.row.identity.sessionId,
@@ -541,7 +539,7 @@ export function createRecordedSessionLibrary(
     } finally {
       if (metadataCurrent(target.context, request, target.row.identity)) {
         metadataBusy = false;
-        appSource.invalidate();
+        source.invalidate();
       }
     }
   }
@@ -553,7 +551,7 @@ export function createRecordedSessionLibrary(
     const request = ++revision;
     metadataBusy = true;
     status = "Reading current session preferences";
-    appSource.invalidate();
+    source.invalidate();
     try {
       const metadata = await requestPeer.getSessionMetadata(target.row.identity.sessionId);
       if (!metadataCurrent(target.context, request, target.row.identity)) return;
@@ -573,25 +571,22 @@ export function createRecordedSessionLibrary(
     } finally {
       if (metadataCurrent(target.context, request, target.row.identity)) {
         metadataBusy = false;
-        appSource.invalidate();
+        source.invalidate();
       }
     }
   }
-  const appSource = createAppSource({
+  // Which surface the latest render chose decides what the tree it produced says about entry origins.
+  let frame: "main" | "elsewhere" = "elsewhere";
+  let frameHasSelection = false;
+  const source = createControlledReactView({
     initialState: null,
+    controllers: { filter, selection, nameInput },
     render: (_state, renderContext) => {
-      if (bulk) return bulk.source.render(bulk.source.getSnapshot(), renderContext);
-      if (sessionFilters) {
-        return sessionFilters.source.render(sessionFilters.source.getSnapshot(), renderContext);
-      }
-      if (messageSearch) {
-        return messageSearch.source.render(messageSearch.source.getSnapshot(), renderContext);
-      }
-      if (messages) return messages.source.render(messages.source.getSnapshot(), renderContext);
-      if (admissions)
-        return admissions.source.render(admissions.source.getSnapshot(), renderContext);
-      const columns = renderContext?.viewport.columns ?? 80;
-      const rows = renderContext?.viewport.rows ?? 24;
+      frame = "elsewhere";
+      const nested = bulk ?? sessionFilters ?? messageSearch ?? messages ?? admissions;
+      if (nested) return <nested.source.Component viewport={renderContext.viewport} />;
+      const columns = renderContext.viewport.columns;
+      const rows = renderContext.viewport.rows;
       if (metadataRow) {
         const row = metadataRow;
         const key = nameKey(row.identity);
@@ -618,7 +613,7 @@ export function createRecordedSessionLibrary(
         publishedMetadata = { row, context: { ...context }, ids: metadataControls.ids, draft };
         const blocked = metadataBusy || metadataMissing || state.pending.has(key) || !available();
         const stale = draft !== undefined && draft.baseline.revision !== row.metadata.revision;
-        return renderReactLayout(
+        return (
           <Stack direction="column" gap={0} className="grow min-h-0">
             <Text text="Session details" className="bold" style={rowStyle} />
             <Text
@@ -717,8 +712,7 @@ export function createRecordedSessionLibrary(
                 Close
               </Button>
             </Stack>
-          </Stack>,
-          {},
+          </Stack>
         );
       }
       publishedMetadata = undefined;
@@ -810,7 +804,7 @@ export function createRecordedSessionLibrary(
         admissionEntryOrigins = [];
         searchEntryOrigins = [];
         filtersEntryOrigins = [];
-        return renderReactLayout(
+        return (
           <Stack direction="column" gap={0} className="grow min-h-0">
             <Text text="Recorded session identities" className="bold" style={rowStyle} />
             <Text
@@ -820,8 +814,7 @@ export function createRecordedSessionLibrary(
             <Button label="Close" commandId="library.close" style={rowStyle}>
               Close
             </Button>
-          </Stack>,
-          {},
+          </Stack>
         );
       }
       const readButton = (
@@ -861,7 +854,9 @@ export function createRecordedSessionLibrary(
           {columns < 80 ? "Filters" : "Filter recorded sessions"}
         </Button>
       );
-      const root = renderReactLayout(
+      frame = "main";
+      frameHasSelection = hasSelection;
+      return (
         <Stack direction="column" gap={0} className="grow min-h-0">
           {columns < 60 ? (
             // Narrow terminals keep both entry buttons visible below the title.
@@ -1238,13 +1233,15 @@ export function createRecordedSessionLibrary(
               ) : null}
             </>
           ) : null}
-        </Stack>,
-        {},
+        </Stack>
       );
+    },
+    observe: (root) => {
+      if (frame !== "main") return;
       const committed = collectSceneNodeIds(root);
-      entryOrigins = hasSelection && committed.has(entryId) ? [entryId] : [];
+      entryOrigins = frameHasSelection && committed.has(entryId) ? [entryId] : [];
       admissionEntryOrigins =
-        hasSelection && committed.has(admissionEntryId) ? [admissionEntryId] : [];
+        frameHasSelection && committed.has(admissionEntryId) ? [admissionEntryId] : [];
       searchEntryOrigins =
         !disposed && !closed && context.connected && committed.has(searchEntryId)
           ? [searchEntryId]
@@ -1253,12 +1250,7 @@ export function createRecordedSessionLibrary(
         !disposed && !closed && context.connected && committed.has(filtersEntryId)
           ? [filtersEntryId]
           : [];
-      return root;
     },
-  });
-  const source = createControllerSource({
-    controllers: { filter, selection, nameInput },
-    source: appSource,
   });
   let filterValue = filter.snapshot.value;
   const unsubscribe = filter.subscribe(() => {
@@ -1286,7 +1278,7 @@ export function createRecordedSessionLibrary(
       state.names.delete(key);
     else if (text !== (metadataRow.metadata.title ?? "") || previousDraft)
       state.names.set(key, { text, baseline: previousDraft?.baseline ?? metadataRow.metadata });
-    appSource.invalidate();
+    source.invalidate();
   });
   function clearPreview() {
     closeAdmissions();
@@ -1331,11 +1323,11 @@ export function createRecordedSessionLibrary(
     });
     const requestRevision = ++previewRevision;
     recordedReply = { kind: "pending", request };
-    appSource.invalidate();
+    source.invalidate();
     const preview = request.peer.previewRecordedReply;
     if (!preview) {
       recordedReply = { kind: "unsupported", request };
-      appSource.invalidate();
+      source.invalidate();
       return;
     }
     void Promise.resolve()
@@ -1350,13 +1342,13 @@ export function createRecordedSessionLibrary(
           parsed && sameIdentity(parsed.identity, request.identity)
             ? { kind: "result", request, value: parsed }
             : { kind: "invalid", request };
-        appSource.invalidate();
+        source.invalidate();
         return;
       })
       .catch(() => {
         if (!isCurrentPreview(request, requestRevision)) return;
         recordedReply = { kind: "error", request };
-        appSource.invalidate();
+        source.invalidate();
       });
   }
   async function read(target: string | undefined, history: (string | undefined)[]) {
@@ -1377,7 +1369,7 @@ export function createRecordedSessionLibrary(
     loading = true;
     clearPreview();
     selected = undefined;
-    appSource.invalidate();
+    source.invalidate();
     try {
       const result = await requestPeer.pageSessionCatalog(query, target);
       if (request !== revision || !available()) return;
@@ -1450,7 +1442,7 @@ export function createRecordedSessionLibrary(
     }
     if (!available() || loading || messages) return;
     dispatchControllerAction(selection, action, { commandId });
-    appSource.invalidate();
+    source.invalidate();
   }
   return {
     source,
@@ -1489,7 +1481,7 @@ export function createRecordedSessionLibrary(
       if (!row) {
         status =
           "Selected saved session is no longer on this result page; choose a current record.";
-        appSource.invalidate();
+        source.invalidate();
         return;
       }
       selected = row.identity;
@@ -1497,7 +1489,7 @@ export function createRecordedSessionLibrary(
         visibleRows.map(({ id, row: entry }) => ({ id, label: titleLabel(entry) })),
         { activeId: row.id, selectedIds: [row.id] },
       );
-      appSource.invalidate();
+      source.invalidate();
     },
     actions: {
       ...bulkActions,
@@ -1534,8 +1526,8 @@ export function createRecordedSessionLibrary(
           },
         });
         bulk = instance;
-        unsubscribeBulk = instance.source.subscribe(() => appSource.invalidate());
-        appSource.invalidate();
+        unsubscribeBulk = instance.source.subscribe(() => source.invalidate());
+        source.invalidate();
       },
       "library.details": () => {
         if (!available() || loading || bulk || !selected) return;
@@ -1549,7 +1541,7 @@ export function createRecordedSessionLibrary(
           ? "Unconfirmed change · Read back details before another change"
           : "Session preference draft · Save name is explicit";
         loadName();
-        appSource.invalidate();
+        source.invalidate();
       },
       "library.metadata.save": (action) => changeMetadata(action, "save"),
       "library.metadata.pin": (action) => changeMetadata(action, "pin"),
@@ -1560,7 +1552,7 @@ export function createRecordedSessionLibrary(
         if (!target) return;
         state.names.delete(nameKey(target.row.identity));
         loadName();
-        appSource.invalidate();
+        source.invalidate();
       },
       "library.metadata.rebase": (action) => {
         const target = metadataTarget(action, "rebase");
@@ -1570,7 +1562,7 @@ export function createRecordedSessionLibrary(
           baseline: target.row.metadata,
         });
         status = "Name draft retained against displayed current revision; Save remains explicit";
-        appSource.invalidate();
+        source.invalidate();
       },
       "library.metadata.back": async () => {
         metadataRow = undefined;
@@ -1580,7 +1572,7 @@ export function createRecordedSessionLibrary(
         if (metadataTouched) {
           metadataTouched = false;
           await read(undefined, []);
-        } else appSource.invalidate();
+        } else source.invalidate();
       },
       "library.query.profile": () =>
         changeQuery({ ...query, profileId: query.profileId === null ? context.profileId : null }),
@@ -1638,8 +1630,8 @@ export function createRecordedSessionLibrary(
           closeSessionFilters,
         );
         sessionFilters = instance;
-        unsubscribeSessionFilters = instance.source.subscribe(() => appSource.invalidate());
-        appSource.invalidate();
+        unsubscribeSessionFilters = instance.source.subscribe(() => source.invalidate());
+        source.invalidate();
       },
       "library.message-search": (action: UIActionContext | undefined) => {
         if (
@@ -1677,8 +1669,8 @@ export function createRecordedSessionLibrary(
           closeMessageSearch,
         );
         messageSearch = instance;
-        unsubscribeMessageSearch = instance.source.subscribe(() => appSource.invalidate());
-        appSource.invalidate();
+        unsubscribeMessageSearch = instance.source.subscribe(() => source.invalidate());
+        source.invalidate();
       },
       "library.admissions": (action: UIActionContext | undefined) => {
         if (
@@ -1734,13 +1726,13 @@ export function createRecordedSessionLibrary(
               peer,
               closeMessages,
             );
-            unsubscribeMessages = messages.source.subscribe(() => appSource.invalidate());
-            appSource.invalidate();
+            unsubscribeMessages = messages.source.subscribe(() => source.invalidate());
+            source.invalidate();
           },
           closeAdmissions,
         );
-        unsubscribeAdmissions = admissions.source.subscribe(() => appSource.invalidate());
-        appSource.invalidate();
+        unsubscribeAdmissions = admissions.source.subscribe(() => source.invalidate());
+        source.invalidate();
       },
       "library.messages": (action: UIActionContext | undefined) => {
         if (
@@ -1769,8 +1761,8 @@ export function createRecordedSessionLibrary(
           peer,
           closeMessages,
         );
-        unsubscribeMessages = messages.source.subscribe(() => appSource.invalidate());
-        appSource.invalidate();
+        unsubscribeMessages = messages.source.subscribe(() => source.invalidate());
+        source.invalidate();
       },
       "recordedMessages.load": (action: UIActionContext | undefined) =>
         forwardMessages("recordedMessages.load", action),
@@ -1822,7 +1814,7 @@ export function createRecordedSessionLibrary(
         if (!result.ok) return;
         clearPreview();
         selected = visible().find(({ id }) => id === result.value.snapshot.selectedId)?.identity;
-        appSource.invalidate();
+        source.invalidate();
       },
       "library.preview": () => previewSelectedReply(),
       "library.close": () => {

@@ -1,13 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Input, List, Stack, Text } from "@sytui/react";
-import { renderReactLayout } from "../presentation/react-compat.ts";
-import {
-  createAppSource,
-  createControllerSource,
-  createInputRef,
-  type UIActionContext,
-  type UIElement,
-} from "sytui";
+import { createControlledReactView, nativeSlot } from "../presentation/react-bridge.tsx";
+import { type UIActionContext, type UIElement } from "sytui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import {
   ListController,
@@ -70,7 +64,6 @@ export function createRecordedMessageSearch(
   let reader: ReturnType<typeof createRecordedMessagesViewer> | undefined;
   let unsubscribeReader: (() => void) | undefined;
   const query = new TextInputController({ maxLength: 256 });
-  const queryRef = createInputRef(query);
   const selection = new ListController({
     items: [],
     activeId: null,
@@ -82,7 +75,7 @@ export function createRecordedMessageSearch(
   const actions: Record<string, (action: UIActionContext) => void> = {};
   const available = () => !disposed && !closed && context.open && context.connected;
   const invalidate = () => {
-    if (!disposed) appSource.invalidate();
+    if (!disposed) source.invalidate();
   };
   function closeReader() {
     unsubscribeReader?.();
@@ -150,12 +143,13 @@ export function createRecordedMessageSearch(
     origins = [];
     invalidate();
   }
-  const appSource = createAppSource({
+  const source = createControlledReactView({
     initialState: null,
+    controllers: { query, selection },
     render: (_state, renderContext) => {
       reconcile();
-      if (reader) return reader.source.render(reader.source.getSnapshot(), renderContext);
-      const columns = renderContext?.viewport.columns ?? 80;
+      if (reader) return <reader.source.Component viewport={renderContext.viewport} />;
+      const columns = renderContext.viewport.columns;
       const narrow = columns < 60;
       const chosen = page?.hits.find((hit) => hit.messageSequence === selected);
       const button = (command: string, label: string, disabled = false) => (
@@ -169,7 +163,7 @@ export function createRecordedMessageSearch(
           {label}
         </Button>
       );
-      const layout = renderReactLayout(
+      return (
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="Search saved messages" style={rowStyle} />
           <Text
@@ -197,7 +191,7 @@ export function createRecordedMessageSearch(
             {button("read", "Read selected", !available() || pending || !chosen)}
             {button("close", "Close", disposed || closed)}
           </Stack>
-          {renderTaskControls ? <Stack id="recorded-task-controls" /> : null}
+          {renderTaskControls ? nativeSlot(renderTaskControls(columns)) : null}
           <Text text={line(status, columns)} style={rowStyle} />
           <Text
             text={`${page?.hits.length ?? 0} hits · newest message first · read-only`}
@@ -259,18 +253,10 @@ export function createRecordedMessageSearch(
             )}
             style={rowStyle}
           />
-        </Stack>,
-        renderTaskControls ? { "recorded-task-controls": renderTaskControls(columns) } : {},
+        </Stack>
       );
-      // Input attachments belong to the retained source, not the stateless React root.
-      const root = {
-        ...layout,
-        children: layout.children.map((child) =>
-          child.kind === "input" && child.props["label"] === "Saved text query"
-            ? queryRef.attach(child)
-            : child,
-        ),
-      };
+    },
+    observe: (root: UIElement) => {
       const captured: { commandId: string; nodeId: string }[] = [];
       function visit(element: UIElement) {
         const bindings = element.props["bindings"];
@@ -292,10 +278,8 @@ export function createRecordedMessageSearch(
       }
       visit(root);
       origins = captured;
-      return root;
     },
   });
-  const source = createControllerSource({ controllers: { query, selection }, source: appSource });
   let draft = query.snapshot.value;
   const unsubscribeQuery = query.subscribe(() => {
     const next = query.snapshot.value;

@@ -1,7 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import { Button, RichText, ScrollArea, Stack, Text } from "@sytui/react";
-import { renderReactLayout } from "../presentation/react-compat.ts";
-import { createAppSource, type UIActionContext, type UIElement } from "sytui";
+import { createReactView, nativeSlot } from "../presentation/react-bridge.tsx";
+import type { UIActionContext, UIElement } from "sytui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { createActionBinding, createRichTextModel, wrapRichTextLines } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -120,12 +120,12 @@ export function createRecordedMessagesViewer(
       )
     );
   }
-  const source = createAppSource({
+  const source = createReactView({
     initialState: null,
     render: (_state, renderContext) => {
       reconcile();
-      const columns = renderContext?.viewport.columns ?? 80;
-      const rows = renderContext?.viewport.rows ?? 24;
+      const columns = renderContext.viewport.columns;
+      const rows = renderContext.viewport.rows;
       // The range has its own row; the optional task-control slot reserves one more.
       const bodyRows = Math.max(1, rows - 8 - Number(Boolean(renderTaskControls)));
       const viewport = `${columns}:${rows}`;
@@ -135,7 +135,7 @@ export function createRecordedMessagesViewer(
         bodyViewport = viewport;
       }
       const scrollNode = node("scroll");
-      const measured = renderContext?.measuredScrollFor?.(scrollNode);
+      const measured = renderContext.measuredScrollFor?.(scrollNode);
       const target = measured?.target;
       const placement = target
         ? measured.commit.geometry?.placements.find(
@@ -192,7 +192,7 @@ export function createRecordedMessagesViewer(
           {label}
         </Button>
       );
-      const root = renderReactLayout(
+      return (
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="This admission's saved messages" style={rowStyle} />
           <Text text="Read-only; not full history, request cut or resume." style={rowStyle} />
@@ -206,7 +206,7 @@ export function createRecordedMessagesViewer(
             {button("next", "Next", !available() || pending || !result?.nextCursor)}
             {button("close", "Close", disposed || closed)}
           </Stack>
-          {renderTaskControls ? <Stack id="recorded-task-controls" /> : null}
+          {renderTaskControls ? nativeSlot(renderTaskControls(columns)) : null}
           <Text text={status} style={rowStyle} />
           <Stack direction="row" gap={1} style={rowStyle}>
             {button("up", "Up", pending || capacity === 0 || line === 0)}
@@ -245,9 +245,10 @@ export function createRecordedMessagesViewer(
               ]}
             />
           </ScrollArea>
-        </Stack>,
-        renderTaskControls ? { "recorded-task-controls": renderTaskControls(columns) } : {},
+        </Stack>
       );
+    },
+    observe: (root: UIElement) => {
       const captured: { commandId: string; nodeId: string }[] = [];
       function visit(element: UIElement) {
         const bindings = element.props["bindings"];
@@ -269,7 +270,6 @@ export function createRecordedMessagesViewer(
       }
       visit(root);
       origins = captured;
-      return root;
     },
   });
   async function read(cursor: string | undefined, history: string[], submissionId?: string) {

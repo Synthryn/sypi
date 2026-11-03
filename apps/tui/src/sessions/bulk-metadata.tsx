@@ -1,13 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Menu, Stack, Text } from "@sytui/react";
 import { collectSceneNodeIds } from "@sytui/jsx";
-import {
-  createAppSource,
-  createControllerSource,
-  type SytuiControllerSource,
-  type UIActionContext,
-  type UIElement,
-} from "sytui";
+import type { UIActionContext, UIElement } from "sytui";
 import { ListController, dispatchControllerAction } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
@@ -15,7 +9,10 @@ import {
   type SessionCatalogRow,
   type SessionMetadataValues,
 } from "../../../../packages/protocol/src/session-catalog.ts";
-import { renderReactLayout } from "../presentation/react-compat.ts";
+import {
+  createControlledReactView,
+  type ControlledReactViewSource,
+} from "../presentation/react-bridge.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RecordedLibraryContext, RecordedLibraryPendingMetadata } from "./library.tsx";
 
@@ -24,7 +21,7 @@ export interface BulkSessionMetadataContext extends RecordedLibraryContext {
 }
 export type BulkSessionMetadataAction = (action?: UIActionContext) => void | Promise<void>;
 export interface BulkSessionMetadataView {
-  readonly source: SytuiControllerSource<null>;
+  readonly source: ControlledReactViewSource;
   readonly actions: Readonly<Record<string, BulkSessionMetadataAction>>;
   dispose(): void;
 }
@@ -125,7 +122,7 @@ export function createBulkSessionMetadata(options: {
   const selected = () =>
     entries.filter((entry) => selection.snapshot.selectedIds.includes(entry.id));
   const invalidate = () => {
-    if (!disposed) appSource.invalidate();
+    if (!disposed) source.invalidate();
   };
   function node(command: string): string {
     let id = nodes.get(command);
@@ -258,11 +255,12 @@ export function createBulkSessionMetadata(options: {
     dispatchControllerAction(selection, action, { commandId: command });
     invalidate();
   }
-  const appSource = createAppSource({
+  const source = createControlledReactView({
     initialState: null,
+    controllers: { selection },
     render: (_state, renderContext) => {
-      const columns = renderContext?.viewport.columns ?? 80;
-      const rows = renderContext?.viewport.rows ?? 24;
+      const columns = renderContext.viewport.columns;
+      const rows = renderContext.viewport.rows;
       const narrow = columns < 60;
       const chosen = selected();
       const unavailable = !current();
@@ -282,7 +280,7 @@ export function createBulkSessionMetadata(options: {
       );
       const count = (outcome: Outcome) =>
         entries.filter((entry) => entry.outcome === outcome).length;
-      const root = renderReactLayout(
+      return (
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="Select session preferences" className="bold" style={rowStyle} />
           <Text
@@ -398,9 +396,10 @@ export function createBulkSessionMetadata(options: {
             text={`Not attempted ${count("not-attempted")} · unavailable ${count("unavailable")}`}
             style={rowStyle}
           />
-        </Stack>,
-        {},
+        </Stack>
       );
+    },
+    observe: (root: UIElement) => {
       const captured: { commandId: string; nodeId: string }[] = [];
       function visit(element: UIElement): void {
         const bindings = element.props["bindings"];
@@ -421,10 +420,8 @@ export function createBulkSessionMetadata(options: {
       }
       visit(root);
       origins = captured;
-      return root;
     },
   });
-  const source = createControllerSource({ source: appSource, controllers: { selection } });
   for (const entry of entries) {
     const command = `bulkMetadata.row.${entry.slot}`;
     actions[command] = (action) => {

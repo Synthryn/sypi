@@ -1,12 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import { Button, List, Stack, Text } from "@sytui/react";
-import { renderReactLayout } from "../presentation/react-compat.ts";
-import {
-  createAppSource,
-  createControllerSource,
-  type UIActionContext,
-  type UIElement,
-} from "sytui";
+import { createControlledReactView, nativeSlot } from "../presentation/react-bridge.tsx";
+import { type UIActionContext, type UIElement } from "sytui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { ListController, dispatchControllerAction } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -78,7 +73,7 @@ export function createRecordedAdmissionBrowser(
   const actions: Record<string, (action: UIActionContext) => void> = {};
   const available = () => !disposed && !closed && context.open && context.connected;
   function invalidate() {
-    if (!disposed) appSource.invalidate();
+    if (!disposed) source.invalidate();
   }
   function node(command: string) {
     let id = nodes.get(command);
@@ -135,11 +130,12 @@ export function createRecordedAdmissionBrowser(
     origins = [];
     invalidate();
   }
-  const appSource = createAppSource({
+  const source = createControlledReactView({
     initialState: null,
+    controllers: { selection },
     render: (_state, renderContext) => {
       reconcile();
-      const columns = renderContext?.viewport.columns ?? 80;
+      const columns = renderContext.viewport.columns;
       const narrow = columns < 60;
       const chosen = page?.admissions.find((row) => row.submissionId === selected);
       const button = (command: string, label: string, disabled = false) => (
@@ -162,7 +158,7 @@ export function createRecordedAdmissionBrowser(
           commandId,
         };
       });
-      const root = renderReactLayout(
+      return (
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="Canonical saved admissions" style={rowStyle} />
           <Text text="Current markers only; not task status or resumability." style={rowStyle} />
@@ -182,7 +178,7 @@ export function createRecordedAdmissionBrowser(
             {button("next", "Next", !available() || pending || !page?.nextCursor)}
             {button("close", "Close", disposed || closed)}
           </Stack>
-          {renderTaskControls ? <Stack id="recorded-task-controls" /> : null}
+          {renderTaskControls ? nativeSlot(renderTaskControls(columns)) : null}
           <Text text={status} style={rowStyle} />
           <Text
             text={`${page?.admissions.length ?? 0} admissions on this page · newest first`}
@@ -222,9 +218,10 @@ export function createRecordedAdmissionBrowser(
             style={rowStyle}
           />
           {button("read", "Read selected", !available() || pending || !chosen)}
-        </Stack>,
-        renderTaskControls ? { "recorded-task-controls": renderTaskControls(columns) } : {},
+        </Stack>
       );
+    },
+    observe: (root: UIElement) => {
       const captured: { commandId: string; nodeId: string }[] = [];
       function visit(element: UIElement) {
         const bindings = element.props["bindings"];
@@ -246,10 +243,8 @@ export function createRecordedAdmissionBrowser(
       }
       visit(root);
       origins = captured;
-      return root;
     },
   });
-  const source = createControllerSource({ controllers: { selection }, source: appSource });
   async function read(cursor: string | undefined, history: string[]) {
     reconcile();
     if (!available() || pending) return;
