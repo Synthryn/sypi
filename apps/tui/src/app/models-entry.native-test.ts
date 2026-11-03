@@ -90,7 +90,17 @@ function fixture(mode: "full" | "minimal", configured = true) {
         id,
         {
           status: "available" as const,
-          definition: { id, displayName: id, revision: "1", sections: {} },
+          // authReferences has no built-in default: a saved profile must name its bindings.
+          definition: {
+            id,
+            displayName: id,
+            revision: "1",
+            sections: {
+              authReferences: {
+                local: { credentialReference: "account-a", modelReference: "model-a" },
+              },
+            },
+          },
         },
       ]),
     ),
