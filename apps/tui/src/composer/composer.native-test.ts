@@ -307,7 +307,11 @@ void test("host state updates preserve draft selection through resize and disabl
 
 void test("configured Send colors remain painted across collapsed and expanded drafts", async () => {
   const controller = new TextInputController({ multiline: true, maxLength: 4_096 });
-  let submitColors = { background: "truecolor:123456", foreground: "truecolor:ffffff" };
+  let submitColors = {
+    background: "truecolor:123456",
+    foreground: "truecolor:ffffff",
+    border: "truecolor:123456",
+  };
   const submitted: string[] = [];
   const composer = createMultilineComposer({
     controller,
@@ -339,7 +343,8 @@ void test("configured Send colors remain painted across collapsed and expanded d
       const style = renderer.frame.styles.find(({ id }) => id === span.styleId);
       assert.ok(style);
       assert.equal(style.background, background);
-      assert.equal(style.foreground, foreground);
+      // A collapsed draft's bordered Send draws its border in the fill colour.
+      assert.equal(style.foreground, /^[a-z]+$/u.test(span.text) ? foreground : background);
     }
   }
   try {
@@ -359,7 +364,11 @@ void test("configured Send colors remain painted across collapsed and expanded d
     assert.ok(renderer.screen.getByRole("button", { name: "Expand message draft" }));
     assertSendPaint("truecolor:123456", "truecolor:ffffff");
     assert.deepEqual(submitted, []);
-    submitColors = { background: "truecolor:654321", foreground: "truecolor:ffff00" };
+    submitColors = {
+      background: "truecolor:654321",
+      foreground: "truecolor:ffff00",
+      border: "truecolor:654321",
+    };
     composer.update();
     await renderer.user.idle();
     assertSendPaint("truecolor:654321", "truecolor:ffff00");

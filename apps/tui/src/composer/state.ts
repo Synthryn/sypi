@@ -9,7 +9,11 @@ export interface MultilineComposerOptions {
     readonly disabled: boolean;
     readonly status: "idle" | "error";
     readonly message?: string;
-    readonly submitColors?: { readonly foreground: string; readonly background: string };
+    readonly submitColors?: {
+      readonly foreground: string;
+      readonly background: string;
+      readonly border: string;
+    };
   };
   readonly height?: number;
   readonly collapseThreshold?: number;

@@ -519,7 +519,9 @@ void test("shell Send paints selected high-contrast action colors in expanded an
       const style = renderer.frame.styles.find(({ id }) => id === span.styleId);
       assert.ok(style);
       assert.equal(style.background, background);
-      assert.equal(style.foreground, foreground);
+      // The label takes the action foreground; a collapsed draft's bordered Send draws its border
+      // in the fill colour so the edge reads as part of the button.
+      assert.equal(style.foreground, /^[a-z]+$/u.test(span.text) ? foreground : background);
     }
   }
   try {

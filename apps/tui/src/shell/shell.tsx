@@ -223,6 +223,7 @@ export function createRuntimeClientShell(
           ? {
               submitColors: {
                 background: palette.coral,
+                border: palette.coral,
                 foreground: appearanceTextColor(
                   palette.actionForeground,
                   palette.coral,
