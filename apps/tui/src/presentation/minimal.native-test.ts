@@ -104,7 +104,7 @@ void test(
               readonly measurement: ReturnType<typeof summarizeMeasurement>;
             } | null;
           } = { current: null };
-          const source: AppSource<number> = {
+          const source: AppSource<null> = {
             getSnapshot: () => workspace.source.getSnapshot(),
             subscribe: (listener) => workspace.source.subscribe(listener),
             render: (revision, context) => {

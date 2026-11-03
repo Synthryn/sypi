@@ -1,229 +1,246 @@
-/** @jsxImportSource sytui */
-import { createAppSource, type AppSource, type UIActionContext } from "sytui";
-import { Button, Checkbox, Dialog, Overlay, Stack, Text } from "sytui/ui";
-import { resolveViewportTree } from "@sytui/jsx";
+/** @jsxImportSource @sytui/react */
+import type { AppSource, UIActionContext } from "sytui";
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  NativeSource,
+  Overlay,
+  Stack,
+  Text,
+  useRenderContext,
+  useSyncExternalStore,
+} from "@sytui/react";
+import type { ReactElement } from "react";
 import type { QuitChoice } from "../../../../packages/runtime/src/service/quit-settings.ts";
 
 import type { ExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 
-/** Host-owned exit UI, shared by both presentations and onboarding. */
+type ExitActions = Record<string, (context?: UIActionContext) => void | Promise<void>>;
+
+/** What the exit UI shows; a new object after every change. */
+export interface ExitDialogState {
+  readonly dialog: "quit" | "settings" | null;
+  readonly pending: boolean;
+  readonly remember: boolean;
+  readonly choice: QuitChoice;
+  readonly error: string;
+}
+
+/** Host-owned exit state and commands, shared by both presentations and onboarding. */
 export function createExitDialog(options: {
-  source: AppSource<number>;
-  actions: Record<string, (context?: UIActionContext) => void | Promise<void>>;
+  /** The wrapped UI's commands; they stay routable unless a dialog is open. */
+  actions: ExitActions;
   peer: ExitPeer;
   close(behavior: QuitChoice): void | Promise<void>;
 }) {
-  let dialog: "quit" | "settings" | null = null;
-  let pending = false;
-  let remember = false;
-  let choice: QuitChoice = null;
-  let error = "";
+  let state: ExitDialogState = {
+    dialog: null,
+    pending: false,
+    remember: false,
+    choice: null,
+    error: "",
+  };
   let disposed = false;
-  const actions = { ...options.actions };
-  const invalidate = () => source.updateState((revision) => revision + 1);
+  const listeners = new Set<() => void>();
+  const update = (next: Partial<ExitDialogState>) => {
+    state = { ...state, ...next };
+    if (!disposed) for (const listener of listeners) listener();
+  };
   async function run(operation: () => Promise<void>) {
-    if (disposed || pending) return;
-    pending = true;
-    error = "";
-    invalidate();
+    if (disposed || state.pending) return;
+    update({ pending: true, error: "" });
     try {
       await operation();
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
+      update({ error: cause instanceof Error ? cause.message : String(cause) });
     } finally {
-      pending = false;
-      if (!disposed) invalidate();
+      update({ pending: false });
     }
   }
   async function finish(behavior: Exclude<QuitChoice, null>) {
-    if (remember) await options.peer.remember(behavior);
+    if (state.remember) await options.peer.remember(behavior);
     await options.peer.quit(behavior);
     await options.close(behavior);
   }
   function requestQuit() {
-    if (dialog || pending || disposed) return;
+    if (state.dialog || state.pending || disposed) return;
     return run(async () => {
-      const state = await options.peer.state();
-      choice = state.choice;
-      if (!state.active) await options.close(null);
+      const { active, choice } = await options.peer.state();
+      update({ choice });
+      if (!active) await options.close(null);
       else if (choice !== null) await finish(choice);
-      else {
-        remember = false;
-        dialog = "quit";
-      }
+      else update({ remember: false, dialog: "quit" });
     });
   }
-  const hostActions: typeof actions = {
+  const hostActions: ExitActions = {
     "host.quit": requestQuit,
     "host.quit.settings": () =>
       run(async () => {
-        choice = (await options.peer.state()).choice;
-        dialog = "settings";
+        update({ choice: (await options.peer.state()).choice, dialog: "settings" });
       }),
     "host.quit.remember": () => {
-      if (dialog === "quit" && !pending) {
-        remember = !remember;
-        invalidate();
-      }
+      if (state.dialog === "quit" && !state.pending) update({ remember: !state.remember });
     },
-    "host.quit.background": () => (dialog === "quit" ? run(() => finish("continue")) : undefined),
-    "host.quit.stop": () => (dialog === "quit" ? run(() => finish("stop")) : undefined),
+    "host.quit.background": () =>
+      state.dialog === "quit" ? run(() => finish("continue")) : undefined,
+    "host.quit.stop": () => (state.dialog === "quit" ? run(() => finish("stop")) : undefined),
     "host.quit.cancel": () => {
-      if (!pending) {
-        dialog = null;
-        error = "";
-        invalidate();
-      }
+      if (!state.pending) update({ dialog: null, error: "" });
     },
     ...Object.fromEntries(
       ([null, "continue", "stop"] as const).map((value) => [
         `host.quit.preference.${value ?? "ask"}`,
         () =>
-          dialog === "settings"
+          state.dialog === "settings"
             ? run(async () => {
                 await options.peer.remember(value);
-                choice = value;
+                update({ choice: value });
               })
             : undefined,
       ]),
     ),
   };
-  const source = createAppSource({
-    initialState: 0,
-    render: (_revision, context) => {
-      const columns = context?.viewport?.columns ?? 80;
-      const rows = context?.viewport?.rows ?? 24;
-      // Wide terminals overlay the quit controls on the top row's right edge, like a title bar.
-      const overlayChrome = columns >= 80;
-      const content = dialog
-        ? null
-        : options.source.render(options.source.getSnapshot(), {
-            ...context,
-            viewport: { columns, rows: overlayChrome ? rows : Math.max(1, rows - 1) },
-          });
-      for (const id of Object.keys(actions)) Reflect.deleteProperty(actions, id);
-      Object.assign(actions, dialog ? {} : options.actions, hostActions);
-      const quitChrome = (
-        <Stack
-          direction="row"
-          gap={2}
-          className="row h-1 justify-end px-1"
-          {...(overlayChrome ? { style: { layout: { width: { kind: "cells", value: 21 } } } } : {})}
-        >
-          <Button
-            label="Quit settings"
-            commandId="host.quit.settings"
-            className="h-1 p-0 fg-muted"
-            style={{ layout: { width: { kind: "cells", value: 13 } } }}
-          />
-          <Button
-            label="Quit"
-            commandId="host.quit"
-            className="h-1 p-0 fg-muted"
-            style={{ layout: { width: { kind: "cells", value: 4 } } }}
-          />
-        </Stack>
-      );
-      return resolveViewportTree(
-        <Stack direction="column" className="col w-full h-full">
-          {dialog ? (
-            <Dialog
-              label={dialog === "quit" ? "Quit with work running?" : "Quit settings"}
-              open
-              columns={columns}
-              close={null}
-              dismissible={!pending}
-              closeOnEscape={!pending}
-              closeOnOutsideClick={false}
-              closeCommandId={dialog === "quit" ? "host.quit.stop" : "host.quit.cancel"}
-              className="col gap-0 p-1 bg-surface"
-            >
-              {dialog === "quit" ? (
-                <>
-                  <Text text="Quit with work running?" />
-                  <Text text="Active or queued work remains. Choose what happens when this UI closes." />
-                  <Button
-                    label="Keep running in background"
-                    commandId="host.quit.background"
-                    disabled={pending}
-                  />
-                  <Button label="Stop and quit" commandId="host.quit.stop" disabled={pending} />
-                  <Checkbox
-                    label="Remember my choice"
-                    commandId="host.quit.remember"
-                    checked={remember}
-                    disabled={pending}
-                  />
-                </>
-              ) : (
-                <>
-                  <Text
-                    text={`When quitting with work: ${choice === null ? "Ask each time" : choice === "continue" ? "Keep running in background" : "Stop and quit"}`}
-                  />
-                  <Button
-                    label="Ask each time"
-                    commandId="host.quit.preference.ask"
-                    disabled={pending}
-                  />
-                  <Button
-                    label="Keep running in background"
-                    commandId="host.quit.preference.continue"
-                    disabled={pending}
-                  />
-                  <Button
-                    label="Stop and quit"
-                    commandId="host.quit.preference.stop"
-                    disabled={pending}
-                  />
-                </>
-              )}
-              <Button
-                label={dialog === "quit" ? "Cancel" : "Close settings"}
-                commandId="host.quit.cancel"
-                disabled={pending}
-              />
-              {pending ? <Text text="Waiting for runtime confirmation…" /> : null}
-              {error ? <Text text={error} /> : null}
-            </Dialog>
-          ) : (
-            <>
-              <Stack
-                direction="column"
-                className="overflow-clip"
-                style={{
-                  layout: {
-                    height: { kind: "cells", value: overlayChrome ? rows : Math.max(1, rows - 1) },
-                  },
-                }}
-              >
-                {content}
-              </Stack>
-              {/* Narrow terminals keep quit controls below the content so the brand stays on top. */}
-              {overlayChrome ? (
-                <Overlay layer="chrome" placementRow={0} placementRight={0}>
-                  {quitChrome}
-                </Overlay>
-              ) : (
-                quitChrome
-              )}
-              {error ? <Text text={error} /> : null}
-            </>
-          )}
-        </Stack>,
-        { viewport: { columns, rows } },
-      );
-    },
+  // Looked up per dispatch: an open dialog hides the wrapped UI's commands.
+  const actions = new Proxy(hostActions, {
+    get: (target, key) =>
+      Reflect.get(target, key) ??
+      (state.dialog || typeof key !== "string" ? undefined : options.actions[key]),
   });
-  const unsubscribe = options.source.subscribe(invalidate);
-  Object.assign(actions, hostActions);
   return {
-    source,
     actions,
     requestQuit,
+    getSnapshot: (): ExitDialogState => state,
+    subscribe: (listener: () => void): (() => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     dispose() {
       disposed = true;
-      unsubscribe();
-      source.dispose();
+      listeners.clear();
     },
   };
+}
+
+/** The wrapped UI with the quit controls, or the open quit dialog in its place. */
+export function ExitDialogShell({
+  exit,
+  source,
+}: {
+  exit: ReturnType<typeof createExitDialog>;
+  source: AppSource<number>;
+}): ReactElement {
+  const { dialog, pending, remember, choice, error } = useSyncExternalStore(
+    exit.subscribe,
+    exit.getSnapshot,
+  );
+  const { columns, rows } = useRenderContext().viewport;
+  // Wide terminals overlay the quit controls on the top row's right edge, like a title bar.
+  const overlayChrome = columns >= 80;
+  const contentRows = overlayChrome ? rows : Math.max(1, rows - 1);
+  const quitChrome = (
+    <Stack
+      direction="row"
+      gap={2}
+      className="row h-1 justify-end px-1"
+      {...(overlayChrome ? { style: { layout: { width: { kind: "cells", value: 21 } } } } : {})}
+    >
+      <Button
+        label="Quit settings"
+        commandId="host.quit.settings"
+        className="h-1 p-0 fg-muted"
+        style={{ layout: { width: { kind: "cells", value: 13 } } }}
+      />
+      <Button
+        label="Quit"
+        commandId="host.quit"
+        className="h-1 p-0 fg-muted"
+        style={{ layout: { width: { kind: "cells", value: 4 } } }}
+      />
+    </Stack>
+  );
+  if (dialog) {
+    return (
+      <Stack direction="column" className="col w-full h-full">
+        <Dialog
+          label={dialog === "quit" ? "Quit with work running?" : "Quit settings"}
+          open
+          columns={columns}
+          close={null}
+          dismissible={!pending}
+          closeOnEscape={!pending}
+          closeOnOutsideClick={false}
+          closeCommandId={dialog === "quit" ? "host.quit.stop" : "host.quit.cancel"}
+          className="col gap-0 p-1 bg-surface"
+        >
+          {dialog === "quit" ? (
+            <>
+              <Text text="Quit with work running?" />
+              <Text text="Active or queued work remains. Choose what happens when this UI closes." />
+              <Button
+                label="Keep running in background"
+                commandId="host.quit.background"
+                disabled={pending}
+              />
+              <Button label="Stop and quit" commandId="host.quit.stop" disabled={pending} />
+              <Checkbox
+                label="Remember my choice"
+                commandId="host.quit.remember"
+                checked={remember}
+                disabled={pending}
+              />
+            </>
+          ) : (
+            <>
+              <Text
+                text={`When quitting with work: ${choice === null ? "Ask each time" : choice === "continue" ? "Keep running in background" : "Stop and quit"}`}
+              />
+              <Button
+                label="Ask each time"
+                commandId="host.quit.preference.ask"
+                disabled={pending}
+              />
+              <Button
+                label="Keep running in background"
+                commandId="host.quit.preference.continue"
+                disabled={pending}
+              />
+              <Button
+                label="Stop and quit"
+                commandId="host.quit.preference.stop"
+                disabled={pending}
+              />
+            </>
+          )}
+          <Button
+            label={dialog === "quit" ? "Cancel" : "Close settings"}
+            commandId="host.quit.cancel"
+            disabled={pending}
+          />
+          {pending ? <Text text="Waiting for runtime confirmation…" /> : null}
+          {error ? <Text text={error} /> : null}
+        </Dialog>
+      </Stack>
+    );
+  }
+  return (
+    <Stack direction="column" className="col w-full h-full">
+      <Stack
+        direction="column"
+        className="overflow-clip"
+        style={{ layout: { height: { kind: "cells", value: contentRows } } }}
+      >
+        <NativeSource source={source} viewport={{ columns, rows: contentRows }} />
+      </Stack>
+      {/* Narrow terminals keep quit controls below the content so the brand stays on top. */}
+      {overlayChrome ? (
+        <Overlay layer="chrome" placementRow={0} placementRight={0}>
+          {quitChrome}
+        </Overlay>
+      ) : (
+        quitChrome
+      )}
+      {error ? <Text text={error} /> : null}
+    </Stack>
+  );
 }

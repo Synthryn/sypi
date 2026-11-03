@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 
 import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/sqlite-warning.ts";
-import { createAppSource, createApp, type SytuiApp } from "sytui";
+import { createAppSource, createApp, type AppSource, type SytuiApp } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
-import { createExitDialog } from "./app/exit-dialog.tsx";
+import { createRoot } from "@sytui/react";
+import { createElement } from "react";
+import { ExitDialogShell, createExitDialog } from "./app/exit-dialog.tsx";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { createOnboarding } from "./app/onboarding.tsx";
@@ -389,6 +391,10 @@ async function settlePendingCommandApprovalsBeforeQuit(
 }
 
 export type PrivateNativeWorkspace = ReturnType<typeof createClientWorkspace>;
+/** The workspace as the UI runs it: rendered through the application's React root. */
+export type PrivateNativeUi = Omit<PrivateNativeWorkspace, "source"> & {
+  readonly source: AppSource<null>;
+};
 
 export interface PrivateNativeApplicationOptions extends WorkspaceUiOptions {
   readonly stateDirectory?: string;
@@ -400,7 +406,7 @@ export interface PrivateNativeApplicationOptions extends WorkspaceUiOptions {
   readonly presentation?: PresentationMode;
   /** Used by the compiled native consumer test; production uses the public SyTUI runner. */
   readonly runUi?: (
-    workspace: PrivateNativeWorkspace,
+    workspace: PrivateNativeUi,
     runtime: PrivateRuntimeApplication | undefined,
   ) => Promise<unknown>;
 }
@@ -985,7 +991,6 @@ export async function runPrivateNativeApplication(
       activeWorkspace = { ...baseWorkspace, source, actions: routedActions };
     }
     const exitDialog = createExitDialog({
-      source: activeWorkspace.source,
       actions: activeWorkspace.actions,
       peer: createExitPeer(trackedClientConnection),
       close: async (choice) => {
@@ -993,31 +998,32 @@ export async function runPrivateNativeApplication(
         await app?.close();
       },
     });
-    disposeExitDialog = () => exitDialog.dispose();
-    activeWorkspace = {
+    // One persistent React root owns the app; the workspace stays a native
+    // source inside it until its surfaces move to React.
+    const root = createRoot();
+    root.render(
+      createElement(ExitDialogShell, { exit: exitDialog, source: activeWorkspace.source }),
+    );
+    disposeExitDialog = () => {
+      exitDialog.dispose();
+      root.unmount();
+    };
+    const ui: PrivateNativeUi = {
       ...activeWorkspace,
-      source: exitDialog.source,
+      // The root's bridge source; closing the app unmounts the root.
+      source: root.source,
       actions: exitDialog.actions,
     };
-    if (options.runUi) result = await options.runUi(activeWorkspace, runtime);
+    if (options.runUi) result = await options.runUi(ui, runtime);
     else {
       const requestQuit = () => {
         void exitDialog.requestQuit();
       };
-      // One persistent React root owns the app; the workspace stays a native
-      // source inside it until its surfaces move to React.
-      const [{ createRoot, NativeSource }, { createElement: reactElement }] = await Promise.all([
-        import("@sytui/react"),
-        import("react"),
-      ]);
-      const root = createRoot();
-      root.render(reactElement(NativeSource, { source: activeWorkspace.source }));
       app = createApp({
-        // The root's bridge source; closing the app unmounts the root.
-        source: root.source,
-        actions: activeWorkspace.actions,
+        source: ui.source,
+        actions: ui.actions,
         theme: sypiTheme(),
-        keymap: activeWorkspace.keymap,
+        keymap: ui.keymap,
         keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
         advanced: { interrupts: { enabled: false } },
         interactionOptions: {
