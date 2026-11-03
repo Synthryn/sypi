@@ -300,7 +300,7 @@ void test("install review shows full access unsigned label permissions and impac
       paragraphs.push(renderer.screen.captureText());
     }
     assert.match(paragraphs.join("\n"), /Context bytes: measured/u);
-    assert.match(paragraphs.join("\n").replaceAll("\n", ""), /External overhead is unknown/u);
+    assert.match(paragraphs.join("\n").replaceAll(/\s+/gu, " "), /External overhead is unknown/u);
     assert.equal(management.list().packages.length, 0);
     for (const columns of [36, 24]) {
       assert.ok((await renderer.user.resize({ columns, rows: 28 })).ok);
@@ -519,7 +519,7 @@ void test("live command collision is disclosed before installation approval", as
       const detail = renderer.screen.getByRole("region", {
         name: "Plugin details and installation review",
       });
-      for (let index = 0; index < 12 && renderer.screen.queryFocused() !== detail.nodeId; index++) {
+      for (let index = 0; index < 24 && renderer.screen.queryFocused() !== detail.nodeId; index++) {
         assert.ok((await renderer.user.keyboard("Tab")).ok);
         await renderer.user.idle();
       }
@@ -530,14 +530,18 @@ void test("live command collision is disclosed before installation approval", as
       await page.source.whenIdle();
       await renderer.user.idle();
       pages.push(renderer.screen.captureText());
-      for (let index = 0; index < 5; index++) {
+      // Scroll to the measured end: the review is longer when its wrapped rows are taller.
+      for (let index = 0; index < 60; index++) {
         assert.ok((await renderer.user.keyboard("PageDown")).ok);
         await page.source.whenIdle();
         await renderer.user.idle();
-        pages.push(renderer.screen.captureText());
+        const next = renderer.screen.captureText();
+        if (next === pages.at(-1)) break;
+        pages.push(next);
       }
-      const text = pages.join(" ").replaceAll("\n", "");
-      assert.match(text, /Active command name collision.*profile profile: \/status/u);
+      // Word wrap drops the space at a row break and long ids wrap mid-token: compare without whitespace.
+      const text = pages.join(" ").replaceAll(/\s/gu, "");
+      assert.match(text, /Activecommandnamecollision.*profileprofile:\/status/u);
       assert.match(text, /fixture\/managed:status/u);
       assert.match(text, /fixture\/neighbor:status/u);
       assert.deepEqual(
