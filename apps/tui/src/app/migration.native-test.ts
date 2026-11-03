@@ -29,7 +29,7 @@ for (const presentation of ["full", "minimal"] as const) {
             custom: true,
           },
         },
-        hooks: {},
+        hooks: { preCommit: { command: "/usr/bin/true" } },
       });
       writeFileSync(file, document);
       const instructions = join(root, "instructions.md");
@@ -93,7 +93,7 @@ for (const presentation of ["full", "minimal"] as const) {
               await wait(() => text().includes("Nothing committed"), "migration preview");
               assert.match(text(), /mcpServers.fixture/u);
               assert.match(text(), /API_KEY/u);
-              assert.match(text(), /hooks/u);
+              assert.match(text(), /hooks\.preCommit → inactive hook \(never executed\)/u);
               assert.match(text(), /disabled/u);
               assert.doesNotMatch(text(), /synthetic-never-import/u);
               await peer.openWorkspace();
