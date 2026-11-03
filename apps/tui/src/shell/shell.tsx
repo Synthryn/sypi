@@ -302,11 +302,12 @@ export function createRuntimeClientShell(
               fullClassName ?? (fallbackClassName?.includes("bold") ? "bold" : undefined);
             return {
               style: { paint: { foreground: visibleForeground } },
-              ...(className === undefined ? {} : { className }),
+              className: className === undefined ? "truncate" : `${className} truncate`,
             };
           }
           return {
-            ...(fallbackClassName === undefined ? {} : { className: fallbackClassName }),
+            className:
+              fallbackClassName === undefined ? "truncate" : `${fallbackClassName} truncate`,
             ...(fallbackTone === undefined ? {} : { tone: fallbackTone }),
           };
         };
@@ -764,6 +765,7 @@ export function createRuntimeClientShell(
                     {!moduleOnRail("core.approvals") && (rows > 18 || pending.length > 0) ? (
                       <Panel label="approvals">
                         <Text
+                          className="truncate"
                           style={compactLineStyle}
                           text={displayAppearanceText(
                             pending.length === 0

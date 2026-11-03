@@ -470,6 +470,12 @@ function usageCount(value: number | null): string {
   return value === null ? "unknown" : String(value);
 }
 
+/** A call whose provider reported nothing carries no information; show usage only when known. */
+function transientUsageKnown(call: TransientUsageCall): boolean {
+  const { request: _request, provider: _provider, ...counts } = call;
+  return Object.values(counts).some((value) => value !== null);
+}
+
 function transientUsageLine(call: TransientUsageCall): string {
   switch (call.provider) {
     case "responses":
@@ -4296,9 +4302,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             return contentSnapshot;
           }
           const usageLines = usageForView
-            ? usageForView.calls.map((call) =>
-                displayAppearanceText(transientUsageLine(call), selectedPalette?.textDisplay),
-              )
+            ? usageForView.calls
+                .filter(transientUsageKnown)
+                .map((call) =>
+                  displayAppearanceText(transientUsageLine(call), selectedPalette?.textDisplay),
+                )
             : [];
           if (settingsStatus) usageLines.unshift(settingsStatus);
           const usageRows = usageLines.reduce(

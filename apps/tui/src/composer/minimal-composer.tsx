@@ -33,6 +33,7 @@ export function createMinimalComposer(options: MultilineComposerOptions) {
           <Editor
             {...(options.editorId === undefined ? {} : { id: options.editorId })}
             controller={options.controller}
+            cursor={options.controller.snapshot.cursor}
             label="Message input"
             placeholder="Message this session"
             style={{ layout: { width: { kind: "percent", basisPoints: 10_000 }, minWidth: 0 } }}
