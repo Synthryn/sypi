@@ -768,8 +768,14 @@ export function createPluginsPage(options: {
     source: app,
     controllers: { path, destinationId, destinationUrl, credentialReference },
   });
+  let observedPath = path.snapshot.value;
   const unsubscribe = path.subscribe(() => {
-    review = undefined;
+    // The controller also notifies when focus commits an unchanged value; only a different path
+    // invalidates the reviewed archive.
+    if (path.snapshot.value !== observedPath) {
+      observedPath = path.snapshot.value;
+      review = undefined;
+    }
     app.invalidate();
   });
   const destinationSubscriptions = [destinationId, destinationUrl, credentialReference].map(
