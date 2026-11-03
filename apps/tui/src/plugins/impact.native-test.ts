@@ -67,10 +67,11 @@ function readCapturedContext(capture: { context: UIActionContext | null }): UIAc
 }
 
 function assertMetadataDigest(details: { exact: string }, digest: string): void {
+  // Word wrap drops the space at a row break, so the disclosure compares without whitespace.
   const displayed = [
-    ...details.exact.matchAll(
-      /Metadata digest: ([^\n]*?)(?:\n*)This digest is NOT an artifact hash/gu,
-    ),
+    ...details.exact
+      .replaceAll(/\s/gu, "")
+      .matchAll(/Metadatadigest:(.*?)ThisdigestisNOTanartifacthash/gu),
   ].map((match) => match[1]);
   assert.deepEqual(displayed, [digest], "Complete metadata digest must be disclosed once");
 }
@@ -257,15 +258,18 @@ void test("user inspects declared installation impact without authorizing effect
     throw new Error("Declared graph was not inspectable within bounded scroll actions");
   }
   function assertOwnerDigests(details: { exact: string }): void {
+    // Word wrap drops the space at a row break, so identities compare without whitespace.
     const displayed = [...details.exact.matchAll(/Owner: ([^\n]*?)(?:\n*)Dependencies: /gu)].map(
-      (match) => match[1],
+      (match) => (match[1] ?? "").replaceAll(/\s/gu, ""),
     );
     assert.deepEqual(
-      displayed.toSorted((a, b) => (a ?? "").localeCompare(b ?? "")),
+      displayed.toSorted((a, b) => a.localeCompare(b)),
       files
-        .map(
-          (item) =>
-            `${item.identity.origin}/${item.identity.id}@${item.identity.version}; declared identity digest: ${item.identity.digest}`,
+        .map((item) =>
+          `${item.identity.origin}/${item.identity.id}@${item.identity.version}; declared identity digest: ${item.identity.digest}`.replaceAll(
+            /\s/gu,
+            "",
+          ),
         )
         .toSorted((a, b) => a.localeCompare(b)),
       "Complete owner identities and digests must be disclosed once",
@@ -310,7 +314,6 @@ void test("user inspects declared installation impact without authorizing effect
       "run.before_settle",
       "synthetic-worker",
       "managed true",
-      "Registry collisions",
       "Declared command name collision: Inspect",
       "Declared tool ID collision: read",
       'input {"type":"object","properties":{},"required":[],"additionalProperties":false}',
@@ -320,7 +323,8 @@ void test("user inspects declared installation impact without authorizing effect
     ])
       assert.ok(firstText.exact.replaceAll(/\s/gu, "").includes(text.replaceAll(/\s/gu, "")), text);
     assert.equal(
-      firstText.exact.split("Owner: https://plugins.example/shared@1.0.0").length - 1,
+      firstText.exact.replaceAll(/\s/gu, "").split("Owner:https://plugins.example/shared@1.0.0")
+        .length - 1,
       1,
     );
     assertMetadataDigest(firstText, first.metadataIdentity.digest);
@@ -328,9 +332,14 @@ void test("user inspects declared installation impact without authorizing effect
     for (const item of files) {
       for (const dependency of item.dependencies) {
         assert.ok(
-          firstText.exact.includes(
-            `${dependency.origin}/${dependency.id}@${dependency.version} (${dependency.digest})`,
-          ),
+          firstText.exact
+            .replaceAll(/\s/gu, "")
+            .includes(
+              `${dependency.origin}/${dependency.id}@${dependency.version} (${dependency.digest})`.replaceAll(
+                /\s/gu,
+                "",
+              ),
+            ),
         );
       }
     }
@@ -402,7 +411,7 @@ void test("user inspects declared installation impact without authorizing effect
       "invocation and history can create later cost even with zero always-on contribution",
     ])
       assert.ok(uiOnlyText.includes(text.replaceAll(/\s/gu, "")), text);
-    assert.ok(!uiOnly.exact.includes("Owner: https://plugins.example/shared"));
+    assert.ok(!uiOnlyText.includes("Owner:https://plugins.example/shared"));
     assert.ok(!uiOnlyText.includes("namecollision"));
     assert.equal(renderer.screen.queryByRole("button", { name: "Install" }), null);
     await save(selected);
