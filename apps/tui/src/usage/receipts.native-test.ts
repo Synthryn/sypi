@@ -1018,7 +1018,7 @@ for (const scenario of [
       () => now,
     );
     const renderer = testRender(view.source, {
-      viewport: { columns: 120, rows: 48 },
+      viewport: { columns: 120, rows: 80 },
       actions: view.actions,
     });
     t.after(() => {
