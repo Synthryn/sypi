@@ -3339,7 +3339,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     reconcileAdmissionPreview();
     recordedLibrary?.updateContext(recordedLibraryContext(), options.profilePeer);
     globalSearch?.updateContext();
-    refreshSkillsActions();
+    // Settings wrappers are rebuilt by the render this invalidation schedules. Replacing them here would
+    // strand a keyboard dispatch resolved against the still-published scene (Close in Model destinations).
     refreshRecordedLibraryActions();
     refreshModelBrowserActions();
     refreshMcpSettingsActions();
