@@ -1,7 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import { type AppSource, type UIActionContext } from "sytui";
 import { Button, Dialog, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
-import { createReactViewSource } from "../presentation/react-compat.ts";
+import { createReactView, type ReactViewComponent } from "../presentation/react-bridge.tsx";
 import { TextInputController } from "sytui/ui";
 import type {
   ProfileGrants,
@@ -14,7 +14,7 @@ import {
 import { allocateNodeId } from "../presentation/node-id.ts";
 
 export interface ProfileGrantsView {
-  source: AppSource<number>;
+  source: AppSource<number> & { readonly Component: ReactViewComponent };
   actions: Record<string, (context?: UIActionContext) => Promise<void>>;
   getActionOrigins(): readonly { commandId: string; nodeId: string }[];
   dispose(): void;
@@ -37,11 +37,11 @@ export function createProfileGrantsView(options: {
   const workspace = new TextInputController();
   const nodes = new Map<string, () => void | Promise<void>>();
   const ids = new Map<string, string>();
-  const source = createReactViewSource({
+  const source = createReactView({
     initialState: 0,
     render: (_state, context) => {
       nodes.clear();
-      const columns = Math.max(1, (context?.viewport.columns ?? 80) - 6);
+      const columns = Math.max(1, context.viewport.columns - 6);
       const migrationSource = migration;
       const button = (label: string, action: () => void | Promise<void>, disabled = false) => {
         const key = `${generation}:${label}`;

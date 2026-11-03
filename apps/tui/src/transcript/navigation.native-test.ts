@@ -5,17 +5,19 @@ import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/she
 import { createTranscriptNavigation } from "./navigation.tsx";
 import { createElement, StrictMode } from "react";
 import { createMinimalTranscriptNavigation } from "./minimal-navigation.tsx";
-import { createEmbeddedReactSource } from "../presentation/react-compat.ts";
+import { createReactView } from "../presentation/react-bridge.tsx";
 
 function createReactNavigation(initial: RuntimeClientSnapshot) {
   const navigation = createMinimalTranscriptNavigation(initial);
-  const embedded = createEmbeddedReactSource(({ columns, rows }) =>
-    createElement(StrictMode, null, createElement(navigation.Component, { columns, rows })),
-  );
-  const unsubscribe = navigation.subscribe(() => embedded.source.invalidate());
+  const embedded = createReactView({
+    initialState: 0,
+    render: (_state, { viewport: { columns, rows } }) =>
+      createElement(StrictMode, null, createElement(navigation.Component, { columns, rows })),
+  });
+  const unsubscribe = navigation.subscribe(() => embedded.invalidate());
   return {
     ...navigation,
-    source: embedded.source,
+    source: embedded,
     get actions() {
       return navigation.actions;
     },

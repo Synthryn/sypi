@@ -813,13 +813,12 @@ navigation; closing or changing context discards pending loads and preview resul
 without changing the message draft. **Preview** reads stored metadata only and
 never resumes or replays work.
 
-Stateless React/native layouts are lowered through `renderReactLayout`; typed
-factories own controllers and asynchronous fencing. Host task-control slots retain
-native provenance. Consent views, Full's composer/transcript, and the lazy-loaded
-profile editor use the React facade with caller-owned state. Model and MCP
-preferences use React content inside native Dialog shells. Usage and profile
-settings search retain native Dialog surfaces because of SYTUI-3131; search
-attaches its input explicitly to preserve invoker focus. Compact instructions
+Approvals, consent, the profile editor, model and MCP preferences, provider login,
+onboarding and the other workspace destinations are React views in the application's
+one React root; typed factories own controllers and asynchronous fencing, and each view
+renders once per host frame so measured scroll and the resolved tree are current. Host
+task-control slots retain native provenance. The usage and context-compaction dialogs
+retain native Dialog surfaces. Compact instructions
 keep editing and follow/freeze/detach controls visible; starter creation remains
 available from the full settings section.
 

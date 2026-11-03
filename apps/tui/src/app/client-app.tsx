@@ -6,7 +6,13 @@ import {
   renderLayoutChrome,
   type WorkspaceFrameSlot,
 } from "./workspace-frame.tsx";
-import { WorkspaceContentView, type WorkspaceContent } from "./workspace-content.tsx";
+import {
+  WorkspaceContentView,
+  type DestinationSource,
+  type WorkspaceContent,
+} from "./workspace-content.tsx";
+import { NativeSource } from "@sytui/react";
+import { createReactView, findElementById } from "../presentation/react-bridge.tsx";
 import { WorkspaceToolbar } from "./workspace-toolbar.tsx";
 import { createElement as reactElement, type ReactNode } from "react";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
@@ -2452,10 +2458,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
   }
 
-  function renderMcpSettings(context: Parameters<AppSource<number>["render"]>[1]): UIElement {
-    const rendered = mcpSettings ? (
-      mcpSettings.source.render(mcpSettings.source.getSnapshot(), context)
-    ) : (
+  /** Only the unavailable notice is native; a settings editor renders itself as React. */
+  function renderMcpUnavailable(context: Parameters<AppSource<number>["render"]>[1]): UIElement {
+    const rendered = (
       <Dialog
         id={mcpUnavailableDialogId}
         open={mcpSettingsOpen}
@@ -2479,13 +2484,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         </Stack>
       </Dialog>
     );
-    if (!mcpSettings) {
-      const close = Button({ id: mcpUnavailableCloseId, label: "Close" });
-      mcpSettingsOrigins = [
-        ...collectSceneNodeIds({ ...rendered, children: [] }),
-        ...collectSceneNodeIds(close),
-      ].map((nodeId) => ({ commandId: "mcp.close", nodeId }));
-    }
+    const close = Button({ id: mcpUnavailableCloseId, label: "Close" });
+    mcpSettingsOrigins = [
+      ...collectSceneNodeIds({ ...rendered, children: [] }),
+      ...collectSceneNodeIds(close),
+    ].map((nodeId) => ({ commandId: "mcp.close", nodeId }));
     return rendered;
   }
 
@@ -3915,22 +3918,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       );
   }
 
-  // The workspace tree the host last received, kept so stale or foreign actions are refused.
-  const profileContentProps = new Set<UIElement["props"]>();
-  const profileContentIds = new Set<UIElement["props"]["id"]>();
-  function rememberProfileContent(element: UIElement): void {
-    profileContentProps.add(element.props);
-    if (element.props["id"] !== undefined) profileContentIds.add(element.props["id"]);
-    for (const child of element.children) rememberProfileContent(child);
-  }
-  function retainsProfileContent(element: UIElement): boolean {
-    // Canonical resolution can replace ancestors while preserving their public props.
-    return (
-      profileContentProps.has(element.props) ||
-      (element.props["id"] !== undefined && profileContentIds.has(element.props["id"])) ||
-      element.children.some(retainsProfileContent)
-    );
-  }
   let workspaceSurfacesResolved = false;
   // Revision state and batched publication; the frame renders the workspace, not this source.
   const appSource = createAppSource({ initialState: 0, render: () => <></> });
@@ -3943,22 +3930,34 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       dispose: () => undefined,
     };
   }
-  const profileContentSource = destinationSource((_revision, context) => {
-    if (!profileContentVisible) {
-      profileContentVisible = true;
-      updateProfileOwner();
-    }
-    for (const [id, action] of profileActionBases) registerProfileAction(id, action);
-    editor.setSkillsVisible(
-      skillsEditorVisible(),
-      JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity]),
-    );
-    const rendered = editor.source.render(editor.source.getSnapshot(), context);
-    rememberProfileContent(rendered);
-    profileDialogOpen = hasDialog(rendered);
-    return rendered;
+  const profileContentSource = createReactView({
+    initialState: 0,
+    render: (_revision, context) => {
+      if (!profileContentVisible) {
+        profileContentVisible = true;
+        updateProfileOwner();
+      }
+      for (const [id, action] of profileActionBases) registerProfileAction(id, action);
+      editor.setSkillsVisible(
+        skillsEditorVisible(),
+        JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity]),
+      );
+      return reactElement(editor.source.Component, { viewport: context.viewport });
+    },
   });
-  const mcpSettingsSource = destinationSource((_revision, context) => renderMcpSettings(context));
+  const mcpUnavailableSource = destinationSource((_revision, context) =>
+    renderMcpUnavailable(context),
+  );
+  const mcpSettingsSource: DestinationSource = {
+    ...mcpUnavailableSource,
+    Component: ({ viewport }) =>
+      mcpSettings
+        ? reactElement(mcpSettings.source.Component, { viewport })
+        : reactElement(NativeSource, {
+            source: mcpUnavailableSource,
+            ...(viewport ? { viewport } : {}),
+          }),
+  };
   const portableScrollBinding = createActionBinding({
     commandId: "workspace.plugin-scroll",
     title: "Scroll plugin contributions",
@@ -3977,8 +3976,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const stopControls = currentStopControls();
     renderedToolbarStopControls.clear();
     const toolbarOccurrences = new Map<string, number>();
-    profileContentProps.clear();
-    profileContentIds.clear();
     actions["workspace.stop"] = (input) => {
       if (
         stopTarget &&
@@ -4371,7 +4368,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     workspaceSurfacesResolved = false;
     retainedWorkspaceNodeIds = collectSceneNodeIds(rendered);
     workspaceDialogOpen = hasDialog(rendered);
-    const profileContentRetained = retainsProfileContent(rendered);
+    // The editor's own subtree: what the host kept of it decides ownership and open dialogs.
+    // The editor is created after the first frames.
+    const profileRoot = editor ? findElementById(rendered, editor.rootId) : undefined;
+    const profileContentRetained = profileRoot !== undefined;
+    profileDialogOpen = profileRoot !== undefined && hasDialog(profileRoot);
     if (profileContentVisible !== profileContentRetained) {
       profileContentVisible = profileContentRetained;
       updateProfileOwner();
