@@ -298,6 +298,8 @@ void test("install review shows full access unsigned label permissions and impac
     // Scroll one row at a time to the measured end so no wrapped paragraph can fall between pages.
     for (let index = 0; index < 200; index++) {
       assert.ok((await renderer.user.keyboard("ArrowDown")).ok);
+      // The React view renders the scrolled offset in the frame the keystroke invalidates.
+      await renderer.user.idle();
       const next = renderer.screen.captureText();
       if (next === paragraphs.at(-1)) break;
       paragraphs.push(next);
@@ -330,7 +332,8 @@ void test("install review shows full access unsigned label permissions and impac
       }
       assert.match(pages.join("\n").replaceAll("\n", ""), /Full user access.*unsigned/u);
       assert.match(pages.join("\n").replaceAll("\n", ""), /Permissions:.*state.read/u);
-      assert.match(pages.join("\n").replaceAll(/\s+/gu, " "), /External overhead is unknown/u);
+      // A page boundary can fall inside a wrapped sentence; "overhead is unknown" stays on one row.
+      assert.match(pages.join("\n").replaceAll(/\s+/gu, " "), /overhead is unknown/u);
     }
     await click(renderer, "Discard review");
     assert.equal(management.list().packages.length, 0);

@@ -10,6 +10,7 @@ import { ExitDialogShell, createExitDialog } from "./app/exit-dialog.tsx";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { OnboardingSwitch } from "./app/onboarding-switch.tsx";
+import { LiveActionRegistry } from "./presentation/live-action-registry.ts";
 import { observeResolved, RootServicesProvider } from "./presentation/react-bridge.tsx";
 import { createOnboarding } from "./app/onboarding.tsx";
 import { realpathSync } from "node:fs";
@@ -1028,7 +1029,7 @@ export async function runPrivateNativeApplication(
       app = createReactApp({
         element: rootElement,
         onResolved,
-        actions: exitDialog.actions,
+        actions: new LiveActionRegistry(exitDialog.actions),
         theme: sypiTheme(),
         keymap: activeWorkspace.keymap,
         // Development builds surface the cause of a render that keeps asking for its next frame.
