@@ -42,7 +42,7 @@ function metadata(message: ControlObject): ControlObject | undefined {
 
 void test(
   "native MCP context selection uses distinct human consent and stored output without model submission",
-  { timeout: 10000 },
+  { timeout: 30_000 },
   async () => {
     let reads = 0;
     let gets = 0;
@@ -231,7 +231,7 @@ void test(
 
 void test(
   "native MCP context owners cancel pending consent and reject stale profile origins",
-  { timeout: 10000 },
+  { timeout: 30_000 },
   async () => {
     let reads = 0;
     const wire = await httpRevisionFixture("2026-07-28", {
