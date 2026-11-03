@@ -75,7 +75,7 @@ function transcriptBlock(row: TranscriptRow, separated: boolean): UIChild {
   if (row.role === "tool") {
     return Stack({
       direction: "column",
-      className: "col rounded-lg bg-raised px-1",
+      className: "col bg-raised px-1",
       children: [
         RichText({
           label: `${row.heading} tool`,
@@ -104,7 +104,8 @@ function transcriptBlock(row: TranscriptRow, separated: boolean): UIChild {
   // Cell layouts ignore padding utilities here; an empty row separates speakers.
   const separator = separated ? [Text({ text: " " })] : [];
   if (row.role === "user") {
-    // The speaker's own message sits in a raised bubble; replies stay on the canvas.
+    // The speaker's own message sits in a raised block; replies stay on the canvas. The block is
+    // square: a rounded two-row box draws its second row's text twice on the Kitty route.
     return Stack({
       direction: "column",
       className: "col",
@@ -112,7 +113,7 @@ function transcriptBlock(row: TranscriptRow, separated: boolean): UIChild {
         ...separator,
         Stack({
           direction: "column",
-          className: "col rounded-lg bg-raised px-1",
+          className: "col bg-raised px-1",
           children: [headingRow, Text({ text: row.content })],
         }),
       ],

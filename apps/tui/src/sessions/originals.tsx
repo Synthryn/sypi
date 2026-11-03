@@ -18,6 +18,7 @@ import {
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { originalCaptureNote } from "./original-capture.ts";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 type Peer = Pick<
   RemoteProfilePeer,
@@ -393,7 +394,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
           label="Original outputs"
           commandId="originals.open"
           disabled={!context}
-          style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+          {...ONE_ROW_BUTTON}
         />
       );
     },
