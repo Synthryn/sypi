@@ -2,6 +2,7 @@
 import { createReactView } from "../presentation/react-bridge.tsx";
 import { Button, Stack, Text, Transcript } from "@sytui/react";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { createTranscriptState } from "./state.ts";
 import { transcriptRecords } from "./record-view.ts";
 
@@ -22,7 +23,7 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
       hasNewerHistory,
     } = model.read(columns, rows);
     if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
-    const buttonStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+    const buttonStyle = ONE_ROW_BUTTON.style;
     return (
       <Stack direction="column" gap={0} className="col overflow-clip">
         <Stack direction="row" gap={1} className="row">
@@ -30,7 +31,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Earlier entries"
             commandId={`transcript.earlier.${generation}`}
             disabled={offset === 0 && !canLoadOlder}
-            style={buttonStyle}
+            variant="ghost"
+            {...ONE_ROW_BUTTON}
           >
             Earlier
           </Button>
@@ -38,7 +40,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Later entries"
             commandId={`transcript.later.${generation}`}
             disabled={last >= total && !hasNewerHistory}
-            style={buttonStyle}
+            variant="ghost"
+            {...ONE_ROW_BUTTON}
           >
             Later
           </Button>
@@ -46,7 +49,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Follow live tail"
             commandId={`transcript.live.${generation}`}
             disabled={following}
-            style={buttonStyle}
+            variant="ghost"
+            {...ONE_ROW_BUTTON}
           >
             Live
           </Button>
@@ -54,7 +58,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Load older history"
             commandId={`transcript.older.${generation}`}
             disabled={!canLoadOlder}
-            style={buttonStyle}
+            variant="ghost"
+            {...ONE_ROW_BUTTON}
           >
             Older
           </Button>

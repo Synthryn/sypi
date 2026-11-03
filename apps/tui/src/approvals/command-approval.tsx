@@ -20,6 +20,8 @@ import type {
 } from "../../../../packages/runtime/src/commands/command-approval.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { createConsentControls, type ConsentControlsOptions } from "./consent.tsx";
+import { ApprovalHeader } from "./header.tsx";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 export type CommandApprovalDecisionTarget = Readonly<{
   approvalId: string;
@@ -518,9 +520,8 @@ export function createCommandApprovalView(
                   label={`Select ${option.label} mode`}
                   commandId={`command-approval.mode.${option.mode}`}
                   disabled={pendingModeChange !== null}
-                  className={
-                    option.mode === state.settings.mode ? "bg-accent fg-text" : "bg-raised"
-                  }
+                  variant={option.mode === state.settings.mode ? "primary" : "secondary"}
+                  {...ONE_ROW_BUTTON}
                 >
                   {`${option.mode === state.settings.mode ? "Selected: " : ""}${option.label}`}
                 </Button>
@@ -714,7 +715,7 @@ export function createCommandApprovalView(
             grantActions.map(({ grant, nodeId, key }) => (
               <Fragment key={nodeId}>
                 <Panel
-                  className={cx("col", "gap-1", "p-1", "bg-raised", "border-border")}
+                  className={cx("col", "gap-1", "p-1", "rounded-md", "bg-raised", "border-border")}
                   label={`command grant ${grant.id}`}
                 >
                   <RichText
@@ -735,7 +736,8 @@ export function createCommandApprovalView(
                     }
                     commandId="command-approval.grant.revoke"
                     disabled={grant.revoked || pendingGrantRevocations.has(key)}
-                    className={grant.revoked ? "bg-raised fg-muted" : "bg-raised fg-danger"}
+                    variant={grant.revoked ? "ghost" : "danger"}
+                    {...ONE_ROW_BUTTON}
                   >
                     {grant.revoked
                       ? `Revoked ${grant.id}`
@@ -775,8 +777,8 @@ export function createCommandApprovalView(
               label="Approve this exact command"
               commandId="command-approval.approve"
               disabled={decisionPending || !action || action.truncated}
-              className="bg-accent fg-text"
-              {...decisionProps}
+              variant="primary"
+              {...ONE_ROW_BUTTON}
             >
               Approve command
             </Button>
@@ -785,8 +787,8 @@ export function createCommandApprovalView(
               label="Deny this exact command"
               commandId="command-approval.deny"
               disabled={decisionPending}
-              className="bg-raised"
-              {...decisionProps}
+              variant="danger"
+              {...ONE_ROW_BUTTON}
             >
               Deny command
             </Button>
@@ -824,12 +826,7 @@ export function createCommandApprovalView(
           columns={columns}
           rows={rows}
           label="SyPi command approval"
-          navbar={
-            <Stack className={cx("row", "gap-1", "bg-raised")} direction="row" gap={1}>
-              <Text className="fg-accent bold" text="SyPi" tone="accent" />
-              <Text className="fg-muted" text="command approval" tone="muted" />
-            </Stack>
-          }
+          navbar={<ApprovalHeader title="command approval" />}
           navbarLabel="command approval header"
           contentLabel="command approval review"
           statusBar={
@@ -861,7 +858,18 @@ export function createCommandApprovalView(
           statusBarLabel="command approval status bar"
         >
           <Panel
-            className={cx("col", "gap-1", "p-1", "bg-surface", "border-border", "grow", "min-h-0")}
+            className={cx(
+              "col",
+              "gap-1",
+              "p-1",
+              "rounded-lg",
+              "bg-surface",
+              "border",
+              "border-border",
+              "shadow-md",
+              "grow",
+              "min-h-0",
+            )}
             style={{ layout: { width: { kind: "percent", basisPoints: 10000 }, minWidth: 0 } }}
             label="command approval settings and decision"
           >

@@ -111,6 +111,12 @@ export type DesignThemeId = keyof typeof DESIGN_THEMES;
 
 const color = (hex: string) => `truecolor:${hex}`;
 
+/**
+ * The brand bar: a warm gradient with canvas-colored text on it. Gradient stops accept only
+ * the seeded palette names, not theme tokens, so it reads the same under every design theme.
+ */
+export const BRAND_GRADIENT_CLASS = "bg-gradient-to-r from-orange-500 via-orange-400 to-amber-300";
+
 /** Build the SyTUI theme for one design palette; catalogue glyphs and recipes are retained. */
 export function sypiTheme(id: DesignThemeId = "synthryn"): SytuiTheme {
   const palette: DesignPalette = DESIGN_THEMES[id];

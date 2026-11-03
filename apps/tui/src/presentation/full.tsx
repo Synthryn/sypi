@@ -11,7 +11,7 @@ import {
   type PresentationPalette,
   type WorkspacePresentation,
 } from "./select.ts";
-import { presentationPalette } from "./theme.ts";
+import { BRAND_GRADIENT_CLASS, presentationPalette } from "./theme.ts";
 
 export const FULL_PALETTE: PresentationPalette = presentationPalette("synthryn");
 
@@ -141,6 +141,14 @@ export const renderFullPresentation: WorkspacePresentation = (frame) => {
   const showBrand = columns >= 16 && rows >= 20;
   const inset = framed && frame.palette?.spacing !== "compact" ? 1 : 0;
   const canvasForeground = appearanceTextColor(palette.mist, palette.canvas, palette.contrast);
+  // On the theme's gradient the brand text sits on the accent, so it takes the canvas color.
+  const onBrand = frame.palette === undefined;
+  const brandForeground = (plain: string) =>
+    appearanceTextColor(
+      onBrand ? palette.canvas : plain,
+      onBrand ? palette.coral : palette.canvas,
+      palette.contrast,
+    );
   return (
     <Stack
       className={cx("col", "grow", "min-h-0", "overflow-clip", "bg-canvas")}
@@ -148,25 +156,31 @@ export const renderFullPresentation: WorkspacePresentation = (frame) => {
       style={{ paint: { background: palette.canvas, foreground: canvasForeground } }}
     >
       {showBrand ? (
-        <Stack className={cx("row", "gap-1", "items-center", "px-1")} direction="row">
+        <Stack
+          className={cx(
+            "row",
+            "gap-1",
+            "items-center",
+            "px-1",
+            // The theme's accent fades into the canvas; a custom appearance keeps its solid canvas.
+            onBrand ? BRAND_GRADIENT_CLASS : undefined,
+          )}
+          direction="row"
+        >
           <Text
             className="bold"
             text={palette.textDisplay === "ascii" ? "*" : "◆"}
-            style={{
-              paint: {
-                foreground: appearanceTextColor(palette.coral, palette.canvas, palette.contrast),
-              },
-            }}
+            style={{ paint: { foreground: brandForeground(palette.coral) } }}
           />
-          <Text className="bold" text="SyPi" style={{ paint: { foreground: canvasForeground } }} />
+          <Text
+            className="bold"
+            text="SyPi"
+            style={{ paint: { foreground: brandForeground(palette.mist) } }}
+          />
           {columns >= 32 ? (
             <Text
               text="Workspace"
-              style={{
-                paint: {
-                  foreground: appearanceTextColor(palette.muted, palette.canvas, palette.contrast),
-                },
-              }}
+              style={{ paint: { foreground: brandForeground(palette.muted) } }}
             />
           ) : null}
         </Stack>

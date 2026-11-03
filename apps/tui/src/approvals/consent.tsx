@@ -8,6 +8,7 @@ import type {
   GrantDecision,
   SelectorOffer,
 } from "../../../../packages/runtime/src/service/grants.ts";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { describeScope } from "./scope-text.ts";
 
@@ -35,6 +36,14 @@ export function createConsentControls<T, Command extends string = "consent.activ
   const ids = new Map<string, string>();
   const nodes = new Map<string, () => void | Promise<void>>();
   const compact = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+  // Deny is the safe action and reads as the danger variant; the one-shot allow leads.
+  const VARIANTS: Readonly<Record<string, "primary" | "ghost" | "danger">> = {
+    Deny: "danger",
+    once: "primary",
+    confirm: "primary",
+    cancel: "ghost",
+    "exact-scope": "ghost",
+  };
   function controlId(key: string): string {
     const controlKey = `${generation}:${key}`;
     let id = ids.get(controlKey);
@@ -63,7 +72,8 @@ export function createConsentControls<T, Command extends string = "consent.activ
         label={label}
         commandId={commandId}
         disabled={disabled || pending}
-        style={compact}
+        variant={VARIANTS[key] ?? "secondary"}
+        {...ONE_ROW_BUTTON}
       >
         {text}
       </Button>

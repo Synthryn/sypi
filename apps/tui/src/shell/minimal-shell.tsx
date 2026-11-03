@@ -251,7 +251,7 @@ export function createMinimalShell(
         <Text {...accent} text={"─".repeat(Math.max(0, columns))} />
         <Panel
           {...surface(palette.surface)}
-          className="col gap-1 bg-surface border-border"
+          className="col gap-1 rounded-md bg-surface border-border"
           label="message composer"
         >
           <Composer />
@@ -287,10 +287,10 @@ export function createMinimalShell(
             {...surface(palette.raised)}
             className={
               columns >= (palette.spacing === "comfortable" ? 68 : 60)
-                ? "col gap-1 p-1 bg-raised border-border"
+                ? "col gap-1 p-1 rounded-lg bg-raised border-border"
                 : columns <= 40
-                  ? "col px-1 bg-raised border-border"
-                  : "col p-1 bg-raised border-border"
+                  ? "col px-1 rounded-lg bg-raised border-border"
+                  : "col p-1 rounded-lg bg-raised border-border"
             }
             label="runtime context"
           >

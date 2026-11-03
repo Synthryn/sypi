@@ -75,7 +75,7 @@ function transcriptBlock(row: TranscriptRow, separated: boolean): UIChild {
   if (row.role === "tool") {
     return Stack({
       direction: "column",
-      className: "col bg-raised px-1",
+      className: "col rounded-lg bg-raised px-1",
       children: [
         RichText({
           label: `${row.heading} tool`,
@@ -89,31 +89,42 @@ function transcriptBlock(row: TranscriptRow, separated: boolean): UIChild {
       ],
     });
   }
+  const headingRow = RichText({
+    label: `${row.heading} heading`,
+    selectable: false,
+    spans: [
+      {
+        text: heading,
+        strong: true,
+        tone:
+          row.role === "user" ? "muted" : row.state === "done" ? "accent" : STATE_TONE[row.state],
+      },
+    ],
+  });
+  // Cell layouts ignore padding utilities here; an empty row separates speakers.
+  const separator = separated ? [Text({ text: " " })] : [];
+  if (row.role === "user") {
+    // The speaker's own message sits in a raised bubble; replies stay on the canvas.
+    return Stack({
+      direction: "column",
+      className: "col",
+      children: [
+        ...separator,
+        Stack({
+          direction: "column",
+          className: "col rounded-lg bg-raised px-1",
+          children: [headingRow, Text({ text: row.content })],
+        }),
+      ],
+    });
+  }
   return Stack({
     direction: "column",
     className: "col",
     children: [
-      // Cell layouts ignore padding utilities here; an empty row separates speakers.
-      ...(separated ? [Text({ text: " " })] : []),
-      RichText({
-        label: `${row.heading} heading`,
-        selectable: false,
-        spans: [
-          {
-            text: heading,
-            strong: true,
-            tone:
-              row.role === "user"
-                ? "muted"
-                : row.state === "done"
-                  ? "accent"
-                  : STATE_TONE[row.state],
-          },
-        ],
-      }),
-      row.role === "assistant"
-        ? Markdown({ source: row.content, label: `${row.heading} content` })
-        : Text({ text: row.content }),
+      ...separator,
+      headingRow,
+      Markdown({ source: row.content, label: `${row.heading} content` }),
     ],
   });
 }

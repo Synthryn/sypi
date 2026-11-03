@@ -284,8 +284,9 @@ function registeredGrantRoute(renderer: TestRenderer, nodeId: string): string {
   return targets[0].commandId;
 }
 
+/** Cell text without wrapping whitespace or the approval card's box border. */
 function normalizedCells(text: string): string {
-  return text.replace(/\s+/gu, "");
+  return text.replace(/[\s│╭╮╰╯─]/gu, "");
 }
 
 void test("command approval presentation preserves bound targets and mode semantics", async () => {
@@ -478,10 +479,7 @@ void test("command approval presentation preserves bound targets and mode semant
     const dangerFrame = renderer.screen.captureText();
     const dangerText =
       "DANGER: This skips per-command human and model review only. Runtime hard denials, current authority and revocation, action binding, resource limits, and sandbox policy still apply.";
-    assert.ok(
-      dangerFrame.replace(/\s+/gu, "").includes(dangerText.replace(/\s+/gu, "")),
-      dangerFrame,
-    );
+    assert.ok(normalizedCells(dangerFrame).includes(normalizedCells(dangerText)), dangerFrame);
 
     await scrollToTop(renderer, details.nodeId);
     const alwaysAsk = await renderer.user.clickTarget(
@@ -822,7 +820,7 @@ void test("command approval callback recovery and disposal reject stale contexts
     const expectedFailure =
       "The runtime did not confirm this command decision; refresh trusted state before retrying.";
     assert.ok(
-      failureFrame.replace(/\s+/gu, "").includes(expectedFailure.replace(/\s+/gu, "")),
+      normalizedCells(failureFrame).includes(normalizedCells(expectedFailure)),
       failureFrame,
     );
     assert.ok(!failureFrame.includes(privateFailure));

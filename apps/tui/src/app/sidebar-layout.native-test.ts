@@ -358,6 +358,8 @@ async function fixture(
             .toSorted((a, b) => a.startColumn - b.startColumn)
             .map((span) => span.text)
             .join("")
+            // The runtime card draws its own box border inside the region.
+            .replace(/[│╭╮╰╯─]/gu, "")
             .trim() === "active run",
       );
     }

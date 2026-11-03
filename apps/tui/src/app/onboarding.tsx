@@ -9,7 +9,7 @@ import {
 } from "sytui";
 import type { ReactNode } from "react";
 import { Button, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
-import { TextInputController, createActionBinding } from "sytui/ui";
+import { TextInputController, createActionBinding, cx } from "sytui/ui";
 import {
   PrivateRuntimeRpcError,
   type RemoteProfilePeerWithTransfer,
@@ -28,6 +28,8 @@ import {
 } from "../../../../packages/runtime/src/profiles/external-import.ts";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
 import { renderReactLayout } from "../presentation/react-compat.ts";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { BRAND_GRADIENT_CLASS } from "../presentation/theme.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { createModelBrowser } from "../providers/model-browser.tsx";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
@@ -47,6 +49,20 @@ const STARTER_SUMMARY = {
   Planning: "Short ordered plans and open decisions · offers no file access",
   Blank: "No instructions or offers · configure everything yourself",
 } as const;
+
+/** The step action that leads reads as primary; skipping and cancelling recede; danger stays red. */
+const BUTTON_VARIANTS: Readonly<Record<string, "primary" | "ghost" | "danger">> = {
+  "Jump right in": "primary",
+  "Finish setup": "primary",
+  "Confirm import": "primary",
+  "Confirm starter grants": "primary",
+  "Choose model": "primary",
+  "Browse optional packages": "primary",
+  "Skip this step": "ghost",
+  "Cancel import": "ghost",
+  "Continue without more packages": "ghost",
+  "Approve all (danger)": "danger",
+};
 
 export function createOnboarding(options: {
   initial: RemoteWorkspaceSnapshot;
@@ -341,6 +357,7 @@ export function createOnboarding(options: {
           </ScrollArea>
         );
       const button = (label: string, action: () => void | Promise<void>, identity = label) => {
+        const variant = BUTTON_VARIANTS[identity] ?? "secondary";
         const key = `${generation}:${identity}`;
         let id = ids.get(key);
         if (!id) {
@@ -368,7 +385,8 @@ export function createOnboarding(options: {
             commandId="onboarding.activate"
             label={label}
             disabled={pending}
-            style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+            variant={variant}
+            {...ONE_ROW_BUTTON}
           >
             {label}
           </Button>
@@ -377,10 +395,10 @@ export function createOnboarding(options: {
       const profiles = peer.listProfiles().filter((profile) => profile.id !== profileId);
       return renderReactLayout(
         <Stack direction="column" gap={0} className="col w-full h-full bg-canvas">
-          <Stack direction="row" gap={1} className="row">
-            <Text className="fg-accent bold" tone="accent" text="◆" />
-            <Text className="bold" text="Welcome to SyPi" />
-            <Text className="fg-muted" tone="muted" text="· Short setup · every step is optional" />
+          <Stack direction="row" gap={1} className={cx("row", "px-1", BRAND_GRADIENT_CLASS)}>
+            <Text className="fg-canvas bold" text="◆" />
+            <Text className="fg-canvas bold" text="Welcome to SyPi" />
+            <Text className="fg-canvas" text="· Short setup · every step is optional" />
           </Stack>
           <Text text=" " />
           {stepBody(

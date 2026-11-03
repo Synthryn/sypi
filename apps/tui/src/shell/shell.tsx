@@ -3,6 +3,7 @@
 import {
   AppShell,
   Button,
+  Card,
   Dialog,
   NativeSource,
   Panel,
@@ -37,6 +38,7 @@ import type { PrivateRuntimeSnapshot } from "../../../../packages/runtime/src/se
 import { selectSidebarModules } from "./sidebar-layout.ts";
 import { resolveWorkspaceRails } from "./workspace-rails.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { StatusIcon } from "../presentation/status-icon.tsx";
 import { createReactBridge } from "../presentation/react-bridge.tsx";
 import { createPresentationStore } from "../presentation/react-store.ts";
 import type { MultilineComposerOptions } from "../composer/state.ts";
@@ -368,42 +370,52 @@ export function createRuntimeClientShell(
     const execution = activeExecution(current.projection);
     const pending = current.projection.waitingApprovals;
     const firstPending = pending[0];
+    // `Card` brings its own gap and padding, so the compact variants name theirs.
     const infoPanelClass = sidebarVisible
       ? cx("col", "gap-1", "p-1", "rounded-lg", "bg-surface", "border-border", "shadow-md")
       : columns <= 40
-        ? cx("col", "px-1", "rounded-lg", "bg-surface", "border-border")
-        : cx("col", "p-1", "rounded-lg", "bg-surface", "border-border", "shadow-md");
+        ? cx("col", "gap-0", "px-1", "py-0", "rounded-lg", "bg-surface", "border-border")
+        : cx("col", "gap-0", "p-1", "rounded-lg", "bg-surface", "border-border", "shadow-md");
     const message = composerMessage();
 
     const displayedComposerMessage =
       message === undefined ? undefined : displayAppearanceText(message, palette.textDisplay);
 
     const runtimePanel = (
-      <Panel
+      <Card
         {...fullSurfaceStyle(palette.raised)}
         className={infoPanelClass}
         label="runtime context"
       >
-        <Text {...textProps(palette.muted, "fg-muted", "muted")} text="profile" />
-        <Text
-          {...textProps(palette.indigo, "fg-accent bold", "accent", "bold")}
-          text={current.profile.label}
-        />
-        <Text
-          {...textProps(palette.muted, "fg-muted", "muted")}
-          text={shortId(current.profile.id)}
-        />
-        <Text {...textProps(palette.muted, "fg-muted", "muted")} text="active run" />
-        <Text
-          {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
-          text={execution ? shortId(execution.runId) : "none"}
-        />
-        <Text {...textProps(palette.muted, "fg-muted", "muted")} text="generation" />
-        <Text
-          {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
-          text={execution ? shortId(execution.generation) : "none"}
-        />
-      </Panel>
+        <Stack direction="column" gap={0}>
+          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="profile" />
+          <Stack direction="row" gap={1} className="row items-center">
+            <StatusIcon kind="profile" className="fg-accent" />
+            <Text
+              {...textProps(palette.indigo, "fg-accent bold", "accent", "bold")}
+              text={current.profile.label}
+            />
+          </Stack>
+          <Text
+            {...textProps(palette.muted, "fg-muted", "muted")}
+            text={shortId(current.profile.id)}
+          />
+        </Stack>
+        <Stack direction="column" gap={0}>
+          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="active run" />
+          <Text
+            {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
+            text={execution ? shortId(execution.runId) : "none"}
+          />
+        </Stack>
+        <Stack direction="column" gap={0}>
+          <Text {...textProps(palette.muted, "fg-muted", "muted")} text="generation" />
+          <Text
+            {...textProps(palette.mist, undefined, execution ? "default" : "muted")}
+            text={execution ? shortId(execution.generation) : "none"}
+          />
+        </Stack>
+      </Card>
     );
     const detailsButton = (
       <Button
@@ -435,16 +447,22 @@ export function createRuntimeClientShell(
       </Dialog>
     );
     const approvalsPanel = (
-      <Panel {...fullSurfaceStyle(palette.raised)} className={infoPanelClass} label="approvals">
+      <Card {...fullSurfaceStyle(palette.raised)} className={infoPanelClass} label="approvals">
         <Text {...textProps(palette.mist, "bold", undefined, "bold")} text="Approvals" />
-        <Text
-          {...textProps(
-            pending.length === 0 ? palette.muted : palette.indigo,
-            undefined,
-            pending.length === 0 ? "muted" : "accent",
-          )}
-          text={pending.length === 0 ? "None pending" : `${pending.length} pending`}
-        />
+        <Stack direction="row" gap={1} className="row items-center">
+          <StatusIcon
+            kind={pending.length === 0 ? "ok" : "warn"}
+            className={pending.length === 0 ? "fg-muted" : "fg-accent"}
+          />
+          <Text
+            {...textProps(
+              pending.length === 0 ? palette.muted : palette.indigo,
+              undefined,
+              pending.length === 0 ? "muted" : "accent",
+            )}
+            text={pending.length === 0 ? "None pending" : `${pending.length} pending`}
+          />
+        </Stack>
         {firstPending ? (
           <Text
             {...textProps(palette.indigo, undefined, "accent")}
@@ -471,7 +489,7 @@ export function createRuntimeClientShell(
           />
         ) : null}
         <Text {...textProps(palette.muted, "fg-muted", "muted")} text="Info only" />
-      </Panel>
+      </Card>
     );
     const approvalModule = modules.find(({ definition }) => definition.key === "core.approvals");
     const railApprovals =

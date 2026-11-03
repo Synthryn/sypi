@@ -16,6 +16,8 @@ import {
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { createConsentControls, type ConsentControlsOptions } from "./consent.tsx";
+import { ApprovalHeader } from "./header.tsx";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 export interface FileApprovalState {
   readonly approval: PrivateRuntimeApproval | null;
@@ -207,12 +209,7 @@ export function createFileApprovalView(
           target: currentDecisionTarget,
         });
       }
-      const header = (
-        <Stack className={cx("row", "gap-1", "bg-raised")} direction="row" gap={1}>
-          <Text className="fg-accent bold" text="SyPi" tone="accent" />
-          <Text className="fg-muted" text="file approval" tone="muted" />
-        </Stack>
-      );
+      const header = <ApprovalHeader title="file approval" />;
       const footer = (
         <StatusBar
           columns={columns}
@@ -415,7 +412,7 @@ export function createFileApprovalView(
                     tone="accent"
                   />
                   <Panel
-                    className={cx("col", "p-1", "bg-raised", "border-border")}
+                    className={cx("col", "p-1", "rounded-md", "bg-raised", "border-border")}
                     label="replacement content"
                   >
                     <RichText
@@ -448,8 +445,8 @@ export function createFileApprovalView(
               label={`Approve this ${operationLabel}`}
               commandId="approval.approve"
               disabled={decisionPending}
-              className="bg-accent fg-text"
-              {...decisionProps}
+              variant="primary"
+              {...ONE_ROW_BUTTON}
             >
               Approve {decisionOperationLabel}
             </Button>
@@ -458,8 +455,8 @@ export function createFileApprovalView(
               label={`Deny this ${operationLabel}`}
               commandId="approval.deny"
               disabled={decisionPending}
-              className="bg-raised"
-              {...decisionProps}
+              variant="danger"
+              {...ONE_ROW_BUTTON}
             >
               Deny {decisionOperationLabel}
             </Button>
@@ -504,7 +501,18 @@ export function createFileApprovalView(
           statusBarLabel="approval status bar"
         >
           <Panel
-            className={cx("col", "gap-1", "p-1", "bg-surface", "border-border", "grow", "min-h-0")}
+            className={cx(
+              "col",
+              "gap-1",
+              "p-1",
+              "rounded-lg",
+              "bg-surface",
+              "border",
+              "border-border",
+              "shadow-md",
+              "grow",
+              "min-h-0",
+            )}
             style={{ layout: { width: { kind: "percent", basisPoints: 10000 }, minWidth: 0 } }}
             label="requested file change"
           >

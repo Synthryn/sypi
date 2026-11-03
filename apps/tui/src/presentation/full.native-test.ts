@@ -9,6 +9,7 @@ import { ComponentTestRendererException, testRender } from "@sytui/testing";
 import type { AppSource } from "sytui";
 import { runPrivateNativeApplication } from "../main.tsx";
 import { FULL_PALETTE } from "./full.tsx";
+import { colorContrastRatio } from "./select.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
 
 const controls = ["Session", "Profiles", "Approvals", "Stop"] as const;
@@ -239,14 +240,24 @@ void test(
             );
             renderer.screen.getByRole("textbox", { name: "Message input" });
             const wideHeader = captureBrandRow(renderer, 100);
-            const headerStyles = wideHeader.map(({ style }) => JSON.stringify(style));
-            assert.ok(
-              headerStyles.some((style) => style.includes(`"foreground":"${FULL_PALETTE.coral}"`)),
-              "Full header does not render the accent mark",
+            // The brand sits on the accent gradient: its text must stay legible there.
+            const brandText = wideHeader.filter(
+              ({ text: word, startColumn }) => startColumn < 12 && word.trim() !== "",
             );
             assert.ok(
-              headerStyles.some((style) => style.includes(`"foreground":"${FULL_PALETTE.mist}"`)),
-              "Full header does not render the wordmark",
+              brandText.some(({ text: word }) => word.includes("◆")),
+              "Full header does not render the accent mark",
+            );
+            for (const { text: word, style } of brandText) {
+              const ratio = colorContrastRatio(style.foreground, style.background);
+              assert.ok(
+                ratio !== undefined && ratio >= 4.5,
+                `Full header text ${JSON.stringify(word)} is illegible on its bar (${String(ratio)})`,
+              );
+            }
+            assert.ok(
+              brandText.some(({ style }) => style.background !== FULL_PALETTE.canvas),
+              "Full header does not render the accent bar",
             );
             const wideControls = captureControls(renderer, 100, 32);
             assertNoControlOverlap(wideControls);

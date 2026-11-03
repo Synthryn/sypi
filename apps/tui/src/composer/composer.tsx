@@ -103,7 +103,8 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
               commandId="message.submit"
               label="send"
               disabled={state.disabled}
-              className="bold"
+              className="bold rounded-none"
+              variant="primary"
               style={{
                 layout: {
                   width: { kind: "cells", value: 8 },
