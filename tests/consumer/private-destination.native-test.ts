@@ -15,8 +15,11 @@ import {
   type PrivateRuntimeApplication,
 } from "../../packages/runtime/src/service/application.ts";
 import { createClientWorkspace } from "../../apps/tui/src/app/client-app.tsx";
+import { prepareFullPresentation } from "../../apps/tui/src/presentation/select.ts";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
 import { waitForNativeWorkspace as waitFor } from "../helpers/native-workspace.ts";
+
+await prepareFullPresentation();
 
 function assertButtonReachable(
   renderer: ReturnType<typeof testRender>,
@@ -162,6 +165,12 @@ test("next message destination stays bound to its profile and preserves controls
         profilePeer.getAuthReferencesSourceKind(profileId) === "follow" &&
         profilePeer.getAuthReferencesFollowSourceId(profileId) === configuredSourceProfileId,
       "loaded configured profile source",
+    );
+    await waitFor(
+      workspace,
+      renderer,
+      () => !renderer.screen.captureText().includes("Updating whole profile draft"),
+      "settled profile draft",
     );
     assert.equal(
       (

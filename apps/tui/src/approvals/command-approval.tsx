@@ -708,47 +708,61 @@ export function createCommandApprovalView(
             </>
           ) : null}
           {consent?.render(textColumns, decisionPending) ?? null}
-          <Text className="fg-accent bold" text="Command grants" tone="accent" />
-          {grantActions.length === 0 ? (
-            <Text className="fg-muted" text="No command grants reported." tone="muted" />
-          ) : (
-            grantActions.map(({ grant, nodeId, key }) => (
-              <Fragment key={nodeId}>
-                <Panel
-                  className={cx("col", "gap-1", "p-1", "rounded-md", "bg-raised", "border-border")}
-                  label={`command grant ${grant.id}`}
-                >
-                  <RichText
-                    label={`command grant ${grant.id} details`}
-                    columns={textColumns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        text: `Grant: ${grant.id} · Executable: ${grant.executable} · Directory: ${grant.directory} · User approval required: ${grant.requireUserApproval ? "yes" : "no"} · Status: ${grant.revoked ? "revoked" : "not revoked (reported)"}`,
-                      },
-                    ]}
-                  />
-                  <Button
-                    id={nodeId}
-                    label={
-                      grant.revoked ? `Grant ${grant.id} is revoked` : `Revoke grant ${grant.id}`
-                    }
-                    commandId="command-approval.grant.revoke"
-                    disabled={grant.revoked || pendingGrantRevocations.has(key)}
-                    variant={grant.revoked ? "ghost" : "danger"}
-                    {...ONE_ROW_BUTTON}
+          <Stack
+            key={grantActions.length === 0 ? "no-grants" : "grants"}
+            className={cx("col", "gap-1", "min-w-0")}
+            direction="column"
+            gap={1}
+          >
+            <Text className="fg-accent bold" text="Command grants" tone="accent" />
+            {grantActions.length === 0 ? (
+              <Text className="fg-muted" text="No command grants reported." tone="muted" />
+            ) : (
+              grantActions.map(({ grant, nodeId, key }) => (
+                <Fragment key={nodeId}>
+                  <Panel
+                    className={cx(
+                      "col",
+                      "gap-1",
+                      "p-1",
+                      "rounded-md",
+                      "bg-raised",
+                      "border-border",
+                    )}
+                    label={`command grant ${grant.id}`}
                   >
-                    {grant.revoked
-                      ? `Revoked ${grant.id}`
-                      : pendingGrantRevocations.has(key)
-                        ? `Revoking ${grant.id}`
-                        : `Revoke ${grant.id}`}
-                  </Button>
-                </Panel>
-              </Fragment>
-            ))
-          )}
+                    <RichText
+                      label={`command grant ${grant.id} details`}
+                      columns={textColumns}
+                      wrap
+                      blocks={[
+                        {
+                          kind: "paragraph",
+                          text: `Grant: ${grant.id} · Executable: ${grant.executable} · Directory: ${grant.directory} · User approval required: ${grant.requireUserApproval ? "yes" : "no"} · Status: ${grant.revoked ? "revoked" : "not revoked (reported)"}`,
+                        },
+                      ]}
+                    />
+                    <Button
+                      id={nodeId}
+                      label={
+                        grant.revoked ? `Grant ${grant.id} is revoked` : `Revoke grant ${grant.id}`
+                      }
+                      commandId="command-approval.grant.revoke"
+                      disabled={grant.revoked || pendingGrantRevocations.has(key)}
+                      variant={grant.revoked ? "ghost" : "danger"}
+                      {...ONE_ROW_BUTTON}
+                    >
+                      {grant.revoked
+                        ? `Revoked ${grant.id}`
+                        : pendingGrantRevocations.has(key)
+                          ? `Revoking ${grant.id}`
+                          : `Revoke ${grant.id}`}
+                    </Button>
+                  </Panel>
+                </Fragment>
+              ))
+            )}
+          </Stack>
           {state.stopStatus ? (
             <RichText
               label="runtime stop status"

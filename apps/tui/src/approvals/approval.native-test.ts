@@ -85,10 +85,15 @@ function wrappedRowsFrom(
   return expectedIndex === expected.length ? visibleRows : null;
 }
 
-// Words wrap at spaces, so a field may start on one row and continue on the next; the first
+// Rows are read inside the card border. Words wrap at spaces, so a field may start on one row and continue on the next; the first
 // word may also occur earlier in the frame, so every anchor is tried until one spells the field.
 function visibleWrappedTextRows(frame: string, expected: string): readonly string[] {
-  const rows = frame.split(/\r?\n/u).map((row) => row.trim());
+  const rows = frame.split(/\r?\n/u).map((row) =>
+    row
+      .replace(/^\s*│/u, "")
+      .replace(/│\s*$/u, "")
+      .trim(),
+  );
   const firstSpace = expected.indexOf(" ");
   const prefix = expected.slice(0, Math.min(14, firstSpace < 0 ? expected.length : firstSpace));
   for (let row = 0; row < rows.length; row += 1) {

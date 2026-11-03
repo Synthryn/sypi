@@ -391,8 +391,7 @@ void test("command approval presentation preserves bound targets and mode semant
     await renderer.user.idle();
 
     await focus(renderer, details.nodeId);
-    const disclosureFrames = await scrollToBottom(renderer, details.nodeId);
-    const wideDisclosure = disclosureFrames.join("\n");
+    const wideDisclosure = (await collectDisclosureRows(renderer, details.nodeId)).join("\n");
     const normalizedDisclosure = normalizedCells(wideDisclosure);
     const expectedWorkingDirectory = `/workspace/${"command-review-".repeat(12)}first`;
     const expectedArgv = `Argv: ${JSON.stringify([
