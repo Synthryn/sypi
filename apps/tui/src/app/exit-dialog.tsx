@@ -1,17 +1,16 @@
 /** @jsxImportSource @sytui/react */
-import type { AppSource, UIActionContext } from "sytui";
+import type { UIActionContext } from "sytui";
 import {
   Button,
   Checkbox,
   Dialog,
-  NativeSource,
   Overlay,
   Stack,
   Text,
   useRenderContext,
   useSyncExternalStore,
 } from "@sytui/react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { QuitChoice } from "../../../../packages/runtime/src/service/quit-settings.ts";
 
 import type { ExitPeer } from "../../../../packages/client/src/exit-peer.ts";
@@ -125,10 +124,11 @@ export function createExitDialog(options: {
 /** The wrapped UI with the quit controls, or the open quit dialog in its place. */
 export function ExitDialogShell({
   exit,
-  source,
+  children,
 }: {
   exit: ReturnType<typeof createExitDialog>;
-  source: AppSource<number>;
+  /** Renders the wrapped UI for the rows left after the quit chrome. */
+  children: (viewport: { columns: number; rows: number }) => ReactNode;
 }): ReactElement {
   const { dialog, pending, remember, choice, error } = useSyncExternalStore(
     exit.subscribe,
@@ -230,7 +230,7 @@ export function ExitDialogShell({
         className="overflow-clip"
         style={{ layout: { height: { kind: "cells", value: contentRows } } }}
       >
-        <NativeSource source={source} viewport={{ columns, rows: contentRows }} />
+        {children({ columns, rows: contentRows })}
       </Stack>
       {/* Narrow terminals keep quit controls below the content so the brand stays on top. */}
       {overlayChrome ? (

@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 
 import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/sqlite-warning.ts";
-import { createAppSource, createApp, type AppSource, type SytuiApp } from "sytui";
+import { createApp, type AppSource, type SytuiApp } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
-import { createRoot } from "@sytui/react";
+import { createRoot, NativeSource } from "@sytui/react";
 import { createElement } from "react";
 import { ExitDialogShell, createExitDialog } from "./app/exit-dialog.tsx";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
+import { OnboardingSwitch } from "./app/onboarding-switch.tsx";
 import { createOnboarding } from "./app/onboarding.tsx";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
@@ -947,6 +948,12 @@ export async function runPrivateNativeApplication(
     }
     const baseWorkspace = workspace;
     let activeWorkspace = workspace;
+    let onboardingSwitch:
+      | {
+          onboarding: ReturnType<typeof createOnboarding>;
+          workspace: typeof workspace;
+        }
+      | undefined;
     if (initial.onboarding) {
       const onboarding = createOnboarding({
         initial,
@@ -968,27 +975,14 @@ export async function runPrivateNativeApplication(
           );
         },
       });
-      const routedActions = { ...workspace.actions, ...onboarding.actions };
-      const source = createAppSource({
-        initialState: 0,
-        render: (_state, context) => {
-          const current = onboarding.isActive() ? onboarding : baseWorkspace;
-          const rendered = current.source.render(current.source.getSnapshot(), context);
-          for (const key of Object.keys(routedActions)) Reflect.deleteProperty(routedActions, key);
-          Object.assign(routedActions, current.actions);
-          return rendered;
-        },
+      // Looked up per dispatch so commands follow whichever UI is showing.
+      const routedActions = new Proxy(workspace.actions, {
+        get: (target, key) => Reflect.get(onboarding.isActive() ? onboarding.actions : target, key),
+        has: (target, key) => Reflect.has(onboarding.isActive() ? onboarding.actions : target, key),
       });
-      const invalidate = () => source.updateState((revision) => revision + 1);
-      const offOnboarding = onboarding.source.subscribe(invalidate);
-      const offWorkspace = baseWorkspace.source.subscribe(invalidate);
-      disposeOnboarding = () => {
-        offOnboarding();
-        offWorkspace();
-        onboarding.dispose();
-        source.dispose();
-      };
-      activeWorkspace = { ...baseWorkspace, source, actions: routedActions };
+      onboardingSwitch = { onboarding, workspace: baseWorkspace };
+      disposeOnboarding = () => onboarding.dispose();
+      activeWorkspace = { ...baseWorkspace, actions: routedActions };
     }
     const exitDialog = createExitDialog({
       actions: activeWorkspace.actions,
@@ -1002,7 +996,13 @@ export async function runPrivateNativeApplication(
     // source inside it until its surfaces move to React.
     const root = createRoot();
     root.render(
-      createElement(ExitDialogShell, { exit: exitDialog, source: activeWorkspace.source }),
+      createElement(ExitDialogShell, {
+        exit: exitDialog,
+        children: (viewport) =>
+          onboardingSwitch
+            ? createElement(OnboardingSwitch, { ...onboardingSwitch, viewport })
+            : createElement(NativeSource, { source: activeWorkspace.source, viewport }),
+      }),
     );
     disposeExitDialog = () => {
       exitDialog.dispose();
