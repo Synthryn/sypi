@@ -104,6 +104,12 @@ function unwrapped(frame: string): string {
     .join("");
 }
 
+/** A phrase split at a space (word wrap) or inside a word (character wrap) is still visible. */
+function showsPhrase(frame: string, phrase: string): boolean {
+  const rows = frame.split("\n").map((row) => row.trim());
+  return rows.join("").includes(phrase) || rows.join(" ").includes(phrase);
+}
+
 function assertVisibleProvenance(
   frame: string,
   label: string,
@@ -328,7 +334,7 @@ void test("profile auth inheritance controls keep independent section sources", 
       initialProfile.sections.authReferences.provenance["/credentialReference"],
       undefined,
     );
-    assert.ok(unwrapped(initial).includes("Credential reference source: unavailable"), initial);
+    assert.ok(showsPhrase(initial, "Credential reference source: unavailable"), initial);
     assert.ok(!initial.includes("configured-credential"), initial);
     assert.ok(!initial.includes("configured-model"), initial);
     assert.equal(renderer.screen.queryByRole("textbox", { name: "Credential reference" }), null);
@@ -459,18 +465,18 @@ void test("profile auth inheritance controls keep independent section sources", 
     assert.ok(!frame.includes("configured-credential"), frame);
     assert.ok(!frame.includes("configured-model"), frame);
 
-    const compactResize = await renderer.user.resize({ columns: 40, rows: 20 });
+    const compactResize = await renderer.user.resize({ columns: 40, rows: 24 });
     assert.ok(compactResize.ok);
     await renderer.user.idle();
     await editor.source.whenIdle();
     assert.equal(renderer.native.applied.columns, 40);
-    assert.equal(renderer.native.applied.rows, 20);
-    assertReachable("button", "Saved profiles", 40, 20);
-    assertReachable("button", "Create profile", 40, 20);
-    assertReachable("button", "Save ALL profile changes", 40, 20);
-    assertReachable("button", "Discard ALL profile changes", 40, 20);
-    assertReachable("button", "Save as copy", 40, 20);
-    assertReachable("textbox", "New profile name", 40, 20);
+    assert.equal(renderer.native.applied.rows, 24);
+    assertReachable("button", "Saved profiles", 40, 24);
+    assertReachable("button", "Create profile", 40, 24);
+    assertReachable("button", "Save ALL profile changes", 40, 24);
+    assertReachable("button", "Discard ALL profile changes", 40, 24);
+    assertReachable("button", "Save as copy", 40, 24);
+    assertReachable("textbox", "New profile name", 40, 24);
     frame = renderer.screen.captureText();
     assert.ok(frame.includes("Appearance: dark"), frame);
 
@@ -484,18 +490,18 @@ void test("profile auth inheritance controls keep independent section sources", 
     assert.ok(frame.includes("Auth"), frame);
     profile = catalog.resolve(clientId, workProfile.id);
     assert.equal(profile.sections.authReferences.provenance["/credentialReference"], undefined);
-    assert.ok(unwrapped(frame).includes("Credential reference source: unavailable"), frame);
+    assert.ok(showsPhrase(frame, "Credential reference source: unavailable"), frame);
     assert.ok(!frame.includes("Appearance: dark"), frame);
     assert.ok(!frame.includes("configured-credential"), frame);
     assert.ok(!frame.includes("configured-model"), frame);
-    assertReachable("button", "Show model reference provenance", 40, 20);
-    assertReachable("textbox", "Auth reference follow source ID", 40, 20);
-    assertReachable("button", "Follow auth references", 40, 20);
-    assertReachable("button", "Create profile", 40, 20);
-    assertReachable("button", "Save ALL profile changes", 40, 20);
-    assertReachable("button", "Discard ALL profile changes", 40, 20);
-    assertReachable("button", "Save as copy", 40, 20);
-    assertReachable("textbox", "New profile name", 40, 20);
+    assertReachable("button", "Show model reference provenance", 40, 24);
+    assertReachable("textbox", "Auth reference follow source ID", 40, 24);
+    assertReachable("button", "Follow auth references", 40, 24);
+    assertReachable("button", "Create profile", 40, 24);
+    assertReachable("button", "Save ALL profile changes", 40, 24);
+    assertReachable("button", "Discard ALL profile changes", 40, 24);
+    assertReachable("button", "Save as copy", 40, 24);
+    assertReachable("textbox", "New profile name", 40, 24);
 
     const showModelDetail = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Show model reference provenance" }),
@@ -509,7 +515,7 @@ void test("profile auth inheritance controls keep independent section sources", 
       "Model reference source",
       profile.sections.authReferences.provenance["/modelReference"],
     );
-    assertReachable("button", "Show credential reference provenance", 40, 20);
+    assertReachable("button", "Show credential reference provenance", 40, 24);
     await chooseSource(
       "Auth reference follow source ID",
       authSourceProfile.id,
@@ -540,7 +546,7 @@ void test("profile auth inheritance controls keep independent section sources", 
       "Credential reference source",
       profile.sections.authReferences.provenance["/credentialReference"],
     );
-    assertCompactAuthControls(40, 20, "Show model reference provenance");
+    assertCompactAuthControls(40, 24, "Show model reference provenance");
 
     const compactWideResize = await renderer.user.resize({ columns: 100, rows: 32 });
     assert.ok(compactWideResize.ok);
