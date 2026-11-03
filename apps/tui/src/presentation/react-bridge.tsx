@@ -126,13 +126,9 @@ export function resolveRootSource(
       services.beginFrame();
       // Settle scheduled updates so the frame, its guards and the native surfaces agree.
       root.flush();
-      const resolved = resolveViewportTree(source.render(state, context), {
+      const tree = resolveViewportTree(source.render(state, context), {
         viewport: context?.viewport ?? FALLBACK_VIEWPORT,
       });
-      const tree =
-        resolved.kind === "fragment" && resolved.children.length === 1
-          ? (resolved.children[0] ?? resolved)
-          : resolved;
       services.notifyTree(tree);
       observe(tree);
       return tree;
