@@ -330,7 +330,7 @@ void test("install review shows full access unsigned label permissions and impac
       }
       assert.match(pages.join("\n").replaceAll("\n", ""), /Full user access.*unsigned/u);
       assert.match(pages.join("\n").replaceAll("\n", ""), /Permissions:.*state.read/u);
-      assert.match(pages.join("\n").replaceAll("\n", ""), /External overhead is unknown/u);
+      assert.match(pages.join("\n").replaceAll(/\s+/gu, " "), /External overhead is unknown/u);
     }
     await click(renderer, "Discard review");
     assert.equal(management.list().packages.length, 0);

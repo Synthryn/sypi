@@ -239,6 +239,7 @@ export function createFileApprovalView(
       ) : null;
       const details = (
         <ScrollArea
+          followEnd={false}
           // A retained container keeps the host's scroll offset across approvals; each approval or
           // disclosure change starts a new one at the top.
           key={approvalGeneration}

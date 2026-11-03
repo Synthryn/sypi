@@ -70,7 +70,7 @@ export function createProfileGrantsView(options: {
       );
       return (
         <Dialog title="Permissions → Grants" label="Profile grants" modal>
-          <ScrollArea label="Profile grants list">
+          <ScrollArea followEnd={false} label="Profile grants list">
             <Stack direction="column" gap={1}>
               {paragraph(
                 `Profile: ${options.profileId} · Changes apply immediately, independently of unsaved profile drafts. Viewing another profile does not switch the active run owner.`,

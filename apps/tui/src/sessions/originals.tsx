@@ -126,6 +126,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
             {text ? (
               // A stored window can be taller than the dialog; bound it so controls stay reachable.
               <ScrollArea
+                followEnd={false}
                 id={node("content")}
                 label="Stored original content"
                 style={{

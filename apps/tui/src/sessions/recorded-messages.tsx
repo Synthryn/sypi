@@ -221,6 +221,7 @@ export function createRecordedMessagesViewer(
             style={rowStyle}
           />
           <ScrollArea
+            followEnd={false}
             id={scrollNode}
             label="Saved message text lines"
             bindings={[scrollBinding]}

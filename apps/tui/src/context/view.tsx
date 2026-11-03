@@ -118,6 +118,7 @@ export function createContextView(options: {
             }}
           >
             <ScrollArea
+              followEnd={false}
               id={node("details")}
               label="Compaction details"
               style={{

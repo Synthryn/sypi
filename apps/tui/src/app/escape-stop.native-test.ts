@@ -476,7 +476,7 @@ void test(
         const bottom = scrollPlacement();
         assert.equal(bottom.scrollOffset.rows, bottomRow);
         assert.ok(bottom.scrollOffset.rows > top.scrollOffset.rows);
-        const raster = renderer.screen.captureText().replace(/\s+/gu, "");
+        const raster = renderer.screen.captureText().replace(/[\s│╭╮╰╯─]+/gu, "");
         for (const field of [
           `Profile: ${execution.profileId}`,
           `Run: ${execution.runId}`,

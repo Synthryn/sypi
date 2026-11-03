@@ -614,6 +614,7 @@ export function createPluginsPage(options: {
                   app.invalidate();
                 })}
                 <ScrollArea
+                  followEnd={false}
                   id={scrollId}
                   label="Private destinations"
                   offsetRow={offset}
@@ -655,6 +656,7 @@ export function createPluginsPage(options: {
                   />
                 ) : null}
                 <ScrollArea
+                  followEnd={false}
                   id={scrollId}
                   label="Plugin details and installation review"
                   offsetRow={offset}

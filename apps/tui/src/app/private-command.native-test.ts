@@ -226,7 +226,11 @@ void test("private command approval controls preserve exact action and Stop", as
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
-    const capture = (): string => renderer.screen.captureText().replace(/\s+/gu, " ");
+    const capture = (): string =>
+      renderer.screen
+        .captureText()
+        .replace(/[│╭╮╰╯─]+/gu, " ")
+        .replace(/\s+/gu, " ");
     let text = capture();
     assert.match(text, /Always ask \(default\)/u);
     assert.match(text, /Auto-approve/u);

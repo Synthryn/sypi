@@ -76,6 +76,7 @@ function SessionView({
         {host({ ...viewport, rows: sessionRows })}
       </Stack>
       <ScrollArea
+        followEnd={false}
         id={session.portableScrollId}
         label="Plugin contributions"
         offsetRow={session.portableOffset}

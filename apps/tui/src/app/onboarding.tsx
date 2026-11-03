@@ -333,6 +333,7 @@ export function createOnboarding(options: {
           children
         ) : (
           <ScrollArea
+            followEnd={false}
             id={stepScrollId}
             offsetRow={stepScrollRow}
             scrollCommandId="onboarding.step.scroll"
@@ -443,6 +444,7 @@ export function createOnboarding(options: {
                       })}
                       {importCandidates?.length ? (
                         <ScrollArea
+                          followEnd={false}
                           id={importScrollId}
                           offsetRow={importScrollRow}
                           scrollCommandId="onboarding.import.scroll"
@@ -470,6 +472,7 @@ export function createOnboarding(options: {
                 <>
                   {paragraph("Import preview · Nothing committed · Source unchanged")}
                   <ScrollArea
+                    followEnd={false}
                     id={importScrollId}
                     offsetRow={importScrollRow}
                     scrollCommandId="onboarding.import.scroll"

@@ -23,6 +23,7 @@ export function createPluginApprovalView(
           style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
         >
           <ScrollArea
+            followEnd={false}
             label="Host plugin approval details"
             style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
           >

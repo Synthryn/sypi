@@ -2873,6 +2873,7 @@ export function createProfileEditor(
             <Text text={instructionPreviewMetadata} />
             {instructionPreviewText !== undefined ? (
               <ScrollArea
+                followEnd={false}
                 id={profileActionId("profile.instructions.preview.scroll")}
                 label="Composed instructions viewport"
                 offsetRow={instructionPreviewScrollRow}
@@ -3448,6 +3449,7 @@ export function createProfileEditor(
             />
             {compactSection === "context" ? (
               <ScrollArea
+                followEnd={false}
                 id={profileActionId("profile.settings.context.scroll")}
                 label="Context settings viewport"
                 offsetRow={contextScrollRow}

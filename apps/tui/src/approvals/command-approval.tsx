@@ -489,6 +489,7 @@ export function createCommandApprovalView(
       ) : null;
       const details = (
         <ScrollArea
+          followEnd={false}
           id={detailsNodeId}
           className={cx("col", "grow", "min-h-0", "min-w-0", "w-full")}
           style={{

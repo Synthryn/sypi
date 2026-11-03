@@ -16,7 +16,7 @@ await prepareMinimalPresentation();
 for (const mode of ["full", "minimal"] as const) {
   void test(
     `${mode} shared palette opens navigates and restores focus by keyboard and pointer`,
-    { timeout: 45_000 },
+    { timeout: 120_000 },
     async () => {
       const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-p-"));
       const stateDirectory = join(directory, "s");

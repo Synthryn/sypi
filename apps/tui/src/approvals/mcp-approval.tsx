@@ -23,6 +23,7 @@ export function createMcpApprovalView(
           style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
         >
           <ScrollArea
+            followEnd={false}
             label="MCP tool approval details"
             style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
           >

@@ -203,6 +203,7 @@ export function createInstallationImpactView(
           <Text text="Declared installation impact" className="fg-accent bold" />
           <Text text="Inspection only. No install, approval, trust or activation." />
           <ScrollArea
+            followEnd={false}
             id={detailsId}
             label="installation impact details"
             className="col gap-1 grow min-h-0 min-w-0 w-full"
