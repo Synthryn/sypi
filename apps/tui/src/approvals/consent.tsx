@@ -35,6 +35,15 @@ export function createConsentControls<T, Command extends string = "consent.activ
   const ids = new Map<string, string>();
   const nodes = new Map<string, () => void | Promise<void>>();
   const compact = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+  function controlId(key: string): string {
+    const controlKey = `${generation}:${key}`;
+    let id = ids.get(controlKey);
+    if (!id) {
+      id = allocateNodeId();
+      ids.set(controlKey, id);
+    }
+    return id;
+  }
   function button(
     label: string,
     action: () => void | Promise<void>,
@@ -42,12 +51,7 @@ export function createConsentControls<T, Command extends string = "consent.activ
     key = label,
     text = label,
   ) {
-    const controlKey = `${generation}:${key}`;
-    let id = ids.get(controlKey);
-    if (!id) {
-      id = allocateNodeId();
-      ids.set(controlKey, id);
-    }
+    const id = controlId(key);
     const captured = generation;
     nodes.set(id, async () => {
       if (disabled || pending || captured !== generation) return;
@@ -82,6 +86,10 @@ export function createConsentControls<T, Command extends string = "consent.activ
     if (captured === generation) options.invalidate();
   }
   return {
+    /** The Deny control's node while a decision is shown: the safe place for focus. */
+    focusNodeId(): string | null {
+      return target === null ? null : controlId("Deny");
+    },
     update(next: T | null, key: string, disabled: boolean, reconciled = false) {
       if (identity === key && !reconciled) {
         if (disabled) nodes.clear();

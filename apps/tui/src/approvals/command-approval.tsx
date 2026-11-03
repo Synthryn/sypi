@@ -254,6 +254,15 @@ export function createCommandApprovalView(
     readonly approve: string;
     readonly deny: string;
   } | null = null;
+  // Decision buttons are re-keyed per approval generation so a stale press cannot decide.
+  function ensureDecisionIds(): void {
+    if (decisionButtonIds?.generation === approvalGeneration) return;
+    decisionButtonIds = {
+      generation: approvalGeneration,
+      approve: allocateNodeId(),
+      deny: allocateNodeId(),
+    };
+  }
   const modeNodeIds = new Map<CommandApprovalMode, string>();
   let modeNodeIdsGeneration = 0;
   const grantNodeIds = new Map<string, string>();
@@ -372,13 +381,7 @@ export function createCommandApprovalView(
         : decisionPending || pendingModeChange || pendingGrantCount > 0
           ? "accent"
           : "muted";
-      if (approval && decisionButtonIds?.generation !== approvalGeneration) {
-        decisionButtonIds = {
-          generation: approvalGeneration,
-          approve: allocateNodeId(),
-          deny: allocateNodeId(),
-        };
-      }
+      if (approval) ensureDecisionIds();
       const approveNodeId = approval ? decisionButtonIds?.approve : undefined;
       const denyNodeId = approval ? decisionButtonIds?.deny : undefined;
       decisionNodes.clear();
@@ -1061,6 +1064,13 @@ export function createCommandApprovalView(
 
   return {
     source,
+    /** The Deny button while a decision is pending: the safe place for focus. */
+    decisionFocusNodeId(): string | null {
+      if (disposed || !state.approval) return null;
+      if (consent) return consent.focusNodeId();
+      ensureDecisionIds();
+      return decisionButtonIds?.deny ?? null;
+    },
     actions: {
       ...consent?.actions,
       "command-approval.approve": (context: UIActionContext) => decide("approve", context),

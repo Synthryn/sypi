@@ -1021,7 +1021,7 @@ export async function runPrivateNativeApplication(
         keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
         advanced: { interrupts: { enabled: false } },
         interactionOptions: {
-          defaultFocusTarget: () => BigInt(baseWorkspace.composerNodeId),
+          defaultFocusTarget: () => BigInt(baseWorkspace.defaultFocusNodeId()),
           onKey: (event) => {
             if (
               (event.key.toLowerCase() === "c" && event.modifiers.includes("ctrl")) ||

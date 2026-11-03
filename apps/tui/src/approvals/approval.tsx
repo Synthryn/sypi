@@ -116,6 +116,15 @@ export function createFileApprovalView(
     readonly rowDelta: number;
   } | null = null;
   const consent = actions.consent ? createConsentControls(actions.consent) : null;
+  // Decision buttons are re-keyed per approval generation so a stale press cannot decide.
+  function ensureDecisionIds(): void {
+    if (decisionButtonIds?.generation === approvalGeneration) return;
+    decisionButtonIds = {
+      generation: approvalGeneration,
+      approve: allocateNodeId(),
+      deny: allocateNodeId(),
+    };
+  }
   consent?.update(
     currentDecisionTarget,
     JSON.stringify([currentApprovalKey, currentApprovalDisclosureKey]),
@@ -180,13 +189,7 @@ export function createFileApprovalView(
       }
       const textColumns = Math.max(1, columns - 4);
       const decisionPending = state.pendingDecision;
-      if (approval && decisionButtonIds?.generation !== approvalGeneration) {
-        decisionButtonIds = {
-          generation: approvalGeneration,
-          approve: allocateNodeId(),
-          deny: allocateNodeId(),
-        };
-      }
+      if (approval) ensureDecisionIds();
       const approveNodeId = approval ? decisionButtonIds?.approve : undefined;
       const denyNodeId = approval ? decisionButtonIds?.deny : undefined;
       decisionNodes.clear();
@@ -568,6 +571,13 @@ export function createFileApprovalView(
 
   return {
     source,
+    /** The Deny button while a decision is pending: the safe place for focus. */
+    decisionFocusNodeId(): string | null {
+      if (disposed || !currentDecisionTarget) return null;
+      if (consent) return consent.focusNodeId();
+      ensureDecisionIds();
+      return decisionButtonIds?.deny ?? null;
+    },
     actions: {
       ...consent?.actions,
       "approval.approve": (context: UIActionContext) => decide("approve", context),
