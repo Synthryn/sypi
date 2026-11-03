@@ -1,6 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import {
   createRoot,
+  NativeElement,
   NativeSource,
   Stack,
   Text,
@@ -9,7 +10,7 @@ import {
 } from "@sytui/react";
 import { resolveViewportTree } from "@sytui/jsx";
 import type { AppSource, UIElement, UIViewport } from "sytui";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 
 /** One native surface layered over the workspace chrome. */
@@ -25,8 +26,8 @@ export interface WorkspaceFrameModel {
   readonly getSnapshot: () => unknown;
   /** The approval view is marked with one reserved host-chrome row. */
   hostApproval(): boolean;
-  /** The toolbar, navigation and the selected destination. */
-  readonly chrome: AppSource<unknown>;
+  /** The toolbar, navigation and the selected destination, laid out for `viewport`. */
+  readonly renderChrome: (viewport: UIViewport) => ReactNode;
   /** Overlays and detached views in paint order; absent ones are omitted. */
   overlays(): readonly WorkspaceFrameSlot[];
   savedUsageActionError(): boolean;
@@ -52,13 +53,23 @@ function WorkspaceFrame({
       {model.hostApproval() ? (
         <Text text=" SyPi · Host approval " style={HOST_CHROME_STYLE} />
       ) : null}
-      <NativeSource source={model.chrome} viewport={size} />
+      {model.renderChrome(size)}
       {model.overlays().map((slot) => (
         <NativeSource key={slot.key} source={slot.source} viewport={size} />
       ))}
       {model.savedUsageActionError() ? (
         <Text text="Saved usage action failed; close and reopen to retry." />
       ) : null}
+    </Stack>
+  );
+}
+
+/** The plugin layout's host controls above the layout that replaces the main area. */
+export function renderLayoutChrome(hostControls: UIElement, layout: ReactNode): ReactElement {
+  return (
+    <Stack direction="column" className="col w-full h-full">
+      <NativeElement element={hostControls} />
+      {layout}
     </Stack>
   );
 }

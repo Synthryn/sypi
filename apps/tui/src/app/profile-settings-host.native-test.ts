@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
-import { Stack, Text } from "sytui/ui";
+import { Stack, Text } from "@sytui/react";
+import { createElement } from "react";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
@@ -10,7 +11,6 @@ import {
   prepareFullPresentation,
   prepareMinimalPresentation,
   type WorkspacePresentation,
-  type WorkspacePresentationFrame,
 } from "../presentation/select.ts";
 import { createClientWorkspace, type ClientWorkspaceOptions } from "./client-app.tsx";
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
@@ -329,17 +329,15 @@ void test(
   "supplied profile presentation rejects hidden origins and restores fresh controls",
   { timeout: 20_000 },
   async (t) => {
-    const savedFrames: { compact?: WorkspacePresentationFrame } = {};
     const f = fixture(t, (frame) => {
-      if (frame.viewport.columns < 100) savedFrames.compact = frame;
-      const content = frame.renderContent(frame.viewport);
-      return Stack({
-        direction: "column",
-        children: [
-          frame.renderToolbar("full"),
-          frame.viewport.columns >= 100 ? content : Text({ text: "Content hidden" }),
-        ],
-      });
+      return createElement(
+        Stack<{ direction: "column" }>,
+        { direction: "column" },
+        frame.renderToolbar("full"),
+        frame.viewport.columns >= 100
+          ? frame.renderContent(frame.viewport)
+          : createElement(Text<{ text: string }>, { text: "Content hidden" }),
+      );
     });
     await f.renderer.user.idle();
     await f.click("Profiles");
@@ -382,10 +380,6 @@ void test(
     assert.notEqual(freshInput.nodeId, savedInput.nodeId);
     const currentSave = f.workspace.actions["profile.save"];
     assert.ok(currentSave);
-    const compactFrame = savedFrames.compact;
-    assert.ok(compactFrame);
-    compactFrame.renderContent({ columns: 30, rows: 12 });
-    compactFrame.renderToolbar("full", "priority");
     await currentSave(freshInput);
     await f.renderer.user.idle();
     assert.deepEqual(f.saves, ["work"]);
@@ -398,15 +392,15 @@ void test(
   { timeout: 20_000 },
   async (t) => {
     const f = fixture(t, (frame) => {
-      const priority = frame.renderToolbar("full", "priority");
-      return Stack({
-        direction: "column",
-        children: [
-          frame.renderToolbar("full", "navigation"),
-          frame.viewport.columns >= 100 ? priority : Text({ text: "Priority hidden" }),
-          frame.renderContent(frame.viewport),
-        ],
-      });
+      return createElement(
+        Stack<{ direction: "column" }>,
+        { direction: "column" },
+        frame.renderToolbar("full", "navigation"),
+        frame.viewport.columns >= 100
+          ? frame.renderToolbar("full", "priority")
+          : createElement(Text<{ text: string }>, { text: "Priority hidden" }),
+        frame.renderContent(frame.viewport),
+      );
     });
     await f.renderer.user.idle();
     assert.equal(f.renderer.native.acknowledgement.accepted, true);

@@ -1,6 +1,7 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
-import { Stack, Text, cx } from "sytui/ui";
+import { Stack, Text } from "@sytui/react";
+import { cx } from "sytui/ui";
 import {
   type AppearanceColorRole,
   type OptionalAppearanceSettings,
@@ -139,10 +140,6 @@ export const renderFullPresentation: WorkspacePresentation = (frame) => {
   const framed = columns >= 80 && rows >= 28;
   const showBrand = columns >= 16 && rows >= 20;
   const inset = framed && frame.palette?.spacing !== "compact" ? 1 : 0;
-  const content = frame.renderContent({
-    columns: Math.max(1, columns - inset * 2),
-    rows: Math.max(1, rows - (frame.toolbarRows ?? 4) - (showBrand ? 1 : 0) - inset * 2),
-  });
   const canvasForeground = appearanceTextColor(palette.mist, palette.canvas, palette.contrast);
   return (
     <Stack
@@ -185,7 +182,10 @@ export const renderFullPresentation: WorkspacePresentation = (frame) => {
         className={cx("col", "grow", "overflow-clip", inset ? "p-1" : undefined)}
         direction="column"
       >
-        {content}
+        {frame.renderContent({
+          columns: Math.max(1, columns - inset * 2),
+          rows: Math.max(1, rows - (frame.toolbarRows ?? 4) - (showBrand ? 1 : 0) - inset * 2),
+        })}
       </Stack>
     </Stack>
   );

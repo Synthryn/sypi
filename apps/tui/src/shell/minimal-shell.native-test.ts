@@ -4,7 +4,8 @@ import { testRender } from "@sytui/testing";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createRuntimeClientShell, type RuntimeClientSnapshot } from "./shell.tsx";
-import { Button, createRoot } from "@sytui/react";
+import { Button, createRoot, NativeSource, useRenderContext } from "@sytui/react";
+import { resolveRootSource } from "../app/workspace-frame.tsx";
 import { createElement, StrictMode } from "react";
 import { TextInputController } from "sytui/ui";
 import { createMinimalComposer } from "../composer/minimal-composer.tsx";
@@ -14,8 +15,6 @@ import {
   selectPresentation,
 } from "../presentation/select.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
-import { createAppSource } from "sytui";
-import { createElement as nativeElement } from "@sytui/jsx";
 assert.throws(
   () => createRuntimeClientShell(snapshot(), async () => {}),
   /await prepareFullPresentation/u,
@@ -332,17 +331,20 @@ void test("comfortable Minimal preserves complete Markdown paragraphs across res
     () => ({ ...FULL_PALETTE, spacing: "comfortable" }),
     "minimal",
   );
-  const source = createAppSource({
-    initialState: null,
-    render: (_state, context) =>
-      selectPresentation("minimal")({
-        viewport: context?.viewport ?? { columns: 64, rows: 40 },
+  const root = createRoot();
+  root.render(
+    createElement(function Workspace() {
+      return selectPresentation("minimal")({
+        viewport: useRenderContext().viewport,
         palette: { ...FULL_PALETTE, spacing: "comfortable" },
-        renderToolbar: () => nativeElement("fragment", {}, []),
+        renderToolbar: () => null,
         renderContent: (viewport) =>
-          shell.source.render(shell.source.getSnapshot(), { ...context, viewport }),
-      }),
-  });
+          createElement(NativeSource, { source: shell.source, viewport }),
+      });
+    }),
+  );
+  root.flush();
+  const source = resolveRootSource(root.source, () => undefined);
   const renderer = testRender(source, {
     viewport: { columns: 64, rows: 40 },
     actions: shell.actions,

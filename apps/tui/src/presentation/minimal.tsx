@@ -2,18 +2,13 @@
 
 import { Stack } from "@sytui/react";
 import { cx } from "sytui/ui";
-import { renderReactLayout } from "./react-compat.ts";
 import { appearanceTextColor, type WorkspacePresentation } from "./select.ts";
 
 export const renderMinimalPresentation: WorkspacePresentation = (frame) => {
   const palette = frame.palette;
   const comfortable = palette?.spacing === "comfortable";
   const inset = comfortable ? 2 : 0;
-  const content = frame.renderContent({
-    columns: Math.max(1, frame.viewport.columns - inset),
-    rows: Math.max(1, frame.viewport.rows - (frame.toolbarRows ?? 2)),
-  });
-  return renderReactLayout(
+  return (
     <Stack
       className={cx("col", "h-full", "overflow-clip", "bg-canvas")}
       direction="column"
@@ -42,8 +37,8 @@ export const renderMinimalPresentation: WorkspacePresentation = (frame) => {
             }
           : {})}
       >
-        <view id="minimal.menu" />
-        <view id="minimal.priority" />
+        {frame.renderToolbar("minimal", "menu")}
+        {frame.renderToolbar("minimal", "priority")}
       </Stack>
       <Stack
         className={cx("col", "grow", "overflow-clip", comfortable ? "px-1" : undefined)}
@@ -59,13 +54,11 @@ export const renderMinimalPresentation: WorkspacePresentation = (frame) => {
             }
           : {})}
       >
-        <view id="minimal.content" />
+        {frame.renderContent({
+          columns: Math.max(1, frame.viewport.columns - inset),
+          rows: Math.max(1, frame.viewport.rows - (frame.toolbarRows ?? 2)),
+        })}
       </Stack>
-    </Stack>,
-    {
-      "minimal.menu": frame.renderToolbar("minimal", "menu"),
-      "minimal.priority": frame.renderToolbar("minimal", "priority"),
-      "minimal.content": content,
-    },
+    </Stack>
   );
 };

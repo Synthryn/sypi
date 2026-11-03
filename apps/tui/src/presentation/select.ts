@@ -1,4 +1,5 @@
-import type { UIElement, UIViewport } from "sytui";
+import type { ReactElement, ReactNode } from "react";
+import type { UIViewport } from "sytui";
 import { renderFullPresentation } from "./full.tsx";
 import type * as MinimalPresentation from "./minimal.tsx";
 import type * as MinimalComposer from "../composer/minimal-composer.tsx";
@@ -100,11 +101,12 @@ export interface WorkspacePresentationFrame {
   readonly renderToolbar: (
     mode: PresentationMode,
     region?: "navigation" | "priority" | "menu",
-  ) => UIElement;
-  readonly renderContent: (viewport: UIViewport) => UIElement;
+  ) => ReactNode;
+  /** The selected destination for the rows and columns it is given. */
+  readonly renderContent: (viewport: UIViewport) => ReactNode;
 }
 
-export type WorkspacePresentation = (frame: WorkspacePresentationFrame) => UIElement;
+export type WorkspacePresentation = (frame: WorkspacePresentationFrame) => ReactElement;
 
 type MinimalModules = typeof MinimalPresentation &
   typeof MinimalComposer &

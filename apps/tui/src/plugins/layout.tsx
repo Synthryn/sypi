@@ -1,6 +1,6 @@
 /** @jsxImportSource @sytui/react */
 import { Panel, Stack, Text, Button, Input } from "@sytui/react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { UIElement, UIViewport } from "sytui";
 import type {
   ContributionSnapshot,
@@ -39,16 +39,17 @@ function node(value: PublicClientNode): ReactNode {
   }
 }
 
-/** Only inert reviewed nodes cross the plugin boundary; plugins never supply React code or host IDs. */
-export function renderPluginLayout(
+/**
+ * Only inert reviewed nodes cross the plugin boundary; plugins never supply React code or host IDs.
+ * Returns undefined when no region is selected. `host` renders only where the host is shown.
+ */
+export function pluginLayoutFrame(
   snapshot: ContributionSnapshot | undefined,
-  host: UIElement | ((viewport: UIViewport) => UIElement),
-  viewport: UIViewport = { columns: 80, rows: 24 },
-): UIElement {
-  const renderHost = (hostViewport: UIViewport) =>
-    typeof host === "function" ? host(hostViewport) : host;
+  viewport: UIViewport,
+  host: (viewport: UIViewport) => ReactNode,
+): ReactElement | undefined {
   if (!snapshot?.layout?.some((selection) => !selection.collapsed && selection.contents.length))
-    return renderHost(viewport);
+    return undefined;
   const regions = new Map<PluginLayoutSlot, ReactNode[]>();
   let unavailable = false;
   for (const selection of snapshot.layout) {
@@ -133,12 +134,11 @@ export function renderPluginLayout(
   }
   // Structural regions fall back together; unavailable sidebar modules detach independently.
   if (unavailable)
-    return renderReactLayout(
+    return (
       <Stack direction="column" className="col grow overflow-clip">
         <Text text="SyPi · Selected plugin layout unavailable; using default layout" />
-        <Stack id="host-layout" className="grow" />
-      </Stack>,
-      { "host-layout": renderHost(viewport) },
+        {host(viewport)}
+      </Stack>
     );
   const region = (slot: PluginLayoutSlot) => regions.get(slot);
   const hostViewport = pluginHostViewport(viewport, {
@@ -146,7 +146,7 @@ export function renderPluginLayout(
     right: !!region("right")?.length,
   });
   const sideColumns = Math.floor(viewport.columns * PLUGIN_SIDE_FRACTION);
-  return renderReactLayout(
+  return (
     <Stack direction="column" className="col grow min-h-0 overflow-clip">
       {region("top")}
       <Stack direction="row" className="row grow min-h-0 overflow-clip">
@@ -159,11 +159,7 @@ export function renderPluginLayout(
           </Stack>
         ) : null}
         <Stack direction="column" className="col grow min-w-0 overflow-clip">
-          {region("main-replacement")?.length ? (
-            region("main-replacement")
-          ) : (
-            <Stack id="host-layout" className="grow" />
-          )}
+          {region("main-replacement")?.length ? region("main-replacement") : host(hostViewport)}
         </Stack>
         {region("right")?.length ? (
           <Stack
@@ -175,7 +171,22 @@ export function renderPluginLayout(
         ) : null}
       </Stack>
       {region("bottom")}
-    </Stack>,
-    { "host-layout": renderHost(hostViewport) },
+    </Stack>
   );
+}
+
+/** Wraps a native host in the selected plugin layout; for sources that are not React yet. */
+export function renderPluginLayout(
+  snapshot: ContributionSnapshot | undefined,
+  host: UIElement | ((viewport: UIViewport) => UIElement),
+  viewport: UIViewport = { columns: 80, rows: 24 },
+): UIElement {
+  const renderHost = (hostViewport: UIViewport) =>
+    typeof host === "function" ? host(hostViewport) : host;
+  const hosted: Record<string, UIElement> = {};
+  const layout = pluginLayoutFrame(snapshot, viewport, (hostViewport) => {
+    hosted["host-layout"] = renderHost(hostViewport);
+    return <view id="host-layout" />;
+  });
+  return layout ? renderReactLayout(layout, hosted) : renderHost(viewport);
 }
