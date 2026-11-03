@@ -175,9 +175,16 @@ export function createPluginsPage(options: {
       const displayedReview = review;
       const binding = review?.binding ?? item?.binding;
       const manifest = binding?.manifest;
+      // The label above the scroll area wraps at narrow widths; reserve its extra rows so the
+      // controls below stay inside the viewport.
+      const labelRows = binding
+        ? Math.ceil((review?.label ?? item?.label ?? "").length / Math.max(1, columns - 6))
+        : 1;
       const detailRows = Math.max(
         1,
-        (context?.viewport.rows ?? 24) - (review ? 17 : item ? 25 : 14),
+        (context?.viewport.rows ?? 24) -
+          (review ? 17 : item ? 25 : 14) -
+          Math.max(0, labelRows - 1),
       );
       const details =
         binding && manifest
