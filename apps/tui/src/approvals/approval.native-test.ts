@@ -56,13 +56,12 @@ function visibleButton(renderer: TestRenderer, name: string) {
   return match;
 }
 
-function visibleWrappedTextRows(frame: string, expected: string): readonly string[] {
-  const rows = frame.split(/\r?\n/u).map((row) => row.trim());
-  const prefix = expected.slice(0, Math.min(14, expected.length));
-  const firstRow = rows.findIndex((row) => row.includes(prefix));
-  assert.ok(firstRow >= 0, `visible text must include ${expected}`);
-  const firstColumn = rows[firstRow]?.indexOf(prefix) ?? -1;
-  assert.ok(firstColumn >= 0);
+function wrappedRowsFrom(
+  rows: readonly string[],
+  firstRow: number,
+  firstColumn: number,
+  expected: string,
+): readonly string[] | null {
   let expectedIndex = 0;
   const visibleRows: string[] = [];
   for (
@@ -77,14 +76,33 @@ function visibleWrappedTextRows(frame: string, expected: string): readonly strin
     for (const character of visibleRow) {
       if (expectedIndex === expected.length) break;
       const codePoint = expected.codePointAt(expectedIndex);
-      if (codePoint === undefined) throw new Error("visible text exceeds expected disclosure");
+      if (codePoint === undefined) return null;
       const expectedCharacter = String.fromCodePoint(codePoint);
-      assert.equal(expectedCharacter, character);
+      if (expectedCharacter !== character) return null;
       expectedIndex += expectedCharacter.length;
     }
   }
-  assert.equal(expectedIndex, expected.length);
-  return visibleRows;
+  return expectedIndex === expected.length ? visibleRows : null;
+}
+
+// Words wrap at spaces, so a field may start on one row and continue on the next; the first
+// word may also occur earlier in the frame, so every anchor is tried until one spells the field.
+function visibleWrappedTextRows(frame: string, expected: string): readonly string[] {
+  const rows = frame.split(/\r?\n/u).map((row) => row.trim());
+  const firstSpace = expected.indexOf(" ");
+  const prefix = expected.slice(0, Math.min(14, firstSpace < 0 ? expected.length : firstSpace));
+  for (let row = 0; row < rows.length; row += 1) {
+    const text = rows[row] ?? "";
+    for (
+      let column = text.indexOf(prefix);
+      column >= 0;
+      column = text.indexOf(prefix, column + 1)
+    ) {
+      const visible = wrappedRowsFrom(rows, row, column, expected);
+      if (visible) return visible;
+    }
+  }
+  assert.fail(`visible text must include ${expected}`);
 }
 
 async function press(
@@ -314,18 +332,20 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
       `Current file revision: ${approval.expectedRevision}`,
       `Replacement digest: ${approval.replacementDigest}`,
     ]) {
-      const prefix = field.slice(0, Math.min(12, field.length));
+      const firstSpace = field.indexOf(" ");
+      const prefix = field.slice(0, Math.min(12, firstSpace < 0 ? field.length : firstSpace));
       const startRow = compactTextRows.findIndex((row) => row.includes(prefix));
       assert.ok(startRow >= 0, `compact native cells must show ${prefix}`);
       const startColumn = compactTextRows[startRow]?.indexOf(prefix) ?? -1;
       assert.ok(startColumn >= 0);
-      let visibleField = compactTextRows[startRow]?.slice(startColumn) ?? "";
+      let visibleField = (compactTextRows[startRow]?.slice(startColumn) ?? "").trimEnd();
       for (
         let row = startRow + 1;
         row < compactTextRows.length && visibleField.length < field.length;
         row += 1
       ) {
-        visibleField += compactTextRows[row];
+        if (field[visibleField.length] === " ") visibleField += " ";
+        visibleField += (compactTextRows[row] ?? "").trim();
       }
       assert.equal(
         visibleField.slice(0, field.length),
