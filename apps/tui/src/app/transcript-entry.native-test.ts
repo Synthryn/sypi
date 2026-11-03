@@ -68,6 +68,16 @@ function capture(profileId = "profile-work", historyId = "history-1", count = 10
   return { snapshot, frame };
 }
 
+/** The reader's visible 1-based entry range, as announced to the user. */
+function position(text: string, mode: "Live" | "Reading") {
+  const match = new RegExp(`${mode} (\\d+)–(\\d+)/(\\d+)`, "u").exec(text);
+  assert.ok(match, `missing ${mode} position:\n${text}`);
+  return { first: Number(match[1]), last: Number(match[2]), total: Number(match[3]) };
+}
+
+/** A speaker heading alone on its row inside the bordered transcript. */
+const USER_HEADING = /^[\s│]*You[\s│]*$/mu;
+
 function fixture(
   presentationMode: "full" | "minimal" = "full",
   pageSessionHistory?: TranscriptHistoryLoader,
@@ -211,6 +221,9 @@ for (const mode of ["full", "minimal"] as const) {
       };
       try {
         await current.idle();
+        const live = position(current.text(), "Live");
+        assert.equal(live.last, 10);
+        assert.ok(live.first > 1, "the live window stays bounded");
         await activate("textbox", "Message input");
         const draft = "Retained draft ".repeat(150);
         const paste = await renderer.user.paste(draft);
@@ -221,11 +234,15 @@ for (const mode of ["full", "minimal"] as const) {
         assert.ok(renderer.screen.queryByRole("button", { name: "Collapse message draft" }));
         await activate("button", "Collapse message draft");
         await activate("button", "Earlier entries");
-        assert.match(current.text(), /Reading 7–9\/10/u);
+        assert.deepEqual(position(current.text(), "Reading"), {
+          first: live.first - 1,
+          last: live.last - 1,
+          total: 10,
+        });
         await activate("button", "Later entries");
-        assert.match(current.text(), /Reading 8–10\/10/u);
+        assert.deepEqual(position(current.text(), "Reading"), { ...live, total: 10 });
         await activate("button", "Follow live tail");
-        assert.match(current.text(), /Live 8–10\/10/u);
+        assert.deepEqual(position(current.text(), "Live"), { ...live, total: 10 });
         await activate("button", "Expand message draft");
         assert.equal(
           renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
@@ -242,17 +259,29 @@ for (const mode of ["full", "minimal"] as const) {
 void test("workspace transcript keeps a paused reader through stream updates and explicit Live", async () => {
   const current = fixture();
   try {
-    assert.match(current.text(), /Live 8–10\/10/u);
+    const live = position(current.text(), "Live");
+    assert.equal(live.last, 10);
+    assert.ok(live.first > 1, "the live window stays bounded");
+    const size = live.last - live.first;
     const input = current.renderer.screen.getByRole("textbox", { name: "Message input" });
     assert.ok((await current.renderer.user.clickTarget(input)).ok);
     assert.ok((await current.renderer.user.text("keep my draft")).ok);
     await current.click("Earlier entries");
-    assert.match(current.text(), /Reading 7–9\/10/u);
+    assert.deepEqual(position(current.text(), "Reading"), {
+      first: live.first - 1,
+      last: live.last - 1,
+      total: 10,
+    });
     const keyboard = await current.renderer.user.keyboard({ key: "Enter" });
     assert.ok(keyboard.ok);
     assert.match(keyboard.value.command?.commandId ?? "", /^transcript\.earlier\./u);
     await current.idle();
-    assert.match(current.text(), /Reading 6–8\/10/u);
+    const anchored = live.first - 2;
+    assert.deepEqual(position(current.text(), "Reading"), {
+      first: anchored,
+      last: anchored + size,
+      total: 10,
+    });
     const appended = capture("profile-work", "history-1", 12);
     await current.update({
       ...appended,
@@ -263,13 +292,21 @@ void test("workspace transcript keeps a paused reader through stream updates and
         ),
       },
     });
-    assert.match(current.text(), /Reading 6–8\/12/u);
+    assert.deepEqual(position(current.text(), "Reading"), {
+      first: anchored,
+      last: anchored + size,
+      total: 12,
+    });
     assert.match(current.text(), /streamed anchor/u);
     assert.doesNotMatch(current.text(), /message-11/u);
     assert.match(current.text(), /keep my draft/u);
     assert.equal(current.sent.length, 0);
     await current.click("Follow live tail");
-    assert.match(current.text(), /Live 10–12\/12/u);
+    assert.deepEqual(position(current.text(), "Live"), {
+      first: 12 - size,
+      last: 12,
+      total: 12,
+    });
     assert.match(current.text(), /message-11/u);
     await current.click("Stop");
     assert.equal(current.stops.length, 1);
@@ -293,11 +330,11 @@ void test("workspace shows the user's message only once the runtime admits it", 
   try {
     await submit("refused question");
     assert.equal(current.sent.length, 1);
-    assert.doesNotMatch(current.text(), /^\s*You\s*$/mu);
+    assert.doesNotMatch(current.text(), USER_HEADING);
 
     await submit("admitted question");
     assert.equal(current.sent.length, 2);
-    assert.doesNotMatch(current.text(), /^\s*You\s*$/mu);
+    assert.doesNotMatch(current.text(), USER_HEADING);
     const request = parseRpcEnvelope(current.sent[1] as Uint8Array);
     assert.equal(request.kind, "request");
     const submissionId = (request.params as { sequenceId: string }).sequenceId;
@@ -320,9 +357,9 @@ void test("workspace shows the user's message only once the runtime admits it", 
     ]);
     assert.equal(admitted.status, "applied");
     await current.idle();
-    assert.match(current.text(), /^\s*You\s*$/mu);
-    assert.match(current.text(), /^\s*admitted question\s*$/mu);
-    assert.doesNotMatch(current.text(), /refused question\s*$/mu);
+    assert.match(current.text(), USER_HEADING);
+    assert.match(current.text(), /^[\s│]*admitted question[\s│]*$/mu);
+    assert.doesNotMatch(current.text(), /refused question[\s│]*$/mu);
   } finally {
     current.dispose();
   }
@@ -461,6 +498,8 @@ for (const route of ["keyboard", "pointer", "Older"] as const) {
         })),
       };
     });
+    const live = position(current.text(), "Live");
+    const size = live.last - live.first;
     async function earlier() {
       if (route !== "keyboard") return current.click("Earlier entries");
       const target = current.renderer.screen.getByRole("button", { name: "Earlier entries" });
@@ -476,10 +515,10 @@ for (const route of ["keyboard", "pointer", "Older"] as const) {
     }
     try {
       if (route === "Older") await current.click("Load older history");
-      else for (let step = 0; step < 7; step++) await earlier();
+      else for (let step = 0; step < live.first - 1; step++) await earlier();
       assert.equal(requests.length, 1);
       assert.match(current.text(), /Loading older history/u);
-      const anchor = route === "Older" ? "message-7" : "message-0";
+      const anchor = route === "Older" ? `message-${String(live.first - 1)}` : "message-0";
       assert.ok(current.text().includes(anchor));
       await current.update(capture("profile-work", "history-1", 12));
       assert.ok(current.text().includes(anchor), "streaming while paging retains the reader");
@@ -504,10 +543,18 @@ for (const route of ["keyboard", "pointer", "Older"] as const) {
       );
       assert.doesNotMatch(current.text(), /message-11/u);
       await current.click("Follow live tail");
-      assert.match(current.text(), /Live 10–12\/12/u);
+      assert.deepEqual(position(current.text(), "Live"), {
+        first: 12 - size,
+        last: 12,
+        total: 12,
+      });
       assert.match(current.text(), /message-11/u);
       await current.update(capture("profile-work", "history-1", 13));
-      assert.match(current.text(), /Live 11–13\/13/u);
+      assert.deepEqual(position(current.text(), "Live"), {
+        first: 13 - size,
+        last: 13,
+        total: 13,
+      });
       assert.match(current.text(), /message-12/u);
       assert.equal(current.sent.length, 0);
     } finally {
