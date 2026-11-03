@@ -109,10 +109,15 @@ export function resolveRootSource(
   services: RootServices = createRootServices(),
 ): AppSource<null> {
   const source = root.source;
+  let rendering = false;
   return {
     getSnapshot: () => source.getSnapshot(),
     subscribe: (listener) => {
-      const unsubscribeRoot = source.subscribe(listener);
+      // Commits made while settling this frame are already in the tree it returns; asking the
+      // host for another frame would make every frame schedule the next one and starve input.
+      const unsubscribeRoot = source.subscribe(() => {
+        if (!rendering) listener();
+      });
       const unsubscribeRequests = services.onFrameRequest(listener);
       return () => {
         unsubscribeRoot();
@@ -120,18 +125,24 @@ export function resolveRootSource(
       };
     },
     render: (state, context) => {
-      // Adopt the host's context first, so components read this frame's measurements.
-      source.render(state, context);
-      prepare?.();
-      services.beginFrame();
-      // Settle scheduled updates so the frame, its guards and the native surfaces agree.
-      root.flush();
-      const tree = resolveViewportTree(source.render(state, context), {
-        viewport: context?.viewport ?? FALLBACK_VIEWPORT,
-      });
-      services.notifyTree(tree);
-      observe(tree);
-      return tree;
+      const outer = rendering;
+      rendering = true;
+      try {
+        // Adopt the host's context first, so components read this frame's measurements.
+        source.render(state, context);
+        prepare?.();
+        services.beginFrame();
+        // Settle scheduled updates so the frame, its guards and the native surfaces agree.
+        root.flush();
+        const tree = resolveViewportTree(source.render(state, context), {
+          viewport: context?.viewport ?? FALLBACK_VIEWPORT,
+        });
+        services.notifyTree(tree);
+        observe(tree);
+        return tree;
+      } finally {
+        rendering = outer;
+      }
     },
     dispose: () => source.dispose(),
   };
