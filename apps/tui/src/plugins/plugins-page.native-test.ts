@@ -295,9 +295,12 @@ void test("install review shows full access unsigned label permissions and impac
     }
     renderer.screen.assertFocus(detail.nodeId);
     const paragraphs: string[] = [text];
-    for (let index = 0; index < 6; index++) {
-      assert.ok((await renderer.user.keyboard("PageDown")).ok);
-      paragraphs.push(renderer.screen.captureText());
+    // Scroll one row at a time to the measured end so no wrapped paragraph can fall between pages.
+    for (let index = 0; index < 200; index++) {
+      assert.ok((await renderer.user.keyboard("ArrowDown")).ok);
+      const next = renderer.screen.captureText();
+      if (next === paragraphs.at(-1)) break;
+      paragraphs.push(next);
     }
     assert.match(paragraphs.join("\n"), /Context bytes: measured/u);
     assert.match(paragraphs.join("\n").replaceAll(/\s+/gu, " "), /External overhead is unknown/u);
