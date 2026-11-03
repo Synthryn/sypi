@@ -114,6 +114,7 @@ export function createPluginsPage(options: {
       <Button
         key={identity}
         id={id(identity)}
+        className="w-full"
         commandId={command}
         label={label}
         disabled={disabled || !available()}
@@ -261,8 +262,11 @@ export function createPluginsPage(options: {
                 "Choose the separately obtained pinned local .tgz below. Review verifies archive bytes; approval is separate.",
               ]
             : [];
+      const detailBlocks = [...details, ...(review ? disclosure(review.impact) : [])].map(
+        (text) => ({ kind: "paragraph" as const, text }),
+      );
       const controls = (
-        <Stack direction="column" gap={0}>
+        <Stack direction="column" gap={0} className="col w-full">
           {options.peer.listNetworkDestinations
             ? button("plugins.destinations", "Network destinations", () =>
                 run(async () => {
@@ -498,7 +502,7 @@ export function createPluginsPage(options: {
               padding: 0,
               gap: 0,
               height: { kind: "cells", value: Math.max(1, context.viewport.rows - 2) },
-              width: { kind: "cells", value: Math.max(1, columns - 2) },
+              width: { kind: "cells", value: Math.max(1, columns) },
             },
           }}
           partStyles={{
@@ -509,6 +513,7 @@ export function createPluginsPage(options: {
           <Stack
             direction="column"
             gap={0}
+            className="col w-full"
             style={{
               layout: {
                 height: { kind: "cells", value: Math.max(1, context.viewport.rows - 4) },
@@ -721,14 +726,14 @@ export function createPluginsPage(options: {
                       )
                     : null}
                   {installed?.packages.length === 0 ? <Text>No installed packages</Text> : null}
-                  <RichText
-                    columns={Math.max(1, columns - 6)}
-                    wrap
-                    gap={0}
-                    blocks={[...details, ...(review ? disclosure(review.impact) : [])].map(
-                      (text) => ({ kind: "paragraph" as const, text }),
-                    )}
-                  />
+                  {detailBlocks.length > 0 ? (
+                    <RichText
+                      columns={Math.max(1, columns - 6)}
+                      wrap
+                      gap={0}
+                      blocks={detailBlocks}
+                    />
+                  ) : null}
                 </ScrollArea>
                 {controls}
               </>
