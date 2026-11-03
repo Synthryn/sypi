@@ -478,15 +478,25 @@ void test("workspace MCP preferences preserve active work without activating ser
       assert.equal(draft.sections.appearance.values["theme"], "dark");
       await current.click("button", "Session");
       const beforeOpen = current.rpc.length;
+      // Opening may refresh the workspace's prompt-command mappings (one background read per
+      // reset) but never loads the editor, writes, connects or activates a server.
+      const assertOpenIsInert = (from: number) => {
+        const calls = current.rpc.slice(from);
+        assert.deepEqual(
+          calls.filter((call) => call.method !== "client.mcp.settings.get"),
+          [],
+        );
+        assert.doesNotMatch(renderer.screen.captureText(), /Preferences loaded/u);
+      };
       await current.open(keyboard);
-      assert.equal(current.rpc.length, beforeOpen);
+      assertOpenIsInert(beforeOpen);
       assert.match(renderer.screen.captureText(), /not permission or a connection/u);
       assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
       await current.idle();
       current.assertInvokerFocus();
       assert.deepEqual(current.stops, []);
       await current.open(!keyboard);
-      assert.equal(current.rpc.length, beforeOpen);
+      assertOpenIsInert(beforeOpen);
       await activate("Refresh");
       await renderer.screen.waitForText(/Preferences loaded/u);
       assert.doesNotMatch(renderer.screen.captureText(), /not-an-executable/u);
@@ -643,10 +653,13 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
       current.release();
       await pendingRead;
       await current.idle();
+      // The new owner's prompt-command mappings may load once; stale controls issue nothing.
+      const afterTransition = current.rpc.length;
+      assert.ok(afterTransition - beforeTransition <= 1);
       await staleRefresh();
       await staleClose();
       await current.idle();
-      assert.equal(current.rpc.length, beforeTransition);
+      assert.equal(current.rpc.length, afterTransition);
       assert.equal(
         current.renderer.screen.queryByRole("listitem", { name: "inert: disabled · project" }),
         null,
@@ -660,7 +673,7 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
         await current.renderer.screen.waitForText(/Preferences loaded/u);
         assert.equal(
           current.rpc.length,
-          beforeTransition + 1,
+          afterTransition + 1,
           "current explicit read remains permitted",
         );
         await current.click("listitem", "inert: disabled · project");
@@ -718,8 +731,10 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
     assert.ok((await current.renderer.user.keyboard({ key: "Escape" })).ok);
     await current.idle();
     current.assertInvokerFocus();
-    const beforeReopen = current.rpc.length;
     await current.open();
+    // Reopening may reload prompt-command mappings once; stale controls must issue nothing more.
+    await current.idle();
+    const afterReopen = current.rpc.length;
     await staleSave();
     await staleClose();
     const currentRefresh = current.workspace.actions["mcp.refresh"];
@@ -729,7 +744,7 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
     await currentRefresh(previousRefreshOrigin);
     await currentClose(previousCloseOrigin);
     await current.idle();
-    assert.equal(current.rpc.length, beforeReopen);
+    assert.equal(current.rpc.length, afterReopen);
     assert.ok(current.renderer.screen.queryByRole("dialog", { name: "MCP preferences" }));
     current.release();
     await assert.rejects(pendingWrite, /synthetic response lost/u);
