@@ -1,8 +1,8 @@
 /** @jsxImportSource @sytui/react */
 
 import { Fragment } from "react";
-import { createAppSource, type AppSource, type UIActionContext } from "sytui";
-import { renderReactLayout } from "../presentation/react-compat.ts";
+import type { UIActionContext } from "sytui";
+import { createReactView } from "../presentation/react-bridge.tsx";
 import { createActionBinding, cx, type ButtonProps } from "sytui/ui";
 import {
   AppShell,
@@ -298,11 +298,11 @@ export function createCommandApprovalView(
     state.pendingDecision,
   );
 
-  const appSource = createAppSource({
+  const view = createReactView({
     initialState: 0,
     render: (_revision, context) => {
-      const columns = context?.viewport.columns ?? 80;
-      const rows = context?.viewport.rows ?? 24;
+      const columns = context.viewport.columns;
+      const rows = context.viewport.rows;
       const compact = rows <= 8;
       const approval = state.approval;
       const target = currentDecisionTarget;
@@ -311,7 +311,7 @@ export function createCommandApprovalView(
       const queuedScroll = pendingScroll;
       pendingScroll = null;
       const measuredNodeId = scrollNodeId ?? detailsNodeId;
-      const measuredScroll = context?.measuredScrollFor?.(measuredNodeId);
+      const measuredScroll = context.measuredScrollFor?.(measuredNodeId);
       const scrollTarget = measuredScroll?.target;
       const placement = scrollTarget
         ? measuredScroll.commit.geometry?.placements.find(
@@ -797,7 +797,7 @@ export function createCommandApprovalView(
           (consent?.render(textColumns, decisionPending, "actions") ?? null)
         );
       if (compact) {
-        return renderReactLayout(
+        return (
           <Stack
             className={cx("col", "gap-0", "bg-canvas", "grow", "min-h-0", "min-w-0", "w-full")}
             direction="column"
@@ -815,11 +815,10 @@ export function createCommandApprovalView(
           >
             {details}
             {decisions}
-          </Stack>,
-          {},
+          </Stack>
         );
       }
-      return renderReactLayout(
+      return (
         <AppShell
           className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
           style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
@@ -878,8 +877,7 @@ export function createCommandApprovalView(
             {decisions}
             {status}
           </Panel>
-        </AppShell>,
-        {},
+        </AppShell>
       );
     },
   });
@@ -913,15 +911,10 @@ export function createCommandApprovalView(
       pendingDecision: false,
       stopStatus: "",
     };
-    appSource.dispose();
+    view.dispose();
   }
 
-  const source: AppSource<number> = {
-    getSnapshot: () => appSource.getSnapshot(),
-    subscribe: (listener) => appSource.subscribe(listener),
-    render: (revision, context) => appSource.render(revision, context),
-    dispose,
-  };
+  const source = { ...view, dispose };
 
   function scroll(context: UIActionContext): void {
     if (
@@ -942,7 +935,7 @@ export function createCommandApprovalView(
           nodeId: context.nodeId,
           kind: key === "pageup" ? "page-up" : key === "pagedown" ? "page-down" : key,
         };
-        appSource.updateState((revision) => revision + 1);
+        view.updateState((revision) => revision + 1);
         return;
       }
       columnDelta = key === "left" ? -1 : key === "right" ? 1 : 0;
@@ -953,7 +946,7 @@ export function createCommandApprovalView(
     }
     if (columnDelta === 0 && rowDelta === 0) return;
     pendingScroll = { nodeId: context.nodeId, kind: "delta", columnDelta, rowDelta };
-    appSource.updateState((revision) => revision + 1);
+    view.updateState((revision) => revision + 1);
   }
 
   async function decide(kind: "approve" | "deny", context: UIActionContext): Promise<void> {
@@ -978,7 +971,7 @@ export function createCommandApprovalView(
     const attemptGeneration = ++decisionAttemptGeneration;
     const failureKey = `decision:${captured.key}`;
     callbackFailureMessages.delete(failureKey);
-    appSource.updateState((revision) => revision + 1);
+    view.updateState((revision) => revision + 1);
     try {
       await actions[kind](captured.target);
     } catch {
@@ -989,7 +982,7 @@ export function createCommandApprovalView(
         decisionAttemptGeneration === attemptGeneration
       ) {
         callbackFailureMessages.set(failureKey, callbackFailures.decision);
-        appSource.updateState((revision) => revision + 1);
+        view.updateState((revision) => revision + 1);
       }
     }
   }
@@ -1011,7 +1004,7 @@ export function createCommandApprovalView(
     const attemptGeneration = ++modeAttemptGeneration;
     const failureKey = `mode:${key}`;
     callbackFailureMessages.delete(failureKey);
-    appSource.updateState((revision) => revision + 1);
+    view.updateState((revision) => revision + 1);
     try {
       await actions.selectMode(mode);
     } catch {
@@ -1022,7 +1015,7 @@ export function createCommandApprovalView(
         modeAttemptGeneration === attemptGeneration
       ) {
         callbackFailureMessages.set(failureKey, callbackFailures.mode);
-        appSource.updateState((revision) => revision + 1);
+        view.updateState((revision) => revision + 1);
       }
     }
   }
@@ -1051,7 +1044,7 @@ export function createCommandApprovalView(
     grantAttemptGenerations.set(captured.key, attemptGeneration);
     const failureKey = `grant:${captured.key}`;
     callbackFailureMessages.delete(failureKey);
-    appSource.updateState((revision) => revision + 1);
+    view.updateState((revision) => revision + 1);
     try {
       await actions.revokeGrant(captured.grant.id);
     } catch {
@@ -1065,7 +1058,7 @@ export function createCommandApprovalView(
         grantKey(stillCurrent) === captured.key
       ) {
         callbackFailureMessages.set(failureKey, callbackFailures.grant);
-        appSource.updateState((revision) => revision + 1);
+        view.updateState((revision) => revision + 1);
       }
     }
   }
@@ -1174,7 +1167,7 @@ export function createCommandApprovalView(
         next.pendingDecision,
         reconciled,
       );
-      appSource.updateState((revision) => revision + 1);
+      view.updateState((revision) => revision + 1);
     },
     dispose,
   };

@@ -1,7 +1,7 @@
 /** @jsxImportSource @sytui/react */
 
-import { createAppSource, type AppSource, type UIActionContext } from "sytui";
-import { renderReactLayout } from "../presentation/react-compat.ts";
+import type { UIActionContext } from "sytui";
+import { createReactView } from "../presentation/react-bridge.tsx";
 import { createActionBinding, cx, type ButtonProps } from "sytui/ui";
 import {
   AppShell,
@@ -132,11 +132,11 @@ export function createFileApprovalView(
     JSON.stringify([currentApprovalKey, currentApprovalDisclosureKey]),
     state.pendingDecision,
   );
-  const appSource = createAppSource({
+  const view = createReactView({
     initialState: 0,
     render: (_revision, context) => {
-      const columns = context?.viewport.columns ?? 80;
-      const rows = context?.viewport.rows ?? 24;
+      const columns = context.viewport.columns;
+      const rows = context.viewport.rows;
       const compact = rows < 20;
       const approval = currentDecisionTarget;
       const operation = approval?.operation ?? "edit";
@@ -150,7 +150,7 @@ export function createFileApprovalView(
               : "file edit";
       const queuedScroll = pendingScroll;
       pendingScroll = null;
-      const measuredScroll = scrollNodeId ? context?.measuredScrollFor?.(scrollNodeId) : undefined;
+      const measuredScroll = scrollNodeId ? context.measuredScrollFor?.(scrollNodeId) : undefined;
       const target = measuredScroll?.target;
       const placement = target
         ? measuredScroll.commit.geometry?.placements.find(
@@ -239,6 +239,9 @@ export function createFileApprovalView(
       ) : null;
       const details = (
         <ScrollArea
+          // A retained container keeps the host's scroll offset across approvals; each approval or
+          // disclosure change starts a new one at the top.
+          key={approvalGeneration}
           id="approval-details"
           className={cx("col", "grow", "min-h-0", "min-w-0", "w-full")}
           label="approval details"
@@ -465,7 +468,7 @@ export function createFileApprovalView(
           (consent?.render(textColumns, decisionPending, "actions") ?? null)
         );
       if (compact) {
-        return renderReactLayout(
+        return (
           <Stack
             className={cx("col", "gap-0", "bg-canvas", "grow", "min-h-0", "min-w-0", "w-full")}
             direction="column"
@@ -483,11 +486,10 @@ export function createFileApprovalView(
           >
             {details}
             {decisions}
-          </Stack>,
-          {},
+          </Stack>
         );
       }
-      return renderReactLayout(
+      return (
         <AppShell
           className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
           style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
@@ -520,8 +522,7 @@ export function createFileApprovalView(
             {decisions}
             {status}
           </Panel>
-        </AppShell>,
-        {},
+        </AppShell>
       );
     },
   });
@@ -533,14 +534,9 @@ export function createFileApprovalView(
     currentApprovalKey = null;
     currentApprovalDisclosureKey = null;
     currentDecisionTarget = null;
-    appSource.dispose();
+    view.dispose();
   }
-  const source: AppSource<number> = {
-    getSnapshot: () => appSource.getSnapshot(),
-    subscribe: (listener) => appSource.subscribe(listener),
-    render: (revision, context) => appSource.render(revision, context),
-    dispose,
-  };
+  const source = { ...view, dispose };
   function scroll(context?: UIActionContext): void {
     if (disposed || !state.approval || context === undefined) return;
     scrollNodeId = context.nodeId;
@@ -557,7 +553,7 @@ export function createFileApprovalView(
 
     if (columnDelta === 0 && rowDelta === 0) return;
     pendingScroll = { nodeId: context.nodeId, columnDelta, rowDelta };
-    appSource.updateState((revision) => revision + 1);
+    view.updateState((revision) => revision + 1);
   }
 
   function decide(kind: "approve" | "deny", context?: UIActionContext): void {
@@ -629,7 +625,7 @@ export function createFileApprovalView(
         next.pendingDecision,
         reconciled,
       );
-      appSource.updateState((revision) => revision + 1);
+      view.updateState((revision) => revision + 1);
     },
     dispose,
   };
