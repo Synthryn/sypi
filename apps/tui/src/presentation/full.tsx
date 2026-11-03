@@ -143,7 +143,7 @@ export const renderFullPresentation: WorkspacePresentation = (frame) => {
   const canvasForeground = appearanceTextColor(palette.mist, palette.canvas, palette.contrast);
   return (
     <Stack
-      className={cx("col", "h-full", "overflow-clip", "bg-canvas")}
+      className={cx("col", "grow", "min-h-0", "overflow-clip", "bg-canvas")}
       direction="column"
       style={{ paint: { background: palette.canvas, foreground: canvasForeground } }}
     >

@@ -6,30 +6,19 @@ import {
   renderLayoutChrome,
   type WorkspaceFrameSlot,
 } from "./workspace-frame.tsx";
-import { NativeElement, NativeSource } from "@sytui/react";
+import { WorkspaceContentView, type WorkspaceContent } from "./workspace-content.tsx";
+import { WorkspaceToolbar } from "./workspace-toolbar.tsx";
 import { createElement as reactElement, type ReactNode } from "react";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 import {
   compileKeymap,
   createAppSource,
   type AppSource,
-  type RenderContext,
   type UIActionContext,
   type UIElement,
   type UIViewport,
 } from "sytui";
-import {
-  Button,
-  Dialog,
-  RichText,
-  ScrollArea,
-  Stack,
-  Text,
-  createActionBinding,
-  cx,
-  type ButtonProps,
-  type TextProps,
-} from "sytui/ui";
+import { Button, Dialog, RichText, ScrollArea, Stack, Text, createActionBinding } from "sytui/ui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import {
   createGlobalSearch,
@@ -88,7 +77,6 @@ import {
   type RuntimeClientSnapshot,
 } from "../shell/shell.tsx";
 import {
-  appearanceTextColor,
   displayAppearanceText,
   selectPresentation,
   type PresentationMode,
@@ -3996,17 +3984,34 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let workspaceChromeRendered = false;
   // Revision state and batched publication; the frame renders the workspace, not this source.
   const appSource = createAppSource({ initialState: 0, render: () => <></> });
-  let latestContent:
-    | ((viewport: UIViewport, context: RenderContext | undefined) => UIElement)
-    | undefined;
-  // The selected destination renders where the host resolves it, with that frame's context.
-  const workspaceContentSource: AppSource<number> = {
-    getSnapshot: () => appSource.getSnapshot(),
-    subscribe: (listener) => appSource.subscribe(listener),
-    render: (_revision, context) =>
-      latestContent?.(context?.viewport ?? { columns: 80, rows: 24 }, context) ?? <></>,
-    dispose: () => undefined,
-  };
+  // Native destinations render where the host resolves them, with that frame's context.
+  function destinationSource(render: AppSource<number>["render"]): AppSource<number> {
+    return {
+      getSnapshot: () => appSource.getSnapshot(),
+      subscribe: (listener) => appSource.subscribe(listener),
+      render,
+      dispose: () => undefined,
+    };
+  }
+  const profileContentSource = destinationSource((_revision, context) => {
+    if (!profileContentVisible) {
+      profileContentVisible = true;
+      updateProfileOwner();
+    }
+    for (const [id, action] of profileActionBases) registerProfileAction(id, action);
+    editor.setSkillsVisible(
+      skillsEditorVisible(),
+      JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity]),
+    );
+    const rendered = editor.source.render(editor.source.getSnapshot(), context);
+    rememberProfileContent(rendered);
+    profileDialogOpen = hasDialog(rendered);
+    return rendered;
+  });
+  const mcpSettingsSource = destinationSource((_revision, context) => renderMcpSettings(context));
+  const sessionContributionsSource = destinationSource((_revision, context) =>
+    renderSessionContributions(context),
+  );
   function renderChrome(viewport: UIViewport): ReactNode {
     updateProfileOwner();
     updateSavedUsageContext();
@@ -4188,179 +4193,89 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       if (contextUsage && !(mode === "minimal" && region === "priority")) rows.push([contextUsage]);
       return rows;
     };
-    latestContent = (childViewport, context) => {
-      if (view === "profiles" && !profileContentVisible) {
-        profileContentVisible = true;
-        updateProfileOwner();
-      }
-      const measuredScrollFor = context?.measuredScrollFor;
-      const childContext = {
-        viewport: childViewport,
-        // The root lookup validates terminal geometry, not this nested content viewport.
-        ...(measuredScrollFor ? { measuredScrollFor } : {}),
-      };
-      const renderView = (renderContext: typeof childContext) => {
-        if (view === "profiles") {
-          for (const [id, action] of profileActionBases) registerProfileAction(id, action);
-          editor.setSkillsVisible(
-            skillsEditorVisible(),
-            JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity]),
-          );
-          const rendered = editor.source.render(editor.source.getSnapshot(), renderContext);
-          rememberProfileContent(rendered);
-          profileDialogOpen = hasDialog(rendered);
-          const notice = destinationPublicationNotice(runtimeSnapshot.profile.id);
-          return notice ? (
-            <Stack direction="column" className="col grow overflow-clip">
-              <Text text={notice} />
-              <Button
-                label="Recover destination draft"
-                commandId="workspace.models"
-                disabled={
-                  !configuredModelPeer() ||
-                  !transportAvailable ||
-                  runtimeSnapshot.connection !== "connected"
-                }
-              />
-              {rendered}
-            </Stack>
-          ) : (
-            rendered
-          );
-        }
-        profileDialogOpen = false;
-        const pendingExecution = commandViewSelected
-          ? commandApproval?.execution
-          : (mcpApproval?.execution ?? pluginApproval?.execution ?? approval?.execution);
-        const childOrigin = pendingExecution
-          ? runtimeSnapshot.queue?.children?.find(
-              (child) =>
-                child.child.execution.runId === pendingExecution.runId &&
-                child.child.execution.profileId === pendingExecution.profileId &&
-                child.child.execution.generation === pendingExecution.generation &&
-                child.child.execution.configRevision === pendingExecution.configRevision,
-            )
-          : undefined;
-        return (
-          <Stack
-            id={stopControls.contentKeys}
-            className="col grow overflow-clip"
-            direction="column"
-            bindings={[stopBinding]}
-          >
-            {view === "approval" && childOrigin ? (
-              <Text
-                text={`Child ${childOrigin.roleLabel} · parent run ${childOrigin.parent.execution.runId} · admitted profile ${childOrigin.child.execution.profileId}`}
-              />
-            ) : null}
-            {view === "session"
-              ? mcpSettingsOpen
-                ? renderMcpSettings(renderContext)
-                : modelBrowser
-                  ? modelBrowser.source.render(modelBrowser.source.getSnapshot(), renderContext)
-                  : admissionPreview
-                    ? admissionPreview.instance.source.render(
-                        admissionPreview.instance.source.getSnapshot(),
-                        renderContext,
-                      )
-                    : recordedLibrary
-                      ? recordedLibrary.source.render(
-                          recordedLibrary.source.getSnapshot(),
-                          renderContext,
-                        )
-                      : renderSessionContributions(renderContext)
-              : commandViewSelected
-                ? commandApprovalView.source.render(
-                    commandApprovalView.source.getSnapshot(),
-                    renderContext,
-                  )
-                : mcpApproval && mcpApprovalView
-                  ? mcpApprovalView.source.render(
-                      mcpApprovalView.source.getSnapshot(),
-                      renderContext,
-                    )
-                  : pluginApproval && pluginApprovalView
-                    ? pluginApprovalView.source.render(
-                        pluginApprovalView.source.getSnapshot(),
-                        renderContext,
-                      )
-                    : approvalView.source.render(approvalView.source.getSnapshot(), renderContext)}
-            {contributionStatus ? <Text text={contributionStatus} /> : null}
-          </Stack>
-        );
-      };
-      const usageForView =
-        view === "session" &&
-        !recordedLibrary &&
-        !admissionPreview &&
-        !modelBrowser &&
-        !mcpSettingsOpen
-          ? visibleUsage
-          : undefined;
-      const settingsStatus = globalSettingsLookup
-        ? sameSearchContext(globalSettingsLookup.owner)
-          ? "Opening profile settings"
-          : "Discarding earlier settings lookup"
-        : globalSettingsFailure && sameSearchContext(globalSettingsFailure.owner)
-          ? globalSettingsFailure.message
-          : undefined;
-      if (!usageForView && !settingsStatus) {
-        return renderView(childContext);
-      }
-      const usageLines = usageForView
-        ? usageForView.calls
-            .filter(transientUsageKnown)
-            .map((call) =>
-              displayAppearanceText(transientUsageLine(call), selectedPalette?.textDisplay),
-            )
-        : [];
-      if (settingsStatus) usageLines.unshift(settingsStatus);
-      const usageRows = usageLines.reduce(
-        (rows, line) =>
-          rows + Math.max(1, Math.ceil(line.length / Math.max(1, childViewport.columns))),
-        0,
-      );
-      const sessionContext = {
-        ...childContext,
-        viewport: {
-          ...childViewport,
-          rows: Math.max(1, childViewport.rows - usageRows),
-        },
-      };
-      const palette = selectedPalette;
-      const content = (
-        <Stack className="col grow overflow-clip" direction="column">
-          {usageLines.map((line) => (
-            <Text<TextProps>
-              {...(palette
+    const usageForView =
+      view === "session" &&
+      !recordedLibrary &&
+      !admissionPreview &&
+      !modelBrowser &&
+      !mcpSettingsOpen
+        ? visibleUsage
+        : undefined;
+    const settingsStatus = globalSettingsLookup
+      ? sameSearchContext(globalSettingsLookup.owner)
+        ? "Opening profile settings"
+        : "Discarding earlier settings lookup"
+      : globalSettingsFailure && sameSearchContext(globalSettingsFailure.owner)
+        ? globalSettingsFailure.message
+        : undefined;
+    const pendingExecution = commandViewSelected
+      ? commandApproval?.execution
+      : (mcpApproval?.execution ?? pluginApproval?.execution ?? approval?.execution);
+    const childOrigin = pendingExecution
+      ? runtimeSnapshot.queue?.children?.find(
+          (child) =>
+            child.child.execution.runId === pendingExecution.runId &&
+            child.child.execution.profileId === pendingExecution.profileId &&
+            child.child.execution.generation === pendingExecution.generation &&
+            child.child.execution.configRevision === pendingExecution.configRevision,
+        )
+      : undefined;
+    const publicationNotice =
+      view === "profiles" ? destinationPublicationNotice(runtimeSnapshot.profile.id) : undefined;
+    if (view !== "profiles") profileDialogOpen = false;
+    const content: WorkspaceContent = {
+      notices: [
+        ...(settingsStatus ? [settingsStatus] : []),
+        ...(usageForView?.calls
+          .filter(transientUsageKnown)
+          .map((call) =>
+            displayAppearanceText(transientUsageLine(call), selectedPalette?.textDisplay),
+          ) ?? []),
+      ],
+      palette: selectedPalette,
+      destination:
+        view === "profiles"
+          ? {
+              kind: "profiles",
+              source: profileContentSource,
+              ...(publicationNotice ? { notice: publicationNotice } : {}),
+              recoverDisabled:
+                !configuredModelPeer() ||
+                !transportAvailable ||
+                runtimeSnapshot.connection !== "connected",
+            }
+          : {
+              kind: "view",
+              stopId: stopControls.contentKeys,
+              stopBinding,
+              ...(view === "approval" && childOrigin
                 ? {
-                    style: {
-                      paint: {
-                        foreground: appearanceTextColor(
-                          palette.muted,
-                          palette.canvas,
-                          palette.contrast,
-                        ),
-                      },
-                    },
+                    origin: `Child ${childOrigin.roleLabel} · parent run ${childOrigin.parent.execution.runId} · admitted profile ${childOrigin.child.execution.profileId}`,
                   }
-                : { className: "fg-muted", tone: "muted" as const })}
-            >
-              {line}
-            </Text>
-          ))}
-          <Stack className="col grow overflow-clip" direction="column">
-            {renderView(sessionContext)}
-          </Stack>
-        </Stack>
-      );
-      return content;
+                : {}),
+              ...(contributionStatus ? { status: contributionStatus } : {}),
+              source:
+                view === "session"
+                  ? mcpSettingsOpen
+                    ? mcpSettingsSource
+                    : (modelBrowser?.source ??
+                      admissionPreview?.instance.source ??
+                      recordedLibrary?.source ??
+                      sessionContributionsSource)
+                  : commandViewSelected
+                    ? commandApprovalView.source
+                    : mcpApproval && mcpApprovalView
+                      ? mcpApprovalView.source
+                      : pluginApproval && pluginApprovalView
+                        ? pluginApprovalView.source
+                        : approvalView.source,
+            },
     };
     const frame: WorkspacePresentationFrame = {
       viewport,
       ...(selectedPalette === undefined ? {} : { palette: selectedPalette }),
       renderContent: (childViewport) =>
-        reactElement(NativeSource, { source: workspaceContentSource, viewport: childViewport }),
+        reactElement(WorkspaceContentView, { content, viewport: childViewport }),
       toolbarRows:
         presentationMode === "minimal"
           ? toolbarLayout("minimal", "menu").length + toolbarLayout("minimal", "priority").length
@@ -4380,267 +4295,51 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           const button = Button({ id: toolbarControls.button, label: "Stop" });
           for (const id of collectSceneNodeIds(button)) renderedToolbarStopControls.add(id);
         }
-        const palette = selectedPalette ?? FULL_PALETTE;
-        const applyPalette = mode === "full" || selectedPalette !== undefined;
-        const toolbarButtonLayout = {
-          width: { kind: "auto" as const },
-          height: { kind: "cells" as const, value: 1 },
-          padding: 0,
-        };
-        const buttonProps = (
-          active: boolean,
-        ): Pick<ButtonProps, "style" | "className" | "semantics"> =>
-          applyPalette
-            ? {
-                semantics: { role: "button" as const, state: { selected: active } },
-                ...(active ? { className: "bold" } : {}),
-                style: {
-                  layout: toolbarButtonLayout,
-                  paint: active
-                    ? {
-                        background: palette.indigo,
-                        foreground: appearanceTextColor(
-                          palette.selectionForeground,
-                          palette.indigo,
-                          palette.contrast,
-                        ),
-                      }
-                    : {
-                        foreground: appearanceTextColor(
-                          palette.muted,
-                          palette.surface,
-                          palette.contrast,
-                        ),
-                      },
-                },
-              }
-            : {
-                semantics: { role: "button" as const, state: { selected: active } },
-                className: active ? "fg-accent bold" : "fg-muted",
-                style: { layout: toolbarButtonLayout },
-              };
-        const selection = (
-          <Text<TextProps>
-            {...(applyPalette
+        return reactElement(WorkspaceToolbar, {
+          view: {
+            mode,
+            palette: selectedPalette ?? FULL_PALETTE,
+            applyPalette: mode === "full" || selectedPalette !== undefined,
+            rows: toolbarLayout(mode, region),
+            rowGap: toolbarRowGap,
+            bindings: view === "profiles" ? [] : [stopBinding],
+            ids: {
+              keys: toolbarControls.keys,
+              stop: toolbarControls.button,
+              search: globalSearchInvokerId,
+              plugins: pluginsInvokerId,
+              savedUsage: savedUsageInvokerId,
+            },
+            selected: {
+              session: sessionViewSelected,
+              profiles: view === "profiles",
+              plugins: !!pluginsPage,
+              approvals: fileApprovalViewSelected,
+              commands: commandViewSelected,
+            },
+            commandsAvailable: !!(options.commandPeer || commandApproval),
+            searchDisabled: !globalSearchContext().connected || selectingSearchProfile,
+            stopDisabled,
+            stopUnknown: stopRequest?.status === "unknown",
+            usage: showToolbarUsage
               ? {
-                  style: {
-                    paint: {
-                      foreground: appearanceTextColor(
-                        palette.selectionForeground,
-                        palette.indigo,
-                        palette.contrast,
-                      ),
-                    },
-                  },
+                  label: savedUsageLabel,
+                  disabled:
+                    !savedUsageAvailable() ||
+                    !options.profilePeer.getSessionUsage ||
+                    (!savedUsageEntries.length &&
+                      !options.profilePeer.getSavedSessionRequests &&
+                      !options.profilePeer.pageSavedSessionRequests),
                 }
-              : { className: "fg-accent", tone: "accent" as const })}
-            text={palette.textDisplay === "ascii" ? ">" : "▸"}
-            {...(palette.textDisplay === "ascii" ? {} : { glyph: "selection" as const })}
-          />
-        );
-        const showSelectionMarker = mode === "full" || palette.textDisplay !== undefined;
-        const stopStatusPaint: Pick<TextProps, "style" | "className" | "tone"> = applyPalette
-          ? {
-              style: {
-                ...(mode === "full" ? { layout: toolbarButtonLayout } : {}),
-                paint: {
-                  foreground: appearanceTextColor(
-                    stopRequest?.status === "unknown" ? palette.coral : palette.muted,
-                    palette.surface,
-                    palette.contrast,
-                  ),
-                },
-              },
-            }
-          : {
-              className: "fg-muted",
-              tone: stopRequest?.status === "unknown" ? ("danger" as const) : ("muted" as const),
-            };
-        const nodes: Record<string, UIElement | null> = {
-          contextUsage: <Text text={contextView.usage()} />,
-          originals: originals?.entry() ?? null,
-          search: (
-            <Button
-              id={globalSearchInvokerId}
-              label="Search"
-              commandId="workspace.global-search"
-              disabled={!globalSearchContext().connected || selectingSearchProfile}
-              {...buttonProps(false)}
-            >
-              {mode === "minimal" ? "Menu" : "Search"}
-            </Button>
-          ),
-          session: (
-            <Button
-              label="Session"
-              commandId="workspace.session"
-              {...buttonProps(sessionViewSelected)}
-            >
-              {showSelectionMarker && sessionViewSelected ? selection : null}
-              Session
-            </Button>
-          ),
-          profiles: (
-            <Button
-              label="Profiles"
-              commandId="workspace.profiles"
-              {...buttonProps(view === "profiles")}
-            >
-              {showSelectionMarker && view === "profiles" ? selection : null}
-              Profiles
-            </Button>
-          ),
-          plugins: (
-            <Button
-              id={pluginsInvokerId}
-              label="Plugins"
-              commandId="workspace.plugins"
-              {...buttonProps(!!pluginsPage)}
-            >
-              Plugins
-            </Button>
-          ),
-          approvals: (
-            <Button
-              label="Approvals"
-              commandId="workspace.approvals"
-              {...buttonProps(fileApprovalViewSelected)}
-            >
-              {showSelectionMarker && fileApprovalViewSelected ? selection : null}
-              Approvals
-            </Button>
-          ),
-          commands:
-            options.commandPeer || commandApproval ? (
-              <Button
-                label="Commands"
-                commandId="workspace.commands"
-                {...buttonProps(commandViewSelected)}
-              >
-                {showSelectionMarker && commandViewSelected ? selection : null}
-                Commands
-              </Button>
-            ) : null,
-          stop: (
-            <Button<ButtonProps>
-              id={toolbarControls.button}
-              label="Stop"
-              commandId="workspace.stop"
-              disabled={stopDisabled}
-              {...(applyPalette
-                ? {
-                    style: {
-                      layout: toolbarButtonLayout,
-                      paint: {
-                        foreground: appearanceTextColor(
-                          palette.muted,
-                          palette.surface,
-                          palette.contrast,
-                        ),
-                      },
-                    },
-                  }
-                : {
-                    className: "fg-muted",
-                    style: { layout: toolbarButtonLayout },
-                  })}
-            >
-              Stop
-            </Button>
-          ),
-          usage: showToolbarUsage ? (
-            <Button
-              id={savedUsageInvokerId}
-              label={savedUsageLabel}
-              commandId="workspace.saved-usage"
-              disabled={
-                !savedUsageAvailable() ||
-                !options.profilePeer.getSessionUsage ||
-                (!savedUsageEntries.length &&
-                  !options.profilePeer.getSavedSessionRequests &&
-                  !options.profilePeer.pageSavedSessionRequests)
-              }
-              {...buttonProps(false)}
-            >
-              {savedUsageLabel}
-            </Button>
-          ) : null,
-          stopStatus: stopStatus ? (
-            <Text
-              text={displayAppearanceText(stopStatus, palette.textDisplay)}
-              {...stopStatusPaint}
-            />
-          ) : null,
-          destinationChange: destinationNotice ? (
-            <Text
-              text={displayAppearanceText(destinationNotice, palette.textDisplay)}
-              tone="accent"
-              {...(mode === "full" ? { style: { layout: toolbarButtonLayout } } : {})}
-            />
-          ) : null,
-          continuation: continuationNotice ? (
-            <Text
-              text={continuationNotice}
-              {...(mode === "full" ? { style: { layout: toolbarButtonLayout } } : {})}
-            />
-          ) : null,
-          next: (
-            <Text<TextProps>
-              text={displayAppearanceText(
-                nextDestinationLabel(shownDestination),
-                palette.textDisplay,
-              )}
-              {...(applyPalette
-                ? {
-                    style: {
-                      ...(mode === "full" ? { layout: toolbarButtonLayout } : {}),
-                      paint: {
-                        foreground: appearanceTextColor(
-                          palette.muted,
-                          palette.surface,
-                          palette.contrast,
-                        ),
-                      },
-                    },
-                  }
-                : { className: "fg-muted", tone: "muted" })}
-            />
-          ),
-        };
-        const toolbar = (
-          <Stack
-            id={toolbarControls.keys}
-            {...(applyPalette
-              ? {
-                  style: {
-                    paint: {
-                      background: palette.surface,
-                      foreground: appearanceTextColor(
-                        palette.mist,
-                        palette.surface,
-                        palette.contrast,
-                      ),
-                    },
-                  },
-                }
-              : {})}
-            className={cx("col", "w-full", applyPalette ? "bg-surface" : undefined)}
-            direction="column"
-            gap={0}
-            bindings={view === "profiles" ? [] : [stopBinding]}
-          >
-            {toolbarLayout(mode, region).map((row) => (
-              <Stack
-                className={cx("row", toolbarRowGap === 0 ? undefined : `gap-${toolbarRowGap}`)}
-                direction="row"
-                gap={toolbarRowGap}
-              >
-                {row.map((item) => nodes[item.key] ?? null)}
-              </Stack>
-            ))}
-          </Stack>
-        );
-        return reactElement(NativeElement, { element: toolbar });
+              : null,
+            contextUsage: contextView.usage(),
+            originals: originals?.entry() ?? null,
+            stopStatus,
+            destinationNotice,
+            continuationNotice,
+            nextLabel: nextDestinationLabel(shownDestination),
+          },
+        });
       },
     };
     const workspace = presentation(frame);

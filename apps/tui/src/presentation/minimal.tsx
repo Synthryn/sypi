@@ -10,7 +10,7 @@ export const renderMinimalPresentation: WorkspacePresentation = (frame) => {
   const inset = comfortable ? 2 : 0;
   return (
     <Stack
-      className={cx("col", "h-full", "overflow-clip", "bg-canvas")}
+      className={cx("col", "grow", "min-h-0", "overflow-clip", "bg-canvas")}
       direction="column"
       {...(palette
         ? {
