@@ -384,6 +384,13 @@ void test("workspace search Escape dismisses before stopping work", async () => 
   }
 });
 
+/** The reader's visible 1-based entry range, as announced to the user. */
+function position(text: string, mode: "Live" | "Reading") {
+  const match = new RegExp(`${mode} (\\d+)–(\\d+)/(\\d+)`, "u").exec(text);
+  assert.ok(match, `missing ${mode} position:\n${text}`);
+  return { first: Number(match[1]), last: Number(match[2]), total: Number(match[3]) };
+}
+
 void test("workspace captured search selects originals without starting work", async () => {
   const current = fixture();
   const { renderer, workspace } = current;
@@ -396,10 +403,18 @@ void test("workspace captured search selects originals without starting work", a
   try {
     const original = current.initial.snapshot.transcript[0];
     assert.ok(original);
+    const live = position(renderer.screen.captureText(), "Live");
+    assert.equal(live.total, 8);
+    assert.ok(live.first > 1, "the live window stays bounded");
+    const size = live.last - live.first;
     assert.doesNotMatch(renderer.screen.captureText(), /needle original/u);
     await findCaptured();
     await current.click("listitem", "Captured entry 1");
-    assert.match(renderer.screen.captureText(), /Reading 1–3\/8/u);
+    assert.deepEqual(position(renderer.screen.captureText(), "Reading"), {
+      first: 1,
+      last: 1 + size,
+      total: 8,
+    });
     assert.match(renderer.screen.captureText(), /needle original assistant output/u);
     assert.strictEqual(workspace.session.snapshot?.transcript[0], original);
     await current.click("button", "Follow live tail");
@@ -413,7 +428,7 @@ void test("workspace captured search selects originals without starting work", a
     await renderer.user.idle();
     await replaced();
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
-    assert.match(renderer.screen.captureText(), /Live 6–8\/8/u);
+    assert.deepEqual(position(renderer.screen.captureText(), "Live"), live);
     await findCaptured();
     const disconnected = current.retainResult();
     workspace.disconnect();
