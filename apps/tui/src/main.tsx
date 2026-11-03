@@ -4,12 +4,13 @@ import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/
 import { createApp, type AppSource, type SytuiApp } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
-import { createRoot, NativeSource } from "@sytui/react";
+import { createRoot } from "@sytui/react";
 import { createElement } from "react";
 import { ExitDialogShell, createExitDialog } from "./app/exit-dialog.tsx";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { OnboardingSwitch } from "./app/onboarding-switch.tsx";
+import { resolveRootSource } from "./app/workspace-frame.tsx";
 import { createOnboarding } from "./app/onboarding.tsx";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
@@ -992,8 +993,8 @@ export async function runPrivateNativeApplication(
         await app?.close();
       },
     });
-    // One persistent React root owns the app; the workspace stays a native
-    // source inside it until its surfaces move to React.
+    // One persistent React root owns the app; the workspace's surfaces stay native
+    // sources inside it until they move to React.
     const root = createRoot();
     root.render(
       createElement(ExitDialogShell, {
@@ -1001,7 +1002,7 @@ export async function runPrivateNativeApplication(
         children: (viewport) =>
           onboardingSwitch
             ? createElement(OnboardingSwitch, { ...onboardingSwitch, viewport })
-            : createElement(NativeSource, { source: activeWorkspace.source, viewport }),
+            : createElement(activeWorkspace.Frame, { viewport }),
       }),
     );
     disposeExitDialog = () => {
@@ -1011,7 +1012,7 @@ export async function runPrivateNativeApplication(
     const ui: PrivateNativeUi = {
       ...activeWorkspace,
       // The root's bridge source; closing the app unmounts the root.
-      source: root.source,
+      source: resolveRootSource(root.source, baseWorkspace.observeTree),
       actions: exitDialog.actions,
     };
     if (options.runUi) result = await options.runUi(ui, runtime);

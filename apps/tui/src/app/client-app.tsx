@@ -1,6 +1,7 @@
 /** @jsxImportSource sytui */
 
 import { renderPluginLayout } from "../plugins/layout.tsx";
+import { createWorkspaceFrame, type WorkspaceFrameSlot } from "./workspace-frame.tsx";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 import {
   compileKeymap,
@@ -3968,6 +3969,23 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       );
   }
 
+  // The workspace tree the host last received, kept so stale or foreign actions are refused.
+  const profileContentProps = new Set<UIElement["props"]>();
+  const profileContentIds = new Set<UIElement["props"]["id"]>();
+  function rememberProfileContent(element: UIElement): void {
+    profileContentProps.add(element.props);
+    if (element.props["id"] !== undefined) profileContentIds.add(element.props["id"]);
+    for (const child of element.children) rememberProfileContent(child);
+  }
+  function retainsProfileContent(element: UIElement): boolean {
+    // Canonical resolution can replace ancestors while preserving their public props.
+    return (
+      profileContentProps.has(element.props) ||
+      (element.props["id"] !== undefined && profileContentIds.has(element.props["id"])) ||
+      element.children.some(retainsProfileContent)
+    );
+  }
+  let workspaceChromeRendered = false;
   const appSource = createAppSource({
     initialState: 0,
     render: (_revision, context) => {
@@ -3984,21 +4002,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       let collectingPresentation = true;
       let contentSnapshot: UIElement | undefined;
       const toolbarSnapshots = new Map<string, UIElement>();
-      const profileContentProps = new Set<UIElement["props"]>();
-      const profileContentIds = new Set<UIElement["props"]["id"]>();
-      function rememberProfileContent(element: UIElement): void {
-        profileContentProps.add(element.props);
-        if (element.props["id"] !== undefined) profileContentIds.add(element.props["id"]);
-        for (const child of element.children) rememberProfileContent(child);
-      }
-      function retainsProfileContent(element: UIElement): boolean {
-        // Canonical resolution can replace ancestors while preserving their public props.
-        return (
-          profileContentProps.has(element.props) ||
-          (element.props["id"] !== undefined && profileContentIds.has(element.props["id"])) ||
-          element.children.some(retainsProfileContent)
-        );
-      }
+      profileContentProps.clear();
+      profileContentIds.clear();
       actions["workspace.stop"] = (input) => {
         if (
           stopTarget &&
@@ -4635,7 +4640,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           return toolbar;
         },
       };
-      let rendered: UIElement;
+      let resolvedWorkspace: UIElement;
       try {
         const workspace = presentation(frame);
         const layout = contributionReplacement?.snapshot;
@@ -4697,84 +4702,114 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               Button({ id: `${layoutControls.keys}-search`, label: "SyPi · Search" }),
             ),
           ]);
-        globalSearch?.updateContext();
-        const renderedSearch = globalSearch?.source.render(
-          globalSearch.source.getSnapshot(),
-          context,
-        );
-        // Return this same resolved tree so downstream discovery cannot evaluate factories twice.
-        rendered = resolveViewportTree(
-          <Stack className="col w-full h-full" direction="column" gap={0}>
-            {/* One reserved host-chrome row marks the view; inheriting it inverted every line. */}
-            {view === "approval" ? (
-              <Text text=" SyPi · Host approval " style={HOST_CHROME_STYLE} />
-            ) : null}
-            {renderedWorkspace}
-            {pluginsPage?.source.render(pluginsPage.source.getSnapshot(), context) ?? null}
-            {view === "session"
-              ? contextView.source.render(contextView.source.getSnapshot(), context)
-              : null}
-            {renderedSearch ?? null}
-            {renderSavedUsageSelector(viewport.columns)}
-            {savedUsage?.source.render(savedUsage.source.getSnapshot(), context) ?? null}
-            {originals?.source.render(originals.source.getSnapshot(), context) ?? null}
-            {results.source.render(results.source.getSnapshot(), context)}
-            {savedUsageActionError ? (
-              <Text text="Saved usage action failed; close and reopen to retry." />
-            ) : null}
-          </Stack>,
-          { viewport },
-        );
+        // Resolve inside the pass: afterwards the factories above only replay their snapshots.
+        resolvedWorkspace = resolveViewportTree(renderedWorkspace, { viewport });
       } finally {
         collectingPresentation = false;
       }
-      retainedWorkspaceNodeIds = collectSceneNodeIds(rendered);
-      workspaceDialogOpen = hasDialog(rendered);
-      const profileContentRetained = retainsProfileContent(rendered);
-      if (profileContentVisible !== profileContentRetained) {
-        profileContentVisible = profileContentRetained;
-        updateProfileOwner();
-      }
-      for (const id of renderedToolbarStopControls) {
-        if (!retainedWorkspaceNodeIds.has(id)) renderedToolbarStopControls.delete(id);
-      }
-      refreshGlobalSearchActions();
-      if (!globalSearch?.isOpen()) refreshTranscriptActions();
-      refreshSkillsActions();
-      refreshRecordedLibraryActions();
-      refreshAdmissionPreviewActions();
-      refreshModelBrowserActions();
-      refreshMcpSettingsActions();
-      refreshPluginsActions();
-      refreshPortableActions();
-      refreshSavedUsageActions();
-      const entryContext = globalSearchContext();
-      const searchEntry = (input?: UIActionContext) => {
-        if (actions["workspace.global-search"] === searchEntry && sameSearchContext(entryContext))
-          showGlobalSearch(input);
-      };
-      actions["workspace.global-search"] = searchEntry;
-      const usageEntryContext = savedUsageContextKey();
-      const usageEntryGeneration = savedUsageGeneration;
-      const usageEntry = (input?: UIActionContext) => {
-        if (
-          input &&
-          actions["workspace.saved-usage"] === usageEntry &&
-          usageEntryGeneration === savedUsageGeneration &&
-          usageEntryContext === savedUsageContextKey() &&
-          retainedWorkspaceNodeIds.has(input.nodeId)
-        )
-          showSavedUsage(input);
-      };
-      actions["workspace.saved-usage"] = usageEntry;
-      return rendered;
+      workspaceChromeRendered = true;
+      return resolvedWorkspace;
     },
   });
+
+  /** Learns what the host actually received: the tree every retained-node guard checks against. */
+  function observeWorkspaceTree(rendered: UIElement): void {
+    if (!workspaceChromeRendered) return;
+    workspaceChromeRendered = false;
+    retainedWorkspaceNodeIds = collectSceneNodeIds(rendered);
+    workspaceDialogOpen = hasDialog(rendered);
+    const profileContentRetained = retainsProfileContent(rendered);
+    if (profileContentVisible !== profileContentRetained) {
+      profileContentVisible = profileContentRetained;
+      updateProfileOwner();
+    }
+    for (const id of renderedToolbarStopControls) {
+      if (!retainedWorkspaceNodeIds.has(id)) renderedToolbarStopControls.delete(id);
+    }
+    refreshGlobalSearchActions();
+    if (!globalSearch?.isOpen()) refreshTranscriptActions();
+    refreshSkillsActions();
+    refreshRecordedLibraryActions();
+    refreshAdmissionPreviewActions();
+    refreshModelBrowserActions();
+    refreshMcpSettingsActions();
+    refreshPluginsActions();
+    refreshPortableActions();
+    refreshSavedUsageActions();
+    const entryContext = globalSearchContext();
+    const searchEntry = (input?: UIActionContext) => {
+      if (actions["workspace.global-search"] === searchEntry && sameSearchContext(entryContext))
+        showGlobalSearch(input);
+    };
+    actions["workspace.global-search"] = searchEntry;
+    const usageEntryContext = savedUsageContextKey();
+    const usageEntryGeneration = savedUsageGeneration;
+    const usageEntry = (input?: UIActionContext) => {
+      if (
+        input &&
+        actions["workspace.saved-usage"] === usageEntry &&
+        usageEntryGeneration === savedUsageGeneration &&
+        usageEntryContext === savedUsageContextKey() &&
+        retainedWorkspaceNodeIds.has(input.nodeId)
+      )
+        showSavedUsage(input);
+    };
+    actions["workspace.saved-usage"] = usageEntry;
+  }
+
+  // Surfaces that still render natively, each with the same host context as the chrome.
+  const savedUsageSelectorSource: AppSource<null> = {
+    getSnapshot: () => null,
+    subscribe: () => () => undefined,
+    render: (_state, context) => renderSavedUsageSelector(context?.viewport.columns ?? 80) ?? <></>,
+    dispose: () => undefined,
+  };
+  // Search refreshes its context immediately before it renders, as it did inside the old pass.
+  const searchSources = new WeakMap<AppSource<unknown>, AppSource<unknown>>();
+  function searchSource(search: NonNullable<typeof globalSearch>): AppSource<unknown> {
+    let wrapped = searchSources.get(search.source);
+    if (!wrapped) {
+      wrapped = {
+        getSnapshot: () => search.source.getSnapshot(),
+        subscribe: (listener) => search.source.subscribe(listener),
+        render: (_state, context) => {
+          search.updateContext();
+          return search.source.render(search.source.getSnapshot(), context);
+        },
+        dispose: () => undefined,
+      };
+      searchSources.set(search.source, wrapped);
+    }
+    return wrapped;
+  }
+  const workspaceFrame = createWorkspaceFrame(
+    {
+      subscribe: (listener) => appSource.subscribe(listener),
+      getSnapshot: () => appSource.getSnapshot(),
+      hostApproval: () => view === "approval",
+      chrome: appSource as AppSource<unknown>,
+      overlays: () => {
+        const slots: WorkspaceFrameSlot[] = [];
+        if (pluginsPage) slots.push({ key: "plugins", source: pluginsPage.source });
+        if (view === "session") slots.push({ key: "context", source: contextView.source });
+        if (globalSearch) slots.push({ key: "search", source: searchSource(globalSearch) });
+        slots.push({ key: "saved-usage-selector", source: savedUsageSelectorSource });
+        if (savedUsage) slots.push({ key: "saved-usage", source: savedUsage.source });
+        if (originals) slots.push({ key: "originals", source: originals.source });
+        slots.push({ key: "results", source: results.source });
+        return slots;
+      },
+      savedUsageActionError: () => savedUsageActionError,
+    },
+    observeWorkspaceTree,
+  );
+  /** Renders the frame in a private root for hosts that still consume a native source. */
+  let frameBridge: AppSource<null> | undefined;
 
   const source: AppSource<number> = {
     getSnapshot: () => appSource.getSnapshot(),
     subscribe: (listener) => appSource.subscribe(listener),
-    render: (revision, context) => appSource.render(revision, context),
+    render: (_revision, context) => (frameBridge ??= workspaceFrame.bridge()).render(null, context),
     dispose: () => {
       if (disposed) return;
       disposed = true;
@@ -4798,6 +4833,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       unsubscribeSavedSidebar?.();
       withdrawSavedSidebar();
       stopEditor();
+      frameBridge?.dispose();
       appSource.dispose();
       shell.dispose();
       unsubscribeApproval();
@@ -5193,6 +5229,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     keymap,
     session,
     source,
+    /** The workspace for the application's React root; its source must call `observeTree`. */
+    Frame: workspaceFrame.Frame,
+    /** Reports the tree the host received so retained-node guards match what is on screen. */
+    observeTree: observeWorkspaceTree,
     /**
      * Where focus belongs when nothing else holds it: a pending decision's Deny button, else
      * the message editor.
