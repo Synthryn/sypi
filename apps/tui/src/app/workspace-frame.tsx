@@ -1,6 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import {
   createRoot,
+  type ReactRoot,
   NativeElement,
   NativeSource,
   Stack,
@@ -79,15 +80,18 @@ export function renderLayoutChrome(hostControls: UIElement, layout: ReactNode): 
  * host receives. Resolving here keeps later discovery from evaluating the native surfaces twice.
  */
 export function resolveRootSource(
-  source: AppSource<null>,
+  root: Pick<ReactRoot, "source" | "flush">,
   observe: (tree: UIElement) => void,
   prepare?: () => void,
 ): AppSource<null> {
+  const source = root.source;
   return {
     getSnapshot: () => source.getSnapshot(),
     subscribe: (listener) => source.subscribe(listener),
     render: (state, context) => {
       prepare?.();
+      // Settle scheduled updates so the frame, its guards and the native surfaces agree.
+      root.flush();
       const resolved = resolveViewportTree(source.render(state, context), {
         viewport: context?.viewport ?? FALLBACK_VIEWPORT,
       });
@@ -119,13 +123,10 @@ export function createWorkspaceFrame(
     bridge(): AppSource<null> {
       const root = createRoot();
       return resolveRootSource(
-        root.source,
+        root,
         observe,
         // A fresh element re-renders the frame before every host frame.
-        () => {
-          root.render(<WorkspaceFrame model={model} />);
-          root.flush();
-        },
+        () => root.render(<WorkspaceFrame model={model} />),
       );
     },
   };

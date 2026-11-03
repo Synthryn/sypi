@@ -1,14 +1,13 @@
 /** @jsxImportSource @sytui/react */
 import { Panel, Stack, Text, Button, Input } from "@sytui/react";
 import type { ReactElement, ReactNode } from "react";
-import type { UIElement, UIViewport } from "sytui";
+import type { UIViewport } from "sytui";
 import type {
   ContributionSnapshot,
   ContributionRecord,
 } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-contract.ts";
 import type { PluginLayoutSlot } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
-import { renderReactLayout } from "../presentation/react-compat.ts";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 import {
   pluginHostViewport,
@@ -173,20 +172,4 @@ export function pluginLayoutFrame(
       {region("bottom")}
     </Stack>
   );
-}
-
-/** Wraps a native host in the selected plugin layout; for sources that are not React yet. */
-export function renderPluginLayout(
-  snapshot: ContributionSnapshot | undefined,
-  host: UIElement | ((viewport: UIViewport) => UIElement),
-  viewport: UIViewport = { columns: 80, rows: 24 },
-): UIElement {
-  const renderHost = (hostViewport: UIViewport) =>
-    typeof host === "function" ? host(hostViewport) : host;
-  const hosted: Record<string, UIElement> = {};
-  const layout = pluginLayoutFrame(snapshot, viewport, (hostViewport) => {
-    hosted["host-layout"] = renderHost(hostViewport);
-    return <view id="host-layout" />;
-  });
-  return layout ? renderReactLayout(layout, hosted) : renderHost(viewport);
 }

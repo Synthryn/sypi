@@ -344,7 +344,7 @@ void test("comfortable Minimal preserves complete Markdown paragraphs across res
     }),
   );
   root.flush();
-  const source = resolveRootSource(root.source, () => undefined);
+  const source = resolveRootSource(root, () => undefined);
   const renderer = testRender(source, {
     viewport: { columns: 64, rows: 40 },
     actions: shell.actions,

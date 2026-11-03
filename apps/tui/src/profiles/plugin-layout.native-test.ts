@@ -1,7 +1,7 @@
-import { createAppSource } from "sytui";
-import { Stack, Text } from "sytui/ui";
+import { Text } from "@sytui/react";
+import { createElement } from "react";
 import { managedFixture } from "../../../../tests/helpers/plugin-management-fixture.ts";
-import { renderPluginLayout } from "../plugins/layout.tsx";
+import { createLayoutSource } from "../plugins/layout.native-helper.tsx";
 import { changeLayoutPreference } from "./plugin-layout-preferences.ts";
 import type { PluginSlotSelection } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
 import assert from "node:assert/strict";
@@ -257,23 +257,19 @@ async function assertInstalledSidebarComposition() {
       let preferences: readonly PluginSlotSelection[] = [
         { slot: "left", contents: [first, second], collapsed: false },
       ];
-      const source = createAppSource({
-        initialState: null,
-        render: (_state, context) =>
-          renderPluginLayout(
-            {
-              identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
-              cursor: { streamId: "stream", sequence: "1" },
-              registryRevision: runtime.dispatcher.registry.revision,
-              configRevision: "config",
-              deliveries: [],
-              records: runtime.dispatcher.discover("profile"),
-              layout: preferences,
-            },
-            Stack({ children: [Text({ text: "Composer and approvals" })] }),
-            context?.viewport ?? { columns: 160, rows: 40 },
-          ),
+      const layout = createLayoutSource({
+        snapshot: () => ({
+          identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+          cursor: { streamId: "stream", sequence: "1" },
+          registryRevision: runtime.dispatcher.registry.revision,
+          configRevision: "config",
+          deliveries: [],
+          records: runtime.dispatcher.discover("profile"),
+          layout: preferences,
+        }),
+        host: createElement(Text<{ text: string }>, { text: "Composer and approvals" }),
       });
+      const { source } = layout;
       const renderer = testRender(source, { viewport: { columns: 160, rows: 40 } });
       const bodies = () =>
         renderer.screen.captureText().match(/Installed sidebar body/gu)?.length ?? 0;
@@ -281,22 +277,22 @@ async function assertInstalledSidebarComposition() {
         await renderer.user.idle();
         assert.equal(bodies(), 2);
         preferences = changeLayoutPreference(preferences, first, "collapse");
-        source.invalidate();
+        layout.invalidate();
         await renderer.user.idle();
         assert.equal(bodies(), 1);
         await management.setEnabled("fixture", "managed", "project", false);
-        source.invalidate();
+        layout.invalidate();
         await renderer.user.idle();
         assert.equal(bodies(), 1);
         assert.doesNotMatch(renderer.screen.captureText(), /fixture\/managed/u);
         assert.match(renderer.screen.captureText(), /fixture\/second/u);
         await management.setEnabled("fixture", "managed", "project", true);
-        source.invalidate();
+        layout.invalidate();
         await renderer.user.idle();
         assert.equal(bodies(), 1);
         assert.match(renderer.screen.captureText(), /fixture\/managed/u);
         preferences = changeLayoutPreference(preferences, first, "expand");
-        source.invalidate();
+        layout.invalidate();
         await renderer.user.idle();
         assert.equal(bodies(), 2);
         assert.ok((await renderer.user.resize({ columns: 40, rows: 40 })).ok);

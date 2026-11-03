@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
-import { createAppSource, type UIElement } from "sytui";
-import { Button, Stack, Text } from "sytui/ui";
-import { renderPluginLayout } from "./layout.tsx";
+import type { UIElement } from "sytui";
+import { Button, Stack, Text } from "@sytui/react";
+import { createElement } from "react";
+import { createLayoutSource } from "./layout.native-helper.tsx";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 import type { ContributionSnapshot } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import type { ContributionDescriptor } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
@@ -74,23 +75,18 @@ void test("host frame owns provenance while spoofed plugin controls remain inert
     ],
   };
   let stops = 0;
-  const source = createAppSource({
-    initialState: null,
-    render: () =>
-      Stack({
-        className: "col w-full h-full",
-        direction: "column",
-        children: [
-          Stack({
-            style: HOST_CHROME_STYLE,
-            children: [
-              Text({ text: "SyPi · Host controls" }),
-              Button({ label: "Real Stop", commandId: "workspace.stop" }),
-            ],
-          }),
-          renderPluginLayout(snapshot, Stack({})),
-        ],
+  const { source } = createLayoutSource({
+    snapshot: () => snapshot,
+    host: createElement(Stack),
+    controls: createElement(
+      Stack<{ style: typeof HOST_CHROME_STYLE }>,
+      { style: HOST_CHROME_STYLE },
+      createElement(Text<{ text: string }>, { text: "SyPi · Host controls" }),
+      createElement(Button<{ label: string; commandId: string }>, {
+        label: "Real Stop",
+        commandId: "workspace.stop",
       }),
+    ),
   });
   const renderer = testRender(source, {
     viewport: { columns: 80, rows: 24 },

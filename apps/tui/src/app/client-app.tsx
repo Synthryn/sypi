@@ -1,6 +1,6 @@
 /** @jsxImportSource sytui */
 
-import { pluginLayoutFrame, renderPluginLayout } from "../plugins/layout.tsx";
+import { pluginLayoutFrame } from "../plugins/layout.tsx";
 import {
   createWorkspaceFrame,
   renderLayoutChrome,
@@ -18,7 +18,7 @@ import {
   type UIElement,
   type UIViewport,
 } from "sytui";
-import { Button, Dialog, RichText, ScrollArea, Stack, Text, createActionBinding } from "sytui/ui";
+import { Button, Dialog, RichText, Stack, Text, createActionBinding } from "sytui/ui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import {
   createGlobalSearch,
@@ -1386,12 +1386,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   let layoutRestored = false;
-  function renderSessionContributions(
-    context: Parameters<AppSource<number>["render"]>[1],
-  ): UIElement {
+  /** A selected plugin layout that keeps the session in place instead of replacing it. */
+  function surroundingPluginLayout() {
     const layout = contributionReplacement?.snapshot;
-    if (
-      !layoutRestored &&
+    return !layoutRestored &&
       layout?.layout?.some((selection) => selection.contents.length && !selection.collapsed) &&
       !layout.layout.some(
         (selection) =>
@@ -1399,56 +1397,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           selection.contents.length &&
           !selection.collapsed,
       )
-    )
-      return renderPluginLayout(
-        layout,
-        (viewport) => shell.source.render(shell.source.getSnapshot(), { ...context, viewport }),
-        context?.viewport,
-      );
-    const host = shell.source.render(shell.source.getSnapshot(), context);
-    if (!portableViews.length) return host;
-    const viewport = context?.viewport ?? { columns: 80, rows: 24 };
-    const contributionRows = Math.max(1, Math.floor(viewport.rows / 3));
-    const sessionRows = Math.max(1, viewport.rows - contributionRows);
-    return (
-      <Stack direction="column" className="col grow min-h-0">
-        <Stack
-          direction="column"
-          className="col overflow-clip"
-          style={{ layout: { height: { kind: "cells", value: sessionRows } } }}
-        >
-          {shell.source.render(shell.source.getSnapshot(), {
-            ...context,
-            viewport: { ...viewport, rows: sessionRows },
-          })}
-        </Stack>
-        <ScrollArea
-          id={portableScrollId}
-          label="Plugin contributions"
-          offsetRow={portableOffset}
-          scrollCommandId="workspace.plugin-scroll"
-          bindings={[
-            createActionBinding({
-              commandId: "workspace.plugin-scroll",
-              title: "Scroll plugin contributions",
-              keyboardRoutes: ["ArrowUp", "ArrowDown", "PageUp", "PageDown"].map((key) => ({
-                keys: [key],
-              })),
-              pointerRoutes: [{ gesture: "scroll", button: null }],
-            }),
-          ]}
-          className="col min-h-0 w-full"
-          style={{ layout: { height: { kind: "cells", value: contributionRows } } }}
-        >
-          {portableViews.map((instance) =>
-            instance.source.render(instance.source.getSnapshot(), {
-              ...context,
-              viewport: { ...viewport, rows: contributionRows },
-            }),
-          )}
-        </ScrollArea>
-      </Stack>
-    );
+      ? layout
+      : undefined;
   }
   let admissionPreview:
     | {
@@ -3981,7 +3931,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       element.children.some(retainsProfileContent)
     );
   }
-  let workspaceChromeRendered = false;
+  let workspaceSurfacesResolved = false;
   // Revision state and batched publication; the frame renders the workspace, not this source.
   const appSource = createAppSource({ initialState: 0, render: () => <></> });
   // Native destinations render where the host resolves them, with that frame's context.
@@ -4009,9 +3959,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     return rendered;
   });
   const mcpSettingsSource = destinationSource((_revision, context) => renderMcpSettings(context));
-  const sessionContributionsSource = destinationSource((_revision, context) =>
-    renderSessionContributions(context),
-  );
+  const portableScrollBinding = createActionBinding({
+    commandId: "workspace.plugin-scroll",
+    title: "Scroll plugin contributions",
+    keyboardRoutes: ["ArrowUp", "ArrowDown", "PageUp", "PageDown"].map((key) => ({
+      keys: [key],
+    })),
+    pointerRoutes: [{ gesture: "scroll", button: null }],
+  });
   function renderChrome(viewport: UIViewport): ReactNode {
     updateProfileOwner();
     updateSavedUsageContext();
@@ -4254,14 +4209,20 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                   }
                 : {}),
               ...(contributionStatus ? { status: contributionStatus } : {}),
-              source:
+              body:
                 view === "session"
                   ? mcpSettingsOpen
                     ? mcpSettingsSource
                     : (modelBrowser?.source ??
                       admissionPreview?.instance.source ??
-                      recordedLibrary?.source ??
-                      sessionContributionsSource)
+                      recordedLibrary?.source ?? {
+                        shell: shell.source,
+                        layout: surroundingPluginLayout(),
+                        portable: portableViews.map((instance) => instance.source),
+                        portableOffset,
+                        portableScrollId,
+                        portableScrollBinding,
+                      })
                   : commandViewSelected
                     ? commandApprovalView.source
                     : mcpApproval && mcpApprovalView
@@ -4374,7 +4335,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           Button({ id: `${layoutControls.keys}-search`, label: "SyPi · Search" }),
         ),
       ]);
-    workspaceChromeRendered = true;
     if (!layoutSelected) return workspace;
     const hostControls = (
       <Stack
@@ -4407,8 +4367,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   /** Learns what the host actually received: the tree every retained-node guard checks against. */
   function observeWorkspaceTree(rendered: UIElement): void {
-    if (!workspaceChromeRendered) return;
-    workspaceChromeRendered = false;
+    if (!workspaceSurfacesResolved) return;
+    workspaceSurfacesResolved = false;
     retainedWorkspaceNodeIds = collectSceneNodeIds(rendered);
     workspaceDialogOpen = hasDialog(rendered);
     const profileContentRetained = retainsProfileContent(rendered);
@@ -4451,6 +4411,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   // Surfaces that still render natively, each with the same host context as the chrome.
+  // The last surface of every frame the workspace is mounted in; the settled tree is observed after it.
+  const resultsSource: AppSource<unknown> = {
+    getSnapshot: () => results.source.getSnapshot(),
+    subscribe: (listener) => results.source.subscribe(listener),
+    render: (_state, context) => {
+      workspaceSurfacesResolved = true;
+      return results.source.render(results.source.getSnapshot(), context);
+    },
+    dispose: () => undefined,
+  };
   const savedUsageSelectorSource: AppSource<null> = {
     getSnapshot: () => null,
     subscribe: () => () => undefined,
@@ -4489,7 +4459,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         slots.push({ key: "saved-usage-selector", source: savedUsageSelectorSource });
         if (savedUsage) slots.push({ key: "saved-usage", source: savedUsage.source });
         if (originals) slots.push({ key: "originals", source: originals.source });
-        slots.push({ key: "results", source: results.source });
+        slots.push({ key: "results", source: resultsSource });
         return slots;
       },
       savedUsageActionError: () => savedUsageActionError,

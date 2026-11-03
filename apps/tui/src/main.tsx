@@ -1012,7 +1012,7 @@ export async function runPrivateNativeApplication(
     const ui: PrivateNativeUi = {
       ...activeWorkspace,
       // The root's bridge source; closing the app unmounts the root.
-      source: resolveRootSource(root.source, baseWorkspace.observeTree),
+      source: resolveRootSource(root, baseWorkspace.observeTree),
       actions: exitDialog.actions,
     };
     if (options.runUi) result = await options.runUi(ui, runtime);
