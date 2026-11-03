@@ -1,6 +1,5 @@
 /** @jsxImportSource @sytui/react */
-import { renderReactLayout } from "../presentation/react-compat.ts";
-import { createAppSource } from "sytui";
+import { createReactView } from "../presentation/react-bridge.tsx";
 import { Button, Stack, Text, Transcript } from "@sytui/react";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createTranscriptState } from "./state.ts";
@@ -79,19 +78,12 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
       </Stack>
     );
   }
-  const source = createAppSource({
+  const source = createReactView({
     initialState: null,
-    render: (_state, context) =>
-      renderReactLayout(
-        renderView(context?.viewport.columns ?? 80, context?.viewport.rows ?? 24),
-        {},
-      ),
+    render: (_state, context) => renderView(context.viewport.columns, context.viewport.rows),
   });
   return {
     source,
-    view(columns: number, rows: number) {
-      return source.render(source.getSnapshot(), { viewport: { columns, rows } });
-    },
     get actions() {
       return model.actions;
     },

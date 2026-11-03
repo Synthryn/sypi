@@ -4216,7 +4216,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                     : (modelBrowser?.source ??
                       admissionPreview?.instance.source ??
                       recordedLibrary?.source ?? {
-                        shell: shell.source,
+                        shell: shell.Component,
                         layout: surroundingPluginLayout(),
                         portable: portableViews.map((instance) => instance.source),
                         portableOffset,
@@ -4894,6 +4894,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     source,
     /** The workspace for the application's React root; its source must call `observeTree`. */
     Frame: workspaceFrame.Frame,
+    /** Hand to `resolveRootSource` with `observeTree`. */
+    services: workspaceFrame.services,
     /** Reports the tree the host received so retained-node guards match what is on screen. */
     observeTree: observeWorkspaceTree,
     /**

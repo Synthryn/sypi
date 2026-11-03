@@ -10,7 +10,7 @@ import { ExitDialogShell, createExitDialog } from "./app/exit-dialog.tsx";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { OnboardingSwitch } from "./app/onboarding-switch.tsx";
-import { resolveRootSource } from "./app/workspace-frame.tsx";
+import { resolveRootSource } from "./presentation/react-bridge.tsx";
 import { createOnboarding } from "./app/onboarding.tsx";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
@@ -1012,7 +1012,7 @@ export async function runPrivateNativeApplication(
     const ui: PrivateNativeUi = {
       ...activeWorkspace,
       // The root's bridge source; closing the app unmounts the root.
-      source: resolveRootSource(root, baseWorkspace.observeTree),
+      source: resolveRootSource(root, baseWorkspace.observeTree, undefined, baseWorkspace.services),
       actions: exitDialog.actions,
     };
     if (options.runUi) result = await options.runUi(ui, runtime);

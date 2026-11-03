@@ -2,7 +2,7 @@
 import { Button, NativeElement, Stack, Text } from "@sytui/react";
 import type { UIElement } from "sytui";
 import { cx, type ButtonProps, type TextProps, type UIActionBinding } from "sytui/ui";
-import type { ReactElement } from "react";
+import { Fragment, type ReactElement } from "react";
 import {
   appearanceTextColor,
   displayAppearanceText,
@@ -287,7 +287,9 @@ export function WorkspaceToolbar({ view }: { view: WorkspaceToolbarView }): Reac
           direction="row"
           gap={view.rowGap}
         >
-          {row.map((item) => nodes[item.key as ToolbarKey] ?? null)}
+          {row.map((item) => (
+            <Fragment key={item.key}>{nodes[item.key as ToolbarKey] ?? null}</Fragment>
+          ))}
         </Stack>
       ))}
     </Stack>

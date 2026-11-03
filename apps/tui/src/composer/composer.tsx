@@ -1,8 +1,7 @@
 /** @jsxImportSource @sytui/react */
 
-import { createAppSource, createControllerSource } from "sytui";
 import { Button, Editor, Stack, Text } from "@sytui/react";
-import { renderReactLayout } from "../presentation/react-compat.ts";
+import { createControlledReactView } from "../presentation/react-bridge.tsx";
 import { createComposerState, type MultilineComposerOptions } from "./state.ts";
 export type { MultilineComposerOptions } from "./state.ts";
 
@@ -10,13 +9,14 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
   const model = createComposerState(options);
   let disposed = false;
 
-  const appSource = createAppSource({
+  const source = createControlledReactView({
     initialState: 0,
+    controllers: { draft: options.controller },
     render: (_revision) => {
       const { state, idleSubmitHint, characterCount, largeDraft, expanded, height, submitKey } =
         model.read();
       if (largeDraft && !expanded) {
-        return renderReactLayout(
+        return (
           <Stack direction="column" gap={0} label="Message draft">
             <Button
               {...(options.editorId === undefined ? {} : { id: options.editorId })}
@@ -56,11 +56,10 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
                   : `Draft preserved; ${idleSubmitHint}`)
               }
             />
-          </Stack>,
-          {},
+          </Stack>
         );
       }
-      return renderReactLayout(
+      return (
         <Stack direction="column" gap={0} label="Message draft">
           <Editor
             {...(options.editorId === undefined ? {} : { id: options.editorId })}
@@ -117,16 +116,10 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
               send
             </Button>
           </Stack>
-        </Stack>,
-        {},
+        </Stack>
       );
     },
   });
-  const source = createControllerSource({
-    controllers: { draft: options.controller },
-    source: appSource,
-  });
-
   function update(): void {
     if (!disposed) source.invalidate();
   }

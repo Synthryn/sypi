@@ -5,7 +5,7 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createRuntimeClientShell, type RuntimeClientSnapshot } from "./shell.tsx";
 import { Button, createRoot, NativeSource, useRenderContext } from "@sytui/react";
-import { resolveRootSource } from "../app/workspace-frame.tsx";
+import { resolveRootSource } from "../presentation/react-bridge.tsx";
 import { createElement, StrictMode } from "react";
 import { TextInputController } from "sytui/ui";
 import { createMinimalComposer } from "../composer/minimal-composer.tsx";

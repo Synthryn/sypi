@@ -2,13 +2,13 @@
 import { Button, Dialog, Panel, ScrollArea, Stack, Text } from "@sytui/react";
 import { createHash } from "node:crypto";
 import type { ScrollBarModel } from "sytui/ui";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactElement } from "react";
+import type { UIViewport } from "sytui";
 import {
   appearanceTextColor,
   displayAppearanceText,
   type PresentationPalette,
 } from "../presentation/select.ts";
-import { createEmbeddedReactSource } from "../presentation/react-compat.ts";
 import type { RuntimeClientSnapshot } from "./shell.tsx";
 
 export interface MinimalShellState {
@@ -33,7 +33,9 @@ export function createMinimalShell(
   Navigation: ComponentType<{ readonly columns: number; readonly rows: number }>,
   contextDetailsInvoker: string,
 ) {
-  return createEmbeddedReactSource(({ columns, rows }) => {
+  /** Reads the shell's state on every render; the caller re-renders it when that state changes. */
+  return function MinimalShell({ viewport }: { readonly viewport: UIViewport }): ReactElement {
+    const { columns, rows } = viewport;
     const state = read();
     const { snapshot, palette, applyPalette } = state;
     const surface = (background: string) =>
@@ -304,5 +306,5 @@ export function createMinimalShell(
         </Dialog>
       </Stack>
     );
-  });
+  };
 }

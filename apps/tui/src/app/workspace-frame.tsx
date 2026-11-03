@@ -1,7 +1,5 @@
 /** @jsxImportSource @sytui/react */
 import {
-  createRoot,
-  type ReactRoot,
   NativeElement,
   NativeSource,
   Stack,
@@ -9,10 +7,14 @@ import {
   useRenderContext,
   useSyncExternalStore,
 } from "@sytui/react";
-import { resolveViewportTree } from "@sytui/jsx";
 import type { AppSource, UIElement, UIViewport } from "sytui";
 import type { ReactElement, ReactNode } from "react";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
+import {
+  createReactBridge,
+  createRootServices,
+  RootServicesProvider,
+} from "../presentation/react-bridge.tsx";
 
 /** One native surface layered over the workspace chrome. */
 export interface WorkspaceFrameSlot {
@@ -33,8 +35,6 @@ export interface WorkspaceFrameModel {
   overlays(): readonly WorkspaceFrameSlot[];
   savedUsageActionError(): boolean;
 }
-
-const FALLBACK_VIEWPORT: UIViewport = { columns: 80, rows: 24 };
 
 /** The workspace's top-level layout; its surfaces stay native until they move to React. */
 function WorkspaceFrame({
@@ -76,37 +76,6 @@ export function renderLayoutChrome(hostControls: UIElement, layout: ReactNode): 
 }
 
 /**
- * Resolve a React root's viewport factories once, then let `observe` see exactly the tree the
- * host receives. Resolving here keeps later discovery from evaluating the native surfaces twice.
- */
-export function resolveRootSource(
-  root: Pick<ReactRoot, "source" | "flush">,
-  observe: (tree: UIElement) => void,
-  prepare?: () => void,
-): AppSource<null> {
-  const source = root.source;
-  return {
-    getSnapshot: () => source.getSnapshot(),
-    subscribe: (listener) => source.subscribe(listener),
-    render: (state, context) => {
-      prepare?.();
-      // Settle scheduled updates so the frame, its guards and the native surfaces agree.
-      root.flush();
-      const resolved = resolveViewportTree(source.render(state, context), {
-        viewport: context?.viewport ?? FALLBACK_VIEWPORT,
-      });
-      const tree =
-        resolved.kind === "fragment" && resolved.children.length === 1
-          ? (resolved.children[0] ?? resolved)
-          : resolved;
-      observe(tree);
-      return tree;
-    },
-    dispose: () => source.dispose(),
-  };
-}
-
-/**
  * Bind the frame to a workspace. `Frame` belongs in the application's React root, whose source
  * must pass the resolved tree to `observe`. `bridge` renders the same frame in a private root
  * for hosts that still consume a native source.
@@ -115,19 +84,19 @@ export function createWorkspaceFrame(
   model: WorkspaceFrameModel,
   observe: (tree: UIElement) => void,
 ) {
+  const services = createRootServices();
   const Frame = ({ viewport }: { viewport?: UIViewport }): ReactElement => (
-    <WorkspaceFrame model={model} viewport={viewport} />
+    <RootServicesProvider services={services}>
+      <WorkspaceFrame model={model} viewport={viewport} />
+    </RootServicesProvider>
   );
   return {
     Frame,
+    /** Pass these to the root's `resolveRootSource` so the frame's views render per host frame. */
+    services,
     bridge(): AppSource<null> {
-      const root = createRoot();
-      return resolveRootSource(
-        root,
-        observe,
-        // A fresh element re-renders the frame before every host frame.
-        () => root.render(<WorkspaceFrame model={model} />),
-      );
+      // A fresh element re-renders the frame before every host frame.
+      return createReactBridge(() => <WorkspaceFrame model={model} />, observe, services);
     },
   };
 }

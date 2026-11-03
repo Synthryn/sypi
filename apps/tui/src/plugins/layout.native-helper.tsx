@@ -2,7 +2,7 @@
 import { createRoot, Stack, useRenderContext } from "@sytui/react";
 import type { ReactNode } from "react";
 import type { ContributionSnapshot } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
-import { resolveRootSource } from "../app/workspace-frame.tsx";
+import { resolveRootSource } from "../presentation/react-bridge.tsx";
 import { pluginLayoutFrame } from "./layout.tsx";
 
 /** Hosts the plugin layout around `host` in a private React root, as a native test source. */

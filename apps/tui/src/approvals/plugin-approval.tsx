@@ -1,6 +1,5 @@
 /** @jsxImportSource @sytui/react */
-import { renderReactLayout } from "../presentation/react-compat.ts";
-import { createAppSource } from "sytui";
+import { createReactView } from "../presentation/react-bridge.tsx";
 import { RichText, ScrollArea, Stack, Text } from "@sytui/react";
 import type {
   PluginApproval,
@@ -13,11 +12,11 @@ export function createPluginApprovalView(
   settled: (target: PluginApproval) => void,
 ) {
   let target: PluginApproval | null = null;
-  const source = createAppSource({
+  const source = createReactView({
     initialState: 0,
     render: (_state, context) => {
-      const columns = Math.max(1, context?.viewport.columns ?? 80);
-      return renderReactLayout(
+      const columns = Math.max(1, context.viewport.columns);
+      return (
         <Stack
           direction="column"
           gap={0}
@@ -43,8 +42,7 @@ export function createPluginApprovalView(
             {consent.render(columns, false)}
           </ScrollArea>
           {consent.render(columns, false, "actions")}
-        </Stack>,
-        {},
+        </Stack>
       );
     },
   });
