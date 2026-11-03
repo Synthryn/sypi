@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import type { RenderContext } from "sytui";
 import { jsx } from "sytui/jsx-runtime";
 import { Button, Stack } from "sytui/ui";
 import {
@@ -106,7 +107,7 @@ function renderEditor(editor: McpSettingsEditor) {
           jsx(Stack, {
             children: [
               jsx(Button, { id: invokerId, label: "Open MCP settings", commandId: "test.open" }),
-              editor.source.render(state, context),
+              editor.source.render(state, context as RenderContext),
             ],
           }),
       },

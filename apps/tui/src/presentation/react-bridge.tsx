@@ -200,7 +200,7 @@ function reactView<State, Source extends AppSource<State>>(
     useEffect(() => source.subscribe(() => services?.requestFrame()), [services]);
     useEffect(() => (observe ? services?.observeTree(observe) : undefined), [services]);
     // The host's measured-scroll reader is read live from the latest frame's context.
-    const host: RenderContext = useRenderContext();
+    const host = useRenderContext() as RenderContext;
     return render(source.getSnapshot(), viewport ? { ...host, viewport } : host);
   }
   const Framed = memo(

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender, type ComponentTestRenderer } from "@sytui/testing";
-import type { UIActionContext } from "sytui";
+import type { RenderContext, UIActionContext } from "sytui";
 import { jsx } from "sytui/jsx-runtime";
 import { Button, Stack } from "sytui/ui";
 import { allocateNodeId } from "../presentation/node-id.ts";
@@ -24,7 +24,7 @@ function renderEditor(editor: McpSettingsEditor, invokerId: string): ComponentTe
         jsx(Stack, {
           children: [
             jsx(Button, { id: invokerId, label: "Open MCP settings", commandId: "fixture.open" }),
-            editor.source.render(state, context),
+            editor.source.render(state, context as RenderContext),
           ],
         }),
     },
