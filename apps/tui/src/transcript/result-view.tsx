@@ -1,5 +1,5 @@
 /** @jsxImportSource sytui */
-import { createAppSource } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { Button, Dialog, Diff, Stack, Text } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -69,7 +69,7 @@ export function createResultView(
       lines = [];
     }
   }
-  const source = createAppSource({
+  const source = createStateSource({
     initialState: null,
     render: (_state, context) => {
       reconcile();

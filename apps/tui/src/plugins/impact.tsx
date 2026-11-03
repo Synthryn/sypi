@@ -1,6 +1,7 @@
 /** @jsxImportSource sytui */
 
-import { createAppSource, type AppSource, type UIActionContext } from "sytui";
+import { type AppSource, type UIActionContext } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { Button, createActionBinding, Panel, RichText, ScrollArea, Stack, Text } from "sytui/ui";
 import type { PluginRequestImpact } from "../../../../packages/runtime/src/plugins/request-impact.ts";
 import type {
@@ -162,7 +163,7 @@ export function createInstallationImpactView(
   let scrollRow = 0;
   let delta = 0;
   let navigation: string | null = null;
-  const app = createAppSource({
+  const app = createStateSource({
     initialState: 0,
     render: (_revision, context) => {
       const columns = context?.viewport.columns ?? 80;

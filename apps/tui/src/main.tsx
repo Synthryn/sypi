@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 
 import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/sqlite-warning.ts";
-import { createApp, type AppSource, type SytuiApp } from "sytui";
+import { createReactApp, type AppSource, type SytuiApp } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
-import { createRoot } from "@sytui/react";
+import { createRoot, type ReactRoot } from "@sytui/react";
 import { createElement } from "react";
 import { ExitDialogShell, createExitDialog } from "./app/exit-dialog.tsx";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { OnboardingSwitch } from "./app/onboarding-switch.tsx";
-import { resolveRootSource, RootServicesProvider } from "./presentation/react-bridge.tsx";
+import { observeResolved, RootServicesProvider } from "./presentation/react-bridge.tsx";
 import { createOnboarding } from "./app/onboarding.tsx";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
@@ -995,39 +995,51 @@ export async function runPrivateNativeApplication(
     });
     // One persistent React root owns the app; the workspace's surfaces stay native
     // sources inside it until they move to React.
-    const root = createRoot();
-    root.render(
-      createElement(RootServicesProvider, {
-        services: baseWorkspace.services,
-        children: createElement(ExitDialogShell, {
-          exit: exitDialog,
-          children: (viewport) =>
-            onboardingSwitch
-              ? createElement(OnboardingSwitch, { ...onboardingSwitch, viewport })
-              : createElement(activeWorkspace.Frame, { viewport }),
-        }),
+    const rootElement = createElement(RootServicesProvider, {
+      services: baseWorkspace.services,
+      children: createElement(ExitDialogShell, {
+        exit: exitDialog,
+        children: (viewport) =>
+          onboardingSwitch
+            ? createElement(OnboardingSwitch, { ...onboardingSwitch, viewport })
+            : createElement(activeWorkspace.Frame, { viewport }),
       }),
-    );
+    });
+    const onResolved = observeResolved(baseWorkspace.services, baseWorkspace.observeTree);
+    // Closing the app unmounts its root; a caller-run UI owns the root it is handed.
+    let uiRoot: ReactRoot | undefined;
     disposeExitDialog = () => {
       exitDialog.dispose();
-      root.unmount();
+      uiRoot?.unmount();
     };
-    const ui: PrivateNativeUi = {
-      ...activeWorkspace,
-      // The root's bridge source; closing the app unmounts the root.
-      source: resolveRootSource(root, baseWorkspace.observeTree, undefined, baseWorkspace.services),
-      actions: exitDialog.actions,
-    };
-    if (options.runUi) result = await options.runUi(ui, runtime);
-    else {
+    if (options.runUi) {
+      uiRoot = createRoot({ onResolved });
+      uiRoot.render(rootElement);
+      const ui: PrivateNativeUi = {
+        ...activeWorkspace,
+        source: uiRoot.source,
+        actions: exitDialog.actions,
+      };
+      result = await options.runUi(ui, runtime);
+    } else {
       const requestQuit = () => {
         void exitDialog.requestQuit();
       };
-      app = createApp({
-        source: ui.source,
-        actions: ui.actions,
+      app = createReactApp({
+        element: rootElement,
+        onResolved,
+        actions: exitDialog.actions,
         theme: sypiTheme(),
-        keymap: ui.keymap,
+        keymap: activeWorkspace.keymap,
+        // Development builds surface the cause of a render that keeps asking for its next frame.
+        ...(process.env["SYPI_DEV"] === "1"
+          ? {
+              onRenderFeedbackLoop: ({ consecutiveFrames }) =>
+                process.emitWarning(
+                  `SyPi render feedback loop: ${consecutiveFrames} consecutive frames invalidated their own source`,
+                ),
+            }
+          : {}),
         keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
         advanced: { interrupts: { enabled: false } },
         interactionOptions: {
@@ -1048,7 +1060,7 @@ export async function runPrivateNativeApplication(
         },
       });
       const terminalApp = app;
-      // createApp leaves process ownership to us; fatal cleanup must bypass the quit dialog.
+      // createReactApp leaves process ownership to us; fatal cleanup must bypass the quit dialog.
       let fatalSignal: NodeJS.Signals | undefined;
       let fatalFailure: { cause: unknown } | undefined;
       const closeAfterFailure = (cause: unknown) => {

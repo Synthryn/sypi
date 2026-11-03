@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAppSource } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { Stack } from "sytui/ui";
 import { testRender } from "@sytui/testing";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
@@ -83,7 +83,7 @@ for (const mode of ["full", "minimal"] as const) {
     shell.setOriginalOpener((entry) => {
       void view.show(entry);
     });
-    const source = createAppSource({
+    const source = createStateSource({
       initialState: null,
       render: (_state, context) =>
         Stack({
@@ -365,7 +365,7 @@ async function readableDiff(columns: number, longContent = `${"x".repeat(180)} r
       );
     },
   );
-  const source = createAppSource({
+  const source = createStateSource({
     initialState: null,
     render: (_state, context) =>
       Stack({

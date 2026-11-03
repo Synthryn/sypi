@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAppSource } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { Stack } from "sytui/ui";
 import { testRender } from "@sytui/testing";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
@@ -35,7 +35,7 @@ void test("original controls show expiry honestly and pin only the displayed ori
     },
     () => owner,
   );
-  const source = createAppSource({
+  const source = createStateSource({
     initialState: null,
     render: (_state, context) =>
       Stack({
@@ -133,7 +133,7 @@ void test("partial originals page one bounded byte window at a time", async () =
     },
     () => "session-a",
   );
-  const source = createAppSource({
+  const source = createStateSource({
     initialState: null,
     render: (_state, context) =>
       Stack({
@@ -227,7 +227,7 @@ for (const boundary of ["body", "lifetime"] as const)
         },
         () => "session-a",
       );
-      const source = createAppSource({
+      const source = createStateSource({
         initialState: null,
         render: (_state, context) =>
           Stack({

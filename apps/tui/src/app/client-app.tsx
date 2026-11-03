@@ -18,12 +18,12 @@ import { createElement as reactElement, type ReactNode } from "react";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 import {
   compileKeymap,
-  createAppSource,
   type AppSource,
   type UIActionContext,
   type UIElement,
   type UIViewport,
 } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { Button, Dialog, RichText, Stack, Text, createActionBinding } from "sytui/ui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import {
@@ -3921,7 +3921,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   let workspaceSurfacesResolved = false;
   // Revision state and batched publication; the frame renders the workspace, not this source.
-  const appSource = createAppSource({ initialState: 0, render: () => <></> });
+  const appSource = createStateSource({ initialState: 0, render: () => <></> });
   // Native destinations render where the host resolves them, with that frame's context.
   function destinationSource(render: AppSource<number>["render"]): AppSource<number> {
     return {
@@ -4894,9 +4894,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     keymap,
     session,
     source,
-    /** The workspace for the application's React root; its source must call `observeTree`. */
+    /** The workspace for the application's React root; its resolved trees must reach `observeTree`. */
     Frame: workspaceFrame.Frame,
-    /** Hand to `resolveRootSource` with `observeTree`. */
+    /** Hand to `observeResolved` with `observeTree`. */
     services: workspaceFrame.services,
     /** Reports the tree the host received so retained-node guards match what is on screen. */
     observeTree: observeWorkspaceTree,

@@ -1,13 +1,13 @@
 /** @jsxImportSource sytui */
 
 import {
-  createAppSource,
   createControllerSource,
   createInputAttachment,
   attachInput,
   type UIActionContext,
   type UIElement,
 } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { collectSceneNodeIds, type UIActionBinding } from "@sytui/jsx";
 import {
   Button,
@@ -600,7 +600,7 @@ export function createGlobalSearch(options: {
     };
   }
 
-  const appSource = createAppSource({
+  const appSource = createStateSource({
     initialState: 0,
     render: (_revision, host) => (
       <>

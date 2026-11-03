@@ -3,11 +3,11 @@ import test from "node:test";
 import { testRender } from "@sytui/testing";
 import {
   attachInput,
-  createAppSource,
   createControllerSource,
   createInputAttachment,
   type UIActionContext,
 } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { Input, Stack, TextInputController, dispatchControllerAction } from "sytui/ui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { createGlobalSearch, type GlobalSearchContext } from "./global-search.tsx";
@@ -43,7 +43,7 @@ void test("scoped profile search never queries unavailable categories or stale d
   const draft = new TextInputController();
   const draftAttachment = createInputAttachment(draft);
   let draftNodeIds: ReadonlySet<string> = new Set();
-  const host = createAppSource({
+  const host = createStateSource({
     initialState: 0,
     render: (_revision, renderContext) => {
       const draftInput = attachInput(

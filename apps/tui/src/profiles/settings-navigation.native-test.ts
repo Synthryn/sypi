@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createAppSource, type UIActionContext } from "sytui";
+import { type UIActionContext } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { jsx } from "sytui/jsx-runtime";
 import { Button, Text } from "sytui/ui";
 import { testRender } from "@sytui/testing";
@@ -932,7 +933,7 @@ void test("profile editor action origins reject replaced owner and delete prompt
         void handler(input);
       };
     }
-    const source = createAppSource({
+    const source = createStateSource({
       initialState: null,
       render: (_state, context) =>
         visible

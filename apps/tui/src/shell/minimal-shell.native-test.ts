@@ -5,7 +5,6 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createRuntimeClientShell, type RuntimeClientSnapshot } from "./shell.tsx";
 import { Button, createRoot, NativeSource, useRenderContext } from "@sytui/react";
-import { resolveRootSource } from "../presentation/react-bridge.tsx";
 import { createElement, StrictMode } from "react";
 import { TextInputController } from "sytui/ui";
 import { createMinimalComposer } from "../composer/minimal-composer.tsx";
@@ -344,7 +343,7 @@ void test("comfortable Minimal preserves complete Markdown paragraphs across res
     }),
   );
   root.flush();
-  const source = resolveRootSource(root, () => undefined);
+  const source = root.source;
   const renderer = testRender(source, {
     viewport: { columns: 64, rows: 40 },
     actions: shell.actions,

@@ -1,10 +1,6 @@
 /** @jsxImportSource sytui */
-import {
-  createAppSource,
-  createControllerSource,
-  createInputRef,
-  type UIActionContext,
-} from "sytui";
+import { createControllerSource, createInputRef, type UIActionContext } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import {
   Button,
   CodeBlock,
@@ -99,7 +95,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       ids.clear();
     }
   }
-  const appSource = createAppSource({
+  const appSource = createStateSource({
     initialState: null,
     render: (_state, renderContext) => {
       reconcile();

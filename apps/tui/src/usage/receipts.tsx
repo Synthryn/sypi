@@ -1,6 +1,7 @@
 /** @jsxImportSource sytui */
 // SYTUI-3131: retain the native Dialog until React preserves invokerId and close focus restoration.
-import { createAppSource, type UIActionContext, type UIElement } from "sytui";
+import { type UIActionContext, type UIElement } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { Button, Dialog, Panel, RichText, Stack, Text } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
@@ -102,7 +103,7 @@ export function createSavedUsageView(
     page = 0;
     nodes.clear();
   }
-  const source = createAppSource({
+  const source = createStateSource({
     initialState: 0,
     render: (_revision, renderContext) => {
       const columns = renderContext?.viewport.columns ?? 80;

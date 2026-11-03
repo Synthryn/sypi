@@ -14,12 +14,8 @@ import {
   useRenderContext,
   useSyncExternalStore,
 } from "@sytui/react";
-import {
-  createAppSource,
-  createControllerSource,
-  type UIActionContext,
-  type UIViewport,
-} from "sytui";
+import { createControllerSource, type UIActionContext, type UIViewport } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { Fragment, type ReactElement } from "react";
 import {
@@ -881,7 +877,7 @@ export function createRuntimeClientShell(
   const bridge = createReactBridge(() => <Shell />);
   const source = createControllerSource({
     controllers: { draft },
-    source: createAppSource({
+    source: createStateSource({
       initialState: null,
       render: (state, context) => bridge.render(state, context),
     }),

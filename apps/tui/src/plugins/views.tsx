@@ -1,6 +1,5 @@
 /** @jsxImportSource sytui */
 import {
-  createAppSource,
   createControllerSource,
   createInputRef,
   type SytuiControllerSource,
@@ -8,6 +7,7 @@ import {
   type UIActionContext,
   type UIElement,
 } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { Button, Input, Panel, RichText, Stack, Table, Text, TextInputController } from "sytui/ui";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import type { ContributionDelivery } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
@@ -174,7 +174,7 @@ export function createPortableContributionView(options: {
       }
     }
   }
-  const app = createAppSource({
+  const app = createStateSource({
     initialState: null,
     render: (_state, context) => {
       if (disposed) return <></>;

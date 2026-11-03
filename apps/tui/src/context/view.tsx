@@ -1,5 +1,6 @@
 /** @jsxImportSource sytui */
-import { createAppSource, type UIActionContext, type UIElement } from "sytui";
+import { type UIActionContext, type UIElement } from "sytui";
+import { createStateSource } from "../presentation/state-source.ts";
 import { Button, Dialog, RichText, ScrollArea, Stack, Text, createActionBinding } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type {
@@ -66,7 +67,7 @@ export function createContextView(options: {
     }
     source.invalidate();
   }
-  const source = createAppSource({
+  const source = createStateSource({
     initialState: null,
     render: (_revision, context) => {
       reconcile();

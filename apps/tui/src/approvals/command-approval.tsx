@@ -709,12 +709,7 @@ export function createCommandApprovalView(
             </>
           ) : null}
           {consent?.render(textColumns, decisionPending) ?? null}
-          <Stack
-            key={grantActions.length === 0 ? "no-grants" : "grants"}
-            className={cx("col", "gap-1", "min-w-0")}
-            direction="column"
-            gap={1}
-          >
+          <Stack className={cx("col", "gap-1", "min-w-0")} direction="column" gap={1}>
             <Text className="fg-accent bold" text="Command grants" tone="accent" />
             {grantActions.length === 0 ? (
               <Text className="fg-muted" text="No command grants reported." tone="muted" />

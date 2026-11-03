@@ -155,7 +155,7 @@ export function createConsentControls<T, Command extends string = "consent.activ
             gap={0}
             style={{ layout: { height: { kind: "cells", value: confirmation ? 4 : 1 } } }}
           >
-            <Stack key={exact ? "offered" : "waiting"} direction="row" gap={1} style={compact}>
+            <Stack direction="row" gap={1} style={compact}>
               {exact ? button("Deny", () => submit("deny", exact, false), disabled) : null}
               {exact
                 ? button(

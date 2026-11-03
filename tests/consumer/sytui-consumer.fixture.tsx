@@ -1,6 +1,7 @@
 /** @jsxImportSource sytui */
 
-import { createAppSource, createControllerSource } from "sytui";
+import { createControllerSource } from "sytui";
+import { createStateSource } from "../../apps/tui/src/presentation/state-source.ts";
 import { AgentStream, AgentStreamController, Composer, Stack, TextInputController } from "sytui/ui";
 
 const initialReply = "The answer";
@@ -20,7 +21,7 @@ export function createSytuiConsumerFixture() {
   });
   const source = createControllerSource({
     controllers: { stream },
-    source: createAppSource({
+    source: createStateSource({
       initialState: null,
       render: (_state, context) => {
         const columns = context?.viewport.columns ?? 40;
