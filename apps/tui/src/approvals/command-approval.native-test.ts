@@ -414,7 +414,10 @@ void test("command approval presentation preserves bound targets and mode semant
       "Approval reason: always-ask",
       "Sensitive command values were redacted",
     ]) {
-      assert.ok(wideDisclosure.includes(field), `command disclosure must show ${field}`);
+      assert.ok(
+        normalizedDisclosure.includes(normalizedCells(field)),
+        `command disclosure must show ${field}`,
+      );
     }
     for (const field of [
       expectedArgv,
@@ -704,7 +707,7 @@ void test("command approval grants remain reachable and single-submit", async ()
     const disclosure = frames.join("\n");
     assert.ok(disclosure.includes("Status: revoked"));
     assert.ok(disclosure.includes("grant-overflow-11"));
-    assert.ok(disclosure.includes("User approval required: no"));
+    assert.ok(normalizedCells(disclosure).includes(normalizedCells("User approval required: no")));
     const revokeButton = visibleButton(renderer, "Revoke grant grant-overflow-11");
     assert.ok(revokeButton.nodeId);
     const revokeRoute = registeredGrantRoute(renderer, revokeButton.nodeId);
