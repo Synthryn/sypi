@@ -2,6 +2,7 @@
 import {
   createRoot,
   NativeElement,
+  NativeSource,
   useRenderContext,
   useSyncExternalStore,
   type ReactRoot,
@@ -20,6 +21,7 @@ import {
 } from "sytui";
 import {
   createContext,
+  isValidElement,
   memo,
   useContext,
   useEffect,
@@ -254,4 +256,41 @@ export function createControlledReactView<State>(options: {
 /** Place a caller-owned native element in React by identity, keeping its controllers. */
 export function nativeSlot(element: UIElement | null | undefined): ReactNode {
   return element ? <NativeElement element={element} /> : null;
+}
+
+/** Task controls arrive from native hosts as elements and from React views as React elements. */
+export type TaskControls = UIElement | ReactElement;
+
+/** Place task controls from either origin in React. */
+export function taskControls(content: TaskControls | null | undefined): ReactNode {
+  if (!content) return null;
+  return isValidElement(content) ? content : nativeSlot(content);
+}
+
+/** The element of a resolved tree with this authored id, with everything it holds. */
+export function findElementById(tree: UIElement, id: string): UIElement | undefined {
+  if (tree.props["id"] === id) return tree;
+  for (const child of tree.children) {
+    const found = findElementById(child, id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** A source that is a React view when it can be, else native. */
+export type EmbeddableSource = AppSource<unknown> & { readonly Component?: ReactViewComponent };
+
+/** Embed a source in React: its component when it has one, otherwise through the native bridge. */
+export function EmbeddedSource({
+  source,
+  viewport,
+}: {
+  readonly source: EmbeddableSource;
+  readonly viewport?: UIViewport | undefined;
+}): ReactElement {
+  return source.Component ? (
+    <source.Component viewport={viewport} />
+  ) : (
+    <NativeSource source={source} {...(viewport ? { viewport } : {})} />
+  );
 }

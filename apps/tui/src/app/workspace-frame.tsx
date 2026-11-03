@@ -1,25 +1,20 @@
 /** @jsxImportSource @sytui/react */
-import {
-  NativeElement,
-  NativeSource,
-  Stack,
-  Text,
-  useRenderContext,
-  useSyncExternalStore,
-} from "@sytui/react";
+import { NativeElement, Stack, Text, useRenderContext, useSyncExternalStore } from "@sytui/react";
 import type { AppSource, UIElement, UIViewport } from "sytui";
 import type { ReactElement, ReactNode } from "react";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 import {
   createReactBridge,
   createRootServices,
+  EmbeddedSource,
   RootServicesProvider,
+  type EmbeddableSource,
 } from "../presentation/react-bridge.tsx";
 
 /** One native surface layered over the workspace chrome. */
 export interface WorkspaceFrameSlot {
   readonly key: string;
-  readonly source: AppSource<unknown>;
+  readonly source: EmbeddableSource;
 }
 
 /** What the workspace frame reads from the workspace; it owns no state. */
@@ -56,7 +51,7 @@ function WorkspaceFrame({
       ) : null}
       {model.renderChrome(size)}
       {model.overlays().map((slot) => (
-        <NativeSource key={slot.key} source={slot.source} viewport={size} />
+        <EmbeddedSource key={slot.key} source={slot.source} viewport={size} />
       ))}
       {model.savedUsageActionError() ? (
         <Text text="Saved usage action failed; close and reopen to retry." />

@@ -1,16 +1,9 @@
 /** @jsxImportSource @sytui/react */
 import { randomUUID } from "node:crypto";
-import { Button, Input, List, Stack, Text } from "@sytui/react";
+import { Button, Dialog, Input, List, Stack, Text } from "@sytui/react";
 import { collectSceneNodeIds } from "@sytui/jsx";
+import { type UIActionContext, type UIElement } from "sytui";
 import {
-  createAppSource,
-  createControllerSource,
-  type SytuiControllerSource,
-  type UIActionContext,
-  type UIElement,
-} from "sytui";
-import {
-  Dialog,
   ListController,
   TextInputController,
   createRichTextModel,
@@ -30,7 +23,12 @@ import type { McpContextApproval } from "../../../../packages/runtime/src/mcp/co
 import type { ApprovalOffers } from "../../../../packages/runtime/src/service/grants.ts";
 import { createConsentControls } from "../approvals/consent.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
-import { nativeSlot, renderReactLayout } from "../presentation/react-compat.ts";
+import {
+  createControlledReactView,
+  taskControls,
+  type ControlledReactViewSource,
+  type TaskControls,
+} from "../presentation/react-bridge.tsx";
 import type { McpEditorIdentity } from "./settings-editor.tsx";
 
 export type McpContextPeer = Required<
@@ -53,7 +51,7 @@ export interface McpContextHistoryEntry {
 export type McpContextHistory = Map<string, McpContextHistoryEntry>;
 export type McpContextViewAction = (context?: UIActionContext) => void | Promise<void>;
 export interface McpContextView {
-  readonly source: SytuiControllerSource<null>;
+  readonly source: ControlledReactViewSource;
   readonly actions: Readonly<Record<string, McpContextViewAction>>;
   invokePromptCommand(
     command: string,
@@ -103,7 +101,7 @@ export function createMcpContextView(options: {
   readonly invokerId: string;
   readonly history: McpContextHistory;
   readonly onClose: () => void;
-  readonly renderTaskControls?: (columns: number) => UIElement;
+  readonly renderTaskControls?: (columns: number) => TaskControls;
   readonly onPromptInput?: (text: string) => void;
 }): McpContextView {
   const captured = { ...options.getIdentity() };
@@ -158,7 +156,7 @@ export function createMcpContextView(options: {
     key(options.getIdentity()) === identityKey;
   const busy = () => loading || reading || pending !== undefined;
   const invalidate = () => {
-    if (!disposed) app.invalidate();
+    if (!disposed) source.invalidate();
   };
   function document(text: string) {
     model = createRichTextModel([{ text }]);
@@ -490,11 +488,34 @@ export function createMcpContextView(options: {
     origins = [];
     options.onClose();
   }
-  const app = createAppSource({
+  const source = createControlledReactView({
     initialState: null,
+    controllers: { list, args, stored },
+    observe: (root: UIElement) => {
+      const capturedOrigins: { commandId: string; nodeId: string }[] = [];
+      function visit(element: UIElement) {
+        const bindings = element.props["bindings"];
+        if (Array.isArray(bindings))
+          for (const binding of bindings) {
+            if (
+              binding &&
+              typeof binding === "object" &&
+              "commandId" in binding &&
+              typeof binding.commandId === "string" &&
+              Object.hasOwn(actions, binding.commandId) &&
+              !("disabled" in binding && binding.disabled === true)
+            )
+              for (const nodeId of collectSceneNodeIds({ ...element, children: [] }))
+                capturedOrigins.push({ commandId: binding.commandId, nodeId });
+          }
+        for (const child of element.children) visit(child);
+      }
+      visit(root);
+      origins = capturedOrigins;
+    },
     render: (_state, context) => {
-      const columns = context?.viewport.columns ?? 80;
-      const viewportRows = context?.viewport.rows ?? 24;
+      const columns = context.viewport.columns;
+      const viewportRows = context.viewport.rows;
       const width = Math.max(1, columns - 4);
       if (wrappedColumns !== width) {
         wrapped = wrapRichTextLines(model, width);
@@ -514,7 +535,7 @@ export function createMcpContextView(options: {
         </Button>
       );
       const chosen = selected();
-      const body = renderReactLayout(
+      const body = (
         <Stack key={rootKey} direction="column" gap={0}>
           <Text
             text={`Profile ${captured.profileId} · Server ${options.serverId}`}
@@ -626,48 +647,28 @@ export function createMcpContextView(options: {
             </>
           ) : null}
           <Text text={status} style={rowStyle} />
-          {options.renderTaskControls ? nativeSlot(options.renderTaskControls(columns)) : null}
-        </Stack>,
-        {},
+          {taskControls(options.renderTaskControls?.(columns))}
+        </Stack>
       );
-      const root = Dialog({
-        id: dialogId,
-        open: !closed && captured.open,
-        label: approval ? "MCP context approval" : "MCP contexts",
-        title: approval ? "MCP context approval" : "MCP contexts",
-        columns,
-        style: { layout: { padding: 0, gap: 0 } },
-        invokerId: options.invokerId,
-        dismissible: true,
-        closeCommandId: "mcpContext.close",
-        closeLabel: "Back to MCP preferences",
-        closeId,
-        children: body,
-      });
-      const capturedOrigins: { commandId: string; nodeId: string }[] = [];
-      function visit(element: UIElement) {
-        const bindings = element.props["bindings"];
-        if (Array.isArray(bindings))
-          for (const binding of bindings) {
-            if (
-              binding &&
-              typeof binding === "object" &&
-              "commandId" in binding &&
-              typeof binding.commandId === "string" &&
-              Object.hasOwn(actions, binding.commandId) &&
-              !("disabled" in binding && binding.disabled === true)
-            )
-              for (const nodeId of collectSceneNodeIds({ ...element, children: [] }))
-                capturedOrigins.push({ commandId: binding.commandId, nodeId });
-          }
-        for (const child of element.children) visit(child);
-      }
-      visit(root);
-      origins = capturedOrigins;
-      return root;
+      return (
+        <Dialog
+          id={dialogId}
+          open={!closed && captured.open}
+          label={approval ? "MCP context approval" : "MCP contexts"}
+          title={approval ? "MCP context approval" : "MCP contexts"}
+          columns={columns}
+          style={{ layout: { padding: 0, gap: 0 } }}
+          invokerId={options.invokerId}
+          dismissible
+          closeCommandId="mcpContext.close"
+          closeLabel="Back to MCP preferences"
+          closeId={closeId}
+        >
+          {body}
+        </Dialog>
+      );
     },
   });
-  const source = createControllerSource({ source: app, controllers: { list, args, stored } });
   const unsubscribeArgs = args.subscribe(invalidate);
   const unsubscribeStored = stored.subscribe(invalidate);
   // Human approval/cancel must remain dispatchable while the owned async operation runs.

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
-import { createAppSource, createControllerSource } from "sytui";
+import { createControllerSource } from "sytui";
+import { createReactView } from "../presentation/react-bridge.tsx";
 import { createProviderLogin } from "./login.tsx";
 import type {
   ProviderAuthRequest,
@@ -12,9 +13,9 @@ for (const presentation of ["Full", "Minimal"] as const) {
   void test(`${presentation} provider login choices mask secrets and preserve billing identity`, async () => {
     const calls: ProviderAuthRequest[] = [];
     let accounts: ProviderAuthResult["accounts"] = [];
-    const app = createAppSource({
+    const app = createReactView({
       initialState: 0,
-      render: (_state, context) => view.render((context?.viewport.columns ?? 100) - 2),
+      render: (_state, context) => view.render(context.viewport.columns - 2),
     });
     const view = createProviderLogin({
       async request(request) {

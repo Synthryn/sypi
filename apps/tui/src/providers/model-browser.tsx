@@ -1,15 +1,14 @@
 /** @jsxImportSource @sytui/react */
 
-import {
-  createAppSource,
-  createControllerSource,
-  type UIActionContext,
-  type UIElement,
-} from "sytui";
+import type { UIActionContext, UIElement } from "sytui";
 import { collectSceneNodeIds } from "@sytui/jsx";
-import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
-import { Dialog, ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
-import { nativeSlot, renderReactLayout } from "../presentation/react-compat.ts";
+import { Button, Dialog, Input, List, RichText, Stack, Text } from "@sytui/react";
+import { ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
+import {
+  createControlledReactView,
+  taskControls,
+  type TaskControls,
+} from "../presentation/react-bridge.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createProviderLogin } from "./login.tsx";
@@ -92,7 +91,7 @@ export function createModelBrowser(
   onClose: () => void,
   invokerId: string,
   draftState: ModelDraftState = { unknownDrafts: new Set(), pendingDrafts: new Set() },
-  renderTaskControls?: (columns: number) => UIElement,
+  renderTaskControls?: (columns: number) => TaskControls,
 ) {
   let identity = { ...getContext() };
   let revision = 0;
@@ -514,29 +513,32 @@ export function createModelBrowser(
     visit(root);
     actionOrigins = Object.freeze(origins);
   }
-  const appSource = createAppSource({
+  const source = createControlledReactView({
     initialState: 0,
+    controllers: { search, configuredSearch, thinkingBudget, selection, ...login?.controllers },
+    observe: captureActionOrigins,
     render: (_state, context) => {
       reconcile();
       const enabled = available();
       if (login?.isOpen()) {
-        const columns = Math.max(1, (context?.viewport.columns ?? 80) - 4);
-        const rendered = Dialog({
-          id: controlIds.dialog,
-          label: "Provider login",
-          title: "Provider login",
-          open: identity.open && !closed,
-          columns,
-          invokerId,
-          dismissible: true,
-          closeCommandId: "models.login.back",
-          closeLabel: "Back",
-          closeId: controlIds.close,
-          children: login.render(columns),
-        });
+        const columns = Math.max(1, context.viewport.columns - 4);
         actions["models.login.back"] = () => login.close();
-        captureActionOrigins(rendered);
-        return rendered;
+        return (
+          <Dialog
+            id={controlIds.dialog}
+            label="Provider login"
+            title="Provider login"
+            open={identity.open && !closed}
+            columns={columns}
+            invokerId={invokerId}
+            dismissible
+            closeCommandId="models.login.back"
+            closeLabel="Back"
+            closeId={controlIds.close}
+          >
+            {login.render(columns)}
+          </Dialog>
+        );
       }
       const captured = { ...identity };
       const token = revision;
@@ -583,7 +585,7 @@ export function createModelBrowser(
         return commandId;
       };
       const rowToken = rowRevision;
-      const compact = (context?.viewport.rows ?? 24) <= 24;
+      const compact = context.viewport.rows <= 24;
       destinationSurfaceVisible = !compact || section === "destinations";
       const selectedForUse = selected;
       const currentAccount =
@@ -700,7 +702,7 @@ export function createModelBrowser(
       const reportedIds = modelIds
         .filter((id) => id.toLocaleLowerCase().includes(query))
         .slice(0, 5);
-      const columns = context?.viewport.columns ?? 80;
+      const columns = context.viewport.columns;
       const disclosure =
         section === "details" && selected
           ? `Selected destination: ${selected.label} · ${selected.credentialReference} / ${selected.modelReference}`
@@ -716,23 +718,23 @@ export function createModelBrowser(
       const pageCount = Math.max(1, Math.ceil(points.length / pageSize));
       const page = detailPage % pageCount;
       const compactText = points.slice(page * pageSize, (page + 1) * pageSize).join("");
-      // SYTUI-3131: the native Dialog retains invoker focus after React attaches its inputs.
-      const rendered = Dialog({
-        id: controlIds.dialog,
-        label: "Model destinations",
-        title: "Model destinations",
-        open: identity.open && !closed,
-        columns,
-        style: { layout: { padding: 0, gap: 0 } },
-        partStyles: { close: { style: controlStyle } },
-        dismissible: true,
-        closeCommandId: "models.close",
-        closeLabel: "Close",
-        closeId: controlIds.close,
-        invokerId,
-        children: renderReactLayout(
+      return (
+        <Dialog
+          id={controlIds.dialog}
+          label="Model destinations"
+          title="Model destinations"
+          open={identity.open && !closed}
+          columns={columns}
+          style={{ layout: { padding: 0, gap: 0 } }}
+          partStyles={{ close: { style: controlStyle } }}
+          dismissible
+          closeCommandId="models.close"
+          closeLabel="Close"
+          closeId={controlIds.close}
+          invokerId={invokerId}
+        >
           <Stack direction="column" gap={0}>
-            {nativeSlot(renderTaskControls?.(columns))}
+            {taskControls(renderTaskControls?.(columns))}
             {login ? (
               <Button
                 id={controlIds.login}
@@ -1009,21 +1011,14 @@ export function createModelBrowser(
                 },
               ]}
             />
-          </Stack>,
-          {},
-        ),
-      });
-      captureActionOrigins(rendered);
-      return rendered;
+          </Stack>
+        </Dialog>
+      );
     },
   });
   function refresh(): void {
-    if (!disposed) appSource.updateState((value) => value + 1);
+    if (!disposed) source.invalidate();
   }
-  const source = createControllerSource({
-    controllers: { search, configuredSearch, thinkingBudget, selection, ...login?.controllers },
-    source: appSource,
-  });
   return {
     source,
     actions,

@@ -4,7 +4,7 @@ import type { AppSource, UIViewport } from "sytui";
 import type { UIActionBinding } from "sytui/ui";
 import type { ComponentType, ReactElement } from "react";
 import { appearanceTextColor, type PresentationPalette } from "../presentation/select.ts";
-import type { ReactViewComponent } from "../presentation/react-bridge.tsx";
+import { EmbeddedSource, type EmbeddableSource } from "../presentation/react-bridge.tsx";
 import { pluginLayoutFrame } from "../plugins/layout.tsx";
 import type { ContributionSnapshot } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 
@@ -21,21 +21,7 @@ export interface SessionDestination {
 }
 
 /** A destination source, embedded as React when it provides its view as a component. */
-export type DestinationSource = AppSource<unknown> & { readonly Component?: ReactViewComponent };
-
-function DestinationBody({
-  source,
-  viewport,
-}: {
-  source: DestinationSource;
-  viewport: UIViewport;
-}): ReactElement {
-  return source.Component ? (
-    <source.Component viewport={viewport} />
-  ) : (
-    <NativeSource source={source} viewport={viewport} />
-  );
-}
+export type DestinationSource = EmbeddableSource;
 
 /** What the workspace shows in the space the presentation gives it. */
 export interface WorkspaceContent {
@@ -118,7 +104,7 @@ function Destination({
   viewport: UIViewport;
 }): ReactElement {
   if (content.kind === "profiles") {
-    const editor = <DestinationBody source={content.source} viewport={viewport} />;
+    const editor = <EmbeddedSource source={content.source} viewport={viewport} />;
     return content.notice ? (
       <Stack direction="column" className="col grow overflow-clip">
         <Text text={content.notice} />
@@ -144,7 +130,7 @@ function Destination({
       {"shell" in content.body ? (
         <SessionView session={content.body} viewport={viewport} />
       ) : (
-        <DestinationBody source={content.body} viewport={viewport} />
+        <EmbeddedSource source={content.body} viewport={viewport} />
       )}
       {content.status ? <Text text={content.status} /> : null}
     </Stack>

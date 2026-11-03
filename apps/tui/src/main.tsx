@@ -10,7 +10,7 @@ import { ExitDialogShell, createExitDialog } from "./app/exit-dialog.tsx";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { OnboardingSwitch } from "./app/onboarding-switch.tsx";
-import { resolveRootSource } from "./presentation/react-bridge.tsx";
+import { resolveRootSource, RootServicesProvider } from "./presentation/react-bridge.tsx";
 import { createOnboarding } from "./app/onboarding.tsx";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
@@ -997,12 +997,15 @@ export async function runPrivateNativeApplication(
     // sources inside it until they move to React.
     const root = createRoot();
     root.render(
-      createElement(ExitDialogShell, {
-        exit: exitDialog,
-        children: (viewport) =>
-          onboardingSwitch
-            ? createElement(OnboardingSwitch, { ...onboardingSwitch, viewport })
-            : createElement(activeWorkspace.Frame, { viewport }),
+      createElement(RootServicesProvider, {
+        services: baseWorkspace.services,
+        children: createElement(ExitDialogShell, {
+          exit: exitDialog,
+          children: (viewport) =>
+            onboardingSwitch
+              ? createElement(OnboardingSwitch, { ...onboardingSwitch, viewport })
+              : createElement(activeWorkspace.Frame, { viewport }),
+        }),
       }),
     );
     disposeExitDialog = () => {

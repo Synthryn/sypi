@@ -1,14 +1,9 @@
 /** @jsxImportSource @sytui/react */
 import { open } from "node:fs/promises";
 import { homedir } from "node:os";
-import {
-  createAppSource,
-  createControllerSource,
-  type AppSource,
-  type UIActionContext,
-} from "sytui";
+import type { UIActionContext } from "sytui";
 import type { ReactNode } from "react";
-import { Button, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
+import { Button, Input, NativeSource, RichText, ScrollArea, Stack, Text } from "@sytui/react";
 import { TextInputController, createActionBinding, cx } from "sytui/ui";
 import {
   PrivateRuntimeRpcError,
@@ -27,7 +22,7 @@ import {
   type ExternalImportPreview,
 } from "../../../../packages/runtime/src/profiles/external-import.ts";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
-import { renderReactLayout } from "../presentation/react-compat.ts";
+import { createControlledReactView } from "../presentation/react-bridge.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { BRAND_GRADIENT_CLASS } from "../presentation/theme.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
@@ -108,14 +103,7 @@ export function createOnboarding(options: {
   let packagePage: PluginsPage | undefined;
   let unsubscribePackages: (() => void) | undefined;
   let savedSnapshot: RemoteWorkspaceSnapshot | undefined;
-  let browser:
-    | {
-        source: AppSource<number>;
-        actions: Record<string, (context?: UIActionContext) => void | Promise<void>>;
-        refreshBindings(): Promise<void>;
-        dispose(): void;
-      }
-    | undefined;
+  let browser: ReturnType<typeof createModelBrowser> | undefined;
   let unsubscribeBrowser: (() => void) | undefined;
   const path = new TextInputController({ maxLength: 4096 });
   const nodes = new Map<string, () => Promise<void>>();
@@ -172,7 +160,7 @@ export function createOnboarding(options: {
     },
   };
   const refresh = () => {
-    if (!disposed) app.updateState((revision) => revision + 1);
+    if (!disposed) source.invalidate();
   };
   function closeBrowser() {
     unsubscribePackages?.();
@@ -316,12 +304,11 @@ export function createOnboarding(options: {
     await peer.loadDraft(profileId);
     advance("model");
   }
-  const app = createAppSource({
+  const source = createControlledReactView({
     initialState: 0,
+    controllers: { path },
     render: (_state, context) => {
       nodes.clear();
-      const modelView = browser?.source.render(browser.source.getSnapshot(), context);
-      const packageView = packagePage?.source.render(packagePage.source.getSnapshot(), context);
       if (browser) {
         for (const id of browserActions) Reflect.deleteProperty(actions, id);
         browserActions.clear();
@@ -336,7 +323,7 @@ export function createOnboarding(options: {
           browserActions.add(id);
         }
       }
-      const columns = Math.max(1, (context?.viewport.columns ?? 80) - 2);
+      const columns = Math.max(1, context.viewport.columns - 2);
       const paragraph = (text: string, key = text) => (
         <RichText key={key} columns={columns} wrap gap={0} blocks={[{ kind: "paragraph", text }]} />
       );
@@ -393,7 +380,7 @@ export function createOnboarding(options: {
         );
       };
       const profiles = peer.listProfiles().filter((profile) => profile.id !== profileId);
-      return renderReactLayout(
+      return (
         <Stack direction="column" gap={0} className="col w-full h-full bg-canvas">
           <Stack direction="row" gap={1} className={cx("row", "px-1", BRAND_GRADIENT_CLASS)}>
             <Text className="fg-canvas bold" text="◆" />
@@ -659,17 +646,15 @@ export function createOnboarding(options: {
           })}
           {button("Jump right in", () => finish(true))}
           {status ? paragraph(status) : null}
-          <Stack id="onboarding.models" />
-        </Stack>,
-        packageView
-          ? { "onboarding.models": packageView }
-          : modelView
-            ? { "onboarding.models": modelView }
-            : {},
+          {packagePage ? (
+            <NativeSource source={packagePage.source} />
+          ) : browser ? (
+            <browser.source.Component />
+          ) : null}
+        </Stack>
       );
     },
   });
-  const source = createControllerSource({ controllers: { path }, source: app });
   return {
     source,
     actions,

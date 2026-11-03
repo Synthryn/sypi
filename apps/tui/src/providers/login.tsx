@@ -1,12 +1,12 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Input, RichText, SecretInput, Stack } from "@sytui/react";
 import { TextInputController } from "sytui/ui";
-import type { UIActionContext, UIElement } from "sytui";
+import type { ReactNode } from "react";
+import type { UIActionContext } from "sytui";
 import type {
   ProviderAuthRequest,
   ProviderAuthResult,
 } from "../../../../packages/protocol/src/provider-auth-contract.ts";
-import { renderReactLayout } from "../presentation/react-compat.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 
 export interface ProviderLoginView {
@@ -15,7 +15,7 @@ export interface ProviderLoginView {
   open(): Promise<void>;
   close(): void;
   isOpen(): boolean;
-  render(columns: number): UIElement;
+  render(columns: number): ReactNode;
   dispose(): void;
 }
 /** The authenticated runtime owns token exchange; this view only holds transient input. */
@@ -157,7 +157,7 @@ export function createProviderLogin(options: {
         model: model.snapshot.value,
         optionsJson: settings.snapshot.value,
       };
-      return renderReactLayout(
+      return (
         <Stack direction="column" gap={0}>
           {paragraph("Provider login")}
           {paragraph(status)}
@@ -264,8 +264,7 @@ export function createProviderLogin(options: {
             </>
           )}
           {button("Back to model destinations", async () => close())}
-        </Stack>,
-        {},
+        </Stack>
       );
     },
     dispose() {

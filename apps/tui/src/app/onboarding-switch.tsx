@@ -1,10 +1,10 @@
 /** @jsxImportSource @sytui/react */
-import type { AppSource } from "sytui";
-import { NativeSource, useSyncExternalStore } from "@sytui/react";
+import { useSyncExternalStore } from "@sytui/react";
 import type { ComponentType, ReactElement } from "react";
+import { EmbeddedSource, type EmbeddableSource } from "../presentation/react-bridge.tsx";
 
 interface SwitchedUi {
-  readonly source: AppSource<unknown>;
+  readonly source: EmbeddableSource;
 }
 
 /** Shows onboarding while it is active, then the workspace. */
@@ -22,7 +22,7 @@ export function OnboardingSwitch({
     () => onboarding.isActive(),
   );
   return active ? (
-    <NativeSource source={onboarding.source} viewport={viewport} />
+    <EmbeddedSource source={onboarding.source} viewport={viewport} />
   ) : (
     <workspace.Frame viewport={viewport} />
   );

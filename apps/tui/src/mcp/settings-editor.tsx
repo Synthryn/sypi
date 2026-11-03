@@ -1,14 +1,13 @@
 /** @jsxImportSource @sytui/react */
+import { type UIActionContext, type UIElement } from "sytui";
+import { Button, Dialog, Input, List, RichText, SecretInput, Stack, Text } from "@sytui/react";
+import { ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
 import {
-  createAppSource,
-  createControllerSource,
-  type UIActionContext,
-  type UIElement,
-  type SytuiControllerSource,
-} from "sytui";
-import { Button, Input, List, RichText, SecretInput, Stack, Text } from "@sytui/react";
-import { Dialog, ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
-import { nativeSlot, renderReactLayout } from "../presentation/react-compat.ts";
+  createControlledReactView,
+  taskControls,
+  type ControlledReactViewSource,
+  type TaskControls,
+} from "../presentation/react-bridge.tsx";
 import { collectSceneNodeIds } from "@sytui/jsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -47,7 +46,7 @@ type Peer = Pick<RemoteProfilePeer, "getMcpSettings" | "setMcpSettings" | "clear
 type Action = (action?: UIActionContext) => void | Promise<void>;
 
 export interface McpSettingsEditor {
-  readonly source: SytuiControllerSource<null>;
+  readonly source: ControlledReactViewSource;
   readonly actions: Readonly<Record<string, Action>>;
   getActionOrigins(): readonly Readonly<{ commandId: string; nodeId: string }>[];
   invokePromptCommand(
@@ -85,7 +84,7 @@ export function createMcpSettingsEditor(options: {
   readonly getIdentity: () => McpEditorIdentity;
   readonly onClose: () => void;
   readonly invokerId: string;
-  readonly renderTaskControls?: (columns: number) => UIElement;
+  readonly renderTaskControls?: (columns: number) => TaskControls;
   readonly onPromptInput?: (text: string) => void;
 }): McpSettingsEditor {
   let captured = { ...options.getIdentity() };
@@ -151,7 +150,7 @@ export function createMcpSettingsEditor(options: {
     const previous = contextView;
     contextView = undefined;
     previous?.dispose();
-    if (!disposed) app.invalidate();
+    if (!disposed) source.invalidate();
   }
   function openContext(): void {
     const peer = options.contexts;
@@ -184,8 +183,8 @@ export function createMcpSettingsEditor(options: {
       ...(options.onPromptInput ? { onPromptInput: options.onPromptInput } : {}),
     });
     contextView = view;
-    unsubscribeContext = view.source.subscribe(() => app.invalidate());
-    app.invalidate();
+    unsubscribeContext = view.source.subscribe(() => source.invalidate());
+    source.invalidate();
   }
   for (const command of [
     "consent",
@@ -252,7 +251,7 @@ export function createMcpSettingsEditor(options: {
     unsubscribeBearerToken();
     bearerToken = replaceBearerTokenController(bearerToken);
     bearerTokenGeneration++;
-    unsubscribeBearerToken = bearerToken.subscribe(() => app.invalidate());
+    unsubscribeBearerToken = bearerToken.subscribe(() => source.invalidate());
   }
   async function readCredentialStatus(): Promise<void> {
     const controls = options.credentials;
@@ -265,12 +264,12 @@ export function createMcpSettingsEditor(options: {
       const stored = await controls.getMcpCredentialStatus(identity.profileId, id);
       if (request === credentialSequence && available() && same(identity, captured)) {
         credentialStored = stored;
-        app.invalidate();
+        source.invalidate();
       }
     } catch {
       if (request === credentialSequence && available() && same(identity, captured)) {
         credentialStored = undefined;
-        app.invalidate();
+        source.invalidate();
       }
     }
   }
@@ -323,15 +322,13 @@ export function createMcpSettingsEditor(options: {
     visit(root);
     actionOrigins = Object.freeze(origins);
   }
-  const app = createAppSource({
+  const source = createControlledReactView({
     initialState: null,
+    controllers: { serverId, selection, promptCommands },
+    observe: captureActionOrigins,
     render: (_state, context) => {
       reconcile();
-      if (contextView) {
-        const root = contextView.source.render(contextView.source.getSnapshot(), context);
-        captureActionOrigins(root);
-        return root;
-      }
+      if (contextView) return <contextView.source.Component />;
       const selected = settings?.servers[serverId.snapshot.value];
       const canSave =
         available() &&
@@ -340,8 +337,8 @@ export function createMcpSettingsEditor(options: {
         selected !== undefined &&
         scopeOrder.indexOf(scope) >= scopeOrder.indexOf(selected.source);
       const canClear = canSave && selected?.source === scope;
-      const columns = context?.viewport.columns ?? 80;
-      const compact = columns <= 80 || (context?.viewport.rows ?? 24) <= 24;
+      const columns = context.viewport.columns;
+      const compact = columns <= 80 || context.viewport.rows <= 24;
       const visibleSettings = settings;
       const visibleServerId = serverId.snapshot.value;
       const visibleProtocol = protocolVersion;
@@ -364,7 +361,7 @@ export function createMcpSettingsEditor(options: {
         const index = MCP_SERVER_PROTOCOL_VERSIONS.indexOf(selectedProtocol);
         protocolVersion =
           MCP_SERVER_PROTOCOL_VERSIONS[(index + 1) % MCP_SERVER_PROTOCOL_VERSIONS.length];
-        app.invalidate();
+        source.invalidate();
       });
       const items = rows().map((item) => {
         const commandId = `mcp.server.${item.id}`;
@@ -378,23 +375,23 @@ export function createMcpSettingsEditor(options: {
         });
         return { ...item, commandId, disabled: !available() || busy };
       });
-      // SYTUI-3131: the native Dialog retains invoker focus after React attaches its inputs.
-      const rendered = Dialog({
-        id: controlIds.dialog,
-        open: !closed && captured.open,
-        label: "MCP preferences",
-        title: "MCP preferences",
-        columns,
-        style: { layout: { padding: 0, gap: 0 } },
-        partStyles: { close: { style: controlStyle } },
-        invokerId: options.invokerId,
-        dismissible: true,
-        closeCommandId: "mcp.close",
-        closeLabel: "Close",
-        closeId: controlIds.close,
-        children: renderReactLayout(
+      return (
+        <Dialog
+          id={controlIds.dialog}
+          open={!closed && captured.open}
+          label="MCP preferences"
+          title="MCP preferences"
+          columns={columns}
+          style={{ layout: { padding: 0, gap: 0 } }}
+          partStyles={{ close: { style: controlStyle } }}
+          invokerId={options.invokerId}
+          dismissible
+          closeCommandId="mcp.close"
+          closeLabel="Close"
+          closeId={controlIds.close}
+        >
           <Stack direction="column" gap={0}>
-            {nativeSlot(options.renderTaskControls?.(columns))}
+            {taskControls(options.renderTaskControls?.(columns))}
             <Text>Enablement is a preference, not permission or a connection.</Text>
             <Text>
               {options.connections
@@ -658,19 +655,12 @@ export function createMcpSettingsEditor(options: {
                 Clear override
               </Button>
             </Stack>
-          </Stack>,
-          {},
-        ),
-      });
-      captureActionOrigins(rendered);
-      return rendered;
+          </Stack>
+        </Dialog>
+      );
     },
   });
-  const source = createControllerSource({
-    source: app,
-    controllers: { serverId, selection, promptCommands },
-  });
-  let unsubscribeBearerToken = bearerToken.subscribe(() => app.invalidate());
+  let unsubscribeBearerToken = bearerToken.subscribe(() => source.invalidate());
   const unsubscribe = serverId.subscribe(() => {
     clearToken();
     void readCredentialStatus();
@@ -681,7 +671,7 @@ export function createMcpSettingsEditor(options: {
       JSON.stringify(settings?.servers[serverId.snapshot.value]?.definition.promptCommands ?? {}),
     );
     updateRows();
-    app.invalidate();
+    source.invalidate();
   });
   async function run(operation: "refresh" | "save" | "clear"): Promise<void> {
     reconcile();
@@ -717,12 +707,12 @@ export function createMcpSettingsEditor(options: {
         mappedCommands = value as Readonly<Record<string, string>>;
       } catch {
         status = "Prompt commands require a JSON object of command names to prompt names";
-        app.invalidate();
+        source.invalidate();
         return;
       }
     }
     busy = true;
-    app.invalidate();
+    source.invalidate();
     try {
       if (operation !== "refresh" && previous && definition) {
         const result =
@@ -785,7 +775,7 @@ export function createMcpSettingsEditor(options: {
     } finally {
       if (current(identity, token)) {
         busy = false;
-        app.invalidate();
+        source.invalidate();
       }
     }
   }
@@ -811,7 +801,7 @@ export function createMcpSettingsEditor(options: {
         : operation === "refresh-tools"
           ? "Refreshing tool metadata"
           : "Disconnecting · waiting for owned cleanup";
-    app.invalidate();
+    source.invalidate();
     try {
       const states =
         operation === "connect"
@@ -833,7 +823,7 @@ export function createMcpSettingsEditor(options: {
     } finally {
       if (current(identity, token)) {
         busy = false;
-        app.invalidate();
+        source.invalidate();
       }
     }
   }
@@ -859,7 +849,7 @@ export function createMcpSettingsEditor(options: {
             )
           : controls.clearMcpCredential(identity.profileId, id);
       clearToken();
-      app.invalidate();
+      source.invalidate();
       await request;
       if (!current(identity, token)) return;
       await readCredentialStatus();
@@ -871,7 +861,7 @@ export function createMcpSettingsEditor(options: {
       if (current(identity, token)) discardToken();
       if (current(identity, token)) {
         busy = false;
-        app.invalidate();
+        source.invalidate();
       }
     }
   }
@@ -900,19 +890,19 @@ export function createMcpSettingsEditor(options: {
       closed = true;
       sequence++;
       replaceSettings(undefined);
-      app.invalidate();
+      source.invalidate();
       options.onClose();
     });
     actions["mcp.enable"] = bindAction(() => {
       if (available() && !busy) {
         enabled = true;
-        app.invalidate();
+        source.invalidate();
       }
     });
     actions["mcp.disable"] = bindAction(() => {
       if (available() && !busy) {
         enabled = false;
-        app.invalidate();
+        source.invalidate();
       }
     });
     for (const commandId of [
@@ -933,7 +923,7 @@ export function createMcpSettingsEditor(options: {
       actions[`mcp.scope.${value}`] = bindAction(() => {
         if (available() && !busy) {
           scope = value;
-          app.invalidate();
+          source.invalidate();
         }
       });
   }
@@ -956,7 +946,7 @@ export function createMcpSettingsEditor(options: {
     connectionStates = [];
     status = "Refresh to read preferences";
     bindActions();
-    app.invalidate();
+    source.invalidate();
   }
   return {
     source,
@@ -970,7 +960,7 @@ export function createMcpSettingsEditor(options: {
       openContext();
       if (!contextView) {
         status = "Prompt command unavailable · Connect the enabled server explicitly";
-        app.invalidate();
+        source.invalidate();
         return;
       }
       await contextView.invokePromptCommand(command, argumentsValue);
@@ -978,7 +968,7 @@ export function createMcpSettingsEditor(options: {
     invalidate: () => {
       if (disposed || closed) return;
       reconcile();
-      app.invalidate();
+      source.invalidate();
     },
     dispose: () => {
       if (disposed) return;
