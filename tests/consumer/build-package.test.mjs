@@ -294,7 +294,6 @@ test("private pack imports the client and admits a profile from its runtime clos
       }
     }
     assert.equal(existsSync(join(packageRoot, "node_modules/@sytui/testing")), false);
-    assert.equal(existsSync(join(packageRoot, "node_modules/@sytui/primitives")), false);
     assert.equal(existsSync(join(packageRoot, "node_modules/typescript")), false);
     assert.equal(existsSync(join(packageRoot, "node_modules/@sypi/code-intelligence")), false);
     assert.equal(existsSync(join(packageRoot, "plugins/code-intelligence")), false);
@@ -1001,7 +1000,6 @@ async function qualifyInstalledPresentation(t, presentation) {
       }
     }
     assert.equal(existsSync(join(packageRoot, "node_modules/@sytui/testing")), false);
-    assert.equal(existsSync(join(packageRoot, "node_modules/@sytui/primitives")), false);
     assert.equal(existsSync(join(packageRoot, "node_modules/typescript")), false);
 
     const commandPaths = {

@@ -21,7 +21,6 @@ const packageNames = [
   "sytui-spec",
   "sytui-testing",
   "sytui-ui",
-  "sytui-primitives",
 ];
 
 function makeBundleFixture() {

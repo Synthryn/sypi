@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Keep the transport input bound to the same manifest as the local setup loader.
-const MANIFEST_SHA256 = "c6d5c4f02d7ecacc96462396c45726faec2f184faf9e7107e024b62c9893de8c";
+const MANIFEST_SHA256 = "08f0d44e1d7c9cb4698d2ca4c30d1acbc78eea77ca559cb4f9e3c96f15585804";
 const FORGEJO_ORIGIN = "https://git.jarodschupp.com";
 const GITHUB_API_ORIGIN = "https://api.github.com";
 const GITHUB_ASSET_ORIGIN = "https://release-assets.githubusercontent.com";
@@ -192,7 +192,7 @@ export async function downloadBundle(
   const entries = JSON.parse(manifest.toString("utf8")).packages;
   if (
     !Array.isArray(entries) ||
-    entries.length !== 12 ||
+    entries.length !== 11 ||
     entries.some(
       (entry) =>
         typeof entry?.archive !== "string" ||

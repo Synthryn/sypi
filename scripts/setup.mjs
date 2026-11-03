@@ -21,8 +21,8 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MANIFEST_SHA256 = "c6d5c4f02d7ecacc96462396c45726faec2f184faf9e7107e024b62c9893de8c";
-const SOURCE_REVISION = "c9123c371cc2d9c5c70fa71e67236311809829fe";
+const MANIFEST_SHA256 = "08f0d44e1d7c9cb4698d2ca4c30d1acbc78eea77ca559cb4f9e3c96f15585804";
+const SOURCE_REVISION = "6c94372b1b3ab18e14081027ba75b20840874a08";
 const MATERIALIZED = new Set([
   "sytui",
   "@sytui/controllers",
@@ -106,7 +106,7 @@ function verifyBundle(bundle) {
   if (manifest.schemaVersion !== "0.1" || manifest.sourceRevision !== SOURCE_REVISION) {
     fail("SyTUI manifest source revision or schema does not match pin");
   }
-  if (!Array.isArray(manifest.packages) || manifest.packages.length !== 12) {
+  if (!Array.isArray(manifest.packages) || manifest.packages.length !== 11) {
     fail("SyTUI manifest package set does not match pin");
   }
 
@@ -140,7 +140,7 @@ function verifyBundle(bundle) {
   for (const name of MATERIALIZED) {
     if (!seen.has(name)) fail(`required SyTUI package missing from manifest: ${name}`);
   }
-  if (seen.size !== MATERIALIZED.size + 1 || !seen.has("@sytui/primitives")) {
+  if (seen.size !== MATERIALIZED.size) {
     fail("SyTUI archive set does not match the qualified input bundle");
   }
   return manifest;
