@@ -2,7 +2,7 @@
 import { Button, Stack, Text, Transcript, useSyncExternalStore } from "@sytui/react";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createPresentationStore } from "../presentation/react-store.ts";
-import { createTranscriptState } from "./state.ts";
+import { createTranscriptState, transcriptCopyCommandId } from "./state.ts";
 import { transcriptRecords } from "./record-view.ts";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
@@ -19,14 +19,14 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
       following,
       windowSize,
       entries,
-      results,
+      copyEnabled,
       message,
       canLoadOlder,
       hasNewerHistory,
     } = model.read(columns, rows);
     if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
     return (
-      <Stack direction="column" gap={0} className="col overflow-clip">
+      <Stack direction="column" gap={0} className="col w-full overflow-clip">
         <Stack direction="row" gap={1} className="row">
           <Button
             label="Earlier entries"
@@ -64,19 +64,15 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
         <Text tone="muted" text={message} />
         <Transcript
           columns={columns}
-          {...transcriptRecords(entries)}
+          {...transcriptRecords(entries, {
+            columns,
+            copyEnabled,
+            copyCommandId: (rowId, index) => transcriptCopyCommandId(generation, rowId, index),
+          })}
           maxMaterialized={windowSize}
           label="Captured transcript"
           emptyLabel="No captured messages"
         />
-        {results.map((entry) => (
-          <Button
-            key={entry.id}
-            label={`Expand result ${entry.title ?? entry.id}`}
-            commandId={`transcript.result.${generation}.${entry.id}`}
-            {...ONE_ROW_BUTTON}
-          />
-        ))}
       </Stack>
     );
   }
@@ -88,6 +84,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
     },
     revealCapturedEntry: model.revealCapturedEntry,
     setOriginalOpener: model.setOriginalOpener,
+    setCopy: model.setCopy,
     setHistoryLoader: model.setHistoryLoader,
     updateSnapshot: model.updateSnapshot,
     dispose(): void {

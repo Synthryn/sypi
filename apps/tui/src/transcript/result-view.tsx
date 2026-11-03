@@ -1,5 +1,6 @@
 /** @jsxImportSource sytui */
 import { createAppSource } from "sytui";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { Button, Dialog, Diff, Stack, Text } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
@@ -136,13 +137,15 @@ export function createResultView(
                 <Text text={`${layout.mode} · patch line ${offset + 1} · column ${left + 1}`} />
                 <Stack direction="row" gap={1}>
                   <Button
-                    className="h-1 p-0"
+                    variant="ghost"
+                    {...ONE_ROW_BUTTON}
                     label="Previous hunk"
                     commandId="results.previous-hunk"
                     disabled={!hunks.some((line) => line < offset)}
                   />
                   <Button
-                    className="h-1 p-0"
+                    variant="ghost"
+                    {...ONE_ROW_BUTTON}
                     label="Next hunk"
                     commandId="results.next-hunk"
                     disabled={!hunks.some((line) => line > offset)}
@@ -150,27 +153,36 @@ export function createResultView(
                 </Stack>
                 <Stack direction="row" gap={1}>
                   <Button
-                    className="h-1 p-0"
+                    variant="ghost"
+                    {...ONE_ROW_BUTTON}
                     label={preferSplit ? "Use unified" : "Use side-by-side"}
                     commandId="results.mode"
                   />
                   <Button
-                    className="h-1 p-0"
+                    variant="ghost"
+                    {...ONE_ROW_BUTTON}
                     label="Left"
                     commandId="results.left"
                     disabled={left === 0}
                   />
-                  <Button className="h-1 p-0" label="Right" commandId="results.right" />
+                  <Button
+                    variant="ghost"
+                    {...ONE_ROW_BUTTON}
+                    label="Right"
+                    commandId="results.right"
+                  />
                 </Stack>
                 <Stack direction="row" gap={1}>
                   <Button
-                    className="h-1 p-0"
+                    variant="primary"
+                    {...ONE_ROW_BUTTON}
                     label="Copy patch"
                     commandId="results.copy-patch"
                     disabled={!copy}
                   />
                   <Button
-                    className="h-1 p-0"
+                    variant="secondary"
+                    {...ONE_ROW_BUTTON}
                     label="Copy new hunk source"
                     commandId="results.copy-source"
                     disabled={!copy || newHunkSource(lines, hunks, offset) === undefined}
@@ -182,7 +194,8 @@ export function createResultView(
             {lines.length > pageSize ? (
               <Stack direction="row" gap={1}>
                 <Button
-                  className="h-1 p-0"
+                  variant="ghost"
+                  {...ONE_ROW_BUTTON}
                   label="Previous result page"
                   commandId="results.previous"
                   disabled={offset === 0}
@@ -191,14 +204,20 @@ export function createResultView(
                   text={`Lines ${offset + 1}–${Math.min(lines.length, offset + pageSize)}/${lines.length}`}
                 />
                 <Button
-                  className="h-1 p-0"
+                  variant="ghost"
+                  {...ONE_ROW_BUTTON}
                   label="Next result page"
                   commandId="results.next"
                   disabled={offset + pageSize >= lines.length}
                 />
               </Stack>
             ) : null}
-            <Button className="h-1 p-0" label="Close result" commandId="results.close" />
+            <Button
+              variant="secondary"
+              {...ONE_ROW_BUTTON}
+              label="Close result"
+              commandId="results.close"
+            />
           </Stack>
         </Dialog>
       );

@@ -2,12 +2,13 @@ import { historyMessageIdentifier } from "../../../../packages/runtime/src/sessi
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createHistoryWindow } from "./history.ts";
-import type { TranscriptRow } from "./record-view.ts";
+import { rowHeight, type TranscriptRow } from "./record-view.ts";
+import { codeBlockAt, splitMarkdownBlocks } from "./markdown-blocks.ts";
 
 export type TranscriptHistoryLoader = NonNullable<RemoteProfilePeer["pageSessionHistory"]>;
 
 /** Status appears once in the row heading, never inside the body text. */
-function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptRow {
+function transcriptRow(entry: RuntimeTranscriptEntry, generation: number): TranscriptRow {
   if (entry.kind === "user")
     return { id: entry.id, role: "user", heading: "You", state: "done", content: entry.content };
   const outcomeUnknown =
@@ -38,6 +39,15 @@ function transcriptRow(entry: RuntimeTranscriptEntry): TranscriptRow {
                 : "failed"
               : "done",
     content: entry.error === undefined ? entry.content : `${entry.content}\n${entry.error}`,
+    ...(entry.kind === "reasoning" || entry.kind === "system" ? { quiet: true } : {}),
+    ...(entry.original
+      ? {
+          expand: {
+            label: `Expand result ${entry.title ?? entry.id}`,
+            commandId: `transcript.result.${generation}.${entry.id}`,
+          },
+        }
+      : {}),
   };
 }
 
@@ -46,13 +56,17 @@ const TRANSCRIPT_CONTROL_ROWS = 3;
 /** Upper bound on materialized entries, independent of terminal height. */
 const MAX_TRANSCRIPT_WINDOW = 48;
 
-/** Heading, separation, wrapped body lines and an optional result control. */
+/** Rows the reader reserves for one entry at the given width. */
 function entryRows(entry: RuntimeTranscriptEntry, width: number): number {
-  const body = transcriptRow(entry)
-    .content.split("\n")
-    .reduce((total, line) => total + Math.max(1, Math.ceil(line.length / width)), 0);
-  return 2 + body + (entry.original ? 1 : 0);
+  return rowHeight(transcriptRow(entry, 0), width);
 }
+
+export function transcriptCopyCommandId(generation: number, rowId: string, index: number): string {
+  return `transcript.copy.${generation}.${rowId}.${index}`;
+}
+
+/** Copies fenced-block text to the clipboard and reports how the write went. */
+export type TranscriptCopy = (text: string) => Promise<string>;
 
 /** Saved history is inert text; only the runtime reads retained evidence. */
 export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate: () => void) {
@@ -81,6 +95,9 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
     ];
   }
   let openOriginal: ((entry: RuntimeTranscriptEntry) => void) | undefined;
+  let copy: TranscriptCopy | undefined;
+  let copyNote = "";
+  let copyRequest = 0;
   let generation = 0;
   let following = true;
   let anchor: string | undefined;
@@ -106,6 +123,24 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
       count += 1;
     }
     return Math.max(1, count);
+  }
+  async function copyBlock(
+    capturedGeneration: number,
+    entry: RuntimeTranscriptEntry,
+    index: number,
+  ): Promise<void> {
+    const code = codeBlockAt(entry.content, index);
+    if (capturedGeneration !== generation || copy === undefined || code === undefined) return;
+    const request = ++copyRequest;
+    let note: string;
+    try {
+      note = await copy(code);
+    } catch {
+      note = "Clipboard unavailable; nothing copied.";
+    }
+    if (disposed || request !== copyRequest) return;
+    copyNote = note;
+    invalidate();
   }
   function start(): number {
     const maximum = Math.max(0, entries.length - windowSize);
@@ -181,6 +216,10 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
     setOriginalOpener(this: void, opener: (entry: RuntimeTranscriptEntry) => void) {
       openOriginal = opener;
     },
+    setCopy(this: void, next: TranscriptCopy): void {
+      copy = next;
+      invalidate();
+    },
     read(columns: number, rows: number) {
       const compact = columns < 40 || rows < 12;
       windowSize = compact ? 1 : fittingWindow(columns, rows);
@@ -196,8 +235,10 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
         windowSize,
         canLoadOlder: !pending && snapshot.connection === "connected",
         hasNewerHistory: !history.read().includesTail,
-        entries: entries.slice(offset, offset + windowSize).map(transcriptRow),
-        results: entries.slice(offset, offset + windowSize).filter((entry) => entry.original),
+        entries: entries
+          .slice(offset, offset + windowSize)
+          .map((entry) => transcriptRow(entry, generation)),
+        copyEnabled: copy !== undefined,
         message:
           (anchorMissing
             ? total === 0
@@ -206,7 +247,8 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
             : total === 0
               ? "No captured entries"
               : `${following ? "Live" : "Reading"} ${offset + 1}–${last}/${total}${!following && last < total ? " · newer captured entries" : ""}`) +
-          (historyMessage ? ` · ${historyMessage}` : ""),
+          (historyMessage ? ` · ${historyMessage}` : "") +
+          (copyNote ? ` · ${copyNote}` : ""),
       };
     },
     get actions() {
@@ -230,6 +272,22 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
         if (delta < 0 && lastOffset === 0) void requestHistory("older");
       }
       return {
+        ...Object.fromEntries(
+          entries
+            .filter((entry) => entry.kind !== "user" && entry.kind !== "tool")
+            .flatMap((entry) =>
+              splitMarkdownBlocks(entry.content).flatMap((segment) =>
+                segment.kind === "code"
+                  ? [
+                      [
+                        transcriptCopyCommandId(generation, entry.id, segment.index),
+                        () => copyBlock(capturedGeneration, entry, segment.index),
+                      ],
+                    ]
+                  : [],
+              ),
+            ),
+        ),
         ...Object.fromEntries(
           entries
             .filter((entry) => entry.original)
@@ -294,6 +352,7 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
         generation++;
         history = createHistoryWindow();
         pending = false;
+        copyNote = "";
         historyMessage =
           next.connection === "disconnected" ? "Older history unavailable · disconnected" : "";
         if (!sameScope) {

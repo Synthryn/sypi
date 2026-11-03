@@ -1195,6 +1195,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   shell.setOriginalOpener((entry) => {
     void results.show(entry);
   });
+  if (options.copyResult) shell.setCopy(options.copyResult);
   const unsubscribeResults = results.source.subscribe(invalidate);
   Object.assign(actions, results.actions);
   let globalSearch: ReturnType<typeof createGlobalSearch> | undefined;

@@ -119,8 +119,13 @@ export function createSavedUsageView(
             label={label}
             commandId={`savedUsage.${action}`}
             disabled={disabled}
+            variant={
+              action === "refresh" ? "primary" : action === "inspect" ? "secondary" : "ghost"
+            }
             {...(compact
               ? {
+                  // One-row rounded buttons draw their label twice on graphics routes; stay square.
+                  className: "rounded-none",
                   style: {
                     layout: {
                       height: { kind: "cells" as const, value: 1 },

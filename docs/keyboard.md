@@ -147,6 +147,16 @@ The selected entry stays anchored while older entries are prepended. Only three
 history pages (eight text parts of at most 4096 bytes each per page) retain text;
 **Later entries** refetches evicted newer pages, and **Live** returns directly to
 the captured tail. Streaming does not move a saved-history reading anchor.
+Transcript blocks are drawn as chat cards: your message in a raised card, each
+tool result as a compact card (status icon, outcome, file name with added/removed
+counts, and the **Expand result** control inside the card), and replies on the
+canvas with markdown headings, lists, inline code and links. A turn that is still
+running shows a spinner line. Closed fenced code blocks and `diff` blocks become
+cards with a language label and a **Copy block _n_ of _speaker_** control (Tab then
+Enter/Space, or click); it copies exactly the block's text through the same OSC 52
+clipboard path as the retained-diff copy and reports that the write was sent, not
+that it was accepted. Cell routes keep the cards as box-drawing borders and status
+glyphs; no information depends on color.
 Saved text uses the generic transcript renderer, never historical plugin code or
 tool execution. Tool originals use their separate retained result controls.
 This pager reads canonical user/assistant text only; older tool/plugin publication

@@ -1048,6 +1048,7 @@ export function createRuntimeClientShell(
     draft,
     composerId,
     setOriginalOpener: transcript.setOriginalOpener,
+    setCopy: transcript.setCopy,
     setHistoryLoader: transcript.setHistoryLoader,
     revealCapturedEntry: (entry: RuntimeClientSnapshot["transcript"][number]) =>
       transcript.revealCapturedEntry(entry),
