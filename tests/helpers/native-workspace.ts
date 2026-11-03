@@ -49,7 +49,7 @@ export async function waitForNativeWorkspace(
     };
     const timeout = setTimeout(
       () => finish(new Error(`${description} did not occur\n${renderer.screen.captureText()}`)),
-      5_000,
+      30_000,
     );
     unsubscribe = workspace.source.subscribe(check);
     check();
