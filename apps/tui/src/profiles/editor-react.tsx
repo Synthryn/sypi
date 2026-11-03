@@ -2827,6 +2827,7 @@ export function createProfileEditor(
       if (instructionPreviewOpen) {
         return (
           <AppShell
+            id={editorRootId}
             columns={columns}
             rows={rows}
             label="SyPi profile editor"
