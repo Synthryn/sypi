@@ -31,6 +31,7 @@ import {
 } from "react";
 
 const FALLBACK_VIEWPORT: UIViewport = { columns: 80, rows: 24 };
+const MAX_SETTLE_PASSES = 8;
 
 /**
  * What a React root's views share with whoever hands the root to a host. Views render when the
@@ -112,13 +113,16 @@ export function resolveRootSource(
 ): AppSource<null> {
   const source = root.source;
   let rendering = false;
+  // React asked for a frame while this one was settling.
+  let signalled = false;
   return {
     getSnapshot: () => source.getSnapshot(),
     subscribe: (listener) => {
       // Commits made while settling this frame are already in the tree it returns; asking the
       // host for another frame would make every frame schedule the next one and starve input.
       const unsubscribeRoot = source.subscribe(() => {
-        if (!rendering) listener();
+        if (rendering) signalled = true;
+        else listener();
       });
       const unsubscribeRequests = services.onFrameRequest(listener);
       return () => {
@@ -134,11 +138,23 @@ export function resolveRootSource(
         source.render(state, context);
         prepare?.();
         services.beginFrame();
-        // Settle scheduled updates so the frame, its guards and the native surfaces agree.
-        root.flush();
-        const tree = resolveViewportTree(source.render(state, context), {
+        // Settle scheduled updates so the frame, its guards and the native surfaces agree. A flush
+        // leaves behind the task React scheduled while committing, and React schedules nothing
+        // else until that task has run, so a flush that scheduled work is followed by another
+        // until one schedules none. Otherwise the next change would wake no frame.
+        let element = source.render(state, context);
+        for (let pass = 0; pass < MAX_SETTLE_PASSES; pass++) {
+          root.flush();
+          element = source.render(state, context);
+          signalled = false;
+          root.flush();
+          if (!signalled) break;
+        }
+        const tree = resolveViewportTree(element, {
           viewport: context?.viewport ?? FALLBACK_VIEWPORT,
         });
+        // React has settled: what observers change from here on is not in this tree.
+        rendering = outer;
         services.notifyTree(tree);
         observe(tree);
         return tree;

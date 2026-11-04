@@ -1520,7 +1520,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 if (sameFileApprovalTarget(approval, target))
                   setApproval(null, "Runtime accepted the displayed consent choice");
               },
-              invalidate,
+              invalidate: refreshApprovalView,
             },
           }
         : {}),
