@@ -365,3 +365,24 @@ installation, cold composer readiness, baseline/UI-attached idle memory,
 long-session memory, live/billed task comparisons and the wider E01–E10 matrix
 remain unqualified. No 300-session phase ran: **SYPI-457 remains blocked on
 SYTUI-3104**. This report does not clear that gate or near-release user assessment.
+
+### Live benchmark authorization boundary
+
+Every sample in this directory is offline: recorded/fixture providers, no network,
+no credentials, no billed calls. A live-provider or billed comparison is outside
+these workloads and needs explicit owner authorization (A07) naming the provider
+account, model, task set, maximum spend and retry budget before it starts; a
+passing offline fixture never implies that authorization. Cost accounting for any
+such run must use `summarizeTaskCosts` (`measurement.ts`): failed attempts count
+toward total cost, and missing usage, unknown pricing or subscription routes stay
+`unknown` (never zero, never a fictitious saving), with `costPerSuccessfulTask`
+unknown when no task succeeded.
+
+### Optimization record (no demonstrated TypeScript bottleneck)
+
+No measurement above shows a missed budget or an attributable regression in a
+TypeScript module, so no optimization has been applied. A change in this area
+needs a retained reproducer plus paired before/after release measurements
+(including transfer/queue/process cost) and a workload outside the optimized case;
+a microbenchmark gain without a user-visible latency or data-integrity result is
+not sufficient.
