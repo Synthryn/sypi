@@ -18,6 +18,37 @@ export interface PackageCatalog {
   readonly packages: readonly CatalogEntry[];
 }
 
+/** Validate one catalog-shaped entry; shared by the bundled catalog and hosted index. */
+export function parseCatalogEntry(entry: unknown): CatalogEntry {
+  if (
+    !entry ||
+    typeof entry !== "object" ||
+    typeof (entry as CatalogEntry).id !== "string" ||
+    !/^[a-z0-9][a-z0-9-]{0,127}$/u.test((entry as CatalogEntry).id) ||
+    typeof (entry as CatalogEntry).origin !== "string" ||
+    !(entry as CatalogEntry).origin ||
+    (entry as CatalogEntry).origin.length > 256 ||
+    typeof (entry as CatalogEntry).version !== "string" ||
+    !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test((entry as CatalogEntry).version) ||
+    !["official", "community"].includes((entry as CatalogEntry).provenance) ||
+    typeof (entry as CatalogEntry).description !== "string" ||
+    !(entry as CatalogEntry).description ||
+    (entry as CatalogEntry).description.length > 2048 ||
+    typeof (entry as CatalogEntry).source !== "string" ||
+    (entry as CatalogEntry).source.length > 4096 ||
+    typeof (entry as CatalogEntry).manifestSha256 !== "string" ||
+    !/^sha256:[a-f0-9]{64}$/u.test((entry as CatalogEntry).manifestSha256) ||
+    typeof (entry as CatalogEntry).artifactSha256 !== "string" ||
+    !/^sha256:[a-f0-9]{64}$/u.test((entry as CatalogEntry).artifactSha256)
+  )
+    throw new Error("Invalid catalog package");
+  const checked = entry as CatalogEntry;
+  const source = new URL(checked.source);
+  if (source.protocol !== "https:" || source.username || source.password || source.hash)
+    throw new Error("Invalid catalog source");
+  return checked;
+}
+
 /** Catalog metadata is not an artifact signature or permission grant. */
 export function parsePackageCatalog(value: unknown): PackageCatalog {
   if (!value || typeof value !== "object") throw new Error("Invalid package catalog");
@@ -32,31 +63,7 @@ export function parsePackageCatalog(value: unknown): PackageCatalog {
     throw new Error("Invalid package catalog");
   const identities = new Set<string>();
   for (const entry of catalog.packages) {
-    if (
-      !entry ||
-      typeof entry !== "object" ||
-      typeof entry.id !== "string" ||
-      !/^[a-z0-9][a-z0-9-]{0,127}$/u.test(entry.id) ||
-      typeof entry.origin !== "string" ||
-      !entry.origin ||
-      entry.origin.length > 256 ||
-      typeof entry.version !== "string" ||
-      !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(entry.version) ||
-      !["official", "community"].includes(entry.provenance) ||
-      typeof entry.description !== "string" ||
-      !entry.description ||
-      entry.description.length > 2048 ||
-      typeof entry.source !== "string" ||
-      entry.source.length > 4096 ||
-      typeof entry.manifestSha256 !== "string" ||
-      !/^sha256:[a-f0-9]{64}$/u.test(entry.manifestSha256) ||
-      typeof entry.artifactSha256 !== "string" ||
-      !/^sha256:[a-f0-9]{64}$/u.test(entry.artifactSha256)
-    )
-      throw new Error("Invalid catalog package");
-    const source = new URL(entry.source);
-    if (source.protocol !== "https:" || source.username || source.password || source.hash)
-      throw new Error("Invalid catalog source");
+    parseCatalogEntry(entry);
     const identity = JSON.stringify([entry.origin, entry.id]);
     if (identities.has(identity)) throw new Error("Duplicate catalog package");
     identities.add(identity);

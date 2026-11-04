@@ -22,9 +22,18 @@ import {
   catalogProvenanceLabel,
   parsePackageCatalog,
   readBundledPackageCatalog,
-  type CatalogEntry,
   type PackageCatalog,
 } from "../../../../packages/runtime/src/plugins/catalog.ts";
+import {
+  isHostedEntry,
+  listPackages,
+  type HostedIndexClient,
+  type ListedPackage,
+} from "../../../../packages/runtime/src/plugins/index/client.ts";
+import {
+  hostedProvenanceLabel,
+  type HostedIndex,
+} from "../../../../packages/runtime/src/plugins/index/schema.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { disclosure, registryDisclosure, requestDisclosure } from "./impact.tsx";
 
@@ -37,6 +46,17 @@ export interface PluginsPage {
   readonly dispose: () => void;
 }
 
+const provenanceLabel = (entry: ListedPackage) =>
+  isHostedEntry(entry) ? hostedProvenanceLabel(entry) : catalogProvenanceLabel(entry);
+const hostedDetails = (entry: ListedPackage): string[] =>
+  isHostedEntry(entry)
+    ? [
+        `Tag: ${entry.tag} · Publisher origin: ${entry.origin}`,
+        `Archive reference (not fetched by SyPi; obtain it yourself): ${entry.artifactUrl}`,
+        `Listing evidence: metadata served by ${new URL(entry.origin).host}; no signature or safety review is implied.`,
+      ]
+    : [];
+
 /** Management stays on the authenticated client route; package code never enters this view. */
 export function createPluginsPage(options: {
   readonly peer: PluginManagementPeer;
@@ -44,6 +64,8 @@ export function createPluginsPage(options: {
   readonly onClose: () => void;
   readonly invokerId: string;
   readonly catalog?: PackageCatalog;
+  /** Hosted discovery index; contacted only when the user chooses to search it. */
+  readonly hostedIndex?: HostedIndexClient;
   readonly initialView?: "installed" | "browse";
 }): PluginsPage {
   const listDestinations = options.peer.listNetworkDestinations?.bind(options.peer);
@@ -54,7 +76,9 @@ export function createPluginsPage(options: {
     ? parsePackageCatalog(options.catalog)
     : readBundledPackageCatalog();
   let browsing = options.initialView === "browse";
-  let catalogSelection: CatalogEntry | undefined;
+  let catalogSelection: ListedPackage | undefined;
+  let hosted: HostedIndex | undefined;
+  let indexSearch: AbortController | undefined;
   const destinationId = new TextInputController({ maxLength: 128 });
   const destinationUrl = new TextInputController({ maxLength: 4096 });
   const credentialReference = new TextInputController({ maxLength: 128 });
@@ -123,6 +147,39 @@ export function createPluginsPage(options: {
         {label}
       </Button>
     );
+  }
+  /** The only network path in Browse: one bare GET, started and cancelled by the user. */
+  async function searchIndex(): Promise<void> {
+    const client = options.hostedIndex;
+    if (!client || indexSearch || !available()) return;
+    const controller = new AbortController();
+    indexSearch = controller;
+    status = "Searching hosted index (bare GET; no local data is sent)…";
+    source.invalidate();
+    try {
+      const result = await client.refresh(controller.signal);
+      if (disposed || controller.signal.aborted) {
+        if (!disposed) status = "Search cancelled; bundled catalog and cache unchanged";
+        return;
+      }
+      if (result.status === "unavailable") {
+        status = `Hosted index unavailable (${result.reason}); bundled catalog still works`;
+      } else {
+        hosted = result.index;
+        const hidden = result.hidden.length
+          ? ` · ${result.hidden.length} changed listing(s) hidden`
+          : "";
+        status =
+          result.status === "fresh"
+            ? `Hosted index revision ${result.index.revision} · ${result.index.packages.length} community listing(s) · unsigned${hidden}`
+            : `Offline or rejected (${result.reason}); showing cached index revision ${result.index.revision} from ${result.fetchedAt}`;
+      }
+    } catch {
+      if (!disposed) status = "Hosted index search failed; bundled catalog still works";
+    } finally {
+      if (indexSearch === controller) indexSearch = undefined;
+      source.invalidate();
+    }
   }
   async function run(operation: () => Promise<void>, mutation = false): Promise<void> {
     if (busy || !available()) return;
@@ -198,8 +255,9 @@ export function createPluginsPage(options: {
           ? [
               ...(catalogSelection
                 ? [
-                    catalogProvenanceLabel(catalogSelection),
+                    provenanceLabel(catalogSelection),
                     `Exact source: ${catalogSelection.source}`,
+                    ...hostedDetails(catalogSelection),
                     `Source manifest digest: ${catalogSelection.manifestSha256}`,
                     `Pinned archive digest: ${catalogSelection.artifactSha256}`,
                   ]
@@ -261,10 +319,11 @@ export function createPluginsPage(options: {
             ]
           : catalogSelection
             ? [
-                catalogProvenanceLabel(catalogSelection),
+                provenanceLabel(catalogSelection),
                 `${catalogSelection.id}@${catalogSelection.version}`,
                 catalogSelection.description,
                 `Exact source: ${catalogSelection.source}`,
+                ...hostedDetails(catalogSelection),
                 `Source manifest digest: ${catalogSelection.manifestSha256}`,
                 `Pinned archive digest: ${catalogSelection.artifactSha256}`,
                 "Choose the separately obtained pinned local .tgz below. Review verifies archive bytes; approval is separate.",
@@ -541,7 +600,30 @@ export function createPluginsPage(options: {
                     ? `Bundled catalog revision ${catalog.revision} · No account · No network fetch`
                     : "Installed packages";
                   source.invalidate();
+                  if (browsing && options.hostedIndex && !hosted)
+                    void options.hostedIndex.readCache().then(
+                      (cached) => {
+                        if (disposed || !cached) return;
+                        hosted = cached.index;
+                        status = `Bundled catalog revision ${catalog.revision} · Cached hosted index revision ${cached.index.revision} (${cached.fetchedAt}) · Search to refresh`;
+                        source.invalidate();
+                        return undefined;
+                      },
+                      () => undefined,
+                    );
                 })
+              : null}
+            {browsing && !destinationsOpen && options.hostedIndex
+              ? indexSearch
+                ? button(
+                    "plugins.index.cancel",
+                    "Cancel search",
+                    () => {
+                      indexSearch?.abort();
+                    },
+                    false,
+                  )
+                : button("plugins.index.search", "Search hosted index", () => searchIndex())
               : null}
             {destinationsOpen ? (
               <Stack direction="column" gap={0}>
@@ -705,10 +787,12 @@ export function createPluginsPage(options: {
                   }}
                 >
                   {browsing && !review
-                    ? catalog.packages.map((entry) =>
+                    ? listPackages(catalog, hosted).map((entry, listIndex) =>
                         button(
-                          `plugins.catalog.${entry.id}`,
-                          `${entry.id}@${entry.version} · ${catalogProvenanceLabel(entry)}`,
+                          isHostedEntry(entry)
+                            ? `plugins.hosted.${listIndex}`
+                            : `plugins.catalog.${entry.id}`,
+                          `${entry.id}@${entry.version} · ${provenanceLabel(entry)}`,
                           () => {
                             catalogSelection = entry;
                             review = undefined;
@@ -787,6 +871,7 @@ export function createPluginsPage(options: {
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      indexSearch?.abort();
       epoch++;
       unsubscribe();
       for (const detachDestination of destinationSubscriptions) detachDestination();

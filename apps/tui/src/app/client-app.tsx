@@ -50,6 +50,7 @@ import { createMcpSettingsEditor, type McpSettingsEditor } from "../mcp/settings
 import type { McpContextHistory } from "../mcp/context-view.tsx";
 import { mcpPromptCommandHold, type McpPromptMappingsState } from "../mcp/prompt-command.ts";
 import { createPluginsPage, type PluginsPage } from "../plugins/plugins-page.tsx";
+import type { HostedIndexClient } from "../../../../packages/runtime/src/plugins/index/client.ts";
 import { randomUUID } from "node:crypto";
 import type { PluginContributionClient } from "../../../../packages/client/src/plugin-client.ts";
 import type { PublicResult } from "../../../../packages/protocol/src/public-session-contract.ts";
@@ -211,6 +212,8 @@ export interface ClientWorkspaceOptions extends WorkspaceUiOptions {
     Partial<Pick<RemoteProfilePeer, "getApprovalOffers">>;
   readonly mcpPeer?: Pick<RemoteProfilePeer, "getMcpApprovalOffers" | "decideMcpApproval">;
   readonly pluginPeer?: Pick<RemoteProfilePeer, "getPluginApprovalOffers" | "decidePluginApproval">;
+  /** Hosted package discovery; absent when no state directory is available (attached runtime). */
+  readonly hostedPluginIndex?: HostedIndexClient;
   readonly commandPeer?: Pick<
     RemoteProfilePeer,
     "decideCommandApproval" | "setCommandApprovalMode" | "revokeCommandGrant"
@@ -2404,6 +2407,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     showSession();
     pluginsIdentity = JSON.stringify(modelBrowserContext());
     pluginsPage = createPluginsPage({
+      ...(options.hostedPluginIndex ? { hostedIndex: options.hostedPluginIndex } : {}),
       peer: {
         listPlugins: peer.listPlugins.bind(peer),
         ...(peer.listNetworkDestinations

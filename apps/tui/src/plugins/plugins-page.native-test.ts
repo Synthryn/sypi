@@ -27,12 +27,14 @@ interface Fixture {
   artifactPath: string;
   state: PrivateEffectState;
   closeCount(): number;
+  hosted: { reads: number; refreshes: number; signal?: AbortSignal; hang: boolean };
 }
 async function fixture(
   check: (input: Fixture) => Promise<void>,
-  provenance?: "official" | "community",
+  provenance?: "official" | "community" | "hosted",
   collision = false,
 ) {
+  const hosted: Fixture["hosted"] = { reads: 0, refreshes: 0, hang: false };
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugins-ui-")));
   const workspace = join(root, "workspace");
   const source = join(root, "source");
@@ -133,22 +135,54 @@ async function fixture(
       },
       invokerId: "90000000",
       ...(provenance
-        ? {
-            catalog: {
+        ? (() => {
+            const entry = {
+              ...reviewed.identity,
+              provenance: provenance === "hosted" ? ("community" as const) : provenance,
+              description: "Reviewed fixture package",
+              source: "https://example.test/commit/fixture/managed",
+              manifestSha256: `sha256:${createHash("sha256").update(JSON.stringify(reviewed)).digest("hex")}`,
+              artifactSha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
+            };
+            if (provenance !== "hosted")
+              return { catalog: { schemaVersion: 1 as const, revision: 1, packages: [entry] } };
+            const index = {
               schemaVersion: 1 as const,
-              revision: 1,
+              revision: 3,
+              generatedAt: "2026-01-01T00:00:00Z",
               packages: [
                 {
-                  ...reviewed.identity,
-                  provenance,
-                  description: "Reviewed fixture package",
-                  source: "https://example.test/commit/fixture/managed",
-                  manifestSha256: `sha256:${createHash("sha256").update(JSON.stringify(reviewed)).digest("hex")}`,
-                  artifactSha256: `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`,
+                  ...entry,
+                  provenance: "community" as const,
+                  tag: "v0.1.0",
+                  manifestUrl: entry.source,
+                  artifactUrl: "https://forge.example/acme/managed/releases/managed.tgz",
+                  evidence: {
+                    kind: "origin-hosted" as const,
+                    manifestFinalUrl: entry.source,
+                    artifactFinalHost: "forge.example",
+                  },
                 },
               ],
-            },
-          }
+            };
+            return {
+              hostedIndex: {
+                readCache: async () => {
+                  hosted.reads++;
+                  return undefined;
+                },
+                refresh: async (signal?: AbortSignal) => {
+                  hosted.refreshes++;
+                  if (signal) hosted.signal = signal;
+                  if (hosted.hang)
+                    await new Promise<never>((_resolve, reject) =>
+                      signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+                    );
+                  return { status: "fresh" as const, index, fetchedAt: "now", hidden: [] };
+                },
+              },
+            };
+          })()
         : {}),
     });
     if (collision) {
@@ -181,6 +215,7 @@ async function fixture(
       management,
       generations: runtime.generations,
       artifactPath,
+      hosted,
       state: new PrivateEffectState(join(root, "state"), workspace),
     });
   } finally {
@@ -563,4 +598,44 @@ void test("live command collision is disclosed before installation approval", as
     undefined,
     true,
   );
+});
+
+void test("hosted discovery contacts the index only on Search and feeds the same review-then-approve flow", async () => {
+  await fixture(async (input) => {
+    const { renderer, management, hosted } = input;
+    await click(renderer, "Browse");
+    assert.equal(hosted.refreshes, 0, "opening Browse must not touch the network");
+    assert.equal(hosted.reads, 1, "Browse reads only the local cache");
+    await click(renderer, "Search hosted index");
+    assert.equal(hosted.refreshes, 1);
+    const label = /^managed@0\.1\.0 · Community \(hosted index\) — unsigned/u;
+    await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: label }));
+    await renderer.user.idle();
+    const screen = renderer.screen.captureText();
+    assert.match(screen, /Archive reference \(not fetched by SyPi/u);
+    assert.match(screen, /no signature or safety review is implied/u);
+    assert.equal(management.list().packages.length, 0, "A list click executes nothing");
+    await reviewLocal(input);
+    assert.equal(management.list().packages.length, 0, "Review grants no installation authority");
+    await click(renderer, "Approve reviewed installation");
+    assert.equal(management.list().packages[0]?.state, "active");
+  }, "hosted");
+});
+
+void test("hosted search can be cancelled and leaves the bundled catalog usable", async () => {
+  await fixture(async (input) => {
+    const { renderer, hosted } = input;
+    hosted.hang = true;
+    await click(renderer, "Browse");
+    const searching = renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Search hosted index" }),
+    );
+    await searching;
+    await renderer.user.idle();
+    assert.equal(hosted.refreshes, 1);
+    await click(renderer, "Cancel search");
+    assert.equal(hosted.signal?.aborted, true);
+    assert.match(renderer.screen.captureText(), /Search cancelled/u);
+    assert.ok(renderer.screen.getByRole("button", { name: /^goal@0\.1\.0 · Official/u }));
+  }, "hosted");
 });

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/sqlite-warning.ts";
+import { createDefaultHostedIndexClient } from "../../../packages/runtime/src/plugins/index/client.ts";
 import { createReactApp, type AppSource, type SytuiApp } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
@@ -781,6 +782,9 @@ export async function runPrivateNativeApplication(
           }
         });
     };
+    const hostedPluginIndex = options.stateDirectory
+      ? createDefaultHostedIndexClient(options.stateDirectory)
+      : undefined;
     workspace = createClientWorkspace({
       pluginClient: createPluginClient(trackedClientConnection, portableContributionMode, [
         "table",
@@ -883,6 +887,7 @@ export async function runPrivateNativeApplication(
       approvalPeer,
       mcpPeer: profilePeer,
       pluginPeer: profilePeer,
+      ...(hostedPluginIndex ? { hostedPluginIndex } : {}),
       presentationMode,
       ...(options.stopContinueKey === undefined
         ? {}
