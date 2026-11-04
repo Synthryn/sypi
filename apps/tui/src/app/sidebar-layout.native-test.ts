@@ -554,6 +554,9 @@ async function withFixture(
   if (failed) throw primaryFailure;
 }
 
+// A row that begins with the "active run" label, inside a card or not: card borders are chrome.
+const ACTIVE_RUN_ROW = /^[\s\u2500-\u257f]*active run(?:[\s\u2500-\u257f]|$)/u;
+
 void test(
   "saved sidebar layout updates Full without replacing conversation state",
   { timeout: 25_000 },
@@ -827,7 +830,7 @@ void test(
         assert.equal((await f.renderer.user.fill("Minimal draft")).ok, true);
         await f.edit(layout(true, "right"));
         await f.refreshAfter(await f.save());
-        assert.equal(f.renderer.screen.queryByText(/^\s*active run(?:\s|$)/u), null);
+        assert.equal(f.renderer.screen.queryByText(ACTIVE_RUN_ROW), null);
         const details = await f.renderer.user.clickTarget(
           f.renderer.screen.getByRole("button", { name: "Runtime context details" }),
         );
@@ -835,7 +838,7 @@ void test(
         assert.equal(details.value.pointer?.activated, true);
         assert.ok(f.renderer.screen.getByRole("dialog", { name: "Runtime context details" }));
         assert.ok(
-          f.renderer.screen.queryByText(/^\s*active run(?:\s|$)/u),
+          f.renderer.screen.queryByText(ACTIVE_RUN_ROW),
           f.sidebarDiagnostic("Minimal details semantic paint"),
         );
         const escape = await f.renderer.user.keyboard({ key: "Escape" });
@@ -846,7 +849,7 @@ void test(
           f.renderer.screen.queryByRole("dialog", { name: "Runtime context details" }),
           null,
         );
-        assert.equal(f.renderer.screen.queryByText(/^\s*active run(?:\s|$)/u), null);
+        assert.equal(f.renderer.screen.queryByText(ACTIVE_RUN_ROW), null);
         assert.equal(
           f.renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
           composer.nodeId,

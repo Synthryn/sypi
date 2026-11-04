@@ -37,6 +37,7 @@ import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 import { runPrivateNativeApplication } from "../main.tsx";
+import { flowText } from "../../../../tests/helpers/screen-text.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application.ts";
 await prepareFullPresentation();
 
@@ -95,7 +96,7 @@ async function selectSavedUsage(
   await activate("Usage");
   await ready?.();
   for (let page = 0; page < 4; page++) {
-    if (renderer.screen.captureText().replace(/\s+/gu, " ").includes(label)) {
+    if (flowText(renderer.screen.captureText()).includes(label)) {
       await activate("Open request");
       return;
     }
@@ -231,7 +232,7 @@ void test(
             actions: workspace.actions,
           });
           await enterNativeWorkspace(workspace, renderer);
-          const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+          const capture = () => flowText(renderer.screen.captureText());
           async function waitFor(predicate: () => boolean, label: string) {
             await waitForNativeWorkspace(workspace, renderer, predicate, label);
           }
@@ -930,7 +931,7 @@ function fixture(
     setResponse(next: typeof response) {
       response = next;
     },
-    capture: () => renderer.screen.captureText().replace(/\s+/gu, " "),
+    capture: () => flowText(renderer.screen.captureText()),
     async click(name: string): Promise<void> {
       if (name.startsWith("Usage · ")) {
         await selectSavedUsage(renderer, name, (next) => this.click(next));
