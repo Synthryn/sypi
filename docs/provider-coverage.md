@@ -111,9 +111,15 @@ the selected account provider; conflicting destinations are refused.
 
 Access tokens refresh within 60 seconds of expiry and once on a 401, single-flight
 per credential. Rotation is persisted before use; logout fences late refresh.
-Copilot device login and Gemini CLI OAuth are follow-ups: their additional
-client-registration, policy and inference contracts have not been established
-offline. Their absence does not substitute another provider or billing route.
+**Selected subscription paths** are exactly Claude and ChatGPT/Codex above; each is
+implemented end to end against local fixtures and remains UNVERIFIED-OFFLINE until
+the owner's live checklist below is run with an authorized account. Copilot device
+login and Gemini CLI OAuth are **not selected**: they would reuse another vendor
+application's public client registration (and, for Gemini, a different Code Assist
+request/response envelope and project onboarding), and no owner exception like the
+Anthropic L04 one is recorded for them. The login view says so explicitly. Their
+absence does not substitute another provider or billing route; selecting either
+path is an owner decision followed by the same fixture-then-live-check sequence.
 
 ## Model controls and subscription usage
 
