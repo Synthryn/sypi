@@ -1,8 +1,7 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { once } from "node:events";
 import { expect, it } from "vitest";
 import { Backend } from "../src/backend.ts";
 
@@ -19,18 +18,23 @@ it("configured external stdio server responds, and cancellation kills a pending 
       },
     },
   });
-  const watcher = watch(workspace);
   try {
     const controller = new AbortController();
     expect(
       await backend.invoke("symbols", { language: "rust", query: "control" }, controller.signal),
     ).toMatchObject([{ name: "control" }]);
-    const changed = once(watcher, "change");
     const pending = backend
       .invoke("references", { language: "rust", file: "main.rs", position: 3 }, controller.signal)
       .catch((error: unknown) => error);
-    await changed;
-    const pids = JSON.parse(readFileSync(marker, "utf8")) as number[];
+    // Poll: fs.watch can drop events under heavy host load; the marker file is the authority.
+    let pids: number[] | undefined;
+    while (!pids) {
+      try {
+        pids = JSON.parse(readFileSync(marker, "utf8")) as number[];
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    }
     expect(pids).toHaveLength(2);
     expect(pids.every((pid) => pid > 0)).toBe(true);
     controller.abort();
@@ -40,7 +44,6 @@ it("configured external stdio server responds, and cancellation kills a pending 
       backend.invoke("symbols", { language: "rust", query: "control" }, controller.signal),
     ).rejects.toThrow("Cancelled");
   } finally {
-    watcher.close();
     await backend.dispose();
     rmSync(workspace, { recursive: true, force: true });
   }
