@@ -48,14 +48,18 @@ function usage(message) {
   process.exit(2);
 }
 
-/** Performance cores minus two on Apple silicon; otherwise logical CPUs minus two. */
+/**
+ * One worker per performance core on Apple silicon, otherwise per logical CPU. A case is CPU-bound
+ * (the renderer commits every frame on one thread) and the machine is usually shared, so fewer
+ * workers only lengthen the sweep without making the other tenants' share any smaller.
+ */
 function defaultJobs() {
   if (platform() === "darwin") {
     const result = spawnSync("sysctl", ["-n", "hw.perflevel0.logicalcpu"], { encoding: "utf8" });
     const performance = Number.parseInt(result.stdout ?? "", 10);
-    if (result.status === 0 && performance > 0) return Math.max(1, performance - 2);
+    if (result.status === 0 && performance > 0) return performance;
   }
-  return Math.max(1, cpus().length - 2);
+  return Math.max(1, cpus().length);
 }
 
 function parseArgs(argv) {
