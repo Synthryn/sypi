@@ -44,7 +44,16 @@ const mode: ContributionMode = {
   interactions: ["text"],
   limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
 };
-const capabilities = ["presentation.publish", "state.read", "state.write"] as const;
+const capabilities = [
+  "child.await",
+  "child.cancel",
+  "child.roles",
+  "child.start",
+  "child.status",
+  "presentation.publish",
+  "state.read",
+  "state.write",
+] as const;
 
 it("installed goal uses application commands and consented model checkpoints across restart and removal without changing core continuity", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-goal-")));
@@ -292,6 +301,7 @@ it("installed goal uses application commands and consented model checkpoints acr
         validators: { input: () => true, output: () => true },
       })),
       effects: ledger,
+      childWork: true,
       events,
       generations,
       contributionMode: mode,

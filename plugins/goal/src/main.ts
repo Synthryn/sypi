@@ -58,9 +58,11 @@ async function handle(frame: PluginHostRequest) {
         ? await consumer.command(p.occurrenceId, p.scope, p.input)
         : p.handler.id === "goal-checkpoint"
           ? await consumer.checkpoint(p.occurrenceId, p.scope, p.input)
-          : (() => {
-              throw new Error("Unknown goal handler");
-            })();
+          : p.handler.id === "goal-run"
+            ? await consumer.run(p.occurrenceId, p.scope, p.input)
+            : (() => {
+                throw new Error("Unknown goal handler");
+              })();
     if (cancelled.delete(p.invocationId))
       throw new Error("Cancelled; checkpoint may already be persisted");
     send({
@@ -157,7 +159,12 @@ const initialized = (async () => {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
     package: pkg,
-    requiredFeatures: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
+    requiredFeatures: [
+      "host.supervision.v1",
+      "host.effects.v1",
+      "host.contributions.v1",
+      "host.child-work.v1",
+    ],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });
