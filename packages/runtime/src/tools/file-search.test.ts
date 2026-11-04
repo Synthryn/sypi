@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import {
 } from "./file-search.ts";
 
 it("bounded file search preserves cross-chunk match offsets", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-file-search-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-file-search-"));
   const path = join(root, "unicode.txt");
   const prefix = Buffer.from("前:", "utf8");
   const query = Buffer.from("🦊", "utf8");

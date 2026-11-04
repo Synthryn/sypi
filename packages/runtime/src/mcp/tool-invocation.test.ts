@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
@@ -122,7 +122,7 @@ function syntheticResponse(responseId: string, output: readonly ControlObject[])
 }
 
 it("selected MCP tool dispatch preserves admitted authority and exact binding", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-mcp-invocation-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-invocation-"));
   mkdirSync(join(directory, "workspace"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   const catalogue = new CurrentMcpCatalogue("tools");
@@ -569,7 +569,7 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
 });
 
 it("selected MCP tool exchange retains consumed completion and bounds notification floods", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-mcp-exchange-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-exchange-"));
   mkdirSync(join(directory, "workspace"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   const runtime = new RuntimeFileExecutionOwner({
@@ -891,7 +891,7 @@ it("selected MCP tool exchange retains consumed completion and bounds notificati
 });
 
 it("MCP once approval cannot survive changed arguments server identity or revocation", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-mcp-consent-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-consent-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   let effects = 0;
   try {

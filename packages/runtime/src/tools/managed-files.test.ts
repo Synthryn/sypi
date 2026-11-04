@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   writeFileSync,
+  realpathSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ import { grantConsent } from "../../../../tests/helpers/grant-consent.ts";
 import { createOriginalStore } from "../artifacts/originals.ts";
 
 it("runtime file tools enforce user grants and preserve stale edits", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-managed-files-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-managed-files-"));
   const workspace = join(root, "workspace");
   const filePath = join(workspace, "notes.txt");
   const databasePath = join(root, "journal.sqlite");
@@ -396,7 +397,7 @@ it("runtime file tools enforce user grants and preserve stale edits", async () =
 });
 
 it("managed read ranges preserve whole-read and edit authority", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-managed-range-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-managed-range-"));
   const workspace = join(temporary, "workspace");
   mkdirSync(join(workspace, "allowed"), { recursive: true });
   const path = join(workspace, "allowed", "large.txt");
@@ -572,7 +573,7 @@ it("managed read ranges preserve whole-read and edit authority", async () => {
 });
 
 it("once and persistent file consent preserve revision and path boundaries after revocation", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-file-consent-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-file-consent-"));
   const workspace = join(temporary, "workspace");
   mkdirSync(workspace);
   writeFileSync(join(workspace, "notes.txt"), "original");
@@ -776,7 +777,7 @@ it("once and persistent file consent preserve revision and path boundaries after
 });
 
 it("retained edit diffs redact rotated PEM bodies while preserving ordinary hunks and counts", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-edit-diff-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-edit-diff-"));
   const scope: JournalScope = {
     identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
     clientId: "client",
@@ -856,7 +857,7 @@ it("retained edit diffs redact rotated PEM bodies while preserving ordinary hunk
 });
 
 it("workspace search bounds scans and discloses exclusions, denials and encoding", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-workspace-search-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-workspace-search-"));
   const workspace = join(temporary, "workspace");
   mkdirSync(workspace);
   mkdirSync(join(workspace, "included"));

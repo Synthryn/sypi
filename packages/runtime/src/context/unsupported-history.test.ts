@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -326,7 +326,7 @@ function credentialHeader(family: ProviderFamily): string {
 }
 
 it("existing provider families refuse lossy historical content", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-unsupported-history-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-unsupported-history-"));
   const workspaceRoot = join(temporary, "workspace");
   mkdirSync(workspaceRoot, { recursive: true, mode: 0o700 });
   let journal: OpenJournal | undefined;
@@ -487,7 +487,7 @@ it("existing provider families refuse lossy historical content", async () => {
 });
 
 it("plain native assistant history crosses configured provider bindings without retagging records", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-plaintext-history-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-plaintext-history-"));
   const workspaceRoot = join(temporary, "workspace");
   mkdirSync(workspaceRoot, { recursive: true, mode: 0o700 });
   let journal: OpenJournal | undefined;
@@ -656,7 +656,7 @@ it("plain native assistant history crosses configured provider bindings without 
 });
 
 it("remaining native plaintext origins preserve canonical history and refuse opaque content", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-native-plaintext-history-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-native-plaintext-history-"));
   const workspaceRoot = join(temporary, "workspace");
   mkdirSync(workspaceRoot, { recursive: true, mode: 0o700 });
   let journal: OpenJournal | undefined;

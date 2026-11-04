@@ -41,7 +41,7 @@ const serverPids = (workspace: string) =>
     .map((line) => Number(line.trim().split(/\s/u)[0]));
 
 it("installed language tools require separate consent, propose managed edits, and disable reaps the lazy server", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-code-")));
   const workspace = join(root, "workspace");
   const stateDirectory = join(root, "state");
   const source = join(root, "source");

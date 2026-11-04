@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -183,7 +183,9 @@ function candidateEvent(parts: readonly ControlObject[], finish = true): Control
 }
 
 it("admitted GenerateContent writes use scoped create approval", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-generate-content-write-"));
+  const temporary = mkdtempSync(
+    join(realpathSync(tmpdir()), "sypi-admitted-generate-content-write-"),
+  );
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "created.txt");
   let journal: OpenJournal | undefined;
@@ -303,7 +305,9 @@ it("admitted GenerateContent writes use scoped create approval", async () => {
 });
 
 it("admitted GenerateContent loops preserve native tool pairs", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-generate-content-loop-"));
+  const temporary = mkdtempSync(
+    join(realpathSync(tmpdir()), "sypi-admitted-generate-content-loop-"),
+  );
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   let journal: OpenJournal | undefined;
@@ -675,7 +679,9 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
 });
 
 it("stopped Generate Content text continues in the next message without settling unknown effects", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-generate-content-text-"));
+  const temporary = mkdtempSync(
+    join(realpathSync(tmpdir()), "sypi-stopped-generate-content-text-"),
+  );
   let journal: OpenJournal | undefined;
   try {
     const workspace = join(temporary, "workspace");
@@ -853,7 +859,7 @@ it("stopped Generate Content text continues in the next message without settling
 });
 
 it("Generate Content MCP calls preserve admitted binding without replay", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-generate-content-mcp-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-generate-content-mcp-"));
   mkdirSync(join(directory, "workspace"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   const catalogue = new CurrentMcpCatalogue("tools");
@@ -1615,7 +1621,7 @@ const stopReadPart = (id: string): ControlObject => ({
 });
 
 it("stopping the Generate Content tool phase keeps paired history for the next message", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-generate-content-tool-stop-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-generate-content-tool-stop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   let journal: OpenJournal | undefined;

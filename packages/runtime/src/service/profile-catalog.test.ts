@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -15,7 +15,7 @@ import {
 import { startPrivateRuntimeApplication } from "./application.ts";
 
 it("private profile catalog remains usable above128 summaries", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-profile-catalog-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-catalog-"));
   const stateDirectory = join(directory, "state");
   const workspaceDirectory = join(directory, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

@@ -17,7 +17,7 @@ import { startPrivateRuntimeApplication, type PrivateRuntimeSnapshot } from "./a
 it.each([1, 35])(
   "removed portable panels remain readable alongside new completed turns (%i publications)",
   async (publicationCount) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugin-history-")));
+    const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-plugin-history-")));
     const stateDirectory = join(root, "state");
     const workspaceDirectory = join(root, "workspace");
     mkdirSync(stateDirectory, { mode: 0o700 });

@@ -7,6 +7,7 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
+  realpathSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ import {
 } from "./retention.ts";
 
 it("expires only original bytes at seven days, retaining durable pins, queued roots and receipts", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-retention-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-retention-"));
   const directory = join(root, "originals");
   const database = join(root, "journal.sqlite");
   let journal = await openJournal(database);
@@ -186,7 +187,7 @@ it("expires only original bytes at seven days, retaining durable pins, queued ro
 });
 
 it("collects unreferenced originals but fences a durable pin acquired after selection", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-orphan-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-orphan-"));
   const directory = join(root, "originals");
   const database = join(root, "journal.sqlite");
   let journal = await openJournal(database);
@@ -266,7 +267,7 @@ it("collects unreferenced originals but fences a durable pin acquired after sele
 });
 
 it("resumes an interrupted unlink from its durable expiration tombstone", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-unlink-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-unlink-"));
   const directory = join(root, "originals");
   const database = join(root, "journal.sqlite");
   let journal = await openJournal(database);

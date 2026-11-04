@@ -6,6 +6,7 @@ import {
   statSync,
   unlinkSync,
   writeFileSync,
+  realpathSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -19,7 +20,7 @@ import { searchFileRange } from "../tools/file-search.ts";
 import { createOriginalStore } from "./originals.ts";
 
 it("stored original FIFO refuses without replay or an unresolved read", () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-originals-fifo-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-originals-fifo-"));
   try {
     const childPath = join(root, "read-original.mjs");
     writeFileSync(
@@ -100,7 +101,7 @@ process.stdout.write("original-fifo-refused\\n");
 });
 
 it("stored originals survive reopen without rerunning producers", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-originals-candidate-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-originals-candidate-"));
   const databasePath = join(root, "journal.sqlite");
   const originalDirectory = join(root, "originals");
   const sourcePath = join(root, "producer.txt");

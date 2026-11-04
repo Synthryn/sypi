@@ -41,7 +41,7 @@ const writable = (path: string) => {
   for (const name of readdirSync(path)) writable(join(path, name));
 };
 function fixture() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-activation-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-activation-")));
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   const options = { workspaceDirectory, stateDirectory: join(root, "private") };

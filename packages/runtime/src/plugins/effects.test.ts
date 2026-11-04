@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -117,7 +117,7 @@ it("model submission requires a user command binding and rejects a wider ceiling
 it.each([false, true])(
   "model submission refreshes owned read grants without crossing revocation: %s",
   async (revoke) => {
-    const root = mkdtempSync(join(tmpdir(), "sypi-submit-consent-"));
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-submit-consent-"));
     const journal = await openJournal(join(root, "journal.sqlite"));
     const database = new DatabaseSync(join(root, "journal.sqlite"), { readOnly: true });
     const grants = createGrantService({ store: journal.grants, workspaceId: root, notify() {} });
@@ -332,8 +332,8 @@ it("backend outcomes preserve failure certainty, pre-dispatch cancellation and e
 });
 
 it("settled effect frames release byte capacity without removing replay or concurrent limits", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-effect-capacity-"));
-  const workspace = mkdtempSync(join(tmpdir(), "sypi-effect-work-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-effect-capacity-"));
+  const workspace = mkdtempSync(join(realpathSync(tmpdir()), "sypi-effect-work-"));
   const store = new PrivateEffectState(root, workspace);
   const ledger = new PluginEffectLedger(
     { current: () => ({ epoch: 0, allowed: true }) },
@@ -508,8 +508,8 @@ it("effect deadline is fixed at first admission", async () => {
 });
 
 it("namespaced state compare exchange preserves revision and unknown publication", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-effect-state-"));
-  const workspace = mkdtempSync(join(tmpdir(), "sypi-effect-work-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-effect-state-"));
+  const workspace = mkdtempSync(join(realpathSync(tmpdir()), "sypi-effect-work-"));
   let uncertain = false;
   const generations = new PluginGenerationRegistry();
   const graph = { revision: "g1", packages: [] };
@@ -600,8 +600,8 @@ it("namespaced state compare exchange preserves revision and unknown publication
 });
 
 it("managed state refuses a document whose later read response would overflow", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-state-roundtrip-"));
-  const workspace = mkdtempSync(join(tmpdir(), "sypi-state-work-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-state-roundtrip-"));
+  const workspace = mkdtempSync(join(realpathSync(tmpdir()), "sypi-state-work-"));
   let document: Record<string, unknown> = {};
   const store = new PrivateEffectState(root, workspace, (path, value, maximum) => {
     document = value as Record<string, unknown>;
@@ -671,8 +671,8 @@ it("managed state refuses a document whose later read response would overflow", 
 });
 
 it("purge retains unattributed legacy state until its authenticated key is read", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-effect-legacy-"));
-  const workspace = mkdtempSync(join(tmpdir(), "sypi-effect-work-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-effect-legacy-"));
+  const workspace = mkdtempSync(join(realpathSync(tmpdir()), "sypi-effect-work-"));
   const store = new PrivateEffectState(root, workspace);
   const ledger = new PluginEffectLedger(
     { current: () => ({ epoch: 0, allowed: true }) },
@@ -984,7 +984,7 @@ it("detached submitted work retains original late settlement without replaying o
 });
 
 it("inherit profile effect waits for original profile consent and revocation fences prepared dispatch", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-plugin-consent-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-plugin-consent-"));
   const journal = await openJournal(join(root, "journal.sqlite"));
   const database = new DatabaseSync(join(root, "journal.sqlite"), { readOnly: true });
   let pending:
@@ -1136,7 +1136,7 @@ it.each([
 ])(
   "plugin consent discloses %s risk and preserves all-workspace confirmation",
   async (capability, disclosure) => {
-    const root = mkdtempSync(join(tmpdir(), "sypi-plugin-disclosure-"));
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-plugin-disclosure-"));
     const journal = await openJournal(join(root, "journal.sqlite"));
     try {
       const grants = createGrantService({ store: journal.grants, workspaceId: root, notify() {} });

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
@@ -247,7 +247,7 @@ async function nativeReadJourney(
   skillResource = false,
 ): Promise<Record<string, FileTurnToolResult["result"]>> {
   const outcomes: Record<string, FileTurnToolResult["result"]> = {};
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-native-range-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-native-range-"));
   const workspace = join(temporary, "workspace");
   mkdirSync(workspace);
   const prefix = Buffer.alloc(70_000, 97);

@@ -55,7 +55,7 @@ function response(block: ControlObject) {
 }
 
 async function fixture(extensionLoop = false) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-workflow-impact-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-workflow-impact-")));
   const stateDirectory = join(root, "state"),
     workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

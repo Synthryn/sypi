@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,7 +6,7 @@ import { expect, it } from "vitest";
 import { readPluginManifestImpact } from "./manifest.ts";
 
 it("accepts explicit migration sources and rejects ambiguous migration declarations", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-migration-manifest-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-migration-manifest-"));
   const manifest = JSON.parse(
     await readFile(
       new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),

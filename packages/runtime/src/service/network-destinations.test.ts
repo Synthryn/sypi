@@ -8,7 +8,7 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
 
 it("destination CRUD is private user-only and revisions revoke edits and deletions", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-destination-route-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-destination-route-")));
   mkdirSync(join(root, "workspace"));
   mkdirSync(join(root, "state"), { mode: 0o700 });
   const app = await startPrivateRuntimeApplication({

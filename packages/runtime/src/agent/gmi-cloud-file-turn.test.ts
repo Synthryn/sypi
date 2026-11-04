@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -132,7 +132,7 @@ function record(value: ControlValue | undefined): Record<string, unknown> {
 }
 
 it("GMI Cloud streaming tools preserve authority and native pairing", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-gmi-cloud-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gmi-cloud-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "GMI fixture note\n";

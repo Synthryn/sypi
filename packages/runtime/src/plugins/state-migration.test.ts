@@ -21,7 +21,7 @@ vi.mock("node:fs", async (original) => {
 });
 
 function fixture() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-migration-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-migration-")));
   const path = join(root, "state.json");
   writePrivateJsonAtomic(path, { writes: ["initial"] }, 4096);
   const registry = new PluginGenerationRegistry();

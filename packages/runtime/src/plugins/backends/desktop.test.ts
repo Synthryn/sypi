@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -11,7 +11,7 @@ const hostEnv =
   process.platform === "darwin" ? { __CF_USER_TEXT_ENCODING: expect.any(String) } : {};
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-desktop-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-desktop-"));
   const path = join(directory, "notify-send");
   const record = join(directory, "argv.json");
   return {

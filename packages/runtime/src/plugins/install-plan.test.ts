@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,7 +47,9 @@ function manifest(
 }
 
 it("pinned installation inspection previews bind declared closure without authority", async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "sypi-install-inspection-")));
+  const root = await realpath(
+    await mkdtemp(join(realpathSync(tmpdir()), "sypi-install-inspection-")),
+  );
   const shared = manifest("shared");
   const left = manifest("left", [shared.identity]);
   const right = manifest("right", [shared.identity]);
@@ -170,7 +173,7 @@ it("pinned installation inspection previews bind declared closure without author
 });
 
 it("install review discloses full access, permissions, origin, digest and unsigned label", async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "sypi-install-review-")));
+  const root = await realpath(await mkdtemp(join(realpathSync(tmpdir()), "sypi-install-review-")));
   const selected = {
     ...manifest("reviewed"),
     requestedCapabilities: [],
@@ -205,7 +208,7 @@ it("install review discloses full access, permissions, origin, digest and unsign
 });
 
 it("installation review discloses requested rich renderers before approval", async () => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "sypi-rich-review-")));
+  const root = await realpath(await mkdtemp(join(realpathSync(tmpdir()), "sypi-rich-review-")));
   const plugin: PluginManifest = {
     ...manifest("rich"),
     ui: {

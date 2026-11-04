@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach } from "vitest";
@@ -10,7 +10,9 @@ const selectedTemp = process.env["SYPI_SELECTED_TEMP"];
 if (supervised && (!selectedTemp || previousStateDir !== join(selectedTemp, "state"))) {
   throw new Error("selected root setup requires the supervisor's owned state directory");
 }
-const suiteRoot = supervised ? undefined : mkdtempSync(join(tmpdir(), "sypi-vitest-root-"));
+const suiteRoot = supervised
+  ? undefined
+  : mkdtempSync(join(realpathSync(tmpdir()), "sypi-vitest-root-"));
 if (suiteRoot !== undefined) process.env["SYPI_TEST_STATE_DIR"] = join(suiteRoot, "state");
 
 afterEach(() => {

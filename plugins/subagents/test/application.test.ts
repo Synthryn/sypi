@@ -85,7 +85,7 @@ async function fixture(
   invalidCodeConfig = false,
   childFailure = false,
 ) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-subagents-package-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-subagents-package-")));
   const workspaceDirectory = join(root, "workspace");
   const stateDirectory = join(root, "state");
   mkdirSync(workspaceDirectory);

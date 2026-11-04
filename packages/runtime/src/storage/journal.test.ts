@@ -1,7 +1,7 @@
 import { GRANT_TABLES, GRANT_SETTINGS_TABLE, type ConsentOffer } from "../permissions/grants.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync as SqliteDatabase, DatabaseSync as QueueDatabase } from "node:sqlite";
@@ -24,7 +24,7 @@ import {
 } from "./journal-worker.ts";
 
 it("recovery preserves one admitted submission and unknown effects", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-journal-candidate-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-candidate-"));
   const databasePath = join(root, "journal.sqlite");
   const markerPath = join(root, "effect.marker");
   const childPath = join(root, "interrupted-result.mjs");
@@ -202,7 +202,7 @@ try {
 it.each(["completed", "timed out"] as const)(
   "close preserves the ACK failure when worker termination %s",
   async (terminationOutcome) => {
-    const root = mkdtempSync(join(tmpdir(), "sypi-journal-close-"));
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-close-"));
     const databasePath = join(root, "journal.sqlite");
     const journal = await openJournal(databasePath);
     const scope: JournalScope = {
@@ -277,7 +277,7 @@ it.each(["completed", "timed out"] as const)(
 );
 
 it("bounded journal discovery isolates interrupted session submissions", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-journal-discovery-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-discovery-"));
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   try {
     journal = await openJournal(join(root, "journal.sqlite"));
@@ -372,7 +372,7 @@ it("bounded journal discovery isolates interrupted session submissions", async (
 });
 
 it("bounded session identity discovery preserves scoped journal history", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-journal-sessions-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-sessions-"));
   const databasePath = join(root, "journal.sqlite");
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   try {
@@ -484,7 +484,7 @@ it("bounded session identity discovery preserves scoped journal history", async 
 });
 
 it("bounded session pages preserve one scoped journal cut", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-journal-session-pages-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-session-pages-"));
   const databasePath = join(root, "journal.sqlite");
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   let futureReader: Awaited<ReturnType<typeof openJournal>> | undefined;
@@ -639,7 +639,7 @@ it("bounded session pages preserve one scoped journal cut", async () => {
 });
 
 it("assistant display reads preserve exact ownership and journal state across reopen", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-assistant-display-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-assistant-display-"));
   const path = join(root, "journal.sqlite");
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   const scope = {
@@ -863,7 +863,7 @@ it("schema version helper refuses versions beyond the declared binary maximum", 
 });
 
 it("versioned index upgrade preserves legacy rows and rolls back interruption", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-journal-upgrade-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-upgrade-"));
   const sourcePath = join(root, "source.sqlite");
   const path = join(root, "legacy.sqlite");
   const { DatabaseSync } = await import("node:sqlite");
@@ -1037,7 +1037,7 @@ const enqueue = {
 };
 
 async function withQueueJournal(run: (journal: QueueJournal, path: string) => Promise<void>) {
-  const root = mkdtempSync(join(tmpdir(), "sypi-durable-queue-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-durable-queue-"));
   const path = join(root, "journal.sqlite");
   const journal = await openJournal(path);
   try {
@@ -1398,7 +1398,7 @@ it("removed never-started admission does not block later request cuts", async ()
 });
 
 it("grant consent and revocation survive reopen without replay or downgrade", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-authority-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-authority-"));
   const path = join(root, "journal.sqlite");
   let journal = await openJournal(path);
   try {
@@ -1573,7 +1573,7 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
 });
 
 it("refuses a real SQLITE_FULL transaction without losing transcript and recovers capacity", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-full-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-full-"));
   const databasePath = join(root, "journal.sqlite");
   const quotaPath = join(root, "quota");
   const module = new URL("./journal-worker.ts", import.meta.url).href;
@@ -1661,7 +1661,7 @@ import(${JSON.stringify(module)});`,
 });
 
 it("reopens consistently after interrupting a reader-blocked WAL checkpoint", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-checkpoint-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-checkpoint-"));
   const databasePath = join(root, "journal.sqlite");
   const childPath = join(root, "checkpoint.mjs");
   const scope: JournalScope = {

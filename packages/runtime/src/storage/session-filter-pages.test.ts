@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -27,7 +27,7 @@ async function save(journal: Awaited<ReturnType<typeof openJournal>>, scope: Con
 }
 
 it("filtered sessions use latest saved profile and recovery across collection", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-session-filters-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-filters-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     for (let index = 0; index < 350; index++)
@@ -98,7 +98,7 @@ it("filtered sessions use latest saved profile and recovery across collection", 
 });
 
 it("filtered session cursors bind filters scope cut and reader", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-session-filter-cursors-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-filter-cursors-"));
   const path = join(directory, "journal.sqlite");
   let journal = await openJournal(path);
   try {
@@ -152,7 +152,7 @@ it("filtered session cursors bind filters scope cut and reader", async () => {
 });
 
 it("filtered sessions preserve missing profile provenance and reject conflicting metadata", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-session-filter-metadata-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-filter-metadata-"));
   const path = join(directory, "journal.sqlite");
   const journal = await openJournal(path);
   // Inject already-corrupt metadata; production writes still enforce their own foreign keys.

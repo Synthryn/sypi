@@ -26,7 +26,7 @@ import { toolSchema } from "../helpers/plugin-tools.ts";
 import { notification, object, result } from "../helpers/service-provider-rpc.ts";
 
 it("optional declarations stay absent until explicit host registration and disappear on detach", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-optional-absence-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-optional-absence-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

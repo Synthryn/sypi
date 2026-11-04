@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import * as fs from "node:fs/promises";
@@ -16,7 +16,7 @@ vi.mock("node:fs/promises", async (importOriginal) => ({
 }));
 
 it("offline format fixtures preview independent instructions skills and disabled MCP without secrets or source mutation", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-migration-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-migration-"));
   try {
     const file = join(root, "servers.json");
     const fixture = JSON.stringify({
@@ -82,7 +82,7 @@ it("offline format fixtures preview independent instructions skills and disabled
 });
 
 it("omits credential assignments and provider keys from instruction and skill previews", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-private-import-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-private-import-"));
   try {
     const text = join(root, "instructions.md");
     const skills = join(root, "skills");
@@ -118,7 +118,7 @@ it("omits credential assignments and provider keys from instruction and skill pr
 });
 
 it("distinguishes oversized and unreadable sources from malformed JSON", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-import-errors-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-import-errors-"));
   try {
     const file = join(root, "servers.json");
     await writeFile(file, " ".repeat(1_048_577));
@@ -133,7 +133,7 @@ it("distinguishes oversized and unreadable sources from malformed JSON", async (
 });
 
 it("previews selected structural settings without activating authority or exposing credentials", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-settings-preview-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-settings-preview-"));
   try {
     const selected = join(root, "selected.json");
     const other = join(root, "other.json");
@@ -250,7 +250,7 @@ it("previews selected structural settings without activating authority or exposi
 });
 
 it("omits structured credential components while preserving harmless proposals", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-components-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-components-"));
   try {
     const file = join(root, "settings.json");
     for (const settings of [
@@ -308,7 +308,7 @@ it("omits structured credential components while preserving harmless proposals",
 });
 
 it("matches short collected secrets exactly without rejecting harmless substrings", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-short-components-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-short-components-"));
   try {
     const file = join(root, "settings.json");
     for (const secret of ["1", "tiny"]) {
@@ -351,7 +351,7 @@ it("matches short collected secrets exactly without rejecting harmless substring
 });
 
 it("omits short credentials from credential-named fields wherever they are embedded", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-short-credential-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-short-credential-"));
   try {
     const file = join(root, "settings.json");
     await writeFile(
@@ -387,7 +387,7 @@ it("omits short credentials from credential-named fields wherever they are embed
 });
 
 it("omits decoded escaped credentials from MCP transports and preserves harmless servers", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-escaped-components-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-escaped-components-"));
   try {
     const file = join(root, "settings.json");
     for (const secret of [
@@ -433,7 +433,7 @@ it("omits decoded escaped credentials from MCP transports and preserves harmless
 });
 
 it("refuses credential-bearing server identities and sanitizes malformed settings diagnostics", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-identities-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-identities-"));
   try {
     const file = join(root, "settings.json");
     for (const definition of [{ command: "/usr/bin/example" }, null]) {
@@ -474,7 +474,7 @@ it("refuses credential-bearing server identities and sanitizes malformed setting
 });
 
 it("refuses source replacement between inspection and opening", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-source-race-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-source-race-"));
   const originalLstat = fs.lstat;
   try {
     const file = join(root, "instructions.md");
@@ -507,7 +507,7 @@ it("refuses source replacement between inspection and opening", async () => {
 it.skipIf(process.platform === "win32")(
   "promptly refuses a writerless FIFO swapped in after source inspection",
   async () => {
-    const root = await mkdtemp(join(tmpdir(), "sypi-source-fifo-"));
+    const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-source-fifo-"));
     const file = join(root, "instructions.md");
     const originalLstat = fs.lstat;
     const originalOpen = fs.open;
@@ -553,7 +553,7 @@ it.skipIf(process.platform === "win32")(
 );
 
 it("caps handle reads when a source grows after handle inspection", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-source-growth-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-source-growth-"));
   const originalOpen = fs.open;
   try {
     const file = join(root, "instructions.md");

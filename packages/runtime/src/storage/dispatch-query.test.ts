@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,7 +11,7 @@ import {
 } from "./journal-worker.ts";
 
 it("upgrades v9 dispatch evidence atomically, preserves receipts and refuses binary rollback", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-dispatch-upgrade-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-dispatch-upgrade-"));
   const path = join(root, "journal.sqlite");
   const scope = {
     identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
@@ -75,7 +75,7 @@ it("upgrades v9 dispatch evidence atomically, preserves receipts and refuses bin
 });
 
 it("seeks only first dispatch evidence despite unrelated history and repeated later dispatches", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-dispatch-query-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-dispatch-query-"));
   const path = join(root, "journal.sqlite");
   const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
   const scope = { identity, clientId: "client", submissionId: "current", profileId: "profile" };

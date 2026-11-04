@@ -80,7 +80,7 @@ function response(block: ControlObject): Response {
   );
 }
 async function fixture(mode: "resume" | "provider" | "projection") {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-reducer-application-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-reducer-application-")));
   const stateDirectory = join(root, "state"),
     workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

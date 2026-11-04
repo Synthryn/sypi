@@ -69,7 +69,7 @@ export async function managedFixture(
   retainedInteraction = false,
   sidebarModules = false,
 ) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-management-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-management-")));
   const workspace = join(root, "workspace");
   const source = join(root, "source");
   mkdirSync(workspace);

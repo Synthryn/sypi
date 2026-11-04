@@ -19,7 +19,7 @@ import {
 } from "./settings.ts";
 
 it("scoped MCP settings stay inert across inheritance and revisions", () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-mcp-settings-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-settings-"));
   try {
     const workspaceDirectory = join(root, "workspace");
     mkdirSync(workspaceDirectory, { mode: 0o700 });
@@ -132,7 +132,7 @@ it("scoped MCP settings stay inert across inheritance and revisions", () => {
 });
 
 it("unsupported configured MCP revision leaves the previous inert settings intact", () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-mcp-revision-setting-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-revision-setting-"));
   try {
     const workspaceDirectory = join(root, "workspace");
     mkdirSync(workspaceDirectory, { mode: 0o700 });
@@ -184,7 +184,7 @@ it("private HTTPS destinations require an explicit boolean setting", () => {
 });
 
 it("prompt command mappings persist only as explicit profile preferences", () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-mcp-mappings-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-mappings-"));
   try {
     const workspaceDirectory = join(root, "workspace");
     mkdirSync(workspaceDirectory, { mode: 0o700 });

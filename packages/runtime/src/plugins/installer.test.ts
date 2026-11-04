@@ -28,7 +28,7 @@ const writable = (path: string) => {
   }
 };
 it("immutable staging reuses identical bytes and rejects duplicate paths beside a permitted archive", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-staging-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-staging-")));
   const source = join(root, "source");
   mkdirSync(source);
   const manifest: PluginManifest = {

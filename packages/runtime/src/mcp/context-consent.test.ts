@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -39,7 +39,7 @@ function entry(family: "resources" | "prompts", target: string): McpContextEntry
 }
 
 it("MCP context consent persists only the exact resource or prompt grant and revokes live claims", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-context-consent-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-context-consent-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     const grants = createGrantService({
@@ -119,7 +119,7 @@ it("MCP context consent persists only the exact resource or prompt grant and rev
 
 it("MCP context once consent cannot survive changed arguments source or a second operation", async () => {
   for (const changed of ["none", "arguments", "source"] as const) {
-    const directory = mkdtempSync(join(tmpdir(), "sypi-context-once-"));
+    const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-context-once-"));
     const journal = await openJournal(join(directory, "journal.sqlite"));
     try {
       const grants = createGrantService({

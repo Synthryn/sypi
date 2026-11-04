@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -18,7 +18,7 @@ import {
 } from "./grants.ts";
 
 it("two clients resolve one exact approval and cannot grant for another profile", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-service-grants-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-service-grants-"));
   const journal = await openJournal(join(root, "journal.sqlite"));
   const notifications: { method: string; value: unknown }[] = [];
   const service = createGrantService({
@@ -285,7 +285,7 @@ it("two clients resolve one exact approval and cannot grant for another profile"
 });
 
 it("starter setup requires exact confirmation and creates only workspace starter grants", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-starter-grants-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-starter-grants-"));
   const journal = await openJournal(join(root, "journal.sqlite"));
   const service = createGrantService({
     store: journal.grants,

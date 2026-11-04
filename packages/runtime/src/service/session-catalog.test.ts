@@ -1,6 +1,6 @@
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../protocol/src/session-catalog.ts";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -29,7 +29,7 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 it("private recorded-session pages preserve scope without replay", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-session-catalog-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-catalog-"));
   const stateDirectory = join(directory, "state");
   const workspaceDirectory = join(directory, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

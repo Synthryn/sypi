@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -264,7 +264,7 @@ function beforeDeadline<T>(promise: Promise<T>, timeoutMessage: () => string): P
 }
 
 it("client turn progress precedes completion without leaking credentials", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-client-turn-peer-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-client-turn-peer-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");

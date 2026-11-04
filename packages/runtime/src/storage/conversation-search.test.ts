@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -30,7 +30,7 @@ async function admit(journal: Awaited<ReturnType<typeof openJournal>>, scope: Co
 }
 
 it("saved message search pages authoritative text across recorded identities", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-message-search-pages-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-message-search-pages-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     const query = "é%_😀";
@@ -151,7 +151,7 @@ it("saved message search pages authoritative text across recorded identities", a
 });
 
 it("saved message search cursors bind scope query purpose and reader", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-message-search-cursors-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-message-search-cursors-"));
   const path = join(directory, "journal.sqlite");
   let journal = await openJournal(path);
   try {
@@ -217,7 +217,7 @@ it("saved message search cursors bind scope query purpose and reader", async () 
 });
 
 it("saved message search excludes nonmessage payloads and rejects malformed evidence", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-message-search-evidence-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-message-search-evidence-"));
   const path = join(directory, "journal.sqlite");
   const journal = await openJournal(path);
   const database = new DatabaseSync(path);

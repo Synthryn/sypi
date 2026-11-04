@@ -1,4 +1,4 @@
-import { existsSync, type BigIntStats, type Mode, type PathLike } from "node:fs";
+import { existsSync, type BigIntStats, type Mode, type PathLike, realpathSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import {
   link,
@@ -155,7 +155,7 @@ function barrier(): { readonly promise: Promise<void>; readonly release: () => v
 }
 
 it("executable manifest must declare permissions or inheritance", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-plugin-permissions-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-plugin-permissions-"));
   const selected = {
     ...manifest("executable"),
     entry: { kind: "process" as const, command: "worker", args: [] },
@@ -196,7 +196,7 @@ it("executable manifest must declare permissions or inheritance", async () => {
 });
 
 it("private manifest pins reject malformed version suffixes", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-private-plugin-versions-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-private-plugin-versions-"));
   try {
     const sentinel = join(root, "entry-ran");
     const processEntry = join(root, "entry.mjs");
@@ -288,7 +288,7 @@ it("private manifest pins reject malformed version suffixes", async () => {
 });
 
 it("private manifests disclose pinned dependency impact without executing code", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-private-manifests-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-private-manifests-"));
   try {
     const sentinel = join(root, "entry-ran");
     const processEntry = join(root, "entry.mjs");

@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
@@ -26,7 +27,7 @@ const fixtures = JSON.parse(
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 it("discovers fixed source shapes and previews only the selected independent copy without changing source hashes", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-discovery-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-discovery-"));
   const roots = { home: join(root, "home"), project: join(root, "project") };
   try {
     for (const fixture of fixtures) {
@@ -78,7 +79,7 @@ it("discovers fixed source shapes and previews only the selected independent cop
 });
 
 it("reports malformed and unknown settings without exposing values or translating future versions", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-discovery-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-discovery-"));
   const fixture = fixtures[0];
   assert.ok(fixture);
   const path = join(root, fixture.path);
@@ -116,7 +117,7 @@ it("reports malformed and unknown settings without exposing values or translatin
 });
 
 it("rejects YAML aliases custom tags excessive nesting and symbolic source paths", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-discovery-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-discovery-"));
   const fixture = fixtures.find((item) => item.path.endsWith(".yml"));
   assert.ok(fixture);
   const path = join(root, fixture.path);
@@ -149,7 +150,7 @@ it("rejects YAML aliases custom tags excessive nesting and symbolic source paths
 });
 
 it("refuses a discovered parent replaced by an outside symlink while allowing a nested control", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-discovery-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-discovery-"));
   const home = join(root, "home");
   const outside = join(root, "outside");
   const fixture = fixtures.find((item) => item.path.endsWith(".yml"));
@@ -178,7 +179,7 @@ it("refuses a discovered parent replaced by an outside symlink while allowing a 
 });
 
 it("refuses collection YAML keys without emitting private warnings and allows scalar mappings", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-discovery-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-discovery-"));
   const fixture = fixtures.find((item) => item.path.endsWith(".yml"));
   assert.ok(fixture);
   const path = join(root, fixture.path);
@@ -221,7 +222,7 @@ it("refuses collection YAML keys without emitting private warnings and allows sc
 });
 
 it("refuses YAML sources with more than one document and accepts a single mapping", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-yaml-documents-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-yaml-documents-"));
   try {
     const path = join(root, "settings.yaml");
     await writeFile(path, "model: example/model\n");

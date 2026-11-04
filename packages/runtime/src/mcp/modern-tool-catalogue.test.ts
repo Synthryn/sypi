@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -312,7 +312,7 @@ it.each([
 ])(
   "journals selected-tool completion or auth diagnosis without replay ($lateRevocation, $authStatus)",
   async ({ lateRevocation, authStatus }) => {
-    const temporary = mkdtempSync(join(tmpdir(), "sypi-modern-dispatch-"));
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-modern-dispatch-"));
     const journal = await openJournal(join(temporary, "journal.sqlite"));
     try {
       let toolResult = completed;
@@ -548,7 +548,7 @@ it.each([
 );
 
 it("modern MCP grant is rechecked immediately before transport submission", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-modern-send-grant-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-modern-send-grant-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     const f = await fixture();

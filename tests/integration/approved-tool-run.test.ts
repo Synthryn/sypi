@@ -600,7 +600,7 @@ it("public client reopens a closed intent store with an unknown command effect w
 }, 20_000);
 
 it("repeated reconnect during a running turn and approval never duplicates submission, approval, effect or transcript", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-reconnect-chaos-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-reconnect-chaos-")));
   const workspaceDirectory = join(root, "workspace");
   const stateDirectory = join(root, "state");
   mkdirSync(workspaceDirectory);

@@ -288,7 +288,7 @@ it("private local service rejects oversized socket paths without startup effects
 });
 
 it("private local runtime binds clients and prevents a second owner", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-private-local-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-local-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -532,7 +532,7 @@ it("private local runtime binds clients and prevents a second owner", async () =
 });
 
 it("authenticated disconnect is reported before dispatch settlement", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-authenticated-disconnect-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-authenticated-disconnect-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -714,7 +714,7 @@ it("authenticated disconnect is reported before dispatch settlement", async () =
 });
 
 it("disconnected clients release only settled private drafts", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-draft-release-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-draft-release-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -884,7 +884,7 @@ it("disconnected clients release only settled private drafts", async () => {
 });
 
 it("targeted catalogue drain does not await unrelated dispatches", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-targeted-drain-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-targeted-drain-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -988,7 +988,7 @@ it("targeted catalogue drain does not await unrelated dispatches", async () => {
 it.each(["permissions", "symlink", "bind-before-listen"] as const)(
   "crashed endpoints guard %s and reclaim only after the owner dies",
   async (unsafe) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-endpoint-crash-")));
+    const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-endpoint-crash-")));
     const stateDirectory = join(root, "state");
     const workspaceDirectory = join(root, "workspace");
     mkdirSync(stateDirectory, { mode: 0o700 });
@@ -1100,7 +1100,7 @@ it.each(["permissions", "symlink", "bind-before-listen"] as const)(
 );
 
 it("a replacement endpoint names its own workspace before any client is admitted", async () => {
-  const temporary = realpathSync(mkdtempSync(join(tmpdir(), "sypi-private-local-")));
+  const temporary = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-local-")));
   const stateDirectory = join(temporary, "state");
   const crashedWorkspace = join(temporary, "crashed");
   const workspaceDirectory = join(temporary, "workspace");

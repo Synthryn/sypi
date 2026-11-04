@@ -46,7 +46,9 @@ import {
 } from "../../../client/src/remote-profile-peer.ts";
 
 it("plugin cannot mint consent and changed package destination cannot reuse a grant", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plugin-route-consent-")));
+  const root = realpathSync(
+    mkdtempSync(join(realpathSync(tmpdir()), "sypi-plugin-route-consent-")),
+  );
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -248,7 +250,7 @@ it("plugin cannot mint consent and changed package destination cannot reuse a gr
 });
 
 it("generation one callbacks retain their lease while generation two owns new admissions", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-route-generations-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-route-generations-")));
   const workspace = join(root, "workspace");
   mkdirSync(workspace);
   const journal = await openJournal(join(root, "journal.sqlite"));
@@ -486,7 +488,9 @@ it("generation one callbacks retain their lease while generation two owns new ad
 it.each([false, true])(
   "sessions avoid unobserved plugin events (route configured: %s)",
   async (route) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-core-only-sessions-")));
+    const root = realpathSync(
+      mkdtempSync(join(realpathSync(tmpdir()), "sypi-core-only-sessions-")),
+    );
     const workspaceDirectory = join(root, "workspace");
     const stateDirectory = join(root, "state");
     mkdirSync(stateDirectory, { mode: 0o700 });
@@ -569,7 +573,9 @@ it.each([false, true])(
 );
 
 it("application publishes captured session lifecycle and scoped run message and model events without transcript payloads", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-application-observers-")));
+  const root = realpathSync(
+    mkdtempSync(join(realpathSync(tmpdir()), "sypi-application-observers-")),
+  );
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -744,7 +750,9 @@ it("application publishes captured session lifecycle and scoped run message and 
 it.each([false, true])(
   "profile switches balance captured session attachments (deletion fallback: %s)",
   async (deleteSelected) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-route-profile-switch-")));
+    const root = realpathSync(
+      mkdtempSync(join(realpathSync(tmpdir()), "sypi-route-profile-switch-")),
+    );
     const stateDirectory = join(root, "state");
     const workspaceDirectory = join(root, "workspace");
     mkdirSync(stateDirectory, { mode: 0o700 });
@@ -877,7 +885,7 @@ async function withApplicationCommand(
     scope: ControlObject;
   }) => Promise<void>,
 ) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-application-command-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-application-command-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

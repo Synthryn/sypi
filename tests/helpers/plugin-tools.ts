@@ -53,7 +53,7 @@ export async function pluginToolFixture(
   family: "messages" | "chat-completions" | "responses" = "messages",
   permissionMode: "declared" | "inherit-profile" = "inherit-profile",
 ) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-model-tool-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-model-tool-")));
   mkdirSync(join(root, "workspace"));
   const mode: ContributionMode = {
     protocol: { major: 1, minor: 1 },

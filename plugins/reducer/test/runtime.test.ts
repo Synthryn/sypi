@@ -12,7 +12,7 @@ import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activat
 import type { PluginHostJson } from "../../../packages/protocol/src/plugin-host-contract.ts";
 
 it("installed original reader preserves 8192 bytes and command provenance within host wire bounds", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-reducer-wire-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-reducer-wire-")));
   const workspace = join(root, "workspace");
   const stateDirectory = join(root, "state");
   mkdirSync(workspace);

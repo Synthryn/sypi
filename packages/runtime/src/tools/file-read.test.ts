@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { MAX_FILE_READ_BYTES, readFileRange } from "./file-read.ts";
 
 it("bounded file reads preserve bytes and reject unsupported requests", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-file-read-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-file-read-"));
   const textBytes = Buffer.from("Aé🦊Z", "utf-8");
   const textPath = join(root, "unicode.txt");
   const invalidPath = join(root, "undecodable.bin");

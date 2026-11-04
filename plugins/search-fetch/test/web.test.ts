@@ -32,7 +32,7 @@ const bytes = (tools: readonly SelectedPluginTool[]) =>
   tools.reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool.entry.descriptor)), 0);
 
 it("installed web tools enforce per-tool and destination consent, round trip, and disable to zero bytes", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-web-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-web-")));
   const workspace = join(root, "workspace");
   const stateDirectory = join(root, "state");
   mkdirSync(workspace);

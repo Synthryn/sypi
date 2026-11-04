@@ -332,7 +332,7 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
   readonly retainedContent: string;
 }> {
   const temporary = realpathSync(
-    mkdtempSync(join(tmpdir(), `sypi-${provider}-stale-continuation-`)),
+    mkdtempSync(join(realpathSync(tmpdir()), `sypi-${provider}-stale-continuation-`)),
   );
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");

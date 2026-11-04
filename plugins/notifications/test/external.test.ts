@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -29,7 +29,7 @@ it("external adapters require destination consent, report failures, suppress qui
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const root = mkdtempSync(join(tmpdir(), "sypi-notify-external-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-notify-external-"));
   try {
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("missing address");

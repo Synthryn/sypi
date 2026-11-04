@@ -18,7 +18,7 @@ import {
 } from "./install-receipts.ts";
 
 it("installation recovery refuses substituted private state without selecting a graph", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-install-receipts-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-install-receipts-")));
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   const stateDirectory = join(root, "state");
@@ -45,7 +45,7 @@ it("installation recovery refuses substituted private state without selecting a 
 });
 
 it("repeat withdrawal preserves the selected survivor graph and rejects prepared resurrection", () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-withdrawal-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-withdrawal-")));
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   try {

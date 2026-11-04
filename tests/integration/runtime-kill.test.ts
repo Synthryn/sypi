@@ -142,7 +142,7 @@ function notification(connection: PrivateLocalConnection, method: string) {
 it.each(["admission", "approval", "result"])(
   "SIGKILL after %s reconnects without replay or transcript loss",
   async (boundary) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-runtime-kill-")));
+    const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-runtime-kill-")));
     mkdirSync(join(root, "state"), { mode: 0o700 });
     mkdirSync(join(root, "workspace"));
     const clients: PrivateLocalConnection[] = [];
@@ -269,7 +269,7 @@ it.each(["admission", "approval", "result"])(
 );
 
 it("SIGKILL during staged migration retains the old generation and writer fence", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-migration-kill-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-migration-kill-")));
   mkdirSync(join(root, "state"), { mode: 0o700 });
   mkdirSync(join(root, "workspace"));
   const processes: ReturnType<typeof runtime>[] = [];

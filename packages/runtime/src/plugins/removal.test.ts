@@ -41,7 +41,7 @@ const mode: ContributionMode = {
   limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 2 },
 };
 async function fixture() {
-  const root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-removal-")));
+  const root = realpathSync(await mkdtemp(join(realpathSync(tmpdir()), "sypi-removal-")));
   const instance: PluginHostInstance = {
     runtimeId: "runtime",
     instanceId: "first",

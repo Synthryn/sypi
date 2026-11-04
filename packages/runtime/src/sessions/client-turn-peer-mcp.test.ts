@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -86,7 +86,7 @@ function chatResponse(call: boolean): Response {
 }
 
 it("runtime peer binds selected MCP tools to admitted execution", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-client-mcp-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-client-mcp-"));
   const workspace = join(temporary, "workspace");
   mkdirSync(workspace);
   const journal = await openJournal(join(temporary, "journal.sqlite"));

@@ -1,6 +1,14 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  realpathSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -30,7 +38,7 @@ async function within<T>(promise: Promise<T>, milliseconds: number): Promise<T> 
 }
 
 async function verifyRecoveredSubmission(withEffects: boolean) {
-  const root = mkdtempSync(join(tmpdir(), "sypi-effect-recovery-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-effect-recovery-"));
   const workspace = join(root, "workspace");
   const allowed = join(workspace, "allowed");
   const markerPath = join(allowed, "effects.txt");

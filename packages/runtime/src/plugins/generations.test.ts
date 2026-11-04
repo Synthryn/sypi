@@ -79,7 +79,7 @@ it("discarded candidate writers block quiescence until owned cleanup reconciles"
 });
 
 it("prepared registration is manifest bounded frozen and invisible until commit", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-prepared-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-prepared-")));
   const registry = new PluginGenerationRegistry();
   const instance = {
     runtimeId: "runtime",
@@ -182,7 +182,7 @@ it("prepared registration is manifest bounded frozen and invisible until commit"
 });
 
 it("rich view registration requires the reviewed manifest renderer declaration", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-rich-declaration-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-rich-declaration-")));
   const registry = new PluginGenerationRegistry();
   const instance = {
     runtimeId: "runtime",

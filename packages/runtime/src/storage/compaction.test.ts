@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -8,7 +8,7 @@ import { assertJournalSchemaVersion } from "./journal-worker.ts";
 import { compactionDigest, type CompactionPlan } from "./compaction.ts";
 
 async function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "sypi-compaction-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-compaction-"));
   const databasePath = join(root, "journal.sqlite");
   const journal = await openJournal(databasePath);
   const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };

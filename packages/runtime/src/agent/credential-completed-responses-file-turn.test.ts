@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -131,7 +131,7 @@ it.each([
 ])(
   "admitted Responses credential refusals preserve only safe stopped text without tool effects or retry: $label",
   async ({ apiKey, stopped }) => {
-    const temporary = mkdtempSync(join(tmpdir(), "sypi-credential-responses-"));
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-credential-responses-"));
     let journal: OpenJournal | undefined;
     try {
       const workspace = join(temporary, "workspace");

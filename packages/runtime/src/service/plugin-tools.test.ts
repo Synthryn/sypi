@@ -33,7 +33,7 @@ import { openPrivateProfileStore } from "../profiles/private-store.ts";
 it.each(["revoke", "foreign-grant"] as const)(
   "admitted model tools require per-tool consent, persist Always across restart and fence %s with separate nested effects",
   async (fence) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-tool-consent-")));
+    const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-tool-consent-")));
     const stateDirectory = join(root, "state");
     const workspaceDirectory = join(root, "workspace");
     mkdirSync(stateDirectory, { mode: 0o700 });
@@ -486,7 +486,9 @@ it.each(["revoke", "foreign-grant"] as const)(
 it.each(["core", "fallback", "provider", "stale-core", "reselect", "inherited-reselect"] as const)(
   "missing customization %s preserves the provider boundary and visible fallback",
   async (selection) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-missing-customization-")));
+    const root = realpathSync(
+      mkdtempSync(join(realpathSync(tmpdir()), "sypi-missing-customization-")),
+    );
     const stateDirectory = join(root, "state");
     const workspaceDirectory = join(root, "workspace");
     mkdirSync(workspaceDirectory);
@@ -645,7 +647,7 @@ it.each(["core", "fallback", "provider", "stale-core", "reselect", "inherited-re
 );
 
 it("application submit delivers the permitted peer result into the next provider request", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-app-tool-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-app-tool-")));
   const stateDirectory = join(root, "state");
   mkdirSync(stateDirectory, { mode: 0o700 });
   const runtimeId = `private-${createHash("sha256").update(stateDirectory).digest("hex").slice(0, 32)}`;

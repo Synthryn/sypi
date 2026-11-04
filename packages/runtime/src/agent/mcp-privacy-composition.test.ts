@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -166,7 +166,7 @@ async function withMcpPrivacyCase(
     mode.endsWith("-escaped") || mode.endsWith("-nested") || mode.endsWith("-key")
       ? JSON.stringify(apiKey).slice(1, -1)
       : apiKey;
-  const directory = mkdtempSync(join(tmpdir(), "sypi-mcp-privacy-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-privacy-"));
   mkdirSync(join(directory, "workspace"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   const catalogue = new CurrentMcpCatalogue("tools");

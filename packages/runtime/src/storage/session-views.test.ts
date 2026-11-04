@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  realpathSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -6,7 +14,7 @@ import { openJournal } from "./journal.ts";
 import { openSessionViewStore } from "./session-views.ts";
 
 it("direct recorded view reads preserve scope and existing records", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-direct-view-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-direct-view-"));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -74,7 +82,7 @@ it("direct recorded view reads preserve scope and existing records", async () =>
 });
 
 it("portable history is bounded, session-scoped and rejects executable or foreign data", () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-contribution-history-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-contribution-history-"));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

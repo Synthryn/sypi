@@ -51,7 +51,7 @@ const admissionScope: JournalScope = {
 };
 
 it("admission captures profiles and deduplicates client requests", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-admission-candidate-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admission-candidate-"));
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   try {
     const databasePath = join(root, "journal.sqlite");
@@ -309,7 +309,7 @@ it("failed admission retries retain the captured profile and Skill settings bund
 });
 
 it("selection revisions freeze queue admission before later draft changes", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-queue-selection-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-queue-selection-"));
   const journal = await openJournal(join(root, "journal.sqlite"));
   try {
     const profiles = catalog();
@@ -383,7 +383,7 @@ it("selection revisions freeze queue admission before later draft changes", asyn
 });
 
 it("profile id cannot overwrite frozen references", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-profile-reference-collision-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-reference-collision-"));
   const journal = await openJournal(join(root, "journal.sqlite"));
   try {
     const admission = new RuntimeSubmissionAdmission({ profiles: catalog("generation"), journal });

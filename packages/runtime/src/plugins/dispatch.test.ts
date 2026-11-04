@@ -22,7 +22,7 @@ import {
 import { pluginToolFixture } from "../../../../tests/helpers/plugin-tools.ts";
 
 it("declared command dispatch preserves owner while stale and undeclared calls refuse", async () => {
-  const root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-dispatch-")));
+  const root = realpathSync(await mkdtemp(join(realpathSync(tmpdir()), "sypi-dispatch-")));
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
   const mode: ContributionMode = {
     protocol: { major: 1, minor: 1 },
@@ -489,7 +489,7 @@ it("presentation releases withdrawn owners beyond capacity and notifies subscrib
 it.each(["undeclared command", "handler contract", "generation label"] as const)(
   "dispatch refuses forged %s beside a committed installer control",
   async (forgery) => {
-    const root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-dispatch-graph-")));
+    const root = realpathSync(await mkdtemp(join(realpathSync(tmpdir()), "sypi-dispatch-graph-")));
     const mode: ContributionMode = {
       protocol: { major: 1, minor: 1 },
       features: ["contribution.registry.v1"],
@@ -739,7 +739,7 @@ it("a pending child start cannot resume after its loop invocation settles", asyn
 it.each(["churn", "operation reuse", "core observations"] as const)(
   "retired callback occurrences stay fenced across %s",
   async (scenario) => {
-    const root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-callback-fence-")));
+    const root = realpathSync(await mkdtemp(join(realpathSync(tmpdir()), "sypi-callback-fence-")));
     const mode: ContributionMode = {
       protocol: { major: 1, minor: 1 },
       features: ["contribution.registry.v1", "contribution.portable.v1"],

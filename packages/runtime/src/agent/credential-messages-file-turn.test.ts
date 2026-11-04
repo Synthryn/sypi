@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
@@ -117,7 +117,7 @@ it.each(["refused", "stopped-refusal", "safe"] as const)(
     const controller = new AbortController();
     const safePrefix = "Safe visible answer.";
     let cancellations = 0;
-    const temporary = mkdtempSync(join(tmpdir(), "sypi-credential-messages-"));
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-credential-messages-"));
     const workspace = join(temporary, "workspace");
     mkdirSync(join(workspace, "allowed"), { recursive: true });
     const file = join(workspace, "allowed", "notes.txt");

@@ -372,7 +372,7 @@ export function runDarwinPermissionProbe(): PermissionProbeReport {
   let root: string | undefined;
   let report: PermissionProbeReport;
   try {
-    root = mkdtempSync(join(tmpdir(), "sypi-permission-probe-"));
+    root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-permission-probe-"));
     report = runProbe(root);
   } catch (error) {
     report = makeReport(

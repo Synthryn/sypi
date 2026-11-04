@@ -44,7 +44,9 @@ function toolIdentities(body: ControlObject): string[] {
 }
 
 it("one admitted optional composition preserves run ownership", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-workflow-composition-")));
+  const root = realpathSync(
+    mkdtempSync(join(realpathSync(tmpdir()), "sypi-workflow-composition-")),
+  );
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -36,7 +36,7 @@ async function record(
 }
 
 it("canonical message pages preserve scope and a stable text cut", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-message-pages-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-message-pages-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     const text = "\uFEFF" + "a😀é".repeat(6000) + "final tail";
@@ -105,7 +105,7 @@ it("canonical message pages preserve scope and a stable text cut", async () => {
 });
 
 it("canonical message cursors reject forged foreign stale and malformed pages", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-message-cursors-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-message-cursors-"));
   const path = join(directory, "journal.sqlite");
   let journal = await openJournal(path);
   try {
@@ -171,7 +171,7 @@ it("canonical message cursors reject forged foreign stale and malformed pages", 
 });
 
 it("canonical text paging preserves stores and excludes private record fields", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-message-private-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-message-private-"));
   const path = join(directory, "journal.sqlite");
   const journal = await openJournal(path);
   const database = new DatabaseSync(path);

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -10,7 +10,7 @@ import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer
 import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 
 it("profile-owned plugin order remains a draft until Save and survives runtime restart", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-order-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-order-"));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

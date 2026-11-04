@@ -82,7 +82,7 @@ async function fixture(
     rpc(this: void, method: string, params: ControlObject): Promise<ControlObject>;
   }) => Promise<void>,
 ) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-notifications-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-notifications-")));
   const workspace = join(root, "workspace");
   mkdirSync(workspace);
   mkdirSync(join(root, "application"), { mode: 0o700 });

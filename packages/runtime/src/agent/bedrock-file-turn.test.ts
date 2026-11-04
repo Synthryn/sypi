@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
@@ -208,7 +208,7 @@ function revision(text: string): string {
 }
 
 it("bedrock file loop preserves native history and current authority", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-bedrock-file-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-bedrock-file-turn-"));
   const workspace = join(temporary, "workspace");
   const allowedFile = join(workspace, "allowed", "notes.txt");
   const privateFile = join(workspace, "private.txt");
@@ -377,7 +377,7 @@ it("bedrock file loop preserves native history and current authority", async () 
 });
 
 it("stopped Bedrock text continues in the next message without settling unknown effects", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-bedrock-text-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-stopped-bedrock-text-"));
   let journal: Journal | undefined;
   try {
     const workspace = join(temporary, "workspace");
@@ -561,7 +561,7 @@ it("stopped Bedrock text continues in the next message without settling unknown 
 });
 
 it("Bedrock follow-up after a stop with no text keeps user and assistant turns alternating", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-bedrock-empty-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-stopped-bedrock-empty-"));
   let journal: Journal | undefined;
   try {
     const workspace = join(temporary, "workspace");
@@ -653,7 +653,7 @@ it("Bedrock follow-up after a stop with no text keeps user and assistant turns a
 });
 
 it("oversized stopped Bedrock text closes the turn without a canonical record", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-bedrock-text-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-stopped-bedrock-text-"));
   const largeText = "x".repeat(600_000);
   let journal: Journal | undefined;
   try {
@@ -782,7 +782,7 @@ it("oversized stopped Bedrock text closes the turn without a canonical record", 
 });
 
 it("Bedrock Converse MCP calls preserve admitted binding without replay", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-bedrock-mcp-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-bedrock-mcp-"));
   mkdirSync(join(directory, "workspace"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   const catalogue = new CurrentMcpCatalogue("tools");
@@ -1369,7 +1369,7 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
 });
 
 it("stopping the Bedrock tool phase keeps paired history for the next message", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-bedrock-tool-stop-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-bedrock-tool-stop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   let journal: OpenJournal | undefined;

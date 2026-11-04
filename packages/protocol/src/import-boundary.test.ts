@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { expect, it } from "vitest";
@@ -19,7 +19,7 @@ function writeFixture(root: string, path: string, source: string): string {
 // no-restricted-imports; these fixtures prove its denied and permitted controls.
 it("import boundary hygiene rejects private presentation imports and permits public controls", () => {
   const root = resolve(process.cwd());
-  const fixtureRoot = mkdtempSync(join(tmpdir(), "sypi-import-boundary-"));
+  const fixtureRoot = mkdtempSync(join(realpathSync(tmpdir()), "sypi-import-boundary-"));
   try {
     const fixtureFiles = [
       writeFixture(

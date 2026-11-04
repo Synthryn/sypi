@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -90,7 +90,7 @@ function statusOf(response: Uint8Array | undefined, id: RpcId): string {
 }
 
 it("client submissions use trusted identity and preserve duplicate admission", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-client-submit-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-client-submit-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");
@@ -287,7 +287,7 @@ it("client submissions use trusted identity and preserve duplicate admission", a
 });
 
 it("distinct profiles with equal revisions cannot cross-admit", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-equal-profile-revisions-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-equal-profile-revisions-"));
   const journal = await openJournal(join(root, "journal.sqlite"));
   try {
     const runtime = new RuntimeFileExecutionOwner({

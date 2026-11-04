@@ -39,7 +39,7 @@ async function peers(
   run: (start: (mode: string, python?: boolean) => Promise<ProcessPluginHost>) => Promise<void>,
   handlerValidators = validators,
 ) {
-  const root = await mkdtemp(join(tmpdir(), "sypi-live-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-live-"));
   const hosts: ProcessPluginHost[] = [];
   const ledger = new PluginHostReservationModel();
   try {
@@ -286,7 +286,7 @@ it("wall-clock reversal does not corrupt invocation or failure handling", async 
 }, 5000);
 
 it("bidirectional effects complete with 64-byte identifiers and reserved cancellation capacity", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-duplex-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-duplex-"));
   const submitted: string[] = [];
   let waiting = 0;
   const effects = new PluginEffectLedger(
@@ -422,7 +422,7 @@ it("bidirectional effects complete with 64-byte identifiers and reserved cancell
 }, 5000);
 
 it("review R1 process host omits routes without occurrence capture", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sypi-capabilities-"));
+  const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-capabilities-"));
   const code = `
     const send = value => process.stdout.write(JSON.stringify(value) + "\\n");
     let instanceId, features;

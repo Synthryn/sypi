@@ -68,7 +68,9 @@ async function fixture(
   mode: "parallel" | "limits" | "authority" | "depth" | "drain-consent" = "parallel",
   managed = false,
 ) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-application-children-")));
+  const root = realpathSync(
+    mkdtempSync(join(realpathSync(tmpdir()), "sypi-application-children-")),
+  );
   const stateDirectory = join(root, "state");
   mkdirSync(stateDirectory, { mode: 0o700 });
   const runtimeId = `private-${createHash("sha256").update(stateDirectory).digest("hex").slice(0, 32)}`;

@@ -34,7 +34,7 @@ import { makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
 import { notification, object, result } from "../helpers/service-provider-rpc.ts";
 
 it("preserves admitted generation and late state through update, profile switch and drained removal", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-lifecycle-journey-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-lifecycle-journey-")));
   const releasePath = join(root, "release");
   let runtime: PrivateRuntimeApplication | undefined;
   let connection: PrivateLocalConnection | undefined;

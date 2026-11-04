@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -290,7 +290,7 @@ function record(value: ControlValue | undefined): Record<string, unknown> {
 }
 
 it("local streaming preserves tool authority and changed-mode history", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-local-chat-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-local-chat-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "Loopback fixture note\n";
@@ -524,7 +524,7 @@ it("local streaming preserves tool authority and changed-mode history", async ()
 });
 
 it("Novita text-only turns refuse unsolicited effects", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-novita-file-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-novita-file-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "Novita must not read this without tools.\n";
@@ -617,7 +617,7 @@ it("Novita text-only turns refuse unsolicited effects", async () => {
 });
 
 it("SiliconFlow CN completion tools preserve authority and native pairing", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-siliconflow-cn-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-siliconflow-cn-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "CN fixture note\n";
@@ -841,7 +841,7 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
 });
 
 it("Venice tools preserve read-only authority and prompt-bound history", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-venice-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-venice-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "Synthetic Venice fixture note\n";
@@ -1040,7 +1040,7 @@ it("Venice tools preserve read-only authority and prompt-bound history", async (
 });
 
 it("CoreWeave tools preserve authority and project-bound history", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-coreweave-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-coreweave-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "Synthetic CoreWeave fixture note\n";
@@ -1218,7 +1218,7 @@ it("CoreWeave tools preserve authority and project-bound history", async () => {
 });
 
 it("OpenRouter tools preserve authority and settings-bound history", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-openrouter-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-openrouter-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "OpenRouter fixture note\n";
@@ -1407,7 +1407,7 @@ it("OpenRouter tools preserve authority and settings-bound history", async () =>
 });
 
 it("chat completions keeps admitted file and command history", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-chat-file-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-chat-file-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "before\n";
@@ -1749,7 +1749,7 @@ it("chat completions keeps admitted file and command history", async () => {
 });
 
 it("deepseek tool turns retain provider thinking provenance", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-deepseek-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-deepseek-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "DeepSeek history stays account scoped.\n";
@@ -2183,7 +2183,7 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
 });
 
 it("cerebras tool turns retain provider reasoning provenance", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-cerebras-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-cerebras-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "Cerebras history stays account scoped.\n";
@@ -2392,7 +2392,7 @@ it("cerebras tool turns retain provider reasoning provenance", async () => {
 });
 
 it("groq tool turns retain model and reasoning provenance", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-groq-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-groq-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "Groq history stays account scoped.\n";
@@ -2757,7 +2757,7 @@ it("groq tool turns retain model and reasoning provenance", async () => {
 });
 
 it("fireworks tool turns retain model and reasoning provenance", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-fireworks-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-fireworks-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "Fireworks history stays account scoped.\n";
@@ -3153,7 +3153,7 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
 });
 
 it("deepinfra tool turns preserve admitted authority and history", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-deepinfra-file-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-deepinfra-file-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "DeepInfra may read this note.\n";
@@ -3559,7 +3559,7 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
 });
 
 it("together tool turns preserve permissions and history", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-together-file-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-together-file-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "Together may read this note.\n";
@@ -3789,7 +3789,7 @@ it("together tool turns preserve permissions and history", async () => {
 });
 
 it("mistral tool turns preserve permissions and history", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-mistral-file-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mistral-file-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "Mistral may read this note.\n";
@@ -4009,7 +4009,7 @@ it("mistral tool turns preserve permissions and history", async () => {
 });
 
 it("NVIDIA hosted file work preserves authority and native pairing", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-nvidia-file-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-nvidia-file-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "NVIDIA may read this note.\n";
@@ -4230,7 +4230,7 @@ it("NVIDIA hosted file work preserves authority and native pairing", async () =>
 });
 
 it("Moonshot tool turns preserve thinking history and file authority", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-moonshot-file-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-moonshot-file-turn-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   const before = "Moonshot may read this note.\n";
@@ -4472,7 +4472,9 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
 });
 
 it("stopped Chat Completions text continues in the next message without settling unknown effects", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-chat-completions-text-"));
+  const temporary = mkdtempSync(
+    join(realpathSync(tmpdir()), "sypi-stopped-chat-completions-text-"),
+  );
   let journal: Journal | undefined;
   try {
     const workspace = join(temporary, "workspace");
@@ -4672,7 +4674,9 @@ it("stopped Chat Completions text continues in the next message without settling
 });
 
 it("oversized stopped Chat Completions text closes the turn without a canonical record", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-chat-completions-text-"));
+  const temporary = mkdtempSync(
+    join(realpathSync(tmpdir()), "sypi-stopped-chat-completions-text-"),
+  );
   const largeText = "x".repeat(600_000);
   let journal: Journal | undefined;
   try {
@@ -4801,7 +4805,7 @@ it("oversized stopped Chat Completions text closes the turn without a canonical 
 });
 
 it("Chat Completions MCP calls preserve admitted binding without replay", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-chat-mcp-file-turn-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-chat-mcp-file-turn-"));
   const workspace = join(directory, "workspace");
   mkdirSync(workspace, { recursive: true });
   let journal: OpenJournal | undefined;
@@ -5454,7 +5458,7 @@ async function withChatMcpPrivacyCase(
   mode: ChatMcpPrivacyMode,
   assertOutcome: (fixture: ChatMcpPrivacyFixture) => void | Promise<void>,
 ): Promise<void> {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-chat-mcp-privacy-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-chat-mcp-privacy-"));
   const workspace = join(directory, "workspace");
   mkdirSync(workspace);
   const apiKey = 'synthetic-"selected\\credential';
@@ -5844,7 +5848,7 @@ it.each([
 });
 
 it("stopping the Chat Completions tool phase keeps paired history for the next message", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-chat-tool-stop-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-chat-tool-stop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   let journal: OpenJournal | undefined;
@@ -6008,7 +6012,7 @@ it("stopping the Chat Completions tool phase keeps paired history for the next m
 
 for (const service of ["novita", "moonshot"] as const) {
   it(`${service} checks the admitted serialized output reserve and permits continuation`, async () => {
-    const root = mkdtempSync(join(tmpdir(), "sypi-output-reserve-"));
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-output-reserve-"));
     mkdirSync(join(root, "allowed"));
     const journal = await openJournal(join(root, "journal.sqlite"));
     try {

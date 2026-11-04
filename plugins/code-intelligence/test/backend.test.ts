@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import { Backend } from "../src/backend.ts";
 
 it("configured external stdio server responds, and cancellation kills a pending request process", async () => {
-  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-cancel-")));
+  const workspace = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-code-cancel-")));
   const marker = join(workspace, "pending");
   writeFileSync(join(workspace, "main.rs"), "fn main() {}\n");
   const backend = new Backend({

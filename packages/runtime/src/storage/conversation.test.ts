@@ -1,5 +1,5 @@
 import { reduceToLegacyJournalV1 } from "../../../../tests/helpers/legacy-journal.ts";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -28,7 +28,7 @@ function conversationScope(submissionId: string, profileId = "profile-a"): Conve
 }
 
 it("conversation records preserve exact provenance and immutable request cuts", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-conversation-records-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-conversation-records-"));
   const databasePath = join(root, "journal.sqlite");
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   try {
@@ -382,7 +382,7 @@ it("conversation records preserve exact provenance and immutable request cuts", 
 it.each(["unknown-effect", "intent-only", "running-only", "completed"] as const)(
   "resuming an overtaken submission after restart respects its %s predecessor",
   async (outcome) => {
-    const root = mkdtempSync(join(tmpdir(), "sypi-conversation-dispatch-order-"));
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-conversation-dispatch-order-"));
     const path = join(root, "journal.sqlite");
     let journal: QueueJournal | undefined;
     try {
@@ -527,7 +527,7 @@ it.each(["unknown-effect", "intent-only", "running-only", "completed"] as const)
 );
 
 it("permission refusals persist without inventing file effects", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-conversation-refusal-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-conversation-refusal-"));
   const databasePath = join(root, "journal.sqlite");
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   try {
@@ -707,7 +707,7 @@ it("permission refusals persist without inventing file effects", async () => {
 });
 
 it("completing a submission exempts only the named interrupted effect", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-conversation-interrupted-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-conversation-interrupted-"));
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   try {
     journal = await openJournal(join(root, "journal.sqlite"));
@@ -751,7 +751,7 @@ it("completing a submission exempts only the named interrupted effect", async ()
 });
 
 it("oversized planning refuses before materializing large record payloads", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-cut-byte-bound-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-cut-byte-bound-"));
   const path = join(root, "journal.sqlite");
   const scope = conversationScope("large-history");
   const journal = await openJournal(path);

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -14,7 +14,7 @@ function scope(submissionId: string): JournalScope {
 }
 
 it("journal request pages retain the admission cut and current recovery metadata", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-journal-submission-pages-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-submission-pages-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     const targets = Array.from({ length: 65 }, (_, index) => scope(`submission-${index}`));
@@ -71,7 +71,7 @@ it("journal request pages retain the admission cut and current recovery metadata
 });
 
 it("journal request page cursors reject foreign scopes and reopened readers", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-journal-submission-cursors-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-submission-cursors-"));
   const path = join(directory, "journal.sqlite");
   let journal = await openJournal(path);
   try {
@@ -127,7 +127,7 @@ it("journal request page cursors reject foreign scopes and reopened readers", as
 });
 
 it("journal request paging preserves legacy discovery and refuses malformed positions", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-journal-submission-integrity-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-submission-integrity-"));
   const path = join(directory, "journal.sqlite");
   const journal = await openJournal(path);
   const database = new DatabaseSync(path);

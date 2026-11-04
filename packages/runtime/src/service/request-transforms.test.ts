@@ -75,7 +75,7 @@ function hook(contributionId: string, phase: string) {
 }
 
 it("installed request transforms shape the sent request and run the transformed tool", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-request-transforms-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-request-transforms-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

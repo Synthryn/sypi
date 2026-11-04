@@ -6,6 +6,7 @@ import {
   rmSync,
   symlinkSync,
   writeFileSync,
+  realpathSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,7 +46,7 @@ function profiles(): ProfileDraftCatalog {
 }
 
 it("selected Skill resources stay within captured source and read authority", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-skill-resource-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-skill-resource-"));
   const folder = join(root, "skills", "reader");
   mkdirSync(folder, { recursive: true });
   const document = "---\nname: reader\ndescription: Read notes\n---\nCaptured instructions";

@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  realpathSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -17,7 +25,7 @@ import {
 import { startPrivateRuntimeApplication, type PrivateRuntimeApplication } from "./application.ts";
 
 it("trusted MCP settings and credentials preserve authority persistence and explicit auth failures", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-mcp-rpc-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-rpc-"));
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   mkdirSync(join(root, "state"), { mode: 0o700 });

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
@@ -45,7 +45,7 @@ async function collect(journal: PrivateJournal, query: SessionCatalogQuery) {
 }
 
 it("session metadata upgrades version seven without changing execution or conversation state", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-catalogue-upgrade-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-catalogue-upgrade-"));
   const path = join(directory, "journal.sqlite");
   let journal: PrivateJournal | undefined;
   try {
@@ -131,7 +131,7 @@ it("session metadata upgrades version seven without changing execution or conver
 });
 
 it("session catalogue orders and searches300 sessions without loading transcripts", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-catalogue-pages-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-catalogue-pages-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     for (let index = 0; index < 300; index++) {
@@ -200,7 +200,7 @@ it("session catalogue orders and searches300 sessions without loading transcript
 });
 
 it("metadata writes and cursors reject stale or foreign identity without replay", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-catalogue-conflicts-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-catalogue-conflicts-"));
   const path = join(directory, "journal.sqlite");
   let journal = await openJournal(path);
   try {

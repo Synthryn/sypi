@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -75,7 +75,7 @@ async function fixture(
     fetcher?: typeof fetch;
   } = {},
 ) {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-child-work-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-child-work-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   writeFileSync(join(directory, "note.txt"), "authorized note");
   const roles = input.roles ?? [

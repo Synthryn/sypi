@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, realpathSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -71,7 +71,7 @@ function expectBoundedReads(
 }
 
 it("large Unicode file windows preserve bounded reads and managed search authority", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-large-file-window-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-large-file-window-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const privateDirectory = join(workspace, "private");

@@ -17,7 +17,7 @@ let second: string;
 let live: Server | undefined;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-runtime-host-")));
+  root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-runtime-host-")));
   state = join(root, "state");
   first = join(root, "first");
   second = join(root, "second");

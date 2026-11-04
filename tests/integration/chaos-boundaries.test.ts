@@ -44,7 +44,7 @@ vi.mock("node:fs/promises", async (original) => {
 it.each(["result-receipt", "original-enospc", "cancel-original-enospc"] as const)(
   "%s preserves completed siblings, pins and transcript without replay after reopen",
   async (boundary) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-chaos-")));
+    const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-chaos-")));
     const database = join(root, "journal.sqlite");
     const directory = join(root, "originals");
     const executable = realpathSync(process.execPath);
@@ -362,7 +362,7 @@ it("interrupted migration readiness reopens only the usable old generation and r
 }, 15_000);
 
 it("unavailable credentials refuse startup and live resolution without changing accounts or stored bytes", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-credential-chaos-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-credential-chaos-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -413,7 +413,7 @@ it("unavailable credentials refuse startup and live resolution without changing 
 }, 15_000);
 
 it("SQLite admission write refusal preserves earlier transcript and recovers without partial admission", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-journal-full-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-full-")));
   const database = join(root, "journal.sqlite");
   const scope: JournalScope = {
     identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },

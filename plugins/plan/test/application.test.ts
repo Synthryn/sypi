@@ -36,7 +36,7 @@ const packageRoot = resolve(import.meta.dirname, "..");
 it.each(["allow-once", "always-workspace"] as const)(
   "managed plan command, stages and actions survive restart and keep-data reinstall with %s read consent",
   async (readDecision) => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plan-")));
+    const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-plan-")));
     const workspaceDirectory = join(root, "workspace");
     const stateDirectory = join(root, "state");
     mkdirSync(workspaceDirectory);

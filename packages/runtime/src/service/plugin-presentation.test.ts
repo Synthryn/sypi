@@ -39,7 +39,7 @@ import { createPluginClient } from "../../../client/src/plugin-client.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
 it("portable action consumes current attachment binding and fences replaced view", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-portable-action-")));
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-portable-action-")));
   const mode: ContributionMode = {
     protocol: { major: 1, minor: 1 },
     features: ["contribution.registry.v1", "contribution.portable.v1"],

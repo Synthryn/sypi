@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -222,7 +222,7 @@ function record(value: ControlValue | undefined): Record<string, unknown> {
 }
 
 it("read-only admission hides effects and denies attempted edits and commands while permitting reads", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-read-only-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-read-only-"));
   const workspace = join(temporary, "workspace");
   mkdirSync(workspace);
   writeFileSync(join(workspace, "note.txt"), "original\n");
@@ -343,7 +343,7 @@ it("read-only admission hides effects and denies attempted edits and commands wh
   }
 });
 it("admitted Messages writes use scoped create approval", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-messages-write-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-messages-write-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "created.txt");
   let journal: Journal | undefined;
@@ -457,7 +457,7 @@ it("admitted Messages writes use scoped create approval", async () => {
 });
 
 it("admitted Messages loops preserve native tool pairs", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-messages-loop-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-messages-loop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   let journal: Journal | undefined;
@@ -830,7 +830,7 @@ it("admitted Messages loops preserve native tool pairs", async () => {
 });
 
 it("Messages MCP calls preserve admitted binding without replay", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-admitted-messages-mcp-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-messages-mcp-"));
   const workspace = join(directory, "workspace");
   mkdirSync(workspace);
   const openedJournal = await openJournal(join(directory, "journal.sqlite"));
@@ -1393,7 +1393,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
 });
 
 it("stopped Messages text continues in the next message without settling unknown effects", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-stopped-messages-text-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-stopped-messages-text-"));
   let journal: Journal | undefined;
   try {
     const workspace = join(temporary, "workspace");
@@ -1567,7 +1567,7 @@ it("stopped Messages text continues in the next message without settling unknown
 });
 
 it("stopping the Messages tool phase keeps paired history for the next message", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-messages-tool-stop-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-messages-tool-stop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   let journal: OpenJournal | undefined;

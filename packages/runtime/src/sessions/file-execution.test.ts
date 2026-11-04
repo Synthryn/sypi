@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -76,7 +76,7 @@ function scope(submissionId: string): JournalScope {
 }
 
 it("admitted file execution retains profile snapshots and deduplicates submissions", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-file-execution-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-file-execution-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");
@@ -265,7 +265,7 @@ it("admitted file execution retains profile snapshots and deduplicates submissio
 });
 
 it("restart resume rehydrates the frozen selection and refuses revoked or deleted bindings", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-frozen-resume-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-frozen-resume-"));
   const workspaceRoot = join(root, "workspace");
   const skillDirectory = join(workspaceRoot, "allowed", "reader");
   mkdirSync(skillDirectory, { recursive: true });
@@ -378,7 +378,7 @@ it("restart resume rehydrates the frozen selection and refuses revoked or delete
 });
 
 it("queued generation leases release on admission failure and resume against compatible current bytes", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-generation-resume-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-generation-resume-"));
   const workspaceRoot = join(root, "workspace");
   mkdirSync(workspaceRoot);
   const databasePath = join(root, "journal.sqlite");
@@ -487,7 +487,7 @@ it("queued generation leases release on admission failure and resume against com
 });
 
 it("profile switch and name reuse cannot retarget admitted file consent", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-profile-file-consent-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-file-consent-"));
   const workspace = join(temporary, "workspace");
   mkdirSync(workspace);
   writeFileSync(join(workspace, "notes.txt"), "original owner data");

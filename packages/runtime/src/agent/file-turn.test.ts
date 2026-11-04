@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  realpathSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -195,7 +203,7 @@ function intentOf(journal: Journal, scope: JournalScope, effectId: string) {
 }
 
 it("admitted Responses turns execute approved file calls without replay", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-responses-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-responses-turn-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");
@@ -643,7 +651,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
 });
 
 it("admitted file writes require scoped approval and unchanged targets", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-file-writes-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-file-writes-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const existingFile = join(allowed, "existing.txt");
@@ -1142,7 +1150,7 @@ it("admitted file writes require scoped approval and unchanged targets", async (
 });
 
 it("admitted Responses loops preserve tool pairs across multiple rounds", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-responses-loop-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-responses-loop-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");
@@ -1709,7 +1717,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
 });
 
 it("admitted file loops search authorized bounded ranges", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-admitted-file-search-loop-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-file-search-loop-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");
@@ -2195,7 +2203,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
 });
 
 it("foreground file loops queue captured profiles per session", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-file-loop-session-queue-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-file-loop-session-queue-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   let journal: OpenJournal | undefined;
@@ -2637,7 +2645,7 @@ async function admitWithJournal(
 }
 
 it("xAI Responses file work preserves admitted authority and native call pairing", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-xai-file-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-xai-file-turn-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");
@@ -2832,7 +2840,7 @@ it("xAI Responses file work preserves admitted authority and native call pairing
 });
 
 it("Meta Responses replays encrypted tool history without widening file authority", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-meta-file-turn-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-meta-file-turn-"));
   const workspace = join(temporary, "workspace");
   const allowed = join(workspace, "allowed");
   const file = join(allowed, "notes.txt");
@@ -3109,7 +3117,7 @@ it("Meta Responses replays encrypted tool history without widening file authorit
 });
 
 it("stopping the Responses tool phase keeps paired history for the next message", async () => {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-responses-tool-stop-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-responses-tool-stop-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   let journal: OpenJournal | undefined;

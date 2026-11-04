@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -109,7 +109,7 @@ function stream(payload: ControlObject): Response {
 }
 
 async function completedTurn(reflected: boolean) {
-  const temporary = mkdtempSync(join(tmpdir(), "sypi-credential-completion-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-credential-completion-"));
   const workspace = join(temporary, "workspace");
   const file = join(workspace, "allowed", "notes.txt");
   mkdirSync(join(workspace, "allowed"), { recursive: true });

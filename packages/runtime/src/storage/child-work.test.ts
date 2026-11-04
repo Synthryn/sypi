@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect } from "vitest";
@@ -48,7 +48,7 @@ const snapshot: ChildWorkSnapshot = {
 };
 
 test("reopen retains child links without resuming queued or running children", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-children-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-children-"));
   let journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     for (const [suffix, running] of [
@@ -101,7 +101,7 @@ test("reopen retains child links without resuming queued or running children", a
 });
 
 test("child admission and immutable association commit atomically", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-children-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-children-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   const scope = {
     identity: snapshot.child.identity,

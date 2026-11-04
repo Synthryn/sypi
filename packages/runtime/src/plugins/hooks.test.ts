@@ -73,7 +73,7 @@ async function fixture(
     event(this: void, scope: PluginHostScope, id: string, relatedId?: string): CommittedPluginEvent;
   }) => Promise<void>,
 ) {
-  const root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-observers-")));
+  const root = realpathSync(await mkdtemp(join(realpathSync(tmpdir()), "sypi-observers-")));
   const workspace = join(root, "workspace");
   mkdirSync(workspace, { mode: 0o700 });
   const mode: ContributionMode = {

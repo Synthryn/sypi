@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+  realpathSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -17,7 +25,7 @@ it("workspace search rejects directory and FIFO swaps before reading replacement
     "cancel",
     "deadline",
   ] as const) {
-    const temporary = mkdtempSync(join(tmpdir(), "sypi-search-race-"));
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-search-race-"));
     const root = join(temporary, "workspace");
     mkdirSync(join(root, "nested"), { recursive: true });
     writeFileSync(join(root, "nested", "note.txt"), "needle");

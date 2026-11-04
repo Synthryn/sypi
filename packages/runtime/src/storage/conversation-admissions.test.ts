@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -24,7 +24,7 @@ async function record(journal: Awaited<ReturnType<typeof openJournal>>, target: 
 }
 
 it("canonical admission pages retain scope and a stable admission cut", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-admission-pages-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admission-pages-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     const targets = Array.from({ length: 65 }, (_, index) => ({
@@ -113,7 +113,7 @@ it("canonical admission pages retain scope and a stable admission cut", async ()
 });
 
 it("canonical admission cursors reject forged foreign and reopened readers", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-admission-cursors-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admission-cursors-"));
   const path = join(directory, "journal.sqlite");
   let journal = await openJournal(path);
   try {
@@ -202,7 +202,7 @@ it("canonical admission cursors reject forged foreign and reopened readers", asy
 });
 
 it("canonical admission paging preserves stores and rejects corrupt linkage", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-admission-integrity-"));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admission-integrity-"));
   const path = join(directory, "journal.sqlite");
   const journal = await openJournal(path);
   const database = new DatabaseSync(path);

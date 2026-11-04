@@ -1,4 +1,4 @@
-import { existsSync, type Mode, type PathLike } from "node:fs";
+import { existsSync, type Mode, type PathLike, realpathSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -92,7 +92,7 @@ it("discovers enabled skill metadata without loading resources or following path
   ioProbe.ranges.length = 0;
   ioProbe.afterOpen = undefined;
 
-  const temporary = await mkdtemp(join(tmpdir(), "sypi-skill-metadata-"));
+  const temporary = await mkdtemp(join(realpathSync(tmpdir()), "sypi-skill-metadata-"));
   const root = join(temporary, "root");
   const outside = join(temporary, "outside");
   await mkdir(root);
