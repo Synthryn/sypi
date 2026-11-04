@@ -42,6 +42,7 @@
     "lint:tests": "node scripts/test-lint/run.mjs",
     "format:check": "oxfmt --check .",
     "test": "node scripts/test.mjs",
+    "test:native": "node scripts/native-sweep.mjs",
     "check:fast": "node scripts/check-changed.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check"
   },
