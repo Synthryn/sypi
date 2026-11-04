@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/sqlite-warning.ts";
+import { runHistoryImportCommand } from "../../../packages/runtime/src/migration/history/cli.ts";
 import { createDefaultHostedIndexClient } from "../../../packages/runtime/src/plugins/index/client.ts";
 import { createReactApp, type AppSource, type SytuiApp } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
@@ -1206,6 +1207,12 @@ function reportRunReceipt(receipt: unknown): void {
 }
 
 async function main(): Promise<void> {
+  if (process.argv[2] === "import-history") {
+    process.exitCode = await runHistoryImportCommand(process.argv.slice(3), (line) =>
+      process.stdout.write(`${line}\n`),
+    );
+    return;
+  }
   const parsed = parsePrivateNativeArguments(process.argv.slice(2));
   if ("socketPath" in parsed.runtime) {
     reportRunReceipt(
