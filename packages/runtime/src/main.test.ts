@@ -13,6 +13,7 @@ import {
 } from "../../client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
 import { parseControlFrame, type ControlObject } from "../../protocol/src/session-contract.ts";
+import { confirmReadConsent } from "../../../tests/fixtures/private-read-consent.ts";
 import { canonicalSkillProjectIdentity, SkillSettingsStore } from "./skills/settings.ts";
 
 const mainPath = fileURLToPath(new URL("./main.ts", import.meta.url));
@@ -237,6 +238,7 @@ it("private runtime CLI Skill selection replaces shared defaults and supports no
           local: {
             endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`,
             capabilities: "none",
+            responseMode: "json",
           },
         },
       }),
@@ -318,6 +320,10 @@ it("private runtime CLI Skill selection replaces shared defaults and supports no
         client = connectedClient;
         const opened = await rpc(connectedClient, "client.runtime.open", {});
         executionOf(opened);
+        // Selected Skills are read through the profile's own persisted read authority.
+        const profileId = object(opened["profile"])["id"];
+        if (typeof profileId !== "string") throw new Error("runtime did not report its profile");
+        await confirmReadConsent(stateDirectory, workspace, profileId);
         terminalWait = terminalNotification(connectedClient);
         void terminalWait.promise.catch(() => undefined);
         const admitted = await rpc(connectedClient, "client.session.submit", {
