@@ -25,6 +25,7 @@ test(
     const root = await realpath(await mkdtemp(join(tmpdir(), "sypi-rust-peer-")));
     const executable = join(root, "peer");
     let host;
+    let passed = false;
     try {
       const compiled = spawnSync("rustc", ["--edition=2021", fixture, "-o", executable], {
         encoding: "utf8",
@@ -130,16 +131,23 @@ test(
       });
       const cancelled = host.invoke("cancel", scope, handler, "wait");
       host.cancel("cancel", scope);
-      assert.deepEqual(await cancelled, { status: "cancelled" });
-      assert.deepEqual(await host.invoke("error", scope, handler, "fail"), { status: "failed" });
+      assert.deepEqual(await cancelled, { status: "cancelled", effects: "none" });
+      assert.deepEqual(await host.invoke("error", scope, handler, "fail"), {
+        status: "failed",
+        effects: "none",
+        reason: "fixture failure",
+      });
       assert.deepEqual(await host.invoke("after-error", scope, handler, "alive"), {
         status: "completed",
         output: "alive",
       });
       assert.equal((await host.shutdown()).cleanup.status, "complete");
+      passed = true;
     } finally {
       try {
-        if (host) assert.equal((await host.shutdown("failed")).cleanup.status, "complete");
+        // A cleanup assertion must not replace the failure that ended the body.
+        const cleanup = host === undefined ? undefined : (await host.shutdown("failed")).cleanup;
+        if (passed) assert.equal(cleanup?.status, "complete");
       } finally {
         await rm(root, { recursive: true, force: true });
       }
