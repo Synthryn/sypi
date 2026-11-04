@@ -179,6 +179,13 @@ it("a pinned catalog package installs live without network, refuses changed byte
       remaining: [],
     });
     expect(providerCalls).toBe(0);
+
+    // Every official archive the catalog pins must be reviewable by the host, not only goal.
+    for (const pinned of readBundledPackageCatalog().packages) {
+      const archive = resolve(".cache", "catalog", `sypi-${pinned.id}-${pinned.version}.tgz`);
+      const reviewed = await plugins.reviewPlugin(archive, pinned.artifactSha256);
+      expect(catalogManifestMatches(pinned, reviewed.binding.manifest), pinned.id).toBe(true);
+    }
   } finally {
     await client.close();
     await app.waitForActiveDispatches();
