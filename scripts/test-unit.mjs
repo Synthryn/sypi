@@ -63,7 +63,8 @@ const result = spawnSync(
     "--hookTimeout",
     "30000",
     "--maxWorkers",
-    "6",
+    // Process-heavy cases flake when the host is also busy; SYPI_UNIT_WORKERS lowers the fan-out.
+    process.env["SYPI_UNIT_WORKERS"] ?? "6",
     ...process.argv.slice(2),
     ...(process.argv.length > 2 ? [] : ["packages", "apps", "test", "tests", "plugins", "bench"]),
   ],
