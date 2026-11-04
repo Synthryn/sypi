@@ -60,7 +60,7 @@
       "description": "Language-server and syntax tools",
       "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/1e5d5bc28ca757502a0e55d9e051baf4d67e0bd8/plugins/code-intelligence",
       "manifestSha256": "sha256:9fd368ec504535ae49fa6df40ca32b78911477bc3ae20083de063d587c5a5b36",
-      "artifactSha256": "sha256:cae96f17389b55aeffd9f2176163e74726d45b1cdebf34de43cdb2ca1e022b99"
+      "artifactSha256": "sha256:e18efccf8c3850522a686c5105921cb4b9a75e6fbd03b0272012aad20fbc95d2"
     },
     {
       "id": "subagents",
