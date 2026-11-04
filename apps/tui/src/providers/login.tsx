@@ -161,6 +161,10 @@ export function createProviderLogin(options: {
         <Stack direction="column" gap={0}>
           {paragraph("Provider login")}
           {paragraph(status)}
+          {result.storage?.warning ? paragraph(`Warning: ${result.storage.warning}`) : null}
+          {result.storage && !result.storage.warning
+            ? paragraph(`Secrets stored in ${result.storage.kind}`)
+            : null}
           {mode === "choices" ? (
             <>
               {button("Claude subscription", () => choose("anthropic"))}

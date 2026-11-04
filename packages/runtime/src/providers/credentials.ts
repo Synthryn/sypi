@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
   openPrivateSubdirectory,
@@ -6,8 +6,15 @@ import {
   withPrivateFileLock,
   writePrivateJsonAtomic,
 } from "../storage/private-files.ts";
+import {
+  resolveSecretStorage,
+  type CredentialProtection,
+  type ResolvedStorage,
+  type SecretBackend,
+} from "./secret-backends.ts";
 
 export type OAuthProvider = "anthropic" | "openai-codex";
+export type CloudProvider = "aws" | "vertex" | "entra";
 export interface CredentialBinding {
   provider: string;
   accountId: string;
@@ -15,9 +22,22 @@ export interface CredentialBinding {
   kind: string;
   optionsJson?: string;
 }
+/**
+ * `external` carries no secret bytes: the cloud credential is resolved at send time from the
+ * process environment or a vendor shared-config file and is never persisted by SyPi.
+ */
 export type CredentialSecret =
   | { type: "api-key"; apiKey: string }
-  | { type: "oauth"; accessToken: string; refreshToken: string; expiresAt: number };
+  | { type: "oauth"; accessToken: string; refreshToken: string; expiresAt: number }
+  | { type: "aws"; accessKeyId: string; secretAccessKey: string; sessionToken?: string }
+  | { type: "vertex-service-account"; clientEmail: string; privateKey: string }
+  | { type: "entra-client"; tenantId: string; clientId: string; clientSecret: string }
+  | {
+      type: "external";
+      cloud: CloudProvider;
+      source: "environment" | "shared-config";
+      profile?: string;
+    };
 export interface CredentialIdentity {
   id: string;
   binding: CredentialBinding;
@@ -26,9 +46,15 @@ export interface CredentialRecord extends CredentialIdentity {
   revision: string;
   secret: CredentialSecret;
 }
+/** On-disk form: the secret is inline (file storage) or held by the OS secret store. */
+interface StoredCredential extends CredentialIdentity {
+  revision: string;
+  secret?: CredentialSecret;
+  vault?: "os";
+}
 interface CredentialFile {
   version: 1;
-  credentials: CredentialRecord[];
+  credentials: StoredCredential[];
   identities: CredentialIdentity[];
 }
 const MAX_BYTES = 1_048_576;
@@ -39,6 +65,35 @@ function text(value: unknown, max = 16_384): value is string {
     value.length <= max &&
     /^[\x20-\x7e]+$/u.test(value)
   );
+}
+
+/** Every string that must never reach a log, journal, profile or provider-visible projection. */
+export function secretValues(secret: CredentialSecret): string[] {
+  switch (secret.type) {
+    case "api-key":
+      return [secret.apiKey];
+    case "oauth":
+      return [secret.accessToken, secret.refreshToken];
+    case "aws":
+      return [
+        secret.secretAccessKey,
+        ...(secret.sessionToken === undefined ? [] : [secret.sessionToken]),
+      ];
+    case "vertex-service-account":
+      return [secret.privateKey];
+    case "entra-client":
+      return [secret.clientSecret];
+    case "external":
+      return [];
+  }
+}
+/** The bearer-style token sent to the provider for secrets that are themselves the token. */
+export function bearerToken(secret: CredentialSecret): string | undefined {
+  return secret.type === "api-key"
+    ? secret.apiKey
+    : secret.type === "oauth"
+      ? secret.accessToken
+      : undefined;
 }
 function validateIdentity(record: CredentialIdentity): void {
   if (
@@ -53,37 +108,123 @@ function validateIdentity(record: CredentialIdentity): void {
   )
     throw new Error("Invalid credential metadata");
 }
+const INVALID_TOKEN_SET = () => new Error("Invalid credential token set");
+function validateSecret(secret: CredentialSecret | undefined): asserts secret is CredentialSecret {
+  if (secret === undefined || typeof secret !== "object") throw INVALID_TOKEN_SET();
+  const token = (value: unknown): boolean => text(value) && !value.includes(" ");
+  switch (secret.type) {
+    case "api-key":
+      if (!token(secret.apiKey)) throw INVALID_TOKEN_SET();
+      return;
+    case "oauth":
+      if (
+        !token(secret.accessToken) ||
+        !token(secret.refreshToken) ||
+        !Number.isSafeInteger(secret.expiresAt) ||
+        secret.expiresAt <= 0
+      )
+        throw INVALID_TOKEN_SET();
+      return;
+    case "aws":
+      if (
+        !/^[A-Z0-9]{16,128}$/u.test(secret.accessKeyId) ||
+        !token(secret.secretAccessKey) ||
+        (secret.sessionToken !== undefined && !token(secret.sessionToken))
+      )
+        throw INVALID_TOKEN_SET();
+      return;
+    case "vertex-service-account":
+      if (!text(secret.clientEmail, 256) || !/^[A-Za-z0-9+/=]{100,8192}$/u.test(secret.privateKey))
+        throw INVALID_TOKEN_SET();
+      return;
+    case "entra-client":
+      if (
+        !/^[A-Za-z0-9.-]{1,256}$/u.test(secret.tenantId) ||
+        !/^[A-Za-z0-9-]{1,64}$/u.test(secret.clientId) ||
+        !token(secret.clientSecret)
+      )
+        throw INVALID_TOKEN_SET();
+      return;
+    case "external":
+      if (
+        !["aws", "vertex", "entra"].includes(secret.cloud) ||
+        !["environment", "shared-config"].includes(secret.source) ||
+        (secret.profile !== undefined && !/^[A-Za-z0-9_.-]{1,128}$/u.test(secret.profile))
+      )
+        throw INVALID_TOKEN_SET();
+      return;
+    default:
+      throw INVALID_TOKEN_SET();
+  }
+}
+const jsonEscaped = (value: string) => JSON.stringify(value).slice(1, -1);
+function assertNoLeak(metadata: string, secret: CredentialSecret): void {
+  if (
+    secretValues(secret).some(
+      (value) => metadata.includes(value) || metadata.includes(jsonEscaped(value)),
+    )
+  )
+    throw new Error("Credential metadata must not contain secret bytes");
+}
 function validate(record: CredentialRecord): void {
   validateIdentity(record);
   if (!text(record.revision, 64)) throw new Error("Invalid credential revision");
-  const secret = record.secret;
-  const values =
-    secret.type === "api-key" ? [secret.apiKey] : [secret.accessToken, secret.refreshToken];
-  if (
-    !values.every((value) => text(value) && !value.includes(" ")) ||
-    (secret.type !== "api-key" &&
-      (secret.type !== "oauth" || !Number.isSafeInteger(secret.expiresAt) || secret.expiresAt <= 0))
-  )
-    throw new Error("Invalid credential token set");
-  if (values.some((value) => JSON.stringify(record.binding).includes(value)))
-    throw new Error("Credential metadata must not contain secret bytes");
+  validateSecret(record.secret);
+  assertNoLeak(JSON.stringify(record.binding), record.secret);
+}
+function validateStored(record: StoredCredential): void {
+  if (record.vault === "os") {
+    if (record.secret !== undefined) throw new Error("Invalid credential storage");
+    validateIdentity(record);
+    if (!text(record.revision, 64)) throw new Error("Invalid credential revision");
+  } else if (record.vault === undefined) {
+    validate(record as CredentialRecord);
+  } else throw new Error("Invalid credential storage");
 }
 
-/** Only this file contains secrets; profile bindings contain random credential IDs. */
+/**
+ * Only the OS secret store or this private file contains secrets; profile bindings contain
+ * random credential IDs. With an OS store the file keeps metadata and revisions only.
+ */
 export class CredentialStore {
   readonly path: string;
-  constructor(stateDirectory: string, workspaceDirectory: string) {
+  private readonly backend: SecretBackend | undefined;
+  private readonly baseProtection: CredentialProtection;
+  private readonly scope: string;
+  private readonly secrets = new Map<string, CredentialSecret>();
+  private migrationFailed = false;
+  constructor(
+    stateDirectory: string,
+    workspaceDirectory: string,
+    storage: ResolvedStorage = resolveSecretStorage(),
+  ) {
     this.path = join(
       openPrivateSubdirectory(stateDirectory, workspaceDirectory, "auth"),
       "auth.json",
     );
-    this.records();
+    this.backend = storage.backend;
+    this.baseProtection = storage.protection;
+    this.scope = createHash("sha256").update(this.path).digest("hex").slice(0, 16);
+    this.stored();
+    this.migrate();
+  }
+  /** Where secrets live, with the explicit warning when they are not OS-protected. */
+  get protection(): CredentialProtection {
+    if (!this.migrationFailed) return this.baseProtection;
+    return {
+      storage: this.baseProtection.storage,
+      warning:
+        "Existing credentials could not be moved into the OS secret store and remain in the owner-only file.",
+    };
   }
   records(): CredentialRecord[] {
-    return this.read().credentials;
+    return this.stored().map((record) => this.resolve(record));
   }
   identities(): CredentialIdentity[] {
     return this.read().identities;
+  }
+  private stored(): StoredCredential[] {
+    return this.read().credentials;
   }
   private read(): CredentialFile {
     try {
@@ -100,7 +241,7 @@ export class CredentialStore {
       const ids = new Set<string>();
       const accounts = new Set<string>();
       for (const record of value.credentials) {
-        validate(record);
+        validateStored(record);
         const account = JSON.stringify([record.binding.provider, record.binding.accountId]);
         if (ids.has(record.id) || accounts.has(account)) throw new Error("duplicate");
         ids.add(record.id);
@@ -114,30 +255,93 @@ export class CredentialStore {
       );
     }
   }
-  get(id: string): CredentialRecord {
-    const record = this.records().find((entry) => entry.id === id);
-    if (!record) throw new Error("Credential is logged out or unavailable");
-    return record;
+  private account(id: string, revision: string): string {
+    return `${this.scope}/${id}/${revision}`;
   }
-  private publish(credentials: CredentialRecord[], identities: CredentialIdentity[]): void {
+  private resolve(record: StoredCredential): CredentialRecord {
+    if (record.vault !== "os") return record as CredentialRecord;
+    const key = `${record.id}:${record.revision}`;
+    let secret = this.secrets.get(key);
+    if (secret === undefined) {
+      if (this.backend === undefined)
+        throw new Error("Credential is held by an OS secret store that is unavailable");
+      const encoded = this.backend.read(this.account(record.id, record.revision));
+      if (encoded === undefined) throw new Error("Credential is missing from the OS secret store");
+      try {
+        secret = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as CredentialSecret;
+        validateSecret(secret);
+      } catch {
+        throw new Error("Credential in the OS secret store is unreadable");
+      }
+      assertNoLeak(JSON.stringify(record.binding), secret);
+      this.secrets.set(key, secret);
+    }
+    const { vault: _vault, ...identity } = record;
+    return { ...identity, secret };
+  }
+  /** Move the secret into the OS store when one exists; otherwise keep it inline. */
+  private externalize(record: CredentialRecord): StoredCredential {
+    if (this.backend === undefined) return record;
+    this.backend.write(
+      this.account(record.id, record.revision),
+      Buffer.from(JSON.stringify(record.secret), "utf8").toString("base64url"),
+    );
+    this.secrets.set(`${record.id}:${record.revision}`, record.secret);
+    const { secret: _secret, ...rest } = record;
+    return { ...rest, vault: "os" };
+  }
+  private discard(record: StoredCredential | undefined): void {
+    if (record?.vault !== "os" || this.backend === undefined) return;
+    this.secrets.delete(`${record.id}:${record.revision}`);
+    this.backend.remove(this.account(record.id, record.revision));
+  }
+  private migrate(): void {
+    if (this.backend === undefined || !this.stored().some((record) => record.vault !== "os"))
+      return;
+    try {
+      withPrivateFileLock(this.path, () => {
+        const file = this.read();
+        const next = file.credentials.map((record) =>
+          record.vault === "os" ? record : this.externalize(record as CredentialRecord),
+        );
+        this.publish(next, file.identities);
+      });
+    } catch {
+      this.migrationFailed = true;
+    }
+  }
+  get(id: string): CredentialRecord {
+    const record = this.stored().find((entry) => entry.id === id);
+    if (!record) throw new Error("Credential is logged out or unavailable");
+    return this.resolve(record);
+  }
+  private publish(credentials: StoredCredential[], identities: CredentialIdentity[]): void {
     if (credentials.length > 256 || identities.length > 4096)
       throw new Error("Credential file capacity exceeded");
     const metadata = JSON.stringify(identities);
     for (const record of credentials) {
-      validate(record);
-      const values =
-        record.secret.type === "api-key"
-          ? [record.secret.apiKey]
-          : [record.secret.accessToken, record.secret.refreshToken];
-      if (
-        values.some(
-          (value) =>
-            metadata.includes(value) || metadata.includes(JSON.stringify(value).slice(1, -1)),
-        )
-      )
-        throw new Error("Credential metadata must not contain secret bytes");
+      validateStored(record);
+      if (record.secret !== undefined) assertNoLeak(metadata, record.secret);
     }
     writePrivateJsonAtomic(this.path, { version: 1, credentials, identities }, MAX_BYTES);
+  }
+  private replace(
+    file: CredentialFile,
+    next: StoredCredential[],
+    created: StoredCredential | undefined,
+    dropped: StoredCredential | undefined,
+  ): void {
+    try {
+      this.publish(next, file.identities);
+    } catch (error) {
+      try {
+        this.discard(created);
+      } catch {
+        // The original publish failure is the actionable error.
+      }
+      throw error;
+    }
+    this.discard(dropped);
   }
   save(binding: CredentialBinding, secret: CredentialSecret): CredentialRecord {
     return withPrivateFileLock(this.path, () => {
@@ -155,12 +359,17 @@ export class CredentialStore {
         secret,
       };
       validate(record);
-      const next = records.filter((entry) => entry.id !== record.id);
-      next.push(record);
       const identity = { id: record.id, binding: record.binding };
       if (!file.identities.some((entry) => JSON.stringify(entry) === JSON.stringify(identity)))
         file.identities.push(identity);
-      this.publish(next, file.identities);
+      assertNoLeak(JSON.stringify(file.identities), secret);
+      const stored = this.externalize(record);
+      this.replace(
+        file,
+        [...records.filter((entry) => entry.id !== record.id), stored],
+        stored,
+        previous,
+      );
       return record;
     });
   }
@@ -170,11 +379,20 @@ export class CredentialStore {
       const records = file.credentials;
       const previous = records.find((record) => record.id === id && record.revision === revision);
       if (!previous) throw new Error("Credential changed during refresh; login again");
-      const record = { ...previous, revision: randomUUID(), secret };
+      const record: CredentialRecord = {
+        id: previous.id,
+        binding: previous.binding,
+        revision: randomUUID(),
+        secret,
+      };
       validate(record);
-      this.publish(
-        records.map((entry) => (entry.id === id ? record : entry)),
-        file.identities,
+      assertNoLeak(JSON.stringify(file.identities), secret);
+      const stored = this.externalize(record);
+      this.replace(
+        file,
+        records.map((entry) => (entry.id === id ? stored : entry)),
+        stored,
+        previous,
       );
       return record;
     });
@@ -182,10 +400,12 @@ export class CredentialStore {
   logout(id: string): void {
     withPrivateFileLock(this.path, () => {
       const file = this.read();
+      const dropped = file.credentials.find((record) => record.id === id);
       this.publish(
         file.credentials.filter((record) => record.id !== id),
         file.identities,
       );
+      this.discard(dropped);
     });
   }
 }

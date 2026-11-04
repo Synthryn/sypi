@@ -6673,6 +6673,12 @@ export async function startPrivateRuntimeApplication(
             return response(call, {
               accounts: accounts.auth.accounts(),
               providers: API_KEY_PROVIDERS,
+              storage: {
+                kind: accounts.auth.store.protection.storage,
+                ...(accounts.auth.store.protection.warning === undefined
+                  ? {}
+                  : { warning: accounts.auth.store.protection.warning }),
+              },
               ...(challenge ? { challenge } : {}),
             });
           } catch {

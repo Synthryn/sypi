@@ -22,6 +22,8 @@ export interface ProviderAuthResult {
   accounts: ProviderAccountStatus[];
   providers: readonly string[];
   challenge?: { loginId: string; url: string; callbackListening: boolean };
+  /** Where secrets live; `warning` is present exactly when no OS secret store protects them. */
+  storage?: { kind: "macos-keychain" | "libsecret" | "file"; warning?: string };
 }
 export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -85,6 +87,13 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
     )
   )
     throw new Error("Invalid account status");
+  if (
+    result.storage !== undefined &&
+    (!["macos-keychain", "libsecret", "file"].includes(result.storage.kind) ||
+      (result.storage.warning !== undefined &&
+        (typeof result.storage.warning !== "string" || result.storage.warning.length > 1024)))
+  )
+    throw new Error("Invalid credential storage status");
   if (
     result.challenge &&
     (typeof result.challenge.loginId !== "string" ||

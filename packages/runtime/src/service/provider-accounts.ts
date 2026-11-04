@@ -15,6 +15,8 @@ import {
   type CredentialBinding,
   type CredentialIdentity,
   type CredentialRecord,
+  bearerToken,
+  secretValues,
 } from "../providers/credentials.ts";
 
 export const API_KEY_PROVIDERS = [
@@ -111,11 +113,7 @@ export class ProviderAccounts {
     const marker = `sypi-transport-${id}-${randomUUID()}`;
     const secrets = new Set<string>();
     const remember = (credential: CredentialRecord) => {
-      const values =
-        credential.secret.type === "api-key"
-          ? [credential.secret.apiKey]
-          : [credential.secret.accessToken, credential.secret.refreshToken];
-      for (const secret of values) {
+      for (const secret of secretValues(credential.secret)) {
         secrets.add(secret);
         secrets.add(JSON.stringify(secret).slice(1, -1));
       }
@@ -142,16 +140,13 @@ export class ProviderAccounts {
     let subscriptionUsage: SubscriptionUsage | undefined;
     const transport: typeof fetch = async (input, init) => {
       const captured = await this.auth.credential(id);
-      const token =
-        captured.secret.type === "api-key" ? captured.secret.apiKey : captured.secret.accessToken;
+      const token = bearerToken(captured.secret);
+      if (token === undefined) throw new Error("Credential type is not supported by this provider");
       const send = async (credential: CredentialRecord) => {
         remember(credential);
         if (this.auth.store.get(id).revision !== credential.revision)
           throw new Error("Credential changed before provider send; request refused");
-        const secret =
-          credential.secret.type === "api-key"
-            ? credential.secret.apiKey
-            : credential.secret.accessToken;
+        const secret = bearerToken(credential.secret) ?? token;
         const headers = new Headers(init?.headers);
         for (const [key, value] of headers)
           if (value.includes(marker)) headers.set(key, value.replaceAll(marker, secret));

@@ -233,7 +233,7 @@ export class ProviderAuth {
   }
   async credential(id: string, rejectedToken?: string): Promise<CredentialRecord> {
     const record = this.store.get(id);
-    if (record.secret.type === "api-key") return record;
+    if (record.secret.type !== "oauth") return record;
     if (rejectedToken !== undefined && record.secret.accessToken !== rejectedToken) return record;
     if (rejectedToken === undefined && record.secret.expiresAt > this.clock() + 60_000)
       return record;

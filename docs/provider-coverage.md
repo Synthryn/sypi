@@ -62,13 +62,27 @@ Account status labels **subscription** versus **API billing**. **Logout** remove
 the stored credential and prevents further sends, including frozen bindings;
 it does not undo an already sent provider request or revoke the vendor account.
 
-Credentials live only in `<runtime-home>/auth/auth.json`: owner-owned JSON mode
-`0600`, inside owner-only `0700` directories, published with atomic rename.
-This is **file-permission protection only**, not encryption or a keychain;
-the same OS user, administrators and backups may read it. Protect the runtime
-home and backups accordingly. Wrong ownership, symlinks and public permissions
-are refused, never silently repaired. Atomic publication is not a power-loss
-durability promise. Profiles contain random credential IDs, not keys/tokens.
+Secret bytes live in the OS secret store when one is usable: the macOS login
+Keychain (`security`, service `sypi-credentials`; values are split into
+sub-4 KB items because `security -i` truncates longer lines) or the Linux
+Secret Service (`secret-tool`/libsecret). Secrets never enter command argv.
+`<runtime-home>/auth/auth.json` (owner-owned, mode `0600`, inside `0700`
+directories, atomic rename) then keeps only metadata, revisions and a `vault`
+marker. Availability is proven by a write/read/delete probe at startup, because
+a locked or non-interactive keychain (SSH, CI) still answers reads.
+When no store is usable (headless Linux, locked keychain, other platforms)
+SyPi falls back to the same file holding the secrets inline and reports an
+explicit warning (`storage.warning` in the login result, shown in the login view):
+that mode is **file-permission protection only**, not encryption; the same OS
+user, administrators and backups may read it. Existing inline credentials move
+into the OS store on the next start where one is available; a failed move keeps
+them in the file and keeps warning. `SYPI_CREDENTIAL_STORE=auto|file|keychain`
+overrides selection (`keychain` refuses to fall back). A runtime write failure
+of an available OS store fails the login; it never silently downgrades to the
+file. Wrong ownership, symlinks and public permissions of the file are refused,
+never silently repaired. Atomic publication is not a power-loss durability
+promise; an interrupted rotation can leave one orphaned, unreferenced OS-store
+item. Profiles contain random credential IDs, not keys/tokens.
 Profile export excludes authentication references. Journals and ordinary logs
 do not receive token sets, login codes or API keys. CLI environment-key bindings
 remain memory-only and are not copied into this file.
