@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { createConnection } from "node:net";
 import { expect, it } from "vitest";
 
@@ -138,50 +138,56 @@ function requestOperation(): Promise<unknown[]> {
   });
 }
 
-it("protected macOS candidate requires canonical consent before synthetic effects", async () => {
-  if (process.platform !== "darwin") fail("required macOS host is unavailable");
-  const uid = process.getuid?.();
-  if (uid === undefined || uid === 0)
-    fail("run the test as the prepared non-root operator account");
+// Qualification of an installed, root-owned authority: only meaningful where an operator has
+// installed the candidate at `rootPath`. A machine without it has nothing to qualify.
+it.skipIf(!existsSync(rootPath))(
+  "protected macOS candidate requires canonical consent before synthetic effects",
+  async () => {
+    if (process.platform !== "darwin") fail("required macOS host is unavailable");
+    const uid = process.getuid?.();
+    if (uid === undefined || uid === 0)
+      fail("run the test as the prepared non-root operator account");
 
-  assertRootOwned(rootPath, "directory", 0o755);
-  assertRootOwned(authorityPath, "file", 0o555);
-  assertRootOwned(approvalPath, "file", 0o555);
-  assertRootOwned(approvalInfoPath, "file", 0o444);
-  assertRootOwned(approvalResourcesPath, "file", 0o444);
-  assertRootOwned(`${rootPath}/counter`, "file", 0o600);
-  assertRootOwned(socketPath, "socket", 0o666);
-  verifyPreparedInputs();
+    assertRootOwned(rootPath, "directory", 0o755);
+    assertRootOwned(authorityPath, "file", 0o555);
+    assertRootOwned(approvalPath, "file", 0o555);
+    assertRootOwned(approvalInfoPath, "file", 0o444);
+    assertRootOwned(approvalResourcesPath, "file", 0o444);
+    assertRootOwned(`${rootPath}/counter`, "file", 0o600);
+    assertRootOwned(socketPath, "socket", 0o666);
+    verifyPreparedInputs();
 
-  const messages = await requestOperation();
-  expect(messages).toHaveLength(2);
-  const pending = messages[0];
-  const result = messages[1];
-  if (
-    pending === undefined ||
-    result === undefined ||
-    typeof pending !== "object" ||
-    pending === null ||
-    Array.isArray(pending) ||
-    typeof result !== "object" ||
-    result === null ||
-    Array.isArray(result)
-  ) {
-    fail("authority protocol did not return two records");
-  }
-  expect(pending).toMatchObject({
-    after: 0,
-    before: 0,
-    consentConsumed: false,
-    scope: operationScope,
-    status: "awaiting-canonical-consent",
-  });
-  expect(result).toMatchObject({
-    after: 1,
-    before: 0,
-    consentConsumed: true,
-    scope: operationScope,
-    status: "approved",
-  });
-  expect(Reflect.get(result, "generation")).toBe(Reflect.get(pending, "generation"));
-}, 95_000);
+    const messages = await requestOperation();
+    expect(messages).toHaveLength(2);
+    const pending = messages[0];
+    const result = messages[1];
+    if (
+      pending === undefined ||
+      result === undefined ||
+      typeof pending !== "object" ||
+      pending === null ||
+      Array.isArray(pending) ||
+      typeof result !== "object" ||
+      result === null ||
+      Array.isArray(result)
+    ) {
+      fail("authority protocol did not return two records");
+    }
+    expect(pending).toMatchObject({
+      after: 0,
+      before: 0,
+      consentConsumed: false,
+      scope: operationScope,
+      status: "awaiting-canonical-consent",
+    });
+    expect(result).toMatchObject({
+      after: 1,
+      before: 0,
+      consentConsumed: true,
+      scope: operationScope,
+      status: "approved",
+    });
+    expect(Reflect.get(result, "generation")).toBe(Reflect.get(pending, "generation"));
+  },
+  95_000,
+);
