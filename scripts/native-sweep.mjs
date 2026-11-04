@@ -515,6 +515,7 @@ async function main() {
     `native-sweep: ${files.length} files in ${queue.length} units, ${workers} workers, ${options.timeout}s per-unit timeout`,
   );
   const results = await runPass(queue, options.jobs, "");
+  const firstPassWall = Date.now() - started;
   // Most failures under full parallelism are test deadlines that load pushed past; a failure that
   // survives a quieter second pass is real. The first failure stays in the log and the table.
   const flaky = [];
@@ -590,7 +591,7 @@ async function main() {
     }
   }
   console.log(
-    `\nnative-sweep: ${passedFiles}/${files.length} files passed (${flaky.length} units only on retry); ${results.reduce((sum, r) => sum + r.ran, 0)} cases run in the final attempts; wall ${formatSeconds(wall)} (sum of final attempts ${formatSeconds(results.reduce((sum, r) => sum + r.duration, 0))})`,
+    `\nnative-sweep: ${passedFiles}/${files.length} files passed (${flaky.length} units only on retry); ${results.reduce((sum, r) => sum + r.ran, 0)} cases run in the final attempts; wall ${formatSeconds(wall)}, first pass ${formatSeconds(firstPassWall)} (sum of final attempts ${formatSeconds(results.reduce((sum, r) => sum + r.duration, 0))})`,
   );
   process.exit(failed.length > 0 || results.length < queue.length ? 1 : 0);
 }

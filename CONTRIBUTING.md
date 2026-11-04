@@ -215,6 +215,23 @@ selecting one exact test name. Do not use Vitest's `--import node` path. See
 [`tests/consumer/README.md`](tests/consumer/README.md) for the public consumer
 fixture's exact route and artifact limits.
 
+### Local native sweep
+
+`npm run test:native` (`scripts/native-sweep.mjs`) emits every `*.native-test.*`
+file the way CI's native lane does and runs them in parallel on a Mac: one
+`node --test` process per file (or per shard), each with its own `HOME` and a
+short `TMPDIR` (`/tmp/s<worker>`, so private runtime sockets stay under macOS's
+103-byte limit). Workers default to performance cores minus two (`--jobs N`);
+`--timeout SECONDS` bounds each process; positional arguments filter by source
+path. Run `npm ci` and `npm run build` first; official plugin archives for the
+package-install tests are built on demand. Files whose recorded case timings
+(`scripts/native-sweep-history.json`, refreshed in `.cache/`) exceed
+`--shard-over` seconds are split into exact-case shards plus one catch-all
+shard. A unit that fails is rerun once on two workers (`--retries`,
+`--retry-jobs`); passing only on retry is reported as flaky, not hidden. Logs
+land in `.cache/native-sweep/`. Only one sweep runs per machine at a time. The
+sweep is local evidence; CI keeps its single-case shards.
+
 `tests/platform/` contains host- and artifact-specific synthetic probes. Use
 the selected case with its prepared host and reviewed input closure; an
 unavailable host or probe is not a pass. These proofs do not establish a
