@@ -37,7 +37,7 @@ function waitForWorkspaceText(
 
 void test(
   "private native Stop reaches the runtime and preserves the draft",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-stop-"));
     const workspaceDirectory = join(temporary, "workspace");

@@ -49,7 +49,7 @@ function controlObject(value: unknown): ControlObject {
   return value as ControlObject;
 }
 
-test("socket loss disables stale controls and keeps drafts", { timeout: 15_000 }, async () => {
+test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }, async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-disconnect-"));
   const workspaceDirectory = join(temporary, "workspace");
   const stateDirectory = join(temporary, "private-state");

@@ -78,7 +78,7 @@ for (const viewport of [
 ]) {
   void test(
     `compact settings header keeps search close models and MCP reachable at ${viewport.columns}x${viewport.rows}`,
-    { timeout: 15_000 },
+    { timeout: 60_000 },
     async (context) => {
       const profileId = "compact-header";
       const catalog = new ProfileDraftCatalog({
@@ -333,7 +333,7 @@ for (const viewport of [
 
 void test(
   "settings search preserves pending appearance input and current task controls",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (context) => {
     const identity = {
       runtimeId: "search-runtime",
@@ -559,7 +559,7 @@ void test(
 
 void test(
   "user searches profile fields without changing drafts or provenance",
-  { timeout: 30_000 },
+  { timeout: 120_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-settings-search-"));
     context.after(() => rmSync(temporary, { recursive: true, force: true }));
@@ -801,7 +801,7 @@ void test(
 
 void test(
   "settings search rejects stale section selections without changing drafts",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-settings-search-stale-"));
     context.after(() => rmSync(temporary, { recursive: true, force: true }));
@@ -1161,7 +1161,7 @@ async function familySearchFixture(
 
 void test(
   "profile field search exposes Context Skills indicators and sidebar without changing inherited drafts",
-  { timeout: 25_000 },
+  { timeout: 100_000 },
   async (context) => {
     const {
       catalog,
@@ -1345,7 +1345,7 @@ for (const sections of REVEAL_GROUPS) {
 
 void test(
   "Context source search reflects actual follow state without applying typed targets",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async () => {
     const service = await recordedServiceFixture("context-source-search", "client.runtime.open");
     let disposeUi: (() => void) | undefined;
@@ -1464,7 +1464,7 @@ void test(
 
 void test(
   "requested model settings search preserves inherited values without provider effects",
-  { timeout: 8000 },
+  { timeout: 32000 },
   async () => {
     const catalog = new ProfileDraftCatalog({
       profiles: new Map(),

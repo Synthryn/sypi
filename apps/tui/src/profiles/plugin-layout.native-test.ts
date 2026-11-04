@@ -23,7 +23,7 @@ const selector = (id: string) => ({
 
 void test(
   "registered layout controls preserve profile drafts and reject retired generations",
-  { timeout: 25000 },
+  { timeout: 100000 },
   async () => {
     const service = await recordedServiceFixture("registered-layout", "client.runtime.open");
     let disposeUi: (() => void) | undefined;

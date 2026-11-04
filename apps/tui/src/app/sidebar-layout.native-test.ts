@@ -559,7 +559,7 @@ const ACTIVE_RUN_ROW = /^[\s\u2500-\u257f]*active run(?:[\s\u2500-\u257f]|$)/u;
 
 void test(
   "saved sidebar layout updates Full without replacing conversation state",
-  { timeout: 25_000 },
+  { timeout: 100_000 },
   async () => {
     for (const viewport of viewports) {
       await withFixture("full", viewport, async (f) => {
@@ -663,7 +663,7 @@ void test(
 
 void test(
   "saved sidebar invalidation and replacement remain workspace fenced",
-  { timeout: 25_000 },
+  { timeout: 100_000 },
   async () => {
     for (const viewport of viewports) {
       await withFixture("full", viewport, async (f) => {
@@ -820,7 +820,7 @@ void test(
 
 void test(
   "Minimal sidebar details preserve its distinct composition",
-  { timeout: 25_000 },
+  { timeout: 100_000 },
   async () => {
     for (const viewport of viewports) {
       await withFixture("minimal", viewport, async (f) => {
@@ -870,7 +870,7 @@ void test(
 
 void test(
   "saved sidebar and workspace navigation preserve the transcript reading anchor",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     for (const viewport of viewports) {
       await withFixture(

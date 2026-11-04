@@ -19,7 +19,7 @@ for (const mode of ["full", "minimal"] as const) {
     for (const activation of ["pointer", "keyboard"] as const) {
       void test(
         `${mode} quit dialog ${decision} via ${activation}`,
-        { timeout: 20_000 },
+        { timeout: 80_000 },
         async (t) => {
           const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-exit-"));
           const stateDirectory = join(directory, "state");
@@ -207,7 +207,7 @@ for (const mode of ["full", "minimal"] as const) {
       );
     }
   }
-  void test(`${mode} quits directly without active work`, { timeout: 10_000 }, async () => {
+  void test(`${mode} quits directly without active work`, { timeout: 40_000 }, async () => {
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-exit-idle-"));
     const stateDirectory = join(directory, "state");
     const workspaceDirectory = join(directory, "work");

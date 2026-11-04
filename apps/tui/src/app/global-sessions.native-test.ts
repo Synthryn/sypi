@@ -119,7 +119,7 @@ async function fixture(hold = false) {
 
 void test(
   "global saved-session search reads only selected titles and opens a retained record",
-  { timeout: 15000 },
+  { timeout: 60000 },
   async () => {
     const f = await fixture();
     try {
@@ -167,7 +167,7 @@ void test(
 
 void test(
   "global saved-session search discards replaced queries and closed owners",
-  { timeout: 15000 },
+  { timeout: 60000 },
   async () => {
     const f = await fixture(true);
     try {

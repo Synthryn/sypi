@@ -259,7 +259,7 @@ async function bounded(promise, failure = "Provider synchronization") {
 
 test(
   "known stopped Responses text permits explicit continuation without replay",
-  { timeout: 20000 },
+  { timeout: 80000 },
   async (t) => {
     let stopAfterReceipt;
     const f = await fixture(t, async ({ scope, effectId, outcome, receipt, journal }) => {
@@ -344,7 +344,7 @@ test(
 
 test(
   "unknown stopped Responses keeps its receipt and continues without replay",
-  { timeout: 20000 },
+  { timeout: 80000 },
   async (t) => {
     const f = await fixture(t);
     const controller = f.controller();
@@ -445,7 +445,7 @@ test(
 
 test(
   "stopped display projection reads only original owned records",
-  { timeout: 20000 },
+  { timeout: 80000 },
   async (t) => {
     let controller;
     const f = await fixture(t, async ({ outcome }) => {

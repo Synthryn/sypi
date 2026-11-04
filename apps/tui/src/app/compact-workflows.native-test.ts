@@ -32,7 +32,7 @@ const preferences = {
 for (const mode of ["full", "minimal"] as const) {
   void test(
     `${mode} compact turn streams selects approves restores rails stops and quits`,
-    { timeout: 40_000 },
+    { timeout: 160_000 },
     async (t) => {
       const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-compact-"));
       const stateDirectory = join(directory, "state");

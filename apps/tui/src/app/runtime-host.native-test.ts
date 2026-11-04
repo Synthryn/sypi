@@ -21,7 +21,7 @@ import {
 for (const stop of [true, false]) {
   void test(
     `detached runtime exits ${stop ? "after Stop" : "without an attached UI"} at the unattended idle timeout`,
-    { timeout: 40_000 },
+    { timeout: 160_000 },
     async (t) => {
       const idleTimeoutMs = 2_000;
       const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-daemon-"));

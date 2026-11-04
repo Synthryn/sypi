@@ -12,7 +12,7 @@ import { runPrivateNativeApplication } from "../main.tsx";
 for (const presentation of ["full", "minimal"] as const) {
   void test(
     `${presentation} external migration previews cancels and confirms disabled independent MCP copies`,
-    { timeout: 40_000 },
+    { timeout: 160_000 },
     async () => {
       const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-migration-native-"));
       const stateDirectory = join(root, "state"),

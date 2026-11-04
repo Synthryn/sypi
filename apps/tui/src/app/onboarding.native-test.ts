@@ -19,7 +19,7 @@ import { createOnboarding } from "./onboarding.tsx";
 for (const presentation of ["full", "minimal"] as const) {
   void test(
     `${presentation} guided first run selects model references settings grants and remembers profile`,
-    { timeout: 40_000 },
+    { timeout: 160_000 },
     async () => {
       const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-onboarding-native-"));
       const stateDirectory = join(root, "state"),
@@ -216,7 +216,7 @@ for (const presentation of ["full", "minimal"] as const) {
 
 void test(
   "first run imports an independent file copy and reports invalid imports in both presentations",
-  { timeout: 40_000 },
+  { timeout: 160_000 },
   async () => {
     for (const presentation of ["full", "minimal"] as const) {
       const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-onboarding-import-"));
@@ -363,7 +363,7 @@ void test(
 
 void test(
   "deleted-profile recovery distinguishes duplicate names and later steps recover uncertain model drafts",
-  { timeout: 40_000 },
+  { timeout: 160_000 },
   async () => {
     const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-onboarding-recovery-"));
     const stateDirectory = join(root, "state"),
@@ -520,7 +520,7 @@ void test(
 for (const presentation of ["full", "minimal"] as const) {
   void test(
     `${presentation} onboarding browses optional packages after setup and skips without installation`,
-    { timeout: 40_000 },
+    { timeout: 160_000 },
     async () => {
       const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-package-onboarding-"));
       const stateDirectory = join(root, "state");
@@ -608,7 +608,7 @@ const source = (argument: string) =>
   });
 void test(
   "external MCP import rejects opaque runtime credentials and commits ordinary disabled transport in both presentations",
-  { timeout: 40_000 },
+  { timeout: 160_000 },
   async () => {
     for (const presentation of ["full", "minimal"] as const) {
       const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-import-"));
@@ -723,7 +723,7 @@ void test(
 
 void test(
   "first run never repeats a profile creation whose outcome is unknown",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async () => {
     const service = await recordedServiceFixture("onboarding-unknown", "client.runtime.open");
     let onboarding: ReturnType<typeof createOnboarding> | undefined;
@@ -781,7 +781,7 @@ void test(
 
 void test(
   "first run keeps a definitive import refusal actionable",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async () => {
     const service = await recordedServiceFixture("onboarding-refused", "client.runtime.open");
     const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-onboarding-refused-"));

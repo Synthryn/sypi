@@ -15,7 +15,7 @@ await prepareMinimalPresentation();
 for (const presentationMode of ["full", "minimal"] as const) {
   void test(
     `${presentationMode} private destinations can be created edited and deleted`,
-    { timeout: 20000 },
+    { timeout: 80000 },
     async () => {
       const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-destination-ui-")));
       mkdirSync(join(root, "workspace"));

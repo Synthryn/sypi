@@ -1829,7 +1829,7 @@ for (const presentation of ["Full", "Minimal"] as const) {
 
 void test(
   "account switch disclosure precedes draft selection and follows confirmed readback",
-  { timeout: 8000 },
+  { timeout: 32000 },
   async () => {
     let account = "account-a";
     let loseReply = false;

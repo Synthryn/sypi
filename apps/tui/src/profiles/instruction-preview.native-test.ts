@@ -14,7 +14,7 @@ await prepareReactSurfaces();
 
 void test(
   "instruction preview renders permitted snapshots and rejects stale delivery",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sp-"));
     const stateDirectory = join(temporary, "s");

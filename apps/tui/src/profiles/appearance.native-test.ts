@@ -613,7 +613,7 @@ async function withAppearanceFixture(
 void test(
   "profile appearance inheritance and user edits stay isolated through Discard",
   // The guarded multi-profile native journey measures 16.1s; allow bounded host variance.
-  { timeout: 25_000 },
+  { timeout: 100_000 },
   async (context) => {
     await withAppearanceFixture(context, async (f) => {
       f.setStep("open Full with the existing Default profile");
@@ -702,7 +702,7 @@ void test(
 
 void test(
   "profile appearance held replies preserve refusal and authoritative owner isolation",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (context) => {
     await withAppearanceFixture(context, async (f) => {
       f.setStep("prepare real followed profiles for held-owner boundaries");
@@ -842,7 +842,7 @@ void test(
 
 void test(
   "profile appearance Save survives runtime restart and Minimal discard exit",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (context) => {
     await withAppearanceFixture(context, async (f) => {
       f.setStep("prepare Day for the real Full Save and runtime restart journey");

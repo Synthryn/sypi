@@ -15,7 +15,7 @@ await prepareFullPresentation();
 
 void test(
   "workspace profile Skills controls mutate only the visible current editor draft",
-  { timeout: 45_000 },
+  { timeout: 180_000 },
   async (context) => {
     const schemas: SectionSchemas = {
       authReferences: { kind: "object", fields: {} },

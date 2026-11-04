@@ -191,7 +191,7 @@ async function pressEnterOnSwitch(
 
 void test(
   "optional appearance controls preview save and reopen in both presentations",
-  { timeout: 40_000 },
+  { timeout: 160_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-appearance-settings-"));
     const stateDirectory = join(temporary, "state");

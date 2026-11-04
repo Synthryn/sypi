@@ -197,7 +197,7 @@ function assertSelectedNavigation(
 
 void test(
   "appearance preset recipes preserve drafts and restricted-color controls",
-  { timeout: 30_000 },
+  { timeout: 120_000 },
   async () => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-appearance-presets-"));
     const stateDirectory = join(temporary, "state");

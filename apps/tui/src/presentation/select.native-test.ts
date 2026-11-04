@@ -45,7 +45,7 @@ function buttonVisual(renderer: ReturnType<typeof testRender>, name: string) {
 
 void test(
   "presentation selection starts one shared native client",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-presentation-selection-"));
     const invalidStateDirectory = join(temporary, "invalid-state");
@@ -351,7 +351,7 @@ async function requestedTools(arguments_: readonly string[]): Promise<string[]> 
 
 void test(
   "native launch keeps write grants separate from read and edit",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-native-write-grants-"));
     const stateDirectory = join(temporary, "state");

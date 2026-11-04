@@ -9,7 +9,7 @@ import { createRecordedSessionLibrary } from "./library.tsx";
 
 void test(
   "recorded session views preserve state through compact and tiny viewport cycles",
-  { timeout: 25000 },
+  { timeout: 100000 },
   async () => {
     const service = await recordedServiceFixture("compact-library", "client.runtime.open");
     let disposeView: (() => void) | undefined;

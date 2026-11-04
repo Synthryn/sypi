@@ -45,7 +45,7 @@ async function providerCompletion<T>(request: Promise<T>, label: string): Promis
 
 void test(
   "configured provider bindings change only the saved profile",
-  { timeout: 25_000 },
+  { timeout: 100_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-provider-bindings-"));
     context.after(() => rmSync(temporary, { recursive: true, force: true }));

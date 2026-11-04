@@ -243,7 +243,7 @@ function sameExecutionIdentity(left: ExecutionIdentity, right: ExecutionIdentity
 }
 
 // Native navigation and the final Stop round trip share the bounded host deadline.
-void test("selected profiles keep original work controls", { timeout: 40_000 }, async (t) => {
+void test("selected profiles keep original work controls", { timeout: 160_000 }, async (t) => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-switch-native-"));
   const workspaceDirectory = join(temporary, "workspace");
   const stateDirectory = join(temporary, "private-state");

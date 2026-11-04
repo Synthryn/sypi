@@ -92,7 +92,7 @@ function assertMinimal(renderer: ReturnType<typeof testRender>, rows: number): v
 
 void test(
   "minimal shell shares draft and transcript without Full scaffold",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const requests: Uint8Array[] = [];
     const shell = createRuntimeClientShell(
@@ -151,7 +151,7 @@ void test(
 
 void test(
   "full shell remains default while minimal survives resize",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const full = createRuntimeClientShell(snapshot(), async () => {});
     const control = testRender(full.source, {

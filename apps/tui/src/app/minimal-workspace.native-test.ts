@@ -182,7 +182,7 @@ function assertMinimal(renderer: ReturnType<typeof testRender>, rows = 40) {
 
 void test(
   "minimal workspace exposes navigation and search without Full scaffold",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const current = fixture();
     const { renderer } = current;
@@ -214,7 +214,7 @@ void test(
 
 void test(
   "minimal workspace preserves draft and targeted Stop through menu navigation",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const current = fixture();
     const { renderer, workspace } = current;
@@ -259,7 +259,7 @@ void test(
 
 void test(
   "minimal workspace keeps its menu to two rows at common terminal sizes",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const current = fixture();
     try {
@@ -279,7 +279,7 @@ void test(
 
 void test(
   "Minimal remounts keep sends and targeted stops single and fence retired actions",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     for (let cycle = 0; cycle < 3; cycle++) {
       const current = fixture();

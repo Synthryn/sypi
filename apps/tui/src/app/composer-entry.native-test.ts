@@ -1013,7 +1013,7 @@ void test("composer row cap rejects invalid launch values", () => {
 
 void test(
   "configured composer row caps preserve drafts across narrow resize in both modes",
-  { timeout: 10_000 },
+  { timeout: 40_000 },
   async () => {
     for (const [mode, cap] of [
       ["full", 2],

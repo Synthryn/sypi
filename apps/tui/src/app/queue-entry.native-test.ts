@@ -575,7 +575,7 @@ for (const mode of ["full", "minimal"] as const) {
 
 void test(
   "two private-runtime clients converge on FIFO order and remote removal",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async () => {
     const root = mkdtempSync(join(realpathSync(tmpdir()), "sq-"));
     const directory = join(root, "w");

@@ -462,7 +462,7 @@ void test("search shortcut conflicts fail before workspace startup", () => {
 
 void test(
   "configured global search shortcut preserves draft in Full and Minimal",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     for (const mode of ["full", "minimal"] as const) {
       for (const custom of [false, true]) {

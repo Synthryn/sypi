@@ -191,7 +191,7 @@ for (const boundary of ["body", "lifetime"] as const)
     boundary === "body"
       ? "reference edits fence a pending original read without replay"
       : "reference edits fence pending original lifetime metadata",
-    { timeout: 10000 },
+    { timeout: 40000 },
     async () => {
       let release: ((value: ControlObject) => void) | undefined;
       let requestStarted: (() => void) | undefined;

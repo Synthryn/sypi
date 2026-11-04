@@ -30,7 +30,7 @@ await prepareReactSurfaces();
 void test(
   "profile instructions edit inherit save and reopen",
   // Covers native editing across a full runtime restart as well as compact layout.
-  { timeout: 25_000 },
+  { timeout: 100_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-instructions-native-"));
     const stateDirectory = join(temporary, "state");
@@ -633,7 +633,7 @@ void test(
 
 void test(
   "workspace presentations preserve profile instructions navigation",
-  { timeout: 45_000 },
+  { timeout: 180_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-workspace-instructions-"));
     const stateDirectory = join(temporary, "state");

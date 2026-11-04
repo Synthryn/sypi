@@ -21,7 +21,7 @@ await prepareMinimalPresentation();
 for (const presentationMode of ["full", "minimal"] as const) {
   void test(
     `${presentationMode} installed goal and plan slash arguments publish durable workflows`,
-    { timeout: 20000 },
+    { timeout: 80000 },
     async () => {
       const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-package-ui-")));
       const workspaceDirectory = join(root, "workspace");

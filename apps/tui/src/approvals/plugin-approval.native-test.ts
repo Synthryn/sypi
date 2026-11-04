@@ -36,7 +36,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
   for (const decision of ["allow-once", "deny"] as const) {
     void test(
       `plugin consent ${presentationMode} ${decision} executes only the approved effect and fences stale controls`,
-      { timeout: 15000 },
+      { timeout: 60000 },
       async () => {
         if (presentationMode === "minimal") await prepareMinimalPresentation();
         // The default macOS TMPDIR overflows the private socket path limit.

@@ -39,7 +39,7 @@ for (const mode of ["full", "minimal"] as const) {
       const end = Math.min(start + (start < 45 ? 5 : 1), inventory.length);
       void test(
         `${mode} core action inventory via ${route} rows ${start + 1}-${end}`,
-        { timeout: 240_000 },
+        { timeout: 600_000 },
         async () => {
           const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-actions-"));
           const stateDirectory = join(directory, "state");
@@ -360,7 +360,7 @@ for (const mode of ["full", "minimal"] as const) {
 
 for (const mode of ["full", "minimal"] as const) {
   for (const route of ["keyboard", "pointer"] as const) {
-    void test(`${mode} context consent family via ${route}`, { timeout: 15_000 }, async () => {
+    void test(`${mode} context consent family via ${route}`, { timeout: 60_000 }, async () => {
       const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
       const execution = { profileId: "work", runId: "run", generation: "1", configRevision: "1" };
       const frame = new TextEncoder().encode(

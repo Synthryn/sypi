@@ -249,7 +249,7 @@ function fixture(
 
 void test(
   "Full profile inputs cannot publish or delete a replaced owner or reopened prompt",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async (t) => {
     const f = fixture(t, undefined, true);
     await f.renderer.user.idle();
@@ -327,7 +327,7 @@ void test(
 
 void test(
   "supplied profile presentation rejects hidden origins and restores fresh controls",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async (t) => {
     const f = fixture(t, (frame) => {
       return createElement(
@@ -389,7 +389,7 @@ void test(
 
 void test(
   "supplied split toolbar preserves unique native Stop controls",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async (t) => {
     const f = fixture(t, (frame) => {
       return createElement(

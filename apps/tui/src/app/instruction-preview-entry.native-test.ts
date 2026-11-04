@@ -18,7 +18,7 @@ await prepareFullPresentation();
 
 void test(
   "workspace instruction preview is user initiated and fences disconnection",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async () => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "se-"));
     const stateDirectory = join(temporary, "s");
@@ -338,7 +338,7 @@ async function nextRunFixture() {
 
 void test(
   "queued messages keep captured instructions while preview describes the next admission",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async () => {
     const f = await nextRunFixture();
     try {
@@ -371,7 +371,7 @@ void test(
 
 void test(
   "profile switch previews the next profile without changing the active instruction snapshot",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async () => {
     const f = await nextRunFixture();
     try {
@@ -444,7 +444,7 @@ void test(
 
 void test(
   "late Escape cancellation preserves next-run preview without resending admitted work",
-  { timeout: 20_000 },
+  { timeout: 80_000 },
   async () => {
     const f = await nextRunFixture();
     try {

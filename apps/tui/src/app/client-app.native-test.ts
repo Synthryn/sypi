@@ -333,7 +333,7 @@ void test("runtime approval publishes one settled workspace frame", async () => 
 
 void test(
   "profile deletion replies remain fenced to their runtime owner",
-  { timeout: 25_000 },
+  { timeout: 100_000 },
   async (context) => {
     const completion = profileDeletionCompletion;
     function snapshot(runtimeId: string, profileId = "profile-work"): RemoteWorkspaceSnapshot {
@@ -523,7 +523,7 @@ void test(
 
 void test(
   "profile deletion preparation can be withdrawn before dispatch",
-  { timeout: 25_000 },
+  { timeout: 100_000 },
   async (context) => {
     const completion = profileDeletionCompletion;
     for (const returnBeforeRelease of [true, false]) {

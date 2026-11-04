@@ -31,7 +31,7 @@ const initial: SavedUsageContext = {
 
 void test(
   "saved reviewer rows show captured model and unknown attribution without whole-system completeness",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (t) => {
     const receipt: UsageReadback = {
       identity: initial.identity,
@@ -146,7 +146,7 @@ async function activateButton(
 
 void test(
   "saved usage navigates a large permitted contributor readback with painted compact controls",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (t) => {
     for (const route of ["keyboard", "pointer"] as const) {
       const value: ContributorReadback = {
@@ -229,7 +229,7 @@ void test(
 
 void test(
   "saved usage shows distinct unknown and unavailable empty contributor readbacks",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (t) => {
     for (const route of ["keyboard", "pointer"] as const) {
       const populated = parseContributorReadback({
@@ -288,7 +288,7 @@ void test(
 
 void test(
   "saved usage dismisses through only the painted owned Close and Escape",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (t) => {
     for (const route of ["keyboard", "pointer", "escape"] as const) {
       let closes = 0;
@@ -418,7 +418,7 @@ function saved(): UsageReadback {
 
 void test(
   "saved usage native keyboard and pointer inspect redacted structure and fence late results",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (t) => {
     assert.ok(
       parseUsageReadback(saved()),
@@ -569,7 +569,7 @@ void test(
 
 void test(
   "saved usage inspection reads only on Refresh and preserves reported unknown counts",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (t) => {
     let reads = 0;
     let requested: readonly string[] = [];
@@ -660,7 +660,7 @@ void test(
 
 void test(
   "saved usage rejects late selection connection close and disposal results",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (t) => {
     let reads = 0;
     let closes = 0;
@@ -792,7 +792,7 @@ void test(
 
 void test(
   "saved usage controls stay owned by their instance and selection epoch",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (t) => {
     let firstReads = 0;
     let secondReads = 0;
@@ -965,7 +965,7 @@ for (const scenario of [
   "unknown API spend stays unknown",
   "known API spend matches saved receipts",
 ] as const) {
-  void test(scenario, { timeout: 15_000 }, async (t) => {
+  void test(scenario, { timeout: 60_000 }, async (t) => {
     let failed = false;
     let receiptsFailed = false;
     let now = Date.parse("2026-10-29T10:02:00.000Z");

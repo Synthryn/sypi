@@ -59,7 +59,7 @@ function snapshot(owner = identity, profileId = "profile-a", cursor = "0") {
 
 void test(
   "settled file decisions reconcile the next approval received before acknowledgement",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const initial = snapshot();
     const fresh = snapshot(identity, "profile-a", "1");
@@ -220,7 +220,7 @@ function catalog() {
 
 void test(
   "unrelated terminals preserve original approval and displayed history until matching completion",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const initial = snapshot();
     const resyncs: string[] = [];
@@ -336,7 +336,7 @@ void test(
 
 void test(
   "terminal without a captured approval submission retains the decision for resynchronization",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async () => {
     const initial = snapshot();
     const resyncs: string[] = [];

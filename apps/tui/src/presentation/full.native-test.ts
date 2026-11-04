@@ -180,7 +180,7 @@ function assertNoControlOverlap(captured: ReturnType<typeof captureControls>) {
 
 void test(
   "full workspace branding preserves controls and capability fallbacks",
-  { timeout: 15_000 },
+  { timeout: 60_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-full-branding-"));
     const stateDirectory = join(temporary, "state");

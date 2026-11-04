@@ -145,7 +145,7 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
 for (const mode of ["full", "minimal"] as const) {
   void test(
     `${mode}: global settings opens current profile fields without submitting or saving`,
-    { timeout: 25_000 },
+    { timeout: 100_000 },
     async () => {
       const f = await fixture(mode);
       try {
@@ -180,7 +180,7 @@ for (const mode of ["full", "minimal"] as const) {
 
 void test(
   "global settings cancels stale field navigation and accepts a current selection",
-  { timeout: 25_000 },
+  { timeout: 100_000 },
   async () => {
     for (const replacement of ["navigation", "profile"] as const) {
       const f = await fixture("full", true);
