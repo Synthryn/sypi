@@ -1,6 +1,6 @@
 // Explicit contributor command: arm the versioned hooks in scripts/git-hooks.
 // Keep this out of npm lifecycle hooks, which can run during installs.
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { chmodSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -12,14 +12,31 @@ const HOOKS = ["pre-commit", "commit-msg"];
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const yes = process.argv.includes("--yes");
-const ci = process.env.CI !== undefined && process.env.CI !== "" && process.env.CI !== "false";
 
 const git = (...args) =>
-  execFileSync("git", args, {
+  spawnSync("git", args, {
     cwd: root,
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  }).trim();
+    env: { ...process.env, LC_ALL: "C" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+function must(result, what) {
+  if (result.error || result.status !== 0) {
+    throw new Error(
+      `git-hooks: ${what} failed: ${result.error?.message ?? result.stderr.trim() ?? result.status}`,
+    );
+  }
+  return result.stdout.replace(/\n$/u, "");
+}
+
+// `git config --get` exits 1 only for an absent key; any other failure is a real error.
+// An explicitly empty value is a present setting, distinct from absence.
+function readConfig(...scope) {
+  const result = git("config", ...scope, "--get", "core.hooksPath");
+  if (!result.error && result.status === 1) return undefined;
+  return must(result, "reading core.hooksPath");
+}
 
 async function confirm(question) {
   const readline = createInterface({ input: process.stdin, output: process.stdout });
@@ -31,43 +48,44 @@ async function confirm(question) {
   }
 }
 
-let current;
-try {
-  git("rev-parse", "--git-dir");
-  try {
-    current = git("config", "--local", "--get", "core.hooksPath");
-  } catch {
-    current = "";
-  }
-} catch {
+const probe = git("rev-parse", "--git-dir");
+if (probe.error?.code === "ENOENT" || /not a git repository/u.test(probe.stderr ?? "")) {
   // Not a git checkout: installed as a dependency or from a tarball. Nothing to arm.
   process.exit(0);
 }
+must(probe, "locating the git directory");
 
-if (current !== HOOKS_PATH) {
-  const from = current === "" ? "unset" : current;
-  if (current !== "") {
+// The effective value includes inherited global/system config; the local value is
+// kept separately so a failed write restores only local state.
+const effective = readConfig();
+const local = readConfig("--local");
+
+if (effective !== HOOKS_PATH) {
+  const from =
+    effective === undefined ? "unset" : effective === "" ? "empty (hooks disabled)" : effective;
+  if (effective !== undefined) {
     console.warn(`git-hooks: core.hooksPath is ${from}, not ${HOOKS_PATH}`);
+    // CI or other environment presence is not consent: only --yes or a person at a terminal.
     const proceed =
-      ci ||
       yes ||
-      (process.stdin.isTTY && (await confirm(`git-hooks: switch to ${HOOKS_PATH}? [y/N] `)));
+      (process.stdin.isTTY === true &&
+        (await confirm(`git-hooks: switch to ${HOOKS_PATH}? [y/N] `)));
     if (!proceed) {
       console.log("git-hooks: leaving core.hooksPath unchanged");
       process.exit(0);
     }
   }
-  try {
-    git("config", "--local", "core.hooksPath", HOOKS_PATH);
-  } catch (error) {
-    // Restore the previous setting before surfacing the write failure.
-    try {
-      if (current === "") git("config", "--local", "--unset", "core.hooksPath");
-      else git("config", "--local", "core.hooksPath", current);
-    } catch {
-      // Best-effort restore; the write failure is what gets reported.
+  const write = git("config", "--local", "core.hooksPath", HOOKS_PATH);
+  if (write.error || write.status !== 0) {
+    // Restore only what the local scope held; never copy an inherited value into it.
+    const restore =
+      local === undefined
+        ? git("config", "--local", "--unset-all", "core.hooksPath")
+        : git("config", "--local", "core.hooksPath", local);
+    if (restore.error || (restore.status !== 0 && !(local === undefined && restore.status === 5))) {
+      console.error("git-hooks: could not restore the previous local core.hooksPath");
     }
-    throw error;
+    must(write, "writing core.hooksPath");
   }
   console.log(`git-hooks: core.hooksPath ${HOOKS_PATH} (was ${from})`);
 }
