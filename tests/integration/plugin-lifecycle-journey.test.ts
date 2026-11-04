@@ -82,22 +82,17 @@ it("preserves admitted generation and late state through update, profile switch 
       new URL("../fixtures/protocol-peer/live-peer.mjs", import.meta.url),
       "utf8",
     );
-    const fsImport = 'import { readFileSync, writeFileSync, watch, existsSync } from "node:fs";';
+    const fsImport = 'import { readFileSync, writeFileSync, existsSync } from "node:fs";';
     if (!fixtureSource.includes(fsImport))
       throw new Error("Lifecycle fixture filesystem import anchor changed");
     const peerSource = fixtureSource
       .replace(
         fsImport,
-        'import { readFileSync, writeFileSync, renameSync, watch, existsSync } from "node:fs";',
+        'import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";',
       )
       .replace(
         "await barrier.released;",
-        `const { promise, resolve } = Promise.withResolvers();
-      const watcher = watch(${JSON.stringify(root)}, () => {
-        if (existsSync(${JSON.stringify(releasePath)})) { watcher.close(); resolve(); }
-      });
-      if (existsSync(${JSON.stringify(releasePath)})) { watcher.close(); resolve(); }
-      await promise;`,
+        `while (!existsSync(${JSON.stringify(releasePath)})) await new Promise((resolve) => setTimeout(resolve, 25));`,
       )
       .replace(
         'const reply = (request, result) => send({ jsonrpc: "2.0", id: request.id, result });',
@@ -251,10 +246,14 @@ it("preserves admitted generation and late state through update, profile switch 
       const watcher = watch(root, () => {
         if (existsSync(path)) resolve();
       });
+      // fs.watch can drop events under heavy host load; the outcome file is the authority.
+      const poll = setInterval(() => {
+        if (existsSync(path)) resolve();
+      }, 25);
       // Only a failure ceiling: the real child-process acknowledgement resolves this immediately.
       const timer = setTimeout(
         () => reject(new Error(`Invocation ${invocationId} did not complete`)),
-        4000,
+        10000,
       );
       if (existsSync(path)) resolve();
       try {
@@ -262,6 +261,7 @@ it("preserves admitted generation and late state through update, profile switch 
         return object(JSON.parse(readFileSync(path, "utf8")));
       } finally {
         clearTimeout(timer);
+        clearInterval(poll);
         watcher.close();
       }
     };

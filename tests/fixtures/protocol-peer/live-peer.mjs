@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, watch, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { spawn, execFileSync } from "node:child_process";
 const mode = process.argv[2] ?? "echo";
@@ -21,19 +21,9 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
     const directory = context.directories[0]?.path;
     if (!directory) throw new Error("migration synchronization directory missing");
     const release = `${directory}/migration-release`;
-    await new Promise((resolve) => {
-      const watcher = watch(directory, () => {
-        if (existsSync(release)) {
-          watcher.close();
-          resolve();
-        }
-      });
-      writeFileSync(`${directory}/migration-ready`, "ready");
-      if (existsSync(release)) {
-        watcher.close();
-        resolve();
-      }
-    });
+    writeFileSync(`${directory}/migration-ready`, "ready");
+    // Poll: fs.watch can drop events under heavy host load; the release file is the authority.
+    while (!existsSync(release)) await new Promise((resolve) => setTimeout(resolve, 25));
   }
 } else if (mode === "runtime-parent") {
   const { startOwnedSession } =

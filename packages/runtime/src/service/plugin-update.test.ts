@@ -820,6 +820,10 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
           const watcher = watch(directory, () => {
             if (existsSync(join(directory, "migration-ready"))) barrier.emit("ready");
           });
+          // fs.watch can drop events under heavy host load; the marker file is the authority.
+          const poll = setInterval(() => {
+            if (existsSync(join(directory, "migration-ready"))) barrier.emit("ready");
+          }, 25);
           const commit = Object.getOwnPropertyDescriptor(InstallReceiptStore.prototype, "commit")
             ?.value as InstallReceiptStore["commit"];
           const receipt = vi
@@ -863,6 +867,7 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
             await expect(runtime.refresh()).rejects.toThrow("activation in progress");
             expect(management.list().generation).toBe(oldGeneration);
           } finally {
+            clearInterval(poll);
             watcher.close();
             writeFileSync(join(directory, "migration-release"), "release");
           }
