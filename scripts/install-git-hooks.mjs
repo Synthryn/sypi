@@ -67,9 +67,7 @@ if (effective !== HOOKS_PATH) {
     console.warn(`git-hooks: core.hooksPath is ${from}, not ${HOOKS_PATH}`);
     // CI or other environment presence is not consent: only --yes or a person at a terminal.
     const proceed =
-      yes ||
-      (process.stdin.isTTY === true &&
-        (await confirm(`git-hooks: switch to ${HOOKS_PATH}? [y/N] `)));
+      yes || (process.stdin.isTTY && (await confirm(`git-hooks: switch to ${HOOKS_PATH}? [y/N] `)));
     if (!proceed) {
       console.log("git-hooks: leaving core.hooksPath unchanged");
       process.exit(0);
