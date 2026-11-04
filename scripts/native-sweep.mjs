@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Parallel runner for the emitted native test files (*.native-test.js).
 //
-// Each file runs in its own `node --test` process with a private HOME/TMPDIR under a short
-// per-run root, so the temporary state, runtime sockets and sqlite files that a file creates
-// never collide with another worker. Test semantics are unchanged: one process per file,
+// Each file runs in its own `node --test` process with a private HOME/TMPDIR (`/tmp/s<worker>`,
+// kept short because runtime sockets must fit macOS's 103-byte path limit), so the temporary
+// state, sockets and sqlite files that a file creates never collide with another worker. A file
+// that fails under full parallelism is rerun once on fewer workers (--retries); passing only on
+// retry is reported as flaky, not hidden. Test semantics are unchanged: one process per file,
 // --test-concurrency=1 inside it, the same emitted code CI's native lane runs.
 //
-//   node scripts/native-sweep.mjs [--jobs N] [--timeout SECONDS] [--no-prepare] [--list]
-//                                 [--keep-going|--bail] [--log-dir DIR] [FILTER...]
+//   node scripts/native-sweep.mjs [--jobs N] [--timeout SECONDS] [--retries N] [--retry-jobs N]
+//                                 [--no-prepare] [--list] [--bail] [--log-dir DIR] [FILTER...]
 //
 // FILTER is a substring of the source path (e.g. `escape-stop` or `apps/tui/src/app/`).
 // Exit status is 0 only when every selected file passes with at least one test.
@@ -16,7 +18,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -39,7 +40,7 @@ const PLUGIN_ARCHIVES = ["goal", "memory", "notifications", "plan", "subagents"]
 function usage(message) {
   if (message) console.error(`native-sweep: ${message}`);
   console.error(
-    "usage: native-sweep.mjs [--jobs N] [--timeout SECONDS] [--no-prepare] [--list] [--bail] [--log-dir DIR] [FILTER...]",
+    "usage: native-sweep.mjs [--jobs N] [--timeout SECONDS] [--retries N] [--retry-jobs N] [--no-prepare] [--list] [--bail] [--log-dir DIR] [FILTER...]",
   );
   process.exit(2);
 }
@@ -59,6 +60,8 @@ function parseArgs(argv) {
     jobs: defaultJobs(),
     timeout: DEFAULT_TIMEOUT_SECONDS,
     prepare: true,
+    retries: 1,
+    retryJobs: 2,
     list: false,
     bail: false,
     logDirectory: join(ROOT, ".cache", "native-sweep"),
@@ -72,6 +75,11 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--jobs" || arg === "-j") options.jobs = positive(arg, argv[++i]);
     else if (arg === "--timeout") options.timeout = positive(arg, argv[++i]);
+    else if (arg === "--retries") {
+      const raw = argv[++i];
+      if (!/^\d+$/u.test(raw ?? "")) usage("--retries requires a non-negative integer");
+      options.retries = Number(raw);
+    } else if (arg === "--retry-jobs") options.retryJobs = positive(arg, argv[++i]);
     else if (arg === "--no-prepare") options.prepare = false;
     else if (arg === "--list") options.list = true;
     else if (arg === "--bail") options.bail = true;
@@ -84,6 +92,26 @@ function parseArgs(argv) {
     else options.filters.push(arg.replace(/\.js$/u, "").replace(/\.native-test$/u, ""));
   }
   return options;
+}
+
+/** One sweep per machine at a time: workers share fixed scratch directories. */
+function claimLock(lock) {
+  try {
+    writeFileSync(lock, String(process.pid), { flag: "wx" });
+    return;
+  } catch (error) {
+    if (error?.code !== "EEXIST") throw error;
+  }
+  const holder = Number.parseInt(readFileSync(lock, "utf8"), 10);
+  let alive = false;
+  try {
+    process.kill(holder, 0);
+    alive = true;
+  } catch {
+    // stale lock
+  }
+  if (alive) usage(`another native sweep (pid ${holder}) is running; remove ${lock} if it is not`);
+  writeFileSync(lock, String(process.pid));
 }
 
 function run(command, args, label) {
@@ -255,17 +283,20 @@ async function main() {
     .toSorted((a, b) => b.size - a.size || a.file.localeCompare(b.file))
     .map((entry) => entry.file);
 
-  // macOS rejects unix socket paths over ~104 bytes, so keep the root short and unresolved
-  // symlink-free (`/tmp` is a symlink to `/private/tmp`; the private store rejects symlinks).
-  const scratch = mkdtempSync(join(realpathSync(platform() === "win32" ? "." : "/tmp"), "sw-"));
+  // macOS rejects unix socket paths over 103 bytes and some files budget nearly all of them, so
+  // TMPDIR is as short as isolation allows: a fixed `/tmp/s<slot>` per worker (the symlink
+  // resolved; the private store rejects symlinked ancestors). Tests create unique directories
+  // below it, so sharing the root across runs is safe; the lock only stops two sweeps from
+  // clearing each other's worker directories.
+  const scratch = realpathSync(platform() === "win32" ? "." : "/tmp");
+  const lock = join(scratch, "native-sweep.lock");
+  claimLock(lock);
   rmSync(options.logDirectory, { recursive: true, force: true });
   mkdirSync(options.logDirectory, { recursive: true });
 
   const started = Date.now();
-  const results = [];
   const children = new Set();
   const state = { stopping: false };
-  let next = 0;
 
   const stopAll = (signal) => {
     state.stopping = true;
@@ -277,22 +308,28 @@ async function main() {
       }
     }
   };
+  const cleanup = () => {
+    for (let slot = 0; slot < options.jobs; slot++)
+      rmSync(join(scratch, `s${slot}`), { recursive: true, force: true });
+    rmSync(lock, { force: true });
+  };
   for (const signal of ["SIGINT", "SIGTERM"]) {
     process.on(signal, () => {
       stopAll("SIGTERM");
-      rmSync(scratch, { recursive: true, force: true });
+      cleanup();
       process.exit(130);
     });
   }
 
-  async function runFile(file, slot) {
-    const workDirectory = join(scratch, String(slot));
+  async function runFile(file, slot, suffix = "") {
+    const workDirectory = join(scratch, `s${slot}`);
     const homeDirectory = join(workDirectory, "h");
+    rmSync(workDirectory, { recursive: true, force: true });
     mkdirSync(homeDirectory, { recursive: true });
     const env = { ...process.env, HOME: homeDirectory, TMPDIR: workDirectory };
     delete env.NO_COLOR;
     delete env.FORCE_COLOR;
-    const logPath = join(options.logDirectory, `${file.replace(/[\\/]/gu, "__")}.log`);
+    const logPath = join(options.logDirectory, `${file.replace(/[\\/]/gu, "__")}${suffix}.log`);
     const begin = Date.now();
     const child = spawn(
       process.execPath,
@@ -335,33 +372,71 @@ async function main() {
     return { file, status, summary, code, signal, duration: Date.now() - begin, logPath };
   }
 
-  async function worker(slot) {
-    while (!state.stopping && next < queue.length) {
-      const file = queue[next++];
-      const result = await runFile(file, slot);
-      results.push(result);
-      const counts = result.summary.pass === null ? "" : ` (${result.summary.pass} pass)`;
-      console.log(
-        `${result.status.toUpperCase().padEnd(7)} ${formatSeconds(result.duration).padStart(8)}  ${file}${counts}  [${results.length}/${queue.length}]`,
-      );
-      if (result.status !== "pass" && options.bail) stopAll("SIGTERM");
+  /** Runs `list` on `jobs` workers; the results arrive in completion order. */
+  async function runPass(list, jobs, label, suffix = "") {
+    const results = [];
+    let next = 0;
+    async function worker(slot) {
+      while (!state.stopping && next < list.length) {
+        const file = list[next++];
+        const result = await runFile(file, slot, suffix);
+        results.push(result);
+        const counts = result.summary.pass === null ? "" : ` (${result.summary.pass} pass)`;
+        console.log(
+          `${result.status.toUpperCase().padEnd(7)} ${formatSeconds(result.duration).padStart(8)}  ${file}${counts}  [${label}${results.length}/${list.length}]`,
+        );
+        if (result.status !== "pass" && options.bail) stopAll("SIGTERM");
+      }
     }
+    const workers = Math.min(jobs, list.length);
+    await Promise.all(Array.from({ length: workers }, (_, slot) => worker(slot)));
+    return results;
   }
 
   console.log(
     `native-sweep: ${queue.length} files, ${Math.min(options.jobs, queue.length)} workers, ${options.timeout}s per-file timeout`,
   );
-  await Promise.all(
-    Array.from({ length: Math.min(options.jobs, queue.length) }, (_, i) => worker(i)),
-  );
-  rmSync(scratch, { recursive: true, force: true });
+  const results = await runPass(queue, options.jobs, "");
+  // Most failures under full parallelism are test deadlines that load pushed past; a failure that
+  // survives a quieter second pass is real. The first failure stays in the log and the table.
+  const flaky = [];
+  let failed = results.filter((result) => result.status !== "pass");
+  for (
+    let attempt = 1;
+    attempt <= options.retries && failed.length > 0 && !state.stopping;
+    attempt++
+  ) {
+    console.log(
+      `\nnative-sweep: retry ${attempt}/${options.retries} of ${failed.length} failed files on ${Math.min(options.retryJobs, failed.length)} workers`,
+    );
+    const retried = await runPass(
+      failed.map((result) => result.file),
+      options.retryJobs,
+      "retry ",
+      `.retry${attempt}`,
+    );
+    for (const second of retried) {
+      const index = results.findIndex((result) => result.file === second.file);
+      if (second.status === "pass") flaky.push(results[index]);
+      results[index] =
+        second.status === "pass" ? { ...second, firstFailure: results[index] } : second;
+    }
+    failed = results.filter((result) => result.status !== "pass");
+  }
+  cleanup();
 
   const wall = Date.now() - started;
-  const failed = results.filter((result) => result.status !== "pass");
   const total = (key) => results.reduce((sum, result) => sum + (result.summary[key] ?? 0), 0);
   console.log("\nSlowest files:");
   for (const result of results.toSorted((a, b) => b.duration - a.duration).slice(0, 10))
     console.log(`  ${formatSeconds(result.duration).padStart(8)}  ${result.file}`);
+  if (flaky.length > 0) {
+    console.log("\nFlaky (failed under load, passed on retry):");
+    for (const first of flaky)
+      console.log(
+        `  ${first.status.padEnd(7)} ${first.file}  (first log: ${relative(ROOT, first.logPath)})`,
+      );
+  }
   if (failed.length > 0) {
     console.log("\nFailed files:");
     for (const result of failed) {
@@ -375,7 +450,7 @@ async function main() {
     }
   }
   console.log(
-    `\nnative-sweep: ${results.length - failed.length}/${queue.length} files passed; ${total("pass")} tests passed, ${total("fail")} failed, ${total("skipped")} skipped; wall ${formatSeconds(wall)} (sum of files ${formatSeconds(results.reduce((sum, r) => sum + r.duration, 0))})`,
+    `\nnative-sweep: ${results.length - failed.length}/${queue.length} files passed (${flaky.length} only on retry); ${total("pass")} tests passed in the final runs; wall ${formatSeconds(wall)} (sum of final runs ${formatSeconds(results.reduce((sum, r) => sum + r.duration, 0))})`,
   );
   process.exit(failed.length > 0 || results.length < queue.length ? 1 : 0);
 }
