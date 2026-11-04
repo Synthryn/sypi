@@ -232,6 +232,17 @@ shard. A unit that fails is rerun once on two workers (`--retries`,
 land in `.cache/native-sweep/`. Only one sweep runs per machine at a time. The
 sweep is local evidence; CI keeps its single-case shards.
 
+`npm run test:unit` (`scripts/test-unit.mjs`) runs every Vitest file once on the
+local machine. It sets `TMPDIR` to the canonical `/tmp` (macOS `/private/tmp`):
+private runtime sockets must fit the 103-byte path limit, which the per-user
+`/var/folders/...` default exceeds, and the private store refuses symlinked
+ancestors. It stops with the build command if an official catalog archive is
+missing: install each plugin's dependencies (`npm --prefix plugins/<id> install
+--ignore-scripts`) after `npm run build`, then run `node scripts/catalog.mjs`.
+The archives bundle the plugin SDK, so a change under `packages/plugin-sdk` or
+`packages/protocol` also needs `node scripts/catalog.mjs --update` and the
+resulting `catalog/packages.json` pins in the same change.
+
 `tests/platform/` contains host- and artifact-specific synthetic probes. Use
 the selected case with its prepared host and reviewed input closure; an
 unavailable host or probe is not a pass. These proofs do not establish a
