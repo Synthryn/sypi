@@ -65,6 +65,25 @@ the table does not certify arbitrary plugin code unloading, OS isolation or
 rollback of external effects. Independent third-party packages are not covered
 by official-package evidence.
 
+Composition evidence: [optional composition](../tests/integration/optional-composition.test.ts)
+checks that no official package declares a dependency on or imports another, that
+the core names an optional package only in the pinned code-intelligence
+configuration hand-off in the runtime, and that one selected package can be removed
+while the others stay active and its freed capacity admits another. A profile admits
+at most four package instances; a fifth is refused at approval.
+
+Known gaps, none of which this inventory claims as supported:
+
+- The pinned `code-intelligence` 0.1.0 archive ships a multi-line
+  `plugin-manifest.json`, which the host rejects as `invalid-metadata` at review;
+  the package's own application fixture builds a compact archive instead. Installing
+  the catalog archive needs a rebuilt and repinned artifact.
+- No Git/worktree/checkpoint package exists. The design checkpoint (installed Git
+  CLI through runtime admission) still lacks an admitted Git-specific
+  consumer/issuer contract; nothing is implemented or qualified.
+- Goal continuation is manual, and the delegate/review packages are covered by
+  their own fixtures, not by a combined profile-switch journey.
+
 ## UI and platform scope
 
 | Area                                      | Status and evidence                                                                                                                                                                                                                                                                                                                                                       | Limits / next action                                                                                                                                                                                                                                                                                                                                                                                                    |
