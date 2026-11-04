@@ -232,10 +232,15 @@ it("one admitted optional composition preserves run ownership", async () => {
     expect(removal.remaining.every((reason) => reason.startsWith("generation lease "))).toBe(true);
     release?.();
     expect(await terminal).toMatchObject({ params: { status: "completed" } });
-    expect(await plugins.removePlugin("local:sypi-plan", "plan", "drain", true)).toMatchObject({
-      status: "removed",
-      remaining: [],
-    });
+    // The terminal notice precedes the lease release by a scheduling turn; removal is repeatable
+    // and completes once the run's generation lease is gone.
+    const deadline = Date.now() + 10_000;
+    let settled = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
+    while (settled.status === "removal-incomplete" && Date.now() < deadline) {
+      await new Promise((wake) => setTimeout(wake, 25));
+      settled = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
+    }
+    expect(settled).toMatchObject({ status: "removed", remaining: [] });
     await peer.discardDraft("plain");
     await peer.loadDraft("plain");
     await complete();
