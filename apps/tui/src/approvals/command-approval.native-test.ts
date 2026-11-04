@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
-import { jsx } from "sytui/jsx-runtime";
+import { Stack } from "@sytui/react";
+import { jsx } from "@sytui/react/jsx-runtime";
 import type { UIActionContext } from "sytui";
-import { Stack } from "sytui/ui";
+import { createReactBridge } from "../presentation/react-bridge.tsx";
 import type { CommandUserApprovalRequest } from "../../../../packages/runtime/src/commands/command-approval.ts";
 import type { DisplayedGrantChoice } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { GrantDecision } from "../../../../packages/runtime/src/service/grants.ts";
@@ -17,6 +18,32 @@ import {
 type TestRenderer = ReturnType<typeof testRender>;
 type ClickResult = Awaited<ReturnType<TestRenderer["user"]["clickTarget"]>>;
 type CommandApprovalView = ReturnType<typeof createCommandApprovalView>;
+/**
+ * The view as a React component inside a fixed-size parent, which also tells it the size it was
+ * allocated: a view lays itself out for the viewport it is given, so a parent smaller than the
+ * host's must say so rather than clip a tree already resolved for the host.
+ */
+function allocatedParent(
+  view: CommandApprovalView,
+  allocated: { readonly columns: number; readonly rows: number },
+) {
+  return createReactBridge(() =>
+    jsx(Stack, {
+      direction: "column",
+      style: {
+        layout: {
+          width: { kind: "cells", value: allocated.columns },
+          height: { kind: "cells", value: allocated.rows },
+          minWidth: 0,
+          minHeight: 0,
+          overflow: "hidden",
+        },
+      },
+      children: jsx(view.source.Component, { viewport: allocated }),
+    }),
+  );
+}
+
 type Decision = {
   readonly decision: "approve" | "deny";
   readonly target: CommandApprovalDecisionTarget;
@@ -933,23 +960,7 @@ void test("command approval decisions fit a parent smaller than the logical view
     selectMode: () => {},
     revokeGrant: () => {},
   });
-  const source = {
-    ...view.source,
-    render: (...args: Parameters<typeof view.source.render>) =>
-      jsx(Stack, {
-        direction: "column",
-        style: {
-          layout: {
-            width: { kind: "cells", value: 73 },
-            height: { kind: "cells", value: 35 },
-            minWidth: 0,
-            minHeight: 0,
-            overflow: "hidden",
-          },
-        },
-        children: view.source.render(...args),
-      }),
-  };
+  const source = allocatedParent(view, { columns: 73, rows: 35 });
   const renderer = testRender(source, {
     viewport: { columns: 100, rows: 47 },
     actions: view.actions,
@@ -997,23 +1008,7 @@ void test("command approval decisions remain reachable in a tiny allocated paren
       await view.actions["command-approval.approve"](context);
     },
   };
-  const source = {
-    ...view.source,
-    render: (...args: Parameters<typeof view.source.render>) =>
-      jsx(Stack, {
-        direction: "column",
-        style: {
-          layout: {
-            width: { kind: "cells", value: 40 },
-            height: { kind: "cells", value: 3 },
-            minWidth: 0,
-            minHeight: 0,
-            overflow: "hidden",
-          },
-        },
-        children: view.source.render(...args),
-      }),
-  };
+  const source = allocatedParent(view, { columns: 40, rows: 3 });
   const renderer = testRender(source, {
     viewport: { columns: 40, rows: 6 },
     actions,

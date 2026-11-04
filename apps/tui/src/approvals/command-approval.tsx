@@ -806,6 +806,8 @@ export function createCommandApprovalView(
         ) : (
           (consent?.render(textColumns, decisionPending, "actions") ?? null)
         );
+      // The view fills the viewport it was given, whoever gives it: a definite height lets its
+      // scroll region shrink to the room it has, which a fraction under a fixed parent does not.
       if (compact) {
         return (
           <Stack
@@ -815,7 +817,7 @@ export function createCommandApprovalView(
             style={{
               layout: {
                 width: { kind: "percent", basisPoints: 10000 },
-                height: { kind: "fraction", weight: 1 },
+                height: { kind: "cells", value: rows },
                 minWidth: 0,
                 minHeight: 0,
               },
@@ -831,7 +833,7 @@ export function createCommandApprovalView(
       return (
         <AppShell
           className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
-          style={{ layout: { height: { kind: "fraction", weight: 1 }, minHeight: 0 } }}
+          style={{ layout: { height: { kind: "cells", value: rows }, minHeight: 0 } }}
           columns={columns}
           rows={rows}
           label="SyPi command approval"
