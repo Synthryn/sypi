@@ -205,6 +205,14 @@ export function createPluginsPage(options: {
                   ]
                 : []),
               review?.label ?? item?.label ?? "",
+              ...(review?.provisioning
+                ? [
+                    ...review.provisioning.lines.map((line) => `Downloads on approval: ${line}`),
+                    ...review.provisioning.unavailable.map(
+                      (entry) => `Managed runtime unavailable (install will be refused): ${entry}`,
+                    ),
+                  ]
+                : []),
               ...(review
                 ? [
                     ...registryDisclosure(review.registry),

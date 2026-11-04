@@ -278,7 +278,31 @@ export function pluginManagementMethods(
       const value = structuredClone(await call("client.plugins.review", { artifactPath, sha256 }));
       if (
         !object(value) ||
-        !exact(value, ["reviewId", "label", "binding", "impact", "registry", "requestImpact"]) ||
+        !exact(
+          value,
+          Object.hasOwn(value, "provisioning")
+            ? [
+                "reviewId",
+                "label",
+                "binding",
+                "impact",
+                "registry",
+                "requestImpact",
+                "provisioning",
+              ]
+            : ["reviewId", "label", "binding", "impact", "registry", "requestImpact"],
+        ) ||
+        !(
+          value["provisioning"] === undefined ||
+          (object(value["provisioning"]) &&
+            exact(value["provisioning"], ["lines", "unavailable"]) &&
+            [value["provisioning"]["lines"], value["provisioning"]["unavailable"]].every(
+              (list) =>
+                Array.isArray(list) &&
+                list.length <= 64 &&
+                list.every((line: unknown) => typeof line === "string" && line.length <= 2048),
+            ))
+        ) ||
         !isRegistryInspection(value["registry"]) ||
         !isRequestImpact(value["requestImpact"]) ||
         !isPluginHostId(value["reviewId"]) ||

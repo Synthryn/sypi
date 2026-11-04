@@ -25,6 +25,8 @@ import {
   createGrantService,
   type GrantService,
 } from "../../packages/runtime/src/service/grants.ts";
+import type { RuntimeCatalogEntry } from "../../packages/runtime/src/provisioning/catalog.ts";
+import type { RuntimeProvisioner } from "../../packages/runtime/src/provisioning/provision.ts";
 import { makePluginFixtureWritable } from "./plugin-activation.ts";
 
 export async function managedFixture(
@@ -59,6 +61,7 @@ export async function managedFixture(
       packageId?: string,
       state?: PluginManifest["state"],
       version?: string,
+      overrides?: Partial<PluginManifest>,
     ): { artifactPath: string; sha256: string };
   }) => Promise<void>,
   inheritProfile = false,
@@ -68,6 +71,7 @@ export async function managedFixture(
   profileEnablement = false,
   retainedInteraction = false,
   sidebarModules = false,
+  provisioning?: { provisioner: RuntimeProvisioner; catalog: readonly RuntimeCatalogEntry[] },
 ) {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-management-")));
   const workspace = join(root, "workspace");
@@ -258,6 +262,7 @@ export async function managedFixture(
   const runtime = createPluginRuntime({
     stateDirectory: join(root, "state"),
     workspaceDirectory: workspace,
+    ...(provisioning ? { managedRuntimes: provisioning.provisioner } : {}),
     runtimeId: "runtime",
     grants: journal.grants,
     consent: {
@@ -293,6 +298,9 @@ export async function managedFixture(
     stateDirectory: join(root, "state"),
     workspaceDirectory: workspace,
     host: runtime.host,
+    ...(provisioning
+      ? { provisioner: provisioning.provisioner, runtimeCatalog: provisioning.catalog }
+      : {}),
   });
   try {
     await check({
@@ -307,11 +315,17 @@ export async function managedFixture(
       inadmissibleProfiles,
       artifactPath,
       sha256,
-      replacement(packageId = "managed", state = reviewed.state, version = "0.1.1") {
+      replacement(
+        packageId = "managed",
+        state = reviewed.state,
+        version = "0.1.1",
+        overrides: Partial<PluginManifest> = {},
+      ) {
         writeFileSync(
           join(source, "plugin-manifest.json"),
           JSON.stringify({
             ...reviewed,
+            ...overrides,
             state,
             identity: { ...reviewed.identity, id: packageId, version },
           }),

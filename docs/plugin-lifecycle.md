@@ -378,8 +378,9 @@ Narrow layouts reserve space for the unsigned/full-user-access warning and contr
 Prepared generated test inputs must be listed with exact SHA-256 identities in
 the selected runner's `--external-inputs` closure; undeclared or changed generated
 inputs remain refused.
-Executable local archives use the prepared process runtime; no runtime downloads
-or lifecycle scripts are supported.
+Executable local archives use the prepared process runtime. Package archives
+themselves are never fetched and package lifecycle scripts are never run. The one
+download path is a **managed runtime** (see [Managed runtimes](plugin-installation.md#managed-runtimes)).
 Inherit-profile consent does not broaden the captured profile ceiling, installation
 or live generation lease. Changed package bytes or destinations need new consent.
 Strong same-account OS sandboxing and automatic restart/replay are not promised.

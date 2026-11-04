@@ -1,3 +1,4 @@
+import { RuntimeProvisioner } from "../provisioning/provision.ts";
 import { SessionHistoryPages } from "../sessions/history-pages.ts";
 import { historyIdentifier, historyMessageIdentifier } from "../sessions/history-page.ts";
 import { McpHttpConnectionError } from "../mcp/streamable-http-transport.ts";
@@ -2416,12 +2417,14 @@ export async function startPrivateRuntimeApplication(
       }),
     };
   }
+  const runtimeProvisioner = new RuntimeProvisioner({ root: join(stateDirectory, "runtimes") });
   const managedPlugins =
     options.pluginManagement || options.pluginRoute
       ? undefined
       : createPluginRuntime({
           stateDirectory,
           workspaceDirectory,
+          managedRuntimes: runtimeProvisioner,
           runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
           enableProfile: (profileId, origin, packageId, captureRestore) =>
             setProfilePackage(profileId, origin, packageId, true, captureRestore),
@@ -2689,6 +2692,7 @@ export async function startPrivateRuntimeApplication(
         workspaceDirectory,
         host: managedPlugins.host,
         captureRequestImpact: captureInstallRequestImpact,
+        provisioner: runtimeProvisioner,
       }),
     };
   if (!managedPlugins) setPluginLifecycle(options.pluginRoute !== undefined);

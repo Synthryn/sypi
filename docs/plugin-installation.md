@@ -160,6 +160,42 @@ unrelated registrations; retained admitted snapshots can still keep the removed
 bytes referenced. Withdrawal of already absent bytes invalidates prepared plans
 but does not manufacture another live graph revision.
 
+## Managed runtimes
+
+A manifest runtime entry with `managed: true` and a kind other than `node` asks
+SyPi to provide that prerequisite. Plugin processes always run on the host's
+bundled Node, which is qualified (`managed: false` or `true` alike), never
+downloaded. Nothing is ever fetched at browse time and a manifest cannot name a
+download: pins come only from SyPi's own catalog
+([`catalog.ts`](../packages/runtime/src/provisioning/catalog.ts); alpha cells
+macOS arm64 and Linux x64; currently ripgrep 14.1.1, digests
+equal the upstream `.sha256` files).
+
+Review lists every download ("Downloads on approval": URL, size, SHA-256, target);
+**approving the review is the explicit approval** of
+exactly those pins. A managed runtime with no pin for this platform is shown as
+unavailable and approval is refused. Provisioning then runs before activation:
+
+- fetch over https only (redirects must stay https), exact pinned size and digest
+  verified while streaming; any mismatch deletes everything;
+- unpack into a staging directory inside `<state>/runtimes`, never executing
+  anything; links must stay inside the runtime, hard links/devices are refused;
+- the declared `entry` must exist; a receipt records the approved plan digest;
+- publish by rename. A cancelled or failed provision leaves the previously
+  installed runtime untouched; re-approving an identical plan downloads nothing.
+
+The packages' processes receive `SYPI_MANAGED_RUNTIMES`, a JSON object mapping each
+declared managed kind to its absolute entry path. Installed versions also satisfy
+`runtimes` qualification at activation.
+
+The provisioning library also implements adapters that no catalog entry uses yet
+and that are only reachable with a user-approved plan: **npm** (one registry
+tarball pinned by SRI sha512; no dependency resolution, no lifecycle scripts),
+**Git** (one full 40-hex commit over https with hooks, filters and submodules
+disabled and `.git` removed) and **script** (a sha256-pinned `sh`/`node` script run
+once with a scrubbed environment, a timeout and bounded output). A script runs
+with the user's authority and is not sandboxed; its approval text says so.
+
 ## Archive contract
 
 The archive contains `plugin-manifest.json` at its root, exactly equal to the

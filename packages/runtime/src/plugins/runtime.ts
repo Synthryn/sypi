@@ -1,3 +1,5 @@
+import { installedRuntimeVersions, managedRuntimeEnvironment } from "../provisioning/catalog.ts";
+import type { RuntimeProvisioner } from "../provisioning/provision.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { resolve, relative, join } from "node:path";
@@ -141,6 +143,8 @@ export function createPluginRuntime(input: {
     enforcement: GrantEnforcement;
     request(target: PluginConsentTarget, context: EffectBackendContext): Promise<boolean>;
   };
+  /** Pinned, user-approved runtimes (not Node) that packages may declare as managed. */
+  managedRuntimes?: RuntimeProvisioner;
   activate(active: boolean): void;
 }) {
   const store = new InstallReceiptStore(input);
@@ -707,6 +711,10 @@ export function createPluginRuntime(input: {
             argv: args,
             cwd: directory,
             env: {
+              ...managedRuntimeEnvironment(
+                manifest.runtimes,
+                input.managedRuntimes?.installed() ?? [],
+              ),
               SYPI_PLUGIN_PACKAGE: JSON.stringify(binding.instance.package),
               SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
               ...(binding.instance.package.origin === "local:sypi-code-intelligence" &&
@@ -896,7 +904,13 @@ export function createPluginRuntime(input: {
       qualification: {
         hostProtocol: "1.1.0",
         platform: `${process.platform}-${process.arch}`,
-        runtimes: { node: process.versions.node },
+        // Evaluated per read so a runtime provisioned after startup qualifies without restart.
+        get runtimes() {
+          return {
+            ...installedRuntimeVersions(input.managedRuntimes?.installed() ?? []),
+            node: process.versions.node,
+          };
+        },
       },
       stateSchema: (identity, selectedSchema) =>
         readPluginMigrationBoundary(migrationPath(identity.origin, identity.id))?.schema ??

@@ -156,7 +156,7 @@ function supportedRange(value: string): boolean {
   );
 }
 
-function versionSatisfies(range: string, version: string): boolean {
+export function versionSatisfies(range: string, version: string): boolean {
   const actual = parseVersion(version);
   if (actual === undefined) return false;
 

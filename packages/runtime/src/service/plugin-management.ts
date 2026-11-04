@@ -28,6 +28,15 @@ import type { PluginRequestImpact } from "../plugins/request-impact.ts";
 import { PrivateEffectState } from "../plugins/effects.ts";
 import type { PluginRemovalResult } from "../plugins/removal.ts";
 import { MigratedPluginDataError } from "../plugins/state-migration.ts";
+import {
+  BUNDLED_RUNTIME_CATALOG,
+  installedRuntimeVersions,
+  planManagedRuntimes,
+  type ManagedRuntimePlan,
+  type RuntimeCatalogEntry,
+} from "../provisioning/catalog.ts";
+import { describePlan, planDigest } from "../provisioning/plan.ts";
+import type { RuntimeProvisioner } from "../provisioning/provision.ts";
 export class PluginApprovalRestorationError extends Error {
   constructor(cause: unknown) {
     super("profile restoration uncertain; approval grants retained", { cause });
@@ -73,8 +82,14 @@ export interface PluginManagementHost {
     recordedProfiles: readonly string[],
   ): Promise<readonly string[]>;
 }
+/** Managed runtimes this install would download, disclosed before approval. */
+export interface PluginProvisioningDisclosure {
+  readonly lines: readonly string[];
+  readonly unavailable: readonly string[];
+}
 export interface PluginInstallReview {
   readonly reviewId: string;
+  readonly provisioning?: PluginProvisioningDisclosure;
   readonly binding: ApprovalBinding;
   readonly impact: InstallationInspectionPreview;
   readonly registry: PluginRegistryInspection;
@@ -144,9 +159,12 @@ export class PrivatePluginManagement {
       settingsBase: string;
       profileId: string | undefined;
       requestContext: PluginRequestImpactCapture | undefined;
+      provisioning: ManagedRuntimePlan | undefined;
     }
   >();
   private readonly captureRequestImpact: CapturePluginRequestImpact | undefined;
+  private readonly provisioner: RuntimeProvisioner | undefined;
+  private readonly runtimeCatalog: readonly RuntimeCatalogEntry[];
   private pending = false;
   private readonly removed = new Map<string, InstalledPlugins["packages"][number]>();
   private readonly projectIdentity: string;
@@ -167,12 +185,17 @@ export class PrivatePluginManagement {
     workspaceDirectory: string;
     host: PluginManagementHost;
     captureRequestImpact?: CapturePluginRequestImpact;
+    provisioner?: RuntimeProvisioner;
+    /** Pinned runtime plans; defaults to SyPi's bundled catalog. */
+    runtimeCatalog?: readonly RuntimeCatalogEntry[];
   }) {
     this.store = new InstallReceiptStore(options);
     this.state = new PrivateEffectState(options.stateDirectory, options.workspaceDirectory);
     this.projectIdentity = realpathSync(options.workspaceDirectory);
     this.host = options.host;
     this.captureRequestImpact = options.captureRequestImpact;
+    this.provisioner = options.provisioner;
+    this.runtimeCatalog = options.runtimeCatalog ?? BUNDLED_RUNTIME_CATALOG;
     this.settingsPath = join(
       openPrivateSubdirectory(
         options.stateDirectory,
@@ -458,6 +481,14 @@ export class PrivatePluginManagement {
         installed.manifest.identity.origin !== review.manifest.identity.origin ||
         installed.manifest.identity.id !== review.manifest.identity.id,
     );
+    const provisioning = this.provisioner
+      ? planManagedRuntimes(
+          manifest.runtimes,
+          this.runtimeCatalog,
+          `${process.platform}-${process.arch}`,
+          this.provisioner.installed(),
+        )
+      : undefined;
     const impact = await inspectPluginInstallation(
       {
         rootDirectory: this.store.stagingDirectory,
@@ -474,7 +505,16 @@ export class PrivatePluginManagement {
           ...selected.map((installed) => installed.review.manifest.identity),
           review.manifest.identity,
         ],
-        qualification: this.host.activation.qualification,
+        // Runtimes this install will provision on approval count as available for the review.
+        qualification: provisioning?.plans.length
+          ? {
+              ...this.host.activation.qualification,
+              runtimes: {
+                ...this.host.activation.qualification.runtimes,
+                ...installedRuntimeVersions(provisioning.plans),
+              },
+            }
+          : this.host.activation.qualification,
       },
       [],
     );
@@ -509,6 +549,8 @@ export class PrivatePluginManagement {
       settingsBase: JSON.stringify(settings),
       profileId,
       requestContext,
+      provisioning:
+        provisioning?.plans.length || provisioning?.unavailable.length ? provisioning : undefined,
     });
     if (
       current.packages.some(
@@ -525,6 +567,14 @@ export class PrivatePluginManagement {
       });
     return {
       reviewId,
+      ...(provisioning?.plans.length || provisioning?.unavailable.length
+        ? {
+            provisioning: {
+              lines: provisioning.plans.flatMap(describePlan),
+              unavailable: provisioning.unavailable,
+            },
+          }
+        : {}),
       binding: approvalBinding(review),
       impact,
       label: current.packages.some(
@@ -577,6 +627,15 @@ export class PrivatePluginManagement {
         throw new Error("active plugin registry changed; review again");
       if (JSON.stringify(this.settings()) !== selected.settingsBase)
         throw new Error("plugin enablement changed; review again");
+      if (selected.provisioning && this.provisioner) {
+        if (selected.provisioning.unavailable.length)
+          throw new Error(
+            `managed runtime unavailable: ${selected.provisioning.unavailable.join("; ")}`,
+          );
+        // Approving this review approves exactly the plans that were disclosed in it.
+        for (const plan of selected.provisioning.plans)
+          await this.provisioner.provision(plan, { planDigest: planDigest(plan) });
+      }
       const previous = current.packages.find(
         ({ review }) =>
           review.manifest.identity.origin === identity.origin &&
