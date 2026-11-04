@@ -1,4 +1,5 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -21,7 +22,32 @@ export interface Input {
   refactor?: string;
   action?: string;
 }
+const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+interface OpenedDocument {
+  version: number;
+  digest: string;
+}
+/**
+ * LSP document versions must increase whenever the content a server sees changes. A version is
+ * therefore a function of observed saved content: unchanged content keeps its version, changed
+ * content gets a strictly larger one, and a restarted server starts a fresh sequence.
+ */
+class DocumentVersions {
+  private serial = 0;
+  private readonly seen = new Map<string, OpenedDocument>();
+  open(file: string, text: string): OpenedDocument {
+    const hash = digest(text);
+    const prior = this.seen.get(file);
+    const opened = {
+      version: prior?.digest === hash ? prior.version : ++this.serial,
+      digest: hash,
+    };
+    this.seen.set(file, opened);
+    return opened;
+  }
+}
 class Server {
+  readonly documents = new DocumentVersions();
   private serial = 0;
   private buffer = Buffer.alloc(0);
   private readonly pending = new Map<
@@ -171,7 +197,11 @@ export class Backend {
   private readonly servers = new Map<string, Server>();
   readonly workspace: string;
   private readonly config: Configuration;
-  constructor(config: Configuration) {
+  constructor(
+    config: Configuration,
+    // The bundled TypeScript service entrypoint; sits beside this module once built.
+    private readonly builtinServer = fileURLToPath(new URL("./server.js", import.meta.url)),
+  ) {
     this.config = config;
     this.workspace = realpathSync(config.workspace);
   }
@@ -201,7 +231,7 @@ export class Backend {
         server = new Server(
           {
             command: process.execPath,
-            args: [fileURLToPath(new URL("./server.js", import.meta.url)), this.workspace],
+            args: [this.builtinServer, this.workspace],
             workspace: this.workspace,
           },
           true,
@@ -227,19 +257,27 @@ export class Backend {
         server.send({ jsonrpc: "2.0", method: "initialized", params: {} });
       }
     }
-    if (builtin) return server.request(method, { ...input, file }, signal);
+    if (builtin)
+      return this.verifyProposals(await server.request(method, { ...input, file }, signal));
     if (method === "ast-edit")
       throw new Error("Unavailable: AST refactors support TypeScript/JavaScript only");
     const uri = file ? pathToFileURL(file).href : undefined;
     let position = { line: 0, character: 0 };
+    // Anything modified after this instant was not seen by the server; +1 absorbs ms truncation.
+    const startedAt = Date.now() + 1;
+    const opened = new Map<string, OpenedDocument>();
     if (file) {
       const text = readFileSync(file, "utf8");
       const before = text.slice(0, input.position ?? 0).split("\n");
       position = { line: before.length - 1, character: (before.at(-1) ?? "").length };
+      const document = server.documents.open(file, text);
+      opened.set(file, document);
       server.send({
         jsonrpc: "2.0",
         method: "textDocument/didOpen",
-        params: { textDocument: { uri, languageId: language, version: 1, text } },
+        params: {
+          textDocument: { uri, languageId: language, version: document.version, text },
+        },
       });
     }
     const methods: Record<string, string> = {
@@ -252,7 +290,7 @@ export class Backend {
     const requestMethod = methods[method];
     if (!requestMethod) throw new Error("Unsupported request");
     try {
-      return await server.request(
+      const result = await server.request(
         requestMethod,
         {
           ...(uri ? { textDocument: { uri }, position } : {}),
@@ -263,6 +301,8 @@ export class Backend {
         },
         signal,
       );
+      if (method === "rename") this.assertFresh(result, opened, startedAt);
+      return result;
     } finally {
       if (uri && !server.ended)
         server.send({
@@ -270,6 +310,77 @@ export class Backend {
           method: "textDocument/didClose",
           params: { textDocument: { uri } },
         });
+    }
+  }
+  /**
+   * The bundled service stamps each proposal with the digest of the text it analysed. A late
+   * response computed from content that has since changed on disk is discarded whole; the host's
+   * file revision check remains the final guard when a proposal is applied.
+   */
+  private verifyProposals(result: unknown): unknown {
+    if (!Array.isArray(result) || result.length === 0) return result;
+    const proposals = result as { file?: unknown; revision?: unknown }[];
+    if (
+      !proposals.every((item) => typeof item.file === "string" && typeof item.revision === "string")
+    )
+      return result;
+    const current = new Map<string, string | undefined>();
+    for (const { file, revision } of proposals as { file: string; revision: string }[]) {
+      if (!current.has(file)) {
+        try {
+          current.set(file, digest(readFileSync(file, "utf8")));
+        } catch {
+          current.set(file, undefined);
+        }
+      }
+      if (current.get(file) !== revision)
+        throw new Error(
+          `Stale: ${relative(this.workspace, file)} changed after it was analysed; request again`,
+        );
+    }
+    return proposals.map((item) =>
+      Object.fromEntries(Object.entries(item).filter(([key]) => key !== "revision")),
+    );
+  }
+  /**
+   * A server's WorkspaceEdit is valid only for the document versions it was computed against.
+   * Open documents must be echoed at the version we sent and still match the sent content;
+   * documents the server read itself must not have been modified since the request began.
+   */
+  private assertFresh(edit: unknown, opened: Map<string, OpenedDocument>, startedAt: number) {
+    if (!edit || typeof edit !== "object") return;
+    const { changes, documentChanges } = edit as {
+      changes?: Record<string, unknown>;
+      documentChanges?: { textDocument?: { uri: string; version?: number | null } }[];
+    };
+    const targets: { uri: string; version?: number | null }[] = Object.keys(changes ?? {}).map(
+      (uri) => ({ uri }),
+    );
+    for (const change of documentChanges ?? [])
+      if (change.textDocument) targets.push(change.textDocument);
+    for (const { uri, version } of targets) {
+      let file: string;
+      try {
+        file = fileURLToPath(uri);
+      } catch {
+        throw new Error("Unsupported document URI in language server edit");
+      }
+      const label = relative(this.workspace, file);
+      const open = opened.get(file);
+      if (typeof version === "number" && version !== open?.version)
+        throw new Error(
+          `Stale: ${label} edit is for version ${version}, expected ${open?.version ?? "an unopened document"}; request again`,
+        );
+      let stale: boolean;
+      try {
+        stale = open
+          ? digest(readFileSync(file, "utf8")) !== open.digest
+          : statSync(file).mtimeMs > startedAt;
+      } catch {
+        stale = true;
+      }
+      if (stale)
+        throw new Error(`Stale: ${label} changed while the request was in flight; request again`);
     }
   }
   async dispose() {

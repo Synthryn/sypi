@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -22,12 +23,27 @@ const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, root, {
   allowJs: true,
   noEmit: true,
 });
+// Text the language service actually analysed, so proposals are checked against that exact
+// content rather than whatever is on disk when the proposal is assembled.
+const analysed = new Map<string, { text: string; revision: string }>();
+const analysedSource = (file: string) => {
+  const known = analysed.get(file);
+  if (known) return known;
+  const text = ts.sys.readFile(file);
+  assert(text !== undefined, "Proposal source unavailable");
+  return { text, revision: createHash("sha256").update(text).digest("hex") };
+};
 const host: ts.LanguageServiceHost = {
   getScriptFileNames: () => parsed.fileNames,
   getScriptVersion: (file) => String(ts.sys.getModifiedTime?.(file)?.getTime() ?? 0),
   getScriptSnapshot: (file) => {
     const text = ts.sys.readFile(file);
-    return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text);
+    if (text === undefined) {
+      analysed.delete(file);
+      return undefined;
+    }
+    analysed.set(file, { text, revision: createHash("sha256").update(text).digest("hex") });
+    return ts.ScriptSnapshot.fromString(text);
   },
   getCurrentDirectory: () => root,
   getCompilationSettings: () => parsed.options,
@@ -100,13 +116,13 @@ lines.on("line", (line) => {
         if (!info.canRename) throw new Error(info.localizedErrorMessage);
         value = (service.findRenameLocations(file, position, false, false, true) ?? []).map(
           (location) => {
-            const source = ts.sys.readFile(location.fileName);
-            assert(source !== undefined, "Rename source unavailable");
+            const source = analysedSource(location.fileName);
             return {
               file: within(location.fileName),
+              revision: source.revision,
               start: location.textSpan.start,
               length: location.textSpan.length,
-              oldText: source.slice(
+              oldText: source.text.slice(
                 location.textSpan.start,
                 location.textSpan.start + location.textSpan.length,
               ),
@@ -133,13 +149,16 @@ lines.on("line", (line) => {
           if (!result) throw new Error("Refactor unavailable");
           value = result.edits.flatMap((edit) =>
             edit.textChanges.map((change) => {
-              const source = ts.sys.readFile(edit.fileName);
-              assert(source !== undefined, "Refactor source unavailable");
+              const source = analysedSource(edit.fileName);
               return {
                 file: within(edit.fileName),
+                revision: source.revision,
                 start: change.span.start,
                 length: change.span.length,
-                oldText: source.slice(change.span.start, change.span.start + change.span.length),
+                oldText: source.text.slice(
+                  change.span.start,
+                  change.span.start + change.span.length,
+                ),
                 newText: change.newText,
               };
             }),

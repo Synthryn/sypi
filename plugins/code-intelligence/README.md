@@ -58,6 +58,15 @@ available language-service refactors for `position`/`end`; pass a listed pair to
 obtain edits. Refactors that create new files are refused; only edits to existing
 workspace files can be proposed. This is not arbitrary AST pattern replacement.
 
+## Versioned edits and server cards
+
+External `didOpen` versions follow the saved content (never a fixed number), and a
+rename answer computed for a different document version, or after a named file changed
+on disk, is rejected as `Stale:` rather than returned; the server stays up and the
+caller requests again. Bundled TypeScript proposals are likewise checked against the
+text the service analysed. Language coverage is limited to servers with an admitted
+card in `cards/`; other languages are candidates only.
+
 ## Limits and trust
 
 This is full-user-access process code, not a filesystem sandbox. Language servers
