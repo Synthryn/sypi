@@ -17,6 +17,7 @@ import {
   type SavedUsageContext,
   type SubscriptionObservation,
 } from "./receipts.tsx";
+import { flowText, packedText } from "../../../../tests/helpers/screen-text.ts";
 
 const initial: SavedUsageContext = {
   identity: { runtimeId: "runtime", historyId: "history", sessionId: "profile" },
@@ -74,7 +75,7 @@ void test(
     });
     await renderer.user.idle();
     await activateButton(renderer, "Refresh", "keyboard");
-    const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+    const capture = () => flowText(renderer.screen.captureText());
     assert.match(capture(), /Auxiliary command reviewer; captured model: captured-review-model/u);
     assert.match(capture(), /not whole-system spend/u);
     assert.match(capture(), /native-request and auxiliary usage/u);
@@ -184,7 +185,7 @@ void test(
         renderer.dispose();
         view.dispose();
       });
-      const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+      const capture = () => flowText(renderer.screen.captureText());
       async function activate(name: string) {
         await activateButton(renderer, name, route);
         if (name !== "Close") assert.match(capture(), /Saved contributors: unknown/u);
@@ -260,7 +261,7 @@ void test(
         renderer.dispose();
         view.dispose();
       });
-      const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+      const capture = () => flowText(renderer.screen.captureText());
       await renderer.user.idle();
       for (const status of ["unknown", "unavailable"] as const) {
         response = populated;
@@ -321,7 +322,7 @@ void test(
         renderer.dispose();
         view.dispose();
       });
-      const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+      const capture = () => flowText(renderer.screen.captureText());
       await renderer.user.idle();
       assert.equal(
         renderer.screen.queryByRole("button", { name: "close Saved usage receipts" }),
@@ -481,7 +482,7 @@ void test(
         renderer.dispose();
         view.dispose();
       });
-      const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+      const capture = () => flowText(renderer.screen.captureText());
       async function activate(name: string) {
         const target = renderer.screen.getByRole("button", { name });
         if (route === "pointer") assert.ok((await renderer.user.clickTarget(target)).ok);
@@ -592,7 +593,7 @@ void test(
       renderer.dispose();
       view.dispose();
     });
-    const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+    const capture = () => flowText(renderer.screen.captureText());
     async function click(name: string) {
       assert.ok(
         (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
@@ -699,7 +700,7 @@ void test(
       renderer.dispose();
       view.dispose();
     });
-    const capture = () => renderer.screen.captureText();
+    const capture = () => flowText(renderer.screen.captureText());
     async function click(name: string) {
       assert.ok(
         (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
@@ -928,7 +929,7 @@ for (const presentation of ["Full", "Minimal"] as const) {
       await renderer.user.idle();
       await activateButton(renderer, "Refresh", "keyboard");
       assert.match(
-        renderer.screen.captureText().replace(/\s/gu, ""),
+        packedText(renderer.screen.captureText()),
         /42%used;reset2026-10-23T18:00:00.000Z/,
       );
       subscription = { usage: undefined };
@@ -1027,7 +1028,7 @@ for (const scenario of [
     });
     await renderer.user.idle();
     await activateButton(renderer, "Refresh", "pointer");
-    const capture = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+    const capture = () => flowText(renderer.screen.captureText());
     if (scenario === "stale allowance displays observation age") {
       assert.match(capture(), /stale snapshot; age 120 s/u);
       assert.match(capture(), /observed 2026-10-29T10:00:00.000Z/u);
