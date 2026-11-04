@@ -28,6 +28,17 @@ if (missing.length > 0) {
   );
   process.exit(2);
 }
+// The plugin tests install the package-local archive next to each plugin, not the catalog copy.
+const unpacked = catalog.packages
+  .map((entry) => `plugins/${entry.id}/sypi-${entry.id}-${entry.version}.tgz`)
+  .filter((path) => !existsSync(join(root, path)));
+if (unpacked.length > 0) {
+  console.error(
+    `test-unit: missing ${unpacked.join(", ")}\n` +
+      "Run `npm --prefix plugins/<id> run pack` for each (the catalog build leaves dist/ in place).",
+  );
+  process.exit(2);
+}
 
 const result = spawnSync(
   process.execPath,

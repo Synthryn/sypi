@@ -242,7 +242,9 @@ private runtime sockets must fit the 103-byte path limit, which the per-user
 `/var/folders/...` default exceeds, and the private store refuses symlinked
 ancestors. It stops with the build command if an official catalog archive is
 missing: install each plugin's dependencies (`npm --prefix plugins/<id> install
---ignore-scripts`) after `npm run build`, then run `node scripts/catalog.mjs`.
+--ignore-scripts`) after `npm run build`, then run `node scripts/catalog.mjs`, then
+`npm --prefix plugins/<id> run pack` for each plugin (the plugin tests install the
+package-local `plugins/<id>/sypi-<id>-<version>.tgz`; both archive sets are gitignored).
 The archives bundle the plugin SDK, so a change under `packages/plugin-sdk` or
 `packages/protocol` also needs `node scripts/catalog.mjs --update` and the
 resulting `catalog/packages.json` pins in the same change.
