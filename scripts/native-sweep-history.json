@@ -1,0 +1,1160 @@
+{
+  "apps/tui/src/app/actions.native-test.ts": [
+    {
+      "name": "full core action inventory via keyboard rows 1-5",
+      "duration": 39826
+    },
+    {
+      "name": "full core action inventory via keyboard rows 6-10",
+      "duration": 71709
+    },
+    {
+      "name": "full core action inventory via keyboard rows 11-15",
+      "duration": 113571
+    },
+    {
+      "name": "full core action inventory via keyboard rows 16-20",
+      "duration": 86624
+    },
+    {
+      "name": "full core action inventory via keyboard rows 21-25",
+      "duration": 112669
+    },
+    {
+      "name": "full core action inventory via keyboard rows 26-30",
+      "duration": 69316
+    },
+    {
+      "name": "full core action inventory via keyboard rows 31-35",
+      "duration": 142014
+    },
+    {
+      "name": "full core action inventory via keyboard rows 36-40",
+      "duration": 124680
+    },
+    {
+      "name": "full core action inventory via keyboard rows 41-45",
+      "duration": 74600
+    },
+    {
+      "name": "full core action inventory via keyboard rows 46-46",
+      "duration": 61164
+    },
+    {
+      "name": "full core action inventory via keyboard rows 47-47",
+      "duration": 48992
+    },
+    {
+      "name": "full core action inventory via pointer rows 1-5",
+      "duration": 23657
+    },
+    {
+      "name": "full core action inventory via pointer rows 6-10",
+      "duration": 25535
+    },
+    {
+      "name": "full core action inventory via pointer rows 11-15",
+      "duration": 27844
+    },
+    {
+      "name": "full core action inventory via pointer rows 16-20",
+      "duration": 29118
+    },
+    {
+      "name": "full core action inventory via pointer rows 21-25",
+      "duration": 30924
+    },
+    {
+      "name": "full core action inventory via pointer rows 26-30",
+      "duration": 29416
+    },
+    {
+      "name": "full core action inventory via pointer rows 31-35",
+      "duration": 48607
+    },
+    {
+      "name": "full core action inventory via pointer rows 36-40",
+      "duration": 23319
+    },
+    {
+      "name": "full core action inventory via pointer rows 41-45",
+      "duration": 22025
+    },
+    {
+      "name": "full core action inventory via pointer rows 46-46",
+      "duration": 51384
+    },
+    {
+      "name": "full core action inventory via pointer rows 47-47",
+      "duration": 28437
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 1-5",
+      "duration": 31529
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 6-10",
+      "duration": 74146
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 11-15",
+      "duration": 132508
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 16-20",
+      "duration": 75041
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 21-25",
+      "duration": 54344
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 26-30",
+      "duration": 52363
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 31-35",
+      "duration": 126882
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 36-40",
+      "duration": 85843
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 41-45",
+      "duration": 42858
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 46-46",
+      "duration": 44947
+    },
+    {
+      "name": "minimal core action inventory via keyboard rows 47-47",
+      "duration": 34502
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 1-5",
+      "duration": 16627
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 6-10",
+      "duration": 21286
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 11-15",
+      "duration": 27150
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 16-20",
+      "duration": 23823
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 21-25",
+      "duration": 26582
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 26-30",
+      "duration": 25251
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 31-35",
+      "duration": 46303
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 36-40",
+      "duration": 22339
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 41-45",
+      "duration": 20444
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 46-46",
+      "duration": 26669
+    },
+    {
+      "name": "minimal core action inventory via pointer rows 47-47",
+      "duration": 15498
+    },
+    {
+      "name": "full context consent family via keyboard",
+      "duration": 1704
+    },
+    {
+      "name": "full context consent family via pointer",
+      "duration": 1364
+    },
+    {
+      "name": "minimal context consent family via keyboard",
+      "duration": 1367
+    },
+    {
+      "name": "minimal context consent family via pointer",
+      "duration": 1025
+    }
+  ],
+  "apps/tui/src/app/client-app.native-test.ts": [
+    {
+      "name": "runtime approval publishes one settled workspace frame",
+      "duration": 2546
+    },
+    {
+      "name": "profile deletion replies remain fenced to their runtime owner",
+      "duration": 15162
+    },
+    {
+      "name": "profile deletion preparation can be withdrawn before dispatch",
+      "duration": 47590
+    },
+    {
+      "name": "client workspace preserves drafts across runtime and profile navigation",
+      "duration": 31380
+    },
+    {
+      "name": "native client sends publish admitted runtime turn results",
+      "duration": 12775
+    },
+    {
+      "name": "Full toolbar preserves its content viewport and Stop controls",
+      "duration": 9439
+    },
+    {
+      "name": "workspace Stop targets current request and waits for terminal",
+      "duration": 6800
+    }
+  ],
+  "apps/tui/src/app/composer-entry.native-test.ts": [
+    {
+      "name": "full shell composer preserves streamed resized selection and submits exact captured bytes once",
+      "duration": 4636
+    },
+    {
+      "name": "full shell composer keeps native caret and selection through repeated streaming resizes",
+      "duration": 4637
+    },
+    {
+      "name": "full shell composer retains failed unknown and stale admissions without replay or draft clearing",
+      "duration": 2084
+    },
+    {
+      "name": "minimal shell composer preserves streamed resized selection and submits exact captured bytes once",
+      "duration": 2406
+    },
+    {
+      "name": "minimal shell composer keeps native caret and selection through repeated streaming resizes",
+      "duration": 2656
+    },
+    {
+      "name": "minimal shell composer retains failed unknown and stale admissions without replay or draft clearing",
+      "duration": 1339
+    },
+    {
+      "name": "workspace composer actions cannot submit or expand behind profile and approval views",
+      "duration": 5582
+    },
+    {
+      "name": "shell Send paints selected high-contrast action colors in expanded and collapsed drafts",
+      "duration": 2769
+    },
+    {
+      "name": "trusted matching admission clears the sent draft before a deferred turn response without clearing the next draft",
+      "duration": 2192
+    },
+    {
+      "name": "full draft content edits away and back survive admission and RPC settlement while untouched drafts clear",
+      "duration": 3782
+    },
+    {
+      "name": "minimal draft content edits away and back survive admission and RPC settlement while untouched drafts clear",
+      "duration": 2807
+    },
+    {
+      "name": "full workspace large Unicode paste stays literal during streaming and sends once",
+      "duration": 7148
+    },
+    {
+      "name": "minimal workspace large Unicode paste stays literal during streaming and sends once",
+      "duration": 5690
+    },
+    {
+      "name": "submission key option reaches both presentation composers",
+      "duration": 11781
+    },
+    {
+      "name": "queued acknowledgment clears only the submitted draft and permits another message",
+      "duration": 977
+    },
+    {
+      "name": "composer row cap rejects invalid launch values",
+      "duration": 1
+    },
+    {
+      "name": "configured composer row caps preserve drafts across narrow resize in both modes",
+      "duration": 11638
+    },
+    {
+      "name": "next message destination change is disclosed before history is sent",
+      "duration": 15591
+    }
+  ],
+  "apps/tui/src/app/escape-stop.native-test.ts": [
+    {
+      "name": "session Escape targets original work without clearing history or draft",
+      "duration": 4142
+    },
+    {
+      "name": "modal Escape cannot cancel background work or replace pending decisions",
+      "duration": 15823
+    },
+    {
+      "name": "toolbar Escape stops the captured task from the enabled Stop button",
+      "duration": 3167
+    },
+    {
+      "name": "file approval Escape preserves the decision until the matching task terminal",
+      "duration": 4438
+    },
+    {
+      "name": "a notified file approval returns to the session once Stop settles it",
+      "duration": 10082
+    },
+    {
+      "name": "Profiles remains pointer accessible across repeated Session navigation",
+      "duration": 27600
+    },
+    {
+      "name": "full child read consent keeps parent Escape Stop",
+      "duration": 2646
+    },
+    {
+      "name": "full child edit consent keeps parent Escape Stop",
+      "duration": 2375
+    },
+    {
+      "name": "full child create consent keeps parent Escape Stop",
+      "duration": 2448
+    },
+    {
+      "name": "minimal child read consent keeps parent Escape Stop",
+      "duration": 1986
+    },
+    {
+      "name": "minimal child edit consent keeps parent Escape Stop",
+      "duration": 2178
+    },
+    {
+      "name": "minimal child create consent keeps parent Escape Stop",
+      "duration": 1966
+    },
+    {
+      "name": "full Escape stops streaming and Enter continues retained context",
+      "duration": 27280
+    },
+    {
+      "name": "minimal Escape stops streaming and Enter continues retained context",
+      "duration": 25070
+    }
+  ],
+  "apps/tui/src/app/exit-dialog.native-test.ts": [
+    {
+      "name": "full quit dialog Cancel via pointer",
+      "duration": 11541
+    },
+    {
+      "name": "full quit dialog Cancel via keyboard",
+      "duration": 12540
+    },
+    {
+      "name": "full quit dialog Keep running in background via pointer",
+      "duration": 14031
+    },
+    {
+      "name": "full quit dialog Keep running in background via keyboard",
+      "duration": 11812
+    },
+    {
+      "name": "full quit dialog Stop and quit via pointer",
+      "duration": 11924
+    },
+    {
+      "name": "full quit dialog Stop and quit via keyboard",
+      "duration": 9422
+    },
+    {
+      "name": "full quits directly without active work",
+      "duration": 3986
+    },
+    {
+      "name": "minimal quit dialog Cancel via pointer",
+      "duration": 8495
+    },
+    {
+      "name": "minimal quit dialog Cancel via keyboard",
+      "duration": 8066
+    },
+    {
+      "name": "minimal quit dialog Keep running in background via pointer",
+      "duration": 8241
+    },
+    {
+      "name": "minimal quit dialog Keep running in background via keyboard",
+      "duration": 9321
+    },
+    {
+      "name": "minimal quit dialog Stop and quit via pointer",
+      "duration": 7241
+    },
+    {
+      "name": "minimal quit dialog Stop and quit via keyboard",
+      "duration": 11812
+    },
+    {
+      "name": "minimal quits directly without active work",
+      "duration": 4304
+    }
+  ],
+  "apps/tui/src/app/global-search-consumer.native-test.ts": [
+    {
+      "name": "workspace scoped search preserves drafts and profile ownership",
+      "duration": 26972
+    },
+    {
+      "name": "workspace search Escape dismisses before stopping work",
+      "duration": 3207
+    },
+    {
+      "name": "workspace captured search selects originals without starting work",
+      "duration": 14497
+    },
+    {
+      "name": "search shortcut conflicts fail before workspace startup",
+      "duration": 4
+    },
+    {
+      "name": "configured global search shortcut preserves draft in Full and Minimal",
+      "duration": 22453
+    }
+  ],
+  "apps/tui/src/app/mcp-settings-entry.native-test.ts": [
+    {
+      "name": "workspace MCP preferences preserve active work without activating servers",
+      "duration": 67686
+    },
+    {
+      "name": "workspace MCP preferences fence stale identity and pending replies",
+      "duration": 52614
+    },
+    {
+      "name": "workspace MCP preferences remain unavailable without settings methods",
+      "duration": 7301
+    }
+  ],
+  "apps/tui/src/app/memory-package.native-test.ts": [
+    {
+      "name": "installed memory model tools require native consent and host purge removes their data",
+      "duration": 44155
+    },
+    {
+      "name": "installed memory deletes literal composer slash arguments",
+      "duration": 25993
+    }
+  ],
+  "apps/tui/src/app/models-entry.native-test.ts": [
+    {
+      "name": "workspace model browser preserves active work and destination drafts",
+      "duration": 63729
+    },
+    {
+      "name": "workspace model browser fences stale context and holds uncertain draft publication",
+      "duration": 74031
+    },
+    {
+      "name": "workspace model browser remains unavailable without configured provider methods",
+      "duration": 2154
+    }
+  ],
+  "apps/tui/src/app/onboarding.native-test.ts": [
+    {
+      "name": "full guided first run selects model references settings grants and remembers profile",
+      "duration": 18776
+    },
+    {
+      "name": "minimal guided first run selects model references settings grants and remembers profile",
+      "duration": 20623
+    },
+    {
+      "name": "first run imports an independent file copy and reports invalid imports in both presentations",
+      "duration": 28711
+    },
+    {
+      "name": "deleted-profile recovery distinguishes duplicate names and later steps recover uncertain model drafts",
+      "duration": 9696
+    },
+    {
+      "name": "full onboarding browses optional packages after setup and skips without installation",
+      "duration": 8346
+    },
+    {
+      "name": "minimal onboarding browses optional packages after setup and skips without installation",
+      "duration": 7297
+    },
+    {
+      "name": "external MCP import rejects opaque runtime credentials and commits ordinary disabled transport in both presentations",
+      "duration": 11041
+    },
+    {
+      "name": "first run never repeats a profile creation whose outcome is unknown",
+      "duration": 946
+    },
+    {
+      "name": "first run keeps a definitive import refusal actionable",
+      "duration": 3787
+    }
+  ],
+  "apps/tui/src/app/palette-navigation.native-test.ts": [
+    {
+      "name": "full shared palette opens navigates and restores focus by keyboard and pointer",
+      "duration": 109936
+    },
+    {
+      "name": "minimal shared palette opens navigates and restores focus by keyboard and pointer",
+      "duration": 63703
+    }
+  ],
+  "apps/tui/src/app/profile-settings-host.native-test.ts": [
+    {
+      "name": "Full profile inputs cannot publish or delete a replaced owner or reopened prompt",
+      "duration": 44032
+    },
+    {
+      "name": "supplied profile presentation rejects hidden origins and restores fresh controls",
+      "duration": 8316
+    },
+    {
+      "name": "supplied split toolbar preserves unique native Stop controls",
+      "duration": 3679
+    },
+    {
+      "name": "workspace consent routes current controls and fences replaced file controls",
+      "duration": 3411
+    },
+    {
+      "name": "workspace command granularity uses distinct offers and once and deny stay exact",
+      "duration": 21649
+    },
+    {
+      "name": "external command settlement promotes the observing client's queued approval",
+      "duration": 6748
+    },
+    {
+      "name": "command reconciliation after a lost committed response does not queue B twice",
+      "duration": 8138
+    },
+    {
+      "name": "workspace failed consent reloads offers only after trusted reconciliation",
+      "duration": 5740
+    },
+    {
+      "name": "workspace grants child revokes current grants and fences replacement migration",
+      "duration": 29142
+    },
+    {
+      "name": "starter risk and effective grants remain visible before use",
+      "duration": 21888
+    },
+    {
+      "name": "full workspace parent MCP approval executes deny",
+      "duration": 2747
+    },
+    {
+      "name": "full workspace parent MCP approval executes allow-once",
+      "duration": 2146
+    },
+    {
+      "name": "full workspace parent MCP approval executes always-workspace",
+      "duration": 2244
+    },
+    {
+      "name": "full workspace parent MCP approval executes always-all",
+      "duration": 2830
+    },
+    {
+      "name": "minimal workspace parent MCP approval executes deny",
+      "duration": 1932
+    },
+    {
+      "name": "minimal workspace parent MCP approval executes allow-once",
+      "duration": 2345
+    },
+    {
+      "name": "minimal workspace parent MCP approval executes always-workspace",
+      "duration": 2064
+    },
+    {
+      "name": "minimal workspace parent MCP approval executes always-all",
+      "duration": 2094
+    },
+    {
+      "name": "full workspace child MCP approval executes deny",
+      "duration": 1652
+    },
+    {
+      "name": "full workspace child MCP approval executes allow-once",
+      "duration": 1548
+    },
+    {
+      "name": "full workspace child MCP approval executes always-workspace",
+      "duration": 1623
+    },
+    {
+      "name": "full workspace child MCP approval executes always-all",
+      "duration": 2413
+    },
+    {
+      "name": "minimal workspace child MCP approval executes deny",
+      "duration": 1286
+    },
+    {
+      "name": "minimal workspace child MCP approval executes allow-once",
+      "duration": 1227
+    },
+    {
+      "name": "minimal workspace child MCP approval executes always-workspace",
+      "duration": 1386
+    },
+    {
+      "name": "minimal workspace child MCP approval executes always-all",
+      "duration": 2132
+    },
+    {
+      "name": "settled MCP approvals admit the next target and fence old controls",
+      "duration": 6170
+    },
+    {
+      "name": "MCP lost decision response reloads trusted offers and rotates controls",
+      "duration": 2758
+    },
+    {
+      "name": "full remote child consent resolution advances pending siblings",
+      "duration": 2486
+    },
+    {
+      "name": "minimal remote child consent resolution advances pending siblings",
+      "duration": 1840
+    }
+  ],
+  "apps/tui/src/app/recorded-library-entry.native-test.ts": [
+    {
+      "name": "workspace reads an explicitly chosen older admission in both presentations",
+      "duration": 21964
+    },
+    {
+      "name": "workspace recorded identities preserve drafts and current task cancellation",
+      "duration": 36048
+    },
+    {
+      "name": "workspace recorded replies open explicitly in Full and Minimal without replay",
+      "duration": 30573
+    },
+    {
+      "name": "recorded message entry preserves current task controls and draft owners",
+      "duration": 20496
+    }
+  ],
+  "apps/tui/src/app/saved-usage-entry.native-test.ts": [
+    {
+      "name": "saved native request usage survives private runtime reopen without replay",
+      "duration": 66087
+    },
+    {
+      "name": "workspace explicitly reopens failed submissions and inspects saved contributors",
+      "duration": 28089
+    },
+    {
+      "name": "workspace explicitly reopens cancelled submissions and inspects saved contributors",
+      "duration": 22646
+    },
+    {
+      "name": "workspace saved usage captures a completed request and reads only on explicit Refresh",
+      "duration": 19149
+    },
+    {
+      "name": "workspace saved usage follows terminal order rather than admission order",
+      "duration": 12193
+    },
+    {
+      "name": "workspace saved usage rejects stale hidden and changed-scope reads with a current permitted control",
+      "duration": 28323
+    },
+    {
+      "name": "workspace saved usage is unavailable without completed profile evidence or peer support",
+      "duration": 3963
+    },
+    {
+      "name": "workspace saved usage fences pending receipts on history navigation and disposal",
+      "duration": 33794
+    },
+    {
+      "name": "workspace saved usage pending receipts cannot survive file or command approval preemption",
+      "duration": 24068
+    },
+    {
+      "name": "workspace saved usage discards pending receipts when an accepted command result leaves Session",
+      "duration": 15308
+    },
+    {
+      "name": "saved usage pages reach older retained requests without replay in Full",
+      "duration": 23241
+    },
+    {
+      "name": "saved usage pages reach older retained requests without replay in Minimal",
+      "duration": 20287
+    },
+    {
+      "name": "saved usage paging fences stale owners and preserves current task controls",
+      "duration": 21461
+    },
+    {
+      "name": "workspace saved request catalog fences Close and retains current task controls",
+      "duration": 19120
+    },
+    {
+      "name": "workspace saved request catalog fences Escape and retains current task controls",
+      "duration": 16120
+    },
+    {
+      "name": "workspace saved request catalog fences history and retains current task controls",
+      "duration": 14491
+    },
+    {
+      "name": "workspace saved request catalog refuses foreign metadata with a current permitted control",
+      "duration": 14424
+    },
+    {
+      "name": "workspace saved usage selects long request identities in compact Minimal with reachable task controls",
+      "duration": 13756
+    },
+    {
+      "name": "workspace saved usage keeps native Stop and dismissal independent of pending saved reads",
+      "duration": 35312
+    }
+  ],
+  "apps/tui/src/app/sidebar-layout.native-test.ts": [
+    {
+      "name": "saved sidebar layout updates Full without replacing conversation state",
+      "duration": 19533
+    },
+    {
+      "name": "saved sidebar invalidation and replacement remain workspace fenced",
+      "duration": 25059
+    },
+    {
+      "name": "Minimal sidebar details preserve its distinct composition",
+      "duration": 13541
+    },
+    {
+      "name": "saved sidebar and workspace navigation preserve the transcript reading anchor",
+      "duration": 15109
+    }
+  ],
+  "apps/tui/src/approvals/approval.native-test.ts": [
+    {
+      "name": "pending file approvals keep decisions and disclosure reachable",
+      "duration": 54527
+    },
+    {
+      "name": "approval details scroll through the full client workspace",
+      "duration": 20522
+    },
+    {
+      "name": "compact approval decisions remain visible with long runtime status",
+      "duration": 13285
+    },
+    {
+      "name": "file approval keeps exact disclosure and decisions in a tiny allocation",
+      "duration": 28092
+    },
+    {
+      "name": "file approval decisions reject replaced request contexts",
+      "duration": 9336
+    },
+    {
+      "name": "four file choices disclose exact scope and stale narrow view cannot approve replacement",
+      "duration": 840
+    },
+    {
+      "name": "read file approval discloses only what the operation changes",
+      "duration": 227
+    },
+    {
+      "name": "edit file approval discloses only what the operation changes",
+      "duration": 206
+    }
+  ],
+  "apps/tui/src/approvals/command-approval.native-test.ts": [
+    {
+      "name": "command approval presentation preserves bound targets and mode semantics",
+      "duration": 24672
+    },
+    {
+      "name": "command approval compact replacement preserves bound targets",
+      "duration": 7857
+    },
+    {
+      "name": "command approval grants remain reachable and single-submit",
+      "duration": 11592
+    },
+    {
+      "name": "command approval callback recovery and disposal reject stale contexts",
+      "duration": 11594
+    },
+    {
+      "name": "command approval decisions fit a parent smaller than the logical viewport",
+      "duration": 636
+    },
+    {
+      "name": "command approval decisions remain reachable in a tiny allocated parent",
+      "duration": 483
+    },
+    {
+      "name": "four command choices retain mode warnings and explicit all workspace risk",
+      "duration": 8584
+    }
+  ],
+  "apps/tui/src/plugins/plugins-page.native-test.ts": [
+    {
+      "name": "plugins page installs reviews and approves a local package by keyboard and pointer",
+      "duration": 4605
+    },
+    {
+      "name": "update progress offers drain by pointer and cancellation by keyboard",
+      "duration": 4045
+    },
+    {
+      "name": "install review shows full access unsigned label permissions and impact",
+      "duration": 40233
+    },
+    {
+      "name": "disable and remove report truthful states",
+      "duration": 6344
+    },
+    {
+      "name": "remove and delete package data discloses profile namespaces and requires explicit confirmation",
+      "duration": 4410
+    },
+    {
+      "name": "retained approval activation cannot approve a replacement review",
+      "duration": 3419
+    },
+    {
+      "name": "catalog official selection requires review then separate approval",
+      "duration": 2999
+    },
+    {
+      "name": "catalog community selection requires review then separate approval",
+      "duration": 3173
+    },
+    {
+      "name": "catalog refuses changed executable archive bytes before exposing approval",
+      "duration": 2135
+    },
+    {
+      "name": "live command collision is disclosed before installation approval",
+      "duration": 9211
+    }
+  ],
+  "apps/tui/src/profiles/editor.native-test.ts": [
+    {
+      "name": "local profile editor guards whole-profile edits without reopening completed drafts",
+      "duration": 7
+    },
+    {
+      "name": "profile editor keeps create and save controls reachable in short viewports",
+      "duration": 34341
+    },
+    {
+      "name": "profile edits remain temporary and save conflicts retain drafts",
+      "duration": 7469
+    },
+    {
+      "name": "create and copy preserve the original profile draft",
+      "duration": 19537
+    },
+    {
+      "name": "unsaved profile close preserves drafts and rejects stale completion",
+      "duration": 24381
+    },
+    {
+      "name": "catalog peer publishes native profile edits without crossing clients",
+      "duration": 16709
+    },
+    {
+      "name": "profile deletion keeps admitted settings and future defaults",
+      "duration": 15176
+    },
+    {
+      "name": "profile theme revert preserves inherited sources until save",
+      "duration": 5501
+    },
+    {
+      "name": "appearance source snapshots stay independent until saved",
+      "duration": 5278
+    },
+    {
+      "name": "appearance source choice previews identity and rejects cycles",
+      "duration": 30147
+    },
+    {
+      "name": "appearance detach preserves local values and admitted snapshots",
+      "duration": 8779
+    },
+    {
+      "name": "retained profile callbacks cannot mutate or save a replacement profile or session",
+      "duration": 3604
+    },
+    {
+      "name": "StrictMode profile editor remount saves once per user activation",
+      "duration": 10733
+    },
+    {
+      "name": "package settings edit through native keyboard and pointer remains a draft until Save",
+      "duration": 13161
+    }
+  ],
+  "apps/tui/src/profiles/instructions.native-test.ts": [
+    {
+      "name": "profile instructions edit inherit save and reopen",
+      "duration": 28712
+    },
+    {
+      "name": "workspace presentations preserve profile instructions navigation",
+      "duration": 50325
+    }
+  ],
+  "apps/tui/src/profiles/settings-navigation.native-test.ts": [
+    {
+      "name": "profile settings navigation preserves drafts across model and MCP preferences",
+      "duration": 119535
+    },
+    {
+      "name": "profile editor action origins reject replaced owner and delete prompt inputs",
+      "duration": 32717
+    }
+  ],
+  "apps/tui/src/profiles/settings-search.native-test.ts": [
+    {
+      "name": "compact settings header keeps search close models and MCP reachable at 40x32",
+      "duration": 19042
+    },
+    {
+      "name": "compact settings header keeps search close models and MCP reachable at 50x50",
+      "duration": 38113
+    },
+    {
+      "name": "settings search preserves pending appearance input and current task controls",
+      "duration": 55193
+    },
+    {
+      "name": "user searches profile fields without changing drafts or provenance",
+      "duration": 37211
+    },
+    {
+      "name": "settings search rejects stale section selections without changing drafts",
+      "duration": 40751
+    },
+    {
+      "name": "profile field search exposes Context Skills indicators and sidebar without changing inherited drafts",
+      "duration": 46761
+    },
+    {
+      "name": "settings search Show section reveals appearance field controls within a small viewport",
+      "duration": 57624
+    },
+    {
+      "name": "settings search Show section reveals authReferences, pluginConfiguration, instructions, context, skills field controls within a small viewport",
+      "duration": 107174
+    },
+    {
+      "name": "Context source search reflects actual follow state without applying typed targets",
+      "duration": 41376
+    },
+    {
+      "name": "requested model settings search preserves inherited values without provider effects",
+      "duration": 22273
+    }
+  ],
+  "apps/tui/src/profiles/sidebar-layout.native-test.ts": [
+    {
+      "name": "sidebar nested close preserves whole profile draft and restores focus",
+      "duration": 34277
+    },
+    {
+      "name": "sidebar whole profile actions serialize queued edits and never reopen completed drafts",
+      "duration": 69336
+    },
+    {
+      "name": "sidebar keyboard pointer and stale profile outcomes remain generation fenced",
+      "duration": 74986
+    },
+    {
+      "name": "workspace rail keyboard and pointer edits survive Save Discard and reopen",
+      "duration": 58829
+    },
+    {
+      "name": "sidebar reset recovers saved inputs without losing original instructions",
+      "duration": 33790
+    }
+  ],
+  "apps/tui/src/profiles/skills-inheritance.native-test.ts": [
+    {
+      "name": "profile Skills inheritance controls preserve draft and admitted boundaries",
+      "duration": 77814
+    },
+    {
+      "name": "profile Skills failed sources and late editor results preserve unrelated drafts",
+      "duration": 29714
+    }
+  ],
+  "apps/tui/src/providers/model-browser.native-test.ts": [
+    {
+      "name": "user browses reported model identifiers without changing admitted destination",
+      "duration": 15627
+    },
+    {
+      "name": "configured model destinations preserve complete long identities through native selection",
+      "duration": 5566
+    },
+    {
+      "name": "wide configured destinations remain selectable after inspecting reported identifiers",
+      "duration": 10202
+    },
+    {
+      "name": "configured destinations remain reachable beyond the first visible window",
+      "duration": 14253
+    },
+    {
+      "name": "configured model preferences keep Close and Stop reachable at 80x24",
+      "duration": 25306
+    },
+    {
+      "name": "configured model preferences bound populated disclosure at 100x24",
+      "duration": 1648
+    },
+    {
+      "name": "configured destination search preserves explicit binding identity and stale-action fences",
+      "duration": 19201
+    },
+    {
+      "name": "Full model controls follow supported destination values and retain explicit draft effort",
+      "duration": 5456
+    },
+    {
+      "name": "Minimal model controls follow supported destination values and retain explicit draft effort",
+      "duration": 4359
+    },
+    {
+      "name": "account switch disclosure precedes draft selection and follows confirmed readback",
+      "duration": 6051
+    }
+  ],
+  "apps/tui/src/sessions/library.native-test.ts": [
+    {
+      "name": "recorded React graph repeatedly mounts, resizes and retires child routes",
+      "duration": 15404
+    },
+    {
+      "name": "Library message search returns to its retained recorded selection",
+      "duration": 10608
+    },
+    {
+      "name": "Library chooses an older admission and returns without refetching metadata",
+      "duration": 4262
+    },
+    {
+      "name": "user browses recorded identity pages without replay or stale publication",
+      "duration": 32582
+    },
+    {
+      "name": "recorded reply preview stays read-only and rejects stale selected-session results",
+      "duration": 9175
+    },
+    {
+      "name": "recorded reply preview fits native compact layouts and legacy peers remain usable",
+      "duration": 13212
+    },
+    {
+      "name": "recorded reply reads stop at close or disposal and reopen only by explicit action",
+      "duration": 3577
+    },
+    {
+      "name": "Library explicitly opens canonical saved admission messages",
+      "duration": 3087
+    },
+    {
+      "name": "Library filtered sessions return to their retained selection",
+      "duration": 12329
+    },
+    {
+      "name": "session library names pins and archives recorded sessions without replay or stale publication",
+      "duration": 11572
+    }
+  ],
+  "apps/tui/src/usage/receipts.native-test.ts": [
+    {
+      "name": "saved reviewer rows show captured model and unknown attribution without whole-system completeness",
+      "duration": 5316
+    },
+    {
+      "name": "saved usage navigates a large permitted contributor readback with painted compact controls",
+      "duration": 17991
+    },
+    {
+      "name": "saved usage shows distinct unknown and unavailable empty contributor readbacks",
+      "duration": 10449
+    },
+    {
+      "name": "saved usage dismisses through only the painted owned Close and Escape",
+      "duration": 17627
+    },
+    {
+      "name": "saved usage native keyboard and pointer inspect redacted structure and fence late results",
+      "duration": 27191
+    },
+    {
+      "name": "saved usage inspection reads only on Refresh and preserves reported unknown counts",
+      "duration": 15523
+    },
+    {
+      "name": "saved usage rejects late selection connection close and disposal results",
+      "duration": 30446
+    },
+    {
+      "name": "saved usage controls stay owned by their instance and selection epoch",
+      "duration": 9364
+    },
+    {
+      "name": "Full subscription usage distinguishes reported reset unavailable and hidden",
+      "duration": 4619
+    },
+    {
+      "name": "Minimal subscription usage distinguishes reported reset unavailable and hidden",
+      "duration": 3003
+    },
+    {
+      "name": "stale allowance displays observation age",
+      "duration": 2149
+    },
+    {
+      "name": "failed refresh retains stale allowance and error",
+      "duration": 5437
+    },
+    {
+      "name": "unknown API spend stays unknown",
+      "duration": 1862
+    },
+    {
+      "name": "known API spend matches saved receipts",
+      "duration": 1979
+    }
+  ]
+}

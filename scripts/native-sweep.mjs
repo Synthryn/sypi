@@ -35,12 +35,15 @@ const OUT = join(ROOT, ".cache", "ci-native");
 const SOURCE_ROOTS = ["apps", "tests/consumer", "packages"];
 const TEST_PATTERN = /\.native-test\.(?:ts|tsx|mjs|js)$/u;
 const DEFAULT_TIMEOUT_SECONDS = 900;
+const LINGER_MS = 15_000;
+const HISTORY_CACHE = join(ROOT, ".cache", "native-sweep-history.json");
+const HISTORY_SEED = join(ROOT, "scripts", "native-sweep-history.json");
 const PLUGIN_ARCHIVES = ["goal", "memory", "notifications", "plan", "subagents"];
 
 function usage(message) {
   if (message) console.error(`native-sweep: ${message}`);
   console.error(
-    "usage: native-sweep.mjs [--jobs N] [--timeout SECONDS] [--retries N] [--retry-jobs N] [--no-prepare] [--list] [--bail] [--log-dir DIR] [FILTER...]",
+    "usage: native-sweep.mjs [--jobs N] [--timeout SECONDS] [--retries N] [--retry-jobs N] [--shard-over SECONDS] [--no-prepare] [--list] [--bail] [--log-dir DIR] [FILTER...]",
   );
   process.exit(2);
 }
@@ -62,6 +65,7 @@ function parseArgs(argv) {
     prepare: true,
     retries: 1,
     retryJobs: 2,
+    shardOver: 180,
     list: false,
     bail: false,
     logDirectory: join(ROOT, ".cache", "native-sweep"),
@@ -80,6 +84,7 @@ function parseArgs(argv) {
       if (!/^\d+$/u.test(raw ?? "")) usage("--retries requires a non-negative integer");
       options.retries = Number(raw);
     } else if (arg === "--retry-jobs") options.retryJobs = positive(arg, argv[++i]);
+    else if (arg === "--shard-over") options.shardOver = positive(arg, argv[++i]);
     else if (arg === "--no-prepare") options.prepare = false;
     else if (arg === "--list") options.list = true;
     else if (arg === "--bail") options.bail = true;
@@ -258,9 +263,93 @@ function parseSummary(text) {
   };
 }
 
+/**
+ * The file's own top-level cases with their durations. When a name pattern matches nothing, node
+ * reports the file itself as the one passing "test"; that fallback is not a case.
+ */
+function parseCases(text, file) {
+  const cases = [];
+  for (const match of text.matchAll(
+    /^(not )?ok \d+ - (.+)\n {2}---\n {2}duration_ms: ([\d.]+)/gmu,
+  )) {
+    const name = match[2];
+    if (name.endsWith(emittedName(file)) || name === file) continue;
+    cases.push({ name, failed: match[1] !== undefined, duration: Number(match[3]) });
+  }
+  return cases;
+}
+
+function emittedName(file) {
+  return file.replace(/\.(?:ts|tsx)$/u, ".js");
+}
+
 function formatSeconds(milliseconds) {
   return `${(milliseconds / 1000).toFixed(1)}s`;
 }
+
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+/** Case timings from earlier runs: the user's cache first, then the checked-in seed. */
+function loadHistory() {
+  const history = new Map();
+  for (const path of [HISTORY_SEED, HISTORY_CACHE]) {
+    if (!existsSync(path)) continue;
+    try {
+      for (const [file, cases] of Object.entries(JSON.parse(readFileSync(path, "utf8"))))
+        history.set(file, cases);
+    } catch {
+      // A damaged history only costs scheduling quality.
+    }
+  }
+  return history;
+}
+
+/**
+ * Schedulable units. A file whose recorded cases add up to more than `shardOver` seconds is split
+ * into shards of about that length; each shard runs exact case names, and one more shard skips
+ * every recorded name and so runs whatever else the file has, which keeps the shards together
+ * covering the whole file even after tests are added or renamed.
+ */
+function planUnits(files, history, shardOver) {
+  const units = [];
+  for (const file of files) {
+    const cases = history.get(file) ?? [];
+    const total = cases.reduce((sum, entry) => sum + entry.duration, 0) / 1000;
+    if (cases.length < 2 || total <= shardOver) {
+      const estimate = total > 0 ? total : statSync(join(ROOT, file)).size / 400;
+      units.push({ file, label: "", pattern: null, estimate });
+      continue;
+    }
+    const count = Math.ceil(total / shardOver);
+    const bins = Array.from({ length: count }, () => ({ names: [], load: 0 }));
+    for (const entry of cases.toSorted((a, b) => b.duration - a.duration)) {
+      const bin = bins.reduce((best, candidate) => (candidate.load < best.load ? candidate : best));
+      bin.names.push(entry.name);
+      bin.load += entry.duration;
+    }
+    const alternation = (names) => names.map(escapeRegExp).join("|");
+    bins.forEach((bin, index) =>
+      units.push({
+        file,
+        label: `shard ${index + 1}/${count + 1}`,
+        pattern: `^(?:${alternation(bin.names)})$`,
+        estimate: bin.load / 1000,
+      }),
+    );
+    units.push({
+      file,
+      label: `shard ${count + 1}/${count + 1} (other cases)`,
+      // node:test runs a test whose parent (the file) matches a name pattern, so "everything else"
+      // is expressed as a skip pattern over the known names rather than a negative lookahead.
+      pattern: `^(?:${alternation(cases.map((entry) => entry.name))})$`,
+      skip: true,
+      estimate: 5,
+    });
+  }
+  return units.toSorted((a, b) => b.estimate - a.estimate || a.file.localeCompare(b.file));
+}
+
+const unitName = (unit) => (unit.label ? `${unit.file} [${unit.label}]` : unit.file);
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
@@ -277,11 +366,8 @@ async function main() {
   const missing = files.filter((file) => !existsSync(runnablePath(file)));
   if (missing.length > 0) usage(`not emitted (run without --no-prepare): ${missing.join(", ")}`);
 
-  // Longest files first keeps the tail short; source size is a usable proxy for duration.
-  const queue = files
-    .map((file) => ({ file, size: statSync(join(ROOT, file)).size }))
-    .toSorted((a, b) => b.size - a.size || a.file.localeCompare(b.file))
-    .map((entry) => entry.file);
+  const history = loadHistory();
+  const queue = planUnits(files, history, options.shardOver);
 
   // macOS rejects unix socket paths over 103 bytes and some files budget nearly all of them, so
   // TMPDIR is as short as isolation allows: a fixed `/tmp/s<slot>` per worker (the symlink
@@ -321,7 +407,7 @@ async function main() {
     });
   }
 
-  async function runFile(file, slot, suffix = "") {
+  async function runUnit(unit, slot, suffix = "") {
     const workDirectory = join(scratch, `s${slot}`);
     const homeDirectory = join(workDirectory, "h");
     rmSync(workDirectory, { recursive: true, force: true });
@@ -329,18 +415,42 @@ async function main() {
     const env = { ...process.env, HOME: homeDirectory, TMPDIR: workDirectory };
     delete env.NO_COLOR;
     delete env.FORCE_COLOR;
-    const logPath = join(options.logDirectory, `${file.replace(/[\\/]/gu, "__")}${suffix}.log`);
+    const stem = `${unit.file.replace(/[\\/]/gu, "__")}${unit.label ? `.shard-${unit.label.match(/\d+/u)[0]}` : ""}`;
+    const logPath = join(options.logDirectory, `${stem}${suffix}.log`);
     const begin = Date.now();
     const child = spawn(
       process.execPath,
-      ["--test", "--test-reporter=tap", "--test-concurrency=1", runnablePath(file)],
+      [
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        ...(unit.pattern === null
+          ? []
+          : [`${unit.skip ? "--test-skip-pattern" : "--test-name-pattern"}=${unit.pattern}`]),
+        runnablePath(unit.file),
+      ],
       { cwd: ROOT, env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
     );
     children.add(child);
     let text = "";
     let timedOut = false;
+    // node prints its summary last. A file whose leaked handles keep the process alive after the
+    // summary has finished all its tests; reap it instead of idling until the unit timeout.
+    // (--test-force-exit is not an option: it cancels the later tests of files that `await test()`.)
+    let reaped = false;
+    let lingering;
     const collect = (chunk) => {
       text += chunk;
+      if (lingering === undefined && /^# duration_ms [\d.]+$/mu.test(text)) {
+        lingering = setTimeout(() => {
+          reaped = true;
+          try {
+            process.kill(-child.pid, "SIGKILL");
+          } catch {
+            // already gone
+          }
+        }, LINGER_MS);
+      }
     };
     child.stdout.setEncoding("utf8").on("data", collect);
     child.stderr.setEncoding("utf8").on("data", collect);
@@ -354,6 +464,7 @@ async function main() {
     }, options.timeout * 1000);
     const [code, signal] = await once(child, "close");
     clearTimeout(timer);
+    clearTimeout(lingering);
     children.delete(child);
     // Reap anything the file leaked (helper processes in its process group).
     try {
@@ -363,13 +474,20 @@ async function main() {
     }
     rmSync(workDirectory, { recursive: true, force: true });
     const summary = parseSummary(text);
+    const cases = parseCases(text, unit.file);
+    const ran = cases.length;
     let status = "pass";
     if (timedOut) status = "timeout";
-    else if (signal || code !== 0 || (summary.fail ?? 0) > 0 || (summary.cancelled ?? 0) > 0)
+    else if (
+      (!reaped && (signal || code !== 0)) ||
+      (summary.fail ?? 0) > 0 ||
+      (summary.cancelled ?? 0) > 0
+    )
       status = "fail";
-    else if (!summary.pass) status = "fail"; // no tests ran: never a pass
+    // A whole file that ran no case never passes; a shard may legitimately match none of its names.
+    else if (unit.pattern === null && ran === 0) status = "fail";
     writeFileSync(logPath, text);
-    return { file, status, summary, code, signal, duration: Date.now() - begin, logPath };
+    return { unit, status, ran, cases, code, signal, duration: Date.now() - begin, logPath };
   }
 
   /** Runs `list` on `jobs` workers; the results arrive in completion order. */
@@ -378,12 +496,11 @@ async function main() {
     let next = 0;
     async function worker(slot) {
       while (!state.stopping && next < list.length) {
-        const file = list[next++];
-        const result = await runFile(file, slot, suffix);
+        const unit = list[next++];
+        const result = await runUnit(unit, slot, suffix);
         results.push(result);
-        const counts = result.summary.pass === null ? "" : ` (${result.summary.pass} pass)`;
         console.log(
-          `${result.status.toUpperCase().padEnd(7)} ${formatSeconds(result.duration).padStart(8)}  ${file}${counts}  [${label}${results.length}/${list.length}]`,
+          `${result.status.toUpperCase().padEnd(7)} ${formatSeconds(result.duration).padStart(8)}  ${unitName(unit)} (${result.ran} cases)  [${label}${results.length}/${list.length}]`,
         );
         if (result.status !== "pass" && options.bail) stopAll("SIGTERM");
       }
@@ -393,8 +510,9 @@ async function main() {
     return results;
   }
 
+  const workers = Math.min(options.jobs, queue.length);
   console.log(
-    `native-sweep: ${queue.length} files, ${Math.min(options.jobs, queue.length)} workers, ${options.timeout}s per-file timeout`,
+    `native-sweep: ${files.length} files in ${queue.length} units, ${workers} workers, ${options.timeout}s per-unit timeout`,
   );
   const results = await runPass(queue, options.jobs, "");
   // Most failures under full parallelism are test deadlines that load pushed past; a failure that
@@ -407,16 +525,16 @@ async function main() {
     attempt++
   ) {
     console.log(
-      `\nnative-sweep: retry ${attempt}/${options.retries} of ${failed.length} failed files on ${Math.min(options.retryJobs, failed.length)} workers`,
+      `\nnative-sweep: retry ${attempt}/${options.retries} of ${failed.length} failed units on ${Math.min(options.retryJobs, failed.length)} workers`,
     );
     const retried = await runPass(
-      failed.map((result) => result.file),
+      failed.map((result) => result.unit),
       options.retryJobs,
       "retry ",
       `.retry${attempt}`,
     );
     for (const second of retried) {
-      const index = results.findIndex((result) => result.file === second.file);
+      const index = results.findIndex((result) => result.unit === second.unit);
       if (second.status === "pass") flaky.push(results[index]);
       results[index] =
         second.status === "pass" ? { ...second, firstFailure: results[index] } : second;
@@ -425,32 +543,54 @@ async function main() {
   }
   cleanup();
 
+  // Remember case timings for the next run's scheduling and sharding. A whole-file run replaces the
+  // file's record; a shard updates only the cases it ran.
+  const next = new Map(history);
+  for (const result of results) {
+    if (result.status === "timeout" || result.cases.length === 0) continue;
+    const file = result.unit.file;
+    const known = result.unit.pattern === null ? [] : (next.get(file) ?? []);
+    const byName = new Map(known.map((entry) => [entry.name, entry]));
+    for (const entry of result.cases)
+      byName.set(entry.name, { name: entry.name, duration: entry.duration });
+    next.set(file, [...byName.values()]);
+  }
+  mkdirSync(dirname(HISTORY_CACHE), { recursive: true });
+  writeFileSync(HISTORY_CACHE, JSON.stringify(Object.fromEntries(next)));
+
   const wall = Date.now() - started;
-  const total = (key) => results.reduce((sum, result) => sum + (result.summary[key] ?? 0), 0);
-  console.log("\nSlowest files:");
+  const byFile = new Map();
+  for (const result of results) {
+    const entry = byFile.get(result.unit.file) ?? { ran: 0, ok: true };
+    entry.ran += result.ran;
+    entry.ok &&= result.status === "pass";
+    byFile.set(result.unit.file, entry);
+  }
+  const passedFiles = [...byFile.values()].filter((entry) => entry.ok && entry.ran > 0).length;
+  console.log("\nSlowest units:");
   for (const result of results.toSorted((a, b) => b.duration - a.duration).slice(0, 10))
-    console.log(`  ${formatSeconds(result.duration).padStart(8)}  ${result.file}`);
+    console.log(`  ${formatSeconds(result.duration).padStart(8)}  ${unitName(result.unit)}`);
   if (flaky.length > 0) {
     console.log("\nFlaky (failed under load, passed on retry):");
     for (const first of flaky)
       console.log(
-        `  ${first.status.padEnd(7)} ${first.file}  (first log: ${relative(ROOT, first.logPath)})`,
+        `  ${first.status.padEnd(7)} ${unitName(first.unit)}  (first log: ${relative(ROOT, first.logPath)})`,
       );
   }
   if (failed.length > 0) {
-    console.log("\nFailed files:");
+    console.log("\nFailed units:");
     for (const result of failed) {
       const detail =
         result.status === "timeout"
           ? `timeout after ${options.timeout}s`
-          : `exit ${result.signal ?? result.code}, fail ${result.summary.fail ?? "?"}`;
+          : `exit ${result.signal ?? result.code}`;
       console.log(
-        `  ${result.status.padEnd(7)} ${result.file}  (${detail})\n          ${relative(ROOT, result.logPath)}`,
+        `  ${result.status.padEnd(7)} ${unitName(result.unit)}  (${detail})\n          ${relative(ROOT, result.logPath)}`,
       );
     }
   }
   console.log(
-    `\nnative-sweep: ${results.length - failed.length}/${queue.length} files passed (${flaky.length} only on retry); ${total("pass")} tests passed in the final runs; wall ${formatSeconds(wall)} (sum of final runs ${formatSeconds(results.reduce((sum, r) => sum + r.duration, 0))})`,
+    `\nnative-sweep: ${passedFiles}/${files.length} files passed (${flaky.length} units only on retry); ${results.reduce((sum, r) => sum + r.ran, 0)} cases run in the final attempts; wall ${formatSeconds(wall)} (sum of final attempts ${formatSeconds(results.reduce((sum, r) => sum + r.duration, 0))})`,
   );
   process.exit(failed.length > 0 || results.length < queue.length ? 1 : 0);
 }

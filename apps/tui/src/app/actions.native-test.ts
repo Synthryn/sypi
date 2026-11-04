@@ -39,7 +39,7 @@ for (const mode of ["full", "minimal"] as const) {
       const end = Math.min(start + (start < 45 ? 5 : 1), inventory.length);
       void test(
         `${mode} core action inventory via ${route} rows ${start + 1}-${end}`,
-        { timeout: 110_000 },
+        { timeout: 240_000 },
         async () => {
           const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-actions-"));
           const stateDirectory = join(directory, "state");
