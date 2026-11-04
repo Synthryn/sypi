@@ -58,6 +58,7 @@ async function fixture(t, afterResult = async () => {}) {
   const observedJournal = {
     build: journal.build,
     conversation: journal.conversation,
+    children: journal.children,
     admit: (input) => journal.admit(input),
     recordIntent: (scope, effectId, operation) => journal.recordIntent(scope, effectId, operation),
     recordResult: async (scope, effectId, outcome) => {
@@ -295,13 +296,12 @@ test(
       const stopped = await oldPromise;
       stopAfterReceipt = undefined;
       assert.equal(controller.signal.aborted, true);
-      assert.equal(stopped.status, "reconciliation-required");
+      assert.equal(stopped.status, "stopped");
       assert.equal(stopped.toolResults.length, 0);
       assert.equal(f.run(input), oldPromise);
       const previous = await f.journal.readSubmission(admitted.admission.scope);
       const next = await f.admit(`known-${index}`, "continue explicitly");
       assert.notEqual(next.admission.scope.submissionId, admitted.admission.scope.submissionId);
-      const canContinue = text.length > 0 && !nativeCall;
       let nextRequests = 0;
       const continued = await f.run({
         admitted: next,
@@ -309,33 +309,41 @@ test(
           nextRequests++;
           assert.deepEqual(bodyOf(url, init).input, [
             { role: "user", content: "original user request" },
-            { role: "assistant", content: text },
+            ...(text.length > 0 ? [{ role: "assistant", content: text }] : []),
             { role: "user", content: "continue explicitly" },
           ]);
           return completed("continued safely");
         },
       });
-      assert.equal(continued.status, canContinue ? "completed" : "reconciliation-required");
-      if (canContinue) assert.equal(continued.text, "continued safely");
-      else assert.equal(continued.reason, "session-suspended");
-      assert.equal(nextRequests, canContinue ? 1 : 0);
+      assert.equal(continued.status, "completed");
+      assert.equal(continued.text, "continued safely");
+      assert.equal(nextRequests, 1);
       assert.equal(requests, 1);
       assert.deepEqual(await f.journal.readSubmission(admitted.admission.scope), previous);
-      if (canContinue) {
-        const other = await f.admit(`known-${index}`, "different binding", "client-other");
-        const refused = await f.run({
-          admitted: other,
-          selection: { ...selection, accountId: "other-account" },
-          fetcher: async () => assert.fail("Cross-binding stopped text must not be converted"),
-        });
-        assert.equal(refused.status, "context-unavailable");
+      const other = await f.admit(`known-${index}`, "different binding", "client-other");
+      let otherRequests = 0;
+      const crossBinding = await f.run({
+        admitted: other,
+        selection: { ...selection, accountId: "other-account" },
+        fetcher: async () => {
+          otherRequests++;
+          return completed("other binding reply");
+        },
+      });
+      // Retained text stays bound to the account that received it; nothing retained, nothing bound.
+      if (text.length > 0) {
+        assert.equal(crossBinding.status, "context-unavailable");
+        assert.equal(otherRequests, 0);
+      } else {
+        assert.equal(crossBinding.status, "completed");
+        assert.equal(otherRequests, 1);
       }
     }
   },
 );
 
 test(
-  "unknown stopped Responses keeps its receipt and blocks replay",
+  "unknown stopped Responses keeps its receipt and continues without replay",
   { timeout: 20000 },
   async (t) => {
     const f = await fixture(t);
@@ -384,8 +392,7 @@ test(
     await bounded(progressed.promise);
     controller.abort();
     const stopped = await bounded(oldPromise);
-    assert.equal(stopped.status, "reconciliation-required");
-    assert.equal(stopped.reason, "provider-outcome");
+    assert.equal(stopped.status, "stopped");
     assert.equal(stopped.responses[0].status, "unknown");
     assert.equal(stopped.responses[0].text, "partial unknown reply");
     const previous = await f.journal.readSubmission(admitted.admission.scope);
@@ -394,12 +401,21 @@ test(
     assert.equal(previous.effects[0].outcome, null);
     assert.equal(f.run(input), oldPromise);
     const next = await f.admit("unknown", "do not replay");
-    const suppressed = await f.run({
+    let nextRequests = 0;
+    const continued = await f.run({
       admitted: next,
-      fetcher: async () => assert.fail("Unknown receipt must block fresh same-session requests"),
+      fetcher: async (url, init) => {
+        nextRequests++;
+        assert.deepEqual(bodyOf(url, init).input, [
+          { role: "user", content: "original unknown user request" },
+          { role: "assistant", content: "partial unknown reply" },
+          { role: "user", content: "do not replay" },
+        ]);
+        return completed("continued after Stop");
+      },
     });
-    assert.equal(suppressed.status, "reconciliation-required");
-    assert.equal(suppressed.reason, "session-suspended");
+    assert.equal(continued.status, "completed");
+    assert.equal(nextRequests, 1);
     assert.deepEqual(await f.journal.readSubmission(admitted.admission.scope), previous);
     assert.equal(requests, 1);
     for (const [sessionId, historyId] of [
@@ -446,7 +462,7 @@ test(
         return completed("original stopped display text");
       },
     });
-    assert.equal(stopped.status, "reconciliation-required");
+    assert.equal(stopped.status, "stopped");
     const scope = { ...admitted.admission.scope, profileId: admitted.admission.profileId };
     const before = await f.journal.readSubmission(admitted.admission.scope);
     const sequence = await f.journal.lastSequence();
