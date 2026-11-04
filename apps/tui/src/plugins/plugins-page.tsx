@@ -32,6 +32,7 @@ import {
 } from "../../../../packages/runtime/src/plugins/index/client.ts";
 import {
   hostedProvenanceLabel,
+  originHost,
   type HostedIndex,
 } from "../../../../packages/runtime/src/plugins/index/schema.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
@@ -53,7 +54,7 @@ const hostedDetails = (entry: ListedPackage): string[] =>
     ? [
         `Tag: ${entry.tag} · Publisher origin: ${entry.origin}`,
         `Archive reference (not fetched by SyPi; obtain it yourself): ${entry.artifactUrl}`,
-        `Listing evidence: metadata served by ${new URL(entry.origin).host}; no signature or safety review is implied.`,
+        `Listing evidence: metadata served by ${originHost(entry.origin)}; no signature or safety review is implied.`,
       ]
     : [];
 
@@ -175,7 +176,10 @@ export function createPluginsPage(options: {
             : `Offline or rejected (${result.reason}); showing cached index revision ${result.index.revision} from ${result.fetchedAt}`;
       }
     } catch {
-      if (!disposed) status = "Hosted index search failed; bundled catalog still works";
+      if (!disposed)
+        status = controller.signal.aborted
+          ? "Search cancelled; bundled catalog and cache unchanged"
+          : "Hosted index search failed; bundled catalog still works";
     } finally {
       if (indexSearch === controller) indexSearch = undefined;
       source.invalidate();
@@ -623,7 +627,9 @@ export function createPluginsPage(options: {
                     },
                     false,
                   )
-                : button("plugins.index.search", "Search hosted index", () => searchIndex())
+                : button("plugins.index.search", "Search hosted index", () => {
+                    void searchIndex();
+                  })
               : null}
             {destinationsOpen ? (
               <Stack direction="column" gap={0}>

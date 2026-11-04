@@ -174,10 +174,13 @@ async function fixture(
                 refresh: async (signal?: AbortSignal) => {
                   hosted.refreshes++;
                   if (signal) hosted.signal = signal;
-                  if (hosted.hang)
-                    await new Promise<never>((_resolve, reject) =>
-                      signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+                  if (hosted.hang) {
+                    // Like the real client, an aborted request settles with an "unavailable" result.
+                    await new Promise<void>((release) =>
+                      signal?.addEventListener("abort", () => release()),
                     );
+                    return { status: "unavailable" as const, reason: "aborted" };
+                  }
                   return { status: "fresh" as const, index, fetchedAt: "now", hidden: [] };
                 },
               },
