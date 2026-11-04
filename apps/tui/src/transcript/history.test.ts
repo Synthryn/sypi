@@ -67,7 +67,7 @@ it("prepends older pages without moving the selected entry during streaming", as
   await Promise.resolve(state.actions["transcript.older.0"]?.());
   expect(state.read(80, 24).entries.map((entry) => entry.id)).toContain("live");
   // Earlier walks back until reaching the saved boundary, which requests another page.
-  for (let index = 0; index < 7; index++) state.actions["transcript.earlier.0"]?.();
+  for (let index = 0; index < 7; index++) void state.actions["transcript.earlier.0"]?.();
   const anchored = state.read(80, 24).entries[0]?.id;
   await Promise.resolve(state.actions["transcript.older.0"]?.());
   expect(state.read(80, 24).entries[0]?.id).toBe(anchored);
@@ -80,7 +80,7 @@ it("prepends older pages without moving the selected entry during streaming", as
   });
   expect(state.read(80, 24).entries[0]?.id).toBe(anchored);
   expect(reads).toContain("page-1");
-  state.actions["transcript.live.0"]?.();
+  void state.actions["transcript.live.0"]?.();
   expect(state.read(80, 24).following).toBe(true);
   expect(state.read(80, 24).total).toBe(2);
 });
@@ -101,7 +101,7 @@ it("refuses late history after profile switches, disconnects, Live and disposal"
       state.updateSnapshot({ ...initial, profile: { id: "other", label: "Other" } });
     else if (change === "disconnect")
       state.updateSnapshot({ ...initial, connection: "disconnected" });
-    else if (change === "live") state.actions["transcript.live.0"]?.();
+    else if (change === "live") void state.actions["transcript.live.0"]?.();
     else state.dispose();
     finish?.(page(0));
     await Promise.resolve(pending);

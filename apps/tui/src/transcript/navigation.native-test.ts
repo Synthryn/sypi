@@ -192,7 +192,7 @@ for (const createNavigation of [createTranscriptNavigation, createReactNavigatio
                 };
         await fixture.update(current);
         const before = fixture.text();
-        for (const action of stale) action();
+        for (const action of stale) void action();
         await fixture.navigation.source.whenIdle();
         await fixture.renderer.user.idle();
         assert.equal(fixture.text(), before, `${field} accepted a stale action`);
