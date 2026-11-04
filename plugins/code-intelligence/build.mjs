@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 await build({
@@ -28,4 +28,8 @@ await build({
   target: "node22",
   outfile: join(target, "lib/typescript.js"),
 });
-copyFileSync("sypi-plugin.json", "plugin-manifest.json");
+// The host parses the archived manifest as one compact control frame; indentation is refused.
+writeFileSync(
+  "plugin-manifest.json",
+  `${JSON.stringify(JSON.parse(readFileSync("sypi-plugin.json", "utf8")))}\n`,
+);
