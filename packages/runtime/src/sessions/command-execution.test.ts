@@ -499,6 +499,10 @@ it("revoking an active command grant preserves partial receipts and prevents rep
         resolveStarted();
     });
     watcher.on("error", rejectStarted);
+    // fs.watch can drop events under heavy host load; the marker file is the authority.
+    const markerPoll = setInterval(() => {
+      if (existsSync(marker)) resolveStarted();
+    }, 25);
     const turnPromise = runAdmittedResponsesFileLoop({
       admitted,
       selection: {
@@ -519,7 +523,7 @@ it("revoking an active command grant preserves partial receipts and prevents rep
     const watchdog = deferred<never>();
     const timer = setTimeout(
       () => watchdog.reject(new Error("command did not reach revocation readiness")),
-      5_000,
+      10_000,
     );
     try {
       await Promise.race([
@@ -617,6 +621,7 @@ it("revoking an active command grant preserves partial receipts and prevents rep
       );
     } finally {
       clearTimeout(timer);
+      clearInterval(markerPoll);
       controller.abort();
       watcher.close();
       await Promise.allSettled([turnPromise]);
@@ -1224,6 +1229,9 @@ it("admitted command modes bind decisions and execution", async () => {
       }
     });
     activeStopWatcher.on("error", rejectActiveCommandStart);
+    const activeStopPoll = setInterval(() => {
+      if (existsSync(activeStopMarker)) resolveActiveCommandStarted();
+    }, 25);
     const activeStopTurnPromise = runAdmittedResponsesFileLoop({
       admitted: activeStopAdmitted,
       selection: {
@@ -1247,7 +1255,7 @@ it("admitted command modes bind decisions and execution", async () => {
         new Promise<never>((_resolve, reject) => {
           activeStopTimer = setTimeout(
             () => reject(new Error("live command did not reach its readiness receipt")),
-            5_000,
+            10_000,
           );
         }),
       ]);
@@ -1303,6 +1311,7 @@ it("admitted command modes bind decisions and execution", async () => {
       assert.equal(readFileSync(activeStopMarker, "utf8"), "started\n");
     } finally {
       if (activeStopTimer) clearTimeout(activeStopTimer);
+      clearInterval(activeStopPoll);
       activeStopController.abort();
       activeStopWatcher.close();
       await Promise.allSettled([activeStopTurnPromise]);
