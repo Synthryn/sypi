@@ -11,6 +11,14 @@ import { createHeadlessProviderBindings } from "./provider-launch.ts";
 import type { PrivateRuntimeProvider } from "./application.ts";
 import { ProviderAuth } from "../providers/provider-auth.ts";
 import {
+  CloudCredentials,
+  assertCloudBinding,
+  authenticateCloudRequest,
+  cloudOf,
+  parseCloudCredential,
+  splitCloudOptions,
+} from "../providers/cloud-auth.ts";
+import {
   CredentialStore,
   type CredentialBinding,
   type CredentialIdentity,
@@ -53,9 +61,16 @@ export interface AccountInput {
 }
 export class ProviderAccounts {
   readonly auth: ProviderAuth;
+  readonly cloud: CloudCredentials;
   private readonly fetcher: typeof fetch;
-  constructor(stateDirectory: string, workspaceDirectory: string, fetcher: typeof fetch = fetch) {
+  constructor(
+    stateDirectory: string,
+    workspaceDirectory: string,
+    fetcher: typeof fetch = fetch,
+    cloud: CloudCredentials = new CloudCredentials({ fetcher }),
+  ) {
     this.fetcher = fetcher;
+    this.cloud = cloud;
     this.auth = new ProviderAuth(new CredentialStore(stateDirectory, workspaceDirectory), fetcher);
   }
   binding(input: AccountInput): CredentialBinding {
@@ -98,6 +113,13 @@ export class ProviderAccounts {
     });
     return binding;
   }
+  /** Save a pasted API key, or a cloud credential JSON for the Bedrock/Vertex/Azure kinds. */
+  saveCredential(input: AccountInput, text: string): CredentialRecord {
+    const binding = this.binding(input);
+    const secret = parseCloudCredential(binding.kind, text) ?? { type: "api-key", apiKey: text };
+    assertCloudBinding(binding, secret, splitCloudOptions(binding.optionsJson).vertex);
+    return this.auth.store.save(binding, secret);
+  }
   providers(): PrivateRuntimeProvider[] {
     return this.auth.store.records().map((record) => this.provider(record));
   }
@@ -136,50 +158,78 @@ export class ProviderAccounts {
       "--provider-key-env",
       "SYPI_ACCOUNT_KEY",
     ];
-    if (binding.optionsJson !== undefined) args.push("--provider-options", binding.optionsJson);
+    const { providerOptionsJson } = splitCloudOptions(binding.optionsJson);
+    if (providerOptionsJson !== undefined) args.push("--provider-options", providerOptionsJson);
     let subscriptionUsage: SubscriptionUsage | undefined;
     const transport: typeof fetch = async (input, init) => {
       const captured = await this.auth.credential(id);
       const token = bearerToken(captured.secret);
-      if (token === undefined) throw new Error("Credential type is not supported by this provider");
       const send = async (credential: CredentialRecord) => {
         remember(credential);
         if (this.auth.store.get(id).revision !== credential.revision)
           throw new Error("Credential changed before provider send; request refused");
-        const secret = bearerToken(credential.secret) ?? token;
         const headers = new Headers(init?.headers);
-        for (const [key, value] of headers)
-          if (value.includes(marker)) headers.set(key, value.replaceAll(marker, secret));
         let destination = input;
         let body = init?.body;
-        if (credential.secret.type === "oauth") {
-          headers.delete("x-api-key");
-          headers.set("Authorization", `Bearer ${secret}`);
-          if (binding.provider === "anthropic") {
-            const requested = new URL(input instanceof Request ? input.url : input);
-            if (requested.href !== anthropicSubscription.adapterEndpoint)
-              throw new Error(
-                "Subscription model listing is unavailable; select an entitled model explicitly",
-              );
-            destination = anthropicSubscription.inference;
-            for (const [key, value] of Object.entries(anthropicSubscription.headers))
-              headers.set(key, value);
-            body = anthropicSubscriptionBody(body);
-          } else {
-            const requested = new URL(input instanceof Request ? input.url : input);
-            if (requested.href !== openaiSubscription.adapterEndpoint)
-              throw new Error(
-                "Subscription model listing is unavailable; select an entitled model explicitly",
-              );
-            destination = openaiSubscription.inference;
-            headers.set(openaiSubscription.accountHeader, credential.binding.accountId);
-            for (const [key, value] of Object.entries(openaiSubscription.headers))
-              headers.set(key, value);
-            if (typeof body === "string") {
-              const parsed = JSON.parse(body) as Record<string, unknown>;
-              parsed["store"] = false;
-              parsed["instructions"] ??= "";
-              body = JSON.stringify(parsed);
+        let secret = bearerToken(credential.secret);
+        let protectedValues: string[];
+        if (secret === undefined) {
+          if (cloudOf(credential.secret) === undefined)
+            throw new Error("Credential type is not supported by this provider");
+          const url = input instanceof Request ? input.url : String(input);
+          const authenticated = await authenticateCloudRequest(
+            this.cloud,
+            credential.secret,
+            binding,
+            {
+              url,
+              method: init?.method ?? (input instanceof Request ? input.method : "GET"),
+              headers,
+              body,
+            },
+            new Date(),
+          );
+          destination = authenticated.url;
+          protectedValues = authenticated.secrets;
+          for (const value of protectedValues) {
+            secrets.add(value);
+            secrets.add(JSON.stringify(value).slice(1, -1));
+          }
+        } else {
+          for (const [key, value] of headers)
+            if (value.includes(marker)) headers.set(key, value.replaceAll(marker, secret));
+          protectedValues = [secret];
+          if (credential.secret.type === "oauth") {
+            secret = credential.secret.accessToken;
+            protectedValues.push(credential.secret.refreshToken);
+            headers.delete("x-api-key");
+            headers.set("Authorization", `Bearer ${secret}`);
+            if (binding.provider === "anthropic") {
+              const requested = new URL(input instanceof Request ? input.url : input);
+              if (requested.href !== anthropicSubscription.adapterEndpoint)
+                throw new Error(
+                  "Subscription model listing is unavailable; select an entitled model explicitly",
+                );
+              destination = anthropicSubscription.inference;
+              for (const [key, value] of Object.entries(anthropicSubscription.headers))
+                headers.set(key, value);
+              body = anthropicSubscriptionBody(body);
+            } else {
+              const requested = new URL(input instanceof Request ? input.url : input);
+              if (requested.href !== openaiSubscription.adapterEndpoint)
+                throw new Error(
+                  "Subscription model listing is unavailable; select an entitled model explicitly",
+                );
+              destination = openaiSubscription.inference;
+              headers.set(openaiSubscription.accountHeader, credential.binding.accountId);
+              for (const [key, value] of Object.entries(openaiSubscription.headers))
+                headers.set(key, value);
+              if (typeof body === "string") {
+                const parsed = JSON.parse(body) as Record<string, unknown>;
+                parsed["store"] = false;
+                parsed["instructions"] ??= "";
+                body = JSON.stringify(parsed);
+              }
             }
           }
         }
@@ -190,10 +240,7 @@ export class ProviderAccounts {
             headers,
             redirect: "error",
           });
-          const protectedResponse = protectResponse(response, [
-            secret,
-            ...(credential.secret.type === "oauth" ? [credential.secret.refreshToken] : []),
-          ]);
+          const protectedResponse = protectResponse(response, protectedValues);
           if (credential.secret.type === "oauth")
             subscriptionUsage = readSubscriptionUsage(binding.provider, protectedResponse.headers);
           return protectedResponse;
@@ -202,10 +249,19 @@ export class ProviderAccounts {
         }
       };
       const response = await send(captured);
-      if (response.status !== 401 || captured.secret.type === "api-key") return response;
-      await response.body?.cancel();
-      const refreshed = await this.auth.credential(id, token);
-      return send(refreshed);
+      if (response.status !== 401) return response;
+      const cloud = cloudOf(captured.secret);
+      if (token !== undefined && captured.secret.type === "oauth") {
+        await response.body?.cancel();
+        return send(await this.auth.credential(id, token));
+      }
+      if (cloud === "vertex" || cloud === "entra") {
+        // A cached cloud bearer may have been revoked early: exchange once more, then give up.
+        await response.body?.cancel();
+        this.cloud.invalidate(captured.secret);
+        return send(captured);
+      }
+      return response;
     };
     const provider = createHeadlessProviderBindings(
       args,

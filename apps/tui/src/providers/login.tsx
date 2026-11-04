@@ -202,6 +202,11 @@ export function createProviderLogin(options: {
                     disabled={busy}
                     style={row}
                   />
+                  {mode === "api-key"
+                    ? paragraph(
+                        "bedrock-converse, generate-content and azure-responses also accept cloud credential JSON (AWS keys, Vertex service account, Entra client, or a source such as environment).",
+                      )
+                    : null}
                   {mode === "api-key" ? (
                     <SecretInput
                       label="API key"

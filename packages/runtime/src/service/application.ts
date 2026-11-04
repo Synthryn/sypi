@@ -6656,10 +6656,7 @@ export async function startPrivateRuntimeApplication(
                 request.account.provider === "openai-codex"
               )
                 return rpcError(call, -32602, "Select the separate API-billed provider");
-              accounts.auth.store.save(accounts.binding(request.account), {
-                type: "api-key",
-                apiKey: request.apiKey,
-              });
+              accounts.saveCredential(request.account, request.apiKey);
               updateAccountBindings();
             } else if (request.action === "finish") {
               await accounts.auth.finish(connectionId, request.loginId, request.code);

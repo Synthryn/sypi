@@ -109,7 +109,9 @@ function validateIdentity(record: CredentialIdentity): void {
     throw new Error("Invalid credential metadata");
 }
 const INVALID_TOKEN_SET = () => new Error("Invalid credential token set");
-function validateSecret(secret: CredentialSecret | undefined): asserts secret is CredentialSecret {
+export function assertCredentialSecret(
+  secret: CredentialSecret | undefined,
+): asserts secret is CredentialSecret {
   if (secret === undefined || typeof secret !== "object") throw INVALID_TOKEN_SET();
   const token = (value: unknown): boolean => text(value) && !value.includes(" ");
   switch (secret.type) {
@@ -169,7 +171,7 @@ function assertNoLeak(metadata: string, secret: CredentialSecret): void {
 function validate(record: CredentialRecord): void {
   validateIdentity(record);
   if (!text(record.revision, 64)) throw new Error("Invalid credential revision");
-  validateSecret(record.secret);
+  assertCredentialSecret(record.secret);
   assertNoLeak(JSON.stringify(record.binding), record.secret);
 }
 function validateStored(record: StoredCredential): void {
@@ -269,7 +271,7 @@ export class CredentialStore {
       if (encoded === undefined) throw new Error("Credential is missing from the OS secret store");
       try {
         secret = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as CredentialSecret;
-        validateSecret(secret);
+        assertCredentialSecret(secret);
       } catch {
         throw new Error("Credential in the OS secret store is unreadable");
       }
