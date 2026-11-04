@@ -4894,9 +4894,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     keymap,
     session,
     source,
-    /** The workspace for the application's React root; its resolved trees must reach `observeTree`. */
+    /** The workspace for the application's React root; its source must call `observeTree`. */
     Frame: workspaceFrame.Frame,
-    /** Hand to `observeResolved` with `observeTree`. */
+    /** Hand to `resolveRootSource` with `observeTree`. */
     services: workspaceFrame.services,
     /** Reports the tree the host received so retained-node guards match what is on screen. */
     observeTree: observeWorkspaceTree,

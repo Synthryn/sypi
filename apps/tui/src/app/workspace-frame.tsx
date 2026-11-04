@@ -87,7 +87,7 @@ export function createWorkspaceFrame(
   );
   return {
     Frame,
-    /** Hand to the root's `observeResolved` so the frame's views see the resolved tree. */
+    /** Pass these to the root's `resolveRootSource` so the frame's views render per host frame. */
     services,
     bridge(): AppSource<null> {
       // A fresh element re-renders the frame before every host frame.

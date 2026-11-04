@@ -5,8 +5,9 @@ import {
   NativeSource,
   useRenderContext,
   useSyncExternalStore,
-  type ReactRootResolvedObserver,
+  type ReactRoot,
 } from "@sytui/react";
+import { resolveViewportTree } from "@sytui/jsx";
 import {
   createControllerSource,
   type AppSource,
@@ -29,18 +30,51 @@ import {
   type ReactNode,
 } from "react";
 
+const FALLBACK_VIEWPORT: UIViewport = { columns: 80, rows: 24 };
+
 /**
- * What a React root's views share with whoever hands the root to a host: the resolved tree, which
- * is the only place their controls' scene node ids appear.
+ * What a React root's views share with whoever hands the root to a host. Views render when the
+ * host asks for a frame, against that frame's context, so measurements they read are current; and
+ * they see the resolved tree, which is the only place their controls' scene node ids appear.
  */
 export interface RootServices {
+  /** A view's state changed: ask the host for a frame. */
+  requestFrame(): void;
+  /** The host is rendering a frame: views render now, against this frame's context. */
+  beginFrame(): void;
+  onFrameRequest(listener: () => void): () => void;
+  subscribeFrames(listener: () => void): () => void;
+  frame(): number;
   observeTree(observe: (tree: UIElement) => void): () => void;
   notifyTree(tree: UIElement): void;
 }
 
 export function createRootServices(): RootServices {
+  const requests = new Set<() => void>();
+  const frames = new Set<() => void>();
   const observers = new Set<(tree: UIElement) => void>();
+  let frame = 0;
   return {
+    requestFrame() {
+      for (const listener of requests) listener();
+    },
+    beginFrame() {
+      frame++;
+      for (const listener of frames) listener();
+    },
+    onFrameRequest(listener) {
+      requests.add(listener);
+      return () => {
+        requests.delete(listener);
+      };
+    },
+    subscribeFrames(listener) {
+      frames.add(listener);
+      return () => {
+        frames.delete(listener);
+      };
+    },
+    frame: () => frame,
     observeTree(observe) {
       observers.add(observe);
       return () => {
@@ -67,44 +101,75 @@ export function RootServicesProvider({
 }
 
 /**
- * The `onResolved` observer for a React root: `observe` and the views below `services` see
- * exactly the tree the host receives, with every viewport factory already resolved.
+ * Resolve a React root's viewport factories once, then let `observe` see exactly the tree the
+ * host receives. Resolving here keeps later discovery from evaluating the native surfaces twice.
  */
-export function observeResolved(
-  services: RootServices,
+export function resolveRootSource(
+  root: Pick<ReactRoot, "source" | "flush">,
   observe: (tree: UIElement) => void,
-): ReactRootResolvedObserver {
-  return (tree) => {
-    services.notifyTree(tree);
-    observe(tree);
+  prepare?: () => void,
+  services: RootServices = createRootServices(),
+): AppSource<null> {
+  const source = root.source;
+  let rendering = false;
+  return {
+    getSnapshot: () => source.getSnapshot(),
+    subscribe: (listener) => {
+      // Commits made while settling this frame are already in the tree it returns; asking the
+      // host for another frame would make every frame schedule the next one and starve input.
+      const unsubscribeRoot = source.subscribe(() => {
+        if (!rendering) listener();
+      });
+      const unsubscribeRequests = services.onFrameRequest(listener);
+      return () => {
+        unsubscribeRoot();
+        unsubscribeRequests();
+      };
+    },
+    render: (state, context) => {
+      const outer = rendering;
+      rendering = true;
+      try {
+        // Adopt the host's context first, so components read this frame's measurements.
+        source.render(state, context);
+        prepare?.();
+        services.beginFrame();
+        // Settle scheduled updates so the frame, its guards and the native surfaces agree.
+        root.flush();
+        const tree = resolveViewportTree(source.render(state, context), {
+          viewport: context?.viewport ?? FALLBACK_VIEWPORT,
+        });
+        services.notifyTree(tree);
+        observe(tree);
+        return tree;
+      } finally {
+        rendering = outer;
+      }
+    },
+    dispose: () => source.dispose(),
   };
 }
 
 /**
  * A native source over a private React root, for hosts and tests that still consume a native
- * source. `element` supplies a fresh element before every host frame, so it can read live state;
- * `refresh` runs with it so views re-render against that frame.
+ * source. `element` supplies a fresh element before every host frame, so it can read live state.
  */
 export function createReactBridge(
   element: () => ReactNode,
   observe: (tree: UIElement) => void = () => undefined,
   services: RootServices = createRootServices(),
-  refresh: () => void = () => undefined,
 ): AppSource<null> {
-  const root = createRoot({ onResolved: observeResolved(services, observe) });
-  const render = () => {
-    root.render(<RootServicesProvider services={services}>{element()}</RootServicesProvider>);
-    refresh();
-  };
-  const source = root.source;
+  const root = createRoot();
+  const source = resolveRootSource(
+    root,
+    observe,
+    () => root.render(<RootServicesProvider services={services}>{element()}</RootServicesProvider>),
+    services,
+  );
   return {
-    getSnapshot: () => source.getSnapshot(),
-    subscribe: (listener) => source.subscribe(listener),
-    render: (state, context) => {
-      render();
-      return source.render(state, context);
-    },
+    ...source,
     dispose(): void {
+      source.dispose();
       root.unmount();
     },
   };
@@ -124,29 +189,15 @@ function reactView<State, Source extends AppSource<State>>(
   observe: ((tree: UIElement) => void) | undefined,
   wrap: (app: SytuiAppSource<State>) => Source,
 ) {
-  // Every source notification re-renders the view, including notifications without a new
-  // snapshot. The host's React root renders that work inside its next frame.
-  let version = 0;
-  const viewers = new Set<() => void>();
-  const touch = () => {
-    version++;
-    for (const listener of viewers) listener();
-  };
-  let unsubscribeSource: (() => void) | undefined;
-  function subscribeView(listener: () => void): () => void {
-    viewers.add(listener);
-    unsubscribeSource ??= source.subscribe(touch);
-    return () => {
-      viewers.delete(listener);
-      if (viewers.size === 0) {
-        unsubscribeSource?.();
-        unsubscribeSource = undefined;
-      }
-    };
-  }
   function View({ viewport }: { readonly viewport?: UIViewport | undefined }): ReactNode {
     const services = useContext(RootServicesContext);
-    useSyncExternalStore(subscribeView, () => version);
+    // Views render when the host asks for a frame, never on their own: a render outside a frame
+    // would read the previous frame's measurements and consume queued scrolls against them.
+    useSyncExternalStore(
+      (listener) => services?.subscribeFrames(listener) ?? (() => undefined),
+      () => services?.frame() ?? 0,
+    );
+    useEffect(() => source.subscribe(() => services?.requestFrame()), [services]);
     useEffect(() => (observe ? services?.observeTree(observe) : undefined), [services]);
     // The host's measured-scroll reader is read live from the latest frame's context.
     const host = useRenderContext<RenderContext>();
@@ -158,7 +209,7 @@ function reactView<State, Source extends AppSource<State>>(
       previous.viewport?.columns === next.viewport?.columns &&
       previous.viewport?.rows === next.viewport?.rows,
   );
-  const bridge = createReactBridge(() => <Framed />, undefined, undefined, touch);
+  const bridge = createReactBridge(() => <Framed />);
   const source = wrap(
     createStateSource({
       initialState,

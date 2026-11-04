@@ -4,14 +4,14 @@ import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/
 import { createReactApp, type AppSource, type SytuiApp } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
-import { createRoot, type ReactRoot } from "@sytui/react";
+import { createRoot, NativeSource } from "@sytui/react";
 import { createElement } from "react";
 import { ExitDialogShell, createExitDialog } from "./app/exit-dialog.tsx";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { OnboardingSwitch } from "./app/onboarding-switch.tsx";
 import { LiveActionRegistry } from "./presentation/live-action-registry.ts";
-import { observeResolved, RootServicesProvider } from "./presentation/react-bridge.tsx";
+import { resolveRootSource, RootServicesProvider } from "./presentation/react-bridge.tsx";
 import { createOnboarding } from "./app/onboarding.tsx";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
@@ -996,42 +996,47 @@ export async function runPrivateNativeApplication(
     });
     // One persistent React root owns the app; the workspace's surfaces stay native
     // sources inside it until they move to React.
-    const rootElement = createElement(RootServicesProvider, {
-      services: baseWorkspace.services,
-      children: createElement(ExitDialogShell, {
-        exit: exitDialog,
-        children: (viewport) =>
-          onboardingSwitch
-            ? createElement(OnboardingSwitch, { ...onboardingSwitch, viewport })
-            : createElement(activeWorkspace.Frame, { viewport }),
+    const root = createRoot();
+    root.render(
+      createElement(RootServicesProvider, {
+        services: baseWorkspace.services,
+        children: createElement(ExitDialogShell, {
+          exit: exitDialog,
+          children: (viewport) =>
+            onboardingSwitch
+              ? createElement(OnboardingSwitch, { ...onboardingSwitch, viewport })
+              : createElement(activeWorkspace.Frame, { viewport }),
+        }),
       }),
-    });
-    const onResolved = observeResolved(baseWorkspace.services, baseWorkspace.observeTree);
-    // Closing the app unmounts its root; a caller-run UI owns the root it is handed.
-    let uiRoot: ReactRoot | undefined;
+    );
     disposeExitDialog = () => {
       exitDialog.dispose();
-      uiRoot?.unmount();
+      root.unmount();
+    };
+    // The root renders per host frame: its views re-register actions and read this frame's
+    // measurements, so the terminal app embeds the root's source instead of its element.
+    const rootSource = resolveRootSource(
+      root,
+      baseWorkspace.observeTree,
+      undefined,
+      baseWorkspace.services,
+    );
+    const ui: PrivateNativeUi = {
+      ...activeWorkspace,
+      source: rootSource,
+      actions: exitDialog.actions,
     };
     if (options.runUi) {
-      uiRoot = createRoot({ onResolved });
-      uiRoot.render(rootElement);
-      const ui: PrivateNativeUi = {
-        ...activeWorkspace,
-        source: uiRoot.source,
-        actions: exitDialog.actions,
-      };
       result = await options.runUi(ui, runtime);
     } else {
       const requestQuit = () => {
         void exitDialog.requestQuit();
       };
       app = createReactApp({
-        element: rootElement,
-        onResolved,
-        actions: new LiveActionRegistry(exitDialog.actions),
+        element: createElement(NativeSource, { source: rootSource }),
+        actions: new LiveActionRegistry(ui.actions),
         theme: sypiTheme(),
-        keymap: activeWorkspace.keymap,
+        keymap: ui.keymap,
         // Development builds surface the cause of a render that keeps asking for its next frame.
         ...(process.env["SYPI_DEV"] === "1"
           ? {
