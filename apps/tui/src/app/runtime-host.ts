@@ -3,7 +3,13 @@ import { realpathSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { runtimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
+import {
+  acquirePrivateFileLock,
+  PrivateFileBusyError,
+  type PrivateFileLease,
+} from "../../../../packages/runtime/src/storage/private-files.ts";
 
 const UI_FLAGS = [
   "--ui",
@@ -22,12 +28,14 @@ export async function attachOrStartRuntime(
 ) {
   const socketPath = resolve(stateDirectory, "runtime.sock");
   const userCredentialPath = resolve(stateDirectory, "runtime-user.token");
-  const socket = await lstat(socketPath).catch((error: unknown) => {
-    if (error !== null && typeof error === "object" && "code" in error && error.code === "ENOENT")
-      return undefined;
-    throw error;
-  });
-  if (socket && (await runtimeListening(socketPath))) {
+  const endpoint = { socketPath, userCredentialPath };
+  const attachLive = async (): Promise<typeof endpoint | undefined> => {
+    const socket = await lstat(socketPath).catch((error: unknown) => {
+      if (error !== null && typeof error === "object" && "code" in error && error.code === "ENOENT")
+        return undefined;
+      throw error;
+    });
+    if (!socket || !(await runtimeListening(socketPath))) return undefined;
     const served = runtimeWorkspace(stateDirectory);
     if (served === undefined)
       throw new Error(
@@ -37,8 +45,44 @@ export async function attachOrStartRuntime(
       throw new Error(
         `The SyPi runtime using ${stateDirectory} serves ${served}; quit that session or choose another --state-directory`,
       );
-    return { socketPath, userCredentialPath };
+    return endpoint;
+  };
+  // Only one launcher at a time starts a runtime for this home; concurrent launchers wait
+  // for it and attach, so they share one service identity. The runtime's own endpoint lease
+  // still refuses a second owner started any other way.
+  const deadline = Date.now() + LAUNCH_WAIT_MS;
+  let lease: PrivateFileLease | undefined;
+  for (;;) {
+    const live = await attachLive();
+    if (live) return live;
+    try {
+      lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
+      break;
+    } catch (error) {
+      // Any other state problem is reported by the runtime start below.
+      if (!(error instanceof PrivateFileBusyError)) break;
+    }
+    if (Date.now() >= deadline)
+      throw new Error(
+        `Another SyPi launcher did not finish starting the runtime in ${stateDirectory}`,
+      );
+    await delay(50);
   }
+  try {
+    // A launcher that held the lease before us may have finished while we waited.
+    const live = lease ? await attachLive() : undefined;
+    if (live) return live;
+    await startRuntime(args, runtimeEntry);
+  } finally {
+    lease?.release();
+  }
+  return endpoint;
+}
+
+// Longer than the 10 s runtime startup bound of the launcher holding the lease.
+const LAUNCH_WAIT_MS = 12_000;
+
+async function startRuntime(args: readonly string[], runtimeEntry: URL): Promise<void> {
   const runtimeArgs = args.filter((_arg, index) => {
     return !UI_FLAGS.includes(args[index] ?? "") && !UI_FLAGS.includes(args[index - 1] ?? "");
   });
@@ -82,7 +126,6 @@ export async function attachOrStartRuntime(
   } finally {
     child.unref();
   }
-  return { socketPath, userCredentialPath };
 }
 
 // A crashed runtime leaves its socket behind; a replacement runtime reclaims it.

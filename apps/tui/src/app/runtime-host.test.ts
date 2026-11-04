@@ -1,12 +1,16 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { recordRuntimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
+import {
+  recordRuntimeWorkspace,
+  runtimeWorkspace,
+} from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import { attachOrStartRuntime } from "./runtime-host.ts";
 
 const RUNTIME = new URL("../../../../packages/runtime/src/main.ts", import.meta.url);
@@ -27,6 +31,13 @@ beforeEach(() => {
 afterEach(async () => {
   await new Promise<void>((done) => (live ? live.close(() => done()) : done()));
   live = undefined;
+  // A runtime started by a test leaves on its idle timeout; wait for it to release its home.
+  for (
+    let waited = 0;
+    existsSync(join(state, "runtime-user.token")) && waited < 10_000;
+    waited += 50
+  )
+    await delay(50);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -107,4 +118,38 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
   await expect(
     attachOrStartRuntime(state, first, [], pathToFileURL(lingering)),
   ).rejects.toThrowError("Runtime startup failed: journal is locked by another owner");
+});
+
+it("concurrent launchers on a fresh home attach to the one runtime that won the lease", async () => {
+  const args = ["--state-directory", state, "--workspace", first, "--idle-timeout-ms", "1000"];
+  const launches = await Promise.all(
+    [0, 1, 2].map(() => attachOrStartRuntime(state, first, args, RUNTIME)),
+  );
+  const endpoint = {
+    socketPath: join(state, "runtime.sock"),
+    userCredentialPath: join(state, "runtime-user.token"),
+  };
+  expect(launches).toEqual([endpoint, endpoint, endpoint]);
+  // Exactly one process owns the endpoint: the remaining launchers attached instead of replacing it.
+  expect(runtimeWorkspace(state)).toBe(first);
+});
+
+it("a launcher that loses the lease to another workspace's runtime reports that mismatch", async () => {
+  const args = (workspace: string) => [
+    "--state-directory",
+    state,
+    "--workspace",
+    workspace,
+    "--idle-timeout-ms",
+    "1000",
+  ];
+  const results = await Promise.allSettled([
+    attachOrStartRuntime(state, first, args(first), RUNTIME),
+    attachOrStartRuntime(state, second, args(second), RUNTIME),
+  ]);
+  expect(results.map((result) => result.status).toSorted()).toEqual(["fulfilled", "rejected"]);
+  const rejected = results.find((result) => result.status === "rejected");
+  expect(String((rejected as PromiseRejectedResult).reason)).toMatch(
+    /serves .+; quit that session/u,
+  );
 });
