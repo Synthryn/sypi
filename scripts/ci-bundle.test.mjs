@@ -166,7 +166,7 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /REQUESTED_TIER/u);
   assert.equal(
     findNamed(forgejo, "check", "verify fixed branch tier routing").run,
-    "timeout --signal=TERM 120s node --test --test-concurrency=1 scripts/ci-tier.test.mjs scripts/ci-test-summary.test.mjs",
+    "timeout --signal=TERM 240s node --test --test-concurrency=1 scripts/ci-tier.test.mjs scripts/install-git-hooks.test.mjs scripts/affected-tests.test.mjs scripts/ci-profiles.test.mjs scripts/ci-test-summary.test.mjs",
   );
   assert.ok(findNamed(forgejo, "check", "prepare the pinned private SDK bundle").run);
   assert.equal(findRun(forgejo, "check", "npm run check").run, "npm run check");
@@ -194,7 +194,7 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   const selections = forgejo.jobs.package.steps.filter((step) =>
     step.run?.startsWith("node scripts/test.mjs "),
   );
-  assert.equal(selections.length, 5);
+  assert.equal(selections.length, 8);
   for (const step of selections) {
     assert.match(step.run, /--process-scope group/u);
     assert.match(step.run, /--deadline-ms 120000/u);
