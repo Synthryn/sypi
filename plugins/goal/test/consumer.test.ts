@@ -47,7 +47,7 @@ const mode: ContributionMode = {
 const capabilities = ["presentation.publish", "state.read", "state.write"] as const;
 
 it("installed goal uses application commands and consented model checkpoints across restart and removal without changing core continuity", async () => {
-  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-goal-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-goal-")));
   const workspace = join(root, "workspace");
   const stateDirectory = join(root, "application");
   mkdirSync(workspace);

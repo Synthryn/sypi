@@ -47,7 +47,7 @@ it("packed core excludes optional memory code, schemas and dependencies", () => 
 });
 
 it("installed memory tools traverse application consent, isolate profiles and retain data on restart/update/removal", async () => {
-  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-memory-app-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-memory-app-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

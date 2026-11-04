@@ -21,7 +21,7 @@ import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activat
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 
 it("installed notifications consent to a host destination, dedup real approval publications and deliver compaction waiting", async () => {
-  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-notification-host-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-notification-host-")));
   mkdirSync(join(root, "workspace"));
   mkdirSync(join(root, "state"), { mode: 0o700 });
   const received: Record<string, unknown>[] = [];
