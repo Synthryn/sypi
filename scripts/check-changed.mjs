@@ -1,196 +1,227 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
+import {
+  compare,
+  safePath,
+  statusPaths,
+  diffPaths,
+  documentationPath,
+  wideningReason,
+  runBounded,
+  runSelectedSupervisor,
+  selectTests,
+  sourceFiles,
+} from "./affected-tests.mjs";
 
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-
-const ROOT = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-  cwd: process.cwd(),
-  encoding: "utf8",
-}).trim();
-const SOURCE_EXTENSIONS = /\.(?:c|m)?js$|\.jsx?$|\.tsx?$/u;
-const FORMAT_EXTENSIONS = /\.(?:c|m)?js$|\.jsx?$|\.tsx?$|\.jsonc?$|\.md$|\.ya?ml$|\.toml$/u;
-const TEST_FILE = /\.(?:test|spec)\.(?:c|m)?js$|\.(?:test|spec)\.tsx?$/u;
+const ROOT = realpathSync(
+  execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 5000 }).trim(),
+);
 const TEST_ROOTS = [
   "test/",
   "packages/protocol/src/",
   "packages/runtime/src/",
+  "packages/client/src/",
   "apps/tui/src/",
+  "tests/consumer/",
   "tests/platform/",
   "bench/",
 ];
-
-const LOCAL_COMMANDS = {
-  oxlint: join(ROOT, "node_modules", "oxlint", "bin", "oxlint"),
-  oxfmt: join(ROOT, "node_modules", "oxfmt", "bin", "oxfmt"),
-};
-
-function fail(message) {
-  console.error(`check:fast: ${message}`);
-  process.exit(2);
+function git(args) {
+  return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", timeout: 5000 });
 }
-
-function gitPaths(args) {
-  try {
-    const output = execFileSync("git", [...args, "-z"], {
-      cwd: ROOT,
-      encoding: "utf8",
-    });
-    return output.split("\0").filter((path) => path.length > 0);
-  } catch (error) {
-    fail(`could not read changed paths: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
-function parseArguments(args) {
-  let staged = false;
-  let base;
-  const explicit = [];
-  let afterSeparator = false;
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (afterSeparator) {
-      explicit.push(arg);
-      continue;
+function options(args) {
+  const result = { plan: false, staged: false, explicit: [] };
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--") {
+      result.explicit = args.slice(i + 1);
+      break;
     }
-    if (arg === "--") {
-      afterSeparator = true;
-      continue;
+    if (args[i] === "--plan") result.plan = true;
+    else if (args[i] === "--staged") result.staged = true;
+    else if (args[i] === "--base" && args[i + 1] && !args[i + 1].startsWith("-"))
+      result.base = args[++i];
+    else throw new Error(`unknown or incomplete option: ${args[i]}`);
+  }
+  if (result.staged && result.base) throw new Error("--staged cannot be combined with --base");
+  return result;
+}
+function changes(option) {
+  if (option.explicit.length) return option.explicit;
+  if (option.base)
+    return diffPaths(git(["diff", "--name-status", "-z", option.base + "...HEAD", "--"]));
+  if (option.staged) return diffPaths(git(["diff", "--cached", "--name-status", "-z", "--"]));
+  return statusPaths(git(["status", "--porcelain=v1", "-z", "--untracked-files=all"]));
+}
+function planFor(paths) {
+  const preparationStarted = Date.now();
+  paths = [...new Set(paths.map((path) => safePath(ROOT, path)))].toSorted(compare);
+  const reasons = [];
+  const commands = [];
+  const existing = paths.filter(
+    (path) => existsSync(join(ROOT, path)) && statSync(join(ROOT, path)).isFile(),
+  );
+  const tests = paths.filter(
+    (path) => path.endsWith(".test.ts") && TEST_ROOTS.some((root) => path.startsWith(root)),
+  );
+  const sources = paths.filter(
+    (path) =>
+      /\.tsx?$/u.test(path) &&
+      TEST_ROOTS.some((root) => path.startsWith(root)) &&
+      !path.endsWith(".test.ts"),
+  );
+  const unsupported = paths.filter(
+    (path) =>
+      !documentationPath(path) &&
+      ((!tests.includes(path) && !sources.includes(path)) ||
+        /(?:^|\/)(?:fixtures?|assets?)(?:\/|$)/u.test(path)),
+  );
+  const missing = paths.filter((path) => !existsSync(join(ROOT, path)));
+  const widened = paths.filter((path) => wideningReason(path) !== undefined);
+  for (const path of widened)
+    reasons.push(
+      `Shared/protocol/security/native/packaging/toolchain/CI path ${path} (${wideningReason(path)}) requires broader qualification.`,
+    );
+  if (unsupported.length || missing.length)
+    reasons.push(
+      `Coordinator qualification required for unknown/shared/configuration/asset or deleted paths: ${[...new Set([...unsupported, ...missing])].join(", ")}`,
+    );
+  let broad = reasons.length > 0;
+  let selected = tests.filter((path) => existing.includes(path));
+  if (sources.length && !broad) {
+    try {
+      const result = selectTests(
+        ROOT,
+        ["vitest.config.ts", "vitest.base.ts"],
+        paths,
+        sourceFiles(ROOT, [
+          "packages",
+          "apps/tui/src",
+          "bench",
+          "test",
+          "tests/consumer",
+          "tests/platform",
+          "tests/helpers",
+        ]),
+      );
+      broad = result.broaderQualificationRequired;
+      reasons.push(...result.reasons);
+      selected = [...new Set([...selected, ...result.files])].toSorted(compare);
+      if (
+        selected.some(
+          (path) => !path.endsWith(".test.ts") || !TEST_ROOTS.some((root) => path.startsWith(root)),
+        )
+      ) {
+        broad = true;
+        reasons.push("Resolver selected an unsupported test root or extension.");
+      }
+      if (!selected.length) {
+        broad = true;
+        reasons.push("No related tests selected; behavior qualification is unavailable.");
+      }
+    } catch (error) {
+      broad = true;
+      reasons.push(`Related-test resolution unavailable: ${error.message}`);
     }
-    if (arg === "--staged") {
-      staged = true;
-      continue;
-    }
-    if (arg === "--base") {
-      base = args[index + 1];
-      if (base === undefined || base.startsWith("-")) fail("--base needs a git revision");
-      index += 1;
-      continue;
-    }
-    fail(`unknown option ${arg}`);
   }
-  if (staged && base !== undefined) fail("--staged cannot be combined with --base");
-  return { staged, base, explicit };
-}
-
-function changedPaths(options) {
-  if (options.explicit.length > 0) return options.explicit;
-  if (options.base !== undefined) {
-    return gitPaths(["diff", "--name-only", String(options.base) + "...HEAD"]);
+  const lint = existing.filter(
+    (path) =>
+      /\.(?:[cm]?js|jsx|ts|tsx)$/u.test(path) &&
+      ["packages/", "apps/tui/src/", "bench/", "scripts/", "test/", "tests/helpers/"].some((root) =>
+        path.startsWith(root),
+      ),
+  );
+  const format = existing.filter((path) =>
+    /\.(?:[cm]?js|jsx|ts|tsx|json|jsonc|md|yaml|yml|toml)$/u.test(path),
+  );
+  const command = (args, kind) => ({ command: process.execPath, args, cwd: ROOT, kind });
+  if (lint.length)
+    commands.push(
+      command(
+        [
+          join(ROOT, "node_modules/oxlint/bin/oxlint"),
+          "--type-aware",
+          "--deny-warnings",
+          ...lint.map((p) => join(ROOT, p)),
+        ],
+        "lint",
+      ),
+    );
+  if (format.length)
+    commands.push(
+      command(
+        [
+          join(ROOT, "node_modules/oxfmt/bin/oxfmt"),
+          "--check",
+          ...format.map((p) => join(ROOT, p)),
+        ],
+        "format",
+      ),
+    );
+  if (sources.length || tests.length || broad)
+    commands.push(
+      command(
+        [join(ROOT, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json", "--noEmit"],
+        "typecheck",
+      ),
+    );
+  for (const path of selected) {
+    const args = [
+      join(ROOT, "scripts/test.mjs"),
+      "--files",
+      path,
+      "--process-scope",
+      "group",
+      "--deadline-ms",
+      "120000",
+    ];
+    if (process.env.SYPI_TEST_EXTERNAL_INPUTS)
+      args.push("--external-inputs", process.env.SYPI_TEST_EXTERNAL_INPUTS);
+    commands.push(command(args, "selected-test"));
   }
-  if (options.staged) return gitPaths(["diff", "--cached", "--name-only"]);
-  return [
-    ...gitPaths(["diff", "--name-only"]),
-    ...gitPaths(["diff", "--cached", "--name-only"]),
-    ...gitPaths(["ls-files", "--others", "--exclude-standard"]),
-  ];
-}
-
-function normalizePath(path) {
-  const absolute = resolve(ROOT, path);
-  const relativePath = relative(ROOT, absolute).split("\\").join("/");
-  if (relativePath === "" || relativePath.startsWith("../") || relativePath === "..") {
-    fail(`path is outside the repository: ${path}`);
-  }
-  return relativePath;
-}
-
-function run(command, args, cwd = ROOT) {
-  const workingDirectory = resolve(ROOT, cwd);
-  if (command === "node") {
-    const result = spawnSync(process.execPath, args, { cwd: workingDirectory, stdio: "inherit" });
-    return result.status === 0;
-  }
-  const localCommand = LOCAL_COMMANDS[command];
-  if (localCommand !== undefined && existsSync(localCommand)) {
-    const result = spawnSync(process.execPath, [localCommand, ...args], {
-      cwd: workingDirectory,
-      stdio: "inherit",
-    });
-    return result.status === 0;
-  }
-  const result = spawnSync(command, args, {
-    cwd: workingDirectory,
-    stdio: "inherit",
-  });
-  return result.status === 0;
-}
-
-function testCommand(path) {
-  const testPath = TEST_FILE.test(path)
-    ? path
-    : TEST_ROOTS.some((root) => path.startsWith(root)) && /\.tsx?$/u.test(path)
-      ? path.replace(/\.tsx?$/u, ".test.ts")
-      : undefined;
-  if (testPath === undefined || !TEST_FILE.test(testPath) || !existsSync(join(ROOT, testPath))) {
-    return undefined;
-  }
-  if (!TEST_ROOTS.some((root) => testPath.startsWith(root))) return undefined;
   return {
-    key: testPath.startsWith("test/") ? "root" : "foundation",
-    command: "node",
-    args: [join(ROOT, "scripts/test.mjs"), "--files", testPath],
+    preparationDurationMs: Date.now() - preparationStarted,
+    paths,
+    selectedTests: selected,
+    commands,
+    reasons,
+    broaderQualificationRequired: broad,
+    integrationCommand: "npm run check",
+    outcome: "not-run",
+    typecheckConstraint: "One monolithic existing TypeScript project; root check retained.",
   };
 }
-
-function isCoreLintPath(path) {
-  return (
-    !path.startsWith("scripts/git-hooks/") &&
-    ["packages/", "apps/tui/src/", "bench/", "scripts/", "test/", "tests/helpers/"].some((root) =>
-      path.startsWith(root),
-    )
-  );
-}
-
-const options = parseArguments(process.argv.slice(2));
-const paths = [...new Set(changedPaths(options).map(normalizePath))]
-  .filter((path) => existsSync(join(ROOT, path)) && statSync(join(ROOT, path)).isFile())
-  .toSorted((left, right) => left.localeCompare(right));
-
-if (paths.length === 0) {
-  console.log("check:fast: no changed files");
-  process.exit(0);
-}
-
-const lintPaths = paths.filter((path) => SOURCE_EXTENSIONS.test(path) && isCoreLintPath(path));
-const formatPaths = paths.filter((path) => FORMAT_EXTENSIONS.test(path));
-let passed = true;
-
-if (lintPaths.length > 0) {
-  console.log(`check:fast: linting ${lintPaths.length} changed file(s)`);
-  passed = run("oxlint", ["--type-aware", "--deny-warnings", ...lintPaths]) && passed;
-}
-if (formatPaths.length > 0) {
-  console.log(`check:fast: checking format for ${formatPaths.length} changed file(s)`);
-  passed = run("oxfmt", ["--check", ...formatPaths]) && passed;
-}
-if (!passed) process.exit(1);
-
-const tests = new Map();
-for (const path of paths) {
-  const command = testCommand(path);
-  if (command !== undefined) {
-    const existing = tests.get(command.key);
-    if (existing === undefined) tests.set(command.key, command);
-    else {
-      const pathArgument = command.args.at(-1);
-      if (pathArgument !== undefined && !existing.args.includes(pathArgument)) {
-        existing.args.push("--files", pathArgument);
+try {
+  const option = options(process.argv.slice(2));
+  const plan = planFor(changes(option));
+  if (option.plan) console.log(JSON.stringify(plan, null, 2));
+  else {
+    if (plan.broaderQualificationRequired) throw new Error(JSON.stringify(plan));
+    const started = Date.now();
+    for (const command of plan.commands) {
+      for (const path of plan.paths) safePath(ROOT, path);
+      const remaining = 300000 - plan.preparationDurationMs - (Date.now() - started);
+      if (remaining <= 0) throw new Error("changed-check phase budget exhausted");
+      if (command.kind === "selected-test") {
+        if (remaining < 120000)
+          throw new Error(
+            "Cannot reserve the existing selected supervisor whole deadline; coordinator qualification required.",
+          );
+        runSelectedSupervisor(command.command, command.args, command.cwd);
+        continue;
       }
+      const output = runBounded(command.command, command.args, {
+        cwd: command.cwd,
+        timeout: Math.min(120000, remaining),
+      });
+      if (output) process.stdout.write(output);
     }
+    console.log(
+      JSON.stringify({ ...plan, outcome: plan.commands.length ? "passed" : "no-changes" }),
+    );
   }
-}
-
-for (const { command, cwd, args } of tests.values()) {
-  args.push("--process-scope", "group", "--deadline-ms", "120000");
-  const externalInputs = process.env["SYPI_TEST_EXTERNAL_INPUTS"];
-  if (externalInputs !== undefined) args.push("--external-inputs", externalInputs);
-  console.log(`check:fast: running ${command} ${args.join(" ")}`);
-  if (!run(command, args, cwd)) process.exit(1);
-}
-
-if (tests.size === 0) {
-  console.log(
-    "check:fast: no changed test files; run the relevant package suite for behavior coverage",
-  );
+} catch (error) {
+  console.error(`check:fast: ${error.message}`);
+  process.exitCode = 2;
 }

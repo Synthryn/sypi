@@ -17,9 +17,13 @@ npm ci --ignore-scripts --no-audit --no-fund
 `npm run check` runs the root TypeScript, lint, and format checks. The root
 typecheck can lack the public SyTUI SDK/JSX prerequisites used by TUI sources;
 an unavailable prerequisite is not a pass or an application qualification.
-`npm run check:fast -- --staged` scopes lint/format to staged files and selects
-the supported test file for changed source/test pairs. Use
-`npm run check:fast -- --base <revision>` instead to scope to a revision range.
+`npm run check:fast -- --staged` scopes lint/format to staged files and runs the
+tests Vitest relates to them. Use `npm run check:fast -- --base <revision>`
+instead to scope to a revision range, and add `--plan` to print the
+classification as JSON without running anything. Shared, protocol, security,
+native, packaging, dependency, configuration, CI, deleted, renamed or
+unclassifiable paths, and any change with no related test, are refused with
+`broaderQualificationRequired`; run `npm run check` and the full gate instead.
 If a selected case imports externally prepared compiled inputs, set
 `SYPI_TEST_EXTERNAL_INPUTS` to its reviewed closure manifest; ordinary
 in-repository TypeScript selections need no external-inputs manifest.
