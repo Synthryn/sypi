@@ -42,7 +42,7 @@ import {
   type ButtonProps,
 } from "sytui/ui";
 import { createReactView, type TaskControls } from "../presentation/react-bridge.tsx";
-import { OwnActions } from "../presentation/owned-actions.tsx";
+import { OwnActions, isDirectInput } from "../presentation/owned-actions.tsx";
 import type {
   ProfileDraftAuthReferencesDetachResult,
   ProfileDraftAuthReferencesFollowResult,
@@ -1868,9 +1868,17 @@ export function createProfileEditor(
   }
   /** A command the editor owns while a control that offers it is rendered. */
   function resolveEditorAction(commandId: string) {
-    return Object.hasOwn(settingsActions, commandId) && profileCommandAllowed(commandId)
-      ? actions[commandId]
-      : undefined;
+    if (Object.hasOwn(settingsActions, commandId))
+      return profileCommandAllowed(commandId) ? actions[commandId] : undefined;
+    // A saved-profile row owns the command id the host peer assigned to its profile.
+    const profile = peer
+      .listProfiles?.()
+      .find((candidate) => peer.profileCommandId?.(candidate.id) === commandId);
+    if (!profile || !profileCommandAllowed(commandId)) return undefined;
+    return (input?: UIActionContext) => {
+      if (!input || input.commandId !== commandId || !isDirectInput(input)) return;
+      return editor.selectProfile(profile.id);
+    };
   }
 
   const source = createReactView({
@@ -6007,6 +6015,88 @@ export function createProfileEditor(
     "profile.skills.detach": () => changeSkillsSource("detach"),
     "profile.skills.clear": () => changeSkillsSource("clear"),
   };
+  // The controls the editor renders own these commands; only a person's input may fire them.
+  const profileControlActions: Record<string, SettingsAction> = {
+    "profile.close.request": () => void editor.requestClose(),
+    "profile.close.save": () => editor.saveAndClose(),
+    "profile.close.discard": () => void editor.discardAndClose(),
+    "profile.close.cancel": () => void editor.cancelClose(),
+    "profile.close.dismiss": () => void editor.cancelClose(),
+    "profile.delete.request": () => void editor.requestDelete(),
+    "profile.delete.confirm": () => void editor.confirmDelete(),
+    "profile.delete.cancel": () => void editor.cancelDelete(),
+    "profile.delete.dismiss": () => void editor.cancelDelete(),
+    "profile.theme.toggle": () => editor.toggleTheme(),
+    "profile.theme.revert": () => void editor.revertTheme(),
+    "profile.appearance.freeze": () => void editor.freezeAppearance(),
+    "profile.appearance.detach": () => void editor.detachAppearance(),
+    "profile.appearance.follow": () => void editor.followAppearanceSource(),
+    "profile.appearance.color-role.open": () => void editor.openAppearanceColorRoles(),
+    "profile.appearance.color-role.close": () => void editor.closeAppearanceColorRoles(),
+    "profile.appearance.optional.toggle": () => void editor.toggleOptionalAppearance(),
+    "profile.appearance.optional.colors": () => void editor.setOptionalAppearanceTab("colors"),
+    "profile.appearance.optional.modes": () => void editor.setOptionalAppearanceTab("modes"),
+    "profile.appearance.color.preview": () => editor.previewAppearanceColor(),
+    "profile.appearance.color.reset": () => editor.resetAppearanceColor(),
+    "profile.appearance.contrast.toggle": () => editor.toggleAppearanceContrast(),
+    "profile.appearance.contrast.reset": () => editor.resetAppearanceContrast(),
+    "profile.appearance.spacing.toggle": () => editor.toggleAppearanceSpacing(),
+    "profile.appearance.spacing.reset": () => editor.resetAppearanceSpacing(),
+    "profile.appearance.text-display.toggle": () => editor.toggleAppearanceTextDisplay(),
+    "profile.appearance.text-display.reset": () => editor.resetAppearanceTextDisplay(),
+    "profile.authReferences.freeze": () => void editor.freezeAuthReferences(),
+    "profile.authReferences.detach": () => void editor.detachAuthReferences(),
+    "profile.authReferences.follow": () => void editor.followAuthReferencesSource(),
+    "profile.authReferences.binding.choose": (input) =>
+      input ? void editor.selectProviderBindingChoice(input) : undefined,
+    "profile.authReferences.binding.use": () => editor.useSelectedProviderBinding(),
+    "profile.authReferences.detail.toggle": () => void editor.toggleCompactAuthReferenceDetail(),
+    "profile.layout.apply": () => editor.applyPluginLayout(),
+    ...Object.fromEntries(
+      (["previous", "next"] as const).map((direction) => [
+        `profile.layout.${direction}`,
+        () => void editor.choosePluginLayout(direction),
+      ]),
+    ),
+    ...Object.fromEntries(
+      (["left", "right", "earlier", "later", "remove", "expand", "collapse"] as const).map(
+        (operation) => [`profile.layout.${operation}`, () => editor.changePluginLayout(operation)],
+      ),
+    ),
+    "profile.pluginConfiguration.freeze": () => editor.freezePluginConfiguration(),
+    "profile.pluginConfiguration.detach": () => editor.detachPluginConfiguration(),
+    "profile.pluginConfiguration.follow": () => editor.followPluginConfigurationSource(),
+    "profile.pluginConfiguration.section": () => void editor.showPluginConfigurationControls(),
+    "profile.instructions.section": () => void editor.showInstructionsControls(),
+    "profile.instructions.freeze": () => editor.freezeInstructions(),
+    "profile.instructions.detach": () => editor.detachInstructions(),
+    "profile.instructions.follow": () => editor.followInstructionsSource(),
+    "profile.section.toggle": () => void editor.toggleCompactSection(),
+    "profile.discard": () => editor.discard(),
+    "profile.save": () => editor.save(),
+    "profile.create": () => editor.create(),
+    "profile.copy": () => editor.saveAsCopy(),
+    "profile.select.open": () => void editor.openProfileOptions(),
+    "profile.select.close": () => void editor.closeProfileOptions(),
+    ...Object.fromEntries(
+      NAMED_APPEARANCE_PRESETS.map((preset) => [
+        `profile.appearance.preset.${preset.id}`,
+        () => editor.previewAppearancePreset(preset.name),
+      ]),
+    ),
+    ...Object.fromEntries(
+      APPEARANCE_COLOR_ROLES.map((role) => [
+        `profile.appearance.color-role.${role}`,
+        () => editor.selectAppearanceColorRole(role),
+      ]),
+    ),
+  };
+  for (const [id, action] of Object.entries(profileControlActions)) {
+    settingsActions[id] = (input) => {
+      if (!input || input.commandId !== id || !isDirectInput(input)) return;
+      return action(input);
+    };
+  }
   const actions = new Proxy(settingsActions, {
     get(target, key: string | symbol) {
       reconcileSettings();

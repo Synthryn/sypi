@@ -68,7 +68,8 @@ export async function enterNativeWorkspace(
     const skipped = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Jump right in" }),
     );
-    if (!skipped.ok) throw new Error("Native first-run skip failed");
+    if (!skipped.ok)
+      throw new Error(`Native first-run skip failed: ${JSON.stringify(skipped.error)}`);
     await waitForNativeWorkspace(
       workspace,
       renderer,

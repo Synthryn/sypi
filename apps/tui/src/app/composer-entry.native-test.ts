@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import {
+  dispatchRefused,
   keyboardContext,
   mountedAction,
   renderNodeSpied,
@@ -423,8 +424,8 @@ void test("workspace composer actions cannot submit or expand behind profile and
       const before = renderer.screen.captureText();
       for (const hidden of ["message.submit", "message.expand", "message.collapse"])
         assert.equal(registry.getHandler(hidden), undefined, `${hidden} is refused when hidden`);
-      await submit();
-      await expand();
+      await dispatchRefused(() => submit());
+      await dispatchRefused(() => expand());
       await renderer.user.idle();
       assert.equal(renderer.screen.captureText(), before);
       assert.deepEqual(sent, []);
@@ -469,8 +470,8 @@ void test("workspace composer actions cannot submit or expand behind profile and
     );
     await renderer.user.idle();
     assert.ok(workspace.getPendingApproval());
-    await liveSubmit();
-    await liveExpand?.(keyboardContext("message.expand"));
+    await dispatchRefused(() => liveSubmit());
+    if (liveExpand) await dispatchRefused(() => liveExpand(keyboardContext("message.expand")));
     await renderer.user.idle();
     assert.equal(sent.length, 1, "pending file decision cannot trigger another admission");
   } finally {
