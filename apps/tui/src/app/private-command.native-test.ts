@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { mountNode } from "../../../../tests/helpers/action-spy.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   replayEventProjection,
@@ -219,10 +220,10 @@ void test("private command approval controls preserve exact action and Stop", as
     commandPeer,
     approvalPeer,
   });
-  const renderer = testRender(workspace.source, {
+  const renderer = mountNode(createElement(workspace.Frame), {
     viewport: { columns: 104, rows: 72 },
     actions: workspace.actions,
-  });
+  }).renderer;
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -536,6 +537,6 @@ void test("private command approval controls preserve exact action and Stop", as
     assert.doesNotMatch(capture(), /api-key=\[redacted\]/u);
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });

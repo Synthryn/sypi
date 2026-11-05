@@ -1014,7 +1014,6 @@ export async function runPrivateNativeApplication(
       workspace.updateQueue(await profilePeer.followQueue(initial.runtime.queue));
     }
     const baseWorkspace = workspace;
-    let activeWorkspace = workspace;
     let onboardingSwitch:
       | {
           onboarding: ReturnType<typeof createOnboarding>;
@@ -1042,17 +1041,11 @@ export async function runPrivateNativeApplication(
           );
         },
       });
-      // Looked up per dispatch so commands follow whichever UI is showing.
-      const routedActions = new Proxy(workspace.actions, {
-        get: (target, key) => Reflect.get(onboarding.isActive() ? onboarding.actions : target, key),
-        has: (target, key) => Reflect.has(onboarding.isActive() ? onboarding.actions : target, key),
-      });
       onboardingSwitch = { onboarding, workspace: baseWorkspace };
       disposeOnboarding = () => onboarding.dispose();
-      activeWorkspace = { ...baseWorkspace, actions: routedActions };
     }
     const exitDialog = createExitDialog({
-      actions: activeWorkspace.actions,
+      actions: baseWorkspace.actions,
       peer: createExitPeer(trackedClientConnection),
       onQuit: (choice) => {
         quitChoice = choice;
@@ -1067,7 +1060,7 @@ export async function runPrivateNativeApplication(
             onboardingSwitch ? (
               <OnboardingSwitch {...onboardingSwitch} viewport={viewport} />
             ) : (
-              <activeWorkspace.Frame viewport={viewport} />
+              <baseWorkspace.Frame viewport={viewport} />
             )
           }
         </ExitDialogShell>
@@ -1082,7 +1075,7 @@ export async function runPrivateNativeApplication(
         root.unmount();
       };
       result = await options.runUi(
-        { ...activeWorkspace, source: root, actions: exitDialog.actions },
+        { ...baseWorkspace, source: root, actions: exitDialog.actions },
         runtime,
       );
     } else {
@@ -1116,7 +1109,7 @@ export async function runPrivateNativeApplication(
         handle = run(element, {
           actions: liveActions,
           theme: sypiTheme(),
-          keymap: activeWorkspace.keymap,
+          keymap: baseWorkspace.keymap,
           // Development builds surface the cause of a render that keeps asking for its next frame.
           ...(process.env["SYPI_DEV"] === "1"
             ? {
@@ -1203,7 +1196,7 @@ export async function runPrivateNativeApplication(
   try {
     disposeOnboarding?.();
     disposeExitDialog?.();
-    workspace?.source.dispose();
+    workspace?.dispose();
   } catch (error) {
     cleanupFailures.push(error);
   }

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import type { UIActionContext } from "sytui";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import {
   enterNativeWorkspace,
   waitForNativeWorkspace,
@@ -48,7 +48,6 @@ void test(
       string,
       Array<{ readonly resolve: () => void; readonly reject: (cause: unknown) => void }>
     >();
-    const actions: Record<string, (input?: UIActionContext) => void | Promise<void>> = {};
 
     function waitForProfileDraft(profileId: string): Promise<void> {
       if (loadedProfileDrafts.has(profileId)) return Promise.resolve();
@@ -78,7 +77,7 @@ void test(
       if (!renderer || !editor) throw new Error("native profile editor is not rendered");
       const view = renderer;
       await waitForNativeWorkspace(
-        editor,
+        editor.source,
         renderer,
         () => !/Updating whole profile draft/u.test(view.screen.captureText()),
         "whole-profile draft settlement",
@@ -91,7 +90,7 @@ void test(
       if (!renderer || !editor) throw new Error("native profile editor is not rendered");
       const view = renderer;
       await waitForNativeWorkspace(
-        editor,
+        editor.source,
         renderer,
         () => /Save ALL profile changes to publish/u.test(view.screen.captureText()),
         "whole-profile editor reopening",
@@ -259,14 +258,6 @@ void test(
       );
     }
 
-    function registerProfileActions(): void {
-      if (!peer) return;
-      for (const profile of peer.listProfiles()) {
-        const commandId = peer.profileCommandId(profile.id);
-        actions[commandId] = () => editor?.selectProfile(profile.id);
-      }
-    }
-
     async function createEditor(profile: {
       readonly id: string;
       readonly label: string;
@@ -289,50 +280,8 @@ void test(
           }
         },
       };
-      editor = createProfileEditor(
-        profile,
-        editorPeer,
-        () => {},
-        undefined,
-        registerProfileActions,
-      );
-      Object.assign(actions, {
-        "profile.editor.open": (input?: UIActionContext) =>
-          editor?.actions["profile.editor.open"]?.(input),
-        "profile.close.request": () => editor?.requestClose(),
-        "profile.close.save": () => editor?.saveAndClose(),
-        "profile.close.discard": () => editor?.discardAndClose(),
-        "profile.close.cancel": () => editor?.cancelClose(),
-        "profile.delete.request": () => editor?.requestDelete(),
-        "profile.delete.confirm": () => editor?.confirmDelete(),
-        "profile.delete.cancel": () => editor?.cancelDelete(),
-        "profile.instructions.section": () => editor?.showInstructionsControls(),
-        "profile.instructions.follow": () => editor?.followInstructionsSource(),
-        "profile.instructions.freeze": () => editor?.freezeInstructions(),
-        "profile.instructions.detach": () => editor?.detachInstructions(),
-        "profile.discard": () => editor?.discard(),
-        "profile.save": () => editor?.save(),
-        "profile.create": () => editor?.create(),
-        "profile.copy": () => editor?.saveAsCopy(),
-        "profile.select.open": () => editor?.openProfileOptions(),
-        "profile.select.close": () => editor?.closeProfileOptions(),
-        "profile.section.toggle": () => editor?.toggleCompactSection(),
-        "profile.theme.toggle": () => editor?.toggleTheme(),
-        "profile.theme.revert": () => editor?.revertTheme(),
-        "profile.appearance.freeze": () => editor?.freezeAppearance(),
-        "profile.appearance.detach": () => editor?.detachAppearance(),
-        "profile.appearance.follow": () => editor?.followAppearanceSource(),
-        "profile.authReferences.freeze": () => editor?.freezeAuthReferences(),
-        "profile.authReferences.detach": () => editor?.detachAuthReferences(),
-        "profile.authReferences.follow": () => editor?.followAuthReferencesSource(),
-        "profile.pluginConfiguration.section": () => editor?.showPluginConfigurationControls(),
-        "profile.pluginConfiguration.freeze": () => editor?.freezePluginConfiguration(),
-        "profile.pluginConfiguration.detach": () => editor?.detachPluginConfiguration(),
-        "profile.pluginConfiguration.follow": () => editor?.followPluginConfigurationSource(),
-        "profile.authReferences.detail.toggle": () => editor?.toggleCompactAuthReferenceDetail(),
-      });
-      registerProfileActions();
-      renderer = testRender(editor.source, { viewport: { columns: 100, rows: 50 }, actions });
+      editor = createProfileEditor(profile, editorPeer, () => {});
+      renderer = renderView(editor.source, { viewport: { columns: 100, rows: 50 } });
       assert.equal(renderer.native.acknowledgement.accepted, true);
       const idle = await renderer.user.idle();
       if (!idle.ok)

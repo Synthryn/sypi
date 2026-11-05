@@ -46,13 +46,9 @@ void test("user previews selected admission metadata without changing active wor
       activeWork.draft = "lost";
     },
   };
-  const preview = createAdmissionPreview(selected, peer);
+  const preview = createAdmissionPreview(selected, peer, () => undefined);
   const renderer = renderView(preview.source, {
     viewport: { columns: 100, rows: 18 },
-    actions: {
-      "session.admission.preview": () => preview.preview(),
-      "session.admission.preview.close": () => preview.close(),
-    },
   });
   async function click(name: string): Promise<void> {
     const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
@@ -230,19 +226,23 @@ void test("admission preview retains its result across resize and retires repeat
   };
   let reads = 0;
   for (let mount = 0; mount < 3; mount++) {
-    const preview = createAdmissionPreview(selection, {
-      async getAdmissionMetadata() {
-        reads++;
-        return {
-          status: "available",
-          timing: "current-record",
-          submissionId: selection.submissionId,
-          admissionSequence: "12",
-          completion: "completed",
-          profileId: selection.profileId,
-        };
+    const preview = createAdmissionPreview(
+      selection,
+      {
+        async getAdmissionMetadata() {
+          reads++;
+          return {
+            status: "available",
+            timing: "current-record",
+            submissionId: selection.submissionId,
+            admissionSequence: "12",
+            completion: "completed",
+            profileId: selection.profileId,
+          };
+        },
       },
-    });
+      () => undefined,
+    );
     const renderer = renderView(preview.source, {
       viewport: { columns: 100, rows: 24 },
     });

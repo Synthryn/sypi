@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ComponentTestRenderer } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
-import { renderView, withInvoker } from "../../../../tests/helpers/react-view.ts";
+import { withInvoker } from "../../../../tests/helpers/react-view.ts";
+import {
+  dispatchRefused,
+  mountedAction,
+  mountView,
+  type MountedNode,
+} from "../../../../tests/helpers/action-spy.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { httpRevisionFixture } from "../../../../tests/fixtures/mcp-revisions.mjs";
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
@@ -15,14 +21,14 @@ import {
 } from "./settings-editor.tsx";
 import type { McpContextHistory } from "./context-view.tsx";
 
-function renderEditor(editor: McpSettingsEditor, invokerId: string): ComponentTestRenderer {
-  return renderView(
+function mountEditor(editor: McpSettingsEditor, invokerId: string): MountedNode {
+  return mountView(
     withInvoker(editor.source, {
       id: invokerId,
       label: "Open MCP settings",
       commandId: "fixture.open",
     }),
-    { viewport: { columns: 80, rows: 24 }, actions: editor.actions },
+    { viewport: { columns: 80, rows: 24 } },
   );
 }
 
@@ -100,7 +106,9 @@ void test(
         invokerId,
       });
       const active = editor;
-      renderer = renderEditor(active, invokerId);
+      const mounted = mountEditor(active, invokerId);
+      renderer = mounted.renderer;
+      const registry = mounted.registry;
       const surface = renderer;
       async function idle() {
         await active.source.whenIdle();
@@ -115,7 +123,7 @@ void test(
       }
       async function ready(text: string) {
         await waitForNativeWorkspace(
-          active,
+          active.source,
           surface,
           () => surface.screen.captureText().includes(text),
           text,
@@ -148,6 +156,7 @@ void test(
       await click("listitem", "Resource: Retained note");
       const oldRead = surface.screen.getByRole("button", { name: "Read selected resource" }).nodeId;
       assert.ok(oldRead);
+      const oldRetrieve = mountedAction(registry, "mcpContext.retrieve");
       assert.equal(reads, 0);
       assert.equal(gets, 0);
       await click("button", "Read selected resource");
@@ -157,7 +166,7 @@ void test(
       assert.ok(surface.screen.captureText().includes("Always"));
       await click("button", "Deny");
       await waitForNativeWorkspace(
-        active,
+        active.source,
         surface,
         () =>
           surface.screen.captureText().includes("Read selected resource") &&
@@ -172,7 +181,7 @@ void test(
         nodeId: oldRead,
         inputRoute: "pointer",
       };
-      await active.actions["mcpContext.retrieve"]?.(stale);
+      await dispatchRefused(() => oldRetrieve(stale));
       await idle();
       assert.equal(
         surface.screen.getByRole("button", { name: "Read selected resource" }).node?.state.disabled,
@@ -183,7 +192,7 @@ void test(
       await ready("Allow Once");
       await click("button", "Allow Once — this operation only");
       await waitForNativeWorkspace(
-        active,
+        active.source,
         surface,
         () => reads === 1 && surface.screen.captureText().includes("Untrusted stored output"),
         "actual allowed resource original",
@@ -206,7 +215,7 @@ void test(
       await findDetails("review me");
       await click("button", "Allow Once — this operation only");
       await waitForNativeWorkspace(
-        active,
+        active.source,
         surface,
         () => gets === 1 && surface.screen.captureText().includes("Untrusted stored output"),
         "actual allowed prompt original",
@@ -272,7 +281,9 @@ void test(
         invokerId,
       });
       const active = editor;
-      renderer = renderEditor(active, invokerId);
+      const mounted = mountEditor(active, invokerId);
+      renderer = mounted.renderer;
+      const registry = mounted.registry;
       const surface = renderer;
       async function idle() {
         await active.source.whenIdle();
@@ -287,7 +298,7 @@ void test(
       }
       async function ready(text: string) {
         await waitForNativeWorkspace(
-          active,
+          active.source,
           surface,
           () => surface.screen.captureText().includes(text),
           text,
@@ -306,15 +317,18 @@ void test(
         name: "Allow Once — this operation only",
       }).nodeId;
       assert.ok(allow);
+      const oldConsent = mountedAction(registry, "mcpContext.consent");
       identity = { ...identity, profileId: "replacement-profile", generation: 2 };
       active.invalidate();
       await idle();
-      await active.actions["mcpContext.consent"]?.({
-        commandId: "mcpContext.consent",
-        actionId: "old-consent",
-        nodeId: allow,
-        inputRoute: "pointer",
-      });
+      await dispatchRefused(() =>
+        oldConsent({
+          commandId: "mcpContext.consent",
+          actionId: "old-consent",
+          nodeId: allow,
+          inputRoute: "pointer",
+        }),
+      );
       await idle();
       assert.equal(reads, 0);
       identity = { ...identity, profileId, generation: 3 };

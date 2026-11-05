@@ -4,11 +4,18 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { type UIActionContext } from "sytui";
-import { createStateSource } from "../presentation/state-source.ts";
-import { jsx } from "sytui/jsx-runtime";
-import { Button, Text } from "sytui/ui";
-import { testRender } from "@sytui/testing";
+import type { UIActionContext, UIActionHandler } from "sytui";
+import { createReactView } from "../presentation/react-bridge.tsx";
+import { jsx } from "@sytui/react/jsx-runtime";
+import { Button, Text } from "@sytui/react";
+import { createElement } from "react";
+import {
+  dispatchRefused,
+  mountedAction,
+  mountView,
+  type MountedNode,
+} from "../../../../tests/helpers/action-spy.ts";
+import type { testRender } from "@sytui/testing";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -351,34 +358,25 @@ void test("profile settings navigation preserves drafts across model and MCP pre
         }),
       () => owner,
     );
-    type Action = (input?: UIActionContext) => void | Promise<void>;
-    const observed = new Map<string, { action: Action; input: UIActionContext }>();
-    const extra: Record<string, Action> = {
-      "profile.save": () => editor.save(),
-      "profile.copy": () => editor.saveAsCopy(),
-      "profile.close.request": () => editor.requestClose(),
-      "profile.close.save": () => editor.saveAndClose(),
-      "workspace.stop": () => {
-        stops++;
-      },
-      "profile.theme.toggle": () => editor.toggleTheme(),
-    };
-    const actions = new Proxy(extra, {
-      get(target, key: string | symbol) {
-        if (typeof key !== "string") return Reflect.get(target, key);
-        const action = target[key] ?? editor.actions[key];
-        if (!action) return undefined;
-        return (input?: UIActionContext) => {
-          if (input) observed.set(key, { action, input });
-          return action(input);
-        };
-      },
-      ownKeys: (target) => [...new Set([...Object.keys(target), ...Object.keys(editor.actions)])],
-      getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
-    });
+    const observed = new Map<string, { action: UIActionHandler; input: UIActionContext }>();
+    let registry: MountedNode["registry"];
     let renderer: ReturnType<typeof testRender>;
     try {
-      renderer = testRender(editor.source, { viewport: { columns: 80, rows: 24 }, actions });
+      ({ renderer, registry } = mountView(
+        editor.source,
+        {
+          viewport: { columns: 80, rows: 24 },
+          actions: {
+            "workspace.stop": () => {
+              stops++;
+            },
+          },
+        },
+        (commandId, action) => (input) => {
+          if (input) observed.set(commandId, { action, input });
+          return action(input);
+        },
+      ));
     } catch (error) {
       holdOpen?.resolve();
       holdMutation?.resolve();
@@ -497,7 +495,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       const openingInput = observed.get("profile.settings.models");
       assert.ok(openingInput);
       const opensBeforeRefusal: number = opens;
-      const whileOpening = editor.actions["profile.settings.models"];
+      const whileOpening = mountedAction(registry, "profile.settings.models");
       assert.ok(whileOpening);
       await whileOpening(openingInput.input);
       assert.equal(opens, opensBeforeRefusal);
@@ -507,7 +505,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       await settleRequest(workspaceRequests, openingIndex);
       assert.equal((await opening).ok, true);
       await renderer.user.idle();
-      const whileOpen = editor.actions["profile.settings.models"];
+      const whileOpen = mountedAction(registry, "profile.settings.models");
       assert.ok(whileOpen);
       await whileOpen(openingInput.input);
       assert.equal(opens, opensBeforeRefusal);
@@ -539,7 +537,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
         const previousBack = observed.get("profile.settings.back");
         assert.ok(previousBack);
         await route("MCP preferences");
-        const currentBack = editor.actions["profile.settings.back"];
+        const currentBack = mountedAction(registry, "profile.settings.back");
         assert.ok(currentBack);
         await currentBack(previousBack.input);
         assert.equal(currentDialog(), "mcp");
@@ -643,7 +641,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       const opensBeforeReplacement: number = opens;
       for (const entry of retainedNavigation) {
         const result = entry.action(entry.input);
-        const current = editor.actions[entry.key];
+        const current = mountedAction(registry, entry.key);
         assert.ok(current);
         const currentResult = current(entry.input);
         assert.equal(opens, opensBeforeReplacement); // Refusal is synchronous, before any await/render.
@@ -657,14 +655,14 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       await click("MCP preferences");
       for (const entry of retainedNavigation) {
         await entry.action(entry.input);
-        const current = editor.actions[entry.key];
+        const current = mountedAction(registry, entry.key);
         assert.ok(current);
         await current(entry.input);
         assert.equal(currentDialog(), "mcp");
         assert.equal(opens, opensBeforeReplacement + 1);
       }
       assert.notEqual(renderer.screen.getByRole("button", { name: "Refresh" }).nodeId, oldControl);
-      const currentRefresh = editor.actions["mcp.refresh"];
+      const currentRefresh = mountedAction(registry, "mcp.refresh");
       assert.ok(currentRefresh);
       await currentRefresh(retained.input); // Current wrapper must also refuse A's input.
       assert.equal(mcpReads, beforeReplacement);
@@ -673,7 +671,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       for (const retainedEntry of retainedNavigation.filter(
         (entry) => entry.key !== "profile.settings.back",
       )) {
-        const current = editor.actions[retainedEntry.key];
+        const current = mountedAction(registry, retainedEntry.key);
         assert.ok(current);
         await current(retainedEntry.input);
         assert.equal(currentDialog(), undefined);
@@ -896,54 +894,42 @@ void test("profile editor action origins reject replaced owner and delete prompt
       },
     );
     hostReady = true;
-    const commands: Record<string, (input?: UIActionContext) => void | Promise<void>> = {
-      "profile.editor.open": (input) => editor.actions["profile.editor.open"]?.(input),
-      "profile.save": () => editor.save(),
-      "profile.delete.request": () => editor.requestDelete(),
-      "profile.delete.confirm": () => editor.confirmDelete(),
-      "profile.delete.cancel": () => editor.cancelDelete(),
-      "profile.delete.dismiss": () => editor.cancelDelete(),
-      "profile.close.request": () => editor.requestClose(),
-      "profile.close.save": () => editor.saveAndClose(),
-      "profile.close.cancel": () => editor.cancelClose(),
-      "profile.close.dismiss": () => editor.cancelClose(),
-    };
     const inputs = new Map<string, UIActionContext>();
-    const admissions: string[] = [];
-    const actions: Record<string, (input?: UIActionContext) => void> = {};
-    for (const [commandId, handler] of Object.entries(commands)) {
-      actions[commandId] = (input) => {
-        const origins = editor.getActionOrigins();
-        if (
-          !visible ||
-          !input ||
-          input.commandId !== commandId ||
-          (input.inputRoute !== "pointer" && input.inputRoute !== "keyboard") ||
-          !origins.some(
-            (origin) => origin.commandId === commandId && origin.nodeId === input.nodeId,
-          )
-        )
-          return;
-        inputs.set(commandId, input);
-        admissions.push(commandId);
-        // Delay delivery of genuine A confirmation input, not the producer's mutation implementation.
-        if (commandId === "profile.delete.confirm" && pauseDeleteDelivery) return;
-        if (commandId === "profile.close.save" && pauseCloseDelivery) return;
-        if (commandId === "profile.save" && pauseSaveDelivery) return;
-        void handler(input);
-      };
+    // Set while a stale input is replayed, so the replay neither records nor pauses.
+    let late = false;
+    async function dispatchLate(
+      handler: (context?: UIActionContext) => void | Promise<void>,
+      input: UIActionContext,
+    ): Promise<void> {
+      late = true;
+      try {
+        await dispatchRefused(() => handler(input));
+      } finally {
+        late = false;
+      }
     }
-    const source = createStateSource({
+    const source = createReactView({
       initialState: null,
-      render: (_state, context) =>
-        visible
-          ? editor.source.render(editor.source.getSnapshot(), context)
-          : jsx(Text, { children: "Session" }),
+      render: () =>
+        visible ? createElement(editor.source.Component) : jsx(Text, { children: "Session" }),
     });
     const unsubscribe = editor.source.subscribe(() => source.invalidate());
+    let registry: MountedNode["registry"];
     let renderer: ReturnType<typeof testRender>;
     try {
-      renderer = testRender(source, { viewport: { columns: 80, rows: 24 }, actions });
+      ({ renderer, registry } = mountView(
+        source,
+        { viewport: { columns: 80, rows: 24 } },
+        (commandId, handler) => (input) => {
+          if (late) return handler(input);
+          if (input) inputs.set(commandId, input);
+          // Delay delivery of genuine A confirmation input, not the producer's mutation implementation.
+          if (commandId === "profile.delete.confirm" && pauseDeleteDelivery) return;
+          if (commandId === "profile.close.save" && pauseCloseDelivery) return;
+          if (commandId === "profile.save" && pauseSaveDelivery) return;
+          return handler(input);
+        },
+      ));
     } catch (error) {
       holdSave?.resolve();
       await collectFailure(failures, async () => {
@@ -999,11 +985,8 @@ void test("profile editor action origins reject replaced owner and delete prompt
       assert.deepEqual(deletedProfiles, []);
       await click("Keep profile");
       await click("Delete profile");
-      const reopenedConfirm = actions["profile.delete.confirm"];
-      assert.ok(reopenedConfirm);
-      const beforeReopenedConfirm = admissions.length;
-      reopenedConfirm(oldConfirm);
-      assert.equal(admissions.length, beforeReopenedConfirm);
+      const reopenedConfirm = mountedAction(registry, "profile.delete.confirm");
+      await dispatchLate(reopenedConfirm, oldConfirm);
       assert.deepEqual(deletedProfiles, []);
       assert.ok(renderer.screen.queryByRole("dialog", { name: "Delete profile" }));
       await click("Keep profile");
@@ -1015,15 +998,11 @@ void test("profile editor action origins reject replaced owner and delete prompt
       assert.ok(oldSave);
       const nextLoad = guardedOpens.length;
       editor.updateSelectedProfile({ id: b.profile.id, label: b.profile.displayName });
-      const currentSave = actions["profile.save"];
-      const currentDelete = actions["profile.delete.request"];
-      const currentConfirm = actions["profile.delete.confirm"];
-      assert.ok(currentSave && currentDelete && currentConfirm);
-      const beforeReplacementInput = admissions.length;
-      currentSave(oldSave);
-      currentDelete(oldDelete);
-      currentConfirm(oldConfirm);
-      assert.equal(admissions.length, beforeReplacementInput);
+      const currentSave = mountedAction(registry, "profile.save");
+      const currentDelete = mountedAction(registry, "profile.delete.request");
+      await dispatchLate(currentSave, oldSave);
+      await dispatchLate(currentDelete, oldDelete);
+      await dispatchLate(reopenedConfirm, oldConfirm);
       assert.deepEqual(savedProfiles, [a.profile.id]);
       assert.deepEqual(deletedProfiles, []);
       holdSave.resolve();
@@ -1049,37 +1028,30 @@ void test("profile editor action origins reject replaced owner and delete prompt
       await click("Open profile editor");
       await settle(guardedOpens, savedBLoad);
       assert.ok(peer.getProfileEditorState(b.profile.id)?.guard);
-      const beforeRetiredLifetime = admissions.length;
-      currentSave(savedBInput);
-      assert.equal(admissions.length, beforeRetiredLifetime);
+      await dispatchLate(mountedAction(registry, "profile.save"), savedBInput);
       await peer.setInstructionsText(b.profile.id, "B draft survives hidden workspace");
       pauseSaveDelivery = true;
       await click("Save ALL profile changes");
       const freshBInput = inputs.get("profile.save");
       assert.ok(freshBInput);
-      assert.ok(
-        editor
-          .getActionOrigins()
-          .some(
-            ({ commandId, nodeId }) =>
-              commandId === "profile.save" && nodeId === freshBInput.nodeId,
-          ),
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Save ALL profile changes" }).nodeId,
+        freshBInput.nodeId,
       );
+      const freshSave = mountedAction(registry, "profile.save");
       assert.deepEqual(savedProfiles, [a.profile.id, b.profile.id]);
       visible = false;
       owner = "runtime/history/session/profiles/hidden-2";
-      currentSave(freshBInput);
+      await dispatchLate(freshSave, freshBInput);
       source.invalidate();
       await renderer.user.idle();
       visible = true;
       owner = "runtime/history/session/profiles/visible-3";
-      currentSave(freshBInput);
+      await dispatchLate(freshSave, freshBInput);
       assert.deepEqual(savedProfiles, [a.profile.id, b.profile.id]);
       source.invalidate();
       await renderer.user.idle();
-      const beforeRestoredInput = admissions.length;
-      currentSave(freshBInput);
-      assert.equal(admissions.length, beforeRestoredInput);
+      await dispatchLate(freshSave, freshBInput);
       assert.deepEqual(savedProfiles, [a.profile.id, b.profile.id]);
       const restoredLoad = guardedOpens.length;
       pauseSaveDelivery = false;
@@ -1108,11 +1080,8 @@ void test("profile editor action origins reject replaced owner and delete prompt
       await click("Close editor");
       await entries.bound(closeReadStarted.promise, "replacement close-prompt draft read entry");
       await settle(closeReads, 1);
-      const currentCloseSave = actions["profile.close.save"];
-      assert.ok(currentCloseSave);
-      const beforeReopenedClose = admissions.length;
-      currentCloseSave(oldCloseSave);
-      assert.equal(admissions.length, beforeReopenedClose);
+      const currentCloseSave = mountedAction(registry, "profile.close.save");
+      await dispatchLate(currentCloseSave, oldCloseSave);
       assert.deepEqual(savedProfiles, [a.profile.id, b.profile.id, b.profile.id]);
       assert.ok(renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }));
       await press("Cancel");
@@ -1124,9 +1093,8 @@ void test("profile editor action origins reject replaced owner and delete prompt
         "B unsaved close prompt draft",
       );
       await click("Delete profile");
-      const beforeBConfirm = admissions.length;
-      currentConfirm(oldConfirm);
-      assert.equal(admissions.length, beforeBConfirm);
+      const confirmNow = mountedAction(registry, "profile.delete.confirm");
+      await dispatchLate(confirmNow, oldConfirm);
       assert.deepEqual(deletedProfiles, []);
       assert.ok(renderer.screen.queryByRole("dialog", { name: "Delete profile" }));
       pauseDeleteDelivery = false;

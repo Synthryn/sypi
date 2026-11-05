@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { mountNode } from "../../../../tests/helpers/action-spy.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   replayEventProjection,
@@ -192,10 +193,10 @@ void test("native Bedrock approval preserves caller identity and destination", a
       stopSession: async () => undefined,
     },
   });
-  const renderer = testRender(workspace.source, {
+  const renderer = mountNode(createElement(workspace.Frame), {
     viewport: { columns: 120, rows: 32 },
     actions: workspace.actions,
-  });
+  }).renderer;
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -262,7 +263,7 @@ void test("native Bedrock approval preserves caller identity and destination", a
     assert.equal(workspace.getPendingApproval(), null);
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
     await connection.close();
   }
 });

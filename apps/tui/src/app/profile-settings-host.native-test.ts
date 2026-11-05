@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
 import { Stack, Text } from "@sytui/react";
 import { createElement } from "react";
+import {
+  dispatchRefused,
+  mountedAction,
+  mountNode,
+  type MountedNode,
+} from "../../../../tests/helpers/action-spy.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
@@ -193,32 +199,57 @@ function fixture(
   const captured = new Map<string, UIActionContext>();
   const held = new Set<string>();
   let pending = Promise.resolve();
-  const actions = new Proxy(workspace.actions, {
-    get(actionTable, key) {
-      const action = Reflect.get(actionTable, key);
-      if (typeof key !== "string" || typeof action !== "function") return action;
-      return (input?: UIActionContext) => {
-        if (input) captured.set(key, input);
-        if (held.delete(key)) return;
-        pending = Promise.resolve(action(input));
-        return pending;
-      };
-    },
-  });
+  // Set while a stale or late input is replayed, so the replay is neither recorded nor held.
+  let replaying = false;
   let renderer: ReturnType<typeof testRender>;
+  let registry: MountedNode["registry"];
   try {
-    renderer = testRender(workspace.source, { viewport: { columns: 120, rows: 60 }, actions });
+    ({ renderer, registry } = mountNode(
+      createElement(workspace.Frame),
+      { viewport: { columns: 120, rows: 60 }, actions: workspace.actions },
+      (commandId, handler) => (input) => {
+        if (replaying) return handler(input);
+        if (input) captured.set(commandId, input);
+        if (held.delete(commandId)) return;
+        pending = Promise.resolve(handler(input));
+        return pending;
+      },
+    ));
   } catch (error) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw error;
   }
   t.after(() => {
     try {
       assert.equal(renderer.dispose().ok, true);
     } finally {
-      workspace.source.dispose();
+      workspace.dispose();
     }
   });
+  async function redeliver(
+    handler: (context?: UIActionContext) => void | Promise<void>,
+    input?: UIActionContext,
+  ): Promise<void> {
+    replaying = true;
+    try {
+      await dispatchRefused(() => handler(input));
+    } finally {
+      replaying = false;
+    }
+  }
+  /** Dispatches to whatever control owns `commandId` now; refused when none does. */
+  async function current(commandId: string, input?: UIActionContext): Promise<void> {
+    if (!registry.getHandler(commandId)) return;
+    await redeliver(mountedAction(registry, commandId), input);
+  }
+  /** A replayer that delivers an old input to the control mounted now and to the one mounted at this call. */
+  function staleOf(commandId: string) {
+    const old = mountedAction(registry, commandId);
+    return async (input: UIActionContext): Promise<void> => {
+      await redeliver(old, input);
+      await current(commandId, input);
+    };
+  }
   async function click(name: string, role: "button" | "switch" | "option" = "button") {
     assert.ok((await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok);
     await pending;
@@ -242,6 +273,10 @@ function fixture(
     initialSnapshot,
     captured,
     held,
+    grab: (commandId: string) => mountedAction(registry, commandId),
+    redeliver,
+    current,
+    staleOf,
     click,
     resize,
   };
@@ -270,9 +305,7 @@ void test(
     assert.ok(confirmA);
     await f.click("Keep profile");
     await f.click("Delete profile");
-    const reopenedConfirm = f.workspace.actions["profile.delete.confirm"];
-    assert.ok(reopenedConfirm);
-    await reopenedConfirm(confirmA);
+    await f.current("profile.delete.confirm", confirmA);
     await f.renderer.user.idle();
     assert.deepEqual(f.deletes, []);
     assert.ok(f.renderer.screen.getByRole("dialog", { name: "Delete profile" }));
@@ -280,12 +313,8 @@ void test(
     await f.click("Saved profiles");
     await f.click("Other", "option");
     assert.match(f.renderer.screen.captureText(), /Profile: Other/u);
-    const saveB = f.workspace.actions["profile.save"];
-    const deleteB = f.workspace.actions["profile.delete.request"];
-    assert.ok(saveB);
-    assert.ok(deleteB);
-    await saveB(saveA);
-    await deleteB(deleteA);
+    await f.current("profile.save", saveA);
+    await f.current("profile.delete.request", deleteA);
     await f.renderer.user.idle();
     assert.deepEqual(f.saves, []);
     assert.deepEqual(f.deletes, []);
@@ -301,9 +330,7 @@ void test(
     // Saving completes the draft; reopen the editor before deleting.
     await f.click("Open profile editor");
     await f.click("Delete profile");
-    const confirmB = f.workspace.actions["profile.delete.confirm"];
-    assert.ok(confirmB);
-    await confirmB(confirmA);
+    await f.current("profile.delete.confirm", confirmA);
     await f.renderer.user.idle();
     assert.deepEqual(f.deletes, []);
     assert.ok(f.renderer.screen.getByRole("dialog", { name: "Delete profile" }));
@@ -354,21 +381,18 @@ void test(
     const keyboardInput = f.captured.get("profile.save");
     assert.ok(keyboardInput);
     assert.equal(keyboardInput.inputRoute, "keyboard");
+    const hiddenSave = f.grab("profile.save");
     await f.resize(70);
     assert.equal(
       f.renderer.screen.queryByRole("button", { name: "Save ALL profile changes" }),
       null,
     );
-    const hiddenSave = f.workspace.actions["profile.save"];
-    assert.ok(hiddenSave);
-    await hiddenSave(savedInput);
-    await hiddenSave(keyboardInput);
+    await f.redeliver(hiddenSave, savedInput);
+    await f.redeliver(hiddenSave, keyboardInput);
     assert.deepEqual(f.saves, []);
     await f.resize(120);
-    const restoredSave = f.workspace.actions["profile.save"];
-    assert.ok(restoredSave);
-    await restoredSave(savedInput);
-    await restoredSave(keyboardInput);
+    await f.current("profile.save", savedInput);
+    await f.current("profile.save", keyboardInput);
     assert.deepEqual(f.saves, []);
     assert.deepEqual(structuredClone(f.catalog.getDraft("settings-host", "work")), draft);
     assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
@@ -378,9 +402,7 @@ void test(
     assert.ok(freshInput);
     assert.equal(freshInput.inputRoute, "pointer");
     assert.notEqual(freshInput.nodeId, savedInput.nodeId);
-    const currentSave = f.workspace.actions["profile.save"];
-    assert.ok(currentSave);
-    await currentSave(freshInput);
+    await f.current("profile.save", freshInput);
     await f.renderer.user.idle();
     assert.deepEqual(f.saves, ["work"]);
     assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), false);
@@ -409,10 +431,11 @@ void test(
     const pointer = f.captured.get("workspace.stop");
     assert.ok(pointer);
     assert.equal(pointer.inputRoute, "pointer");
+    const stopHandler = f.grab("workspace.stop");
     assert.deepEqual(f.stops, []);
     await f.resize(70);
     assert.equal(f.renderer.screen.queryByRole("button", { name: "Stop" }), null);
-    await f.workspace.actions["workspace.stop"]?.(pointer);
+    await f.redeliver(stopHandler, pointer);
     assert.deepEqual(f.stops, []);
     await f.resize(120);
     const stop = f.renderer.screen.getByRole("button", { name: "Stop" });
@@ -429,7 +452,7 @@ void test(
     assert.equal(f.captured.get("workspace.stop")?.inputRoute, "keyboard");
     f.workspace.disconnect();
     await f.renderer.user.idle();
-    await f.workspace.actions["workspace.stop"]?.(pointer);
+    await f.redeliver(stopHandler, pointer);
     assert.equal(f.stops.length, 1);
   },
 );
@@ -535,6 +558,7 @@ void test("workspace consent routes current controls and fences replaced file co
   await f.click("Allow Once — this operation only");
   const stale = f.captured.get("consent.activate");
   assert.ok(stale);
+  const staleConsent = f.staleOf("consent.activate");
   f.workspace.updateSnapshot(
     f.initialSnapshot,
     f.frame,
@@ -542,7 +566,7 @@ void test("workspace consent routes current controls and fences replaced file co
     f.target,
   );
   await f.renderer.user.idle();
-  await f.workspace.actions["consent.activate"]?.(stale);
+  await staleConsent(stale);
   assert.equal(decisions.length, 0);
   await f.click("Allow Once — this operation only");
   assert.equal(decisions.length, 1);
@@ -778,13 +802,14 @@ void test("workspace failed consent reloads offers only after trusted reconcilia
   await f.click("Allow Once — this operation only");
   const stale = f.captured.get("consent.activate");
   assert.ok(stale);
+  const staleConsent = f.staleOf("consent.activate");
   assert.deepEqual(reasons, ["file-approval-decision-outcome-unknown"]);
-  await f.workspace.actions["consent.activate"]?.(stale);
+  await staleConsent(stale);
   assert.equal(decisions, 1);
   f.workspace.updateSnapshot(f.initialSnapshot, f.frame, approval, f.target);
   await f.renderer.user.idle();
   assert.equal(loads, 2);
-  await f.workspace.actions["consent.activate"]?.(stale);
+  await staleConsent(stale);
   assert.equal(decisions, 1);
   await f.click("Allow Once — this operation only");
   assert.equal(decisions, 2);
@@ -867,8 +892,9 @@ void test("workspace grants child revokes current grants and fences replacement 
   await f.click("Confirm legacy migration");
   const stale = f.captured.get("profile.grants.activate");
   assert.ok(stale);
+  const staleGrants = f.staleOf("profile.grants.activate");
   await f.click("Migrate legacy two");
-  await f.workspace.actions["profile.grants.activate"]?.(stale);
+  await staleGrants(stale);
   assert.deepEqual(migrated, []);
   await f.click("Back to Profile Settings");
   await f.click("Close editor");
@@ -1063,6 +1089,7 @@ void test("settled MCP approvals admit the next target and fence old controls", 
       await f.click("Allow Once — this operation only");
       const stale = f.captured.get("consent.activate");
       assert.ok(stale);
+      const staleConsent = f.staleOf("consent.activate");
       const overlapping = {
         ...target,
         approvalId: "overlapping-mcp",
@@ -1108,7 +1135,7 @@ void test("settled MCP approvals admit the next target and fence old controls", 
       }
       if (resolution === "resolved-elsewhere") {
         await f.renderer.user.idle();
-        await f.workspace.actions["consent.activate"]?.(stale);
+        await staleConsent(stale);
         assert.deepEqual(decisions, []);
         f.held.delete("consent.activate");
         await f.click("Allow Once — this operation only");
@@ -1124,7 +1151,7 @@ void test("settled MCP approvals admit the next target and fence old controls", 
       };
       notice("runtime.mcp.approval.pending", next);
       await f.renderer.user.idle();
-      await f.workspace.actions["consent.activate"]?.(stale);
+      await staleConsent(stale);
       assert.deepEqual(decisions, resolution === "resolved-elsewhere" ? ["overlapping-mcp"] : []);
       assert.match(f.renderer.screen.captureText(), /next/u);
       await f.click("Allow Once — this operation only");
@@ -1173,8 +1200,9 @@ void test("MCP lost decision response reloads trusted offers and rotates control
   await f.click("Allow Once — this operation only");
   const stale = f.captured.get("consent.activate");
   assert.ok(stale);
+  const staleConsent = f.staleOf("consent.activate");
   assert.equal(loads, 2);
-  await f.workspace.actions["consent.activate"]?.(stale);
+  await staleConsent(stale);
   assert.equal(decisions.length, 1, "failed controls cannot replay");
   await f.click("Allow Once — this operation only");
   assert.equal(decisions.length, 2);
@@ -1269,7 +1297,7 @@ for (const mode of ["full", "minimal"] as const) {
     await f.click("Allow Once — this operation only");
     assert.deepEqual(decisions, ["third"]);
     assert.doesNotMatch(f.renderer.screen.captureText(), /MCP tool approval/u);
-    await f.workspace.actions["workspace.stop"]?.();
+    await f.current("workspace.stop");
     assert.deepEqual(f.stops, [[f.target.identity, f.target.submissionId, f.target.execution]]);
   });
 }

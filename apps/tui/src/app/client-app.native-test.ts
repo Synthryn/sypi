@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { ComponentTestRendererException, testRender } from "@sytui/testing";
+import { ComponentTestRendererException, type testRender } from "@sytui/testing";
+import { createElement } from "react";
+import {
+  dispatchRefused,
+  mountedAction,
+  mountNode,
+  type MountedNode,
+} from "../../../../tests/helpers/action-spy.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
@@ -296,12 +303,12 @@ void test("runtime approval publishes one settled workspace frame", async () => 
       throw new Error("an approval notice must not submit");
     },
   });
-  const renderer = testRender(workspace.source, {
+  const renderer = mountNode(createElement(workspace.Frame), {
     viewport: { columns: 60, rows: 24 },
     actions: workspace.actions,
-  });
+  }).renderer;
   let publications = 0;
-  const detach = workspace.source.subscribe(() => publications++);
+  const detach = workspace.subscribe(() => publications++);
   try {
     await renderer.user.idle();
     publications = 0;
@@ -327,7 +334,7 @@ void test("runtime approval publishes one settled workspace frame", async () => 
   } finally {
     detach();
     renderer.dispose();
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
 
@@ -412,10 +419,10 @@ void test(
           throw new Error("No provider request belongs to deletion");
         },
       });
-      const renderer = testRender(workspace.source, {
+      const renderer = mountNode(createElement(workspace.Frame), {
         viewport: { columns: 80, rows: 40 },
         actions: workspace.actions,
-      });
+      }).renderer;
       async function click(name: string, commandId: string): Promise<void> {
         const result = await renderer.user.clickTarget(
           renderer.screen.getByRole("button", { name }),
@@ -506,7 +513,7 @@ void test(
           cleanupFailures.push(cause);
         }
         try {
-          workspace.source.dispose();
+          workspace.dispose();
         } catch (cause) {
           cleanupFailures.push(cause);
         }
@@ -629,14 +636,14 @@ void test(
       });
       let renderer: ReturnType<typeof testRender>;
       try {
-        renderer = testRender(workspace.source, {
+        renderer = mountNode(createElement(workspace.Frame), {
           viewport: { columns: 80, rows: 40 },
           actions: workspace.actions,
-        });
+        }).renderer;
       } catch (cause) {
         const renderFailures = [cause];
         try {
-          workspace.source.dispose();
+          workspace.dispose();
         } catch (cleanupFailure) {
           renderFailures.push(cleanupFailure);
         }
@@ -821,7 +828,7 @@ void test(
           cleanupFailures.push(cause);
         }
         try {
-          workspace.source.dispose();
+          workspace.dispose();
         } catch (cause) {
           cleanupFailures.push(cause);
         }
@@ -876,16 +883,17 @@ void test("client workspace preserves drafts across runtime and profile navigati
     },
   });
   let workspaceUpdates = 0;
-  const unsubscribe = workspace.source.subscribe(() => workspaceUpdates++);
+  const unsubscribe = workspace.subscribe(() => workspaceUpdates++);
   let renderer: ReturnType<typeof testRender>;
+  let registry: MountedNode["registry"];
   try {
-    renderer = testRender(workspace.source, {
+    ({ renderer, registry } = mountNode(createElement(workspace.Frame), {
       viewport: { columns: 40, rows: 32 },
       actions: workspace.actions,
-    });
+    }));
   } catch (cause) {
     unsubscribe();
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
   let currentAction = "initial native render";
@@ -1270,6 +1278,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
   } finally {
     const updatesAtDispose = workspaceUpdates;
     try {
+      const lateSubmit = mountedAction(registry, "message.submit");
       assert.equal(renderer.dispose().ok, true);
       const lateSnapshot = workspace.session.snapshot;
       assert.ok(lateSnapshot);
@@ -1284,9 +1293,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
         workspace.session.receiveEventFrames([new TextEncoder().encode("{not-json\n")]),
         { status: "resync-required", reason: "invalid-frame" },
       );
-      const submitAction = workspace.actions["message.submit"];
-      assert.ok(submitAction);
-      void submitAction();
+      await dispatchRefused(lateSubmit);
       workspace.session.setConnection("disconnected");
       await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal(resyncs.length, 0);
@@ -1313,6 +1320,7 @@ void test("native client sends publish admitted runtime turn results", async (co
   let lateWorkspaceCreated = false;
   let unsubscribeLate: (() => void) | undefined;
   let renderer!: ReturnType<typeof testRender>;
+  let registry!: MountedNode["registry"];
   let rendererCreated = false;
   let primarySend: Promise<RuntimeClientSendResult> | undefined;
   let lateDuplicate: Promise<RuntimeClientSendResult> | undefined;
@@ -1525,10 +1533,10 @@ void test("native client sends publish admitted runtime turn results", async (co
       },
     });
     workspaceCreated = true;
-    renderer = testRender(workspace.source, {
+    ({ renderer, registry } = mountNode(createElement(workspace.Frame), {
       viewport: { columns: 40, rows: 32 },
       actions: workspace.actions,
-    });
+    }));
     rendererCreated = true;
     assert.equal(renderer.native.acknowledgement.accepted, true);
     assert.equal(renderer.frame.columns, 40);
@@ -1642,13 +1650,13 @@ void test("native client sends publish admitted runtime turn results", async (co
       sendFrame: latePeer.sendFrame,
     });
     lateWorkspaceCreated = true;
-    unsubscribeLate = lateWorkspace.source.subscribe(() => lateWorkspaceUpdates++);
+    unsubscribeLate = lateWorkspace.subscribe(() => lateWorkspaceUpdates++);
     lateDuplicate = latePeer.sendFrame(sentFrame);
     lateDuplicateOutcome = lateDuplicate.then(
       () => undefined,
       (cause: unknown) => cause,
     );
-    lateWorkspace.source.dispose();
+    lateWorkspace.dispose();
     latePeer.dispose();
     lateUpdatesAtDispose = lateWorkspaceUpdates;
 
@@ -1905,9 +1913,7 @@ void test("native client sends publish admitted runtime turn results", async (co
     assert.ok(hasVisibleText("Admission uncertain · reconcile"));
 
     currentAction = "block a second ordinary Send without allocating another admission key";
-    const submitAction = workspace.actions["message.submit"];
-    assert.ok(submitAction);
-    void submitAction();
+    void mountedAction(registry, "message.submit")();
     await renderer.user.idle();
     assert.equal(sentFrames.length, 4);
     assert.equal(await openedJournal.lastSequence(), sequenceAfterUncertainAdmission);
@@ -1946,9 +1952,9 @@ void test("native client sends publish admitted runtime turn results", async (co
     if (unsubscribeLate) unsubscribeLate();
     if (rendererCreated) assert.equal(renderer.dispose().ok, true);
     workspaceDisposed = true;
-    if (workspaceCreated) workspace.source.dispose();
+    if (workspaceCreated) workspace.dispose();
     peer?.dispose();
-    if (lateWorkspaceCreated) lateWorkspace.source.dispose();
+    if (lateWorkspaceCreated) lateWorkspace.dispose();
     latePeer?.dispose();
     try {
       await journal?.close();
@@ -2018,7 +2024,10 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
         throw new Error("toolbar must not submit a message");
       },
     });
-    const renderer = testRender(workspace.source, { viewport, actions: workspace.actions });
+    const renderer = mountNode(createElement(workspace.Frame), {
+      viewport,
+      actions: workspace.actions,
+    }).renderer;
     try {
       assert.equal(renderer.native.acknowledgement.accepted, true);
       const boundsFor = (name: string) => {
@@ -2092,7 +2101,7 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
       try {
         assert.equal(renderer.dispose().ok, true);
       } finally {
-        workspace.source.dispose();
+        workspace.dispose();
       }
     }
   }
@@ -2179,10 +2188,10 @@ void test("workspace Stop targets current request and waits for terminal", async
     },
     approvalPeer,
   });
-  const renderer = testRender(workspace.source, {
+  const renderer = mountNode(createElement(workspace.Frame), {
     viewport: { columns: 60, rows: 36 },
     actions: workspace.actions,
-  });
+  }).renderer;
   const workspacePaint = (): string => renderer.screen.captureText();
   function receiveStopState(
     submissionId: string,
@@ -2348,6 +2357,6 @@ void test("workspace Stop targets current request and waits for terminal", async
     assert.match(renderer.screen.captureText(), /keep this draft/u);
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
