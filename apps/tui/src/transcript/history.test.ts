@@ -115,7 +115,7 @@ it("reports unavailable history and keeps captured content usable", async () => 
     throw new Error("not retained");
   });
   await Promise.resolve(state.actions["transcript.older.0"]?.());
-  expect(state.read(80, 24).message).toContain("Older history unavailable");
+  expect(state.read(80, 24).notice).toContain("Older history unavailable");
   expect(state.read(80, 24).entries[0]?.content).toBe("live text");
 });
 
@@ -154,6 +154,6 @@ it("pages past a status-only first entry using the oldest canonical captured mes
     });
     await Promise.resolve(state.actions["transcript.older.0"]?.());
     expect(state.read(80, 24).total).toBe(canonical ? 10 : 9);
-    expect(state.read(80, 24).message).not.toContain("Older history unavailable");
+    expect(state.read(80, 24).notice).not.toContain("Older history unavailable");
   }
 });
