@@ -40,12 +40,8 @@ export function createReactView<State>(options: {
     useSyncExternalStore(store.subscribe, store.getSnapshot);
     // The host's measured-scroll reader is read live from the latest frame's context.
     const host = useRenderContext<RenderContext>();
-<<<<<<< ours
     const content = options.render(state.getSnapshot(), viewport ? { ...host, viewport } : host);
     return content;
-=======
-    return options.render(state.getSnapshot(), viewport ? { ...host, viewport } : host);
->>>>>>> theirs
   }
   const Framed = memo(
     View,
