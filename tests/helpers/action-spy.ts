@@ -78,7 +78,9 @@ export function detached(...baseIds: readonly string[]): HandlerWrap {
       ? (context) => {
           // A read still held at teardown is refused by the root; anything else stays unhandled.
           void Promise.resolve(handler(context)).catch((error: unknown) => {
-            if (!(error instanceof Error && Reflect.get(error, "code") === "react-adapter-disposed"))
+            if (
+              !(error instanceof Error && Reflect.get(error, "code") === "react-adapter-disposed")
+            )
               throw error;
           });
         }

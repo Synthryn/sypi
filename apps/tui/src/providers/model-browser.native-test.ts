@@ -322,10 +322,11 @@ void test("user browses reported model identifiers without changing admitted des
     await renderer.user.idle();
     hold = true;
     pending = undefined;
-    const mutating = getAction("models.use")();
+    const disposedUse = getAction("models.use");
+    const mutating = disposedUse();
     assert.ok(pending);
     const pendingCalls = calls.length;
-    const disposedUse = getAction("models.use");
+    // Holding the draft unmounts the Use control; the handler captured before it must stay refused.
     recreate();
     assert.equal(browser.canPublishDraft(live.profileId), false);
     assert.equal(draftState.unknownDrafts.has(live.profileId), true);
@@ -345,7 +346,7 @@ void test("user browses reported model identifiers without changing admitted des
       "client.profile.open",
     ]);
     releasePending();
-    await mutating;
+    await dispatchRefused(() => mutating);
     assert.equal(browser.canPublishDraft(live.profileId), false);
     assert.equal(draftState.pendingDrafts.has(live.profileId), false);
     hold = false;

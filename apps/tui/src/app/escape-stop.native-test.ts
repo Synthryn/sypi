@@ -255,8 +255,11 @@ function fixture(
     snapshot,
     frame,
     async click(name: string) {
-      const clicked = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
-      if (!clicked.ok) throw new Error(`${clicked.error.code}: ${clicked.error.received.join(", ")}`);
+      const clicked = await renderer.user.clickTarget(
+        renderer.screen.getByRole("button", { name }),
+      );
+      if (!clicked.ok)
+        throw new Error(`${clicked.error.code}: ${clicked.error.received.join(", ")}`);
       await renderer.user.idle();
     },
     async focusEditor() {
