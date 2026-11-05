@@ -3,13 +3,10 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { Button, Dialog, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
-import type { UIActionContext, UIElement } from "sytui";
+import type { UIActionContext } from "sytui";
 import { TextInputController, createActionBinding } from "sytui/ui";
-import {
-  createControlledReactView,
-  type ControlledReactViewSource,
-} from "../presentation/react-bridge.tsx";
-import { collectSceneNodeIds } from "@sytui/jsx";
+import { createReactView, type ReactView } from "../presentation/react-bridge.tsx";
+import { OwnActions } from "../presentation/owned-actions.tsx";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
 import type {
   InstalledPlugins,
@@ -40,9 +37,7 @@ import { disclosure, registryDisclosure, requestDisclosure } from "./impact.tsx"
 
 type Action = (context?: UIActionContext) => void | Promise<void>;
 export interface PluginsPage {
-  readonly source: ControlledReactViewSource;
-  readonly actions: Record<string, Action>;
-  readonly getActionOrigins: () => readonly { commandId: string; nodeId: string }[];
+  readonly source: ReactView<null>;
   readonly refresh: () => Promise<void>;
   readonly dispose: () => void;
 }
@@ -111,19 +106,11 @@ export function createPluginsPage(options: {
   let disposed = false;
   let epoch = 0;
   let offset = 0;
-  let origins: readonly { commandId: string; nodeId: string }[] = [];
   const actions: Record<string, Action> = {};
   const available = () => !disposed && options.connected();
   function bind(command: string, callback: Action): void {
     actions[command] = (context) => {
-      if (
-        !context ||
-        !available() ||
-        context.commandId !== command ||
-        (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
-        !origins.some((origin) => origin.commandId === command && origin.nodeId === context.nodeId)
-      )
-        return;
+      if (!context || !available() || context.commandId !== command) return;
       return callback(context);
     };
   }
@@ -215,30 +202,9 @@ export function createPluginsPage(options: {
     selected = Math.min(selected, Math.max(0, result.packages.length - 1));
     status = "Installed packages loaded";
   }
-  const source = createControlledReactView({
+  const source = createReactView({
     initialState: null,
     controllers: { path, destinationId, destinationUrl, credentialReference },
-    // The resolved tree is the only place the controls' scene node ids appear.
-    observe: (tree: UIElement) => {
-      const nextOrigins: { commandId: string; nodeId: string }[] = [];
-      function visit(node: UIElement): void {
-        const bindings = node.props["bindings"];
-        if (Array.isArray(bindings))
-          for (const actionBinding of bindings) {
-            if (
-              actionBinding &&
-              typeof actionBinding === "object" &&
-              "commandId" in actionBinding &&
-              typeof actionBinding.commandId === "string"
-            )
-              for (const nodeId of collectSceneNodeIds({ ...node, children: [] }))
-                nextOrigins.push({ commandId: actionBinding.commandId, nodeId });
-          }
-        for (const child of node.children) visit(child);
-      }
-      visit(tree);
-      origins = nextOrigins;
-    },
     render: (_state, context) => {
       const columns = context.viewport.columns;
       const item = browsing ? undefined : installed?.packages[selected];
@@ -853,7 +819,13 @@ export function createPluginsPage(options: {
           source.invalidate();
         });
       }
-      return rendered;
+      return (
+        <OwnActions
+          resolve={(commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined)}
+        >
+          {rendered}
+        </OwnActions>
+      );
     },
   });
   let observedPath = path.snapshot.value;
@@ -871,8 +843,6 @@ export function createPluginsPage(options: {
   );
   return {
     source,
-    actions,
-    getActionOrigins: () => origins,
     refresh: () => run(refresh),
     dispose: () => {
       if (disposed) return;

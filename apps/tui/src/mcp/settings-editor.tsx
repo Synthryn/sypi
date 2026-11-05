@@ -1,14 +1,9 @@
 /** @jsxImportSource @sytui/react */
-import { type UIActionContext, type UIElement } from "sytui";
+import { type UIActionContext } from "sytui";
 import { Button, Dialog, Input, List, RichText, SecretInput, Stack, Text } from "@sytui/react";
 import { ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
-import {
-  createControlledReactView,
-  taskControls,
-  type ControlledReactViewSource,
-  type TaskControls,
-} from "../presentation/react-bridge.tsx";
-import { collectSceneNodeIds } from "@sytui/jsx";
+import { createReactView, type ReactView, type TaskControls } from "../presentation/react-bridge.tsx";
+import { OwnActions, OwnedAction } from "../presentation/owned-actions.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
@@ -41,14 +36,18 @@ export interface McpEditorIdentity {
   readonly open: boolean;
   readonly connected: boolean;
 }
+const SELECTION_COMMANDS = [
+  "selection.previous",
+  "selection.next",
+  "selection.first",
+  "selection.last",
+];
 const scopeOrder = ["global", "project", "profile"] as const;
 type Peer = Pick<RemoteProfilePeer, "getMcpSettings" | "setMcpSettings" | "clearMcpSettings">;
 type Action = (action?: UIActionContext) => void | Promise<void>;
 
 export interface McpSettingsEditor {
-  readonly source: ControlledReactViewSource;
-  readonly actions: Readonly<Record<string, Action>>;
-  getActionOrigins(): readonly Readonly<{ commandId: string; nodeId: string }>[];
+  readonly source: ReactView<null>;
   invokePromptCommand(
     serverId: string,
     command: string,
@@ -134,7 +133,6 @@ export function createMcpSettingsEditor(options: {
     project: allocateNodeId(),
     profile: allocateNodeId(),
   };
-  let actionOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
   const selection = new ListController({
     items: [],
     activeId: null,
@@ -185,25 +183,6 @@ export function createMcpSettingsEditor(options: {
     contextView = view;
     unsubscribeContext = view.source.subscribe(() => source.invalidate());
     source.invalidate();
-  }
-  for (const command of [
-    "consent",
-    "refresh",
-    "previous",
-    "next",
-    "retrieve",
-    "cancel",
-    "stored",
-    "chunk-next",
-    "chunk-back",
-    "details-back",
-    "details-next",
-    "consent-reload",
-    "close",
-    ...Array.from({ length: 32 }, (_, index) => `row.${index}`),
-  ]) {
-    const commandId = `mcpContext.${command}`;
-    actions[commandId] = (action) => contextView?.actions[commandId]?.(action);
   }
   function rows() {
     return Object.entries(settings?.servers ?? {}).map(([id, value]) => {
@@ -297,35 +276,9 @@ export function createMcpSettingsEditor(options: {
     reconcile();
     return available() && token === sequence && same(identity, captured);
   }
-  function captureActionOrigins(root: UIElement): void {
-    const origins: Readonly<{ commandId: string; nodeId: string }>[] = [];
-    function visit(node: UIElement): void {
-      const bindings = node.props["bindings"];
-      if (node.props["id"] !== undefined && Array.isArray(bindings)) {
-        const authoredBindings: readonly unknown[] = bindings;
-        for (const binding of authoredBindings) {
-          if (
-            binding !== null &&
-            typeof binding === "object" &&
-            "commandId" in binding &&
-            typeof binding.commandId === "string" &&
-            Object.hasOwn(actions, binding.commandId) &&
-            !("disabled" in binding && binding.disabled === true)
-          ) {
-            for (const nodeId of collectSceneNodeIds({ ...node, children: [] }))
-              origins.push(Object.freeze({ commandId: binding.commandId, nodeId }));
-          }
-        }
-      }
-      for (const child of node.children) visit(child);
-    }
-    visit(root);
-    actionOrigins = Object.freeze(origins);
-  }
-  const source = createControlledReactView({
+  const source = createReactView({
     initialState: null,
     controllers: { serverId, selection, promptCommands },
-    observe: captureActionOrigins,
     render: (_state, context) => {
       reconcile();
       if (contextView) return <contextView.source.Component />;
@@ -376,6 +329,10 @@ export function createMcpSettingsEditor(options: {
         return { ...item, commandId, disabled: !available() || busy };
       });
       return (
+        <OwnActions resolve={(commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined)}>
+          {SELECTION_COMMANDS.map((command) => (
+            <OwnedAction key={command} commandId={command} onAction={(action) => actions[command]?.(action)} />
+          ))}
         <Dialog
           id={controlIds.dialog}
           open={!closed && captured.open}
@@ -391,7 +348,7 @@ export function createMcpSettingsEditor(options: {
           closeId={controlIds.close}
         >
           <Stack direction="column" gap={0}>
-            {taskControls(options.renderTaskControls?.(columns))}
+            {options.renderTaskControls?.(columns)}
             <Text>Enablement is a preference, not permission or a connection.</Text>
             <Text>
               {options.connections
@@ -657,6 +614,7 @@ export function createMcpSettingsEditor(options: {
             </Stack>
           </Stack>
         </Dialog>
+        </OwnActions>
       );
     },
   });
@@ -905,14 +863,8 @@ export function createMcpSettingsEditor(options: {
         source.invalidate();
       }
     });
-    for (const commandId of [
-      "selection.previous",
-      "selection.next",
-      "selection.first",
-      "selection.last",
-    ])
+    for (const commandId of SELECTION_COMMANDS)
       actions[commandId] = bindAction((action) => {
-        if (contextView) return contextView.actions[commandId]?.(action);
         if (!action || !available() || busy) return;
         const result = selection.dispatch({ kind: "command", commandId });
         if (!result.ok) return;
@@ -950,8 +902,6 @@ export function createMcpSettingsEditor(options: {
   }
   return {
     source,
-    actions,
-    getActionOrigins: () => actionOrigins,
     reopen,
     async invokePromptCommand(id, command, argumentsValue) {
       await run("refresh");

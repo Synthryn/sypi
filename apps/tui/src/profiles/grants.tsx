@@ -1,7 +1,8 @@
 /** @jsxImportSource @sytui/react */
-import { type AppSource, type UIActionContext } from "sytui";
+import { createReactView, type ReactView } from "../presentation/react-bridge.tsx";
+import { OwnActions, commandSegment, type ViewAction } from "../presentation/owned-actions.tsx";
 import { Button, Dialog, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
-import { createReactView, type ReactViewComponent } from "../presentation/react-bridge.tsx";
+import type { ReactNode } from "react";
 import { TextInputController } from "sytui/ui";
 import type {
   ProfileGrants,
@@ -11,12 +12,9 @@ import {
   validateGrantSelector,
   type GrantSelector,
 } from "../../../../packages/runtime/src/permissions/grants.ts";
-import { allocateNodeId } from "../presentation/node-id.ts";
 
 export interface ProfileGrantsView {
-  source: AppSource<number> & { readonly Component: ReactViewComponent };
-  actions: Record<string, (context?: UIActionContext) => Promise<void>>;
-  getActionOrigins(): readonly { commandId: string; nodeId: string }[];
+  source: ReactView<number>;
   dispose(): void;
 }
 export function createProfileGrantsView(options: {
@@ -35,32 +33,20 @@ export function createProfileGrantsView(options: {
   let migration: string | null = null;
   const selector = new TextInputController({ multiline: true });
   const workspace = new TextInputController();
-  const nodes = new Map<string, () => void | Promise<void>>();
-  const ids = new Map<string, string>();
   const source = createReactView({
     initialState: 0,
     render: (_state, context) => {
-      nodes.clear();
       const columns = Math.max(1, context.viewport.columns - 6);
       const migrationSource = migration;
+      const handlers = new Map<string, ViewAction>();
       const button = (label: string, action: () => void | Promise<void>, disabled = false) => {
-        const key = `${generation}:${label}`;
-        let id = ids.get(key);
-        if (!id) {
-          id = allocateNodeId();
-          ids.set(key, id);
-        }
         const captured = generation;
-        nodes.set(id, async () => {
+        const commandId = `profile.grants.activate:${commandSegment(options.profileId)}:${generation}:${commandSegment(label)}`;
+        handlers.set(commandId, async () => {
           if (!pending && !disposed && captured === generation && !disabled) await action();
         });
         return (
-          <Button
-            id={id}
-            commandId="profile.grants.activate"
-            label={label}
-            disabled={pending || disabled}
-          >
+          <Button key={commandId} commandId={commandId} label={label} disabled={pending || disabled}>
             {label}
           </Button>
         );
@@ -68,7 +54,7 @@ export function createProfileGrantsView(options: {
       const paragraph = (text: string) => (
         <RichText columns={columns} wrap blocks={[{ kind: "paragraph", text }]} />
       );
-      return (
+      const dialog: ReactNode = (
         <Dialog title="Permissions → Grants" label="Profile grants" modal>
           <ScrollArea followEnd={false} label="Profile grants list">
             <Stack direction="column" gap={1}>
@@ -113,7 +99,6 @@ export function createProfileGrantsView(options: {
                         `Migrate legacy ${legacy.sourceId}`,
                         () => {
                           generation++;
-                          nodes.clear();
                           migration = legacy.sourceId;
                           selector.setValue("");
                           workspace.setValue("");
@@ -154,7 +139,6 @@ export function createProfileGrantsView(options: {
                   })}
                   {button("Cancel migration", () => {
                     generation++;
-                    nodes.clear();
                     migration = null;
                     invalidate();
                   })}
@@ -166,6 +150,7 @@ export function createProfileGrantsView(options: {
           </ScrollArea>
         </Dialog>
       );
+      return <OwnActions resolve={(commandId) => handlers.get(commandId)}>{dialog}</OwnActions>;
     },
   });
   function invalidate() {
@@ -174,7 +159,6 @@ export function createProfileGrantsView(options: {
   async function mutate(action: () => Promise<ProfileGrants>) {
     pending = true;
     generation++;
-    nodes.clear();
     invalidate();
     try {
       displayed = await action();
@@ -194,23 +178,9 @@ export function createProfileGrantsView(options: {
   void refresh();
   return {
     source,
-    getActionOrigins: () =>
-      [...nodes.keys()].map((nodeId) => ({ commandId: "profile.grants.activate", nodeId })),
-    actions: {
-      "profile.grants.activate": async (context?: UIActionContext) => {
-        if (
-          !context ||
-          context.commandId !== "profile.grants.activate" ||
-          (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer")
-        )
-          return;
-        await nodes.get(context.nodeId)?.();
-      },
-    },
     dispose() {
       disposed = true;
       generation++;
-      nodes.clear();
       source.dispose();
     },
   };

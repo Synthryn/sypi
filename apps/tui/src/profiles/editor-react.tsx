@@ -1,5 +1,5 @@
 /** @jsxImportSource @sytui/react */
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { isPluginSlotSelections } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
 import {
   modelCapabilities,
@@ -16,8 +16,7 @@ import {
   type LayoutPreferenceAction,
 } from "./plugin-layout-preferences.ts";
 
-import { type RenderContext, type UIActionContext, type UIElement } from "sytui";
-import { collectSceneNodeIds } from "@sytui/jsx";
+import { type RenderContext, type UIActionContext } from "sytui";
 import {
   AppShell,
   Button,
@@ -43,11 +42,10 @@ import {
   type ButtonProps,
 } from "sytui/ui";
 import {
-  createControlledReactView,
-  findElementById,
-  taskControls,
+  createReactView,
   type TaskControls,
 } from "../presentation/react-bridge.tsx";
+import { OwnActions } from "../presentation/owned-actions.tsx";
 import type {
   ProfileDraftAuthReferencesDetachResult,
   ProfileDraftAuthReferencesFollowResult,
@@ -554,14 +552,12 @@ export function createProfileEditor(
     grants: allocateNodeId(),
     back: allocateNodeId(),
   };
-  let settingsOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
   const profileControlIds = new Map<string, string>();
   const profilePromptIds = new Map<string, string>();
   let profileOriginScope: string | undefined;
   let profilePromptScope: string | undefined;
   let profileOriginsAvailability: string | undefined;
   let profilePromptGeneration = 0;
-  let profileOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
   let identity = initial;
   let resolved: ResolvedProfile | null = null;
   let status = deletionLifetime?.isDeleted(initial.id)
@@ -1844,67 +1840,43 @@ export function createProfileEditor(
   }
 
   const editorRootId = allocateNodeId();
-  /** Learns which controls the host received from this editor, from the tree it actually got. */
-  function observeProfileTree(tree: UIElement): void {
-    const root = findElementById(tree, editorRootId);
-    if (!root) return;
-    const origins: Readonly<{ commandId: string; nodeId: string }>[] = [];
-    const producerOrigins: Readonly<{ commandId: string; nodeId: string }>[] = [];
-    function visit(node: UIElement): void {
-      const bindings = node.props["bindings"];
-      if (node.props["id"] !== undefined && Array.isArray(bindings)) {
-        const authoredBindings: readonly unknown[] = bindings;
-        for (const binding of authoredBindings) {
-          if (
-            binding &&
-            typeof binding === "object" &&
-            "commandId" in binding &&
-            typeof binding.commandId === "string" &&
-            !("disabled" in binding && binding.disabled === true)
-          ) {
-            const commandId = binding.commandId;
-            const navigation = commandId.startsWith("profile.settings.");
-            const searchCommand = commandId.startsWith("profile.search.");
-            const closePromptCommand = [
-              "profile.close.save",
-              "profile.close.cancel",
-              "profile.close.dismiss",
-              "profile.close.discard",
-            ].includes(commandId);
-            const deletePromptCommand = [
-              "profile.delete.confirm",
-              "profile.delete.cancel",
-              "profile.delete.dismiss",
-            ].includes(commandId);
-            const activeProducer =
-              !disposed &&
-              !closed &&
-              isConnected() &&
-              commandId.startsWith("profile.") &&
-              !navigation &&
-              !settingsOpening &&
-              !settingsDialog &&
-              (!settingsSearchOpen || (searchCommand && commandId !== "profile.search.open")) &&
-              (!closePromptCommand || closePromptOpen) &&
-              (!deletePromptCommand || deletePromptOpen) &&
-              (!closePromptOpen || closePromptCommand) &&
-              (!deletePromptOpen || deletePromptCommand);
-            for (const nodeId of collectSceneNodeIds({ ...node, children: [] })) {
-              const origin = Object.freeze({ commandId, nodeId });
-              if (navigation) origins.push(origin);
-              else if (activeProducer) producerOrigins.push(origin);
-            }
-          }
-        }
-      }
-      for (const child of node.children) visit(child);
-    }
-    visit(root);
-    settingsOrigins = Object.freeze(origins);
-    profileOrigins = Object.freeze(producerOrigins);
+  /** Whether a `profile.*` command may fire in the editor's present state. */
+  function profileCommandAllowed(commandId: string): boolean {
+    if (commandId.startsWith("profile.settings.")) return true;
+    const searchCommand = commandId.startsWith("profile.search.");
+    const closePromptCommand = [
+      "profile.close.save",
+      "profile.close.cancel",
+      "profile.close.dismiss",
+      "profile.close.discard",
+    ].includes(commandId);
+    const deletePromptCommand = [
+      "profile.delete.confirm",
+      "profile.delete.cancel",
+      "profile.delete.dismiss",
+    ].includes(commandId);
+    return (
+      !disposed &&
+      !closed &&
+      isConnected() &&
+      commandId.startsWith("profile.") &&
+      !settingsOpening &&
+      !settingsDialog &&
+      (!settingsSearchOpen || (searchCommand && commandId !== "profile.search.open")) &&
+      (!closePromptCommand || closePromptOpen) &&
+      (!deletePromptCommand || deletePromptOpen) &&
+      (!closePromptOpen || closePromptCommand) &&
+      (!deletePromptOpen || deletePromptCommand)
+    );
+  }
+  /** A command the editor owns while a control that offers it is rendered. */
+  function resolveEditorAction(commandId: string) {
+    return Object.hasOwn(settingsActions, commandId) && profileCommandAllowed(commandId)
+      ? actions[commandId]
+      : undefined;
   }
 
-  const source = createControlledReactView({
+  const source = createReactView({
     initialState: null,
     controllers: {
       profileName,
@@ -1925,8 +1897,12 @@ export function createProfileEditor(
       settingsSearch,
       settingsSearchResults,
     },
-    observe: observeProfileTree,
-    render: (_state, context) => {
+    render: (_state, context) => (
+      <OwnActions resolve={resolveEditorAction}>{renderEditor(context)}</OwnActions>
+    ),
+  });
+
+  function renderEditor(context: RenderContext): ReactNode {
       reconcileSettings();
       const inspection = pendingSettingInspection;
       pendingSettingInspection = undefined;
@@ -2767,7 +2743,7 @@ export function createProfileEditor(
           invokerId={profileActionId("profile.search.open")}
         >
           <Stack direction="column" gap={0}>
-            {taskControls(renderTaskControls?.(columns))}
+            {renderTaskControls?.(columns)}
             <Input label="Search fields" controller={settingsSearch} />
             <List
               id={profileActionId(`profile.search.results.${settingsSearchGeneration}`)}
@@ -2848,7 +2824,7 @@ export function createProfileEditor(
                 : {}),
             }}
           >
-            {taskControls(renderTaskControls?.(columns))}
+            {renderTaskControls?.(columns)}
             <Text text="Current draft/configuration snapshot" />
             <Text text="Not an admitted task or a future request" />
             <Stack direction="row" gap={1}>
@@ -4920,8 +4896,7 @@ export function createProfileEditor(
           {childView}
         </AppShell>
       );
-    },
-  });
+  }
 
   void loadProfile();
 
@@ -4946,7 +4921,6 @@ export function createProfileEditor(
       profileOriginScope = scope;
       profileControlIds.clear();
       profilePromptIds.clear();
-      profileOrigins = [];
     }
     const promptScope = JSON.stringify([
       profilePromptGeneration,
@@ -4958,7 +4932,6 @@ export function createProfileEditor(
     if (promptScope !== profilePromptScope) {
       profilePromptScope = promptScope;
       profilePromptIds.clear();
-      profileOrigins = [];
     }
     const availability = JSON.stringify([
       saving,
@@ -4980,7 +4953,6 @@ export function createProfileEditor(
     ]);
     if (availability !== profileOriginsAvailability) {
       profileOriginsAvailability = availability;
-      profileOrigins = [];
     }
   }
 
@@ -5278,7 +5250,6 @@ export function createProfileEditor(
         grants: allocateNodeId(),
         back: allocateNodeId(),
       };
-      settingsOrigins = [];
     }
     settingsOwner = owner;
     settingsEditableProfile = identity.id;
@@ -5309,7 +5280,7 @@ export function createProfileEditor(
         >
           Back to settings
         </Button>
-        {taskControls(renderTaskControls?.(columns))}
+        {renderTaskControls?.(columns)}
       </Stack>
     );
   }
@@ -5480,16 +5451,6 @@ export function createProfileEditor(
       if (generation === settingsGeneration) settingsOpening = false;
       if (!disposed) refresh();
     }
-  }
-
-  function currentSettingsChild() {
-    return settingsDialog === "models"
-      ? models
-      : settingsDialog === "mcp"
-        ? mcp
-        : settingsDialog === "grants"
-          ? grants
-          : undefined;
   }
 
   type SettingsAction = (context?: UIActionContext) => void | Promise<void>;
@@ -6077,7 +6038,6 @@ export function createProfileEditor(
         const revision = selectionRevision;
         const profileId = identity.id;
         const generation = sidebarGeneration;
-        const origins = profileOrigins;
         if (!handler) return undefined;
         return (input?: UIActionContext) => {
           if (
@@ -6089,11 +6049,7 @@ export function createProfileEditor(
             (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
             revision !== selectionRevision ||
             profileId !== identity.id ||
-            generation !== sidebarGeneration ||
-            !origins.some((origin) => origin.commandId === key && origin.nodeId === input.nodeId) ||
-            !profileOrigins.some(
-              (origin) => origin.commandId === key && origin.nodeId === input.nodeId,
-            )
+            generation !== sidebarGeneration
           )
             return;
           return handler(input);
@@ -6110,7 +6066,6 @@ export function createProfileEditor(
           ? instructionPreviewGeneration
           : settingsSearchGeneration;
         const queryRevision = settingsSearchQueryRevision;
-        const origins = profileOrigins;
         return (input?: UIActionContext) => {
           reconcileSettings();
           reconcileProfileOrigins();
@@ -6126,11 +6081,7 @@ export function createProfileEditor(
             queryRevision !== settingsSearchQueryRevision ||
             disposed ||
             closed ||
-            !isConnected() ||
-            !origins.some((origin) => origin.commandId === key && origin.nodeId === input.nodeId) ||
-            !profileOrigins.some(
-              (origin) => origin.commandId === key && origin.nodeId === input.nodeId,
-            )
+            !isConnected()
           )
             return;
           return handler(input);
@@ -6143,14 +6094,12 @@ export function createProfileEditor(
         const capturedProfile = identity.id;
         const capturedRevision = selectionRevision;
         const capturedGeneration = settingsGeneration;
-        const origins = settingsOrigins;
         return (input?: UIActionContext) => {
           reconcileSettings();
           if (
             !input ||
             input.commandId !== key ||
             (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
-            !origins.some((origin) => origin.commandId === key && origin.nodeId === input.nodeId) ||
             capturedOwner !== settingsOwner ||
             capturedProfile !== identity.id ||
             capturedRevision !== selectionRevision ||
@@ -6163,52 +6112,11 @@ export function createProfileEditor(
           return handler(input);
         };
       }
-      if (typeof key !== "string" || key in target) return Reflect.get(target, key);
-      const child = currentSettingsChild();
-      const dialog = settingsDialog;
-      if (!child || !dialog) return undefined;
-      const handler: SettingsAction | undefined = child.actions[key];
-      if (!handler) return undefined;
-      const captured = settingsContext(dialog);
-      const origins = child.getActionOrigins();
-      return (input?: UIActionContext) => {
-        reconcileSettings();
-        const live = settingsContext(dialog);
-        if (
-          !input ||
-          input.commandId !== key ||
-          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
-          !origins.some((origin) => origin.commandId === key && origin.nodeId === input.nodeId) ||
-          child !== currentSettingsChild() ||
-          !live.open ||
-          !live.connected ||
-          captured.generation !== live.generation ||
-          captured.profileId !== live.profileId ||
-          captured.sessionId !== live.sessionId ||
-          captured.connected !== live.connected
-        )
-          return;
-        // Pending preferences must not hold modal Close or the current-task Stop route.
-        void Promise.resolve(handler(input)).then(() => {
-          if (
-            !disposed &&
-            !closed &&
-            captured.profileId === identity.id &&
-            captured.generation === settingsGeneration &&
-            captured.profileId === settingsProfileId &&
-            (key === "models.use" || key === "models.recover")
-          ) {
-            refresh();
-          }
-          return null;
-        });
-      };
+      return Reflect.get(target, key);
     },
     ownKeys(target) {
       reconcileSettings();
-      return [
-        ...new Set([...Object.keys(target), ...Object.keys(currentSettingsChild()?.actions ?? {})]),
-      ];
+      return Object.keys(target);
     },
     getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
   });
@@ -6616,8 +6524,6 @@ export function createProfileEditor(
     ...previewActions,
     previewGeneration: () => instructionPreviewGeneration,
     source,
-    rootId: editorRootId,
-    actions,
     showContext(): void {
       compactSection = "context";
       const settings = contextSettings(resolved?.sections.context?.values ?? {});
@@ -6660,10 +6566,14 @@ export function createProfileEditor(
       refresh();
       return true;
     },
-    getActionOrigins(): readonly Readonly<{ commandId: string; nodeId: string }>[] {
-      reconcileSettings();
-      reconcileProfileOrigins();
-      return profileOrigins;
+    dialogOpen(): boolean {
+      return (
+        settingsOpening ||
+        settingsDialog !== undefined ||
+        settingsSearchOpen ||
+        closePromptOpen ||
+        deletePromptOpen
+      );
     },
     setSkillsVisible(visible: boolean, workspaceIdentity: string): void {
       if (visible === skillsVisible && workspaceIdentity === skillsWorkspaceIdentity) return;

@@ -1,6 +1,6 @@
 /** @jsxImportSource @sytui/react */
-import { Fragment } from "react";
-import type { UIActionContext } from "sytui";
+import { Fragment, type ReactNode } from "react";
+import { OwnActions, commandSegment, type ViewAction } from "../presentation/owned-actions.tsx";
 import { Button, RichText, Stack, Text } from "@sytui/react";
 import type { DisplayedGrantChoice } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type {
@@ -13,16 +13,17 @@ import { allocateNodeId } from "../presentation/node-id.ts";
 import { describeScope } from "./scope-text.ts";
 
 /** Only runtime-issued selectors are selectable; controls retain their displayed revision. */
-export interface ConsentControlsOptions<T, Command extends string = "consent.activate"> {
-  readonly commandId?: Command;
+export interface ConsentControlsOptions<T> {
+  /** Prefix of the per-button command ids; each button owns `${commandId}:${generation}:${commandSegment(key)}`. */
+  readonly commandId?: string;
+  /** Refuses every consent button while false; defaults to always allowed. */
+  allowed?(): boolean;
   load(target: T): Promise<ApprovalOffers>;
   decide(target: T, decision: GrantDecision, choice: DisplayedGrantChoice): Promise<void>;
   invalidate(): void;
 }
-export function createConsentControls<T, Command extends string = "consent.activate">(
-  options: ConsentControlsOptions<T, Command>,
-) {
-  const commandId = (options.commandId ?? "consent.activate") as Command;
+export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
+  const commandId = options.commandId ?? "consent.activate";
   let identity = "";
   let target: T | null = null;
   let displayed: ApprovalOffers | null = null;
@@ -34,7 +35,7 @@ export function createConsentControls<T, Command extends string = "consent.activ
   let showExact = false;
   let generation = 0;
   const ids = new Map<string, string>();
-  const nodes = new Map<string, () => void | Promise<void>>();
+  const handlers = new Map<string, ViewAction>();
   const compact = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
   // Deny is the safe action and reads as the danger variant; the one-shot allow leads.
   const VARIANTS: Readonly<Record<string, "primary" | "ghost" | "danger">> = {
@@ -53,6 +54,12 @@ export function createConsentControls<T, Command extends string = "consent.activ
     }
     return id;
   }
+  function resolveAction(command: string): ViewAction | undefined {
+    return handlers.get(command);
+  }
+  const owned = (controls: ReactNode) => (
+    <OwnActions resolve={resolveAction}>{controls}</OwnActions>
+  );
   function button(
     label: string,
     action: () => void | Promise<void>,
@@ -62,15 +69,16 @@ export function createConsentControls<T, Command extends string = "consent.activ
   ) {
     const id = controlId(key);
     const captured = generation;
-    nodes.set(id, async () => {
-      if (disabled || pending || captured !== generation) return;
+    const command = `${commandId}:${generation}:${commandSegment(key)}`;
+    handlers.set(command, async () => {
+      if (disabled || pending || captured !== generation || options.allowed?.() === false) return;
       await action();
     });
     return (
       <Button
         id={id}
         label={label}
-        commandId={commandId}
+        commandId={command}
         disabled={disabled || pending}
         variant={VARIANTS[key] ?? "secondary"}
         {...ONE_ROW_BUTTON}
@@ -102,7 +110,7 @@ export function createConsentControls<T, Command extends string = "consent.activ
     },
     update(next: T | null, key: string, disabled: boolean, reconciled = false) {
       if (identity === key && !reconciled) {
-        if (disabled) nodes.clear();
+        if (disabled) handlers.clear();
         return;
       }
       identity = key;
@@ -112,7 +120,7 @@ export function createConsentControls<T, Command extends string = "consent.activ
       confirmation = null;
       pending = false;
       message = next === null ? "" : "Loading runtime consent offers…";
-      nodes.clear();
+      handlers.clear();
       ids.clear();
       const captured = ++generation;
       if (next === null) return;
@@ -133,7 +141,7 @@ export function createConsentControls<T, Command extends string = "consent.activ
       );
     },
     render(columns: number, disabled: boolean, section: "details" | "actions" = "details") {
-      if (section === "details") nodes.clear();
+      if (section === "details") handlers.clear();
       if (target === null) return null;
       const offers = displayed;
       const exact = offers?.offers.find((offer) => offer.id === offers.defaultOfferId);
@@ -149,7 +157,7 @@ export function createConsentControls<T, Command extends string = "consent.activ
         } else void submit(decision, offer, false);
       };
       if (section === "actions")
-        return (
+        return owned(
           <Stack
             direction="column"
             gap={0}
@@ -217,7 +225,7 @@ export function createConsentControls<T, Command extends string = "consent.activ
             ) : null}
           </Stack>
         );
-      return (
+      return owned(
         <Stack direction="column" gap={0}>
           {offers ? (
             <RichText
@@ -299,20 +307,10 @@ export function createConsentControls<T, Command extends string = "consent.activ
         </Stack>
       );
     },
-    actions: {
-      [commandId]: async (context: UIActionContext) => {
-        if (
-          context.commandId !== commandId ||
-          (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer")
-        )
-          return;
-        await nodes.get(context.nodeId)?.();
-      },
-    } as Record<Command, (context: UIActionContext) => Promise<void>>,
     dispose() {
       generation++;
       target = null;
-      nodes.clear();
+      handlers.clear();
     },
   };
 }

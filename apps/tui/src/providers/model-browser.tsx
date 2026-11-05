@@ -1,14 +1,11 @@
 /** @jsxImportSource @sytui/react */
 
-import type { UIActionContext, UIElement } from "sytui";
-import { collectSceneNodeIds } from "@sytui/jsx";
+import type { UIActionContext } from "sytui";
+import type { ReactNode } from "react";
 import { Button, Dialog, Input, List, RichText, Stack, Text } from "@sytui/react";
 import { ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
-import {
-  createControlledReactView,
-  taskControls,
-  type TaskControls,
-} from "../presentation/react-bridge.tsx";
+import { createReactView, type TaskControls } from "../presentation/react-bridge.tsx";
+import { OwnActions, OwnedAction } from "../presentation/owned-actions.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createProviderLogin } from "./login.tsx";
@@ -127,7 +124,6 @@ export function createModelBrowser(
   const configuredSearch = new TextInputController({ maxLength: 128 });
   let lastConfiguredQuery = configuredSearch.snapshot.value;
   let controlIds = allocateControlIds();
-  let actionOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = Object.freeze([]);
   const selection = new ListController({
     items: [],
     activeId: null,
@@ -206,7 +202,6 @@ export function createModelBrowser(
     identity = { ...next };
     // Retained input must not acquire the replacement context's authority.
     controlIds = allocateControlIds();
-    actionOrigins = Object.freeze([]);
     revision++;
     bindings = [];
     configuredSearch.setValue("");
@@ -418,7 +413,6 @@ export function createModelBrowser(
     if (!closed || !identity.open || !identity.connected) return;
     closed = false;
     controlIds = allocateControlIds();
-    actionOrigins = Object.freeze([]);
     revision++;
     busy = false;
     bindings = [];
@@ -487,43 +481,27 @@ export function createModelBrowser(
     status = "Configured destination highlighted · draft unchanged";
     refresh();
   }
-  function captureActionOrigins(root: UIElement): void {
-    const origins: Readonly<{ commandId: string; nodeId: string }>[] = [];
-    function visit(node: UIElement): void {
-      const nodeBindings = node.props["bindings"];
-      if (node.props["id"] !== undefined && Array.isArray(nodeBindings)) {
-        const authoredBindings: readonly unknown[] = nodeBindings;
-        for (const binding of authoredBindings) {
-          if (
-            binding !== null &&
-            typeof binding === "object" &&
-            "commandId" in binding &&
-            typeof binding.commandId === "string" &&
-            Object.hasOwn(actions, binding.commandId) &&
-            !("disabled" in binding && binding.disabled === true)
-          ) {
-            for (const nodeId of collectSceneNodeIds({ ...node, children: [] })) {
-              origins.push(Object.freeze({ commandId: binding.commandId, nodeId }));
-            }
-          }
-        }
-      }
-      for (const child of node.children) visit(child);
-    }
-    visit(root);
-    actionOrigins = Object.freeze(origins);
-  }
-  const source = createControlledReactView({
+  const SELECTION_COMMANDS = [
+    "selection.previous",
+    "selection.next",
+    "selection.first",
+    "selection.last",
+  ];
+  const own = (content: ReactNode) => (
+    <OwnActions resolve={(commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined)}>
+      {content}
+    </OwnActions>
+  );
+  const source = createReactView({
     initialState: 0,
     controllers: { search, configuredSearch, thinkingBudget, selection, ...login?.controllers },
-    observe: captureActionOrigins,
     render: (_state, context) => {
       reconcile();
       const enabled = available();
       if (login?.isOpen()) {
         const columns = Math.max(1, context.viewport.columns - 4);
         actions["models.login.back"] = () => login.close();
-        return (
+        return own(
           <Dialog
             id={controlIds.dialog}
             label="Provider login"
@@ -658,12 +636,7 @@ export function createModelBrowser(
           return;
         return inspect();
       };
-      for (const commandId of [
-        "selection.previous",
-        "selection.next",
-        "selection.first",
-        "selection.last",
-      ]) {
+      for (const commandId of SELECTION_COMMANDS) {
         actions[commandId] = (action) => navigate(action, commandId, captured, token, rowToken);
       }
       const items = visibleBindings.map(({ binding, index }) => {
@@ -718,7 +691,11 @@ export function createModelBrowser(
       const pageCount = Math.max(1, Math.ceil(points.length / pageSize));
       const page = detailPage % pageCount;
       const compactText = points.slice(page * pageSize, (page + 1) * pageSize).join("");
-      return (
+      return own(
+        <>
+          {SELECTION_COMMANDS.map((command) => (
+            <OwnedAction key={command} commandId={command} onAction={(action) => actions[command]?.(action)} />
+          ))}
         <Dialog
           id={controlIds.dialog}
           label="Model destinations"
@@ -734,7 +711,7 @@ export function createModelBrowser(
           invokerId={invokerId}
         >
           <Stack direction="column" gap={0}>
-            {taskControls(renderTaskControls?.(columns))}
+            {renderTaskControls?.(columns)}
             {login ? (
               <Button
                 id={controlIds.login}
@@ -1013,6 +990,7 @@ export function createModelBrowser(
             />
           </Stack>
         </Dialog>
+        </>,
       );
     },
   });
@@ -1021,22 +999,16 @@ export function createModelBrowser(
   }
   return {
     source,
-    actions,
     refresh,
     refreshBindings,
     inspect,
     recoverDraft,
     canPublishDraft,
-    getActionOrigins: () => {
-      reconcile();
-      return actionOrigins;
-    },
     close,
     reopen,
     dispose() {
       disposed = true;
       login?.dispose();
-      actionOrigins = Object.freeze([]);
       revision++;
       source.dispose();
       search.dispose();

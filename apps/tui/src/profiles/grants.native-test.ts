@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createRoot } from "@sytui/react";
 import { testRender } from "@sytui/testing";
+import { createElement } from "react";
 import type { ProfileGrants } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createProfileGrantsView } from "./grants.tsx";
 
@@ -57,9 +59,11 @@ void test("profile grants list revokes displayed identity without changing activ
       migrateLegacyCommandGrant: async () => assert.fail("not migration"),
     },
   });
-  const renderer = testRender(view.source, {
+  const root = createRoot();
+  root.render(createElement(view.source.Component, {}));
+  const renderer = testRender(root, {
     viewport: { columns: 100, rows: 40 },
-    actions: view.actions,
+    actionRegistry: root.actionRegistry,
   });
   try {
     await renderer.user.idle();
@@ -79,7 +83,10 @@ void test("profile grants list revokes displayed identity without changing activ
       ).ok,
     );
     await renderer.user.idle();
-    assert.ok(renderer.screen.getByRole("button", { name: "Revoke grant-7" }));
+    const revokeButton = renderer.screen.getByRole("button", { name: "Revoke grant-7" });
+    const staleScene = renderer.scene;
+    const staleNodeId = revokeButton.node?.id;
+    assert.ok(staleNodeId);
     assert.ok(
       (
         await renderer.user.clickTarget(
@@ -94,8 +101,17 @@ void test("profile grants list revokes displayed identity without changing activ
       renderer.screen.getByRole("button", { name: "Revoke grant-7" }).node?.state.disabled,
       true,
     );
+    // The row that owned the action was replaced by the confirmed state: a late dispatch from
+    // the scene that still shows it is refused.
+    const late = await root.actionRegistry.dispatch(staleScene, staleNodeId, {
+      kind: "keyboard",
+      key: "Enter",
+    });
+    assert.equal(late.ok, false);
+    assert.equal(revoked.length, 2);
   } finally {
     renderer.dispose();
     view.dispose();
+    root.unmount();
   }
 });
