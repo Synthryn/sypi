@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { createElement } from "react";
 import type { UIActionContext } from "sytui";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
@@ -19,6 +20,12 @@ import {
   type McpSettingsTarget,
 } from "../../../../packages/runtime/src/mcp/settings.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
+import {
+  dispatchRefused,
+  mountedAction,
+  renderNodeSpied,
+  type SpiedRender,
+} from "../../../../tests/helpers/action-spy.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
@@ -310,16 +317,17 @@ function createFixture(root: string, mode: "full" | "minimal", configured: boole
       },
     },
   });
-  let renderer: ReturnType<typeof testRender>;
+  let spied: SpiedRender;
   try {
-    renderer = testRender(workspace.source, {
+    spied = renderNodeSpied(createElement(workspace.Frame), {
       viewport: { columns: 140, rows: 56 },
       actions: workspace.actions,
     });
   } catch (error) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw error;
   }
+  const { renderer, registry } = spied;
   const idle = () => renderer.user.idle();
   async function click(role: "button" | "textbox" | "listitem" | "switch", name: string) {
     if (
@@ -395,8 +403,7 @@ function createFixture(root: string, mode: "full" | "minimal", configured: boole
     };
   }
   function retain(commandId: string) {
-    const action = workspace.actions[commandId];
-    assert.ok(action);
+    const action = mountedAction(registry, commandId);
     const input = origin(commandId);
     return () => action(input);
   }
@@ -408,6 +415,7 @@ function createFixture(root: string, mode: "full" | "minimal", configured: boole
   let disposed = false;
   return {
     workspace,
+    registry,
     renderer,
     initial,
     catalog,
@@ -447,7 +455,7 @@ function createFixture(root: string, mode: "full" | "minimal", configured: boole
         assert.equal(renderer.dispose().ok, true);
       } finally {
         try {
-          workspace.source.dispose();
+          workspace.dispose();
         } finally {
           releaseHeld?.();
           releaseHeld = undefined;
@@ -507,9 +515,8 @@ void test("workspace MCP preferences preserve active work without activating ser
       const beforeEdit = current.effective();
       await activate("Disable preference");
       assert.deepEqual(current.effective(), beforeEdit);
-      const currentSave = workspace.actions["mcp.save"];
-      assert.ok(currentSave);
-      await currentSave({ ...current.origin("mcp.close"), commandId: "mcp.save" });
+      const currentSave = mountedAction(current.registry, "mcp.save");
+      await currentSave(current.origin("mcp.close"));
       await current.idle();
       assert.deepEqual(
         current.effective(),
@@ -617,21 +624,19 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
       await current.renderer.screen.waitForText(/Preference saved/u);
       const staleRefresh = current.retain("mcp.refresh");
       const staleClose = current.retain("mcp.close");
-      const retainedInputs = ["mcp.refresh", "mcp.save", "mcp.clear", "mcp.close"].map(
-        (commandId) => current.origin(commandId),
+      const retainedActions = ["mcp.refresh", "mcp.save", "mcp.clear", "mcp.close"].map(
+        (commandId) => ({ commandId, action: current.retain(commandId) }),
       );
       async function refuseRetainedInputs(): Promise<void> {
         const calls = current.rpc.length;
         const settings = current.effective();
-        for (const input of retainedInputs) {
-          const action = current.workspace.actions[input.commandId];
-          assert.ok(action);
-          await action(input);
+        for (const { commandId, action } of retainedActions) {
+          await dispatchRefused(action);
           await current.idle();
           assert.equal(
             current.rpc.length,
             calls,
-            `${input.commandId} must refuse A's node at B's current wrapper`,
+            `${commandId} must refuse A's retained handler after B's identity took over`,
           );
           assert.deepEqual(current.effective(), settings);
           assert.ok(current.renderer.screen.queryByRole("dialog", { name: "MCP preferences" }));
@@ -656,8 +661,8 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
       // The new owner's prompt-command mappings may load once; stale controls issue nothing.
       const afterTransition = current.rpc.length;
       assert.ok(afterTransition - beforeTransition <= 1);
-      await staleRefresh();
-      await staleClose();
+      await dispatchRefused(staleRefresh);
+      await dispatchRefused(staleClose);
       await current.idle();
       assert.equal(current.rpc.length, afterTransition);
       assert.equal(
@@ -710,8 +715,7 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
     await current.click("button", "Disable preference");
     const staleSave = current.retain("mcp.save");
     const staleClose = current.retain("mcp.close");
-    const previousRefreshOrigin = current.origin("mcp.refresh");
-    const previousCloseOrigin = current.origin("mcp.close");
+    const staleRefresh = current.retain("mcp.refresh");
     current.hold("client.mcp.settings.set");
     current.loseMutationResponse();
     await current.click("button", "Save");
@@ -735,14 +739,9 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
     // Reopening may reload prompt-command mappings once; stale controls must issue nothing more.
     await current.idle();
     const afterReopen = current.rpc.length;
-    await staleSave();
-    await staleClose();
-    const currentRefresh = current.workspace.actions["mcp.refresh"];
-    const currentClose = current.workspace.actions["mcp.close"];
-    assert.ok(currentRefresh);
-    assert.ok(currentClose);
-    await currentRefresh(previousRefreshOrigin);
-    await currentClose(previousCloseOrigin);
+    await dispatchRefused(staleSave);
+    await dispatchRefused(staleClose);
+    await dispatchRefused(staleRefresh);
     await current.idle();
     assert.equal(current.rpc.length, afterReopen);
     assert.ok(current.renderer.screen.queryByRole("dialog", { name: "MCP preferences" }));
@@ -766,7 +765,7 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
     const retained = current.retain("mcp.refresh");
     const count = current.rpc.length;
     current.dispose();
-    await retained();
+    await dispatchRefused(retained);
     assert.equal(current.rpc.length, count);
     assert.deepEqual(current.publications, []);
     assert.deepEqual(current.sends, []);

@@ -2625,7 +2625,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         mcpSettingsGeneration,
         savedUsageGeneration,
         editorClosed,
-        profileDialogOpen,
+        profileDialogOpen(),
         approval?.approvalId,
         commandApproval?.approvalId,
         commandResult?.callId,
@@ -2639,7 +2639,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         !commandResult &&
         !modelBrowser &&
         !mcpSettingsOpen &&
-        !profileDialogOpen &&
+        !profileDialogOpen() &&
         !savedUsage &&
         !savedUsageSelector,
     };
@@ -2990,7 +2990,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   function skillsEditorVisible(): boolean {
-    return profileHostVisible() && !profileDialogOpen && !approval && !commandApproval;
+    return profileHostVisible() && !profileDialogOpen() && !approval && !commandApproval;
   }
 
   /** The editor owns its actions; the host only tells it whether its skills controls may act. */

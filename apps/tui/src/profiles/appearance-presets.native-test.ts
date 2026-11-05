@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { createElement } from "react";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -20,6 +21,7 @@ import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { FULL_PALETTE, LIGHT_PALETTE } from "../presentation/full.tsx";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import {
@@ -285,7 +287,7 @@ void test(
         presentationMode: mode,
         presentation: selectPresentation(mode),
       });
-      renderer = testRender(workspace.source, {
+      renderer = renderNode(createElement(workspace.Frame), {
         viewport,
         actions: workspace.actions,
         ...(styleEnvironment === undefined ? {} : { styleEnvironment }),
@@ -299,7 +301,7 @@ void test(
         assert.equal(renderer.dispose().ok, true);
         renderer = undefined;
       }
-      workspace?.source.dispose();
+      workspace?.dispose();
       workspace = undefined;
       await connection?.close();
       connection = undefined;
@@ -447,7 +449,6 @@ void test(
       const reopenedChild = readiness.expectNext(childProfileId);
       await clickButton("Open profile editor", "profile.editor.open");
       await reopenedChild;
-      await workspace.source.whenIdle?.();
       assert.ok((await renderer.user.idle()).ok);
       assert.equal(peer.getAppearanceSourceKind(childProfileId), "follow");
 

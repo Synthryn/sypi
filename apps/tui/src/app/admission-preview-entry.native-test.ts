@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
 import type { UIActionContext } from "sytui";
 import type {
   RemoteActiveStopTarget,
@@ -11,6 +11,12 @@ import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-env
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
+import {
+  dispatchRefused,
+  mountedAction,
+  renderNodeSpied,
+  type SpiedRender,
+} from "../../../../tests/helpers/action-spy.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
@@ -204,16 +210,17 @@ function fixture(
       decideApproval: async () => {},
     },
   });
-  let renderer: ReturnType<typeof testRender>;
+  let spied: SpiedRender;
   try {
-    renderer = testRender(workspace.source, {
+    spied = renderNodeSpied(createElement(workspace.Frame), {
       viewport: { columns: 120, rows: 44 },
       actions: workspace.actions,
     });
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
+  const { renderer, registry } = spied;
 
   const { idle, click, searchCommands } = createNativeJourney(renderer);
 
@@ -285,8 +292,7 @@ function fixture(
   function retainAction(commandId: string): () => void | Promise<void> {
     const target = commandTarget(commandId);
     assert.ok(target.nodeId);
-    const action = workspace.actions[commandId];
-    assert.ok(action);
+    const action = mountedAction(registry, commandId);
     const input: UIActionContext = {
       commandId,
       actionId: String(target.actionId),
@@ -321,7 +327,7 @@ function fixture(
       try {
         assert.equal(renderer.dispose().ok, true);
       } finally {
-        workspace.source.dispose();
+        workspace.dispose();
       }
     },
   };
@@ -356,7 +362,7 @@ void test("workspace admission preview preserves current work and drafts", async
       await current.click("button", "Close");
       assert.doesNotMatch(renderer.screen.captureText(), /Admission preview/u);
       const afterClose = reads.length;
-      await stalePreviewAction();
+      await dispatchRefused(stalePreviewAction);
       await current.idle();
       assert.equal(reads.length, afterClose);
       heldRead.resolve({
@@ -378,7 +384,7 @@ void test("workspace admission preview preserves current work and drafts", async
 
       await current.openByKeyboard();
       assert.equal(reads.length, afterClose, "reopening must not read until Preview is explicit");
-      await stalePreviewAction();
+      await dispatchRefused(stalePreviewAction);
       await current.idle();
       assert.equal(reads.length, afterClose, "a prior view action cannot target the reopened view");
       await current.activateButtonByKeyboard("Preview", "session.admission.preview");
@@ -453,7 +459,7 @@ void test("workspace admission preview fences pending replies on profile, sessio
     workspace.updateSnapshot(personal, initial.frame, undefined, initial.stop);
     await current.idle();
     assert.doesNotMatch(renderer.screen.captureText(), /Admission preview/u);
-    await staleProfileAction();
+    await dispatchRefused(staleProfileAction);
     await current.idle();
     assert.deepEqual(reads, [initial.stop.submissionId]);
     profileRead.resolve({
@@ -487,7 +493,7 @@ void test("workspace admission preview fences pending replies on profile, sessio
     workspace.updateSnapshot(nextSession.snapshot, nextSession.frame, undefined, nextSession.stop);
     await current.idle();
     assert.doesNotMatch(renderer.screen.captureText(), /Admission preview/u);
-    await staleSessionAction();
+    await dispatchRefused(staleSessionAction);
     await current.idle();
     assert.deepEqual(reads, [initial.stop.submissionId, initial.stop.submissionId]);
     sessionRead.resolve({
@@ -510,7 +516,7 @@ void test("workspace admission preview fences pending replies on profile, sessio
     workspace.disconnect();
     await current.idle();
     assert.doesNotMatch(renderer.screen.captureText(), /Admission preview/u);
-    await staleDisconnectAction();
+    await dispatchRefused(staleDisconnectAction);
     await current.idle();
     assert.deepEqual(reads, [
       initial.stop.submissionId,
@@ -614,7 +620,7 @@ void test("lazy admission preview cannot reopen a replaced workspace destination
         });
       if (boundary === "route") await workspace.actions["workspace.session"]?.();
       if (boundary === "disconnect") workspace.disconnect();
-      if (boundary === "dispose") workspace.source.dispose();
+      if (boundary === "dispose") workspace.dispose();
       await opening;
       if (boundary !== "dispose") {
         await current.idle();
@@ -649,7 +655,7 @@ void test("lazy recorded library fences replaced destinations and permits explic
         );
       if (boundary === "route") await workspace.actions["workspace.session"]?.();
       if (boundary === "disconnect") workspace.disconnect();
-      if (boundary === "dispose") workspace.source.dispose();
+      if (boundary === "dispose") workspace.dispose();
       await opening;
       if (boundary !== "dispose") {
         await current.idle();

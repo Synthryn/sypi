@@ -184,7 +184,7 @@ void test("unsafe export warnings precede document confirmation by keyboard and 
   try {
     assert.ok((await renderer.user.idle()).ok);
     await waitForNativeWorkspace(
-      editor,
+      editor.source,
       renderer,
       () =>
         !renderer.screen.getByRole("button", { name: "Portable export preview" }).node?.state

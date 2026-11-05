@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { UIActionContext } from "sytui";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { dispatchRefused, mountedAction, mountView } from "../../../../tests/helpers/action-spy.ts";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import {
   parseRecordedSessionFilterPage,
@@ -109,10 +109,8 @@ void test("saved session filters find matching owners across pages without repla
     },
     () => {},
   );
-  const renderer = renderView(component.source, {
-    viewport: { columns: 80, rows: 24 },
-    actions: component.actions,
-  });
+  const mounted = mountView(component.source, { viewport: { columns: 80, rows: 24 } });
+  const { renderer, registry } = mounted;
   try {
     await enter(renderer, "\uFEFF Saved ");
     await click(renderer, "Recovery: All");
@@ -227,15 +225,8 @@ void test("saved session filters find matching owners across pages without repla
     assert.match(renderer.screen.captureText(), /Submission: submission-0/u);
     assert.match(renderer.screen.captureText(), /Admission: 100/u);
     await click(renderer, "Read selected");
-    const loadOrigin = component
-      .getActionOrigins()
-      .find((entry) => entry.commandId === "recordedMessages.load");
-    assert.ok(loadOrigin);
     // Synthetic dispatch isolates closure before the reader's queued peer-call microtask.
-    component.actions["recordedMessages.load"]?.({
-      ...loadOrigin,
-      inputRoute: "pointer",
-    } as UIActionContext);
+    void mountedAction(registry, "recordedMessages.load")();
     context = { ...context, open: false };
     await idle(renderer);
     assert.equal(
@@ -275,22 +266,12 @@ void test("saved session filters reject stale owners and preserve compact input 
         closes++;
       },
     );
-    const renderer = renderView(component.source, {
-      viewport: { columns, rows: 24 },
-      actions: component.actions,
-    });
+    const mounted = mountView(component.source, { viewport: { columns, rows: 24 } });
+    const { renderer, registry } = mounted;
     try {
       await enter(renderer, "first");
       await keyboardActivate(renderer, "Apply/Refresh");
-      const origin = component
-        .getActionOrigins()
-        .find((entry) => entry.commandId === "recordedSessionFilters.apply");
-      assert.ok(origin);
-      assert.equal(
-        origin.nodeId,
-        renderer.screen.getByRole("button", { name: "Apply/Refresh" }).nodeId,
-      );
-      const stale = { ...origin, inputRoute: "pointer" } as UIActionContext;
+      const staleApply = mountedAction(registry, "recordedSessionFilters.apply");
       await enter(renderer, "second");
       requests[0]?.resolve(page({ profileId: "first", recovery: null }));
       await idle(renderer);
@@ -299,7 +280,7 @@ void test("saved session filters reject stale owners and preserve compact input 
         null,
         "draft edits fence pending responses",
       );
-      component.actions["recordedSessionFilters.apply"]?.(stale);
+      await dispatchRefused(staleApply);
       await idle(renderer);
       assert.equal(requests.length, 1, "old rendered actions cannot query a new draft");
       await click(renderer, "Apply/Refresh");
@@ -326,12 +307,7 @@ void test("saved session filters reject stale owners and preserve compact input 
       );
       await idle(renderer);
       assert.match(renderer.screen.captureText(), /metadata only/u);
-      const read = renderer.screen.getByRole("button", { name: "Read selected" });
-      component.actions["recordedSessionFilters.read"]?.({
-        commandId: "recordedSessionFilters.read",
-        nodeId: read.nodeId,
-        inputRoute: "pointer",
-      } as UIActionContext);
+      void mountedAction(registry, "recordedSessionFilters.read")();
       assert.equal(reads, 0, "legacy null profile cannot borrow current profile");
       await click(renderer, "Apply/Refresh");
       context = { ...context, connected: false };
@@ -362,10 +338,7 @@ void test("saved session filters reject stale owners and preserve compact input 
       component.dispose();
     }
     const unsupported = createRecordedSessionFilters(initial, {}, () => {});
-    const legacyRenderer = renderView(unsupported.source, {
-      viewport: { columns, rows: 24 },
-      actions: unsupported.actions,
-    });
+    const legacyRenderer = renderView(unsupported.source, { viewport: { columns, rows: 24 } });
     try {
       await click(legacyRenderer, "Apply/Refresh");
       assert.match(legacyRenderer.screen.captureText(), /unsupported/u);

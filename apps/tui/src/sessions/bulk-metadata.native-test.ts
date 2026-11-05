@@ -4,6 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ComponentTestRenderer } from "@sytui/testing";
+import { dispatchRefused, mountedAction, mountView } from "../../../../tests/helpers/action-spy.ts";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { UIActionContext } from "sytui";
 import {
@@ -126,10 +127,7 @@ void test("bulk session flags preserve exact selection and report partial outcom
       },
     });
     const active = view;
-    renderer = renderView(active.source, {
-      viewport: { columns: 80, rows: 24 },
-      actions: active.actions,
-    });
+    renderer = renderView(active.source, { viewport: { columns: 80, rows: 24 } });
     const surface = renderer;
     async function click(role: "button" | "menuitem", name: string) {
       assert.ok((await surface.user.clickTarget(surface.screen.getByRole(role, { name }))).ok);
@@ -157,7 +155,7 @@ void test("bulk session flags preserve exact selection and report partial outcom
     assert.equal(calls.length, 0);
     await click("button", "Pin selected");
     await waitForNativeWorkspace(
-      active,
+      active.source,
       surface,
       () =>
         calls.length === 3 &&
@@ -185,7 +183,7 @@ void test("bulk session flags preserve exact selection and report partial outcom
     );
     await click("button", "Read back selected");
     await waitForNativeWorkspace(
-      active,
+      active.source,
       surface,
       () =>
         surface.screen.getByRole("button", { name: "Pin selected" }).node?.state.disabled === false,
@@ -194,7 +192,7 @@ void test("bulk session flags preserve exact selection and report partial outcom
     assert.equal(pending.size, 0);
     await click("button", "Pin selected");
     await waitForNativeWorkspace(
-      active,
+      active.source,
       surface,
       () =>
         calls.length === 5 &&
@@ -264,10 +262,9 @@ void test("Library bulk selection is page scoped and late operations cannot affe
     };
     library = createRecordedSessionLibrary(context, peer, () => {});
     const active = library;
-    renderer = renderView(active.source, {
-      viewport: { columns: 80, rows: 24 },
-      actions: active.actions,
-    });
+    const mounted = mountView(active.source, { viewport: { columns: 80, rows: 24 } });
+    renderer = mounted.renderer;
+    const registry = mounted.registry;
     const surface = renderer;
     async function click(role: "button" | "menuitem", name: string) {
       assert.ok((await surface.user.clickTarget(surface.screen.getByRole(role, { name }))).ok);
@@ -276,7 +273,7 @@ void test("Library bulk selection is page scoped and late operations cannot affe
     }
     await click("button", "Refresh");
     await waitForNativeWorkspace(
-      active,
+      active.source,
       surface,
       () =>
         surface.screen.getByRole("button", { name: "Select sessions" }).node?.state.disabled ===
@@ -285,9 +282,10 @@ void test("Library bulk selection is page scoped and late operations cannot affe
     );
     await click("button", "Select sessions");
     await click("button", "Select page");
-    await active.actions["library.details"]();
+    await mountedAction(registry, "library.details")();
     const oldRow = surface.screen.getByRole("menuitem", { name: "session-34" }).nodeId;
     assert.ok(oldRow);
+    const staleToggle = mountedAction(registry, "bulkMetadata.row.0");
     const stale: UIActionContext = {
       nodeId: oldRow,
       commandId: "bulkMetadata.row.0",
@@ -297,7 +295,7 @@ void test("Library bulk selection is page scoped and late operations cannot affe
     await click("button", "Back to library");
     await click("button", "Next");
     await waitForNativeWorkspace(
-      active,
+      active.source,
       surface,
       () =>
         surface.screen.getByRole("button", { name: "Next" }).node?.state.disabled === true &&
@@ -306,13 +304,11 @@ void test("Library bulk selection is page scoped and late operations cannot affe
       "second bounded page",
     );
     await click("button", "Select sessions");
-    const toggle = active.actions["bulkMetadata.row.0"];
-    assert.ok(toggle);
     assert.equal(
       surface.screen.getByRole("button", { name: "Pin selected" }).node?.state.disabled,
       true,
     );
-    await toggle(stale);
+    await dispatchRefused(() => staleToggle(stale));
     await active.source.whenIdle();
     assert.ok((await surface.user.idle()).ok);
     assert.equal(
@@ -324,8 +320,7 @@ void test("Library bulk selection is page scoped and late operations cannot affe
     const firstCommitted = new Promise<void>((resolve) => {
       gate.committed = resolve;
     });
-    const pin = active.actions["bulkMetadata.pin"];
-    assert.ok(pin);
+    const pin = mountedAction(registry, "bulkMetadata.pin");
     const applying = pin(actionFor(surface, "Pin selected", "bulkMetadata.pin"));
     await firstCommitted;
     await surface.user.idle();
@@ -333,7 +328,7 @@ void test("Library bulk selection is page scoped and late operations cannot affe
     gate.release?.();
     await applying;
     await waitForNativeWorkspace(
-      active,
+      active.source,
       surface,
       () =>
         surface.screen.getByRole("button", { name: "Archive selected" }).node?.state.disabled ===
@@ -345,8 +340,7 @@ void test("Library bulk selection is page scoped and late operations cannot affe
     const secondCommitted = new Promise<void>((resolve) => {
       gate.committed = resolve;
     });
-    const archive = active.actions["bulkMetadata.archive"];
-    assert.ok(archive);
+    const archive = mountedAction(registry, "bulkMetadata.archive");
     const archiving = archive(actionFor(surface, "Archive selected", "bulkMetadata.archive"));
     await secondCommitted;
     context = { ...context, profileId: "replacement", generation: 2 };

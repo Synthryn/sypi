@@ -3,10 +3,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 
@@ -71,7 +72,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
           throw new Error("Destination edits cannot invoke models");
         },
       });
-      const renderer = testRender(workspace.source, {
+      const renderer = renderNode(createElement(workspace.Frame), {
         viewport: { columns: 120, rows: 48 },
         actions: workspace.actions,
       });
@@ -122,7 +123,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
         await click("button", "Close");
       } finally {
         assert.equal(renderer.dispose().ok, true);
-        workspace.source.dispose();
+        workspace.dispose();
         await connection.close();
         await app.close();
         rmSync(root, { recursive: true, force: true });

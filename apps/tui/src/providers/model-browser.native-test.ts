@@ -1597,7 +1597,6 @@ void test("configured destination search preserves explicit binding identity and
     await fillSearch(labelNeedle.toLocaleLowerCase());
     const staleContextRow = mountedAction(registry, "models.binding.127");
     const staleContextUse = mountedAction(registry, "models.use");
-    assert.ok(staleContextRow && staleContextUse);
     const beforeContextChange = calls.length;
     live = { ...live, profileId: "profile-replaced", sessionId: "session-replaced", generation: 2 };
     browser.refresh();

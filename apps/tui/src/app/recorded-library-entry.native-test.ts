@@ -2,7 +2,8 @@ import { sessionCatalogFixture } from "../../../../tests/helpers/session-catalog
 import type { SessionCatalogQuery } from "../../../../packages/protocol/src/session-catalog.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender, type ComponentTestRenderer } from "@sytui/testing";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import { createElement } from "react";
 import type { UIActionContext } from "sytui";
 import type {
   RemoteProfilePeer,
@@ -15,6 +16,12 @@ import type { RecordedMessagePage } from "../../../../packages/runtime/src/sessi
 import { parseRecordedAdmissionPage } from "../../../../packages/runtime/src/sessions/recorded-admissions.ts";
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
+import {
+  dispatchRefused,
+  mountedAction,
+  renderNodeSpied,
+  type SpiedRender,
+} from "../../../../tests/helpers/action-spy.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
@@ -161,16 +168,17 @@ function fixture(
       },
     },
   });
-  let renderer: ComponentTestRenderer;
+  let spied: SpiedRender;
   try {
-    renderer = testRender(workspace.source, {
+    spied = renderNodeSpied(createElement(workspace.Frame), {
       viewport: { columns: 120, rows: 44 },
       actions: workspace.actions,
     });
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
+  const renderer: ComponentTestRenderer = spied.renderer;
   const { idle, click, searchCommands } = createNativeJourney(renderer);
   const open = async () => {
     await searchCommands("Recorded identities");
@@ -192,8 +200,7 @@ function fixture(
       (entry) => entry.semanticCommandId === commandId,
     );
     assert.ok(target);
-    const action = workspace.actions[commandId];
-    assert.ok(action);
+    const action = mountedAction(spied.registry, commandId);
     const input: UIActionContext = {
       commandId,
       actionId: String(target.actionId),
@@ -220,7 +227,7 @@ function fixture(
       try {
         assert.equal(renderer.dispose().ok, true);
       } finally {
-        workspace.source.dispose();
+        workspace.dispose();
       }
     },
   };
@@ -342,7 +349,7 @@ void test("workspace reads an explicitly chosen older admission in both presenta
       const staleLoad = current.retain("recordedMessages.load");
       await current.click("button", "Close");
       renderer.screen.getByText(/Submission: saved-7/u);
-      await staleLoad();
+      await dispatchRefused(staleLoad);
       await current.idle();
       assert.equal(reads.length, 1);
       assert.deepEqual(metadata, [undefined, "older-cut"]);
@@ -402,7 +409,7 @@ void test("workspace recorded identities preserve drafts and current task cancel
       await current.idle();
       const staleRefresh = current.retain("library.refresh");
       await current.click("button", "Close");
-      await staleRefresh();
+      await dispatchRefused(staleRefresh);
       assert.equal(requests.length, 3);
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
@@ -595,7 +602,7 @@ void test("workspace recorded replies open explicitly in Full and Minimal withou
         ],
       ]);
       await current.click("button", "Close");
-      await stalePreview();
+      await dispatchRefused(stalePreview);
       await current.idle();
       assert.equal(reads.length, 2);
       assert.doesNotMatch(renderer.screen.captureText(), /Recorded session identities/u);
@@ -608,7 +615,7 @@ void test("workspace recorded replies open explicitly in Full and Minimal withou
       await current.open();
       assert.equal(current.requests.length, 1, "reopening does not auto-refresh");
       assert.equal(reads.length, 2, "reopening does not auto-preview");
-      await stalePreview();
+      await dispatchRefused(stalePreview);
       await current.idle();
       assert.equal(reads.length, 2, "a retained callback cannot target the reopened view");
       await settleReply(1, "selected", "Late closed host reply must stay hidden");
@@ -765,12 +772,12 @@ void test("recorded message entry preserves current task controls and draft owne
       ]);
       await current.click("button", "Close");
       assert.match(renderer.screen.captureText(), /Recorded session identities/u);
-      await staleLoad();
+      await dispatchRefused(staleLoad);
       await settle(2, "LATE-CLOSED-TEXT");
       assert.doesNotMatch(renderer.screen.captureText(), /LATE-CLOSED-TEXT/u);
       assert.equal(reads.length, 3);
       await readMessages();
-      await staleLoad();
+      await dispatchRefused(staleLoad);
       await current.idle();
       assert.equal(reads.length, 3, "retained callbacks cannot load a reopened reader");
       await current.click("button", "Load");

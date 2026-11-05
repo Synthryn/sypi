@@ -2,11 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { NativeFrameCell } from "@sytui/host-node";
-import { testRender } from "@sytui/testing";
-import { renderView } from "../../../../tests/helpers/react-view.ts";
-import type { AppSource, SytuiMeasuredScroll, UIActionContext } from "sytui";
-import { jsx } from "sytui/jsx-runtime";
-import { Panel } from "sytui/ui";
+import { Panel } from "@sytui/react";
+import { jsx } from "@sytui/react/jsx-runtime";
+import type { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import type { UIActionContext, UIActionHandler } from "sytui";
+import {
+  dispatchRefused,
+  mountNode,
+  mountView,
+  mountedAction,
+  type ActionObserver,
+} from "../../../../tests/helpers/action-spy.ts";
+import { renderNode, renderView } from "../../../../tests/helpers/react-view.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
@@ -17,31 +25,6 @@ await prepareFullPresentation();
 
 type TestRenderer = ReturnType<typeof testRender>;
 type ClickResult = Awaited<ReturnType<TestRenderer["user"]["clickTarget"]>>;
-
-function summarizeMeasurement(measurement: SytuiMeasuredScroll | null | undefined) {
-  if (!measurement) return null;
-  const { target, commit } = measurement;
-  const placement = commit.geometry?.placements.find(
-    (candidate) =>
-      candidate.node === target.node &&
-      candidate.generation === target.generation &&
-      candidate.nativeNode === target.nativeNode,
-  );
-  return {
-    target,
-    commitViewport: { columns: commit.columns, rows: commit.rows },
-    placement: placement
-      ? {
-          node: placement.node,
-          generation: placement.generation,
-          nativeNode: placement.nativeNode,
-          contentRect: placement.contentRect,
-          scrollExtent: placement.scrollExtent,
-          scrollOffset: placement.scrollOffset,
-        }
-      : null,
-  };
-}
 
 function assertAction(result: ClickResult, commandId: string): void {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.received.join(", ")}`);
@@ -172,44 +155,7 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     },
   );
   let detailsNodeId: string | null = null;
-  let lastScrollActionNodeId: string | null = null;
-  let probePhase: string | null = null;
-  const measuredSamples: unknown[] = [];
-  const scrollAction = view.actions["approval.scroll"];
-  const actions = {
-    ...view.actions,
-    "approval.scroll": (context: UIActionContext) => {
-      lastScrollActionNodeId = context.nodeId;
-      return scrollAction(context);
-    },
-  };
-  const source: AppSource<number> = {
-    getSnapshot: () => view.source.getSnapshot(),
-    subscribe: (listener) => view.source.subscribe(listener),
-    render: (revision, context) => {
-      if (probePhase !== null && lastScrollActionNodeId !== null) {
-        const phase = probePhase;
-        probePhase = null;
-        const actionMeasurement = context?.measuredScrollFor?.(lastScrollActionNodeId);
-        const detailsMeasurement =
-          detailsNodeId === null ? undefined : context?.measuredScrollFor?.(detailsNodeId);
-        measuredSamples.push({
-          phase,
-          actionNodeId: lastScrollActionNodeId,
-          detailsNodeId,
-          lookupAvailable: context?.measuredScrollFor !== undefined,
-          byActionNode: summarizeMeasurement(actionMeasurement),
-          byDetailsNode: summarizeMeasurement(detailsMeasurement),
-        });
-      }
-      return view.source.render(revision, context);
-    },
-    dispose: () => view.source.dispose(),
-  };
-  const renderer = testRender(source, {
-    viewport: { columns: 100, rows: 28 },
-    actions,
-  });
+  const renderer = renderView(view.source, { viewport: { columns: 100, rows: 28 } });
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -388,11 +334,9 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
     }
 
     const beforeBottomDown = detailsPlacement();
-    probePhase = "bottom down";
     await press(renderer, "ArrowDown");
     const afterBottomDown = detailsPlacement();
     assert.equal(detailsPlacement().scrollOffset.rows, compactBottom.scrollOffset.rows);
-    probePhase = "bottom up";
     await press(renderer, "ArrowUp");
     const afterBottomUp = detailsPlacement();
     testContext.diagnostic(
@@ -406,7 +350,6 @@ void test("pending file approvals keep decisions and disclosure reachable", asyn
           scrollExtent: placement.scrollExtent,
           scrollOffset: placement.scrollOffset,
         })),
-        measuredSamples,
       }),
     );
     assert.equal(
@@ -631,7 +574,7 @@ void test("approval details scroll through the full client workspace", async (te
   });
   let renderer: TestRenderer | undefined;
   try {
-    renderer = renderView(workspace.source, {
+    renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 40, rows: 20 },
       actions: workspace.actions,
     });
@@ -746,7 +689,7 @@ void test("approval details scroll through the full client workspace", async (te
     );
   } finally {
     renderer?.dispose();
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
 
@@ -832,7 +775,7 @@ void test("compact approval decisions remain visible with long runtime status", 
       stopSession: async () => undefined,
     },
   });
-  const renderer = renderView(workspace.source, {
+  const renderer = renderNode(createElement(workspace.Frame), {
     viewport: { columns: 100, rows: 32 },
     actions: workspace.actions,
   });
@@ -1008,7 +951,7 @@ void test("compact approval decisions remain visible with long runtime status", 
     );
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
 
@@ -1048,41 +991,33 @@ void test("file approval keeps exact disclosure and decisions in a tiny allocati
     },
   );
   let capturedContext: UIActionContext | undefined;
+  let latestApprove: UIActionHandler | undefined;
   let captureOnly = true;
-  const source: AppSource<number> = {
-    getSnapshot: () => view.source.getSnapshot(),
-    subscribe: (listener) => view.source.subscribe(listener),
-    render: (revision, context) => {
-      assert.ok(context);
-      return jsx(Panel, {
-        label: "tiny approval allocation",
-        style: {
-          layout: {
-            width: { kind: "cells", value: 40 },
-            height: { kind: "cells", value: 4 },
-            padding: 0,
-            minWidth: 0,
-            minHeight: 0,
-          },
-        },
-        children: view.source.render(revision, {
-          ...context,
-          viewport: { columns: 40, rows: 6 },
-        }),
-      });
-    },
-    dispose: () => view.dispose(),
+  const observe: ActionObserver = (commandId, handler) => {
+    if (commandId !== "approval.approve") return handler;
+    latestApprove = handler;
+    return (context) => {
+      capturedContext = context;
+      if (!captureOnly) return handler(context);
+    };
   };
-  const renderer = testRender(source, {
-    viewport: { columns: 120, rows: 40 },
-    actions: {
-      ...view.actions,
-      "approval.approve": (context: UIActionContext) => {
-        capturedContext = context;
-        if (!captureOnly) view.actions["approval.approve"](context);
+  const renderer = mountNode(
+    jsx(Panel, {
+      label: "tiny approval allocation",
+      style: {
+        layout: {
+          width: { kind: "cells", value: 40 },
+          height: { kind: "cells", value: 4 },
+          padding: 0,
+          minWidth: 0,
+          minHeight: 0,
+        },
       },
-    },
-  });
+      children: jsx(view.source.Component, { viewport: { columns: 40, rows: 6 } }),
+    }),
+    { viewport: { columns: 120, rows: 40 } },
+    observe,
+  ).renderer;
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
     assert.equal(renderer.native.applied.columns, 120);
@@ -1253,6 +1188,8 @@ void test("file approval keeps exact disclosure and decisions in a tiny allocati
     );
     assert.ok(capturedContext);
     const staleContext = capturedContext;
+    const staleApprove = latestApprove;
+    assert.ok(staleApprove);
     const revised: PrivateRuntimeApproval = {
       ...approval,
       replacement: `${approval.replacement}\n// revised exact disclosure`,
@@ -1260,7 +1197,7 @@ void test("file approval keeps exact disclosure and decisions in a tiny allocati
     };
     view.update({ approval: revised, status: unknownStatus, pendingDecision: false });
     assert.ok((await renderer.user.idle()).ok);
-    view.actions["approval.approve"](staleContext);
+    await dispatchRefused(() => staleApprove(staleContext));
     assert.deepEqual(decisions, [], "a replaced disclosure must reject its old native context");
     captureOnly = false;
     assertAction(
@@ -1278,8 +1215,11 @@ void test("file approval keeps exact disclosure and decisions in a tiny allocati
       assert.ok(result.ok);
       assert.equal(result.value.command, null);
     }
-    assert.ok(capturedContext);
-    view.actions["approval.approve"](capturedContext);
+    const pendingContext = capturedContext;
+    assert.ok(pendingContext);
+    const pendingApprove = latestApprove;
+    assert.ok(pendingApprove);
+    await dispatchRefused(() => pendingApprove(pendingContext));
     assert.deepEqual(decisions, [{ decision: "approve", target: revised }]);
     view.update({ approval: revised, status: unknownStatus, pendingDecision: false });
     assert.ok((await renderer.user.idle()).ok);
@@ -1421,34 +1361,37 @@ void test("file approval decisions reject replaced request contexts", async () =
     pointer: UIActionContext | null;
     keyboard: UIActionContext | null;
   } = { stale: null, pointer: null, keyboard: null };
-  function invokeApprovalAction(
-    commandId: "approval.approve" | "approval.deny",
-    context?: UIActionContext,
-  ): void | Promise<void> {
-    const action = workspace.actions[commandId];
-    assert.ok(action, `${commandId} must be registered`);
-    return action(context);
-  }
-  const actions = {
-    ...workspace.actions,
-    "approval.approve": (context?: UIActionContext) => {
-      if (captureStaleContext && context) {
-        captureStaleContext = false;
-        nativeContexts.stale = context;
-        return;
-      }
-      if (context?.inputRoute === "pointer") nativeContexts.pointer = context;
-      return invokeApprovalAction("approval.approve", context);
-    },
-    "approval.deny": (context?: UIActionContext) => {
-      if (context?.inputRoute === "keyboard") nativeContexts.keyboard = context;
-      return invokeApprovalAction("approval.deny", context);
-    },
+  let staleApprove: UIActionHandler | undefined;
+  let latestDeny: UIActionHandler | undefined;
+  const observe: ActionObserver = (commandId, handler) => {
+    if (commandId === "approval.approve")
+      return (context) => {
+        if (captureStaleContext) {
+          captureStaleContext = false;
+          nativeContexts.stale = context;
+          staleApprove = handler;
+          return;
+        }
+        if (context.inputRoute === "pointer") nativeContexts.pointer = context;
+        return handler(context);
+      };
+    if (commandId === "approval.deny")
+      return (context) => {
+        latestDeny = handler;
+        if (context.inputRoute === "keyboard") nativeContexts.keyboard = context;
+        return handler(context);
+      };
+    return handler;
   };
-  const renderer = renderView(workspace.source, {
-    viewport: { columns: 100, rows: 32 },
-    actions,
-  });
+  const { renderer, registry } = mountNode(
+    createElement(workspace.Frame),
+    { viewport: { columns: 100, rows: 32 }, actions: workspace.actions },
+    observe,
+  );
+  function retainedDeny(): UIActionHandler {
+    assert.ok(latestDeny);
+    return latestDeny;
+  }
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -1490,8 +1433,14 @@ void test("file approval decisions reject replaced request contexts", async () =
     workspace.updateSnapshot(initialSnapshot, snapshotFrame, approvalB, undefined);
     await renderer.user.idle();
     assert.deepEqual(workspace.getPendingApproval(), approvalB);
-    await invokeApprovalAction("approval.approve", staleContext);
-    await invokeApprovalAction("approval.approve");
+    const staleHandler = staleApprove;
+    assert.ok(staleHandler);
+    await dispatchRefused(() => staleHandler(staleContext));
+    // A program, not a person, cannot decide even at the current owner.
+    await mountedAction(
+      registry,
+      "approval.approve",
+    )({ ...staleContext, inputRoute: "programmatic" });
     assert.deepEqual(peerDecisions, []);
 
     const freshPointer = await renderer.user.clickTarget(
@@ -1598,7 +1547,7 @@ void test("file approval decisions reject replaced request contexts", async () =
     );
     assert.ok(unknownClick.ok);
     assert.equal(unknownClick.value.command, null);
-    await invokeApprovalAction("approval.deny", keyboardContext);
+    await dispatchRefused(() => retainedDeny()(keyboardContext));
     assert.equal(peerDecisions.length, 3);
 
     workspace.updateSnapshot(initialSnapshot, snapshotFrame, changedB, undefined);
@@ -1616,13 +1565,13 @@ void test("file approval decisions reject replaced request contexts", async () =
     await renderer.user.idle();
     assert.equal(workspace.getPendingApproval(), null);
 
-    workspace.source.dispose();
-    await invokeApprovalAction("approval.deny", keyboardContext);
+    workspace.dispose();
+    await dispatchRefused(() => retainedDeny()(keyboardContext));
     assert.equal(peerDecisions.length, 4);
     assert.deepEqual(resyncReasons, ["file-approval-decision-outcome-unknown"]);
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
 
@@ -1686,17 +1635,21 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
     },
   });
   let retainedContext: UIActionContext | undefined;
+  let retainedActivate: UIActionHandler | undefined;
   let hold = true;
-  const renderer = renderView(view.source, {
-    viewport: { columns: 32, rows: 8 },
-    actions: {
-      ...view.actions,
-      "consent.activate": async (context: UIActionContext) => {
-        if (hold) retainedContext = context;
-        else await view.actions["consent.activate"]?.(context);
-      },
-    },
-  });
+  const renderer = mountView(
+    view.source,
+    { viewport: { columns: 32, rows: 8 } },
+    (commandId, handler) =>
+      commandId !== "consent.activate"
+        ? handler
+        : async (context) => {
+            if (hold) {
+              retainedContext = context;
+              retainedActivate = handler;
+            } else await handler(context);
+          },
+  ).renderer;
   try {
     await renderer.user.idle();
     for (const name of [
@@ -1722,7 +1675,10 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
     };
     view.update(state);
     await renderer.user.idle();
-    await view.actions["consent.activate"]?.(retainedContext);
+    const lateContext = retainedContext;
+    const lateActivate = retainedActivate;
+    assert.ok(lateContext && lateActivate);
+    await dispatchRefused(() => lateActivate(lateContext));
     assert.deepEqual(decisions, []);
     assert.ok(
       renderer.screen.getByRole("button", {
@@ -1762,10 +1718,7 @@ for (const operation of ["read", "edit"] as const) {
       },
       { approve: () => assert.fail("not approved"), deny: () => assert.fail("not denied") },
     );
-    const renderer = renderView(view.source, {
-      viewport: { columns: 100, rows: 40 },
-      actions: view.actions,
-    });
+    const renderer = renderView(view.source, { viewport: { columns: 100, rows: 40 } });
     try {
       await renderer.user.idle();
       const text = renderer.screen.captureText();
