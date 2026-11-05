@@ -6757,6 +6757,11 @@ export function createProfileEditor(
       skillsVisible = visible;
       skillsWorkspaceIdentity = workspaceIdentity;
       skillsVisibilityGeneration++;
+      // Called while the host renders; the editor's memoized view re-reads its bound ids after.
+      if (visible)
+        queueMicrotask(() => {
+          if (!disposed) refresh();
+        });
     },
     appearancePreview(): ProfileAppearancePreview | undefined {
       if (

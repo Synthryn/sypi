@@ -350,7 +350,7 @@ void test("user browses reported model identifiers without changing admitted des
     releasePending();
     await dispatchRefused(
       () => mutating,
-      () => [calls.length, draftState.pendingDrafts.size],
+      () => [calls.length, draftDestination],
     );
     assert.equal(browser.canPublishDraft(live.profileId), false);
     assert.equal(draftState.pendingDrafts.has(live.profileId), false);

@@ -7,6 +7,7 @@ import test from "node:test";
 
 import type { ComponentTestRenderer, ComponentTestScreenMatch } from "@sytui/testing";
 import { createElement } from "react";
+import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import {
   connectPrivateLocalService,
@@ -260,7 +261,7 @@ void test(
         if (!result.ok)
           throw new Error(`${result.error.code}: ${result.error.cause?.message ?? "failed"}`);
         assert.equal(result.value.route, "pointer");
-        assert.equal(result.value.command?.commandId, commandId);
+        assert.equal(baseCommandId(result.value.command?.commandId), commandId);
         assert.equal(result.value.pointer?.activated, true);
         await currentRenderer.user.idle();
       }

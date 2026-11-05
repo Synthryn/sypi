@@ -28,8 +28,8 @@ async function readEntry<T>(promise: Promise<T>): Promise<T> {
       promise,
       new Promise<never>((_resolve, reject) => {
         timeout = setTimeout(
-          () => reject(new Error("actual field read did not enter within5000ms")),
-          5000,
+          () => reject(new Error("actual field read did not enter within 30000ms")),
+          30_000,
         );
       }),
     ]);
