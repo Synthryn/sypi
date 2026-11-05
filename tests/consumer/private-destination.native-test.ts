@@ -19,6 +19,7 @@ import { createClientWorkspace } from "../../apps/tui/src/app/client-app.tsx";
 import { prepareFullPresentation } from "../../apps/tui/src/presentation/select.ts";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
 import { waitForNativeWorkspace as waitFor } from "../helpers/native-workspace.ts";
+import { createNativeJourney } from "../helpers/native-journey.ts";
 import { renderNode } from "../helpers/react-view.ts";
 
 await prepareFullPresentation();
@@ -136,7 +137,9 @@ test("next message destination stays bound to its profile and preserves controls
     const renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 40, rows: 20 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     });
+    const journey = createNativeJourney(renderer);
     rendererForCleanup = renderer;
 
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -144,19 +147,16 @@ test("next message destination stays bound to its profile and preserves controls
     assert.equal(renderer.frame.rows, 20);
     assert.equal(workspace.session.snapshot?.profile.id, profileId);
     assert.equal(provider.requests(), 0);
-    for (const name of ["Session", "Profiles", "Approvals", "Stop"])
-      assertButtonReachable(renderer, name, 40, 20);
+    // Profiles and Approvals are palette destinations; Full shows only Session and Stop.
+    for (const name of ["Session", "Stop"]) assertButtonReachable(renderer, name, 40, 20);
 
     assert.equal((await renderer.user.resize({ columns: 100, rows: 32 })).ok, true);
     assert.match(renderer.screen.captureText(), /Next: Responses · private-fixture-model/u);
-    for (const name of ["Session", "Profiles", "Approvals", "Stop"])
-      assertButtonReachable(renderer, name, 100, 32);
+    // Profiles and Approvals are palette destinations; Full shows only Session and Stop.
+    for (const name of ["Session", "Stop"]) assertButtonReachable(renderer, name, 100, 32);
 
-    assert.equal(
-      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Profiles" })))
-        .ok,
-      true,
-    );
+    await journey.searchCommands("Profiles");
+    await journey.click("listitem", "Profiles");
     await waitFor(
       workspace,
       renderer,
@@ -302,12 +302,8 @@ test("next message destination stays bound to its profile and preserves controls
       true,
     );
     await renderer.user.idle();
-    assert.equal(
-      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Approvals" })))
-        .ok,
-      true,
-    );
-    await renderer.user.idle();
+    await journey.searchCommands("Approvals");
+    await journey.click("listitem", "Approvals");
     assertButtonReachable(renderer, "Stop", 100, 32);
     assert.equal(
       (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Session" })))

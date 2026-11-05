@@ -211,7 +211,7 @@ void test(
           });
           await enterNativeWorkspace(workspace, renderer);
           try {
-            await waitForWorkspaceText(workspace, renderer, "SyPi · stopped");
+            await waitForWorkspaceText(workspace, renderer, "SYPI · stopped");
             const reopened = workspace.session.snapshot;
             assert.ok(reopened);
             assert.deepEqual(reopened.projection.identity, historyIdentity);

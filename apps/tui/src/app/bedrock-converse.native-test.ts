@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { mountNode } from "../../../../tests/helpers/action-spy.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   replayEventProjection,
@@ -196,6 +197,7 @@ void test("native Bedrock approval preserves caller identity and destination", a
   const renderer = mountNode(createElement(workspace.Frame), {
     viewport: { columns: 120, rows: 32 },
     actions: workspace.actions,
+    keymap: workspace.keymap,
   }).renderer;
 
   try {
@@ -239,9 +241,10 @@ void test("native Bedrock approval preserves caller identity and destination", a
     assert.equal(workspace.getPendingApproval(), null);
     assert.deepEqual(resyncs, []);
 
-    const approvalsButton = renderer.screen.getByRole("button", { name: "Approvals" });
-    assert.equal((await renderer.user.clickTarget(approvalsButton)).ok, true);
-    await renderer.user.idle();
+    // Full shows Approvals in the footer only while one is pending; the palette reaches the view.
+    const journey = createNativeJourney(renderer);
+    await journey.searchCommands("Approvals");
+    await journey.click("listitem", "Approvals");
     workspace.receiveNotification(
       encodeRpcNotification("runtime.approval.pending", decodedApproval),
     );

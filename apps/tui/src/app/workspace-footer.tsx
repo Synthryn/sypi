@@ -11,7 +11,7 @@ import {
   type PresentationPalette,
 } from "../presentation/select.ts";
 
-export type FooterKey = "context" | "usage" | "approvals" | "commands" | "stop";
+export type FooterKey = "destination" | "context" | "usage" | "approvals" | "commands" | "stop";
 
 /** What the footer shows and how it wraps; the workspace decides, this lays it out. */
 export interface WorkspaceFooterLayout {
@@ -34,6 +34,8 @@ export interface WorkspaceFooterLayout {
   } | null;
   /** `Context 36%`, or the whole readback when the ratio is unknown; absent when hidden. */
   readonly context: string | undefined;
+  /** `Next: Responses · model`, `Next: unknown`: where the next message goes, always shown. */
+  readonly destination: string;
   readonly stopDisabled: boolean;
   readonly stopUnknown: boolean;
   readonly searchKeys: string;
@@ -64,6 +66,7 @@ function usageText(usage: NonNullable<WorkspaceFooterLayout["usage"]>, ascii: bo
 export function footerItems(view: WorkspaceFooterLayout): { key: FooterKey; width: number }[] {
   const ascii = view.palette.textDisplay === "ascii";
   return [
+    { key: "destination" as const, width: view.destination.length },
     ...(view.context === undefined
       ? []
       : [{ key: "context" as const, width: view.context.length }]),
@@ -119,6 +122,12 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
   const marker = ascii ? ">" : "▸";
   const label = (text: string, selected: boolean) => (selected ? `${marker}${text}` : text);
   const nodes: Record<FooterKey, ReactElement | null> = {
+    destination: (
+      <Text
+        text={displayAppearanceText(view.destination, palette.textDisplay)}
+        style={{ paint: ink(palette.indigo) }}
+      />
+    ),
     context:
       view.context === undefined ? null : (
         <Text text={view.context} style={{ paint: ink(palette.mist) }} />

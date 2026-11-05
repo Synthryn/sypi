@@ -163,7 +163,7 @@ function trackActions(root: ReactRoot): {
 
 function renderWorkspace(workspace: PrivateNativeUi) {
   return testRender(borrowRoot(workspace.source), {
-    viewport: { columns: 100, rows: 42 },
+    viewport: { columns: 140, rows: 42 },
     actionRegistry: workspace.source.actionRegistry,
   });
 }

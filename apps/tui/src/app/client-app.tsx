@@ -4179,6 +4179,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             ? contextReadback
             : `Context ${contextPercent}%`
           : undefined,
+      destination: nextDestinationLabel(shownDestination),
       stopDisabled,
       stopUnknown: stopRequest?.status === "unknown",
       searchKeys,

@@ -16,6 +16,7 @@ import {
   runPrivateNativeApplication,
   type PrivateNativeWorkspace,
 } from "../../apps/tui/src/main.tsx";
+import { createNativeJourney } from "../helpers/native-journey.ts";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
 import { borrowRoot } from "../helpers/react-view.ts";
 import { enterNativeWorkspace, waitForNativeWorkspace } from "../helpers/native-workspace.ts";
@@ -36,6 +37,38 @@ async function click(
   assert.equal(clicked.value.handled, true, `native click for ${name} was not handled`);
   const idle = await renderer.user.idle();
   assert.equal(idle.ok, true, `native renderer did not become idle after ${name}`);
+}
+
+/** The palette opens Settings at Appearance; the profile editor is its Profiles section. */
+async function openProfiles(
+  workspace: PrivateNativeWorkspace,
+  renderer: ReturnType<typeof testRender>,
+): Promise<void> {
+  const journey = createNativeJourney(renderer);
+  await journey.searchCommands("Profiles");
+  await journey.click("listitem", "Profiles");
+  // The top bar's Settings button is also named Profiles, so take the nav item below it.
+  const navItem = () =>
+    renderer.accessibility.nodes
+      .filter((node) => node.role === "button" && node.name === "Profiles")
+      .toSorted((a, b) => (b.bounds?.row ?? 0) - (a.bounds?.row ?? 0))[0];
+  await waitForNativeWorkspace(
+    workspace,
+    renderer,
+    () => navItem()?.state.disabled === false,
+    "settings Profiles section enabled",
+  );
+  const nav = navItem();
+  assert.ok(nav, "Settings nav has a Profiles section");
+  const clicked = await renderer.user.clickTarget({
+    nodeId: nav.id,
+    role: nav.role,
+    name: nav.name,
+    text: nav.name,
+    node: nav,
+  });
+  assert.ok(clicked.ok);
+  await renderer.user.idle();
 }
 
 async function waitForSourceRenderedText(
@@ -97,7 +130,7 @@ async function createProfile(
   renderer: ReturnType<typeof testRender>,
   displayName: string,
 ): Promise<void> {
-  await click(renderer, "button", "Profiles");
+  await openProfiles(workspace, renderer);
   await waitForNativeWorkspace(
     workspace,
     renderer,
@@ -413,6 +446,7 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
         const renderer = testRender(borrowRoot(workspace.source), {
           viewport: { columns: 150, rows: 48 },
           actionRegistry: workspace.source.actionRegistry,
+          keymap: workspace.keymap,
         });
         await enterNativeWorkspace(workspace, renderer);
         const renderWaitCleanup = new AbortController();
@@ -494,7 +528,7 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
             false,
           );
 
-          await click(renderer, "button", "Profiles");
+          await openProfiles(workspace, renderer);
           await selectProfile(
             workspace,
             renderer,
@@ -583,7 +617,7 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
           assert.equal(readProgress["submissionId"], submissionA);
           assert.equal(readProgress["profileId"], originalProfile.id);
 
-          await click(renderer, "button", "Profiles");
+          await openProfiles(workspace, renderer);
           await selectProfile(
             workspace,
             renderer,
@@ -713,7 +747,7 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
           assert.equal(readFileSync(file, "utf8"), "after approved edit\n");
           assert.equal(provider.requests(), 3);
 
-          await click(renderer, "button", "Profiles");
+          await openProfiles(workspace, renderer);
           assert.ok(
             renderer.screen
               .captureText()
