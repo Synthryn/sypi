@@ -12,6 +12,8 @@ import {
 } from "../../../../packages/runtime/src/sessions/recorded-message-search.ts";
 import { isConversationSearchQuery } from "../../../../packages/runtime/src/storage/conversation-search.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { listNavigation } from "../presentation/list-navigation.ts";
+import { OwnActions, resolveFrom, type ViewAction } from "../presentation/owned-actions.tsx";
 import { createRecordedMessagesViewer } from "./recorded-messages.tsx";
 
 export interface RecordedMessageSearchContext {
@@ -21,6 +23,7 @@ export interface RecordedMessageSearchContext {
   readonly connected: boolean;
   readonly open: boolean;
 }
+const nav = listNavigation("recordedMessageSearch", "saved message matches");
 const rowStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
 const contextKey = (context: RecordedMessageSearchContext) =>
   JSON.stringify([
@@ -66,8 +69,7 @@ export function createRecordedMessageSearch(
     controlled: true,
   });
   const nodes = new Map<string, string>();
-  let origins: readonly { commandId: string; nodeId: string }[] = [];
-  const actions: Record<string, (action: UIActionContext) => void> = {};
+  const actions: Record<string, ViewAction> = {};
   const available = () => !disposed && !closed && context.open && context.connected;
   const invalidate = () => {
     if (!disposed) source.invalidate();
@@ -79,14 +81,12 @@ export function createRecordedMessageSearch(
     reader = undefined;
     old?.dispose();
     nodes.clear();
-    origins = [];
     invalidate();
   }
   function resetRows() {
     selected = undefined;
     listId = allocateNodeId();
     nodes.clear();
-    origins = [];
     selection.setItemsAndState(
       (page?.hits ?? []).map((hit) => ({ id: hit.messageSequence, label: hit.submissionId })),
       { activeId: null, selectedIds: [] },
@@ -118,36 +118,34 @@ export function createRecordedMessageSearch(
     }
     return id;
   }
-  function trusted(action: UIActionContext, commandId: string) {
+  function trusted() {
     reconcile();
-    return (
-      !disposed &&
-      !closed &&
-      !reader &&
-      action?.commandId === commandId &&
-      (action.inputRoute === "pointer" || action.inputRoute === "keyboard") &&
-      origins.some((origin) => origin.commandId === commandId && origin.nodeId === action.nodeId)
-    );
+    return !disposed && !closed && !reader;
   }
-  function navigate(action: UIActionContext, command: string) {
+  function selectRow(action: UIActionContext) {
     reconcile();
-    // The list's own nodes carry no authored ids, so its rows are trusted by route and state.
-    if (
-      disposed ||
-      closed ||
-      reader ||
-      (action.inputRoute !== "pointer" && action.inputRoute !== "keyboard") ||
-      !available() ||
-      pending
-    )
-      return;
-    const result = dispatchControllerAction(selection, action, { commandId: command });
+    if (disposed || closed || reader || !available() || pending) return;
+    const result = dispatchControllerAction(selection, action, { commandId: "selection.select" });
     if (!result.ok) return;
     selected = result.value.snapshot.selectedId ?? result.value.snapshot.activeId ?? undefined;
     nodes.delete("read");
-    origins = [];
     invalidate();
   }
+  Object.assign(
+    actions,
+    nav.handlers(
+      selection,
+      () => {
+        reconcile();
+        return !disposed && !closed && !reader && available() && !pending;
+      },
+      () => {
+        selected = selection.snapshot.selectedId ?? selection.snapshot.activeId ?? undefined;
+        nodes.delete("read");
+        invalidate();
+      },
+    ),
+  );
   const source = createReactView({
     initialState: null,
     controllers: { query, selection },
@@ -157,12 +155,7 @@ export function createRecordedMessageSearch(
       const columns = renderContext.viewport.columns;
       const narrow = columns < 60;
       const chosen = page?.hits.find((hit) => hit.messageSequence === selected);
-      // What this render offers: the controls a trusted action may come from.
-      const offered: { commandId: string; nodeId: string }[] = [];
-      origins = offered;
       const button = (command: string, label: string, disabled = false) => {
-        if (!disabled)
-          offered.push({ commandId: `recordedMessageSearch.${command}`, nodeId: node(command) });
         return (
           <Button
             id={node(command)}
@@ -176,96 +169,99 @@ export function createRecordedMessageSearch(
         );
       };
       return (
-        <Stack direction="column" gap={0} className="grow min-h-0">
-          <Text text="Search saved messages" style={rowStyle} />
-          <Text
-            text={
-              narrow
-                ? "Literal, case-sensitive saved text only"
-                : "Literal, case-sensitive user/assistant text across saved sessions"
-            }
-            style={rowStyle}
-          />
-          <Input
-            controller={query}
-            label="Saved text query"
-            disabled={!available()}
-            style={rowStyle}
-          />
-          <Stack
-            direction={narrow ? "column" : "row"}
-            gap={0}
-            style={{ layout: { height: { kind: "cells", value: narrow ? 5 : 1 }, padding: 0 } }}
-          >
-            {button("search", "Search", !available())}
-            {button("previous", "Previous page", !available() || pending || !previous.length)}
-            {button("next", "Next page", !available() || pending || !page?.nextCursor)}
-            {button("read", "Read selected", !available() || pending || !chosen)}
-            {button("close", "Close", disposed || closed)}
-          </Stack>
-          {renderTaskControls?.(columns)}
-          <Text text={line(status, columns)} style={rowStyle} />
-          <Text
-            text={`${page?.hits.length ?? 0} hits · newest message first · read-only`}
-            style={rowStyle}
-          />
-          <List
-            id={listId}
-            label="Saved message matches"
-            controller={selection}
-            maxVisibleItems={8}
-            focusAllItems
-            scrollCommandId="recordedMessageSearch.scroll"
-            items={(page?.hits ?? []).map((hit, index) => ({
-              id: hit.messageSequence,
-              label: line(
-                `${hit.identity.sessionId} · ${hit.kind} · ${hit.messageSequence}`,
+        <OwnActions resolve={resolveFrom(actions)}>
+          <Stack direction="column" gap={0} className="grow min-h-0">
+            <Text text="Search saved messages" style={rowStyle} />
+            <Text
+              text={
+                narrow
+                  ? "Literal, case-sensitive saved text only"
+                  : "Literal, case-sensitive user/assistant text across saved sessions"
+              }
+              style={rowStyle}
+            />
+            <Input
+              controller={query}
+              label="Saved text query"
+              disabled={!available()}
+              style={rowStyle}
+            />
+            <Stack
+              direction={narrow ? "column" : "row"}
+              gap={0}
+              style={{ layout: { height: { kind: "cells", value: narrow ? 5 : 1 }, padding: 0 } }}
+            >
+              {button("search", "Search", !available())}
+              {button("previous", "Previous page", !available() || pending || !previous.length)}
+              {button("next", "Next page", !available() || pending || !page?.nextCursor)}
+              {button("read", "Read selected", !available() || pending || !chosen)}
+              {button("close", "Close", disposed || closed)}
+            </Stack>
+            {renderTaskControls?.(columns)}
+            <Text text={line(status, columns)} style={rowStyle} />
+            <Text
+              text={`${page?.hits.length ?? 0} hits · newest message first · read-only`}
+              style={rowStyle}
+            />
+            <List
+              id={listId}
+              label="Saved message matches"
+              controller={selection}
+              maxVisibleItems={8}
+              focusAllItems
+              scrollCommandId={nav.scrollCommandId}
+              bindings={[...nav.bindings, nav.scrollBinding]}
+              items={(page?.hits ?? []).map((hit, index) => ({
+                id: hit.messageSequence,
+                label: line(
+                  `${hit.identity.sessionId} · ${hit.kind} · ${hit.messageSequence}`,
+                  columns,
+                ),
+                commandId: `recordedMessageSearch.row.${index}`,
+              }))}
+              style={{
+                layout: { height: { kind: "fraction", weight: 1 }, minHeight: 1, padding: 0 },
+              }}
+              partStyles={{ item: { style: rowStyle } }}
+            />
+            <Text
+              text={line(
+                chosen
+                  ? `Identity: ${chosen.identity.runtimeId}/${chosen.identity.historyId}/${chosen.identity.sessionId}`
+                  : "Select a match to inspect its provenance.",
                 columns,
-              ),
-              commandId: `recordedMessageSearch.row.${index}`,
-            }))}
-            style={{
-              layout: { height: { kind: "fraction", weight: 1 }, minHeight: 1, padding: 0 },
-            }}
-            partStyles={{ item: { style: rowStyle } }}
-          />
-          <Text
-            text={line(
-              chosen
-                ? `Identity: ${chosen.identity.runtimeId}/${chosen.identity.historyId}/${chosen.identity.sessionId}`
-                : "Select a match to inspect its provenance.",
-              columns,
-            )}
-            style={rowStyle}
-          />
-          <Text
-            text={line(
-              chosen
-                ? `Profile: ${chosen.profileId} · Submission: ${chosen.submissionId}`
-                : "No automatic read or replay.",
-              columns,
-            )}
-            style={rowStyle}
-          />
-          <Text
-            text={line(
-              chosen
-                ? `Admission: ${chosen.admissionSequence} · Message: ${chosen.messageSequence} · ${chosen.kind}`
-                : "Message text only; title search is separate.",
-              columns,
-            )}
-            style={rowStyle}
-          />
-          <Text
-            text={line(
-              chosen
-                ? `Excerpt${chosen.excerptTruncated ? " [stored excerpt clipped]" : ""}: ${chosen.excerpt}`
-                : "",
-              columns,
-            )}
-            style={rowStyle}
-          />
-        </Stack>
+              )}
+              style={rowStyle}
+            />
+            <Text
+              text={line(
+                chosen
+                  ? `Profile: ${chosen.profileId} · Submission: ${chosen.submissionId}`
+                  : "No automatic read or replay.",
+                columns,
+              )}
+              style={rowStyle}
+            />
+            <Text
+              text={line(
+                chosen
+                  ? `Admission: ${chosen.admissionSequence} · Message: ${chosen.messageSequence} · ${chosen.kind}`
+                  : "Message text only; title search is separate.",
+                columns,
+              )}
+              style={rowStyle}
+            />
+            <Text
+              text={line(
+                chosen
+                  ? `Excerpt${chosen.excerptTruncated ? " [stored excerpt clipped]" : ""}: ${chosen.excerpt}`
+                  : "",
+                columns,
+              )}
+              style={rowStyle}
+            />
+          </Stack>
+        </OwnActions>
       );
     },
   });
@@ -355,8 +351,8 @@ export function createRecordedMessageSearch(
     onClose();
   }
   for (const command of ["search", "previous", "next", "read", "close"])
-    actions[`recordedMessageSearch.${command}`] = (action) => {
-      if (!trusted(action, `recordedMessageSearch.${command}`)) return;
+    actions[`recordedMessageSearch.${command}`] = () => {
+      if (!trusted()) return;
       if (command === "close") {
         close();
         return;
@@ -392,35 +388,12 @@ export function createRecordedMessageSearch(
           renderTaskControls,
         );
         unsubscribeReader = reader.source.subscribe(invalidate);
-        origins = [];
         invalidate();
       }
     };
-  for (let index = 0; index < 8; index++)
-    actions[`recordedMessageSearch.row.${index}`] = (action) =>
-      navigate(action, "selection.select");
-  for (const command of [
-    "selection.previous",
-    "selection.next",
-    "selection.first",
-    "selection.last",
-  ])
-    actions[command] = (action) => navigate(action, command);
-  actions["recordedMessageSearch.scroll"] = (action) =>
-    navigate(
-      action,
-      (action.pointer?.deltaRow ?? action.pointer?.dy ?? 0) > 0
-        ? "selection.next"
-        : "selection.previous",
-    );
-  for (const command of ["load", "previous", "next", "close", "up", "down", "scroll"] as const)
-    actions[`recordedMessages.${command}`] = (action) => {
-      reconcile();
-      if (available()) reader?.actions[`recordedMessages.${command}`](action);
-    };
+  for (let index = 0; index < 8; index++) actions[`recordedMessageSearch.row.${index}`] = selectRow;
   return {
     source,
-    actions,
     close,
     refresh: () => {
       reconcile();
@@ -434,10 +407,6 @@ export function createRecordedMessageSearch(
         reconcile();
         invalidate();
       }
-    },
-    getActionOrigins: () => {
-      reconcile();
-      return reader?.getActionOrigins() ?? origins;
     },
     dispose: () => {
       if (!disposed) {

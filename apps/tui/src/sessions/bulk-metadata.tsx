@@ -1,27 +1,23 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Menu, Stack, Text } from "@sytui/react";
-import type { UIActionContext } from "sytui";
-import { ListController, dispatchControllerAction } from "sytui/ui";
+import { ListController } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   parseSessionCatalogRow,
   type SessionCatalogRow,
   type SessionMetadataValues,
 } from "../../../../packages/protocol/src/session-catalog.ts";
-import {
-  createReactView,
-  type ReactView,
-} from "../presentation/react-bridge.tsx";
+import { createReactView, type ReactView } from "../presentation/react-bridge.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { listNavigation } from "../presentation/list-navigation.ts";
+import { OwnActions, resolveFrom, type ViewAction } from "../presentation/owned-actions.tsx";
 import type { RecordedLibraryContext, RecordedLibraryPendingMetadata } from "./library.tsx";
 
 export interface BulkSessionMetadataContext extends RecordedLibraryContext {
   readonly open: boolean;
 }
-export type BulkSessionMetadataAction = (action?: UIActionContext) => void | Promise<void>;
 export interface BulkSessionMetadataView {
   readonly source: ReactView<null>;
-  readonly actions: Readonly<Record<string, BulkSessionMetadataAction>>;
   dispose(): void;
 }
 type Outcome =
@@ -42,6 +38,7 @@ interface Entry {
   blocked: boolean;
 }
 type Operation = "pin" | "unpin" | "archive" | "restore";
+const nav = listNavigation("bulkMetadata", "session rows");
 const rowStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
 const contextKey = (context: BulkSessionMetadataContext) =>
   JSON.stringify([
@@ -104,8 +101,7 @@ export function createBulkSessionMetadata(options: {
   });
   const menuId = allocateNodeId();
   const nodes = new Map<string, string>();
-  const actions: Record<string, BulkSessionMetadataAction> = {};
-  let origins: readonly { commandId: string; nodeId: string }[] = [];
+  const actions: Record<string, ViewAction> = {};
   let disposed = false;
   let closed = false;
   let busy = false;
@@ -131,32 +127,12 @@ export function createBulkSessionMetadata(options: {
     }
     return id;
   }
-  /** The menu's own nodes carry no authored ids, so its rows are trusted by command, route and state. */
-  function trustedMenu(action: UIActionContext | undefined, command: string): boolean {
-    return (
-      current() &&
-      action !== undefined &&
-      action.commandId === command &&
-      (action.inputRoute === "keyboard" || action.inputRoute === "pointer")
-    );
-  }
-  function trusted(action: UIActionContext | undefined, command: string): boolean {
-    return (
-      trustedMenu(action, command) &&
-      origins.some((origin) => origin.commandId === command && origin.nodeId === action?.nodeId)
-    );
-  }
   function deselect(entry: Entry): void {
     if (current())
       selection.setSelectedIds(selection.snapshot.selectedIds.filter((id) => id !== entry.id));
   }
-  async function apply(operation: Operation, action: UIActionContext | undefined): Promise<void> {
-    if (
-      !trusted(action, `bulkMetadata.${operation}`) ||
-      busy ||
-      !options.peer.updateSessionMetadata
-    )
-      return;
+  async function apply(operation: Operation): Promise<void> {
+    if (!current() || busy || !options.peer.updateSessionMetadata) return;
     const targets = selected().map((entry) => ({ entry, row: entry.row }));
     if (
       !targets.length ||
@@ -217,9 +193,8 @@ export function createBulkSessionMetadata(options: {
       invalidate();
     }
   }
-  async function readback(action: UIActionContext | undefined): Promise<void> {
-    if (!trusted(action, "bulkMetadata.readback") || busy || !options.peer.getSessionMetadata)
-      return;
+  async function readback(): Promise<void> {
+    if (!current() || busy || !options.peer.getSessionMetadata) return;
     const targets = selected();
     if (!targets.length) return;
     busy = true;
@@ -255,9 +230,9 @@ export function createBulkSessionMetadata(options: {
       invalidate();
     }
   }
-  function navigate(action: UIActionContext | undefined, command: string): void {
-    if (!action || !trustedMenu(action, action.commandId) || busy) return;
-    dispatchControllerAction(selection, action, { commandId: command });
+  function step(command: "selection.previous" | "selection.next"): void {
+    if (!current() || busy) return;
+    selection.dispatch({ kind: "command", commandId: command });
     invalidate();
   }
   const source = createReactView({
@@ -272,11 +247,7 @@ export function createBulkSessionMetadata(options: {
       const blocked = chosen.some(
         (entry) => entry.blocked || options.pending.has(sourceKey(entry.row)),
       );
-      // What this render offers: the controls a trusted action may come from.
-      const offered: { commandId: string; nodeId: string }[] = [];
-      origins = offered;
       const button = (command: string, label: string, disabled: boolean) => {
-        if (!disabled) offered.push({ commandId: `bulkMetadata.${command}`, nodeId: node(command) });
         return (
           <Button
             id={node(command)}
@@ -292,129 +263,133 @@ export function createBulkSessionMetadata(options: {
       const count = (outcome: Outcome) =>
         entries.filter((entry) => entry.outcome === outcome).length;
       return (
-        <Stack direction="column" gap={0} className="grow min-h-0">
-          <Text text="Select session preferences" className="bold" style={rowStyle} />
-          <Text
-            text={`This page only: ${chosen.length} selected of ${entries.length}`}
-            style={rowStyle}
-          />
-          <Text
-            text="Back/page changes discard selection, not completed writes."
-            style={rowStyle}
-          />
-          <Menu
-            id={menuId}
-            label="Select saved sessions"
-            controller={selection}
-            columns={columns}
-            navigation
-            maxVisibleItems={Math.max(1, Math.min(32, rows - (narrow ? 12 : 9)))}
-            items={entries.map((entry) => ({
-              id: entry.id,
-              label: `${entry.outcome === "ready" ? "" : `[${entry.outcome}] `}${entry.row.metadata.title ?? entry.row.identity.sessionId}`,
-              kind: "checkbox" as const,
-              checked: selection.snapshot.selectedIds.includes(entry.id),
-              disabled: busy || unavailable,
-              commandId: `bulkMetadata.row.${entry.slot}`,
-            }))}
-            style={{
-              layout: {
-                height: {
-                  kind: "cells",
-                  value: Math.max(1, Math.min(32, rows - (narrow ? 12 : 9))),
+        <OwnActions resolve={resolveFrom(actions)}>
+          <Stack direction="column" gap={0} className="grow min-h-0">
+            <Text text="Select session preferences" className="bold" style={rowStyle} />
+            <Text
+              text={`This page only: ${chosen.length} selected of ${entries.length}`}
+              style={rowStyle}
+            />
+            <Text
+              text="Back/page changes discard selection, not completed writes."
+              style={rowStyle}
+            />
+            <Menu
+              id={menuId}
+              label="Select saved sessions"
+              controller={selection}
+              columns={columns}
+              bindings={nav.bindings}
+              maxVisibleItems={Math.max(1, Math.min(32, rows - (narrow ? 12 : 9)))}
+              items={entries.map((entry) => ({
+                id: entry.id,
+                label: `${entry.outcome === "ready" ? "" : `[${entry.outcome}] `}${entry.row.metadata.title ?? entry.row.identity.sessionId}`,
+                kind: "checkbox" as const,
+                checked: selection.snapshot.selectedIds.includes(entry.id),
+                disabled: busy || unavailable,
+                commandId: `bulkMetadata.row.${entry.slot}`,
+              }))}
+              style={{
+                layout: {
+                  height: {
+                    kind: "cells",
+                    value: Math.max(1, Math.min(32, rows - (narrow ? 12 : 9))),
+                  },
+                  padding: 0,
                 },
-                padding: 0,
-              },
-            }}
-            partStyles={{ root: { style: { layout: { padding: 0 } } }, item: { style: rowStyle } }}
-          />
-          <Stack direction={narrow ? "column" : "row"} gap={0}>
-            <Stack direction="row" gap={1} style={rowStyle}>
-              {button("select-page", "Select page", unavailable || busy || entries.length === 0)}
-              {button("clear", "Clear selection", unavailable || busy || chosen.length === 0)}
+              }}
+              partStyles={{
+                root: { style: { layout: { padding: 0 } } },
+                item: { style: rowStyle },
+              }}
+            />
+            <Stack direction={narrow ? "column" : "row"} gap={0}>
+              <Stack direction="row" gap={1} style={rowStyle}>
+                {button("select-page", "Select page", unavailable || busy || entries.length === 0)}
+                {button("clear", "Clear selection", unavailable || busy || chosen.length === 0)}
+              </Stack>
+              <Stack direction="row" gap={1} style={rowStyle}>
+                {button("previous", "Previous row", unavailable || busy || entries.length === 0)}
+                {button("next", "Next row", unavailable || busy || entries.length === 0)}
+              </Stack>
             </Stack>
-            <Stack direction="row" gap={1} style={rowStyle}>
-              {button("previous", "Previous row", unavailable || busy || entries.length === 0)}
-              {button("next", "Next row", unavailable || busy || entries.length === 0)}
+            <Stack direction={narrow ? "column" : "row"} gap={0}>
+              <Stack direction="row" gap={1} style={rowStyle}>
+                {button(
+                  "pin",
+                  "Pin selected",
+                  unavailable ||
+                    busy ||
+                    blocked ||
+                    !chosen.length ||
+                    !options.peer.updateSessionMetadata,
+                )}
+                {button(
+                  "unpin",
+                  "Unpin selected",
+                  unavailable ||
+                    busy ||
+                    blocked ||
+                    !chosen.length ||
+                    !options.peer.updateSessionMetadata,
+                )}
+              </Stack>
+              <Stack direction="row" gap={1} style={rowStyle}>
+                {button(
+                  "archive",
+                  "Archive selected",
+                  unavailable ||
+                    busy ||
+                    blocked ||
+                    !chosen.length ||
+                    !options.peer.updateSessionMetadata,
+                )}
+                {button(
+                  "restore",
+                  "Restore selected",
+                  unavailable ||
+                    busy ||
+                    blocked ||
+                    !chosen.length ||
+                    !options.peer.updateSessionMetadata,
+                )}
+              </Stack>
             </Stack>
+            <Stack direction={narrow ? "column" : "row"} gap={0}>
+              <Stack direction="row" gap={1} style={rowStyle}>
+                {button(
+                  "readback",
+                  "Read back selected",
+                  unavailable || busy || !chosen.length || !options.peer.getSessionMetadata,
+                )}
+                {button("cancel", "Cancel remaining", unavailable || !busy || cancelRemaining)}
+              </Stack>
+              <Stack direction="row" gap={1} style={rowStyle}>
+                {button("close", "Back to library", false)}
+              </Stack>
+            </Stack>
+            <Text
+              text={
+                unavailable ? "Source/context changed; no further metadata calls allowed." : status
+              }
+              style={rowStyle}
+            />
+            <Text
+              text={`Done ${count("updated") + count("unchanged")} · conflict ${count("conflict")} · unknown ${count("unknown")}`}
+              style={rowStyle}
+            />
+            <Text
+              text={`Not attempted ${count("not-attempted")} · unavailable ${count("unavailable")}`}
+              style={rowStyle}
+            />
           </Stack>
-          <Stack direction={narrow ? "column" : "row"} gap={0}>
-            <Stack direction="row" gap={1} style={rowStyle}>
-              {button(
-                "pin",
-                "Pin selected",
-                unavailable ||
-                  busy ||
-                  blocked ||
-                  !chosen.length ||
-                  !options.peer.updateSessionMetadata,
-              )}
-              {button(
-                "unpin",
-                "Unpin selected",
-                unavailable ||
-                  busy ||
-                  blocked ||
-                  !chosen.length ||
-                  !options.peer.updateSessionMetadata,
-              )}
-            </Stack>
-            <Stack direction="row" gap={1} style={rowStyle}>
-              {button(
-                "archive",
-                "Archive selected",
-                unavailable ||
-                  busy ||
-                  blocked ||
-                  !chosen.length ||
-                  !options.peer.updateSessionMetadata,
-              )}
-              {button(
-                "restore",
-                "Restore selected",
-                unavailable ||
-                  busy ||
-                  blocked ||
-                  !chosen.length ||
-                  !options.peer.updateSessionMetadata,
-              )}
-            </Stack>
-          </Stack>
-          <Stack direction={narrow ? "column" : "row"} gap={0}>
-            <Stack direction="row" gap={1} style={rowStyle}>
-              {button(
-                "readback",
-                "Read back selected",
-                unavailable || busy || !chosen.length || !options.peer.getSessionMetadata,
-              )}
-              {button("cancel", "Cancel remaining", unavailable || !busy || cancelRemaining)}
-            </Stack>
-            <Stack direction="row" gap={1} style={rowStyle}>
-              {button("close", "Back to library", false)}
-            </Stack>
-          </Stack>
-          <Text
-            text={
-              unavailable ? "Source/context changed; no further metadata calls allowed." : status
-            }
-            style={rowStyle}
-          />
-          <Text
-            text={`Done ${count("updated") + count("unchanged")} · conflict ${count("conflict")} · unknown ${count("unknown")}`}
-            style={rowStyle}
-          />
-          <Text
-            text={`Not attempted ${count("not-attempted")} · unavailable ${count("unavailable")}`}
-            style={rowStyle}
-          />
-        </Stack>
+        </OwnActions>
       );
     },
   });
   for (const entry of entries) {
-    const command = `bulkMetadata.row.${entry.slot}`;
-    actions[command] = (action) => {
-      if (!trustedMenu(action, command) || busy) return;
+    actions[`bulkMetadata.row.${entry.slot}`] = () => {
+      if (!current() || busy) return;
       selection.focus(entry.id);
       const ids = selection.snapshot.selectedIds;
       selection.setSelectedIds(
@@ -423,50 +398,48 @@ export function createBulkSessionMetadata(options: {
       invalidate();
     };
   }
-  actions["bulkMetadata.select-page"] = (action) => {
-    if (!trusted(action, "bulkMetadata.select-page") || busy) return;
+  actions["bulkMetadata.select-page"] = () => {
+    if (!current() || busy) return;
     selection.setSelectedIds(entries.map((entry) => entry.id));
     invalidate();
   };
-  actions["bulkMetadata.clear"] = (action) => {
-    if (!trusted(action, "bulkMetadata.clear") || busy) return;
+  actions["bulkMetadata.clear"] = () => {
+    if (!current() || busy) return;
     selection.setSelectedIds([]);
     invalidate();
   };
   for (const operation of ["pin", "unpin", "archive", "restore"] as const)
-    actions[`bulkMetadata.${operation}`] = (action) => apply(operation, action);
-  actions["bulkMetadata.readback"] = (action) => readback(action);
-  actions["bulkMetadata.cancel"] = (action) => {
-    if (!trusted(action, "bulkMetadata.cancel") || !busy) return;
+    actions[`bulkMetadata.${operation}`] = () => apply(operation);
+  actions["bulkMetadata.readback"] = () => readback();
+  actions["bulkMetadata.cancel"] = () => {
+    if (!current() || !busy) return;
     cancelRemaining = true;
     status = "Finishing current call; remaining rows will not be attempted.";
     invalidate();
   };
-  actions["bulkMetadata.close"] = (action) => {
-    if (!trusted(action, "bulkMetadata.close")) return;
+  actions["bulkMetadata.close"] = () => {
+    if (!current()) return;
     closed = true;
     cancelRemaining = true;
-    origins = [];
     options.onClose(attempted);
   };
-  for (const [command, normalized] of [
-    ["bulkMetadata.previous", "selection.previous"],
-    ["bulkMetadata.next", "selection.next"],
-    ["selection.previous", "selection.previous"],
-    ["selection.next", "selection.next"],
-    ["selection.first", "selection.first"],
-    ["selection.last", "selection.last"],
-  ] as const)
-    actions[command] = (action) => navigate(action, normalized);
+  actions["bulkMetadata.previous"] = () => step("selection.previous");
+  actions["bulkMetadata.next"] = () => step("selection.next");
+  Object.assign(
+    actions,
+    nav.handlers(
+      selection,
+      () => current() && !busy,
+      () => invalidate(),
+    ),
+  );
   return {
     source,
-    actions,
     dispose() {
       if (disposed) return;
       disposed = true;
       closed = true;
       cancelRemaining = true;
-      origins = [];
       source.dispose();
       selection.dispose();
     },

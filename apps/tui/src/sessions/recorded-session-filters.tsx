@@ -15,6 +15,8 @@ import {
   type SessionFilter,
 } from "../../../../packages/runtime/src/storage/session-filter-pages.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { listNavigation } from "../presentation/list-navigation.ts";
+import { OwnActions, resolveFrom, type ViewAction } from "../presentation/owned-actions.tsx";
 import { createRecordedMessagesViewer } from "./recorded-messages.tsx";
 
 export interface RecordedSessionFiltersContext {
@@ -24,6 +26,7 @@ export interface RecordedSessionFiltersContext {
   readonly connected: boolean;
   readonly open: boolean;
 }
+const nav = listNavigation("recordedSessionFilters", "filtered saved sessions");
 const rowStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
 const contextKey = (context: RecordedSessionFiltersContext) =>
   JSON.stringify([
@@ -80,8 +83,7 @@ export function createRecordedSessionFilters(
     controlled: true,
   });
   const nodes = new Map<string, string>();
-  let origins: readonly { commandId: string; nodeId: string }[] = [];
-  const actions: Record<string, (action: UIActionContext) => void> = {};
+  const actions: Record<string, ViewAction> = {};
   const available = () => !disposed && !closed && context.open && context.connected;
   const invalidate = () => {
     if (!disposed) source.invalidate();
@@ -93,14 +95,12 @@ export function createRecordedSessionFilters(
     reader = undefined;
     old?.dispose();
     nodes.clear();
-    origins = [];
     invalidate();
   }
   function resetRows() {
     selected = undefined;
     listId = allocateNodeId();
     nodes.clear();
-    origins = [];
     selection.setItemsAndState(
       (page?.sessions ?? []).map((hit) => ({
         id: hit.identity.sessionId,
@@ -137,36 +137,34 @@ export function createRecordedSessionFilters(
     }
     return id;
   }
-  function trusted(action: UIActionContext, commandId: string) {
+  function trusted() {
     reconcile();
-    return (
-      !disposed &&
-      !closed &&
-      !reader &&
-      action?.commandId === commandId &&
-      (action.inputRoute === "pointer" || action.inputRoute === "keyboard") &&
-      origins.some((origin) => origin.commandId === commandId && origin.nodeId === action.nodeId)
-    );
+    return !disposed && !closed && !reader;
   }
-  function navigate(action: UIActionContext, command: string) {
+  function selectRow(action: UIActionContext) {
     reconcile();
-    // The list's own nodes carry no authored ids, so its rows are trusted by route and state.
-    if (
-      disposed ||
-      closed ||
-      reader ||
-      (action.inputRoute !== "pointer" && action.inputRoute !== "keyboard") ||
-      !available() ||
-      pending
-    )
-      return;
-    const result = dispatchControllerAction(selection, action, { commandId: command });
+    if (disposed || closed || reader || !available() || pending) return;
+    const result = dispatchControllerAction(selection, action, { commandId: "selection.select" });
     if (!result.ok) return;
     selected = result.value.snapshot.selectedId ?? result.value.snapshot.activeId ?? undefined;
     nodes.delete("read");
-    origins = [];
     invalidate();
   }
+  Object.assign(
+    actions,
+    nav.handlers(
+      selection,
+      () => {
+        reconcile();
+        return !disposed && !closed && !reader && available() && !pending;
+      },
+      () => {
+        selected = selection.snapshot.selectedId ?? selection.snapshot.activeId ?? undefined;
+        nodes.delete("read");
+        invalidate();
+      },
+    ),
+  );
   const source = createReactView({
     initialState: null,
     controllers: { query, selection },
@@ -176,12 +174,7 @@ export function createRecordedSessionFilters(
       const columns = renderContext.viewport.columns;
       const narrow = columns < 60;
       const chosen = page?.sessions.find((hit) => hit.identity.sessionId === selected);
-      // What this render offers: the controls a trusted action may come from.
-      const offered: { commandId: string; nodeId: string }[] = [];
-      origins = offered;
       const button = (command: string, label: string, disabled = false) => {
-        if (!disabled)
-          offered.push({ commandId: `recordedSessionFilters.${command}`, nodeId: node(command) });
         return (
           <Button
             id={node(command)}
@@ -195,103 +188,106 @@ export function createRecordedSessionFilters(
         );
       };
       return (
-        <Stack direction="column" gap={0} className="grow min-h-0">
-          <Text text="Filter saved sessions" style={rowStyle} />
-          <Text
-            text={line("Current recovery records; refresh may change matches.", columns)}
-            style={rowStyle}
-          />
-          <Input
-            controller={query}
-            label="Saved profile ID (empty means All)"
-            disabled={!available()}
-            style={rowStyle}
-          />
-          <Stack
-            direction={narrow ? "column" : "row"}
-            gap={0}
-            style={{ layout: { height: { kind: "cells", value: narrow ? 2 : 1 }, padding: 0 } }}
-          >
-            {button("recovery.next", `Recovery: ${recovery ?? "All"}`, !available())}
-            {button("recovery.previous", "Previous recovery", !available())}
+        <OwnActions resolve={resolveFrom(actions)}>
+          <Stack direction="column" gap={0} className="grow min-h-0">
+            <Text text="Filter saved sessions" style={rowStyle} />
+            <Text
+              text={line("Current recovery records; refresh may change matches.", columns)}
+              style={rowStyle}
+            />
+            <Input
+              controller={query}
+              label="Saved profile ID (empty means All)"
+              disabled={!available()}
+              style={rowStyle}
+            />
+            <Stack
+              direction={narrow ? "column" : "row"}
+              gap={0}
+              style={{ layout: { height: { kind: "cells", value: narrow ? 2 : 1 }, padding: 0 } }}
+            >
+              {button("recovery.next", `Recovery: ${recovery ?? "All"}`, !available())}
+              {button("recovery.previous", "Previous recovery", !available())}
+            </Stack>
+            <Stack direction="row" gap={0} style={rowStyle}>
+              {button("apply", "Apply/Refresh", !available())}
+              {button("clear", "Clear All", !available())}
+              {button("close", "Close", disposed || closed)}
+            </Stack>
+            <Stack direction="row" gap={0} style={rowStyle}>
+              {button("previous", "Previous", !available() || pending || !previous.length)}
+              {button("next", "Next", !available() || pending || !page?.nextCursor)}
+              {button(
+                "read",
+                "Read selected",
+                !available() || pending || !chosen || chosen.profileId === null,
+              )}
+            </Stack>
+            {renderTaskControls?.(columns)}
+            <Text text={line(status, columns)} style={rowStyle} />
+            <Text
+              text={line(
+                `${page?.sessions.length ?? 0} sessions · latest admission · read-only`,
+                columns,
+              )}
+              style={rowStyle}
+            />
+            <List
+              id={listId}
+              label="Filtered saved sessions"
+              controller={selection}
+              maxVisibleItems={32}
+              focusAllItems
+              scrollCommandId={nav.scrollCommandId}
+              bindings={[...nav.bindings, nav.scrollBinding]}
+              items={(page?.sessions ?? []).map((hit, index) => ({
+                id: hit.identity.sessionId,
+                label: line(`${hit.identity.sessionId} · ${hit.recovery}`, columns),
+                commandId: `recordedSessionFilters.row.${index}`,
+              }))}
+              style={{
+                layout: { height: { kind: "fraction", weight: 1 }, minHeight: 1, padding: 0 },
+              }}
+              partStyles={{ item: { style: rowStyle } }}
+            />
+            <Text
+              text={line(
+                chosen
+                  ? `Identity: ${chosen.identity.runtimeId}/${chosen.identity.historyId}/${chosen.identity.sessionId}`
+                  : "Select a session to inspect saved provenance.",
+                columns,
+              )}
+              style={rowStyle}
+            />
+            <Text
+              text={line(
+                chosen
+                  ? `Saved profile: ${chosen.profileId ?? "unavailable"} · Submission: ${chosen.submissionId}`
+                  : "No automatic read or replay.",
+                columns,
+              )}
+              style={rowStyle}
+            />
+            <Text
+              text={line(
+                chosen
+                  ? `Admission: ${chosen.admissionSequence} · Recovery: ${chosen.recovery}`
+                  : "Empty profile means All; nonempty IDs match exactly.",
+                columns,
+              )}
+              style={rowStyle}
+            />
+            <Text
+              text={line(
+                chosen?.profileId === null
+                  ? "Saved profile missing; metadata only."
+                  : "Read selected opens a separate explicit Load.",
+                columns,
+              )}
+              style={rowStyle}
+            />
           </Stack>
-          <Stack direction="row" gap={0} style={rowStyle}>
-            {button("apply", "Apply/Refresh", !available())}
-            {button("clear", "Clear All", !available())}
-            {button("close", "Close", disposed || closed)}
-          </Stack>
-          <Stack direction="row" gap={0} style={rowStyle}>
-            {button("previous", "Previous", !available() || pending || !previous.length)}
-            {button("next", "Next", !available() || pending || !page?.nextCursor)}
-            {button(
-              "read",
-              "Read selected",
-              !available() || pending || !chosen || chosen.profileId === null,
-            )}
-          </Stack>
-          {renderTaskControls?.(columns)}
-          <Text text={line(status, columns)} style={rowStyle} />
-          <Text
-            text={line(
-              `${page?.sessions.length ?? 0} sessions · latest admission · read-only`,
-              columns,
-            )}
-            style={rowStyle}
-          />
-          <List
-            id={listId}
-            label="Filtered saved sessions"
-            controller={selection}
-            maxVisibleItems={32}
-            focusAllItems
-            scrollCommandId="recordedSessionFilters.scroll"
-            items={(page?.sessions ?? []).map((hit, index) => ({
-              id: hit.identity.sessionId,
-              label: line(`${hit.identity.sessionId} · ${hit.recovery}`, columns),
-              commandId: `recordedSessionFilters.row.${index}`,
-            }))}
-            style={{
-              layout: { height: { kind: "fraction", weight: 1 }, minHeight: 1, padding: 0 },
-            }}
-            partStyles={{ item: { style: rowStyle } }}
-          />
-          <Text
-            text={line(
-              chosen
-                ? `Identity: ${chosen.identity.runtimeId}/${chosen.identity.historyId}/${chosen.identity.sessionId}`
-                : "Select a session to inspect saved provenance.",
-              columns,
-            )}
-            style={rowStyle}
-          />
-          <Text
-            text={line(
-              chosen
-                ? `Saved profile: ${chosen.profileId ?? "unavailable"} · Submission: ${chosen.submissionId}`
-                : "No automatic read or replay.",
-              columns,
-            )}
-            style={rowStyle}
-          />
-          <Text
-            text={line(
-              chosen
-                ? `Admission: ${chosen.admissionSequence} · Recovery: ${chosen.recovery}`
-                : "Empty profile means All; nonempty IDs match exactly.",
-              columns,
-            )}
-            style={rowStyle}
-          />
-          <Text
-            text={line(
-              chosen?.profileId === null
-                ? "Saved profile missing; metadata only."
-                : "Read selected opens a separate explicit Load.",
-              columns,
-            )}
-            style={rowStyle}
-          />
-        </Stack>
+        </OwnActions>
       );
     },
   });
@@ -403,8 +399,8 @@ export function createRecordedSessionFilters(
     "recovery.next",
     "recovery.previous",
   ])
-    actions[`recordedSessionFilters.${command}`] = (action) => {
-      if (!trusted(action, `recordedSessionFilters.${command}`)) return;
+    actions[`recordedSessionFilters.${command}`] = () => {
+      if (!trusted()) return;
       if (command === "close") {
         close();
         return;
@@ -462,35 +458,13 @@ export function createRecordedSessionFilters(
           renderTaskControls,
         );
         unsubscribeReader = reader.source.subscribe(invalidate);
-        origins = [];
         invalidate();
       }
     };
   for (let index = 0; index < 32; index++)
-    actions[`recordedSessionFilters.row.${index}`] = (action) =>
-      navigate(action, "selection.select");
-  for (const command of [
-    "selection.previous",
-    "selection.next",
-    "selection.first",
-    "selection.last",
-  ])
-    actions[command] = (action) => navigate(action, command);
-  actions["recordedSessionFilters.scroll"] = (action) =>
-    navigate(
-      action,
-      (action.pointer?.deltaRow ?? action.pointer?.dy ?? 0) > 0
-        ? "selection.next"
-        : "selection.previous",
-    );
-  for (const command of ["load", "previous", "next", "close", "up", "down", "scroll"] as const)
-    actions[`recordedMessages.${command}`] = (action) => {
-      reconcile();
-      if (available()) reader?.actions[`recordedMessages.${command}`](action);
-    };
+    actions[`recordedSessionFilters.row.${index}`] = selectRow;
   return {
     source,
-    actions,
     close,
     refresh: () => {
       reconcile();
@@ -504,10 +478,6 @@ export function createRecordedSessionFilters(
         reconcile();
         invalidate();
       }
-    },
-    getActionOrigins: () => {
-      reconcile();
-      return reader?.getActionOrigins() ?? origins;
     },
     dispose: () => {
       if (!disposed) {

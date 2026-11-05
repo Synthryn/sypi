@@ -10,7 +10,7 @@ import {
 } from "@sytui/react";
 import { createActionBinding } from "sytui/ui";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-action.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type {
   ContextReadback,
@@ -235,12 +235,12 @@ export function createContextView(options: {
   function ContextActions() {
     return (
       <>
-        <OwnedAction commandId="context.stop" handler={stopTask} />
+        <OwnedAction commandId="context.stop" onAction={stopTask} />
         {(["once", "decline", "settings", "send-unchanged"] as const).map((choice) => (
           <OwnedAction
             key={choice}
             commandId={`context.${choice}`}
-            handler={(input) => decide(choice, input)}
+            onAction={(input) => decide(choice, input)}
           />
         ))}
       </>

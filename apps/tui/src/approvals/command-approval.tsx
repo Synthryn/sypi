@@ -1,8 +1,9 @@
 /** @jsxImportSource @sytui/react */
 
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { UIActionContext } from "sytui";
 import { createReactView } from "../presentation/react-bridge.tsx";
+import { OwnedAction, commandSegment, type ViewAction } from "../presentation/owned-actions.tsx";
 import { createActionBinding, cx, type ButtonProps } from "sytui/ui";
 import {
   AppShell,
@@ -212,10 +213,6 @@ function sameGrant(grant: CommandApprovalGrantView, expected: CommandApprovalGra
   );
 }
 
-function trustedInput(context: UIActionContext): boolean {
-  return context.inputRoute === "keyboard" || context.inputRoute === "pointer";
-}
-
 function capturedTarget(
   approval: NonNullable<CommandApprovalViewState["approval"]>,
 ): CommandApprovalDecisionTarget {
@@ -273,20 +270,8 @@ export function createCommandApprovalView(
   let scrollRow = 0;
   let scrollNodeId: string | null = null;
   let pendingScroll: PendingScroll | null = null;
-  const decisionNodes = new Map<
-    string,
-    {
-      readonly kind: "approve" | "deny";
-      readonly key: string;
-      readonly generation: number;
-      readonly target: CommandApprovalDecisionTarget;
-    }
-  >();
-  const modeNodes = new Map<string, CommandApprovalMode>();
-  const grantNodes = new Map<
-    string,
-    { readonly grant: CommandApprovalGrantView; readonly key: string }
-  >();
+  /** The handlers of the rendered controls, by command; a re-render replaces them. */
+  const handlers = new Map<string, ViewAction>();
   const pendingGrantRevocations = new Set<string>();
   const grantAttemptGenerations = new Map<string, number>();
   let grantAttemptGeneration = 0;
@@ -386,23 +371,14 @@ export function createCommandApprovalView(
       if (approval) ensureDecisionIds();
       const approveNodeId = approval ? decisionButtonIds?.approve : undefined;
       const denyNodeId = approval ? decisionButtonIds?.deny : undefined;
-      decisionNodes.clear();
+      handlers.clear();
+      handlers.set("command-approval.scroll", scroll);
       if (target && currentApprovalKey && approveNodeId && denyNodeId) {
-        decisionNodes.set(approveNodeId, {
-          kind: "approve",
-          key: currentApprovalKey,
-          generation: approvalGeneration,
-          target,
-        });
-        decisionNodes.set(denyNodeId, {
-          kind: "deny",
-          key: currentApprovalKey,
-          generation: approvalGeneration,
-          target,
-        });
+        const captured = { key: currentApprovalKey, generation: approvalGeneration, target };
+        handlers.set("command-approval.approve", () => decide("approve", captured));
+        handlers.set("command-approval.deny", () => decide("deny", captured));
       }
 
-      modeNodes.clear();
       if (modeNodeIdsGeneration !== modeGeneration) {
         modeNodeIds.clear();
         modeNodeIdsGeneration = modeGeneration;
@@ -413,11 +389,10 @@ export function createCommandApprovalView(
           nodeId = allocateNodeId();
           modeNodeIds.set(option.mode, nodeId);
         }
-        modeNodes.set(nodeId, option.mode);
+        handlers.set(`command-approval.mode.${option.mode}`, () => selectMode(option.mode));
         return { option, nodeId };
       });
 
-      grantNodes.clear();
       if (grantNodeIdsGeneration !== grantGeneration) {
         grantNodeIds.clear();
         grantNodeIdsGeneration = grantGeneration;
@@ -430,8 +405,9 @@ export function createCommandApprovalView(
           nodeId = allocateNodeId();
           grantNodeIds.set(cacheKey, nodeId);
         }
-        grantNodes.set(nodeId, { grant, key });
-        return { grant, nodeId, key };
+        const commandId = `command-approval.grant.revoke.${commandSegment(cacheKey)}`;
+        handlers.set(commandId, () => revokeGrant({ grant, key }));
+        return { grant, nodeId, key, commandId };
       });
 
       const dangerWarning =
@@ -714,7 +690,7 @@ export function createCommandApprovalView(
             {grantActions.length === 0 ? (
               <Text className="fg-muted" text="No command grants reported." tone="muted" />
             ) : (
-              grantActions.map(({ grant, nodeId, key }) => (
+              grantActions.map(({ grant, nodeId, key, commandId }) => (
                 <Fragment key={nodeId}>
                   <Panel
                     className={cx(
@@ -743,7 +719,7 @@ export function createCommandApprovalView(
                       label={
                         grant.revoked ? `Grant ${grant.id} is revoked` : `Revoke grant ${grant.id}`
                       }
-                      commandId="command-approval.grant.revoke"
+                      commandId={commandId}
                       disabled={grant.revoked || pendingGrantRevocations.has(key)}
                       variant={grant.revoked ? "ghost" : "danger"}
                       {...ONE_ROW_BUTTON}
@@ -806,10 +782,18 @@ export function createCommandApprovalView(
         ) : (
           (consent?.render(textColumns, decisionPending, "actions") ?? null)
         );
+      const owned = (tree: ReactNode) => (
+        <>
+          {[...handlers].map(([commandId, onAction]) => (
+            <OwnedAction key={commandId} commandId={commandId} onAction={onAction} />
+          ))}
+          {tree}
+        </>
+      );
       // The view fills the viewport it was given, whoever gives it: a definite height lets its
       // scroll region shrink to the room it has, which a fraction under a fixed parent does not.
       if (compact) {
-        return (
+        return owned(
           <Stack
             className={cx("col", "gap-0", "bg-canvas", "grow", "min-h-0", "min-w-0", "w-full")}
             direction="column"
@@ -827,10 +811,10 @@ export function createCommandApprovalView(
           >
             {details}
             {decisions}
-          </Stack>
+          </Stack>,
         );
       }
-      return (
+      return owned(
         <AppShell
           className={cx("col", "gap-1", "bg-canvas", "grow", "min-h-0")}
           style={{ layout: { height: { kind: "cells", value: rows }, minHeight: 0 } }}
@@ -889,7 +873,7 @@ export function createCommandApprovalView(
             {decisions}
             {status}
           </Panel>
-        </AppShell>
+        </AppShell>,
       );
     },
   });
@@ -898,10 +882,8 @@ export function createCommandApprovalView(
     if (disposed) return;
     disposed = true;
     consent?.dispose();
-    decisionNodes.clear();
-    modeNodes.clear();
+    handlers.clear();
     modeNodeIds.clear();
-    grantNodes.clear();
     grantNodeIds.clear();
     decisionButtonIds = null;
     pendingGrantRevocations.clear();
@@ -929,14 +911,7 @@ export function createCommandApprovalView(
   const source = { ...view, dispose };
 
   function scroll(context: UIActionContext): void {
-    if (
-      disposed ||
-      !trustedInput(context) ||
-      context.commandId !== "command-approval.scroll" ||
-      context.nodeId !== detailsNodeId
-    ) {
-      return;
-    }
+    if (disposed) return;
     scrollNodeId = context.nodeId;
     let columnDelta = 0;
     let rowDelta = 0;
@@ -961,14 +936,17 @@ export function createCommandApprovalView(
     view.updateState((revision) => revision + 1);
   }
 
-  async function decide(kind: "approve" | "deny", context: UIActionContext): Promise<void> {
-    if (disposed || !trustedInput(context)) return;
-    const captured = decisionNodes.get(context.nodeId);
+  async function decide(
+    kind: "approve" | "deny",
+    captured: {
+      readonly key: string;
+      readonly generation: number;
+      readonly target: CommandApprovalDecisionTarget;
+    },
+  ): Promise<void> {
+    if (disposed) return;
     const currentAction = state.approval ? displayAction(state.approval.action) : null;
     if (
-      !captured ||
-      captured.kind !== kind ||
-      context.commandId !== `command-approval.${kind}` ||
       currentApprovalKey === null ||
       captured.key !== currentApprovalKey ||
       captured.generation !== approvalGeneration ||
@@ -999,15 +977,8 @@ export function createCommandApprovalView(
     }
   }
 
-  async function selectMode(mode: CommandApprovalMode, context: UIActionContext): Promise<void> {
-    if (
-      disposed ||
-      !trustedInput(context) ||
-      modeNodes.get(context.nodeId) !== mode ||
-      context.commandId !== `command-approval.mode.${mode}` ||
-      state.settings.mode === mode ||
-      pendingModeChange !== null
-    ) {
+  async function selectMode(mode: CommandApprovalMode): Promise<void> {
+    if (disposed || state.settings.mode === mode || pendingModeChange !== null) {
       return;
     }
     const from = state.settings.mode;
@@ -1032,16 +1003,11 @@ export function createCommandApprovalView(
     }
   }
 
-  async function revokeGrant(context: UIActionContext): Promise<void> {
-    if (
-      disposed ||
-      !trustedInput(context) ||
-      context.commandId !== "command-approval.grant.revoke"
-    ) {
-      return;
-    }
-    const captured = grantNodes.get(context.nodeId);
-    if (!captured || captured.grant.revoked || pendingGrantRevocations.has(captured.key)) return;
+  async function revokeGrant(captured: {
+    readonly grant: CommandApprovalGrantView;
+    readonly key: string;
+  }): Promise<void> {
+    if (disposed || captured.grant.revoked || pendingGrantRevocations.has(captured.key)) return;
     const current = state.settings.grants.find((grant) => grant.id === captured.grant.id);
     if (
       !current ||
@@ -1083,19 +1049,6 @@ export function createCommandApprovalView(
       if (consent) return consent.focusNodeId();
       ensureDecisionIds();
       return decisionButtonIds?.deny ?? null;
-    },
-    actions: {
-      ...consent?.actions,
-      "command-approval.approve": (context: UIActionContext) => decide("approve", context),
-      "command-approval.deny": (context: UIActionContext) => decide("deny", context),
-      "command-approval.scroll": scroll,
-      "command-approval.mode.always-ask": (context: UIActionContext) =>
-        selectMode("always-ask", context),
-      "command-approval.mode.auto-approve": (context: UIActionContext) =>
-        selectMode("auto-approve", context),
-      "command-approval.mode.approve-all": (context: UIActionContext) =>
-        selectMode("approve-all", context),
-      "command-approval.grant.revoke": revokeGrant,
     },
     update(next: CommandApprovalViewState, options: CommandApprovalViewUpdateOptions = {}): void {
       if (disposed) return;

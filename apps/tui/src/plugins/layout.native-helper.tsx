@@ -2,10 +2,9 @@
 import { createRoot, Stack, useRenderContext } from "@sytui/react";
 import type { ReactNode } from "react";
 import type { ContributionSnapshot } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
-import { resolveRootSource } from "../presentation/react-bridge.tsx";
 import { pluginLayoutFrame } from "./layout.tsx";
 
-/** Hosts the plugin layout around `host` in a private React root, as a native test source. */
+/** Hosts the plugin layout around `host` in a private React root. */
 export function createLayoutSource(options: {
   snapshot(): ContributionSnapshot | undefined;
   host: ReactNode;
@@ -24,9 +23,9 @@ export function createLayoutSource(options: {
   }
   const render = () => root.render(<Screen />);
   render();
-  const source = resolveRootSource(root, () => undefined, render);
   return {
-    source,
+    /** A rendered root: `testRender(root, { actionRegistry: root.actionRegistry, ... })`. */
+    source: root,
     /** Re-render after `snapshot()` changes. */
     invalidate: render,
   };

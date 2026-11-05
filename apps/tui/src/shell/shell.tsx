@@ -33,7 +33,7 @@ import { allocateNodeId } from "../presentation/node-id.ts";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { StatusIcon } from "../presentation/status-icon.tsx";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { ActionOwner } from "../presentation/action-owner.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { useActionFreshness } from "../presentation/action-freshness.ts";
 import type { MultilineComposerOptions } from "../composer/state.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
@@ -921,10 +921,10 @@ export function createRuntimeClientShell(
     return (
       <>
         {Object.entries(shellActions()).map(([commandId, action]) => (
-          <ActionOwner
+          <OwnedAction
             key={commandId}
             commandId={commandId}
-            handler={(context) => (isFresh() ? action(context) : undefined)}
+            onAction={(context) => (isFresh() ? action(context) : undefined)}
           />
         ))}
       </>

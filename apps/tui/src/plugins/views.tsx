@@ -12,7 +12,7 @@ import {
 } from "@sytui/react";
 import { TextInputController } from "sytui/ui";
 import { createReactView, type ReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-action.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import type { ContributionDelivery } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import {
   matchPublicAction,
@@ -118,7 +118,7 @@ export function createPortableContributionView(options: {
         >
           {label}
         </Button>
-        <OwnedAction commandId={commandId} handler={act} />
+        <OwnedAction commandId={commandId} onAction={act} />
       </Fragment>
     );
   }

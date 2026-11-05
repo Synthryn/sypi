@@ -108,3 +108,8 @@ export function OwnActions({
     </>
   );
 }
+
+/** The resolver that serves the handlers a view keeps in `actions`, keyed by command id. */
+export function resolveFrom(actions: Readonly<Record<string, ViewAction>>): ActionResolver {
+  return (commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined);
+}

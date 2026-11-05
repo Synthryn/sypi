@@ -2,7 +2,7 @@
 import { Button, RichText, ScrollArea, Stack, Text } from "@sytui/react";
 import type { ReactNode } from "react";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import type { UIActionContext } from "sytui";
+import { OwnActions, resolveFrom, type ViewAction } from "../presentation/owned-actions.tsx";
 import { createActionBinding } from "sytui/ui";
 import { wrapRows } from "../presentation/text-wrap.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -71,7 +71,6 @@ export function createRecordedMessagesViewer(
   let bodyViewport = "";
   let status = "Load to read this admission's saved text.";
   const nodes = new Map<string, string>();
-  let origins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
   function captureContext(): RecordedMessagesContext {
     const value = getContext();
     return { ...value, identity: { ...value.identity } };
@@ -83,7 +82,6 @@ export function createRecordedMessagesViewer(
     previous = [];
     line = 0;
     nodes.clear();
-    origins = [];
     status = "Load to read this admission's saved text.";
   }
   function reconcile() {
@@ -107,20 +105,60 @@ export function createRecordedMessagesViewer(
     }
     return id;
   }
-  function trusted(action: UIActionContext | undefined, command: string) {
+  function trusted(command: string) {
     reconcile();
-    return (
-      !disposed &&
-      !closed &&
-      (command === "close" || command === "previous" || available()) &&
-      action !== undefined &&
-      (action.inputRoute === "keyboard" || action.inputRoute === "pointer") &&
-      action.commandId === `recordedMessages.${command}` &&
-      origins.some(
-        (origin) => origin.commandId === action.commandId && origin.nodeId === action.nodeId,
-      )
-    );
+    return !disposed && !closed && (command === "close" || command === "previous" || available());
   }
+  const actions: Record<string, ViewAction> = {
+    "recordedMessages.load": () => {
+      if (trusted("load")) void load();
+    },
+    "recordedMessages.next": () => {
+      if (
+        trusted("next") &&
+        result?.status === "available" &&
+        result.nextCursor &&
+        result.cursor &&
+        result.submissionId
+      )
+        void read(result.nextCursor, [...previous, result.cursor], result.submissionId);
+    },
+    "recordedMessages.previous": () => {
+      if (!trusted("previous")) return;
+      if (pending) {
+        revision++;
+        pending = false;
+        status = result
+          ? "Read cancelled; displayed saved page kept."
+          : "Read cancelled; Load to read saved text.";
+        refresh();
+        return;
+      }
+      if (previous.length && result?.submissionId)
+        void read(previous[previous.length - 1], previous.slice(0, -1), result.submissionId);
+    },
+    "recordedMessages.close": () => {
+      if (trusted("close")) close();
+    },
+    "recordedMessages.up": () => {
+      if (trusted("up")) move(-capacity);
+    },
+    "recordedMessages.down": () => {
+      if (trusted("down")) move(capacity);
+    },
+    "recordedMessages.scroll": (action) => {
+      if (!trusted("scroll")) return;
+      move(
+        action.inputRoute === "keyboard"
+          ? action.key === "up"
+            ? -1
+            : action.key === "down"
+              ? 1
+              : 0
+          : (action.pointer?.wheel?.deltaRow ?? action.pointer?.dy ?? 0),
+      );
+    },
+  };
   const source = createReactView({
     initialState: null,
     render: (_state, renderContext) => {
@@ -180,12 +218,7 @@ export function createRecordedMessagesViewer(
       const lines = paragraphs.flatMap((text) => wrapRows(text, columns - 1));
       lineCount = lines.length;
       line = Math.min(line, Math.max(0, lineCount - capacity));
-      // What this render offers: the controls a trusted action may come from.
-      const offered: { commandId: string; nodeId: string }[] = [];
-      origins = offered;
       const button = (action: string, label: string, disabled = false) => {
-        if (!disabled)
-          offered.push({ commandId: `recordedMessages.${action}`, nodeId: node(action) });
         return (
           <Button
             id={node(action)}
@@ -198,62 +231,63 @@ export function createRecordedMessagesViewer(
           </Button>
         );
       };
-      offered.push({ commandId: "recordedMessages.scroll", nodeId: scrollNode });
       return (
-        <Stack direction="column" gap={0} className="grow min-h-0">
-          <Text text="This admission's saved messages" style={rowStyle} />
-          <Text text="Read-only; not full history, request cut or resume." style={rowStyle} />
-          <Stack direction="row" gap={1}>
-            {button("load", "Load", !available() || pending)}
-            {button(
-              "previous",
-              "Back",
-              disposed || closed || (!pending && (!available() || previous.length === 0)),
-            )}
-            {button("next", "Next", !available() || pending || !result?.nextCursor)}
-            {button("close", "Close", disposed || closed)}
-          </Stack>
-          {renderTaskControls?.(columns)}
-          <Text text={status} style={rowStyle} />
-          <Stack direction="row" gap={1} style={rowStyle}>
-            {button("up", "Up", pending || capacity === 0 || line === 0)}
-            {button("down", "Down", pending || capacity === 0 || line + capacity >= lineCount)}
-          </Stack>
-          <Text
-            text={
-              placement
-                ? `Lines ${lineCount && capacity ? line + 1 : 0}–${capacity ? Math.min(lineCount, line + capacity) : 0} / ${lineCount}`
-                : `From line ${lineCount ? line + 1 : 0} / ${lineCount} · layout pending`
-            }
-            style={rowStyle}
-          />
-          <ScrollArea
-            followEnd={false}
-            id={scrollNode}
-            label="Saved message text lines"
-            bindings={[scrollBinding]}
-            scrollCommandId="recordedMessages.scroll"
-            style={{ layout: { height: { kind: "cells", value: bodyRows }, padding: 0 } }}
-          >
-            <RichText
-              label="Visible saved text"
-              columns={Math.max(1, columns - 1)}
-              wrap={false}
-              gap={0}
-              style={{ layout: { height: { kind: "cells", value: bodyRows }, padding: 0 } }}
-              partStyles={{ paragraph: { style: rowStyle } }}
-              blocks={[
-                ...Array.from({ length: leadingRows }, () => ({
-                  kind: "paragraph" as const,
-                  runs: [{ text: "" }],
-                })),
-                ...lines
-                  .slice(line, line + displayRows)
-                  .map((entry) => ({ kind: "paragraph" as const, runs: [{ text: entry }] })),
-              ]}
+        <OwnActions resolve={resolveFrom(actions)}>
+          <Stack direction="column" gap={0} className="grow min-h-0">
+            <Text text="This admission's saved messages" style={rowStyle} />
+            <Text text="Read-only; not full history, request cut or resume." style={rowStyle} />
+            <Stack direction="row" gap={1}>
+              {button("load", "Load", !available() || pending)}
+              {button(
+                "previous",
+                "Back",
+                disposed || closed || (!pending && (!available() || previous.length === 0)),
+              )}
+              {button("next", "Next", !available() || pending || !result?.nextCursor)}
+              {button("close", "Close", disposed || closed)}
+            </Stack>
+            {renderTaskControls?.(columns)}
+            <Text text={status} style={rowStyle} />
+            <Stack direction="row" gap={1} style={rowStyle}>
+              {button("up", "Up", pending || capacity === 0 || line === 0)}
+              {button("down", "Down", pending || capacity === 0 || line + capacity >= lineCount)}
+            </Stack>
+            <Text
+              text={
+                placement
+                  ? `Lines ${lineCount && capacity ? line + 1 : 0}–${capacity ? Math.min(lineCount, line + capacity) : 0} / ${lineCount}`
+                  : `From line ${lineCount ? line + 1 : 0} / ${lineCount} · layout pending`
+              }
+              style={rowStyle}
             />
-          </ScrollArea>
-        </Stack>
+            <ScrollArea
+              followEnd={false}
+              id={scrollNode}
+              label="Saved message text lines"
+              bindings={[scrollBinding]}
+              scrollCommandId="recordedMessages.scroll"
+              style={{ layout: { height: { kind: "cells", value: bodyRows }, padding: 0 } }}
+            >
+              <RichText
+                label="Visible saved text"
+                columns={Math.max(1, columns - 1)}
+                wrap={false}
+                gap={0}
+                style={{ layout: { height: { kind: "cells", value: bodyRows }, padding: 0 } }}
+                partStyles={{ paragraph: { style: rowStyle } }}
+                blocks={[
+                  ...Array.from({ length: leadingRows }, () => ({
+                    kind: "paragraph" as const,
+                    runs: [{ text: "" }],
+                  })),
+                  ...lines
+                    .slice(line, line + displayRows)
+                    .map((entry) => ({ kind: "paragraph" as const, runs: [{ text: entry }] })),
+                ]}
+              />
+            </ScrollArea>
+          </Stack>
+        </OwnActions>
       );
     },
   });
@@ -305,7 +339,6 @@ export function createRecordedMessagesViewer(
       } else {
         result = parsed;
         nodes.clear();
-        origins = [];
         previous = history;
         line = 0;
         status =
@@ -352,60 +385,6 @@ export function createRecordedMessagesViewer(
         reconcile();
         refresh();
       }
-    },
-    getActionOrigins: () => {
-      reconcile();
-      return origins;
-    },
-    actions: {
-      "recordedMessages.load": (action: UIActionContext) => {
-        if (trusted(action, "load")) void load();
-      },
-      "recordedMessages.next": (action: UIActionContext) => {
-        if (
-          trusted(action, "next") &&
-          result?.status === "available" &&
-          result.nextCursor &&
-          result.cursor &&
-          result.submissionId
-        )
-          void read(result.nextCursor, [...previous, result.cursor], result.submissionId);
-      },
-      "recordedMessages.previous": (action: UIActionContext) => {
-        if (!trusted(action, "previous")) return;
-        if (pending) {
-          revision++;
-          pending = false;
-          status = result
-            ? "Read cancelled; displayed saved page kept."
-            : "Read cancelled; Load to read saved text.";
-          refresh();
-          return;
-        }
-        if (previous.length && result?.submissionId)
-          void read(previous[previous.length - 1], previous.slice(0, -1), result.submissionId);
-      },
-      "recordedMessages.close": (action: UIActionContext) => {
-        if (trusted(action, "close")) close();
-      },
-      "recordedMessages.up": (action: UIActionContext) => {
-        if (trusted(action, "up")) move(-capacity);
-      },
-      "recordedMessages.down": (action: UIActionContext) => {
-        if (trusted(action, "down")) move(capacity);
-      },
-      "recordedMessages.scroll": (action: UIActionContext) => {
-        if (!trusted(action, "scroll")) return;
-        move(
-          action.inputRoute === "keyboard"
-            ? action.key === "up"
-              ? -1
-              : action.key === "down"
-                ? 1
-                : 0
-            : (action.pointer?.wheel?.deltaRow ?? action.pointer?.dy ?? 0),
-        );
-      },
     },
     dispose() {
       if (!disposed) {

@@ -63,7 +63,6 @@ export function createPluginApprovalView(
   });
   return {
     source,
-    actions: consent.actions,
     update(approval: PluginApproval | null) {
       target = approval;
       consent.update(approval, JSON.stringify(approval), false);

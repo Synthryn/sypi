@@ -11,7 +11,7 @@ import {
 } from "@sytui/react";
 import { TextInputController } from "sytui/ui";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-action.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { originalCaptureNote } from "./original-capture.ts";
@@ -105,7 +105,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
             <OwnedAction
               key={`${contextEpoch}:${command}`}
               commandId={`originals.${command}`}
-              handler={actions[`originals.${command}` as const]}
+              onAction={actions[`originals.${command}` as const]}
             />
           ))}
           <Dialog
@@ -399,7 +399,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
           <OwnedAction
             key={contextEpoch}
             commandId="originals.open"
-            handler={actions["originals.open"]}
+            onAction={actions["originals.open"]}
           />
           <Button
             id={node("open")}

@@ -31,6 +31,8 @@ import {
   type RecordedAdmissionSelection,
 } from "./recorded-admissions.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { listNavigation } from "../presentation/list-navigation.ts";
+import { OwnActions, resolveFrom } from "../presentation/owned-actions.tsx";
 import { createBulkSessionMetadata, type BulkSessionMetadataView } from "./bulk-metadata.tsx";
 
 type RecordedSessionPeer = Pick<
@@ -81,51 +83,6 @@ export interface RecordedLibraryState {
   readonly queries: Map<string, SessionCatalogQuery>;
   readonly pending: Map<string, RecordedLibraryPendingMetadata>;
 }
-export type RecordedLibraryAction = (action?: UIActionContext) => void | Promise<void>;
-export type RecordedLibraryCommand =
-  | "library.bulk"
-  | "library.refresh"
-  | "library.next"
-  | "library.previous"
-  | "library.close"
-  | "library.select"
-  | "library.preview"
-  | "library.messages"
-  | "library.admissions"
-  | "library.message-search"
-  | "library.session-filters"
-  | "library.scroll"
-  | "selection.previous"
-  | "selection.next"
-  | "selection.first"
-  | "selection.last"
-  | "recordedMessages.load"
-  | "recordedMessages.next"
-  | "recordedMessages.previous"
-  | "recordedMessages.close"
-  | "recordedMessages.up"
-  | "recordedMessages.down"
-  | "recordedMessages.scroll"
-  | "library.details"
-  | "library.metadata.save"
-  | "library.metadata.discard"
-  | "library.metadata.rebase"
-  | "library.metadata.pin"
-  | "library.metadata.archive"
-  | "library.metadata.reload"
-  | "library.metadata.back"
-  | "library.query.profile"
-  | "library.query.recovery"
-  | "library.query.view"
-  | "library.query.pinned"
-  | "library.query.order";
-export interface RecordedLibraryActions extends Readonly<
-  Record<RecordedLibraryCommand, RecordedLibraryAction>
-> {
-  readonly [command: string]: RecordedLibraryAction;
-  readonly "library.preview": () => void;
-  readonly "library.close": () => void;
-}
 
 export interface RecordedLibrarySelection {
   readonly query: SessionCatalogQuery;
@@ -134,7 +91,6 @@ export interface RecordedLibrarySelection {
 
 export interface RecordedSessionLibrary {
   readonly source: ReactView<null>;
-  readonly actions: RecordedLibraryActions;
   openSelection(selection: RecordedLibrarySelection): Promise<void>;
   updateContext(context: RecordedLibraryContext, peer: RecordedSessionPeer | undefined): void;
   dispose(): void;
@@ -144,7 +100,6 @@ type MetadataKind = (typeof metadataKinds)[number];
 interface MetadataTarget {
   readonly row: SessionCatalogRow;
   readonly context: RecordedLibraryContext;
-  readonly ids: Readonly<Record<MetadataKind, string>>;
   readonly draft: RecordedLibraryNameDraft | undefined;
 }
 const label = (identity: EventHistoryIdentity) =>
@@ -179,6 +134,7 @@ function displayLine(text: string, columns: number) {
   return { text: `${characters.slice(0, low).join("")}…`, truncated: true };
 }
 const rowStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+const nav = listNavigation("library.rows", "recorded identities");
 
 /** Execution remains read-only; user-owned catalogue preferences use separate CAS operations. */
 export function createRecordedSessionLibrary(
@@ -220,23 +176,19 @@ export function createRecordedSessionLibrary(
   let recordedReply: RecordedReplyState | undefined;
   let messages: ReturnType<typeof createRecordedMessagesViewer> | undefined;
   let unsubscribeMessages: (() => void) | undefined;
-  let entryId = allocateNodeId();
-  let entryOrigins: readonly string[] = [];
-  let admissionEntryId = allocateNodeId();
-  let admissionEntryOrigins: readonly string[] = [];
   let admissions: ReturnType<typeof createRecordedAdmissionBrowser> | undefined;
   let unsubscribeAdmissions: (() => void) | undefined;
   let selectedAdmission: RecordedAdmissionSelection | undefined;
   let messageSearch: ReturnType<typeof createRecordedMessageSearch> | undefined;
   let unsubscribeMessageSearch: (() => void) | undefined;
-  let searchEntryId = allocateNodeId();
-  let searchEntryOrigins: readonly string[] = [];
   let searchGeneration = 0;
   let sessionFilters: ReturnType<typeof createRecordedSessionFilters> | undefined;
   let unsubscribeSessionFilters: (() => void) | undefined;
-  let filtersEntryId = allocateNodeId();
-  let filtersEntryOrigins: readonly string[] = [];
   let filtersGeneration = 0;
+  let entryId = allocateNodeId();
+  let admissionEntryId = allocateNodeId();
+  let searchEntryId = allocateNodeId();
+  let filtersEntryId = allocateNodeId();
   function closeBulk() {
     bulkGeneration++;
     unsubscribeBulk?.();
@@ -246,10 +198,6 @@ export function createRecordedSessionLibrary(
     instance?.dispose();
     if (!disposed) source.invalidate();
   }
-  function forwardBulk(command: string, action: UIActionContext | undefined) {
-    if (!action || !bulk || disposed || closed) return;
-    return bulk.actions[command]?.(action);
-  }
   function closeSessionFilters() {
     filtersGeneration++;
     unsubscribeSessionFilters?.();
@@ -257,14 +205,8 @@ export function createRecordedSessionLibrary(
     const instance = sessionFilters;
     sessionFilters = undefined;
     filtersEntryId = allocateNodeId();
-    filtersEntryOrigins = [];
     instance?.dispose();
     if (!disposed) source.invalidate();
-  }
-  function forwardFilters(command: string, action: UIActionContext | undefined) {
-    if (!action) return;
-    if (!sessionFilters || disposed || closed) return;
-    sessionFilters.actions[command]?.(action);
   }
   function closeMessageSearch() {
     searchGeneration++;
@@ -273,14 +215,8 @@ export function createRecordedSessionLibrary(
     const instance = messageSearch;
     messageSearch = undefined;
     searchEntryId = allocateNodeId();
-    searchEntryOrigins = [];
     instance?.dispose();
     if (!disposed) source.invalidate();
-  }
-  function forwardSearch(command: string, action: UIActionContext | undefined) {
-    if (!action) return;
-    if (!messageSearch || disposed || closed) return;
-    messageSearch.actions[command]?.(action);
   }
   function closeAdmissions() {
     closeMessages();
@@ -290,7 +226,6 @@ export function createRecordedSessionLibrary(
     admissions = undefined;
     selectedAdmission = undefined;
     admissionEntryId = allocateNodeId();
-    admissionEntryOrigins = [];
     instance?.dispose();
     if (!disposed) source.invalidate();
   }
@@ -301,91 +236,8 @@ export function createRecordedSessionLibrary(
     messages = undefined;
     selectedAdmission = undefined;
     entryId = allocateNodeId();
-    entryOrigins = [];
     instance?.dispose();
     if (!disposed) source.invalidate();
-  }
-  function forwardMessages(
-    command: keyof ReturnType<typeof createRecordedMessagesViewer>["actions"],
-    action: UIActionContext | undefined,
-  ) {
-    if (!action) return;
-    if (sessionFilters) {
-      forwardFilters(command, action);
-      return;
-    }
-    if (messageSearch) {
-      forwardSearch(command, action);
-      return;
-    }
-    if (!messages || disposed || closed) return;
-    messages.actions[command](action);
-  }
-  function forwardAdmissions(command: string, action: UIActionContext | undefined) {
-    if (!action) return;
-    if (!admissions || messages || messageSearch || sessionFilters || disposed || closed) return;
-    admissions.actions[command]?.(action);
-  }
-  // Register the bounded row commands before any child render or host action-map copy.
-  const admissionActions: Record<string, RecordedLibraryAction> = {};
-  const filtersActions: Record<string, RecordedLibraryAction> = {};
-  for (const command of [
-    "apply",
-    "clear",
-    "previous",
-    "next",
-    "read",
-    "close",
-    "scroll",
-    "recovery.next",
-    "recovery.previous",
-    ...Array.from({ length: 32 }, (_, index) => `row.${index}`),
-  ]) {
-    const commandId = `recordedSessionFilters.${command}`;
-    filtersActions[commandId] = (action) => forwardFilters(commandId, action);
-  }
-  const searchActions: Record<string, RecordedLibraryAction> = {};
-  for (const command of [
-    "search",
-    "previous",
-    "next",
-    "read",
-    "close",
-    "scroll",
-    ...Array.from({ length: 8 }, (_, index) => `row.${index}`),
-  ]) {
-    const commandId = `recordedMessageSearch.${command}`;
-    searchActions[commandId] = (action) => forwardSearch(commandId, action);
-  }
-  for (const command of [
-    "refresh",
-    "previous",
-    "next",
-    "close",
-    "read",
-    "scroll",
-    ...Array.from({ length: 32 }, (_, index) => `row.${index}`),
-  ]) {
-    const commandId = `recordedAdmissions.${command}`;
-    admissionActions[commandId] = (action) => forwardAdmissions(commandId, action);
-  }
-  const bulkActions: Record<string, RecordedLibraryAction> = {};
-  for (const command of [
-    "select-page",
-    "clear",
-    "pin",
-    "unpin",
-    "archive",
-    "restore",
-    "readback",
-    "cancel",
-    "close",
-    "previous",
-    "next",
-    ...Array.from({ length: 32 }, (_, index) => `row.${index}`),
-  ]) {
-    const id = `bulkMetadata.${command}`;
-    bulkActions[id] = (action) => forwardBulk(id, action);
   }
   const filter = new TextInputController({ maxLength: 256 });
   filter.setValue(query.title);
@@ -435,21 +287,14 @@ export function createRecordedSessionLibrary(
       state.names.get(nameKey(metadataRow.identity))?.text ?? metadataRow.metadata.title ?? "",
     );
   }
-  function metadataTarget(
-    action: UIActionContext | undefined,
-    kind: MetadataKind,
-  ): MetadataTarget | undefined {
+  function metadataTarget(): MetadataTarget | undefined {
     const target = publishedMetadata;
     if (
-      !action ||
       !target ||
       bulk ||
       !metadataRow ||
       metadataBusy ||
       !available() ||
-      (action.inputRoute !== "keyboard" && action.inputRoute !== "pointer") ||
-      action.commandId !== `library.metadata.${kind}` ||
-      action.nodeId !== target.ids[kind] ||
       target.context.connectionId !== context.connectionId ||
       target.context.profileId !== context.profileId ||
       target.context.generation !== context.generation ||
@@ -474,11 +319,8 @@ export function createRecordedSessionLibrary(
       captured.generation === context.generation
     );
   }
-  async function changeMetadata(
-    action: UIActionContext | undefined,
-    kind: "save" | "pin" | "archive",
-  ) {
-    const target = metadataTarget(action, kind);
+  async function changeMetadata(kind: "save" | "pin" | "archive") {
+    const target = metadataTarget();
     const requestPeer = peer;
     if (!target || !requestPeer?.updateSessionMetadata || metadataMissing) return;
     const key = nameKey(target.row.identity);
@@ -542,8 +384,8 @@ export function createRecordedSessionLibrary(
       }
     }
   }
-  async function readMetadata(action: UIActionContext | undefined) {
-    const target = metadataTarget(action, "reload");
+  async function readMetadata() {
+    const target = metadataTarget();
     const requestPeer = peer;
     if (!target || !requestPeer?.getSessionMetadata) return;
     const key = nameKey(target.row.identity);
@@ -574,6 +416,9 @@ export function createRecordedSessionLibrary(
       }
     }
   }
+  const own = (tree: ReactNode) => (
+    <OwnActions resolve={resolveFrom(library.actions)}>{tree}</OwnActions>
+  );
   const source = createReactView({
     initialState: null,
     controllers: { filter, selection, nameInput },
@@ -605,10 +450,10 @@ export function createRecordedSessionLibrary(
             },
           };
         }
-        publishedMetadata = { row, context: { ...context }, ids: metadataControls.ids, draft };
+        publishedMetadata = { row, context: { ...context }, draft };
         const blocked = metadataBusy || metadataMissing || state.pending.has(key) || !available();
         const stale = draft !== undefined && draft.baseline.revision !== row.metadata.revision;
-        return (
+        return own(
           <Stack direction="column" gap={0} className="grow min-h-0">
             <Text text="Session details" className="bold" style={rowStyle} />
             <Text
@@ -707,7 +552,7 @@ export function createRecordedSessionLibrary(
                 Close
               </Button>
             </Stack>
-          </Stack>
+          </Stack>,
         );
       }
       publishedMetadata = undefined;
@@ -792,11 +637,7 @@ export function createRecordedSessionLibrary(
         Math.min(32, rows - fixedRows - excerptLines.length - Number(excerptTruncated)),
       );
       if (rows < 10) {
-        entryOrigins = [];
-        admissionEntryOrigins = [];
-        searchEntryOrigins = [];
-        filtersEntryOrigins = [];
-        return (
+        return own(
           <Stack direction="column" gap={0} className="grow min-h-0">
             <Text text="Recorded session identities" className="bold" style={rowStyle} />
             <Text
@@ -806,7 +647,7 @@ export function createRecordedSessionLibrary(
             <Button label="Close" commandId="library.close" style={rowStyle}>
               Close
             </Button>
-          </Stack>
+          </Stack>,
         );
       }
       const readButton = (
@@ -846,13 +687,7 @@ export function createRecordedSessionLibrary(
           {columns < 80 ? "Filters" : "Filter recorded sessions"}
         </Button>
       );
-      // The entry buttons this render offers are the only trusted origins of their commands.
-      entryOrigins = hasSelection ? [entryId] : [];
-      admissionEntryOrigins = hasSelection ? [admissionEntryId] : [];
-      const searchable = !disposed && !closed && context.connected;
-      searchEntryOrigins = searchable ? [searchEntryId] : [];
-      filtersEntryOrigins = searchable ? [filtersEntryId] : [];
-      return (
+      return own(
         <Stack direction="column" gap={0} className="grow min-h-0">
           {columns < 60 ? (
             // Narrow terminals keep both entry buttons visible below the title.
@@ -1210,7 +1045,8 @@ export function createRecordedSessionLibrary(
                 label="Recorded identities"
                 controller={selection}
                 maxVisibleItems={maxVisibleItems}
-                scrollCommandId="library.scroll"
+                scrollCommandId={nav.scrollCommandId}
+                bindings={[...nav.bindings, nav.scrollBinding]}
                 items={visible().map(({ id, row }) => ({
                   id,
                   label: titleLabel(row),
@@ -1229,7 +1065,7 @@ export function createRecordedSessionLibrary(
               ) : null}
             </>
           ) : null}
-        </Stack>
+        </Stack>,
       );
     },
   });
@@ -1264,7 +1100,6 @@ export function createRecordedSessionLibrary(
   function clearPreview() {
     closeAdmissions();
     entryId = allocateNodeId();
-    entryOrigins = [];
     previewRevision++;
     recordedReply = undefined;
   }
@@ -1403,29 +1238,7 @@ export function createRecordedSessionLibrary(
     updateRows();
     return read(undefined, []);
   }
-  function navigate(action: UIActionContext | undefined, commandId: string) {
-    if (!action) return;
-    if (bulk) {
-      void forwardBulk(commandId, action);
-      return;
-    }
-    if (sessionFilters) {
-      forwardFilters(commandId, action);
-      return;
-    }
-    if (messageSearch) {
-      forwardSearch(commandId, action);
-      return;
-    }
-    if (admissions) {
-      forwardAdmissions(commandId, action);
-      return;
-    }
-    if (!available() || loading || messages) return;
-    dispatchControllerAction(selection, action, { commandId });
-    source.invalidate();
-  }
-  return {
+  const library = {
     source,
     async openSelection(requested: RecordedLibrarySelection): Promise<void> {
       if (
@@ -1473,7 +1286,6 @@ export function createRecordedSessionLibrary(
       source.invalidate();
     },
     actions: {
-      ...bulkActions,
       "library.bulk": () => {
         const requestPeer = peer;
         if (
@@ -1524,19 +1336,19 @@ export function createRecordedSessionLibrary(
         loadName();
         source.invalidate();
       },
-      "library.metadata.save": (action) => changeMetadata(action, "save"),
-      "library.metadata.pin": (action) => changeMetadata(action, "pin"),
-      "library.metadata.archive": (action) => changeMetadata(action, "archive"),
-      "library.metadata.reload": (action) => readMetadata(action),
-      "library.metadata.discard": (action) => {
-        const target = metadataTarget(action, "discard");
+      "library.metadata.save": () => changeMetadata("save"),
+      "library.metadata.pin": () => changeMetadata("pin"),
+      "library.metadata.archive": () => changeMetadata("archive"),
+      "library.metadata.reload": () => readMetadata(),
+      "library.metadata.discard": () => {
+        const target = metadataTarget();
         if (!target) return;
         state.names.delete(nameKey(target.row.identity));
         loadName();
         source.invalidate();
       },
-      "library.metadata.rebase": (action) => {
-        const target = metadataTarget(action, "rebase");
+      "library.metadata.rebase": () => {
+        const target = metadataTarget();
         if (!target?.draft || state.pending.has(nameKey(target.row.identity))) return;
         state.names.set(nameKey(target.row.identity), {
           text: target.draft.text,
@@ -1572,10 +1384,7 @@ export function createRecordedSessionLibrary(
       "library.query.pinned": () => changeQuery({ ...query, pinnedOnly: !query.pinnedOnly }),
       "library.query.order": () =>
         changeQuery({ ...query, order: query.order === "recent" ? "title" : "recent" }),
-      ...admissionActions,
-      ...searchActions,
-      ...filtersActions,
-      "library.session-filters": (action: UIActionContext | undefined) => {
+      "library.session-filters": () => {
         if (
           bulk ||
           disposed ||
@@ -1584,11 +1393,7 @@ export function createRecordedSessionLibrary(
           sessionFilters ||
           messageSearch ||
           messages ||
-          admissions ||
-          !action ||
-          action.commandId !== "library.session-filters" ||
-          (action.inputRoute !== "keyboard" && action.inputRoute !== "pointer") ||
-          !filtersEntryOrigins.includes(action.nodeId)
+          admissions
         )
           return;
         const captured = { ...context };
@@ -1614,7 +1419,7 @@ export function createRecordedSessionLibrary(
         unsubscribeSessionFilters = instance.source.subscribe(() => source.invalidate());
         source.invalidate();
       },
-      "library.message-search": (action: UIActionContext | undefined) => {
+      "library.message-search": () => {
         if (
           bulk ||
           disposed ||
@@ -1623,11 +1428,7 @@ export function createRecordedSessionLibrary(
           messageSearch ||
           sessionFilters ||
           messages ||
-          admissions ||
-          !action ||
-          action.commandId !== "library.message-search" ||
-          (action.inputRoute !== "keyboard" && action.inputRoute !== "pointer") ||
-          !searchEntryOrigins.includes(action.nodeId)
+          admissions
         )
           return;
         const captured = { ...context };
@@ -1653,7 +1454,7 @@ export function createRecordedSessionLibrary(
         unsubscribeMessageSearch = instance.source.subscribe(() => source.invalidate());
         source.invalidate();
       },
-      "library.admissions": (action: UIActionContext | undefined) => {
+      "library.admissions": () => {
         if (
           bulk ||
           !available() ||
@@ -1662,11 +1463,7 @@ export function createRecordedSessionLibrary(
           messageSearch ||
           sessionFilters ||
           admissions ||
-          !selected ||
-          !action ||
-          action.commandId !== "library.admissions" ||
-          (action.inputRoute !== "keyboard" && action.inputRoute !== "pointer") ||
-          !admissionEntryOrigins.includes(action.nodeId)
+          !selected
         )
           return;
         const identity = { ...selected };
@@ -1715,7 +1512,7 @@ export function createRecordedSessionLibrary(
         unsubscribeAdmissions = admissions.source.subscribe(() => source.invalidate());
         source.invalidate();
       },
-      "library.messages": (action: UIActionContext | undefined) => {
+      "library.messages": () => {
         if (
           bulk ||
           !available() ||
@@ -1724,11 +1521,7 @@ export function createRecordedSessionLibrary(
           messages ||
           messageSearch ||
           sessionFilters ||
-          admissions ||
-          !action ||
-          action.commandId !== "library.messages" ||
-          (action.inputRoute !== "keyboard" && action.inputRoute !== "pointer") ||
-          !entryOrigins.includes(action.nodeId)
+          admissions
         )
           return;
         const identity = { ...selected };
@@ -1745,31 +1538,19 @@ export function createRecordedSessionLibrary(
         unsubscribeMessages = messages.source.subscribe(() => source.invalidate());
         source.invalidate();
       },
-      "recordedMessages.load": (action: UIActionContext | undefined) =>
-        forwardMessages("recordedMessages.load", action),
-      "recordedMessages.next": (action: UIActionContext | undefined) =>
-        forwardMessages("recordedMessages.next", action),
-      "recordedMessages.previous": (action: UIActionContext | undefined) =>
-        forwardMessages("recordedMessages.previous", action),
-      "recordedMessages.close": (action: UIActionContext | undefined) =>
-        forwardMessages("recordedMessages.close", action),
-      "recordedMessages.up": (action: UIActionContext | undefined) =>
-        forwardMessages("recordedMessages.up", action),
-      "recordedMessages.down": (action: UIActionContext | undefined) =>
-        forwardMessages("recordedMessages.down", action),
-      "recordedMessages.scroll": (action: UIActionContext | undefined) =>
-        forwardMessages("recordedMessages.scroll", action),
-      "selection.previous": (action: UIActionContext | undefined) =>
-        navigate(action, "selection.previous"),
-      "selection.next": (action: UIActionContext | undefined) => navigate(action, "selection.next"),
-      "selection.first": (action: UIActionContext | undefined) =>
-        navigate(action, "selection.first"),
-      "selection.last": (action: UIActionContext | undefined) => navigate(action, "selection.last"),
-      "library.scroll": (action: UIActionContext | undefined) => {
-        if (!action) return;
-        const delta = action.pointer?.deltaRow ?? action.pointer?.dy ?? 0;
-        if (delta !== 0) navigate(action, delta > 0 ? "selection.next" : "selection.previous");
-      },
+      ...nav.handlers(
+        selection,
+        () =>
+          available() &&
+          !loading &&
+          !metadataRow &&
+          !bulk &&
+          !messages &&
+          !admissions &&
+          !messageSearch &&
+          !sessionFilters,
+        () => source.invalidate(),
+      ),
       "library.refresh": () => read(undefined, []),
       "library.next": () =>
         page?.nextCursor ? read(page.nextCursor, [...previous, cursor]) : Promise.resolve(),
@@ -1777,10 +1558,9 @@ export function createRecordedSessionLibrary(
         previous.length
           ? read(previous[previous.length - 1], previous.slice(0, -1))
           : Promise.resolve(),
-      "library.select": (action: UIActionContext | undefined) => {
+      "library.select": (action: UIActionContext) => {
         if (
           bulk ||
-          !action ||
           !available() ||
           loading ||
           messages ||
@@ -1833,4 +1613,5 @@ export function createRecordedSessionLibrary(
       selection.dispose();
     },
   };
+  return library;
 }

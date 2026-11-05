@@ -11,7 +11,7 @@ import {
 } from "@sytui/react";
 import { createActionBinding } from "sytui/ui";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-action.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import type { PluginRequestImpact } from "../../../../packages/runtime/src/plugins/request-impact.ts";
 import type {
   PluginRegistryInspection,
@@ -206,10 +206,10 @@ export function createInstallationImpactView(
               <OwnedAction
                 commandId="installation-impact.refresh"
                 key={refreshId}
-                handler={refresh}
+                onAction={refresh}
               />
-              <OwnedAction commandId="installation-impact.close" handler={closeInspection} />
-              <OwnedAction commandId="installation-impact.scroll" handler={scroll} />
+              <OwnedAction commandId="installation-impact.close" onAction={closeInspection} />
+              <OwnedAction commandId="installation-impact.scroll" onAction={scroll} />
             </>
           )}
           <Panel

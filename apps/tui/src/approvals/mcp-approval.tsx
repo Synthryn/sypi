@@ -63,7 +63,6 @@ export function createMcpApprovalView(
   });
   return {
     source,
-    actions: consent.actions,
     update(approval: McpApproval | null) {
       target = approval;
       consent.update(approval, JSON.stringify(approval), false);

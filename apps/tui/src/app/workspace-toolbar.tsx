@@ -1,6 +1,6 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Stack, Text, type UIActionHandler } from "@sytui/react";
-import { ActionOwner } from "../presentation/action-owner.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import { cx, type ButtonProps, type TextProps, type UIActionBinding } from "sytui/ui";
 import { Fragment, type ReactElement } from "react";
@@ -285,7 +285,7 @@ export function WorkspaceToolbar({ view }: { view: WorkspaceToolbarView }): Reac
       bindings={view.bindings}
     >
       {Object.entries(view.actions ?? {}).map(([commandId, handler]) => (
-        <ActionOwner key={commandId} commandId={commandId} handler={handler} />
+        <OwnedAction key={commandId} commandId={commandId} onAction={handler} />
       ))}
       {view.rows.map((row, index) => (
         <Stack

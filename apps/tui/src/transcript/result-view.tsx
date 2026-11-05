@@ -1,7 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Dialog, Diff, Stack, Text } from "@sytui/react";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-action.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
@@ -82,7 +82,7 @@ export function createResultView(
       return (
         <>
           {Object.entries(actions).map(([commandId, handler]) => (
-            <OwnedAction key={`${revision}:${commandId}`} commandId={commandId} handler={handler} />
+            <OwnedAction key={`${revision}:${commandId}`} commandId={commandId} onAction={handler} />
           ))}
           <Dialog
             label="Tool result"

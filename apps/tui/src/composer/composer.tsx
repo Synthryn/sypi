@@ -1,7 +1,7 @@
 /** @jsxImportSource @sytui/react */
 
 import { Button, Editor, Stack, Text } from "@sytui/react";
-import { createControlledReactView } from "../presentation/react-bridge.tsx";
+import { createReactView } from "../presentation/react-bridge.tsx";
 import { createComposerState, type MultilineComposerOptions } from "./state.ts";
 export type { MultilineComposerOptions } from "./state.ts";
 
@@ -9,10 +9,10 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
   const model = createComposerState(options);
   let disposed = false;
 
-  const source = createControlledReactView({
+  const source = createReactView({
     initialState: 0,
     controllers: { draft: options.controller },
-    render: (_revision) => {
+    render: () => {
       const { state, idleSubmitHint, characterCount, largeDraft, expanded, height, submitKey } =
         model.read();
       if (largeDraft && !expanded) {

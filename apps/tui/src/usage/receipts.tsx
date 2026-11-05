@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { Button, Dialog, Panel, RichText, Stack, Text, type UIActionContext } from "@sytui/react";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-action.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { UsageReadback } from "../../../../packages/runtime/src/usage/reported.ts";
@@ -187,7 +187,7 @@ export function createSavedUsageView(
             <OwnedAction
               key={`${generation}:${commandId}`}
               commandId={commandId}
-              handler={async (input) => {
+              onAction={async (input) => {
                 try {
                   await handler(input);
                 } catch {

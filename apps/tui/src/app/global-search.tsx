@@ -21,7 +21,7 @@ import {
 } from "sytui/ui";
 import type { UIActionBinding } from "@sytui/jsx";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-action.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import type { ProfileEditorPeer } from "../profiles/editor.tsx";
 import {
@@ -574,7 +574,7 @@ export function createGlobalSearch(options: {
           {["global-search.open", ...mounted].map((commandId) => {
             const handler = actions[commandId];
             return handler ? (
-              <OwnedAction key={commandId} commandId={commandId} handler={handler} />
+              <OwnedAction key={commandId} commandId={commandId} onAction={handler} />
             ) : null;
           })}
           {options.invokerId ? null : (
