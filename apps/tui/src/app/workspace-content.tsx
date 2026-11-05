@@ -104,7 +104,7 @@ function Destination({
   if (content.kind === "profiles") {
     // One tree shape: a notice appearing must not remount the editor and retire its owner.
     // The editor is sized to the rows its viewport has, so the notice's rows come off it.
-    const noticeRows = content.notice
+    const noticeHeight = content.notice
       ? Math.ceil(content.notice.length / Math.max(1, viewport.columns)) + 1
       : 0;
     return (

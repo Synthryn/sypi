@@ -424,7 +424,7 @@ void test(
         frame.viewport.columns >= 100
           ? frame.renderContent({
               ...frame.viewport,
-              rows: frame.viewport.rows - frame.toolbarRows,
+              rows: frame.viewport.rows - (frame.toolbarRows ?? 0),
             })
           : createElement(Text<{ text: string }>, { text: "Content hidden" }),
       );
