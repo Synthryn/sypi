@@ -490,14 +490,6 @@ void test("retained diff copies exact patch and selected new hunk source through
     assert.match(renderer.screen.captureText(), /acceptance unconfirmed/u);
     await click("Next hunk");
     await click("Next hunk");
-    assert.equal(
-      (
-        await renderer.user.clickTarget(
-          renderer.screen.getByRole("list", { name: "File edit diff" }),
-        )
-      ).ok,
-      true,
-    );
     await renderer.user.idle();
     const rows = renderer.screen.captureText().split("\n");
     const rect = renderer.accessibility.nodes

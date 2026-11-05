@@ -91,6 +91,10 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       revision++;
       contextEpoch++;
       ids.clear();
+      // A host render can reconcile; the memoized view only learns of it through its own source.
+      queueMicrotask(() => {
+        if (!disposed) source.invalidate();
+      });
     }
   }
   const source = createReactView({

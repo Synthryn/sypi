@@ -527,12 +527,12 @@ await test("user edits scoped MCP preferences without activating or granting ser
       editor.reopen();
       const afterReopenReads = reads;
       releaseOld(beforeReopenSettings);
-      await oldRead;
+      await dispatchRefused(() => oldRead);
       pending = undefined;
       await renderer.user.idle();
       assert.equal(reads, afterReopenReads);
       assert.ok(!renderer.screen.captureText().includes("Preferences loaded"));
-      await secondClose();
+      await dispatchRefused(secondClose);
       assert.equal(closed, 2);
       await action("mcp.refresh");
       assert.deepEqual(await peer.getMcpSettings(profileId), beforeReopenSettings);
@@ -606,10 +606,10 @@ await test("user edits scoped MCP preferences without activating or granting ser
       disposedEditor.dispose();
       const beforeReply = disposedNotifications;
       releaseDisposed(await peer.getMcpSettings(profileId));
-      await inFlight;
+      await dispatchRefused(() => inFlight);
       disposedEditor.invalidate();
       disposedEditor.reopen();
-      await disposedClose();
+      await dispatchRefused(disposedClose);
       assert.equal(disposedNotifications, beforeReply);
       assert.equal(closed, 4);
     } finally {

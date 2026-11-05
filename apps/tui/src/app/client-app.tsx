@@ -936,6 +936,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let commandModeRequest = 0;
   const grantRevocationRequests = new Map<string, number>();
   let commandRecoveryTarget: CommandRecoveryTarget | undefined;
+  let refreshingMcpView = false;
   let refreshingCommandView = false;
   let lastCommandApprovalViewKey: string | undefined;
   let activeStop = options.initialStopTarget;
@@ -3020,6 +3021,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (mcpSettingsOpen && mcpIdentity !== mcpSettingsIdentity) {
       mcpSettingsGeneration++;
       replaceMcpSettingsOwner();
+    }
+    // The editor's memoized view only re-reads the task controls (stop status) when told.
+    if (mcpSettingsOpen && mcpSettings && !refreshingMcpView) {
+      refreshingMcpView = true;
+      try {
+        mcpSettings.invalidate();
+      } finally {
+        refreshingMcpView = false;
+      }
     }
     reconcileAdmissionPreview();
     recordedLibrary?.updateContext(recordedLibraryContext(), options.profilePeer);

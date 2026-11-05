@@ -21,10 +21,12 @@ import {
 } from "../../../../packages/runtime/src/mcp/settings.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import {
+  detached,
   dispatchRefused,
   liveCommandId,
   mountedAction,
   renderNodeSpied,
+  type HandlerWrap,
   type SpiedRender,
 } from "../../../../tests/helpers/action-spy.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
@@ -152,17 +154,22 @@ function capture(profileId = "work", sessionId = `session-${profileId}`, generat
   return { snapshot, frame, stop };
 }
 
-function fixture(mode: "full" | "minimal", configured = true) {
+function fixture(mode: "full" | "minimal", configured = true, wrap?: HandlerWrap) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-mcp-host-")));
   try {
-    return createFixture(root, mode, configured);
+    return createFixture(root, mode, configured, wrap);
   } catch (error) {
     rmSync(root, { recursive: true, force: true });
     throw error;
   }
 }
 
-function createFixture(root: string, mode: "full" | "minimal", configured: boolean) {
+function createFixture(
+  root: string,
+  mode: "full" | "minimal",
+  configured: boolean,
+  wrap?: HandlerWrap,
+) {
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   const stateDirectory = join(root, "state");
@@ -320,10 +327,14 @@ function createFixture(root: string, mode: "full" | "minimal", configured: boole
   });
   let spied: SpiedRender;
   try {
-    spied = renderNodeSpied(createElement(workspace.Frame), {
-      viewport: { columns: 140, rows: 56 },
-      actions: workspace.actions,
-    });
+    spied = renderNodeSpied(
+      createElement(workspace.Frame),
+      {
+        viewport: { columns: 140, rows: 56 },
+        actions: workspace.actions,
+      },
+      wrap,
+    );
   } catch (error) {
     workspace.dispose();
     throw error;
@@ -470,7 +481,7 @@ function createFixture(root: string, mode: "full" | "minimal", configured: boole
 
 void test("workspace MCP preferences preserve active work without activating servers", async () => {
   for (const mode of ["full", "minimal"] as const) {
-    const current = fixture(mode);
+    const current = fixture(mode, true, detached("mcp.refresh"));
     const { renderer, workspace } = current;
     const admitted = structuredClone(current.initial.stop);
     const keyboard = mode === "minimal";
@@ -615,7 +626,7 @@ void test("workspace MCP preferences preserve active work without activating ser
 
 void test("workspace MCP preferences fence stale identity and pending replies", async () => {
   for (const transition of ["profile", "session", "generation", "disconnect"] as const) {
-    const current = fixture("minimal");
+    const current = fixture("minimal", true, detached("mcp.refresh"));
     try {
       await current.idle();
       await current.open(true);
@@ -709,7 +720,7 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
     }
   }
 
-  const current = fixture("full");
+  const current = fixture("full", true, detached("mcp.save"));
   try {
     await current.idle();
     await current.open();
@@ -731,6 +742,7 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
       undefined,
       replacement.stop,
     );
+    await current.idle();
     await current.click("button", "Stop current task");
     assert.deepEqual(current.stops, [
       [replacement.stop.identity, replacement.stop.submissionId, replacement.stop.execution],

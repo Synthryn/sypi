@@ -1984,6 +1984,7 @@ export function createProfileEditor(
       ?.commit.geometry?.placements.find(
         (candidate) => candidate.node === profileActionId("profile.settings.context.scroll"),
       );
+    // A render outside a frame reads stale geometry; keep the movement for the frame's render.
     if (contextPlacement) {
       contextScrollRow = Math.max(
         0,
@@ -1992,8 +1993,8 @@ export function createProfileEditor(
           contextScrollRow + contextScrollDelta,
         ),
       );
+      contextScrollDelta = 0;
     }
-    contextScrollDelta = 0;
     const sectionsPlacement = scrollPlacement(context, profileActionId("profile.sections.scroll"));
     // Movement starts from the applied offset, which a shrunken section may have clamped.
     if (sectionsPlacement)
