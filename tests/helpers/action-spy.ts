@@ -1,3 +1,5 @@
+import { createRoot, type ReactRoot } from "@sytui/react";
+import { UIActionRegistry, type UIActionContext, type UIActionHandler } from "@sytui/jsx";
 import {
   testRender,
   type ComponentTestRenderer,
