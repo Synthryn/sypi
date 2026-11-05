@@ -22,6 +22,7 @@ import {
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import {
   dispatchRefused,
+  liveCommandId,
   mountedAction,
   renderNodeSpied,
   type SpiedRender,
@@ -389,12 +390,13 @@ function createFixture(root: string, mode: "full" | "minimal", configured: boole
     assertPaintedControl(renderer, "button", "Stop current task");
   }
   function origin(commandId: string): UIActionContext {
+    const liveId = liveCommandId(registry, commandId);
     const target = renderer.output.interaction.commandTargets.find(
-      (item) => item.semanticCommandId === commandId,
+      (item) => item.semanticCommandId === liveId,
     );
     assert.ok(target);
     return {
-      commandId,
+      commandId: liveId,
       actionId: String(target.actionId),
       nodeId: String(target.nodeId),
       inputRoute: "pointer",
@@ -547,9 +549,10 @@ void test("workspace MCP preferences preserve active work without activating ser
       await renderer.screen.waitForText(/inheritance restored/u);
       assert.equal(current.effective().servers["inert"]?.definition.enabled, true);
       current.hold("client.mcp.settings.get");
-      await activate("Refresh");
-      const pendingRead = current.request();
+      // The click stays pending on the held read; Stop must still work meanwhile.
+      void activate("Refresh");
       await renderer.screen.waitForText(/Loading preferences/u);
+      const pendingRead = current.request();
       await activate("Stop current task");
       const stop = admitted;
       assert.deepEqual(current.stops, [[stop.identity, stop.submissionId, stop.execution]]);
@@ -643,7 +646,8 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
         }
       }
       current.hold("client.mcp.settings.get");
-      await current.click("button", "Refresh");
+      void current.click("button", "Refresh");
+      await current.renderer.screen.waitForText(/Loading preferences/u);
       const pendingRead = current.request();
       const beforeTransition = current.rpc.length;
       if (transition === "disconnect") current.workspace.disconnect();

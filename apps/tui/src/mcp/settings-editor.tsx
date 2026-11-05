@@ -7,7 +7,12 @@ import {
   type ReactView,
   type TaskControls,
 } from "../presentation/react-bridge.tsx";
-import { OwnActions, OwnedAction } from "../presentation/owned-actions.tsx";
+import {
+  OwnActions,
+  OwnedAction,
+  boundCommand,
+  resolveBound,
+} from "../presentation/owned-actions.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
@@ -285,6 +290,8 @@ export function createMcpSettingsEditor(options: {
     controllers: { serverId, selection, promptCommands },
     render: (_state, context) => {
       reconcile();
+      const bound = (commandId: string) => boundCommand(commandId, openEpoch);
+      const owned = resolveBound(actions, openEpoch);
       if (contextView) return <contextView.source.Component />;
       const selected = settings?.servers[serverId.snapshot.value];
       const canSave =
@@ -321,8 +328,8 @@ export function createMcpSettingsEditor(options: {
         source.invalidate();
       });
       const items = rows().map((item) => {
-        const commandId = `mcp.server.${item.id}`;
-        actions[commandId] = bindAction((action) => {
+        const commandId = bound(`mcp.server.${item.id}`);
+        actions[`mcp.server.${item.id}`] = bindAction((action) => {
           if (!action || !available() || busy || settings !== visibleSettings) return;
           const result = dispatchControllerAction(selection, action, {
             commandId: "selection.select",
@@ -333,11 +340,7 @@ export function createMcpSettingsEditor(options: {
         return { ...item, commandId, disabled: !available() || busy };
       });
       return (
-        <OwnActions
-          resolve={(commandId) =>
-            Object.hasOwn(actions, commandId) ? actions[commandId] : undefined
-          }
-        >
+        <OwnActions resolve={owned}>
           {SELECTION_COMMANDS.map((command) => (
             <OwnedAction
               key={command}
@@ -355,7 +358,7 @@ export function createMcpSettingsEditor(options: {
             partStyles={{ close: { style: controlStyle } }}
             invokerId={options.invokerId}
             dismissible
-            closeCommandId="mcp.close"
+            closeCommandId={bound("mcp.close")}
             closeLabel="Close"
             closeId={controlIds.close}
           >
@@ -378,7 +381,7 @@ export function createMcpSettingsEditor(options: {
                   <Button
                     id={controlIds.connect}
                     label="Connect"
-                    commandId="mcp.connect"
+                    commandId={bound("mcp.connect")}
                     disabled={!available() || busy || selected?.definition.enabled !== true}
                     style={controlStyle}
                   >
@@ -387,7 +390,7 @@ export function createMcpSettingsEditor(options: {
                   <Button
                     id={controlIds.disconnect}
                     label="Disconnect"
-                    commandId="mcp.disconnect"
+                    commandId={bound("mcp.disconnect")}
                     disabled={!available() || !selected}
                     style={controlStyle}
                   >
@@ -396,7 +399,7 @@ export function createMcpSettingsEditor(options: {
                   <Button
                     id={controlIds.refreshTools}
                     label="Refresh tools"
-                    commandId="mcp.refresh-tools"
+                    commandId={bound("mcp.refresh-tools")}
                     disabled={!available() || busy || selected?.definition.enabled !== true}
                     style={controlStyle}
                   >
@@ -405,7 +408,7 @@ export function createMcpSettingsEditor(options: {
                   <Button
                     id={controlIds.contexts}
                     label="Browse contexts"
-                    commandId="mcp.contexts"
+                    commandId={bound("mcp.contexts")}
                     disabled={
                       !available() ||
                       busy ||
@@ -424,7 +427,7 @@ export function createMcpSettingsEditor(options: {
                 <Button
                   id={controlIds.refresh}
                   label="Refresh"
-                  commandId="mcp.refresh"
+                  commandId={bound("mcp.refresh")}
                   disabled={!available() || busy}
                   style={{ layout: { ...controlStyle.layout, width: { kind: "cells", value: 9 } } }}
                 >
@@ -520,7 +523,7 @@ export function createMcpSettingsEditor(options: {
                     <Button
                       id={controlIds.saveToken}
                       label="Save token"
-                      commandId="mcp.token.save"
+                      commandId={bound("mcp.token.save")}
                       disabled={!available() || busy || bearerToken.snapshot.value.length === 0}
                       style={controlStyle}
                     >
@@ -529,7 +532,7 @@ export function createMcpSettingsEditor(options: {
                     <Button
                       id={controlIds.removeToken}
                       label="Remove token"
-                      commandId="mcp.token.remove"
+                      commandId={bound("mcp.token.remove")}
                       disabled={!available() || busy}
                       style={controlStyle}
                     >
@@ -569,7 +572,7 @@ export function createMcpSettingsEditor(options: {
                     key={value}
                     id={scopeIds[value]}
                     label={`Scope ${value}`}
-                    commandId={`mcp.scope.${value}`}
+                    commandId={bound(`mcp.scope.${value}`)}
                     disabled={!available() || busy}
                     style={controlStyle}
                   >
@@ -579,7 +582,7 @@ export function createMcpSettingsEditor(options: {
                 <Button
                   id={controlIds.protocol}
                   label={`Protocol: ${selectedProtocol}`}
-                  commandId="mcp.protocol"
+                  commandId={bound("mcp.protocol")}
                   disabled={!canSave}
                   style={controlStyle}
                 >
@@ -590,7 +593,7 @@ export function createMcpSettingsEditor(options: {
                 <Button
                   id={controlIds.enable}
                   label="Enable preference"
-                  commandId="mcp.enable"
+                  commandId={bound("mcp.enable")}
                   disabled={!available() || busy}
                   style={controlStyle}
                 >
@@ -599,7 +602,7 @@ export function createMcpSettingsEditor(options: {
                 <Button
                   id={controlIds.disable}
                   label="Disable preference"
-                  commandId="mcp.disable"
+                  commandId={bound("mcp.disable")}
                   disabled={!available() || busy}
                   style={controlStyle}
                 >
@@ -608,7 +611,7 @@ export function createMcpSettingsEditor(options: {
                 <Button
                   id={controlIds.save}
                   label="Save"
-                  commandId="mcp.save"
+                  commandId={bound("mcp.save")}
                   disabled={!canSave}
                   style={controlStyle}
                 >
@@ -617,7 +620,7 @@ export function createMcpSettingsEditor(options: {
                 <Button
                   id={controlIds.clear}
                   label="Clear override"
-                  commandId="mcp.clear"
+                  commandId={bound("mcp.clear")}
                   disabled={!canClear}
                   style={controlStyle}
                 >

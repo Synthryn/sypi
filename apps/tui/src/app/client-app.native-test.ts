@@ -1280,6 +1280,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
     try {
       const lateSubmit = mountedAction(registry, "message.submit");
       assert.equal(renderer.dispose().ok, true);
+      workspace.dispose();
       const lateSnapshot = workspace.session.snapshot;
       assert.ok(lateSnapshot);
       assert.equal(

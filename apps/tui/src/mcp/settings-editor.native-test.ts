@@ -6,7 +6,9 @@ import test from "node:test";
 import type { testRender } from "@sytui/testing";
 import type { UIActionHandler, UIActionRegistry } from "@sytui/jsx";
 import {
+  dispatchRefused,
   keyboardContext,
+  liveCommandId,
   mountedAction,
   renderViewSpied,
 } from "../../../../tests/helpers/action-spy.ts";
@@ -123,7 +125,8 @@ function mountedActions(
     "mcp.scope.global",
     "mcp.scope.project",
     "mcp.scope.profile",
-  ].flatMap((id) => {
+  ].flatMap((baseId) => {
+    const id = liveCommandId(registry, baseId);
     const handler = registry.getHandler(id);
     return handler ? [[id, handler] as const] : [];
   });
@@ -237,7 +240,9 @@ await test("user edits scoped MCP preferences without activating or granting ser
         assertCompactControls(renderer);
     }
     async function action(name: string): Promise<void> {
-      await registry.getHandler(name)?.(keyboardContext(name));
+      await renderer.user.idle();
+      const id = liveCommandId(registry, name);
+      await registry.getHandler(id)?.(keyboardContext(id));
       await renderer.user.idle();
       if (renderer.screen.queryByRole("dialog", { name: "MCP preferences" }))
         assertCompactControls(renderer);
@@ -454,7 +459,8 @@ await test("user edits scoped MCP preferences without activating or granting ser
       assert.equal(reads, readsBeforeSwitch);
       assert.ok(!renderer.screen.captureText().includes("Preference saved"));
       const writesBeforeStaleActions = writes;
-      for (const [id, run] of oldSessionActions) await run(keyboardContext(id));
+      for (const [id, run] of oldSessionActions)
+        await dispatchRefused(() => run(keyboardContext(id)));
       assert.equal(reads, readsBeforeSwitch);
       assert.equal(writes, writesBeforeStaleActions);
       assert.equal(closed, 0);
@@ -505,7 +511,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
       await renderer.user.idle();
       assert.equal(reads, beforeReopen);
       assert.ok(renderer.screen.captureText().includes("Refresh to read preferences"));
-      await oldClose();
+      await dispatchRefused(oldClose);
       assert.equal(closed, 1);
       await action("mcp.refresh");
       assert.ok(renderer.screen.captureText().includes("Preferences loaded"));
@@ -546,7 +552,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
     const { renderer: escapeRenderer, registry: escapeRegistry } = renderEditor(escapeEditor);
     const escapeHandlers = mountedActions(escapeRegistry);
     const runEscapeHandlers = async (): Promise<void> => {
-      for (const [id, run] of escapeHandlers) await run(keyboardContext(id));
+      for (const [id, run] of escapeHandlers) await dispatchRefused(() => run(keyboardContext(id)));
     };
     let notifications = 0;
     const unsubscribe = escapeEditor.source.subscribe(() => {
