@@ -117,6 +117,20 @@ import {
 } from "./setting-catalogue.ts";
 import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { profileTransferWarningText } from "./transfer-warnings.ts";
+import {
+  AccentSwatches,
+  LayoutCards,
+  SectionHeading,
+  SegmentedField,
+  SETTINGS_SECTIONS,
+  SettingsShell,
+  settingsSectionForField,
+  ThemeCards,
+  type RailCard,
+  type SegmentOption,
+  type SettingsSectionId,
+} from "./settings-shell.tsx";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
 import {
@@ -128,6 +142,14 @@ import {
   isProfilePluginSettings,
   type ProfilePluginSettings,
 } from "../../../../packages/runtime/src/profiles/plugin-packages.ts";
+
+/** Narrowest viewport that hosts the reference Settings shell's 26-column nav. */
+const SETTINGS_SHELL_COLUMNS = 100;
+
+const presetColor = (hex: string | undefined) => `truecolor:${(hex ?? "#000000").slice(1)}`;
+
+/** Accent swatches of the reference Appearance page; each previews the `coral` color role. */
+const ACCENT_SWATCHES = ["#f16a46", "#8b76e8", "#8e9be8"] as const;
 
 export interface ProfileEditorIdentity {
   readonly id: string;
@@ -760,6 +782,10 @@ export function createProfileEditor(
     | "instructions"
     | "context"
     | "skills" = "appearance";
+  /** Nav selection of the reference Settings shell; the stacked editor ignores it. */
+  let shellSection: SettingsSectionId = "appearance";
+  /** Whether the last render showed the Layout page, whose cards edit the rails without the dialog. */
+  let shellLayoutRendered = false;
   let optionalAppearanceOpen = false;
   let settingsSearchOpen = false;
   let pendingSettingInspection:
@@ -2111,16 +2137,28 @@ export function createProfileEditor(
     // The wide editor stacks every section; padding it would push later sections off screen.
     const dense = compact || rows < 64 || compactSection !== "instructions";
     const compactAppearanceEditor = compact && optionalAppearanceOpen;
-    const showAllSettings = !compact && compactSection !== "instructions";
-    const showFullInstructions = !compact && compactSection === "instructions";
-    const showAppearanceControls = showAllSettings || compactSection === "appearance";
-    const showAuthReferencesControls = showAllSettings || compactSection === "authReferences";
-    const showPluginConfigurationControls =
-      showAllSettings || compactSection === "pluginConfiguration";
-    const showInstructionsControls = compactSection === "instructions";
-    const showSkillsControls = compact
-      ? compactSection === "skills"
-      : showAllSettings || showInstructionsControls;
+    // The reference Settings shell needs room for its 26-column nav; narrower terminals keep the stacked editor.
+    const shell = !compact && columns >= SETTINGS_SHELL_COLUMNS;
+    shellLayoutRendered = shell && shellSection === "layout";
+    const showAllSettings = !shell && !compact && compactSection !== "instructions";
+    const showFullInstructions = !shell && !compact && compactSection === "instructions";
+    const showAppearanceControls = shell
+      ? shellSection === "appearance"
+      : showAllSettings || compactSection === "appearance";
+    const showAuthReferencesControls = shell
+      ? shellSection === "models"
+      : showAllSettings || compactSection === "authReferences";
+    const showPluginConfigurationControls = shell
+      ? shellSection === "tools"
+      : showAllSettings || compactSection === "pluginConfiguration";
+    const showInstructionsControls = shell
+      ? shellSection === "general"
+      : compactSection === "instructions";
+    const showSkillsControls = shell
+      ? shellSection === "tools"
+      : compact
+        ? compactSection === "skills"
+        : showAllSettings || showInstructionsControls;
     const appearanceSourceInputWidth = Math.min(48, Math.max(10, columns - 22));
     const theme = themeValue(resolved);
     const optionalAppearance = optionalAppearanceSettings(resolved);
@@ -2953,6 +2991,115 @@ export function createProfileEditor(
         </AppShell>
       );
     }
+    const previewButton = (
+      <Button
+        id={profileActionId("profile.instructions.preview")}
+        label="Preview composed instructions"
+        commandId="profile.instructions.preview"
+        disabled={
+          !canWrite ||
+          saving ||
+          !profileEditable ||
+          settingsSearchOpen ||
+          closePromptOpen ||
+          deletePromptOpen
+        }
+        style={{
+          layout: {
+            width: { kind: "cells", value: compact ? 7 : 11 },
+            height: { kind: "cells", value: 1 },
+            padding: 0,
+          },
+        }}
+      >
+        Preview
+      </Button>
+    );
+    const searchButton = (
+      <Button
+        id={profileActionId("profile.search.open")}
+        label="Search profile settings"
+        commandId="profile.search.open"
+        disabled={
+          !isConnected() ||
+          settingsOpening ||
+          settingsDialog !== undefined ||
+          !profileEditable ||
+          saving ||
+          closePromptOpen ||
+          deletePromptOpen ||
+          profilesOpen ||
+          appearanceColorRoleOpen
+        }
+        style={{
+          layout: {
+            width: { kind: "cells", value: shell ? 34 : compact ? 6 : 10 },
+            height: { kind: "cells", value: 1 },
+            padding: 0,
+          },
+        }}
+      >
+        {shell ? "⌕  Search settings…" : "Search"}
+      </Button>
+    );
+    const closeButton = (
+      <Button
+        id={profileActionId("profile.close.request")}
+        label="Close editor"
+        commandId={editorCommand("profile.close.request")}
+        disabled={
+          !(canWrite || (editorCompleted && isConnected())) || saving || profileState === "pending"
+        }
+        className="bg-surface"
+        {...closeButtonProps}
+        {...(palette
+          ? {
+              style: {
+                ...closeButtonProps.style,
+                paint: {
+                  background: palette.surface,
+                  foreground: appearanceTextColor(palette.mist, palette.surface, palette.contrast),
+                },
+              },
+            }
+          : {})}
+      >
+        {shell ? "✕ Close" : "Close"}
+      </Button>
+    );
+    const modelsButton = (
+      <Button
+        id={settingsControlIds.models}
+        label="Models"
+        commandId="profile.settings.models"
+        disabled={!canFocusSettings("models")}
+        {...compactButtonProps("Models")}
+      >
+        Models
+      </Button>
+    );
+    const mcpButton = (
+      <Button
+        id={settingsControlIds.mcp}
+        label="MCP preferences"
+        commandId="profile.settings.mcp"
+        disabled={!canFocusSettings("mcp")}
+        {...compactButtonProps(compact ? "MCP" : "MCP preferences")}
+      >
+        {compact ? "MCP" : "MCP preferences"}
+      </Button>
+    );
+    const grantsButton = (
+      <Button
+        id={settingsControlIds.grants}
+        label="Permissions → Grants"
+        commandId="profile.settings.grants"
+        disabled={!canFocusSettings("grants")}
+        {...compactButtonProps("Grants")}
+      >
+        Grants
+      </Button>
+    );
     const header = (
       <Stack
         className="bg-raised"
@@ -2975,53 +3122,8 @@ export function createProfileEditor(
           gap={1}
           style={{ layout: { width: { kind: "cells", value: compactHeader ? 30 : 56 } } }}
         >
-          <Button
-            id={profileActionId("profile.instructions.preview")}
-            label="Preview composed instructions"
-            commandId="profile.instructions.preview"
-            disabled={
-              !canWrite ||
-              saving ||
-              !profileEditable ||
-              settingsSearchOpen ||
-              closePromptOpen ||
-              deletePromptOpen
-            }
-            style={{
-              layout: {
-                width: { kind: "cells", value: compact ? 7 : 11 },
-                height: { kind: "cells", value: 1 },
-                padding: 0,
-              },
-            }}
-          >
-            Preview
-          </Button>
-          <Button
-            id={profileActionId("profile.search.open")}
-            label="Search profile settings"
-            commandId="profile.search.open"
-            disabled={
-              !isConnected() ||
-              settingsOpening ||
-              settingsDialog !== undefined ||
-              !profileEditable ||
-              saving ||
-              closePromptOpen ||
-              deletePromptOpen ||
-              profilesOpen ||
-              appearanceColorRoleOpen
-            }
-            style={{
-              layout: {
-                width: { kind: "cells", value: compact ? 6 : 10 },
-                height: { kind: "cells", value: 1 },
-                padding: 0,
-              },
-            }}
-          >
-            Search
-          </Button>
+          {previewButton}
+          {searchButton}
           {!compactHeader ? (
             <Text
               className="fg-accent bold"
@@ -3062,110 +3164,345 @@ export function createProfileEditor(
                 : {})}
             />
           ) : null}
-          <Button
-            id={profileActionId("profile.close.request")}
-            label="Close editor"
-            commandId={editorCommand("profile.close.request")}
-            disabled={
-              !(canWrite || (editorCompleted && isConnected())) ||
-              saving ||
-              profileState === "pending"
-            }
-            className="bg-surface"
-            {...closeButtonProps}
-            {...(palette
-              ? {
-                  style: {
-                    ...closeButtonProps.style,
-                    paint: {
-                      background: palette.surface,
-                      foreground: appearanceTextColor(
-                        palette.mist,
-                        palette.surface,
-                        palette.contrast,
-                      ),
-                    },
-                  },
-                }
-              : {})}
-          >
-            Close
-          </Button>
+          {closeButton}
         </Stack>
         <Stack direction="row" gap={1}>
-          <Button
-            id={settingsControlIds.models}
-            label="Models"
-            commandId="profile.settings.models"
-            disabled={!canFocusSettings("models")}
-            {...compactButtonProps("Models")}
-          >
-            Models
-          </Button>
-          <Button
-            id={settingsControlIds.mcp}
-            label="MCP preferences"
-            commandId="profile.settings.mcp"
-            disabled={!canFocusSettings("mcp")}
-            {...compactButtonProps(compact ? "MCP" : "MCP preferences")}
-          >
-            {compact ? "MCP" : "MCP preferences"}
-          </Button>
-          <Button
-            id={settingsControlIds.grants}
-            label="Permissions → Grants"
-            commandId="profile.settings.grants"
-            disabled={!canFocusSettings("grants")}
-            {...compactButtonProps("Grants")}
-          >
-            Grants
-          </Button>
+          {modelsButton}
+          {mcpButton}
+          {grantsButton}
         </Stack>
       </Stack>
     );
-    return (
-      <AppShell
-        id={editorRootId}
-        style={{
-          layout: {
-            width: { kind: "cells", value: columns },
-            height: { kind: "cells", value: rows },
-          },
-          ...(palette
-            ? {
-                paint: {
-                  background: palette.canvas,
-                  foreground: appearanceTextColor(palette.mist, palette.canvas, palette.contrast),
-                },
-              }
-            : {}),
-        }}
-        className={cx("col", dense ? undefined : "gap-1", "bg-canvas")}
-        columns={columns}
-        rows={rows}
-        label="SyPi profile editor"
-        navbar={columns > 60 ? header : undefined}
-        navbarLabel="profile editor header"
-        contentLabel="profile editor content"
-        statusBar={
-          <StatusBar
-            columns={columns}
-            compact={compact}
-            label="profile status"
-            items={[
-              {
-                id: "draft",
-                label: "profile",
-                value: displayStatus,
-                tone: failed ? "danger" : "muted",
-                required: true,
-              },
-            ]}
-          />
+    const saveDisabled =
+      !canEdit ||
+      saving ||
+      pendingDraftMutations > 0 ||
+      draftNameInvalid ||
+      draftNameUpdateFailed ||
+      instructionsUpdateFailed ||
+      providerBindingSelectionError ||
+      !canPublishSettingsDraft();
+    const discardText = shell
+      ? "↶ Reset all"
+      : compact
+        ? "Discard ALL"
+        : "Discard ALL profile changes";
+    const saveText = shell
+      ? "Save changes  Ctrl+S"
+      : compact
+        ? "Save ALL"
+        : "Save ALL profile changes";
+    const discardButton = (
+      <Button
+        label="Discard ALL profile changes"
+        id={profileActionId("profile.discard")}
+        commandId={editorCommand("profile.discard")}
+        disabled={
+          !canWrite ||
+          resolved === null ||
+          resolved.profileId !== identity.id ||
+          saving ||
+          pendingDraftMutations > 0 ||
+          !canPublishSettingsDraft()
         }
-        statusBarLabel="profile editor status"
+        className="bg-raised"
+        {...compactButtonProps(discardText)}
       >
-        {columns <= 60 ? header : null}
+        {discardText}
+      </Button>
+    );
+    const saveButton = (
+      <Button
+        label="Save ALL profile changes"
+        id={profileActionId("profile.save")}
+        commandId={editorCommand("profile.save")}
+        disabled={saveDisabled}
+        {...(shell ? { variant: "primary" as const } : { className: "bg-accent fg-text" })}
+        {...compactButtonProps(saveText, true)}
+      >
+        {saveText}
+      </Button>
+    );
+    const deleteButton = (
+      <Button
+        id={profileActionId("profile.delete.request")}
+        label={deleteAvailable ? "Delete profile" : "Delete unsupported"}
+        commandId={editorCommand("profile.delete.request")}
+        disabled={!canWrite || !deleteAvailable || profileState !== "available" || saving}
+        className="bg-raised"
+        {...compactButtonProps(deleteAvailable ? "Delete" : "Delete unsupported")}
+      >
+        {deleteAvailable ? "Delete" : "Delete unsupported"}
+      </Button>
+    );
+    const shellAscii = palette?.textDisplay === "ascii";
+    const currentColors = optionalAppearance.colors;
+    const activePresetId =
+      NAMED_APPEARANCE_PRESETS.find((preset) =>
+        APPEARANCE_COLOR_ROLES.every((role) => {
+          const wanted = preset.settings.colors?.[role];
+          return wanted === undefined || currentColors?.[role]?.toLowerCase() === wanted;
+        }),
+      )?.id ??
+      (currentColors === undefined ? (theme === "light" ? "paper" : "synthryn") : undefined);
+    const shellLayout = peer.getProfileEditorState?.(identity.id);
+    const shellRails = railPreferences(
+      shellLayout?.profileId === identity.id && shellLayout.sidebar.status === "ready"
+        ? shellLayout.sidebar.value?.rails
+        : undefined,
+    );
+    const shellLayoutReady =
+      shellLayout?.profileId === identity.id && shellLayout.sidebar.status === "ready";
+    const railCard = (side: RailSide): RailCard => {
+      const rail = shellRails[side];
+      const name = side === "left" ? "Left" : "Right";
+      return {
+        title: `${name} sidebar`,
+        description:
+          side === "left"
+            ? "Show session list, tools, and navigation."
+            : "Show context, files, and inspector.",
+        shown: !rail.collapsed,
+        shownLabel: `${name} sidebar shown`,
+        toggleCommandId: `profile.sidebar.rail.${side}.toggle`,
+        width: rail.width,
+        narrowerLabel: `Narrower ${side} rail`,
+        narrowerCommandId: `profile.sidebar.rail.${side}.narrower`,
+        narrowerDisabled: rail.width <= RAIL_MIN_WIDTH,
+        widerLabel: `Wider ${side} rail`,
+        widerCommandId: `profile.sidebar.rail.${side}.wider`,
+        widerDisabled: rail.width >= RAIL_MAX_WIDTH,
+        configureLabel: side === "left" ? "Sidebar layout" : "Configure right sidebar modules",
+        ...(side === "left" ? { configureId: profileActionId("profile.sidebar.open") } : {}),
+        disabled: !shellLayoutReady || !canWrite || saving || closePromptOpen || deletePromptOpen,
+      };
+    };
+    const resetButton = (label: string, command: string, path: string) => (
+      <Button
+        label={label}
+        commandId={command}
+        id={profileActionId(command)}
+        disabled={
+          !canUpdateAppearanceSettings || !hasLocalAppearanceOverride(identity, resolved, path)
+        }
+        variant="ghost"
+        {...ONE_ROW_BUTTON}
+      >
+        Reset
+      </Button>
+    );
+    const segment = (
+      text: string,
+      label: string,
+      selected: boolean,
+      command: string,
+    ): SegmentOption => ({
+      text,
+      label,
+      selected,
+      commandId: command,
+      controlId: profileActionId(command),
+    });
+    const appearanceShell = (
+      <>
+        <ThemeCards
+          ascii={shellAscii}
+          disabled={!canUpdateAppearanceSettings}
+          cards={NAMED_APPEARANCE_PRESETS.slice(0, 4).map((preset) => ({
+            id: preset.id,
+            name: preset.name,
+            title: preset.id === "paper" ? "Synthryn Paper" : preset.name,
+            commandId: `profile.appearance.preset.${preset.id}`,
+            controlId: profileActionId(`profile.appearance.preset.${preset.id}`),
+            selected: preset.id === activePresetId,
+            colors: {
+              canvas: presetColor(preset.settings.colors?.canvas),
+              raised: presetColor(preset.settings.colors?.raised),
+              text: presetColor(preset.settings.colors?.mist),
+              muted: presetColor(preset.settings.colors?.muted),
+              focus: presetColor(preset.settings.colors?.indigo),
+              accent: presetColor(preset.settings.colors?.coral),
+            },
+          }))}
+        />
+        <Stack className="row" direction="row" gap={1}>
+          <Text className="fg-muted" text="More palettes:" />
+          {NAMED_APPEARANCE_PRESETS.slice(4).map(({ id, name }) => (
+            <Button
+              key={id}
+              label={`Preview ${name} palette`}
+              commandId={`profile.appearance.preset.${id}`}
+              id={profileActionId(`profile.appearance.preset.${id}`)}
+              disabled={!canUpdateAppearanceSettings}
+              variant="ghost"
+              semantics={{
+                role: "button",
+                name: `Preview ${name} palette`,
+                state: { selected: id === activePresetId },
+              }}
+              {...ONE_ROW_BUTTON}
+            >
+              {name}
+            </Button>
+          ))}
+        </Stack>
+        <Stack className="row" direction="row" gap={3}>
+          <AccentSwatches
+            ascii={shellAscii}
+            disabled={!canUpdateAppearanceSettings}
+            swatches={ACCENT_SWATCHES.map((hex) => ({
+              id: hex,
+              label: `Accent ${hex}`,
+              hex,
+              selected: (currentColors?.coral ?? ACCENT_SWATCHES[0]).toLowerCase() === hex,
+              commandId: `profile.appearance.accent.${hex.slice(1)}`,
+            }))}
+          />
+          <SegmentedField
+            title="Contrast"
+            disabled={!canUpdateAppearanceSettings}
+            options={[
+              segment(
+                "Standard",
+                "Standard contrast",
+                contrast !== "high",
+                "profile.appearance.contrast.toggle",
+              ),
+              segment(
+                "High",
+                "High contrast",
+                contrast === "high",
+                "profile.appearance.contrast.toggle",
+              ),
+            ]}
+            trailing={resetButton(
+              "Reset contrast override",
+              "profile.appearance.contrast.reset",
+              "/contrast",
+            )}
+          />
+          <SegmentedField
+            title="Density"
+            disabled={!canUpdateAppearanceSettings}
+            options={[
+              segment(
+                "Comfortable",
+                "Comfortable spacing",
+                spacing !== "compact",
+                "profile.appearance.spacing.toggle",
+              ),
+              segment(
+                "Compact",
+                "Compact spacing",
+                spacing === "compact",
+                "profile.appearance.spacing.toggle",
+              ),
+            ]}
+            trailing={resetButton(
+              "Reset spacing override",
+              "profile.appearance.spacing.reset",
+              "/spacing",
+            )}
+          />
+          <SegmentedField
+            title="Text rendering"
+            disabled={!canUpdateAppearanceSettings}
+            options={[
+              segment(
+                "Unicode",
+                "Unicode text",
+                textDisplay !== "ascii",
+                "profile.appearance.text-display.toggle",
+              ),
+              segment(
+                "ASCII",
+                "ASCII text",
+                textDisplay === "ascii",
+                "profile.appearance.text-display.toggle",
+              ),
+            ]}
+            trailing={resetButton(
+              "Reset text display override",
+              "profile.appearance.text-display.reset",
+              "/textDisplay",
+            )}
+          />
+        </Stack>
+        <Text
+          className="fg-muted"
+          text={`${shellAscii ? "i" : "ⓘ"} Color never carries meaning alone. Labels, icons, and text are always used in addition to color.`}
+        />
+      </>
+    );
+    const layoutShell = shellLayoutReady ? (
+      <LayoutCards left={railCard("left")} right={railCard("right")} columns={columns} />
+    ) : (
+      <Text text="Layout unavailable" />
+    );
+    const shellIntro = {
+      general: ["General", "Profile name and instructions."],
+      appearance: ["Appearance", "Choose a theme and adjust how SyPi looks and feels."],
+      layout: ["Layout", "Show or hide interface panels and set their width."],
+      profiles: ["Profiles", "Switch, create, copy, export or delete profiles."],
+      models: ["Models & accounts", "Credential and model references for this profile."],
+      tools: ["Tools & MCP", "Plugin configuration, Skills and MCP preferences."],
+      keybindings: ["Keybindings", "Keyboard shortcuts for the editor and workspace."],
+      privacy: ["Privacy", "Context, usage indicators and permission grants."],
+    } as const satisfies Record<SettingsSectionId, readonly [string, string]>;
+    const shellHeader = (
+      <Stack className="row items-center border-border px-1" direction="row" gap={1}>
+        <Text className="bold" text="SyPi" />
+        <Text className="fg-muted" text="/" />
+        <Text className="bold grow" text="Settings" />
+        {searchButton}
+        {closeButton}
+      </Stack>
+    );
+    const frame = (body: ReactNode) =>
+      shell ? (
+        <SettingsShell
+          columns={columns}
+          ascii={palette?.textDisplay === "ascii"}
+          selected={shellSection}
+          navCommandId={(id) => `profile.shell.nav.${id}`}
+          navDisabled={saving || closePromptOpen || deletePromptOpen}
+          bindings={[
+            createActionBinding({
+              commandId: editorCommand("profile.save"),
+              title: "Save profile changes",
+              keyboardRoutes: [{ keys: ["Control+S"] }],
+              pointerRoutes: [],
+              disabled: saveDisabled,
+            }),
+          ]}
+          actionStart={
+            <>
+              <Text text="Save for:" />
+              <Text className="border border-border rounded-md px-1" text="This profile ▾" />
+              <Text className="fg-muted" text="Applies to your profile only." />
+            </>
+          }
+          actionEnd={
+            <>
+              {discardButton}
+              <Button
+                label="Cancel"
+                commandId={editorCommand("profile.close.request")}
+                disabled={
+                  !(canWrite || (editorCompleted && isConnected())) ||
+                  saving ||
+                  profileState === "pending"
+                }
+              >
+                Cancel
+              </Button>
+              {saveButton}
+            </>
+          }
+        >
+          {body}
+        </SettingsShell>
+      ) : (
         <Panel
           className={cx(
             "col",
@@ -3192,405 +3529,464 @@ export function createProfileEditor(
               }
             : {})}
         >
-          {peer.listProfiles ? (
-            <Select
-              id={profileActionId("profile.select")}
-              label="Saved profiles"
-              items={peer.listProfiles().map((profile) => {
-                const commandId = peer.profileCommandId?.(profile.id);
-                return {
-                  id: profile.id,
-                  label: profile.label,
-                  ...(commandId === undefined ? {} : { commandId }),
-                };
-              })}
-              selectedId={identity.id}
-              disabled={!canWrite || saving || profileState !== "available"}
-              open={profilesOpen}
-              openCommandId={editorCommand("profile.select.open")}
-              closeCommandId={editorCommand("profile.select.close")}
-              typeahead
-              selectCommandId="profile.select"
-              className="bg-raised"
-              style={{
-                ...(dense ? { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } : {}),
-                ...(palette
-                  ? {
-                      paint: {
-                        background: palette.raised,
-                        foreground: appearanceTextColor(
-                          palette.mist,
-                          palette.raised,
-                          palette.contrast,
-                        ),
-                      },
-                    }
-                  : {}),
-              }}
-            />
-          ) : null}
-          <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-            <Text
-              className="fg-accent bold"
-              text={`Profile: ${draftName.snapshot.value || identity.label}`}
-              tone="accent"
-            />
-            <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
-          </Stack>
-          {!compactAppearanceEditor ? (
-            <Input
-              controller={draftName}
-              disabled={
-                !canWrite ||
-                saving ||
-                resolved === null ||
-                resolved.profileId !== identity.id ||
-                profileState !== "available" ||
-                closePromptOpen ||
-                deletePromptOpen ||
-                !peer.updateDraftName
+          {body}
+        </Panel>
+      );
+    return (
+      <AppShell
+        id={editorRootId}
+        style={{
+          layout: {
+            width: { kind: "cells", value: columns },
+            height: { kind: "cells", value: rows },
+          },
+          ...(palette
+            ? {
+                paint: {
+                  background: palette.canvas,
+                  foreground: appearanceTextColor(palette.mist, palette.canvas, palette.contrast),
+                },
               }
-              label="Profile name"
-              id={profileActionId("profile.field.name")}
-              placeholder="Profile name"
-              {...compactInputProps}
-            />
-          ) : null}
-          {guardedEditor ? (
-            <>
-              <Text text={wholeProfileSummary()} />
-              <Stack direction="row" gap={1}>
-                <Button
-                  id={profileActionId("profile.sidebar.open")}
-                  commandId="profile.sidebar.open"
-                  label="Sidebar layout"
-                  disabled={!canWrite || saving || closePromptOpen || deletePromptOpen}
-                  {...(compact ? compactButtonProps("Sidebar layout") : {})}
-                />
-                <Button
-                  id={profileActionId("profile.export.preview")}
-                  commandId="profile.export.preview"
-                  label="Portable export preview"
-                  disabled={
-                    saving || !isConnected() || !peer.exportProfile || pendingDraftMutations > 0
-                  }
-                  {...(compact ? compactButtonProps("Export preview") : {})}
-                >
-                  {compact ? "Export preview" : "Portable export preview"}
-                </Button>
-                {editorCompleted || editorReadbackRequired ? (
-                  <Button
-                    id={profileActionId("profile.editor.open")}
-                    commandId="profile.editor.open"
-                    label="Open profile editor"
-                    disabled={saving || pendingDraftMutations > 0 || !isConnected()}
-                  />
-                ) : null}
-                {editorReadbackRequired &&
-                editorState?.guard &&
-                editorState.profileId === identity.id ? (
-                  <Button
-                    id={profileActionId("profile.editor.readback")}
-                    commandId="profile.editor.readback"
-                    label="Read back draft"
-                    disabled={saving || pendingDraftMutations > 0 || !isConnected()}
-                  />
-                ) : null}
-              </Stack>
-            </>
-          ) : null}
-          <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-            <Button
-              label="Discard ALL profile changes"
-              id={profileActionId("profile.discard")}
-              commandId={editorCommand("profile.discard")}
-              disabled={
-                !canWrite ||
-                resolved === null ||
-                resolved.profileId !== identity.id ||
-                saving ||
-                pendingDraftMutations > 0 ||
-                !canPublishSettingsDraft()
-              }
-              className="bg-raised"
-              {...compactButtonProps(compact ? "Discard ALL" : "Discard ALL profile changes")}
-            >
-              {compact ? "Discard ALL" : "Discard ALL profile changes"}
-            </Button>
-            <Button
-              label="Save ALL profile changes"
-              id={profileActionId("profile.save")}
-              commandId={editorCommand("profile.save")}
-              disabled={
-                !canEdit ||
-                saving ||
-                pendingDraftMutations > 0 ||
-                draftNameInvalid ||
-                draftNameUpdateFailed ||
-                instructionsUpdateFailed ||
-                providerBindingSelectionError ||
-                !canPublishSettingsDraft()
-              }
-              className="bg-accent fg-text"
-              {...compactButtonProps(compact ? "Save ALL" : "Save ALL profile changes", true)}
-            >
-              {compact ? "Save ALL" : "Save ALL profile changes"}
-            </Button>
-            <Button
-              id={profileActionId("profile.delete.request")}
-              label={deleteAvailable ? "Delete profile" : "Delete unsupported"}
-              commandId={editorCommand("profile.delete.request")}
-              disabled={!canWrite || !deleteAvailable || profileState !== "available" || saving}
-              className="bg-raised"
-              {...compactButtonProps(deleteAvailable ? "Delete" : "Delete unsupported")}
-            >
-              {deleteAvailable ? "Delete" : "Delete unsupported"}
-            </Button>
-          </Stack>
-          {!compactAppearanceEditor ? (
-            <>
+            : {}),
+        }}
+        className={cx("col", dense ? undefined : "gap-1", "bg-canvas")}
+        columns={columns}
+        rows={rows}
+        label="SyPi profile editor"
+        navbar={shell ? shellHeader : columns > 60 ? header : undefined}
+        navbarLabel="profile editor header"
+        contentLabel="profile editor content"
+        statusBar={
+          <StatusBar
+            columns={columns}
+            compact={compact}
+            label="profile status"
+            items={[
+              {
+                id: "draft",
+                label: "profile",
+                value: displayStatus,
+                tone: failed ? "danger" : "muted",
+                required: true,
+              },
+            ]}
+          />
+        }
+        statusBarLabel="profile editor status"
+      >
+        {columns <= 60 ? header : null}
+        {frame(
+          <>
+            {shell ? (
+              <SectionHeading
+                title={shellIntro[shellSection][0]}
+                description={shellIntro[shellSection][1]}
+              />
+            ) : null}
+            {peer.listProfiles && (!shell || shellSection === "profiles") ? (
+              <Select
+                id={profileActionId("profile.select")}
+                label="Saved profiles"
+                items={peer.listProfiles().map((profile) => {
+                  const commandId = peer.profileCommandId?.(profile.id);
+                  return {
+                    id: profile.id,
+                    label: profile.label,
+                    ...(commandId === undefined ? {} : { commandId }),
+                  };
+                })}
+                selectedId={identity.id}
+                disabled={!canWrite || saving || profileState !== "available"}
+                open={profilesOpen}
+                openCommandId={editorCommand("profile.select.open")}
+                closeCommandId={editorCommand("profile.select.close")}
+                typeahead
+                selectCommandId="profile.select"
+                className="bg-raised"
+                style={{
+                  ...(dense ? { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } : {}),
+                  ...(palette
+                    ? {
+                        paint: {
+                          background: palette.raised,
+                          foreground: appearanceTextColor(
+                            palette.mist,
+                            palette.raised,
+                            palette.contrast,
+                          ),
+                        },
+                      }
+                    : {}),
+                }}
+              />
+            ) : null}
+            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+              <Text
+                className="fg-accent bold"
+                text={`Profile: ${draftName.snapshot.value || identity.label}`}
+                tone="accent"
+              />
+              <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
+            </Stack>
+            {!compactAppearanceEditor && (!shell || shellSection === "general") ? (
               <Input
-                controller={profileName}
-                disabled={!canWrite || saving || profileState === "pending"}
-                label="New profile name"
+                controller={draftName}
+                disabled={
+                  !canWrite ||
+                  saving ||
+                  resolved === null ||
+                  resolved.profileId !== identity.id ||
+                  profileState !== "available" ||
+                  closePromptOpen ||
+                  deletePromptOpen ||
+                  !peer.updateDraftName
+                }
+                label="Profile name"
+                id={profileActionId("profile.field.name")}
                 placeholder="Profile name"
                 {...compactInputProps}
               />
-              {peer.getStarterOffer &&
-              peer.confirmStarter &&
-              (!compact || !showInstructionsControls || starterOffer || starterStatus) ? (
-                <Stack direction="column" gap={0}>
-                  <Text text="Starters request permissions; no local grants exist until you confirm setup." />
-                  <Stack direction={compact ? "row" : "column"} gap={0}>
-                    {(["General", "Review", "Planning"] as const).map((starter) => (
-                      <Button
-                        key={starter}
-                        id={profileActionId(`profile.starter.${starter}`)}
-                        commandId={`profile.starter.${starter}`}
-                        label={`Create ${starter} starter`}
-                        disabled={!canWrite || saving || starterPending}
-                        {...(compact ? compactButtonProps(starter) : {})}
-                      >
-                        {compact ? starter : `Create ${starter} starter`}
-                      </Button>
-                    ))}
-                  </Stack>
-                  {starterOffer?.profileId === identity.id ? (
-                    <>
-                      <RichText
-                        columns={Math.max(1, columns - 6)}
-                        wrap
-                        blocks={[
-                          {
-                            kind: "paragraph",
-                            text: `Starter ${starterOffer.starter} · Requested: ${JSON.stringify(starterOffer.selectors)} · Risk: ${starterOffer.risk} · Effective local grants: none until explicit confirmation.`,
-                          },
-                        ]}
-                      />
-                      <Button
-                        id={profileActionId("profile.starter.confirm")}
-                        commandId="profile.starter.confirm"
-                        label="Confirm starter grants"
-                        disabled={starterPending}
-                      >
-                        Confirm starter grants
-                      </Button>
-                      <Button
-                        id={profileActionId("profile.starter.skip")}
-                        commandId="profile.starter.skip"
-                        label="Skip starter grants"
-                        disabled={starterPending}
-                      >
-                        Skip — create no grants
-                      </Button>
-                    </>
-                  ) : null}
-                  {starterStatus ? <Text text={starterStatus} /> : null}
-                </Stack>
-              ) : null}
-              <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                <Button
-                  label="Create profile"
-                  id={profileActionId("profile.create")}
-                  commandId={editorCommand("profile.create")}
-                  disabled={!canWrite || saving || profileState === "pending"}
-                  className="bg-raised"
-                  {...compactButtonProps("Create profile")}
-                >
-                  Create profile
-                </Button>
-                <Button
-                  label="Save as copy"
-                  id={profileActionId("profile.copy")}
-                  commandId={editorCommand("profile.copy")}
-                  disabled={
-                    !canUseCurrent ||
-                    saving ||
-                    providerBindingSelectionError ||
-                    !canPublishSettingsDraft()
-                  }
-                  className="bg-raised"
-                  {...compactButtonProps("Save as copy")}
-                >
-                  Save as copy
-                </Button>
-              </Stack>
-            </>
-          ) : null}
-          {compact || showFullInstructions ? (
-            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Text className="fg-accent bold" text={compactSectionTitle} tone="accent" />
-              {compactSection === "authReferences" ? (
-                <Button
-                  label={compactAuthReferenceToggleLabel}
-                  commandId="profile.authReferences.detail.toggle"
-                  id={profileActionId("profile.authReferences.detail.toggle")}
-                  disabled={
-                    saving || profileState !== "available" || closePromptOpen || deletePromptOpen
-                  }
-                  className="bg-raised"
-                  {...compactButtonProps(compactAuthReferenceToggleText)}
-                >
-                  {compactAuthReferenceToggleText}
-                </Button>
-              ) : null}
-              {compactSection === "appearance" && !compactAppearanceEditor ? (
-                <Button
-                  label="Show plugin configuration controls"
-                  commandId="profile.pluginConfiguration.section"
-                  id={profileActionId("profile.pluginConfiguration.section")}
-                  disabled={
-                    saving || profileState !== "available" || closePromptOpen || deletePromptOpen
-                  }
-                  className="bg-raised"
-                  {...compactButtonProps("Plugins")}
-                >
-                  Plugins
-                </Button>
-              ) : null}
-              {!compactAppearanceEditor ? (
-                <Button
-                  label={compactSectionButtonLabel}
-                  commandId="profile.section.toggle"
-                  id={profileActionId("profile.section.toggle")}
-                  disabled={
-                    saving || profileState !== "available" || closePromptOpen || deletePromptOpen
-                  }
-                  className="bg-raised"
-                  {...compactButtonProps(compactSectionButtonText)}
-                >
-                  {compactSectionButtonText}
-                </Button>
-              ) : null}
-            </Stack>
-          ) : (
-            <Text text={`Appearance: ${theme}`} />
-          )}
-          <Button
-            label="Context settings"
-            commandId="profile.settings.context.open"
-            id={profileActionId("profile.settings.context.open")}
-            disabled={!canEdit || saving}
-            {...compactButtonProps("Context")}
-          />
-          {compactSection === "context" ? (
-            <ScrollArea
-              followEnd={false}
-              id={profileActionId("profile.settings.context.scroll")}
-              label="Context settings viewport"
-              offsetRow={contextScrollRow}
-              scrollCommandId="profile.settings.context.scroll"
-              bindings={[contextScrollBinding]}
-              style={{ layout: { height: { kind: "cells", value: Math.max(5, rows - 16) } } }}
-            >
-              <Stack direction="column" gap={0}>
-                <Text text="Context · changes are drafts used by this client's next message; Save ALL shares them" />
-                <Text
-                  text={`Current Context source: ${sectionSourceLabel(contextSourceKind, contextFollowSourceId)}`}
-                />
-                <Text
-                  text={`Effective: ${JSON.stringify(contextSettings(resolved?.sections.context?.values ?? {}))}`}
-                />
-                <Input
-                  label="Context warning threshold percent"
-                  id={profileActionId("profile.field.context.warningThreshold")}
-                  controller={contextThreshold}
-                  {...compactInputProps}
-                />
-                <Button
-                  label="Apply warning threshold"
-                  commandId="profile.settings.context.threshold"
-                  id={profileActionId("profile.settings.context.threshold")}
-                  disabled={!canEdit || saving}
-                  {...compactButtonProps("Apply threshold")}
-                />
-                {(["compaction", "boundary", "method"] as const).map((field) => (
-                  <Button
-                    key={field}
-                    label={`Context ${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`}
-                    commandId={`profile.settings.context.${field}`}
-                    id={profileActionId(`profile.settings.context.${field}`)}
-                    disabled={!canEdit || saving}
-                    {...compactButtonProps(
-                      `${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`,
-                    )}
-                  />
-                ))}
-                <Input
-                  label="Custom summary prompt"
-                  id={profileActionId("profile.field.context.summaryPrompt")}
-                  controller={contextPrompt}
-                  {...compactInputProps}
-                />
-                <Button
-                  label="Apply summary prompt"
-                  commandId="profile.settings.context.prompt"
-                  id={profileActionId("profile.settings.context.prompt")}
-                  disabled={!canEdit || saving}
-                  {...compactButtonProps("Apply prompt")}
-                />
-                <Input
-                  label="Context follow source ID"
-                  id={profileActionId("profile.field.context.source")}
-                  controller={contextSource}
-                  {...compactInputProps}
-                />
+            ) : null}
+            {guardedEditor ? (
+              <>
+                <Text text={wholeProfileSummary()} />
                 <Stack direction="row" gap={1}>
-                  {(["follow", "freeze", "detach", "inherit"] as const).map((action) => (
+                  {shell ? null : (
                     <Button
-                      key={action}
-                      label={`Context ${action}`}
-                      commandId={`profile.settings.context.${action}`}
-                      id={profileActionId(`profile.settings.context.${action}`)}
+                      id={profileActionId("profile.sidebar.open")}
+                      commandId="profile.sidebar.open"
+                      label="Sidebar layout"
+                      disabled={!canWrite || saving || closePromptOpen || deletePromptOpen}
+                      {...(compact ? compactButtonProps("Sidebar layout") : {})}
+                    />
+                  )}
+                  {!shell || shellSection === "profiles" ? (
+                    <Button
+                      id={profileActionId("profile.export.preview")}
+                      commandId="profile.export.preview"
+                      label="Portable export preview"
+                      disabled={
+                        saving || !isConnected() || !peer.exportProfile || pendingDraftMutations > 0
+                      }
+                      {...(compact ? compactButtonProps("Export preview") : {})}
+                    >
+                      {compact ? "Export preview" : "Portable export preview"}
+                    </Button>
+                  ) : null}
+                  {editorCompleted || editorReadbackRequired ? (
+                    <Button
+                      id={profileActionId("profile.editor.open")}
+                      commandId="profile.editor.open"
+                      label="Open profile editor"
+                      disabled={saving || pendingDraftMutations > 0 || !isConnected()}
+                    />
+                  ) : null}
+                  {editorReadbackRequired &&
+                  editorState?.guard &&
+                  editorState.profileId === identity.id ? (
+                    <Button
+                      id={profileActionId("profile.editor.readback")}
+                      commandId="profile.editor.readback"
+                      label="Read back draft"
+                      disabled={saving || pendingDraftMutations > 0 || !isConnected()}
+                    />
+                  ) : null}
+                </Stack>
+              </>
+            ) : null}
+            {shell ? null : (
+              <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                {discardButton}
+                {saveButton}
+                {deleteButton}
+              </Stack>
+            )}
+            {!compactAppearanceEditor && (!shell || shellSection === "profiles") ? (
+              <>
+                <Input
+                  controller={profileName}
+                  disabled={!canWrite || saving || profileState === "pending"}
+                  label="New profile name"
+                  placeholder="Profile name"
+                  {...compactInputProps}
+                />
+                {peer.getStarterOffer &&
+                peer.confirmStarter &&
+                (!compact || !showInstructionsControls || starterOffer || starterStatus) ? (
+                  <Stack direction="column" gap={0}>
+                    <Text text="Starters request permissions; no local grants exist until you confirm setup." />
+                    <Stack direction={compact ? "row" : "column"} gap={0}>
+                      {(["General", "Review", "Planning"] as const).map((starter) => (
+                        <Button
+                          key={starter}
+                          id={profileActionId(`profile.starter.${starter}`)}
+                          commandId={`profile.starter.${starter}`}
+                          label={`Create ${starter} starter`}
+                          disabled={!canWrite || saving || starterPending}
+                          {...(compact ? compactButtonProps(starter) : {})}
+                        >
+                          {compact ? starter : `Create ${starter} starter`}
+                        </Button>
+                      ))}
+                    </Stack>
+                    {starterOffer?.profileId === identity.id ? (
+                      <>
+                        <RichText
+                          columns={Math.max(1, columns - 6)}
+                          wrap
+                          blocks={[
+                            {
+                              kind: "paragraph",
+                              text: `Starter ${starterOffer.starter} · Requested: ${JSON.stringify(starterOffer.selectors)} · Risk: ${starterOffer.risk} · Effective local grants: none until explicit confirmation.`,
+                            },
+                          ]}
+                        />
+                        <Button
+                          id={profileActionId("profile.starter.confirm")}
+                          commandId="profile.starter.confirm"
+                          label="Confirm starter grants"
+                          disabled={starterPending}
+                        >
+                          Confirm starter grants
+                        </Button>
+                        <Button
+                          id={profileActionId("profile.starter.skip")}
+                          commandId="profile.starter.skip"
+                          label="Skip starter grants"
+                          disabled={starterPending}
+                        >
+                          Skip — create no grants
+                        </Button>
+                      </>
+                    ) : null}
+                    {starterStatus ? <Text text={starterStatus} /> : null}
+                  </Stack>
+                ) : null}
+                <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                  <Button
+                    label="Create profile"
+                    id={profileActionId("profile.create")}
+                    commandId={editorCommand("profile.create")}
+                    disabled={!canWrite || saving || profileState === "pending"}
+                    className="bg-raised"
+                    {...compactButtonProps("Create profile")}
+                  >
+                    Create profile
+                  </Button>
+                  <Button
+                    label="Save as copy"
+                    id={profileActionId("profile.copy")}
+                    commandId={editorCommand("profile.copy")}
+                    disabled={
+                      !canUseCurrent ||
+                      saving ||
+                      providerBindingSelectionError ||
+                      !canPublishSettingsDraft()
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps("Save as copy")}
+                  >
+                    Save as copy
+                  </Button>
+                </Stack>
+              </>
+            ) : null}
+            {shell && shellSection === "profiles" ? deleteButton : null}
+            {shell ? null : compact || showFullInstructions ? (
+              <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                <Text className="fg-accent bold" text={compactSectionTitle} tone="accent" />
+                {compactSection === "authReferences" ? (
+                  <Button
+                    label={compactAuthReferenceToggleLabel}
+                    commandId="profile.authReferences.detail.toggle"
+                    id={profileActionId("profile.authReferences.detail.toggle")}
+                    disabled={
+                      saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps(compactAuthReferenceToggleText)}
+                  >
+                    {compactAuthReferenceToggleText}
+                  </Button>
+                ) : null}
+                {compactSection === "appearance" && !compactAppearanceEditor ? (
+                  <Button
+                    label="Show plugin configuration controls"
+                    commandId="profile.pluginConfiguration.section"
+                    id={profileActionId("profile.pluginConfiguration.section")}
+                    disabled={
+                      saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps("Plugins")}
+                  >
+                    Plugins
+                  </Button>
+                ) : null}
+                {!compactAppearanceEditor ? (
+                  <Button
+                    label={compactSectionButtonLabel}
+                    commandId="profile.section.toggle"
+                    id={profileActionId("profile.section.toggle")}
+                    disabled={
+                      saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps(compactSectionButtonText)}
+                  >
+                    {compactSectionButtonText}
+                  </Button>
+                ) : null}
+              </Stack>
+            ) : (
+              <Text text={`Appearance: ${theme}`} />
+            )}
+            {!shell || shellSection === "privacy" ? (
+              <Button
+                label="Context settings"
+                commandId="profile.settings.context.open"
+                id={profileActionId("profile.settings.context.open")}
+                disabled={!canEdit || saving}
+                {...compactButtonProps("Context")}
+              />
+            ) : null}
+            {(shell ? shellSection === "privacy" : compactSection === "context") ? (
+              <ScrollArea
+                followEnd={false}
+                id={profileActionId("profile.settings.context.scroll")}
+                label="Context settings viewport"
+                offsetRow={contextScrollRow}
+                scrollCommandId="profile.settings.context.scroll"
+                bindings={[contextScrollBinding]}
+                style={{ layout: { height: { kind: "cells", value: Math.max(5, rows - 16) } } }}
+              >
+                <Stack direction="column" gap={0}>
+                  <Text text="Context · changes are drafts used by this client's next message; Save ALL shares them" />
+                  <Text
+                    text={`Current Context source: ${sectionSourceLabel(contextSourceKind, contextFollowSourceId)}`}
+                  />
+                  <Text
+                    text={`Effective: ${JSON.stringify(contextSettings(resolved?.sections.context?.values ?? {}))}`}
+                  />
+                  <Input
+                    label="Context warning threshold percent"
+                    id={profileActionId("profile.field.context.warningThreshold")}
+                    controller={contextThreshold}
+                    {...compactInputProps}
+                  />
+                  <Button
+                    label="Apply warning threshold"
+                    commandId="profile.settings.context.threshold"
+                    id={profileActionId("profile.settings.context.threshold")}
+                    disabled={!canEdit || saving}
+                    {...compactButtonProps("Apply threshold")}
+                  />
+                  {(["compaction", "boundary", "method"] as const).map((field) => (
+                    <Button
+                      key={field}
+                      label={`Context ${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`}
+                      commandId={`profile.settings.context.${field}`}
+                      id={profileActionId(`profile.settings.context.${field}`)}
                       disabled={!canEdit || saving}
-                      {...compactButtonProps(action)}
+                      {...compactButtonProps(
+                        `${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`,
+                      )}
                     />
                   ))}
+                  <Input
+                    label="Custom summary prompt"
+                    id={profileActionId("profile.field.context.summaryPrompt")}
+                    controller={contextPrompt}
+                    {...compactInputProps}
+                  />
+                  <Button
+                    label="Apply summary prompt"
+                    commandId="profile.settings.context.prompt"
+                    id={profileActionId("profile.settings.context.prompt")}
+                    disabled={!canEdit || saving}
+                    {...compactButtonProps("Apply prompt")}
+                  />
+                  <Input
+                    label="Context follow source ID"
+                    id={profileActionId("profile.field.context.source")}
+                    controller={contextSource}
+                    {...compactInputProps}
+                  />
+                  <Stack direction="row" gap={1}>
+                    {(["follow", "freeze", "detach", "inherit"] as const).map((action) => (
+                      <Button
+                        key={action}
+                        label={`Context ${action}`}
+                        commandId={`profile.settings.context.${action}`}
+                        id={profileActionId(`profile.settings.context.${action}`)}
+                        disabled={!canEdit || saving}
+                        {...compactButtonProps(action)}
+                      />
+                    ))}
+                  </Stack>
                 </Stack>
+              </ScrollArea>
+            ) : null}
+            {compact && compactSection === "appearance" && hasAppearanceSettings ? (
+              <Button
+                label={
+                  compactAppearanceEditor
+                    ? "Show theme and appearance source controls"
+                    : "Edit optional appearance"
+                }
+                commandId="profile.appearance.optional.toggle"
+                id={profileActionId("profile.appearance.optional.toggle")}
+                disabled={saving || closePromptOpen || deletePromptOpen}
+                className="bg-raised"
+                {...compactButtonProps(
+                  compactAppearanceEditor ? "Theme/source" : "Optional appearance",
+                )}
+              >
+                {compactAppearanceEditor ? "Theme/source" : "Optional settings"}
+              </Button>
+            ) : null}
+            {compact && !compactAppearanceEditor ? (
+              <Stack direction="row" gap={1}>
+                {compactSection !== "instructions" ? (
+                  <Button
+                    label="Show instructions controls"
+                    commandId="profile.instructions.section"
+                    id={profileActionId("profile.instructions.section")}
+                    disabled={
+                      saving || profileState !== "available" || closePromptOpen || deletePromptOpen
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps("Instructions")}
+                  >
+                    Instructions
+                  </Button>
+                ) : null}
+                {compactSection !== "skills" ? (
+                  <Button
+                    label="Show Skills controls"
+                    commandId="profile.skills.section"
+                    id={profileActionId("profile.skills.section")}
+                    disabled={
+                      !canWrite ||
+                      saving ||
+                      profileState !== "available" ||
+                      closePromptOpen ||
+                      deletePromptOpen
+                    }
+                    className="bg-raised"
+                    {...compactButtonProps("Skills")}
+                  >
+                    Skills
+                  </Button>
+                ) : null}
               </Stack>
-            </ScrollArea>
-          ) : null}
-          {compact && compactSection === "appearance" && hasAppearanceSettings ? (
-            <Button
-              label={
-                compactAppearanceEditor
-                  ? "Show theme and appearance source controls"
-                  : "Edit optional appearance"
-              }
-              commandId="profile.appearance.optional.toggle"
-              id={profileActionId("profile.appearance.optional.toggle")}
-              disabled={saving || closePromptOpen || deletePromptOpen}
-              className="bg-raised"
-              {...compactButtonProps(
-                compactAppearanceEditor ? "Theme/source" : "Optional appearance",
-              )}
-            >
-              {compactAppearanceEditor ? "Theme/source" : "Optional settings"}
-            </Button>
-          ) : null}
-          {compact && !compactAppearanceEditor ? (
-            <Stack direction="row" gap={1}>
-              {compactSection !== "instructions" ? (
+            ) : showAllSettings ? (
+              <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                <Text
+                  className="fg-muted"
+                  text={`Instructions: ${instructionsSource}`}
+                  tone="muted"
+                />
                 <Button
                   label="Show instructions controls"
                   commandId="profile.instructions.section"
@@ -3599,1003 +3995,979 @@ export function createProfileEditor(
                     saving || profileState !== "available" || closePromptOpen || deletePromptOpen
                   }
                   className="bg-raised"
-                  {...compactButtonProps("Instructions")}
                 >
-                  Instructions
+                  Edit instructions
                 </Button>
-              ) : null}
-              {compactSection !== "skills" ? (
-                <Button
-                  label="Show Skills controls"
-                  commandId="profile.skills.section"
-                  id={profileActionId("profile.skills.section")}
-                  disabled={
-                    !canWrite ||
-                    saving ||
-                    profileState !== "available" ||
-                    closePromptOpen ||
-                    deletePromptOpen
-                  }
-                  className="bg-raised"
-                  {...compactButtonProps("Skills")}
-                >
-                  Skills
-                </Button>
-              ) : null}
-            </Stack>
-          ) : showAllSettings ? (
-            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Text
-                className="fg-muted"
-                text={`Instructions: ${instructionsSource}`}
-                tone="muted"
-              />
-              <Button
-                label="Show instructions controls"
-                commandId="profile.instructions.section"
-                id={profileActionId("profile.instructions.section")}
-                disabled={
-                  saving || profileState !== "available" || closePromptOpen || deletePromptOpen
-                }
-                className="bg-raised"
-              >
-                Edit instructions
-              </Button>
-            </Stack>
-          ) : null}
-          <ScrollArea
-            id={profileActionId("profile.sections.scroll")}
-            label="Profile settings viewport"
-            // A form keeps its top fields in view as sections grow; only logs follow the end.
-            followEnd={false}
-            offsetRow={sectionsScrollRow}
-            scrollCommandId="profile.sections.scroll"
-            bindings={[sectionsScrollBinding]}
-            style={{ layout: { height: { kind: "fraction", weight: 1 } } }}
-          >
-            <Stack direction="column" gap={dense ? 0 : 1}>
-              {resolved?.draftError ? (
-                <Text
-                  className="fg-danger"
-                  text="Preview rejected · saved value kept"
-                  tone="danger"
-                />
-              ) : null}
-              {showAppearanceControls ? (
-                <>
-                  <Button
-                    label={`Context usage: ${resolved?.sections.appearance.values["contextUsage"] === "hide" ? "hidden" : "shown"}`}
-                    commandId="profile.settings.context.display"
-                    id={profileActionId("profile.settings.context.display")}
-                    disabled={!canEdit || saving}
-                    {...compactButtonProps("Context usage")}
+              </Stack>
+            ) : null}
+            <ScrollArea
+              id={profileActionId("profile.sections.scroll")}
+              label="Profile settings viewport"
+              // A form keeps its top fields in view as sections grow; only logs follow the end.
+              followEnd={false}
+              offsetRow={sectionsScrollRow}
+              scrollCommandId="profile.sections.scroll"
+              bindings={[sectionsScrollBinding]}
+              style={{ layout: { height: { kind: "fraction", weight: 1 } } }}
+            >
+              <Stack direction="column" gap={dense ? 0 : 1}>
+                {resolved?.draftError ? (
+                  <Text
+                    className="fg-danger"
+                    text="Preview rejected · saved value kept"
+                    tone="danger"
                   />
-                  <Button
-                    label={`Subscription usage: ${resolved?.sections.appearance.values["subscriptionUsage"] === "show" ? "shown" : "hidden"}`}
-                    commandId="profile.settings.subscription.display"
-                    id={profileActionId("profile.settings.subscription.display")}
-                    disabled={!canEdit || saving}
-                    {...compactButtonProps("Subscription usage")}
-                  />
-                  {!compactAppearanceEditor ? (
-                    <>
-                      <Text
-                        className="fg-muted"
-                        text={sourceText(identity, provenance, columns, compact)}
-                        tone="muted"
-                      />
-                      <Switch
-                        columns={columns}
-                        label="Dark appearance"
-                        checked={theme === "dark"}
-                        disabled={!canEdit}
-                        commandId="profile.theme.toggle"
-                        id={profileActionId("profile.theme.toggle")}
-                        bindings={[
-                          createActionBinding({
-                            commandId: "profile.theme.toggle",
-                            title: "toggle Dark appearance",
-                            keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
-                            pointerRoutes: [{ gesture: "activate", button: "primary" }],
-                            disabled: saving,
-                          }),
-                        ]}
-                        {...compactInputProps}
-                      />
-                      <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                        <Button
-                          label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
-                          commandId="profile.theme.revert"
-                          id={profileActionId("profile.theme.revert")}
-                          disabled={!canRevertTheme}
-                          className="bg-raised"
-                          {...compactButtonProps(
-                            hasThemeRevert ? "Revert theme" : "Revert unsupported",
-                          )}
-                        >
-                          {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
-                        </Button>
-                        <Button
-                          label={appearanceFreezeLabel}
-                          commandId="profile.appearance.freeze"
-                          id={profileActionId("profile.appearance.freeze")}
-                          disabled={!canFreezeAppearance}
-                          className="bg-raised"
-                          {...compactButtonProps(appearanceFreezeText)}
-                        >
-                          {appearanceFreezeText}
-                        </Button>
-                        <Button
-                          label={appearanceDetachLabel}
-                          commandId="profile.appearance.detach"
-                          id={profileActionId("profile.appearance.detach")}
-                          disabled={!canDetachAppearance}
-                          className="bg-raised"
-                          {...compactButtonProps(appearanceDetachText)}
-                        >
-                          {appearanceDetachText}
-                        </Button>
-                      </Stack>
-                      <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                        <Text className="fg-muted" text="Follow ID:" tone="muted" />
-                        <Input
-                          controller={appearanceSourceId}
-                          disabled={!canChooseAppearanceSource}
-                          label="Appearance follow source ID"
-                          id={profileActionId("profile.field.appearance.source")}
-                          placeholder="Saved profile ID"
-                          style={{
-                            layout: {
-                              width: { kind: "cells", value: appearanceSourceInputWidth },
-                              ...compactInputStyle?.layout,
-                            },
-                          }}
+                ) : null}
+                {shell && shellSection === "general" ? previewButton : null}
+                {shell && shellSection === "appearance" ? appearanceShell : null}
+                {shell && shellSection === "layout" ? layoutShell : null}
+                {shell && shellSection === "models" ? modelsButton : null}
+                {shell && shellSection === "tools" ? mcpButton : null}
+                {shell && shellSection === "privacy" ? grantsButton : null}
+                {shell && shellSection === "keybindings" ? (
+                  <Text text="Key bindings are fixed in this build; there is nothing to edit here yet." />
+                ) : null}
+                {showAppearanceControls ? (
+                  <>
+                    <Button
+                      label={`Context usage: ${resolved?.sections.appearance.values["contextUsage"] === "hide" ? "hidden" : "shown"}`}
+                      commandId="profile.settings.context.display"
+                      id={profileActionId("profile.settings.context.display")}
+                      disabled={!canEdit || saving}
+                      {...compactButtonProps("Context usage")}
+                    />
+                    <Button
+                      label={`Subscription usage: ${resolved?.sections.appearance.values["subscriptionUsage"] === "show" ? "shown" : "hidden"}`}
+                      commandId="profile.settings.subscription.display"
+                      id={profileActionId("profile.settings.subscription.display")}
+                      disabled={!canEdit || saving}
+                      {...compactButtonProps("Subscription usage")}
+                    />
+                    {!compactAppearanceEditor ? (
+                      <>
+                        <Text
+                          className="fg-muted"
+                          text={sourceText(identity, provenance, columns, compact)}
+                          tone="muted"
                         />
-                        <Button
-                          label={
-                            hasAppearanceFollow
-                              ? "Follow appearance source"
-                              : "Source choice unsupported"
-                          }
-                          commandId="profile.appearance.follow"
-                          id={profileActionId("profile.appearance.follow")}
-                          disabled={!canChooseAppearanceSource}
-                          className="bg-raised"
-                          style={{ layout: { width: { kind: "cells", value: 8 } } }}
-                        >
-                          Set
-                        </Button>
-                      </Stack>
-                      <Text text="Registered plugin layouts · presentation only, never installation or permission" />
-                      <Stack direction="row" gap={1}>
-                        <Button
-                          id={profileActionId("profile.layout.previous")}
-                          commandId="profile.layout.previous"
-                          label="Previous registered layout"
-                          disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
+                        <Switch
+                          columns={columns}
+                          label="Dark appearance"
+                          checked={theme === "dark"}
+                          disabled={!canEdit}
+                          commandId="profile.theme.toggle"
+                          id={profileActionId("profile.theme.toggle")}
+                          bindings={[
+                            createActionBinding({
+                              commandId: "profile.theme.toggle",
+                              title: "toggle Dark appearance",
+                              keyboardRoutes: [{ keys: ["Enter"] }, { keys: [" "] }],
+                              pointerRoutes: [{ gesture: "activate", button: "primary" }],
+                              disabled: saving,
+                            }),
+                          ]}
+                          {...compactInputProps}
                         />
-                        <Button
-                          id={profileActionId("profile.layout.next")}
-                          commandId="profile.layout.next"
-                          label="Next registered layout"
-                          disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
-                        />
-                      </Stack>
-                      <Text
-                        text={
-                          selectedLayout
-                            ? `Selected layout: ${selectedLayout.key.origin}/${selectedLayout.key.packageId}/${selectedLayout.key.contributionId}`
-                            : "Select a registered layout to place or reorder it"
-                        }
-                      />
-                      <Stack direction="row" gap={1}>
-                        {(
-                          [
-                            ["left", "Place layout left"],
-                            ["right", "Place layout right"],
-                            ["earlier", "Move layout earlier"],
-                            ["later", "Move layout later"],
-                            ["expand", "Expand layout module"],
-                            ["collapse", "Collapse layout module"],
-                            ["remove", "Hide layout"],
-                          ] as const
-                        ).map(([action, label]) => (
-                          <Button
-                            key={action}
-                            id={profileActionId(`profile.layout.${action}`)}
-                            commandId={`profile.layout.${action}`}
-                            label={label}
-                            disabled={
-                              !canUpdateAppearanceSettings ||
-                              !selectedLayout ||
-                              !layoutRecords.some(
-                                (record) =>
-                                  record.registrationId === selectedLayout?.registrationId &&
-                                  record.revision === selectedLayout?.revision &&
-                                  record.key.generation === selectedLayout?.key.generation,
-                              )
-                            }
-                          />
-                        ))}
-                      </Stack>
-                      <Text
-                        text={`Plugin layout (SyPi-owned): ${JSON.stringify(resolved?.sections.appearance.values["hostLayout"] ?? [])}`}
-                      />
-                      <Input
-                        controller={layoutSelection}
-                        label="Plugin layout selection JSON"
-                        placeholder="[] for default layout"
-                        disabled={!canUpdateAppearanceSettings}
-                      />
-                      <Button
-                        label="Apply plugin layout"
-                        commandId="profile.layout.apply"
-                        id={profileActionId("profile.layout.apply")}
-                        disabled={!canUpdateAppearanceSettings}
-                      />
-                    </>
-                  ) : null}
-                  {hasAppearanceSettings && (!compact || compactAppearanceEditor) ? (
-                    <>
-                      <Text className="fg-accent bold" text="Optional appearance" tone="accent" />
-                      {/* Presets are color choices, so the compact Modes tab keeps its switches on screen. */}
-                      {!compactAppearanceEditor || optionalAppearanceTab === "colors"
-                        ? (compactAppearanceEditor ? [0] : [0, 4]).map((start) => (
-                            <Stack
-                              key={`presets-${start}`}
-                              className={cx("row", compactAppearanceEditor ? undefined : "gap-1")}
-                              direction="row"
-                              gap={compactAppearanceEditor ? 0 : 1}
-                            >
-                              {NAMED_APPEARANCE_PRESETS.slice(
-                                start,
-                                compactAppearanceEditor ? undefined : start + 4,
-                              ).map(({ id, name }) => {
-                                const text = compactAppearanceEditor ? name.slice(0, 3) : name;
-                                return (
-                                  <Button
-                                    key={id}
-                                    label={`Preview ${name} palette`}
-                                    commandId={`profile.appearance.preset.${id}`}
-                                    id={profileActionId(`profile.appearance.preset.${id}`)}
-                                    disabled={!canUpdateAppearanceSettings}
-                                    className="bg-raised"
-                                    {...compactButtonProps(text)}
-                                  >
-                                    {text}
-                                  </Button>
-                                );
-                              })}
-                            </Stack>
-                          ))
-                        : null}
-                      {compactAppearanceEditor ? (
                         <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
                           <Button
-                            label="Optional appearance colors"
-                            commandId="profile.appearance.optional.colors"
-                            id={profileActionId("profile.appearance.optional.colors")}
-                            disabled={saving || closePromptOpen || deletePromptOpen}
+                            label={hasThemeRevert ? "Revert theme" : "Theme revert unsupported"}
+                            commandId="profile.theme.revert"
+                            id={profileActionId("profile.theme.revert")}
+                            disabled={!canRevertTheme}
                             className="bg-raised"
-                            {...compactButtonProps("Colors", optionalAppearanceTab === "colors")}
+                            {...compactButtonProps(
+                              hasThemeRevert ? "Revert theme" : "Revert unsupported",
+                            )}
                           >
-                            Colors
+                            {hasThemeRevert ? "Revert theme" : "Revert unsupported"}
                           </Button>
                           <Button
-                            label="Optional appearance modes"
-                            commandId="profile.appearance.optional.modes"
-                            id={profileActionId("profile.appearance.optional.modes")}
-                            disabled={saving || closePromptOpen || deletePromptOpen}
+                            label={appearanceFreezeLabel}
+                            commandId="profile.appearance.freeze"
+                            id={profileActionId("profile.appearance.freeze")}
+                            disabled={!canFreezeAppearance}
                             className="bg-raised"
-                            {...compactButtonProps("Modes", optionalAppearanceTab === "modes")}
+                            {...compactButtonProps(appearanceFreezeText)}
                           >
-                            Modes
+                            {appearanceFreezeText}
+                          </Button>
+                          <Button
+                            label={appearanceDetachLabel}
+                            commandId="profile.appearance.detach"
+                            id={profileActionId("profile.appearance.detach")}
+                            disabled={!canDetachAppearance}
+                            className="bg-raised"
+                            {...compactButtonProps(appearanceDetachText)}
+                          >
+                            {appearanceDetachText}
                           </Button>
                         </Stack>
-                      ) : null}
-                      {!compactAppearanceEditor || optionalAppearanceTab === "colors" ? (
-                        <>
-                          <Text
-                            className="fg-muted"
-                            text={displayAppearanceText(
-                              `Color ${selectedAppearanceColorRole}: ${selectedColor ?? "theme default"} · ${colorSource}`,
-                              palette?.textDisplay,
-                            )}
-                            tone="muted"
-                          />
-                          <Select
-                            label="Appearance color role"
-                            id={profileActionId("profile.appearance.color-role")}
-                            items={APPEARANCE_COLOR_ROLES.map((role) => ({
-                              id: role,
-                              label: role,
-                              commandId: `profile.appearance.color-role.${role}`,
-                            }))}
-                            selectedId={selectedAppearanceColorRole}
-                            disabled={!canUpdateAppearanceSettings}
-                            open={appearanceColorRoleOpen}
-                            openCommandId="profile.appearance.color-role.open"
-                            closeCommandId="profile.appearance.color-role.close"
-                            typeahead
-                            className="bg-raised"
-                            {...compactButtonProps(selectedAppearanceColorRole)}
-                          />
+                        <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                          <Text className="fg-muted" text="Follow ID:" tone="muted" />
                           <Input
-                            controller={appearanceColorInput}
-                            disabled={!canUpdateAppearanceSettings}
-                            label="Appearance color"
-                            id={profileActionId("profile.field.color")}
-                            placeholder="#rrggbb"
+                            controller={appearanceSourceId}
+                            disabled={!canChooseAppearanceSource}
+                            label="Appearance follow source ID"
+                            id={profileActionId("profile.field.appearance.source")}
+                            placeholder="Saved profile ID"
                             style={{
                               layout: {
-                                width: {
-                                  kind: "cells",
-                                  value: Math.min(24, Math.max(10, columns - 12)),
-                                },
+                                width: { kind: "cells", value: appearanceSourceInputWidth },
                                 ...compactInputStyle?.layout,
                               },
                             }}
                           />
-                          <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                          <Button
+                            label={
+                              hasAppearanceFollow
+                                ? "Follow appearance source"
+                                : "Source choice unsupported"
+                            }
+                            commandId="profile.appearance.follow"
+                            id={profileActionId("profile.appearance.follow")}
+                            disabled={!canChooseAppearanceSource}
+                            className="bg-raised"
+                            style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                          >
+                            Set
+                          </Button>
+                        </Stack>
+                        <Text text="Registered plugin layouts · presentation only, never installation or permission" />
+                        <Stack direction="row" gap={1}>
+                          <Button
+                            id={profileActionId("profile.layout.previous")}
+                            commandId="profile.layout.previous"
+                            label="Previous registered layout"
+                            disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
+                          />
+                          <Button
+                            id={profileActionId("profile.layout.next")}
+                            commandId="profile.layout.next"
+                            label="Next registered layout"
+                            disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
+                          />
+                        </Stack>
+                        <Text
+                          text={
+                            selectedLayout
+                              ? `Selected layout: ${selectedLayout.key.origin}/${selectedLayout.key.packageId}/${selectedLayout.key.contributionId}`
+                              : "Select a registered layout to place or reorder it"
+                          }
+                        />
+                        <Stack direction="row" gap={1}>
+                          {(
+                            [
+                              ["left", "Place layout left"],
+                              ["right", "Place layout right"],
+                              ["earlier", "Move layout earlier"],
+                              ["later", "Move layout later"],
+                              ["expand", "Expand layout module"],
+                              ["collapse", "Collapse layout module"],
+                              ["remove", "Hide layout"],
+                            ] as const
+                          ).map(([action, label]) => (
                             <Button
-                              label="Preview appearance color"
-                              commandId="profile.appearance.color.preview"
-                              id={profileActionId("profile.appearance.color.preview")}
-                              disabled={!canUpdateAppearanceSettings || !colorIsValid}
-                              className="bg-raised"
-                              {...compactButtonProps("Preview color", true)}
-                            >
-                              {compact ? "Preview" : "Preview color"}
-                            </Button>
-                            <Button
-                              label="Reset appearance color override"
-                              commandId="profile.appearance.color.reset"
-                              id={profileActionId("profile.appearance.color.reset")}
+                              key={action}
+                              id={profileActionId(`profile.layout.${action}`)}
+                              commandId={`profile.layout.${action}`}
+                              label={label}
                               disabled={
                                 !canUpdateAppearanceSettings ||
-                                !hasLocalAppearanceOverride(identity, resolved, selectedColorPath)
+                                !selectedLayout ||
+                                !layoutRecords.some(
+                                  (record) =>
+                                    record.registrationId === selectedLayout?.registrationId &&
+                                    record.revision === selectedLayout?.revision &&
+                                    record.key.generation === selectedLayout?.key.generation,
+                                )
                               }
+                            />
+                          ))}
+                        </Stack>
+                        <Text
+                          text={`Plugin layout (SyPi-owned): ${JSON.stringify(resolved?.sections.appearance.values["hostLayout"] ?? [])}`}
+                        />
+                        <Input
+                          controller={layoutSelection}
+                          label="Plugin layout selection JSON"
+                          placeholder="[] for default layout"
+                          disabled={!canUpdateAppearanceSettings}
+                        />
+                        <Button
+                          label="Apply plugin layout"
+                          commandId="profile.layout.apply"
+                          id={profileActionId("profile.layout.apply")}
+                          disabled={!canUpdateAppearanceSettings}
+                        />
+                      </>
+                    ) : null}
+                    {hasAppearanceSettings && (!compact || compactAppearanceEditor) ? (
+                      <>
+                        <Text
+                          className="fg-accent bold"
+                          text={shell ? "Custom accent color" : "Optional appearance"}
+                          tone="accent"
+                        />
+                        {/* Presets are color choices, so the compact Modes tab keeps its switches on screen. */}
+                        {!shell && (!compactAppearanceEditor || optionalAppearanceTab === "colors")
+                          ? (compactAppearanceEditor ? [0] : [0, 4]).map((start) => (
+                              <Stack
+                                key={`presets-${start}`}
+                                className={cx("row", compactAppearanceEditor ? undefined : "gap-1")}
+                                direction="row"
+                                gap={compactAppearanceEditor ? 0 : 1}
+                              >
+                                {NAMED_APPEARANCE_PRESETS.slice(
+                                  start,
+                                  compactAppearanceEditor ? undefined : start + 4,
+                                ).map(({ id, name }) => {
+                                  const text = compactAppearanceEditor ? name.slice(0, 3) : name;
+                                  return (
+                                    <Button
+                                      key={id}
+                                      label={`Preview ${name} palette`}
+                                      commandId={`profile.appearance.preset.${id}`}
+                                      id={profileActionId(`profile.appearance.preset.${id}`)}
+                                      disabled={!canUpdateAppearanceSettings}
+                                      className="bg-raised"
+                                      {...compactButtonProps(text)}
+                                    >
+                                      {text}
+                                    </Button>
+                                  );
+                                })}
+                              </Stack>
+                            ))
+                          : null}
+                        {compactAppearanceEditor ? (
+                          <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                            <Button
+                              label="Optional appearance colors"
+                              commandId="profile.appearance.optional.colors"
+                              id={profileActionId("profile.appearance.optional.colors")}
+                              disabled={saving || closePromptOpen || deletePromptOpen}
                               className="bg-raised"
-                              {...compactButtonProps("Reset color")}
+                              {...compactButtonProps("Colors", optionalAppearanceTab === "colors")}
                             >
-                              Reset color
+                              Colors
+                            </Button>
+                            <Button
+                              label="Optional appearance modes"
+                              commandId="profile.appearance.optional.modes"
+                              id={profileActionId("profile.appearance.optional.modes")}
+                              disabled={saving || closePromptOpen || deletePromptOpen}
+                              className="bg-raised"
+                              {...compactButtonProps("Modes", optionalAppearanceTab === "modes")}
+                            >
+                              Modes
                             </Button>
                           </Stack>
-                          <Text
-                            className={colorWarning || !colorIsValid ? "fg-danger" : "fg-muted"}
-                            text={displayAppearanceText(colorFeedback, palette?.textDisplay)}
-                            tone={colorWarning || !colorIsValid ? "danger" : "muted"}
-                          />
-                        </>
-                      ) : null}
-                      {!compactAppearanceEditor || optionalAppearanceTab === "modes" ? (
-                        <>
+                        ) : null}
+                        {!compactAppearanceEditor || optionalAppearanceTab === "colors" ? (
+                          <>
+                            <Text
+                              className="fg-muted"
+                              text={displayAppearanceText(
+                                `Color ${selectedAppearanceColorRole}: ${selectedColor ?? "theme default"} · ${colorSource}`,
+                                palette?.textDisplay,
+                              )}
+                              tone="muted"
+                            />
+                            <Select
+                              label="Appearance color role"
+                              id={profileActionId("profile.appearance.color-role")}
+                              items={APPEARANCE_COLOR_ROLES.map((role) => ({
+                                id: role,
+                                label: role,
+                                commandId: `profile.appearance.color-role.${role}`,
+                              }))}
+                              selectedId={selectedAppearanceColorRole}
+                              disabled={!canUpdateAppearanceSettings}
+                              open={appearanceColorRoleOpen}
+                              openCommandId="profile.appearance.color-role.open"
+                              closeCommandId="profile.appearance.color-role.close"
+                              typeahead
+                              className="bg-raised"
+                              {...compactButtonProps(selectedAppearanceColorRole)}
+                            />
+                            <Input
+                              controller={appearanceColorInput}
+                              disabled={!canUpdateAppearanceSettings}
+                              label="Appearance color"
+                              id={profileActionId("profile.field.color")}
+                              placeholder="#rrggbb"
+                              style={{
+                                layout: {
+                                  width: {
+                                    kind: "cells",
+                                    value: Math.min(24, Math.max(10, columns - 12)),
+                                  },
+                                  ...compactInputStyle?.layout,
+                                },
+                              }}
+                            />
+                            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                              <Button
+                                label="Preview appearance color"
+                                commandId="profile.appearance.color.preview"
+                                id={profileActionId("profile.appearance.color.preview")}
+                                disabled={!canUpdateAppearanceSettings || !colorIsValid}
+                                className="bg-raised"
+                                {...compactButtonProps("Preview color", true)}
+                              >
+                                {compact ? "Preview" : "Preview color"}
+                              </Button>
+                              <Button
+                                label="Reset appearance color override"
+                                commandId="profile.appearance.color.reset"
+                                id={profileActionId("profile.appearance.color.reset")}
+                                disabled={
+                                  !canUpdateAppearanceSettings ||
+                                  !hasLocalAppearanceOverride(identity, resolved, selectedColorPath)
+                                }
+                                className="bg-raised"
+                                {...compactButtonProps("Reset color")}
+                              >
+                                Reset color
+                              </Button>
+                            </Stack>
+                            <Text
+                              className={colorWarning || !colorIsValid ? "fg-danger" : "fg-muted"}
+                              text={displayAppearanceText(colorFeedback, palette?.textDisplay)}
+                              tone={colorWarning || !colorIsValid ? "danger" : "muted"}
+                            />
+                          </>
+                        ) : null}
+                        {!shell &&
+                        (!compactAppearanceEditor || optionalAppearanceTab === "modes") ? (
+                          <>
+                            <Text
+                              className="fg-muted"
+                              text={displayAppearanceText(
+                                `Contrast: ${contrast} · ${sourceText(identity, resolved?.sections.appearance.provenance["/contrast"], columns, compact)}`,
+                                palette?.textDisplay,
+                              )}
+                              tone="muted"
+                            />
+                            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                              <Switch
+                                columns={columns}
+                                label="High contrast"
+                                checked={contrast === "high"}
+                                disabled={!canUpdateAppearanceSettings}
+                                commandId="profile.appearance.contrast.toggle"
+                                id={profileActionId("profile.appearance.contrast.toggle")}
+                                {...compactInputProps}
+                              />
+                              <Button
+                                label="Reset contrast override"
+                                commandId="profile.appearance.contrast.reset"
+                                id={profileActionId("profile.appearance.contrast.reset")}
+                                disabled={
+                                  !canUpdateAppearanceSettings ||
+                                  !hasLocalAppearanceOverride(identity, resolved, "/contrast")
+                                }
+                                className="bg-raised"
+                                {...compactButtonProps("Reset")}
+                              >
+                                Reset
+                              </Button>
+                            </Stack>
+                            <Text
+                              className="fg-muted"
+                              text={displayAppearanceText(
+                                `Spacing: ${spacing} · ${sourceText(identity, resolved?.sections.appearance.provenance["/spacing"], columns, compact)}`,
+                                palette?.textDisplay,
+                              )}
+                              tone="muted"
+                            />
+                            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                              <Switch
+                                columns={columns}
+                                label="Compact spacing"
+                                checked={spacing === "compact"}
+                                disabled={!canUpdateAppearanceSettings}
+                                commandId="profile.appearance.spacing.toggle"
+                                id={profileActionId("profile.appearance.spacing.toggle")}
+                                {...compactInputProps}
+                              />
+                              <Button
+                                label="Reset spacing override"
+                                commandId="profile.appearance.spacing.reset"
+                                id={profileActionId("profile.appearance.spacing.reset")}
+                                disabled={
+                                  !canUpdateAppearanceSettings ||
+                                  !hasLocalAppearanceOverride(identity, resolved, "/spacing")
+                                }
+                                className="bg-raised"
+                                {...compactButtonProps("Reset")}
+                              >
+                                Reset
+                              </Button>
+                            </Stack>
+                            <Text
+                              className="fg-muted"
+                              text={displayAppearanceText(
+                                `Text display: ${textDisplay} · ${sourceText(identity, resolved?.sections.appearance.provenance["/textDisplay"], columns, compact)}`,
+                                palette?.textDisplay,
+                              )}
+                              tone="muted"
+                            />
+                            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                              <Switch
+                                columns={columns}
+                                label="ASCII text"
+                                checked={textDisplay === "ascii"}
+                                disabled={!canUpdateAppearanceSettings}
+                                commandId="profile.appearance.text-display.toggle"
+                                id={profileActionId("profile.appearance.text-display.toggle")}
+                                {...compactInputProps}
+                              />
+                              <Button
+                                label="Reset text display override"
+                                commandId="profile.appearance.text-display.reset"
+                                id={profileActionId("profile.appearance.text-display.reset")}
+                                disabled={
+                                  !canUpdateAppearanceSettings ||
+                                  !hasLocalAppearanceOverride(identity, resolved, "/textDisplay")
+                                }
+                                className="bg-raised"
+                                {...compactButtonProps("Reset")}
+                              >
+                                Reset
+                              </Button>
+                            </Stack>
+                          </>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+                {showAuthReferencesControls ? (
+                  <>
+                    {!compact ? <Text text={`Auth references: ${authReferencesSource}`} /> : null}
+                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                      <Button
+                        label={authReferencesFreezeLabel}
+                        commandId="profile.authReferences.freeze"
+                        id={profileActionId("profile.authReferences.freeze")}
+                        disabled={!canFreezeAuthReferences}
+                        className="bg-raised"
+                        {...compactButtonProps(authReferencesFreezeText)}
+                      >
+                        {authReferencesFreezeText}
+                      </Button>
+                      <Button
+                        label={authReferencesDetachLabel}
+                        commandId="profile.authReferences.detach"
+                        id={profileActionId("profile.authReferences.detach")}
+                        disabled={!canDetachAuthReferences}
+                        className="bg-raised"
+                        {...compactButtonProps(authReferencesDetachText)}
+                      >
+                        {authReferencesDetachText}
+                      </Button>
+                    </Stack>
+                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                      <Text className="fg-muted" text="Follow auth:" tone="muted" />
+                      <Input
+                        controller={authReferencesSourceId}
+                        disabled={!canChooseAuthReferencesSource}
+                        label="Auth reference follow source ID"
+                        id={profileActionId("profile.field.authReferences.source")}
+                        placeholder="Saved profile ID"
+                        style={{
+                          layout: {
+                            width: { kind: "cells", value: appearanceSourceInputWidth },
+                            ...compactInputStyle?.layout,
+                          },
+                        }}
+                      />
+                      <Button
+                        label={
+                          hasAuthReferencesFollow
+                            ? "Follow auth references"
+                            : "Auth source choice unsupported"
+                        }
+                        commandId="profile.authReferences.follow"
+                        id={profileActionId("profile.authReferences.follow")}
+                        disabled={!canChooseAuthReferencesSource}
+                        className="bg-raised"
+                        {...compactButtonProps("Set")}
+                        style={{
+                          ...compactButtonProps("Set").style,
+                          layout: {
+                            ...compactButtonProps("Set").style?.layout,
+                            width: { kind: "cells", value: 8 },
+                          },
+                        }}
+                      >
+                        Set
+                      </Button>
+                    </Stack>
+                    {compact ? (
+                      <RichText
+                        className="fg-muted"
+                        label={compactAuthReferenceLabel}
+                        id={profileActionId(`profile.field.${compactAuthReferenceDetail}`)}
+                        columns={Math.max(1, columns - 4)}
+                        wrap
+                        gap={0}
+                        blocks={authReferenceProvenanceBlocks(
+                          compactAuthReferenceLabel,
+                          compactAuthReferenceSource,
+                        )}
+                      />
+                    ) : (
+                      <>
+                        <RichText
+                          className="fg-muted"
+                          label="Credential reference source"
+                          id={profileActionId("profile.field.credentialReference")}
+                          columns={Math.max(1, columns - 4)}
+                          wrap
+                          gap={0}
+                          blocks={authReferenceProvenanceBlocks(
+                            "Credential reference source",
+                            credentialReferenceSource,
+                          )}
+                        />
+                        <RichText
+                          className="fg-muted"
+                          label="Model reference source"
+                          id={profileActionId("profile.field.modelReference")}
+                          columns={Math.max(1, columns - 4)}
+                          wrap
+                          gap={0}
+                          blocks={authReferenceProvenanceBlocks(
+                            "Model reference source",
+                            modelReferenceSource,
+                          )}
+                        />
+                      </>
+                    )}
+                    {authReferencesSourceError ? (
+                      <Text
+                        className="fg-danger"
+                        text="Auth reference source rejected · draft kept"
+                        tone="danger"
+                      />
+                    ) : null}
+                    {!compact ? (
+                      <Text className="fg-accent bold" text="Configured providers" tone="accent" />
+                    ) : null}
+                    {providerBindingChoicesState === "loading" ? (
+                      <Text className="fg-muted" text="Loading configured providers" tone="muted" />
+                    ) : providerBindingChoicesState === "unavailable" ? (
+                      <Text
+                        className="fg-muted"
+                        text="Configured provider selection unavailable"
+                        tone="muted"
+                      />
+                    ) : providerBindingChoicesState === "error" ? (
+                      <Text
+                        className="fg-danger"
+                        text="Configured providers could not be loaded"
+                        tone="danger"
+                      />
+                    ) : providerBindingChoices.length === 0 ? (
+                      <Text className="fg-muted" text="No configured providers" tone="muted" />
+                    ) : (
+                      <>
+                        <List
+                          label="Configured provider choices"
+                          id={profileActionId("profile.authReferences.binding.choose")}
+                          items={providerBindingChoices.map(({ id, label }) => ({
+                            id,
+                            label,
+                            commandId: "profile.authReferences.binding.choose",
+                          }))}
+                          controller={providerBindingSelection}
+                          navigation={false}
+                          focusAllItems
+                          className="bg-raised"
+                          style={{
+                            interaction: {
+                              disabled:
+                                !canWrite ||
+                                profileState !== "available" ||
+                                resolved === null ||
+                                resolved.profileId !== identity.id ||
+                                saving ||
+                                providerBindingSelectionError ||
+                                closePromptOpen ||
+                                deletePromptOpen,
+                            },
+                          }}
+                        />
+                        {selectedProviderBindingChoice ? (
                           <Text
                             className="fg-muted"
-                            text={displayAppearanceText(
-                              `Contrast: ${contrast} · ${sourceText(identity, resolved?.sections.appearance.provenance["/contrast"], columns, compact)}`,
-                              palette?.textDisplay,
-                            )}
+                            text={`Selected: ${selectedProviderBindingChoice.label}`}
                             tone="muted"
                           />
-                          <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                            <Switch
-                              columns={columns}
-                              label="High contrast"
-                              checked={contrast === "high"}
-                              disabled={!canUpdateAppearanceSettings}
-                              commandId="profile.appearance.contrast.toggle"
-                              id={profileActionId("profile.appearance.contrast.toggle")}
-                              {...compactInputProps}
-                            />
-                            <Button
-                              label="Reset contrast override"
-                              commandId="profile.appearance.contrast.reset"
-                              id={profileActionId("profile.appearance.contrast.reset")}
-                              disabled={
-                                !canUpdateAppearanceSettings ||
-                                !hasLocalAppearanceOverride(identity, resolved, "/contrast")
-                              }
-                              className="bg-raised"
-                              {...compactButtonProps("Reset")}
-                            >
-                              Reset
-                            </Button>
-                          </Stack>
-                          <Text
-                            className="fg-muted"
-                            text={displayAppearanceText(
-                              `Spacing: ${spacing} · ${sourceText(identity, resolved?.sections.appearance.provenance["/spacing"], columns, compact)}`,
-                              palette?.textDisplay,
-                            )}
-                            tone="muted"
-                          />
-                          <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                            <Switch
-                              columns={columns}
-                              label="Compact spacing"
-                              checked={spacing === "compact"}
-                              disabled={!canUpdateAppearanceSettings}
-                              commandId="profile.appearance.spacing.toggle"
-                              id={profileActionId("profile.appearance.spacing.toggle")}
-                              {...compactInputProps}
-                            />
-                            <Button
-                              label="Reset spacing override"
-                              commandId="profile.appearance.spacing.reset"
-                              id={profileActionId("profile.appearance.spacing.reset")}
-                              disabled={
-                                !canUpdateAppearanceSettings ||
-                                !hasLocalAppearanceOverride(identity, resolved, "/spacing")
-                              }
-                              className="bg-raised"
-                              {...compactButtonProps("Reset")}
-                            >
-                              Reset
-                            </Button>
-                          </Stack>
-                          <Text
-                            className="fg-muted"
-                            text={displayAppearanceText(
-                              `Text display: ${textDisplay} · ${sourceText(identity, resolved?.sections.appearance.provenance["/textDisplay"], columns, compact)}`,
-                              palette?.textDisplay,
-                            )}
-                            tone="muted"
-                          />
-                          <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                            <Switch
-                              columns={columns}
-                              label="ASCII text"
-                              checked={textDisplay === "ascii"}
-                              disabled={!canUpdateAppearanceSettings}
-                              commandId="profile.appearance.text-display.toggle"
-                              id={profileActionId("profile.appearance.text-display.toggle")}
-                              {...compactInputProps}
-                            />
-                            <Button
-                              label="Reset text display override"
-                              commandId="profile.appearance.text-display.reset"
-                              id={profileActionId("profile.appearance.text-display.reset")}
-                              disabled={
-                                !canUpdateAppearanceSettings ||
-                                !hasLocalAppearanceOverride(identity, resolved, "/textDisplay")
-                              }
-                              className="bg-raised"
-                              {...compactButtonProps("Reset")}
-                            >
-                              Reset
-                            </Button>
-                          </Stack>
-                        </>
-                      ) : null}
-                    </>
-                  ) : null}
-                </>
-              ) : null}
-              {showAuthReferencesControls ? (
-                <>
-                  {!compact ? <Text text={`Auth references: ${authReferencesSource}`} /> : null}
-                  <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                    <Button
-                      label={authReferencesFreezeLabel}
-                      commandId="profile.authReferences.freeze"
-                      id={profileActionId("profile.authReferences.freeze")}
-                      disabled={!canFreezeAuthReferences}
-                      className="bg-raised"
-                      {...compactButtonProps(authReferencesFreezeText)}
-                    >
-                      {authReferencesFreezeText}
-                    </Button>
-                    <Button
-                      label={authReferencesDetachLabel}
-                      commandId="profile.authReferences.detach"
-                      id={profileActionId("profile.authReferences.detach")}
-                      disabled={!canDetachAuthReferences}
-                      className="bg-raised"
-                      {...compactButtonProps(authReferencesDetachText)}
-                    >
-                      {authReferencesDetachText}
-                    </Button>
-                  </Stack>
-                  <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                    <Text className="fg-muted" text="Follow auth:" tone="muted" />
-                    <Input
-                      controller={authReferencesSourceId}
-                      disabled={!canChooseAuthReferencesSource}
-                      label="Auth reference follow source ID"
-                      id={profileActionId("profile.field.authReferences.source")}
-                      placeholder="Saved profile ID"
-                      style={{
-                        layout: {
-                          width: { kind: "cells", value: appearanceSourceInputWidth },
-                          ...compactInputStyle?.layout,
-                        },
-                      }}
-                    />
-                    <Button
-                      label={
-                        hasAuthReferencesFollow
-                          ? "Follow auth references"
-                          : "Auth source choice unsupported"
-                      }
-                      commandId="profile.authReferences.follow"
-                      id={profileActionId("profile.authReferences.follow")}
-                      disabled={!canChooseAuthReferencesSource}
-                      className="bg-raised"
-                      {...compactButtonProps("Set")}
-                      style={{
-                        ...compactButtonProps("Set").style,
-                        layout: {
-                          ...compactButtonProps("Set").style?.layout,
-                          width: { kind: "cells", value: 8 },
-                        },
-                      }}
-                    >
-                      Set
-                    </Button>
-                  </Stack>
-                  {compact ? (
+                        ) : null}
+                        <Button
+                          label="Use configured provider"
+                          commandId="profile.authReferences.binding.use"
+                          id={profileActionId("profile.authReferences.binding.use")}
+                          disabled={!canUseSelectedProviderBinding}
+                          className="bg-raised"
+                        >
+                          Use provider
+                        </Button>
+                      </>
+                    )}
+                    {providerBindingSelectionError ? (
+                      <Text
+                        className="fg-danger"
+                        text="Provider selection outcome unknown · discard to recover"
+                        tone="danger"
+                      />
+                    ) : null}
+                  </>
+                ) : null}
+                {showPluginConfigurationControls ? (
+                  <>
+                    {!compact ? (
+                      <Text text={`Plugin configuration: ${pluginConfigurationSource}`} />
+                    ) : null}
                     <RichText
                       className="fg-muted"
-                      label={compactAuthReferenceLabel}
-                      id={profileActionId(`profile.field.${compactAuthReferenceDetail}`)}
+                      label="Plugin configuration provenance"
+                      columns={Math.max(1, columns - 4)}
+                      wrap
+                      gap={0}
+                      blocks={pluginConfigurationProvenanceBlocks(resolved, columns <= 40)}
+                    />
+                    {pluginConfigurationSourceError ? (
+                      <Text
+                        className="fg-danger"
+                        text="Plugin configuration source rejected · draft kept"
+                        tone="danger"
+                      />
+                    ) : null}
+                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                      <Button
+                        label={pluginConfigurationFreezeLabel}
+                        commandId="profile.pluginConfiguration.freeze"
+                        id={profileActionId("profile.pluginConfiguration.freeze")}
+                        disabled={!canFreezePluginConfiguration}
+                        className="bg-raised"
+                        {...compactButtonProps(pluginConfigurationFreezeText)}
+                      >
+                        {pluginConfigurationFreezeText}
+                      </Button>
+                      <Button
+                        label={pluginConfigurationDetachLabel}
+                        commandId="profile.pluginConfiguration.detach"
+                        id={profileActionId("profile.pluginConfiguration.detach")}
+                        disabled={!canDetachPluginConfiguration}
+                        className="bg-raised"
+                        {...compactButtonProps(pluginConfigurationDetachText)}
+                      >
+                        {pluginConfigurationDetachText}
+                      </Button>
+                    </Stack>
+                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                      <Text
+                        className="fg-muted"
+                        text={compact ? "Plugins:" : "Follow plugins:"}
+                        tone="muted"
+                      />
+                      <Input
+                        controller={pluginConfigurationSourceId}
+                        disabled={!canChoosePluginConfigurationSource}
+                        label="Plugin configuration follow source ID"
+                        id={profileActionId("profile.field.pluginConfiguration.source")}
+                        placeholder="Saved profile ID"
+                        style={{
+                          layout: {
+                            width: { kind: "cells", value: appearanceSourceInputWidth },
+                            ...compactInputStyle?.layout,
+                          },
+                        }}
+                      />
+                      <Button
+                        label={
+                          hasPluginConfigurationFollow
+                            ? "Follow plugin configuration"
+                            : "Plugin configuration source choice unsupported"
+                        }
+                        commandId="profile.pluginConfiguration.follow"
+                        id={profileActionId("profile.pluginConfiguration.follow")}
+                        disabled={!canChoosePluginConfigurationSource}
+                        className="bg-raised"
+                        style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                      >
+                        Set
+                      </Button>
+                    </Stack>
+                    {peer.getPluginSettings &&
+                    peer.setPluginSettings &&
+                    peer.getProfileEditorState ? (
+                      <Stack direction="column" gap={0}>
+                        <Text text="Package settings · per-profile, next admission only; never credentials" />
+                        <Button
+                          id={profileActionId("profile.pluginSettings.review")}
+                          commandId="profile.pluginSettings.review"
+                          label="Review package settings"
+                          disabled={!canEdit || saving}
+                        />
+                        {pluginSettingsPreview?.profileId === identity.id &&
+                        pluginSettingsPreview.selectionRevision === selectionRevision ? (
+                          <>
+                            <Input
+                              controller={pluginSettingsInput}
+                              label="Package settings (JSON origin/packageId/value list)"
+                              disabled={!canEdit || saving}
+                            />
+                            <Button
+                              id={profileActionId("profile.pluginSettings.apply")}
+                              commandId="profile.pluginSettings.apply"
+                              label="Apply package settings to draft"
+                              disabled={!canEdit || saving}
+                            />
+                          </>
+                        ) : null}
+                      </Stack>
+                    ) : null}
+                    {peer.getPluginExecutionOrder && peer.setPluginExecutionOrder ? (
+                      <Stack direction="column" gap={0}>
+                        <Text text="Plugin execution order · next admission only; admitted work keeps its order" />
+                        <Button
+                          id={profileActionId("profile.pluginOrder.review")}
+                          commandId="profile.pluginOrder.review"
+                          label="Review plugin execution order"
+                          disabled={!canEdit || saving}
+                        />
+                        {pluginOrderPreview?.profileId === identity.id ? (
+                          <>
+                            <Text
+                              text={`Resolved order: ${pluginOrderPreview.order.map((entry) => `${entry.origin}/${entry.packageId}`).join(" → ") || "No eligible hooks or observers"}`}
+                            />
+                            <Text
+                              text={pluginOrderPreview.conflicts.join("; ") || "No order conflicts"}
+                            />
+                            <Input
+                              controller={pluginOrderInput}
+                              label="Plugin order (JSON package list)"
+                              disabled={!canEdit || saving}
+                            />
+                            <Button
+                              id={profileActionId("profile.pluginOrder.apply")}
+                              commandId="profile.pluginOrder.apply"
+                              label="Apply plugin order to draft"
+                              disabled={!canEdit || saving}
+                            />
+                          </>
+                        ) : null}
+                      </Stack>
+                    ) : null}
+                  </>
+                ) : null}
+                {showSkillsControls && (!resolved?.sections.skills || !peer.setSkillsSelection) ? (
+                  <Text
+                    className="fg-muted"
+                    text="Profile Skills controls unsupported by this peer"
+                  />
+                ) : null}
+                {showSkillsControls && resolved?.sections.skills && peer.setSkillsSelection ? (
+                  <>
+                    <Text
+                      text={`Profile Skills: ${sectionSourceLabel(peer.getSkillsSourceKind?.(identity.id), peer.getSkillsFollowSourceId?.(identity.id))}`}
+                    />
+                    <Text
+                      className="fg-muted"
+                      text="Future admissions only · selection grants no file, script or MCP rights"
+                    />
+                    <RichText
+                      label="Profile Skills provenance"
                       columns={Math.max(1, columns - 4)}
                       wrap
                       gap={0}
                       blocks={authReferenceProvenanceBlocks(
-                        compactAuthReferenceLabel,
-                        compactAuthReferenceSource,
+                        "Skills",
+                        resolved?.sections.skills?.provenance["/selectedSkillIds"],
+                        compact,
                       )}
                     />
-                  ) : (
-                    <>
-                      <RichText
-                        className="fg-muted"
-                        label="Credential reference source"
-                        id={profileActionId("profile.field.credentialReference")}
-                        columns={Math.max(1, columns - 4)}
-                        wrap
-                        gap={0}
-                        blocks={authReferenceProvenanceBlocks(
-                          "Credential reference source",
-                          credentialReferenceSource,
-                        )}
-                      />
-                      <RichText
-                        className="fg-muted"
-                        label="Model reference source"
-                        id={profileActionId("profile.field.modelReference")}
-                        columns={Math.max(1, columns - 4)}
-                        wrap
-                        gap={0}
-                        blocks={authReferenceProvenanceBlocks(
-                          "Model reference source",
-                          modelReferenceSource,
-                        )}
-                      />
-                    </>
-                  )}
-                  {authReferencesSourceError ? (
-                    <Text
-                      className="fg-danger"
-                      text="Auth reference source rejected · draft kept"
-                      tone="danger"
-                    />
-                  ) : null}
-                  {!compact ? (
-                    <Text className="fg-accent bold" text="Configured providers" tone="accent" />
-                  ) : null}
-                  {providerBindingChoicesState === "loading" ? (
-                    <Text className="fg-muted" text="Loading configured providers" tone="muted" />
-                  ) : providerBindingChoicesState === "unavailable" ? (
-                    <Text
-                      className="fg-muted"
-                      text="Configured provider selection unavailable"
-                      tone="muted"
-                    />
-                  ) : providerBindingChoicesState === "error" ? (
-                    <Text
-                      className="fg-danger"
-                      text="Configured providers could not be loaded"
-                      tone="danger"
-                    />
-                  ) : providerBindingChoices.length === 0 ? (
-                    <Text className="fg-muted" text="No configured providers" tone="muted" />
-                  ) : (
-                    <>
-                      <List
-                        label="Configured provider choices"
-                        id={profileActionId("profile.authReferences.binding.choose")}
-                        items={providerBindingChoices.map(({ id, label }) => ({
-                          id,
-                          label,
-                          commandId: "profile.authReferences.binding.choose",
-                        }))}
-                        controller={providerBindingSelection}
-                        navigation={false}
-                        focusAllItems
-                        className="bg-raised"
-                        style={{
-                          interaction: {
-                            disabled:
-                              !canWrite ||
-                              profileState !== "available" ||
-                              resolved === null ||
-                              resolved.profileId !== identity.id ||
-                              saving ||
-                              providerBindingSelectionError ||
-                              closePromptOpen ||
-                              deletePromptOpen,
-                          },
-                        }}
-                      />
-                      {selectedProviderBindingChoice ? (
-                        <Text
-                          className="fg-muted"
-                          text={`Selected: ${selectedProviderBindingChoice.label}`}
-                          tone="muted"
-                        />
-                      ) : null}
-                      <Button
-                        label="Use configured provider"
-                        commandId="profile.authReferences.binding.use"
-                        id={profileActionId("profile.authReferences.binding.use")}
-                        disabled={!canUseSelectedProviderBinding}
-                        className="bg-raised"
-                      >
-                        Use provider
-                      </Button>
-                    </>
-                  )}
-                  {providerBindingSelectionError ? (
-                    <Text
-                      className="fg-danger"
-                      text="Provider selection outcome unknown · discard to recover"
-                      tone="danger"
-                    />
-                  ) : null}
-                </>
-              ) : null}
-              {showPluginConfigurationControls ? (
-                <>
-                  {!compact ? (
-                    <Text text={`Plugin configuration: ${pluginConfigurationSource}`} />
-                  ) : null}
-                  <RichText
-                    className="fg-muted"
-                    label="Plugin configuration provenance"
-                    columns={Math.max(1, columns - 4)}
-                    wrap
-                    gap={0}
-                    blocks={pluginConfigurationProvenanceBlocks(resolved, columns <= 40)}
-                  />
-                  {pluginConfigurationSourceError ? (
-                    <Text
-                      className="fg-danger"
-                      text="Plugin configuration source rejected · draft kept"
-                      tone="danger"
-                    />
-                  ) : null}
-                  <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                    <Button
-                      label={pluginConfigurationFreezeLabel}
-                      commandId="profile.pluginConfiguration.freeze"
-                      id={profileActionId("profile.pluginConfiguration.freeze")}
-                      disabled={!canFreezePluginConfiguration}
-                      className="bg-raised"
-                      {...compactButtonProps(pluginConfigurationFreezeText)}
-                    >
-                      {pluginConfigurationFreezeText}
-                    </Button>
-                    <Button
-                      label={pluginConfigurationDetachLabel}
-                      commandId="profile.pluginConfiguration.detach"
-                      id={profileActionId("profile.pluginConfiguration.detach")}
-                      disabled={!canDetachPluginConfiguration}
-                      className="bg-raised"
-                      {...compactButtonProps(pluginConfigurationDetachText)}
-                    >
-                      {pluginConfigurationDetachText}
-                    </Button>
-                  </Stack>
-                  <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                    <Text
-                      className="fg-muted"
-                      text={compact ? "Plugins:" : "Follow plugins:"}
-                      tone="muted"
-                    />
                     <Input
-                      controller={pluginConfigurationSourceId}
-                      disabled={!canChoosePluginConfigurationSource}
-                      label="Plugin configuration follow source ID"
-                      id={profileActionId("profile.field.pluginConfiguration.source")}
-                      placeholder="Saved profile ID"
-                      style={{
-                        layout: {
-                          width: { kind: "cells", value: appearanceSourceInputWidth },
-                          ...compactInputStyle?.layout,
-                        },
-                      }}
-                    />
-                    <Button
-                      label={
-                        hasPluginConfigurationFollow
-                          ? "Follow plugin configuration"
-                          : "Plugin configuration source choice unsupported"
+                      controller={skillsSelection}
+                      label="Profile selected Skill IDs (JSON array)"
+                      id={profileActionId("profile.field.skills.selectedSkillIds")}
+                      {...compactInputProps}
+                      disabled={
+                        !canEdit ||
+                        saving ||
+                        closePromptOpen ||
+                        deletePromptOpen ||
+                        !peer.setSkillsSelection
                       }
-                      commandId="profile.pluginConfiguration.follow"
-                      id={profileActionId("profile.pluginConfiguration.follow")}
-                      disabled={!canChoosePluginConfigurationSource}
-                      className="bg-raised"
-                      style={{ layout: { width: { kind: "cells", value: 8 } } }}
-                    >
-                      Set
-                    </Button>
-                  </Stack>
-                  {peer.getPluginSettings &&
-                  peer.setPluginSettings &&
-                  peer.getProfileEditorState ? (
-                    <Stack direction="column" gap={0}>
-                      <Text text="Package settings · per-profile, next admission only; never credentials" />
-                      <Button
-                        id={profileActionId("profile.pluginSettings.review")}
-                        commandId="profile.pluginSettings.review"
-                        label="Review package settings"
-                        disabled={!canEdit || saving}
-                      />
-                      {pluginSettingsPreview?.profileId === identity.id &&
-                      pluginSettingsPreview.selectionRevision === selectionRevision ? (
-                        <>
-                          <Input
-                            controller={pluginSettingsInput}
-                            label="Package settings (JSON origin/packageId/value list)"
-                            disabled={!canEdit || saving}
-                          />
-                          <Button
-                            id={profileActionId("profile.pluginSettings.apply")}
-                            commandId="profile.pluginSettings.apply"
-                            label="Apply package settings to draft"
-                            disabled={!canEdit || saving}
-                          />
-                        </>
-                      ) : null}
-                    </Stack>
-                  ) : null}
-                  {peer.getPluginExecutionOrder && peer.setPluginExecutionOrder ? (
-                    <Stack direction="column" gap={0}>
-                      <Text text="Plugin execution order · next admission only; admitted work keeps its order" />
-                      <Button
-                        id={profileActionId("profile.pluginOrder.review")}
-                        commandId="profile.pluginOrder.review"
-                        label="Review plugin execution order"
-                        disabled={!canEdit || saving}
-                      />
-                      {pluginOrderPreview?.profileId === identity.id ? (
-                        <>
-                          <Text
-                            text={`Resolved order: ${pluginOrderPreview.order.map((entry) => `${entry.origin}/${entry.packageId}`).join(" → ") || "No eligible hooks or observers"}`}
-                          />
-                          <Text
-                            text={pluginOrderPreview.conflicts.join("; ") || "No order conflicts"}
-                          />
-                          <Input
-                            controller={pluginOrderInput}
-                            label="Plugin order (JSON package list)"
-                            disabled={!canEdit || saving}
-                          />
-                          <Button
-                            id={profileActionId("profile.pluginOrder.apply")}
-                            commandId="profile.pluginOrder.apply"
-                            label="Apply plugin order to draft"
-                            disabled={!canEdit || saving}
-                          />
-                        </>
-                      ) : null}
-                    </Stack>
-                  ) : null}
-                </>
-              ) : null}
-              {showSkillsControls && (!resolved?.sections.skills || !peer.setSkillsSelection) ? (
-                <Text
-                  className="fg-muted"
-                  text="Profile Skills controls unsupported by this peer"
-                />
-              ) : null}
-              {showSkillsControls && resolved?.sections.skills && peer.setSkillsSelection ? (
-                <>
-                  <Text
-                    text={`Profile Skills: ${sectionSourceLabel(peer.getSkillsSourceKind?.(identity.id), peer.getSkillsFollowSourceId?.(identity.id))}`}
-                  />
-                  <Text
-                    className="fg-muted"
-                    text="Future admissions only · selection grants no file, script or MCP rights"
-                  />
-                  <RichText
-                    label="Profile Skills provenance"
-                    columns={Math.max(1, columns - 4)}
-                    wrap
-                    gap={0}
-                    blocks={authReferenceProvenanceBlocks(
-                      "Skills",
-                      resolved?.sections.skills?.provenance["/selectedSkillIds"],
-                      compact,
-                    )}
-                  />
-                  <Input
-                    controller={skillsSelection}
-                    label="Profile selected Skill IDs (JSON array)"
-                    id={profileActionId("profile.field.skills.selectedSkillIds")}
-                    {...compactInputProps}
-                    disabled={
-                      !canEdit ||
-                      saving ||
-                      closePromptOpen ||
-                      deletePromptOpen ||
-                      !peer.setSkillsSelection
-                    }
-                  />
-                  {skillsError ? <Text className="fg-danger" text={skillsError} /> : null}
-                  <Input
-                    controller={skillsSourceId}
-                    label="Skills follow source ID"
-                    id={profileActionId("profile.field.skills.source")}
-                    placeholder="Saved profile ID"
-                    {...compactInputProps}
-                    disabled={
-                      !canWrite ||
-                      saving ||
-                      profileState !== "available" ||
-                      closePromptOpen ||
-                      deletePromptOpen
-                    }
-                  />
-                  <Stack direction="row" gap={1}>
-                    <Button
-                      label="Follow Skills source"
-                      commandId={skillsCommand("profile.skills.follow")}
-                      id={profileActionId("profile.skills.follow")}
-                      disabled={!canWrite || saving || !peer.setSkillsFollowSource}
-                      {...compactButtonProps("Follow")}
-                    >
-                      Follow
-                    </Button>
-                    <Button
-                      label="Freeze followed Skills"
-                      commandId={skillsCommand("profile.skills.freeze")}
-                      id={profileActionId("profile.skills.freeze")}
+                    />
+                    {skillsError ? <Text className="fg-danger" text={skillsError} /> : null}
+                    <Input
+                      controller={skillsSourceId}
+                      label="Skills follow source ID"
+                      id={profileActionId("profile.field.skills.source")}
+                      placeholder="Saved profile ID"
+                      {...compactInputProps}
                       disabled={
                         !canWrite ||
                         saving ||
-                        !!resolved?.draftError ||
-                        peer.getSkillsSourceKind?.(identity.id) !== "follow" ||
-                        !peer.freezeFollowedSkills
+                        profileState !== "available" ||
+                        closePromptOpen ||
+                        deletePromptOpen
                       }
-                      {...compactButtonProps("Freeze")}
-                    >
-                      Freeze
-                    </Button>
-                    <Button
-                      label="Detach Skills source"
-                      commandId={skillsCommand("profile.skills.detach")}
-                      id={profileActionId("profile.skills.detach")}
-                      disabled={!canWrite || saving || !peer.detachSkillsSource}
-                      {...compactButtonProps("Detach")}
-                    >
-                      Detach
-                    </Button>
-                    <Button
-                      label="Clear local Skills selection"
-                      commandId={skillsCommand("profile.skills.clear")}
-                      id={profileActionId("profile.skills.clear")}
-                      disabled={!canWrite || saving || !peer.clearSkillsSelection}
-                      {...compactButtonProps("Inherit")}
-                    >
-                      Inherit
-                    </Button>
-                  </Stack>
-                </>
-              ) : null}
-              {showInstructionsControls ? (
-                <>
-                  {!compact ? <Text text={`Instructions: ${instructionsSource}`} /> : null}
-                  <RichText
-                    className="fg-muted"
-                    label="Profile instructions provenance"
-                    columns={Math.max(1, columns - 4)}
-                    wrap
-                    gap={0}
-                    blocks={authReferenceProvenanceBlocks(
-                      "Instructions",
-                      instructionsProvenance,
-                      compact,
-                    )}
-                  />
-                  {instructionsSourceError ? (
-                    <Text
-                      className="fg-danger"
-                      text="Instructions source rejected · draft kept"
-                      tone="danger"
                     />
-                  ) : null}
-                  <Input
-                    controller={instructionsText}
-                    disabled={!canEditInstructions}
-                    label="Profile instructions"
-                    id={profileActionId("profile.field.instructions")}
-                    multiline
-                    placeholder="No profile-specific instructions"
-                    style={{
-                      layout: {
-                        height: { kind: "cells", value: compact ? 2 : 6 },
-                        padding: compact ? 0 : 1,
-                      },
-                    }}
-                  />
-                  <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                    <Button
-                      label={instructionsFreezeLabel}
-                      commandId="profile.instructions.freeze"
-                      id={profileActionId("profile.instructions.freeze")}
-                      disabled={!canFreezeInstructions}
-                      className="bg-raised"
-                      {...compactButtonProps(instructionsFreezeText)}
-                    >
-                      {instructionsFreezeText}
-                    </Button>
-                    <Button
-                      label={instructionsDetachLabel}
-                      commandId="profile.instructions.detach"
-                      id={profileActionId("profile.instructions.detach")}
-                      disabled={!canDetachInstructions}
-                      className="bg-raised"
-                      {...compactButtonProps(instructionsDetachText)}
-                    >
-                      {instructionsDetachText}
-                    </Button>
-                  </Stack>
-                  <Stack
-                    className={cx("row", "gap-1")}
-                    direction="row"
-                    gap={1}
-                    {...(compact
-                      ? { style: { layout: { height: { kind: "cells" as const, value: 1 } } } }
-                      : {})}
-                  >
-                    <Text className="fg-muted" text="Follow ID:" tone="muted" />
+                    <Stack direction="row" gap={1}>
+                      <Button
+                        label="Follow Skills source"
+                        commandId={skillsCommand("profile.skills.follow")}
+                        id={profileActionId("profile.skills.follow")}
+                        disabled={!canWrite || saving || !peer.setSkillsFollowSource}
+                        {...compactButtonProps("Follow")}
+                      >
+                        Follow
+                      </Button>
+                      <Button
+                        label="Freeze followed Skills"
+                        commandId={skillsCommand("profile.skills.freeze")}
+                        id={profileActionId("profile.skills.freeze")}
+                        disabled={
+                          !canWrite ||
+                          saving ||
+                          !!resolved?.draftError ||
+                          peer.getSkillsSourceKind?.(identity.id) !== "follow" ||
+                          !peer.freezeFollowedSkills
+                        }
+                        {...compactButtonProps("Freeze")}
+                      >
+                        Freeze
+                      </Button>
+                      <Button
+                        label="Detach Skills source"
+                        commandId={skillsCommand("profile.skills.detach")}
+                        id={profileActionId("profile.skills.detach")}
+                        disabled={!canWrite || saving || !peer.detachSkillsSource}
+                        {...compactButtonProps("Detach")}
+                      >
+                        Detach
+                      </Button>
+                      <Button
+                        label="Clear local Skills selection"
+                        commandId={skillsCommand("profile.skills.clear")}
+                        id={profileActionId("profile.skills.clear")}
+                        disabled={!canWrite || saving || !peer.clearSkillsSelection}
+                        {...compactButtonProps("Inherit")}
+                      >
+                        Inherit
+                      </Button>
+                    </Stack>
+                  </>
+                ) : null}
+                {showInstructionsControls ? (
+                  <>
+                    {!compact ? <Text text={`Instructions: ${instructionsSource}`} /> : null}
+                    <RichText
+                      className="fg-muted"
+                      label="Profile instructions provenance"
+                      columns={Math.max(1, columns - 4)}
+                      wrap
+                      gap={0}
+                      blocks={authReferenceProvenanceBlocks(
+                        "Instructions",
+                        instructionsProvenance,
+                        compact,
+                      )}
+                    />
+                    {instructionsSourceError ? (
+                      <Text
+                        className="fg-danger"
+                        text="Instructions source rejected · draft kept"
+                        tone="danger"
+                      />
+                    ) : null}
                     <Input
-                      controller={instructionsSourceId}
-                      disabled={!canChooseInstructionsSource}
-                      label="Instructions follow source ID"
-                      id={profileActionId("profile.field.instructions.source")}
-                      placeholder="Saved profile ID"
+                      controller={instructionsText}
+                      disabled={!canEditInstructions}
+                      label="Profile instructions"
+                      id={profileActionId("profile.field.instructions")}
+                      multiline
+                      placeholder="No profile-specific instructions"
                       style={{
                         layout: {
-                          width: { kind: "cells", value: appearanceSourceInputWidth },
-                          ...compactInputStyle?.layout,
+                          height: { kind: "cells", value: compact ? 2 : 6 },
+                          padding: compact ? 0 : 1,
                         },
                       }}
                     />
-                    <Button
-                      label="Follow instructions source"
-                      commandId="profile.instructions.follow"
-                      id={profileActionId("profile.instructions.follow")}
-                      disabled={!canChooseInstructionsSource}
-                      className="bg-raised"
-                      style={{
-                        layout: {
-                          width: { kind: "cells", value: 8 },
-                          ...compactInputStyle?.layout,
-                        },
-                      }}
+                    <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                      <Button
+                        label={instructionsFreezeLabel}
+                        commandId="profile.instructions.freeze"
+                        id={profileActionId("profile.instructions.freeze")}
+                        disabled={!canFreezeInstructions}
+                        className="bg-raised"
+                        {...compactButtonProps(instructionsFreezeText)}
+                      >
+                        {instructionsFreezeText}
+                      </Button>
+                      <Button
+                        label={instructionsDetachLabel}
+                        commandId="profile.instructions.detach"
+                        id={profileActionId("profile.instructions.detach")}
+                        disabled={!canDetachInstructions}
+                        className="bg-raised"
+                        {...compactButtonProps(instructionsDetachText)}
+                      >
+                        {instructionsDetachText}
+                      </Button>
+                    </Stack>
+                    <Stack
+                      className={cx("row", "gap-1")}
+                      direction="row"
+                      gap={1}
+                      {...(compact
+                        ? { style: { layout: { height: { kind: "cells" as const, value: 1 } } } }
+                        : {})}
                     >
-                      Set
-                    </Button>
-                  </Stack>
-                </>
-              ) : null}
-            </Stack>
-          </ScrollArea>
-        </Panel>
+                      <Text className="fg-muted" text="Follow ID:" tone="muted" />
+                      <Input
+                        controller={instructionsSourceId}
+                        disabled={!canChooseInstructionsSource}
+                        label="Instructions follow source ID"
+                        id={profileActionId("profile.field.instructions.source")}
+                        placeholder="Saved profile ID"
+                        style={{
+                          layout: {
+                            width: { kind: "cells", value: appearanceSourceInputWidth },
+                            ...compactInputStyle?.layout,
+                          },
+                        }}
+                      />
+                      <Button
+                        label="Follow instructions source"
+                        commandId="profile.instructions.follow"
+                        id={profileActionId("profile.instructions.follow")}
+                        disabled={!canChooseInstructionsSource}
+                        className="bg-raised"
+                        style={{
+                          layout: {
+                            width: { kind: "cells", value: 8 },
+                            ...compactInputStyle?.layout,
+                          },
+                        }}
+                      >
+                        Set
+                      </Button>
+                    </Stack>
+                  </>
+                ) : null}
+              </Stack>
+            </ScrollArea>
+          </>,
+        )}
         <Dialog
           id={profilePromptId("profile.close.dismiss")}
           columns={columns}
@@ -5552,7 +5924,7 @@ export function createProfileEditor(
   ): Promise<void> {
     if (
       !guarded ||
-      !sidebarOpen ||
+      !(sidebarOpen || (targetRail !== undefined && shellLayoutRendered)) ||
       saving ||
       disposed ||
       closed ||
@@ -5744,6 +6116,7 @@ export function createProfileEditor(
     "profile.settings.context.open": () => {
       if (editorMutationBlocked()) return;
       compactSection = "context";
+      shellSection = "privacy";
       const settings = contextSettings(resolved?.sections.context?.values ?? {});
       contextThreshold.setValue(String(settings.warningThreshold));
       contextPrompt.setValue(settings.summaryPrompt);
@@ -5869,6 +6242,7 @@ export function createProfileEditor(
       )
         return;
       compactSection = "skills";
+      shellSection = "tools";
       refresh();
     },
     "profile.sidebar.open": () => {
@@ -6052,6 +6426,7 @@ export function createProfileEditor(
       );
       if (!settingsSearchOpen || !field) return;
       compactSection = field.section;
+      shellSection = settingsSectionForField(field.section, field.id);
       compactAuthReferenceDetail =
         field.id === "modelReference" || field.id.startsWith("modelControls.")
           ? "modelReference"
@@ -6165,6 +6540,18 @@ export function createProfileEditor(
     "profile.instructions.detach": () => editor.detachInstructions(),
     "profile.instructions.follow": () => editor.followInstructionsSource(),
     "profile.section.toggle": () => editor.toggleCompactSection(),
+    ...Object.fromEntries(
+      SETTINGS_SECTIONS.map(({ id }) => [
+        `profile.shell.nav.${id}`,
+        () => editor.showShellSection(id),
+      ]),
+    ),
+    ...Object.fromEntries(
+      ACCENT_SWATCHES.map((hex) => [
+        `profile.appearance.accent.${hex.slice(1)}`,
+        () => editor.previewAccent(hex),
+      ]),
+    ),
     "profile.discard": () => editor.discard(),
     "profile.save": () => editor.save(),
     "profile.create": () => editor.create(),
@@ -6704,6 +7091,7 @@ export function createProfileEditor(
     source,
     showContext(): void {
       compactSection = "context";
+      shellSection = "privacy";
       const settings = contextSettings(resolved?.sections.context?.values ?? {});
       contextThreshold.setValue(String(settings.warningThreshold));
       contextPrompt.setValue(settings.summaryPrompt);
@@ -7082,6 +7470,7 @@ export function createProfileEditor(
       )
         return;
       compactSection = "pluginConfiguration";
+      shellSection = "tools";
       refresh();
     },
     showInstructionsControls(): void {
@@ -7096,7 +7485,29 @@ export function createProfileEditor(
       )
         return;
       compactSection = "instructions";
+      shellSection = "general";
       refresh();
+    },
+    showShellSection(id: SettingsSectionId): void {
+      if (editorMutationBlocked()) return;
+      if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
+      shellSection = id;
+      if (id === "privacy") {
+        const settings = contextSettings(resolved?.sections.context?.values ?? {});
+        contextThreshold.setValue(String(settings.warningThreshold));
+        contextPrompt.setValue(settings.summaryPrompt);
+      }
+      refresh();
+    },
+    async previewAccent(hex: string): Promise<void> {
+      if (editorMutationBlocked()) return;
+      const warning = lowContrastWarning("coral", hex, getPalette?.());
+      await updateOptionalAppearance(
+        { updates: { colors: { coral: hex } } },
+        warning
+          ? "Low contrast preview · inspect before saving"
+          : "Temporary preview · Save to publish",
+      );
     },
     toggleCompactAuthReferenceDetail(): void {
       if (editorMutationBlocked()) return;
