@@ -1,10 +1,10 @@
 /** @jsxImportSource @sytui/react */
-import { Button, NativeSource, ScrollArea, Stack, Text } from "@sytui/react";
-import type { AppSource, UIViewport } from "sytui";
+import { Button, ScrollArea, Stack, Text } from "@sytui/react";
+import type { UIViewport } from "sytui";
 import type { UIActionBinding } from "sytui/ui";
 import type { ComponentType, ReactElement } from "react";
 import { appearanceTextColor, type PresentationPalette } from "../presentation/select.ts";
-import { EmbeddedSource, type EmbeddableSource } from "../presentation/react-bridge.tsx";
+import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import { pluginLayoutFrame } from "../plugins/layout.tsx";
 import type { ContributionSnapshot } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 
@@ -14,14 +14,14 @@ export interface SessionDestination {
   /** A selected plugin layout that surrounds, rather than replaces, the session. */
   readonly layout?: ContributionSnapshot | undefined;
   /** Contribution views shown in a scrollable band under the session. */
-  readonly portable: readonly AppSource<unknown>[];
+  readonly portable: readonly EmbeddableView[];
   readonly portableOffset: number;
   readonly portableScrollId: string;
   readonly portableScrollBinding: UIActionBinding;
 }
 
-/** A destination source, embedded as React when it provides its view as a component. */
-export type DestinationSource = EmbeddableSource;
+/** A destination view, embedded as a component. */
+export type DestinationSource = EmbeddableView;
 
 /** What the workspace shows in the space the presentation gives it. */
 export interface WorkspaceContent {
@@ -85,12 +85,8 @@ function SessionView({
         className="col min-h-0 w-full"
         style={{ layout: { height: { kind: "cells", value: contributionRows } } }}
       >
-        {session.portable.map((source, index) => (
-          <NativeSource
-            key={index}
-            source={source}
-            viewport={{ ...viewport, rows: contributionRows }}
-          />
+        {session.portable.map((view, index) => (
+          <view.Component key={index} viewport={{ ...viewport, rows: contributionRows }} />
         ))}
       </ScrollArea>
     </Stack>
@@ -105,7 +101,7 @@ function Destination({
   viewport: UIViewport;
 }): ReactElement {
   if (content.kind === "profiles") {
-    const editor = <EmbeddedSource source={content.source} viewport={viewport} />;
+    const editor = <content.source.Component viewport={viewport} />;
     return content.notice ? (
       <Stack direction="column" className="col grow overflow-clip">
         <Text text={content.notice} />
@@ -131,7 +127,7 @@ function Destination({
       {"shell" in content.body ? (
         <SessionView session={content.body} viewport={viewport} />
       ) : (
-        <EmbeddedSource source={content.body} viewport={viewport} />
+        <content.body.Component viewport={viewport} />
       )}
       {content.status ? <Text text={content.status} /> : null}
     </Stack>

@@ -5,17 +5,13 @@ import {
   Button,
   Card,
   Dialog,
-  NativeSource,
   Panel,
   ScrollArea,
   Stack,
   StatusBar,
   Text,
-  useRenderContext,
-  useSyncExternalStore,
 } from "@sytui/react";
-import { createControllerSource, type UIActionContext, type UIViewport } from "sytui";
-import { createStateSource } from "../presentation/state-source.ts";
+import type { UIActionContext, UIViewport } from "sytui";
 import { createHash, randomUUID } from "node:crypto";
 import { Fragment, type ReactElement } from "react";
 import {
@@ -36,8 +32,9 @@ import { resolveWorkspaceRails } from "./workspace-rails.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { StatusIcon } from "../presentation/status-icon.tsx";
-import { createReactBridge } from "../presentation/react-bridge.tsx";
-import { createPresentationStore } from "../presentation/react-store.ts";
+import { createReactView } from "../presentation/react-bridge.tsx";
+import { ActionOwner } from "../presentation/action-owner.tsx";
+import { useActionFreshness } from "../presentation/action-freshness.ts";
 import type { MultilineComposerOptions } from "../composer/state.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
 import {
@@ -812,8 +809,7 @@ export function createRuntimeClientShell(
               label="conversation"
             >
               {/* Markdown wraps at the resolved viewport, not its container: resolve it at the column width. */}
-              <NativeSource
-                source={transcript.source}
+              <transcript.source.Component
                 viewport={{
                   columns: compactContent ? contentColumns : Math.max(1, contentColumns - 2),
                   rows: Math.max(1, transcriptRows),
@@ -866,23 +862,89 @@ export function createRuntimeClientShell(
   }
 
   const Minimal = minimal;
-  const store = createPresentationStore();
-  /** The shell, sized by its embedder or else by the host; it re-renders whenever the shell changes. */
-  function Shell({ viewport }: { readonly viewport?: UIViewport | undefined }): ReactElement {
-    useSyncExternalStore(store.subscribe, store.getSnapshot);
-    const context = useRenderContext();
-    const size = viewport ?? context.viewport;
-    return Minimal ? <Minimal viewport={size} /> : <FullShell viewport={size} />;
+  /** The commands this shell's controls carry; each is owned while the shell is mounted. */
+  function shellActions(): Record<string, (context?: UIActionContext) => void | Promise<void>> {
+    const queueActions: Record<string, () => void> = {};
+    for (const row of snapshot.queue?.rows ?? []) {
+      const key = createHash("sha256").update(JSON.stringify(row.scope)).digest("hex");
+      if (row.state === "queued" || row.state === "suspended")
+        queueActions[`queue.remove.${key}`] = () => changeQueue("remove", row);
+      if (row.state === "suspended")
+        queueActions[`queue.resume.${key}`] = () => changeQueue("resume", row);
+    }
+    return {
+      ...transcript.actions,
+      ...composer.actions,
+      ...queueActions,
+      "queue.scroll": (context?: UIActionContext) => {
+        if (disposed || !context) return;
+        const key = context.key?.toLowerCase();
+        queueScroll =
+          key === "home"
+            ? queueScroll.home()
+            : key === "end"
+              ? queueScroll.end()
+              : key === "pageup"
+                ? queueScroll.pageUp()
+                : key === "pagedown"
+                  ? queueScroll.pageDown()
+                  : queueScroll.scrollBy(
+                      context.pointer?.wheel?.direction === "up" ||
+                        key === "arrowup" ||
+                        key === "up"
+                        ? -1
+                        : 1,
+                    );
+        source.invalidate();
+      },
+      "queue.continue": () => changeQueue("continue"),
+      "queue.expand": () => {
+        queueExpanded = !queueExpanded;
+        source.invalidate();
+      },
+      "session.context.details": () => {
+        if (!disposed) {
+          contextDetailsOpen = true;
+          source.invalidate();
+        }
+      },
+      "session.context.close": () => {
+        if (!disposed) {
+          contextDetailsOpen = false;
+          source.invalidate();
+        }
+      },
+    };
   }
-  const bridge = createReactBridge(() => <Shell />);
-  const source = createControllerSource({
+  function ShellActions(): ReactElement {
+    const { isFresh } = useActionFreshness();
+    return (
+      <>
+        {Object.entries(shellActions()).map(([commandId, action]) => (
+          <ActionOwner
+            key={commandId}
+            commandId={commandId}
+            handler={(context) => (isFresh() ? action(context) : undefined)}
+          />
+        ))}
+      </>
+    );
+  }
+  /** The shell, sized by its embedder or else by the host; it re-renders whenever the shell changes. */
+  const source = createReactView({
+    initialState: null,
     controllers: { draft },
-    source: createStateSource({
-      initialState: null,
-      render: (state, context) => bridge.render(state, context),
-    }),
+    render: (_state, context) => (
+      <>
+        <ShellActions />
+        {Minimal ? (
+          <Minimal viewport={context.viewport} />
+        ) : (
+          <FullShell viewport={context.viewport} />
+        )}
+      </>
+    ),
   });
-  const unsubscribeStore = source.subscribe(() => store.invalidate());
   const unsubscribeTranscript =
     "subscribe" in transcript
       ? transcript.subscribe(() => source.invalidate())
@@ -1050,61 +1112,6 @@ export function createRuntimeClientShell(
     revealCapturedEntry: (entry: RuntimeClientSnapshot["transcript"][number]) =>
       transcript.revealCapturedEntry(entry),
     source,
-    /** The shell as a React component, for embedding in the application's root. */
-    Component: Shell,
-    get actions() {
-      const queueActions: Record<string, () => void> = {};
-      for (const row of snapshot.queue?.rows ?? []) {
-        const key = createHash("sha256").update(JSON.stringify(row.scope)).digest("hex");
-        if (row.state === "queued" || row.state === "suspended")
-          queueActions[`queue.remove.${key}`] = () => changeQueue("remove", row);
-        if (row.state === "suspended")
-          queueActions[`queue.resume.${key}`] = () => changeQueue("resume", row);
-      }
-      return {
-        ...transcript.actions,
-        ...composer.actions,
-        ...queueActions,
-        "queue.scroll": (context?: UIActionContext) => {
-          if (disposed || !context) return;
-          const key = context.key?.toLowerCase();
-          queueScroll =
-            key === "home"
-              ? queueScroll.home()
-              : key === "end"
-                ? queueScroll.end()
-                : key === "pageup"
-                  ? queueScroll.pageUp()
-                  : key === "pagedown"
-                    ? queueScroll.pageDown()
-                    : queueScroll.scrollBy(
-                        context.pointer?.wheel?.direction === "up" ||
-                          key === "arrowup" ||
-                          key === "up"
-                          ? -1
-                          : 1,
-                      );
-          source.invalidate();
-        },
-        "queue.continue": () => changeQueue("continue"),
-        "queue.expand": () => {
-          queueExpanded = !queueExpanded;
-          source.invalidate();
-        },
-        "session.context.details": () => {
-          if (!disposed) {
-            contextDetailsOpen = true;
-            source.invalidate();
-          }
-        },
-        "session.context.close": () => {
-          if (!disposed) {
-            contextDetailsOpen = false;
-            source.invalidate();
-          }
-        },
-      };
-    },
     submit,
     updateSnapshot(next: RuntimeClientSnapshot): void {
       if (disposed) return;
@@ -1135,9 +1142,6 @@ export function createRuntimeClientShell(
       unsubscribeTranscript();
       transcript.dispose();
       source.dispose();
-      unsubscribeStore();
-      store.dispose();
-      bridge.dispose?.();
       draft.dispose();
     },
   };

@@ -7,10 +7,11 @@ import {
   Overlay,
   Stack,
   Text,
+  useApp,
   useRenderContext,
   useSyncExternalStore,
 } from "@sytui/react";
-import type { ReactElement, ReactNode } from "react";
+import { useLayoutEffect, type ReactElement, type ReactNode } from "react";
 import type { QuitChoice } from "../../../../packages/runtime/src/service/quit-settings.ts";
 
 import type { ExitPeer } from "../../../../packages/client/src/exit-peer.ts";
@@ -31,7 +32,8 @@ export function createExitDialog(options: {
   /** The wrapped UI's commands; they stay routable unless a dialog is open. */
   actions: ExitActions;
   peer: ExitPeer;
-  close(behavior: QuitChoice): void | Promise<void>;
+  /** The quit behavior the user chose, reported before the application closes. */
+  onQuit(behavior: QuitChoice): void;
 }) {
   let state: ExitDialogState = {
     dialog: null,
@@ -41,6 +43,12 @@ export function createExitDialog(options: {
     error: "",
   };
   let disposed = false;
+  // The root binds `useApp().exit`; closing before it is mounted has nothing to close.
+  let exitApplication: (() => void) | undefined;
+  const close = (behavior: QuitChoice): void => {
+    options.onQuit(behavior);
+    exitApplication?.();
+  };
   const listeners = new Set<() => void>();
   const update = (next: Partial<ExitDialogState>) => {
     state = { ...state, ...next };
@@ -60,14 +68,14 @@ export function createExitDialog(options: {
   async function finish(behavior: Exclude<QuitChoice, null>) {
     if (state.remember) await options.peer.remember(behavior);
     await options.peer.quit(behavior);
-    await options.close(behavior);
+    close(behavior);
   }
   function requestQuit() {
     if (state.dialog || state.pending || disposed) return;
     return run(async () => {
       const { active, choice } = await options.peer.state();
       update({ choice });
-      if (!active) await options.close(null);
+      if (!active) close(null);
       else if (choice !== null) await finish(choice);
       else update({ remember: false, dialog: "quit" });
     });
@@ -109,6 +117,13 @@ export function createExitDialog(options: {
   return {
     actions,
     requestQuit,
+    /** Close the application through `exit` from now on; returns the unbinding. */
+    bindExit(exit: () => void): () => void {
+      exitApplication = exit;
+      return () => {
+        if (exitApplication === exit) exitApplication = undefined;
+      };
+    },
     getSnapshot: (): ExitDialogState => state,
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
@@ -134,6 +149,8 @@ export function ExitDialogShell({
     exit.subscribe,
     exit.getSnapshot,
   );
+  const { exit: exitApplication } = useApp();
+  useLayoutEffect(() => exit.bindExit(exitApplication), [exit, exitApplication]);
   const { columns, rows } = useRenderContext().viewport;
   // Wide terminals overlay the quit controls on the top row's right edge, like a title bar.
   const overlayChrome = columns >= 80;

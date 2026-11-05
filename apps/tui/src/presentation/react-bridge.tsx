@@ -3,14 +3,13 @@ import type { RenderContext, UIViewport } from "sytui";
 import { memo, type ComponentType, type ReactNode } from "react";
 import { createStateSource, type StateSource } from "./state-source.ts";
 import { createPresentationStore } from "./react-store.ts";
-import { RecordOrigins, type OriginRecorder } from "./origins.tsx";
 
 /** A React view that fills the viewport its embedder gives it, or else the host's. */
 export type ReactViewComponent = ComponentType<{ readonly viewport?: UIViewport | undefined }>;
 
 /** Caller-owned controllers whose changes re-render the view that reads them. */
 export type ViewControllers = Readonly<
-  Record<string, { subscribe(listener: (snapshot: never) => void): () => void }>
+  Record<string, { subscribe(listener: () => void): () => void }>
 >;
 
 /** A state source whose view is a React component. */
@@ -28,8 +27,6 @@ export function createReactView<State>(options: {
   readonly initialState: State;
   readonly render: (state: State, context: RenderContext) => ReactNode;
   readonly controllers?: ViewControllers;
-  /** Learns the authored controls each render offers, for trusted-action origin checks. */
-  readonly origins?: OriginRecorder;
 }): ReactView<State> {
   const state = createStateSource({ initialState: options.initialState });
   const store = createPresentationStore();
@@ -43,9 +40,8 @@ export function createReactView<State>(options: {
     useSyncExternalStore(store.subscribe, store.getSnapshot);
     // The host's measured-scroll reader is read live from the latest frame's context.
     const host = useRenderContext<RenderContext>();
-    options.origins?.begin();
     const content = options.render(state.getSnapshot(), viewport ? { ...host, viewport } : host);
-    return options.origins ? <RecordOrigins recorder={options.origins}>{content}</RecordOrigins> : content;
+    return content;
   }
   const Framed = memo(
     View,

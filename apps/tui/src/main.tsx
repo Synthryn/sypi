@@ -1,19 +1,25 @@
 #!/usr/bin/env node
+/** @jsxImportSource @sytui/react */
 
 import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/sqlite-warning.ts";
 import { runHistoryImportCommand } from "../../../packages/runtime/src/migration/history/cli.ts";
 import { createDefaultHostedIndexClient } from "../../../packages/runtime/src/plugins/index/client.ts";
-import { createReactApp, type AppSource, type SytuiApp } from "sytui";
+import { run, type RenderContext, type SytuiClipboard, type SytuiHandle } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
 import { attachOrStartRuntime } from "./app/runtime-host.ts";
-import { createRoot, NativeSource } from "@sytui/react";
-import { createElement } from "react";
+import {
+  createRoot,
+  useClipboard,
+  useRenderContext,
+  type AppServices,
+  type ReactRoot,
+} from "@sytui/react";
+import { useLayoutEffect, type ReactElement, type ReactNode } from "react";
 import { ExitDialogShell, createExitDialog } from "./app/exit-dialog.tsx";
 import { createExitPeer } from "../../../packages/client/src/exit-peer.ts";
 import type { QuitChoice } from "../../../packages/runtime/src/service/quit-settings.ts";
 import { OnboardingSwitch } from "./app/onboarding-switch.tsx";
 import { LiveActionRegistry } from "./presentation/live-action-registry.ts";
-import { resolveRootSource, RootServicesProvider } from "./presentation/react-bridge.tsx";
 import { createOnboarding } from "./app/onboarding.tsx";
 import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
@@ -395,10 +401,63 @@ async function settlePendingCommandApprovalsBeforeQuit(
   }
 }
 
+/** What the workspace asks of the running terminal; the root fills it in once mounted. */
+interface HostServicesState {
+  requestFocus?: ((nodeId: string) => void) | undefined;
+  clipboard?: SytuiClipboard | undefined;
+}
+
+/** Hands the application's focus requests and clipboard to the workspace, which lives outside React. */
+function HostServices({
+  services,
+  children,
+}: {
+  readonly services: HostServicesState;
+  readonly children?: ReactNode;
+}): ReactElement {
+  const clipboard = useClipboard();
+  const context = useRenderContext<RenderContext>();
+  useLayoutEffect(() => {
+    services.clipboard = clipboard;
+    services.requestFocus = (nodeId) => context.requestFocus?.(BigInt(nodeId));
+    return () => {
+      services.clipboard = undefined;
+      services.requestFocus = undefined;
+    };
+  }, [services, clipboard, context]);
+  return <>{children}</>;
+}
+
+const unavailableCapabilities = (): never => {
+  throw new TypeError("terminal capabilities are unavailable without a running terminal");
+};
+
+/** The application services of a root that no terminal runs: nothing can exit, copy or probe. */
+const detachedApp: AppServices = {
+  exit: () => undefined,
+  clipboard: {
+    write: async () => ({
+      ok: false,
+      code: "SYTUI_CLIPBOARD_UNAVAILABLE",
+      message: "no terminal is running",
+    }),
+  },
+  capabilities: {
+    get snapshot() {
+      return unavailableCapabilities();
+    },
+    get pointer() {
+      return unavailableCapabilities();
+    },
+    get: unavailableCapabilities,
+    supports: unavailableCapabilities,
+  },
+};
+
 export type PrivateNativeWorkspace = ReturnType<typeof createClientWorkspace>;
 /** The workspace as the UI runs it: rendered through the application's React root. */
 export type PrivateNativeUi = Omit<PrivateNativeWorkspace, "source"> & {
-  readonly source: AppSource<null>;
+  readonly source: ReactRoot;
 };
 
 export interface PrivateNativeApplicationOptions extends WorkspaceUiOptions {
@@ -692,7 +751,6 @@ export async function runPrivateNativeApplication(
   let approvalConnection: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
   let approvalPeer: ReturnType<typeof createRemoteProfilePeer> | undefined;
   let workspace: PrivateNativeWorkspace | undefined;
-  let app: SytuiApp<null> | undefined;
   let disposeOnboarding: (() => void) | undefined;
   let unsubscribe: (() => void) | undefined;
   let unsubscribeClientDisconnect: (() => void) | undefined;
@@ -709,6 +767,7 @@ export async function runPrivateNativeApplication(
   let runFailed = false;
   let quitChoice: QuitChoice = null;
   let disposeExitDialog: (() => void) | undefined;
+  const hostServices: HostServicesState = {};
   const markDisconnected = (): void => {
     if (!transportAvailable) return;
     transportAvailable = false;
@@ -792,11 +851,11 @@ export async function runPrivateNativeApplication(
       ]),
       initialSnapshotFrame: initial.snapshotFrame,
       initialSnapshot: initial.runtime,
-      requestFocus: (nodeId) => app?.interaction.focusOnPublish(BigInt(nodeId)),
+      requestFocus: (nodeId) => hostServices.requestFocus?.(nodeId),
       copyResult: async (text) =>
-        app === undefined
+        hostServices.clipboard === undefined
           ? "Clipboard unavailable; nothing copied."
-          : clipboardWriteStatus(await app.clipboard.write(text)),
+          : clipboardWriteStatus(await hostServices.clipboard.write(text)),
       ...(options.submitKey === undefined ? {} : { submitKey: options.submitKey }),
       profilePeer,
       providerLabel: initial.providerLabel,
@@ -995,95 +1054,55 @@ export async function runPrivateNativeApplication(
     const exitDialog = createExitDialog({
       actions: activeWorkspace.actions,
       peer: createExitPeer(trackedClientConnection),
-      close: async (choice) => {
+      onQuit: (choice) => {
         quitChoice = choice;
-        await app?.close();
       },
     });
-    // One persistent React root owns the app; the workspace's surfaces stay native
-    // sources inside it until they move to React.
-    const root = createRoot();
-    root.render(
-      createElement(RootServicesProvider, {
-        services: baseWorkspace.services,
-        children: createElement(ExitDialogShell, {
-          exit: exitDialog,
-          children: (viewport) =>
-            onboardingSwitch
-              ? createElement(OnboardingSwitch, { ...onboardingSwitch, viewport })
-              : createElement(activeWorkspace.Frame, { viewport }),
-        }),
-      }),
+    const liveActions = new LiveActionRegistry(exitDialog.actions);
+    // The one React tree: the exit chrome around the onboarding or the workspace.
+    const element = (
+      <HostServices services={hostServices}>
+        <ExitDialogShell exit={exitDialog}>
+          {(viewport) =>
+            onboardingSwitch ? (
+              <OnboardingSwitch {...onboardingSwitch} viewport={viewport} />
+            ) : (
+              <activeWorkspace.Frame viewport={viewport} />
+            )
+          }
+        </ExitDialogShell>
+      </HostServices>
     );
-    disposeExitDialog = () => {
-      exitDialog.dispose();
-      root.unmount();
-    };
-    // The root renders per host frame: its views re-register actions and read this frame's
-    // measurements, so the terminal app embeds the root's source instead of its element.
-    const rootSource = resolveRootSource(
-      root,
-      baseWorkspace.observeTree,
-      undefined,
-      baseWorkspace.services,
-    );
-    const ui: PrivateNativeUi = {
-      ...activeWorkspace,
-      source: rootSource,
-      actions: exitDialog.actions,
-    };
     if (options.runUi) {
-      result = await options.runUi(ui, runtime);
+      // Without a terminal the root still has an application; nothing in it can exit or copy.
+      const root = createRoot({ actionRegistry: liveActions, app: detachedApp });
+      root.render(element);
+      disposeExitDialog = () => {
+        exitDialog.dispose();
+        root.unmount();
+      };
+      result = await options.runUi(
+        { ...activeWorkspace, source: root, actions: exitDialog.actions },
+        runtime,
+      );
     } else {
+      disposeExitDialog = () => exitDialog.dispose();
       const requestQuit = () => {
         void exitDialog.requestQuit();
       };
-      app = createReactApp({
-        element: createElement(NativeSource, { source: rootSource }),
-        actions: new LiveActionRegistry(ui.actions),
-        theme: sypiTheme(),
-        keymap: ui.keymap,
-        // Development builds surface the cause of a render that keeps asking for its next frame.
-        ...(process.env["SYPI_DEV"] === "1"
-          ? {
-              onRenderFeedbackLoop: ({ consecutiveFrames }) =>
-                process.emitWarning(
-                  `SyPi render feedback loop: ${consecutiveFrames} consecutive frames invalidated their own source`,
-                ),
-            }
-          : {}),
-        keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
-        advanced: { interrupts: { enabled: false } },
-        interactionOptions: {
-          defaultFocusTarget: () => BigInt(baseWorkspace.defaultFocusNodeId()),
-          onKey: (event) => {
-            if (
-              (event.key.toLowerCase() === "c" && event.modifiers.includes("ctrl")) ||
-              event.key.toLowerCase() === "control-c"
-            ) {
-              requestQuit();
-              return true;
-            }
-            return false;
-          },
-          onSignal: (event) => {
-            if (event.signal === "interrupt" || event.signal === "terminate") requestQuit();
-          },
-        },
-      });
-      const terminalApp = app;
-      // createReactApp leaves process ownership to us; fatal cleanup must bypass the quit dialog.
+      // run leaves process ownership to us; fatal cleanup must bypass the quit dialog.
       let fatalSignal: NodeJS.Signals | undefined;
       let fatalFailure: { cause: unknown } | undefined;
+      let handle: SytuiHandle | undefined;
       const closeAfterFailure = (cause: unknown) => {
         fatalFailure ??= { cause };
-        void terminalApp.close();
+        handle?.exit();
       };
       const fatalSignals = ["SIGQUIT", "SIGABRT", "SIGPIPE"] as const;
       const fatalListeners = fatalSignals.map((signal) => {
         const listener = () => {
           fatalSignal ??= signal;
-          void terminalApp.close();
+          handle?.exit();
         };
         process.on(signal, listener);
         return { signal, listener };
@@ -1094,7 +1113,39 @@ export async function runPrivateNativeApplication(
       process.on("SIGTERM", requestQuit);
       process.on("SIGHUP", requestQuit);
       try {
-        result = await terminalApp.run();
+        handle = run(element, {
+          actions: liveActions,
+          theme: sypiTheme(),
+          keymap: activeWorkspace.keymap,
+          // Development builds surface the cause of a render that keeps asking for its next frame.
+          ...(process.env["SYPI_DEV"] === "1"
+            ? {
+                onRenderFeedbackLoop: ({ consecutiveFrames }) =>
+                  process.emitWarning(
+                    `SyPi render feedback loop: ${consecutiveFrames} consecutive frames invalidated their own source`,
+                  ),
+              }
+            : {}),
+          keymapOptions: { transportTimeoutMs: ESCAPE_TRANSPORT_TIMEOUT_MS },
+          advanced: { interrupts: { enabled: false } },
+          interactionOptions: {
+            defaultFocusTarget: () => BigInt(baseWorkspace.defaultFocusNodeId()),
+            onKey: (event) => {
+              if (
+                (event.key.toLowerCase() === "c" && event.modifiers.includes("ctrl")) ||
+                event.key.toLowerCase() === "control-c"
+              ) {
+                requestQuit();
+                return true;
+              }
+              return false;
+            },
+            onSignal: (event) => {
+              if (event.signal === "interrupt" || event.signal === "terminate") requestQuit();
+            },
+          },
+        });
+        result = await handle.waitUntilExit();
       } finally {
         process.removeListener("SIGINT", requestQuit);
         process.removeListener("SIGTERM", requestQuit);

@@ -1,6 +1,7 @@
 /** @jsxImportSource @sytui/react */
-import { Button, NativeElement, Stack, Text } from "@sytui/react";
-import type { UIElement } from "sytui";
+import { Button, Stack, Text, type UIActionHandler } from "@sytui/react";
+import { ActionOwner } from "../presentation/action-owner.tsx";
+import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import { cx, type ButtonProps, type TextProps, type UIActionBinding } from "sytui/ui";
 import { Fragment, type ReactElement } from "react";
 import {
@@ -56,8 +57,10 @@ export interface WorkspaceToolbarView {
   readonly stopUnknown: boolean;
   readonly usage: { readonly label: string; readonly disabled: boolean } | null;
   readonly contextUsage: string;
-  /** The original-outputs control, still native. */
-  readonly originals: UIElement | null;
+  /** The original-outputs control. */
+  readonly originals: EmbeddableView | null;
+  /** Commands the toolbar's controls and key bindings carry; owned while the toolbar is mounted. */
+  readonly actions?: Readonly<Record<string, UIActionHandler>>;
   readonly stopStatus: string;
   readonly destinationNotice: string | undefined;
   readonly continuationNotice: string | undefined;
@@ -138,7 +141,7 @@ export function WorkspaceToolbar({ view }: { view: WorkspaceToolbarView }): Reac
       };
   const nodes: Record<ToolbarKey, ReactElement | null> = {
     contextUsage: <Text text={view.contextUsage} />,
-    originals: view.originals ? <NativeElement element={view.originals} /> : null,
+    originals: view.originals ? <view.originals.Component /> : null,
     search: (
       <Button
         id={view.ids.search}
@@ -281,6 +284,9 @@ export function WorkspaceToolbar({ view }: { view: WorkspaceToolbarView }): Reac
       gap={0}
       bindings={view.bindings}
     >
+      {Object.entries(view.actions ?? {}).map(([commandId, handler]) => (
+        <ActionOwner key={commandId} commandId={commandId} handler={handler} />
+      ))}
       {view.rows.map((row, index) => (
         <Stack
           key={index}

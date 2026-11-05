@@ -2,7 +2,6 @@
 
 import { Icon, Text } from "@sytui/react";
 import type { ReactElement } from "react";
-import type { UIElement } from "sytui";
 
 /** The SyPi status vocabulary: a bundled stroke icon and the plain glyph the cell route shows. */
 const STATUS_ICONS = {
@@ -30,10 +29,7 @@ export function StatusIcon({
   readonly className?: string;
 }): ReactElement {
   const { name, glyph } = STATUS_ICONS[kind];
-  // The React binding renders a fallback slot as a React child, though its prop type says UIElement.
-  const fallback = (
-    <Text text={glyph} {...(className === undefined ? {} : { className })} />
-  ) as unknown as UIElement;
+  const fallback = <Text text={glyph} {...(className === undefined ? {} : { className })} />;
   return (
     <Icon name={name} {...(className === undefined ? {} : { className })} cellFallback={fallback} />
   );

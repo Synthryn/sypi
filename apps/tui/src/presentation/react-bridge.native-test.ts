@@ -1,60 +1,77 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate as tick } from "node:timers/promises";
 
 import { Text, createRoot } from "@sytui/react";
-import type { TextProps } from "sytui/ui";
+import { testRender } from "@sytui/testing";
+import { TextInputController, type TextProps } from "sytui/ui";
 import { createElement } from "react";
-import {
-  RootServicesProvider,
-  createReactView,
-  createRootServices,
-  resolveRootSource,
-} from "./react-bridge.tsx";
+import { createReactView } from "./react-bridge.tsx";
 
-const CONTEXT = { viewport: { columns: 40, rows: 8 } };
+const VIEWPORT = { columns: 40, rows: 8 };
 
-function rootWithFrameView() {
-  const services = createRootServices();
-  const view = createReactView({
-    initialState: 0,
-    render: () => createElement(Text<Omit<TextProps, "children">>, { text: "frame view" }),
-  });
+function mount<State>(view: ReturnType<typeof createReactView<State>>) {
   const root = createRoot();
-  root.render(createElement(RootServicesProvider, { services }, createElement(view.Component, {})));
-  const source = resolveRootSource(root, () => undefined, undefined, services);
-  return { root, services, source };
+  root.render(createElement(view.Component, {}));
+  return {
+    root,
+    renderer: testRender(root, { viewport: VIEWPORT, actionRegistry: root.actionRegistry }),
+  };
 }
 
-void test("rendering a frame does not ask the host for the next frame", () => {
-  const { root, source } = rootWithFrameView();
+void test("a view re-renders when its state source changes", async () => {
+  const view = createReactView({
+    initialState: "first",
+    render: (state) => createElement(Text<Omit<TextProps, "children">>, { text: `state ${state}` }),
+  });
+  const { renderer } = mount(view);
   try {
-    source.render(null, CONTEXT);
-    let notifications = 0;
-    const unsubscribe = source.subscribe(() => {
-      notifications += 1;
-    });
-    // Views re-render on every frame; if that commit notified the host, an idle
-    // application would render forever and starve queued pointer input.
-    for (let frame = 0; frame < 3; frame += 1) source.render(null, CONTEXT);
-    assert.equal(notifications, 0);
-    unsubscribe();
+    assert.ok(renderer.screen.captureText().includes("state first"));
+    view.setState("second");
+    await tick();
+    assert.ok(renderer.screen.captureText().includes("state second"));
   } finally {
-    root.unmount();
+    renderer.dispose();
+    view.dispose();
   }
 });
 
-void test("a view asking for a frame still reaches the host", () => {
-  const { root, services, source } = rootWithFrameView();
+void test("a view re-renders when a controller it reads notifies", async () => {
+  const draft = new TextInputController({ multiline: true, maxLength: 64 });
+  const view = createReactView({
+    initialState: null,
+    controllers: { draft },
+    render: () =>
+      createElement(Text<Omit<TextProps, "children">>, { text: `draft ${draft.snapshot.value}` }),
+  });
+  const { renderer } = mount(view);
   try {
-    source.render(null, CONTEXT);
-    let notifications = 0;
-    const unsubscribe = source.subscribe(() => {
-      notifications += 1;
-    });
-    services.requestFrame();
-    assert.equal(notifications, 1);
-    unsubscribe();
+    draft.setValue("typed");
+    await tick();
+    assert.ok(renderer.screen.captureText().includes("draft typed"));
   } finally {
-    root.unmount();
+    renderer.dispose();
+    view.dispose();
+  }
+});
+
+void test("a notification without a new snapshot still re-renders the view", async () => {
+  let reads = 0;
+  const view = createReactView({
+    initialState: null,
+    render: () => {
+      reads += 1;
+      return createElement(Text<Omit<TextProps, "children">>, { text: `reads ${reads}` });
+    },
+  });
+  const { renderer } = mount(view);
+  try {
+    const before = reads;
+    view.invalidate();
+    await tick();
+    assert.ok(reads > before);
+  } finally {
+    renderer.dispose();
+    view.dispose();
   }
 });
