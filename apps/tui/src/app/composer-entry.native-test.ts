@@ -1118,7 +1118,10 @@ void test("next message destination change is disclosed before history is sent",
     let wide = false;
     const rerender = async () => {
       wide = !wide;
-      assert.equal((await renderer.dispatchResize({ columns: wide ? 160 : 161, rows: 40 })).ok, true);
+      assert.equal(
+        (await renderer.dispatchResize({ columns: wide ? 160 : 161, rows: 40 })).ok,
+        true,
+      );
       await renderer.user.idle();
     };
     const send = async (text: string) => {

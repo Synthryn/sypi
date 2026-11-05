@@ -205,7 +205,7 @@ function fixture(
     assert.ok(target);
     const action = mountedAction(spied.registry, commandId);
     const input: UIActionContext = {
-      commandId: String(target.semanticCommandId),
+      commandId: target.semanticCommandId,
       actionId: String(target.actionId),
       nodeId: String(target.nodeId),
       inputRoute: "pointer",

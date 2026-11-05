@@ -862,8 +862,6 @@ test(
   () => runTargetedControls(true),
 );
 
-test(
-  "socket loss with no consent decision reports approval unavailable",
-  { timeout: 60_000 },
-  () => runTargetedControls(false),
+test("socket loss with no consent decision reports approval unavailable", { timeout: 60_000 }, () =>
+  runTargetedControls(false),
 );

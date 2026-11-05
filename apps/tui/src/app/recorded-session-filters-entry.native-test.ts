@@ -188,7 +188,7 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
       assert.ok(target);
       const action = mountedAction(registry, commandId);
       const input: UIActionContext = {
-        commandId: String(target.semanticCommandId),
+        commandId: target.semanticCommandId,
         actionId: String(target.actionId),
         nodeId: String(target.nodeId),
         inputRoute: "pointer",

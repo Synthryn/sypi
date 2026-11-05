@@ -278,7 +278,7 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
       assert.ok(target);
       const action = mountedAction(registry, commandId);
       const input: UIActionContext = {
-        commandId: String(target.semanticCommandId),
+        commandId: target.semanticCommandId,
         actionId: String(target.actionId),
         nodeId: String(target.nodeId),
         inputRoute: "pointer",

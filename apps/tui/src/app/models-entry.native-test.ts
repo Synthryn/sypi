@@ -359,7 +359,7 @@ function fixture(mode: "full" | "minimal", configured = true) {
     );
     assert.ok(target);
     return {
-      commandId: String(target.semanticCommandId),
+      commandId: target.semanticCommandId,
       actionId: String(target.actionId),
       nodeId: String(target.nodeId),
       inputRoute: "pointer",
