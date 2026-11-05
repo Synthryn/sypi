@@ -1,7 +1,8 @@
-/** @jsxImportSource sytui */
-import { createStateSource } from "../presentation/state-source.ts";
+/** @jsxImportSource @sytui/react */
+import { Button, Dialog, Diff, Stack, Text } from "@sytui/react";
+import { createReactView } from "../presentation/react-bridge.tsx";
+import { OwnedAction } from "../presentation/owned-action.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
-import { Button, Dialog, Diff, Stack, Text } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { originalCaptureNote } from "../sessions/original-capture.ts";
@@ -69,161 +70,166 @@ export function createResultView(
       lines = [];
     }
   }
-  const source = createStateSource({
+  const source = createReactView({
     initialState: null,
     render: (_state, context) => {
       reconcile();
       if (!open) return <Stack />;
-      const columns = context?.viewport.columns ?? 80;
-      const layout = diffLayout(columns, context?.viewport.rows ?? 24, preferSplit);
+      const columns = context.viewport.columns;
+      const layout = diffLayout(columns, context.viewport.rows, preferSplit);
       pageSize = layout.pageSize;
       contentColumns = layout.contentColumns;
       return (
-        <Dialog
-          label="Tool result"
-          title="Retained tool result"
-          columns={context?.viewport.columns ?? 80}
-          style={{
-            layout: {
-              height: { kind: "cells", value: Math.max(1, (context?.viewport.rows ?? 24) - 4) },
-              overflow: "clip",
-            },
-          }}
-          invokerId={composerId}
-          dismissible
-          closeOnEscape
-          closeCommandId="results.close"
-          close={null}
-        >
-          <Stack direction="column" gap={0}>
-            <Text text={message} />
-            {captureNote ? <Text text={captureNote} /> : null}
-            {diff ? (
-              <Diff
-                id="retained-diff"
-                lines={diffPage(lines, offset, pageSize, left, contentColumns)}
-                mode={layout.mode}
-                focusCommandId="results.focus"
-                copyCommandId="results.copy-patch"
-                bindings={[
-                  {
-                    commandId: "results.copy-patch",
-                    title: "Copy patch",
-                    keyboardRoutes: [],
-                    pointerRoutes: [{ gesture: "context", button: "secondary" }],
-                  },
-                  {
-                    commandId: "results.previous-hunk",
-                    title: "Previous hunk",
-                    keyboardRoutes: [{ keys: ["["] }],
-                  },
-                  {
-                    commandId: "results.next-hunk",
-                    title: "Next hunk",
-                    keyboardRoutes: [{ keys: ["]"] }],
-                  },
-                ]}
-                previousHunkCommandId="results.previous-hunk"
-                nextHunkCommandId="results.next-hunk"
-                maxLines={pageSize}
-                columns={context?.viewport.columns ?? 80}
-                label="File edit diff"
+        <>
+          {Object.entries(actions).map(([commandId, handler]) => (
+            <OwnedAction key={`${revision}:${commandId}`} commandId={commandId} handler={handler} />
+          ))}
+          <Dialog
+            label="Tool result"
+            title="Retained tool result"
+            columns={context.viewport.columns}
+            style={{
+              layout: {
+                height: { kind: "cells", value: Math.max(1, context.viewport.rows - 4) },
+                overflow: "clip",
+              },
+            }}
+            invokerId={composerId}
+            dismissible
+            closeOnEscape
+            closeCommandId="results.close"
+            close={null}
+          >
+            <Stack direction="column" gap={0}>
+              <Text text={message} />
+              {captureNote ? <Text text={captureNote} /> : null}
+              {diff ? (
+                <Diff
+                  id="retained-diff"
+                  lines={diffPage(lines, offset, pageSize, left, contentColumns)}
+                  mode={layout.mode}
+                  focusCommandId="results.focus"
+                  copyCommandId="results.copy-patch"
+                  bindings={[
+                    {
+                      commandId: "results.copy-patch",
+                      title: "Copy patch",
+                      keyboardRoutes: [],
+                      pointerRoutes: [{ gesture: "context", button: "secondary" }],
+                    },
+                    {
+                      commandId: "results.previous-hunk",
+                      title: "Previous hunk",
+                      keyboardRoutes: [{ keys: ["["] }],
+                    },
+                    {
+                      commandId: "results.next-hunk",
+                      title: "Next hunk",
+                      keyboardRoutes: [{ keys: ["]"] }],
+                    },
+                  ]}
+                  previousHunkCommandId="results.previous-hunk"
+                  nextHunkCommandId="results.next-hunk"
+                  maxLines={pageSize}
+                  columns={context.viewport.columns}
+                  label="File edit diff"
+                />
+              ) : (
+                <Text text={lines.slice(offset, offset + pageSize).join("\n")} />
+              )}
+              {diff ? (
+                <Stack direction="column" gap={0}>
+                  <Text text={`${layout.mode} · patch line ${offset + 1} · column ${left + 1}`} />
+                  <Stack direction="row" gap={1}>
+                    <Button
+                      variant="ghost"
+                      {...ONE_ROW_BUTTON}
+                      label="Previous hunk"
+                      commandId="results.previous-hunk"
+                      disabled={!hunks.some((line) => line < offset)}
+                    />
+                    <Button
+                      variant="ghost"
+                      {...ONE_ROW_BUTTON}
+                      label="Next hunk"
+                      commandId="results.next-hunk"
+                      disabled={!hunks.some((line) => line > offset)}
+                    />
+                  </Stack>
+                  <Stack direction="row" gap={1}>
+                    <Button
+                      variant="ghost"
+                      {...ONE_ROW_BUTTON}
+                      label={preferSplit ? "Use unified" : "Use side-by-side"}
+                      commandId="results.mode"
+                    />
+                    <Button
+                      variant="ghost"
+                      {...ONE_ROW_BUTTON}
+                      label="Left"
+                      commandId="results.left"
+                      disabled={left === 0}
+                    />
+                    <Button
+                      variant="ghost"
+                      {...ONE_ROW_BUTTON}
+                      label="Right"
+                      commandId="results.right"
+                    />
+                  </Stack>
+                  <Stack direction="row" gap={1}>
+                    <Button
+                      variant="primary"
+                      {...ONE_ROW_BUTTON}
+                      label="Copy patch"
+                      commandId="results.copy-patch"
+                      disabled={!copy}
+                    />
+                    <Button
+                      variant="secondary"
+                      {...ONE_ROW_BUTTON}
+                      label="Copy new hunk source"
+                      commandId="results.copy-source"
+                      disabled={!copy || newHunkSource(lines, hunks, offset) === undefined}
+                    />
+                  </Stack>
+                  {copyNote ? <Text text={copyNote} /> : null}
+                </Stack>
+              ) : null}
+              {lines.length > pageSize ? (
+                <Stack direction="row" gap={1}>
+                  <Button
+                    variant="ghost"
+                    {...ONE_ROW_BUTTON}
+                    label="Previous result page"
+                    commandId="results.previous"
+                    disabled={offset === 0}
+                  />
+                  <Text
+                    text={`Lines ${offset + 1}–${Math.min(lines.length, offset + pageSize)}/${lines.length}`}
+                  />
+                  <Button
+                    variant="ghost"
+                    {...ONE_ROW_BUTTON}
+                    label="Next result page"
+                    commandId="results.next"
+                    disabled={offset + pageSize >= lines.length}
+                  />
+                </Stack>
+              ) : null}
+              <Button
+                variant="secondary"
+                {...ONE_ROW_BUTTON}
+                label="Close result"
+                commandId="results.close"
               />
-            ) : (
-              <Text text={lines.slice(offset, offset + pageSize).join("\n")} />
-            )}
-            {diff ? (
-              <Stack direction="column" gap={0}>
-                <Text text={`${layout.mode} · patch line ${offset + 1} · column ${left + 1}`} />
-                <Stack direction="row" gap={1}>
-                  <Button
-                    variant="ghost"
-                    {...ONE_ROW_BUTTON}
-                    label="Previous hunk"
-                    commandId="results.previous-hunk"
-                    disabled={!hunks.some((line) => line < offset)}
-                  />
-                  <Button
-                    variant="ghost"
-                    {...ONE_ROW_BUTTON}
-                    label="Next hunk"
-                    commandId="results.next-hunk"
-                    disabled={!hunks.some((line) => line > offset)}
-                  />
-                </Stack>
-                <Stack direction="row" gap={1}>
-                  <Button
-                    variant="ghost"
-                    {...ONE_ROW_BUTTON}
-                    label={preferSplit ? "Use unified" : "Use side-by-side"}
-                    commandId="results.mode"
-                  />
-                  <Button
-                    variant="ghost"
-                    {...ONE_ROW_BUTTON}
-                    label="Left"
-                    commandId="results.left"
-                    disabled={left === 0}
-                  />
-                  <Button
-                    variant="ghost"
-                    {...ONE_ROW_BUTTON}
-                    label="Right"
-                    commandId="results.right"
-                  />
-                </Stack>
-                <Stack direction="row" gap={1}>
-                  <Button
-                    variant="primary"
-                    {...ONE_ROW_BUTTON}
-                    label="Copy patch"
-                    commandId="results.copy-patch"
-                    disabled={!copy}
-                  />
-                  <Button
-                    variant="secondary"
-                    {...ONE_ROW_BUTTON}
-                    label="Copy new hunk source"
-                    commandId="results.copy-source"
-                    disabled={!copy || newHunkSource(lines, hunks, offset) === undefined}
-                  />
-                </Stack>
-                {copyNote ? <Text text={copyNote} /> : null}
-              </Stack>
-            ) : null}
-            {lines.length > pageSize ? (
-              <Stack direction="row" gap={1}>
-                <Button
-                  variant="ghost"
-                  {...ONE_ROW_BUTTON}
-                  label="Previous result page"
-                  commandId="results.previous"
-                  disabled={offset === 0}
-                />
-                <Text
-                  text={`Lines ${offset + 1}–${Math.min(lines.length, offset + pageSize)}/${lines.length}`}
-                />
-                <Button
-                  variant="ghost"
-                  {...ONE_ROW_BUTTON}
-                  label="Next result page"
-                  commandId="results.next"
-                  disabled={offset + pageSize >= lines.length}
-                />
-              </Stack>
-            ) : null}
-            <Button
-              variant="secondary"
-              {...ONE_ROW_BUTTON}
-              label="Close result"
-              commandId="results.close"
-            />
-          </Stack>
-        </Dialog>
+            </Stack>
+          </Dialog>
+        </>
       );
     },
   });
-  const actions = {
+  const actions: Record<string, () => void | Promise<void>> = {
     "results.focus": () => source.invalidate(),
     "results.previous-hunk": () => navigateHunk(-1),
     "results.next-hunk": () => navigateHunk(1),
@@ -266,7 +272,10 @@ export function createResultView(
   };
   return {
     source,
-    actions,
+    isOpen() {
+      reconcile();
+      return open;
+    },
     async show(entry: RuntimeTranscriptEntry) {
       if (disposed || !entry.original || !peer.getSessionOriginal || !getContext()) return;
       owner = getContext();

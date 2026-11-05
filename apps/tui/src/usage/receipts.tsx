@@ -1,8 +1,8 @@
-/** @jsxImportSource sytui */
-// SYTUI-3131: retain the native Dialog until React preserves invokerId and close focus restoration.
-import { type UIActionContext, type UIElement } from "sytui";
-import { createStateSource } from "../presentation/state-source.ts";
-import { Button, Dialog, Panel, RichText, Stack, Text } from "sytui/ui";
+/** @jsxImportSource @sytui/react */
+import type { ReactNode } from "react";
+import { Button, Dialog, Panel, RichText, Stack, Text, type UIActionContext } from "@sytui/react";
+import { createReactView } from "../presentation/react-bridge.tsx";
+import { OwnedAction } from "../presentation/owned-action.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { UsageReadback } from "../../../../packages/runtime/src/usage/reported.ts";
@@ -68,7 +68,7 @@ export function createSavedUsageView(
       getSubscriptionUsage?: () => Promise<SubscriptionObservation | undefined>;
     },
   onClose: () => void,
-  renderTaskControls?: (columns: number) => UIElement,
+  renderTaskControls?: (columns: number) => ReactNode,
   dialogId = allocateNodeId(),
   now: () => number = Date.now,
 ) {
@@ -86,6 +86,7 @@ export function createSavedUsageView(
   let page = 0;
   let inspectedAt: string | null = null;
   let status = "Refresh to inspect saved receipts.";
+  let actionFailed = false;
   const nodes = new Map<string, string>();
   const refresh = () => {
     if (!disposed) source.updateState((value) => value + 1);
@@ -103,11 +104,11 @@ export function createSavedUsageView(
     page = 0;
     nodes.clear();
   }
-  const source = createStateSource({
+  const source = createReactView({
     initialState: 0,
     render: (_revision, renderContext) => {
-      const columns = renderContext?.viewport.columns ?? 80;
-      const compact = columns <= 80 || (renderContext?.viewport.rows ?? 24) <= 24;
+      const columns = renderContext.viewport.columns;
+      const compact = columns <= 80 || renderContext.viewport.rows <= 24;
       const button = (action: string, label: string, disabled = false) => {
         let id = nodes.get(action);
         if (!id) {
@@ -181,76 +182,126 @@ export function createSavedUsageView(
         );
       }
       return (
-        <Dialog
-          id={dialogId}
-          label="Saved usage receipts"
-          open={context.open}
-          columns={columns}
-          {...(context.invokerId === undefined ? {} : { invokerId: context.invokerId })}
-          dismissible
-          closeOnEscape
-          closeOnOutsideClick={false}
-          closeCommandId="savedUsage.close"
-          close={null}
-          className={compact ? "col gap-0 bg-surface" : "col gap-1 bg-surface"}
-        >
-          <Panel
-            label="Saved usage receipts"
-            className={compact ? "col gap-0 p-1 bg-surface" : "col gap-1 p-1 bg-surface"}
-          >
-            {renderTaskControls?.(Math.max(1, columns - 4)) ?? null}
-            <Text
-              text={`Provider-reported native-request and auxiliary usage · not whole-system spend · ${context.submissionId}`}
-              tone="accent"
+        <>
+          {Object.entries(actions).map(([commandId, handler]) => (
+            <OwnedAction
+              key={`${generation}:${commandId}`}
+              commandId={commandId}
+              handler={async (input) => {
+                try {
+                  await handler(input);
+                } catch {
+                  actionFailed = true;
+                  refresh();
+                }
+              }}
             />
-            <Stack direction="row" gap={1}>
-              {button(
-                "refresh",
-                "Refresh",
-                !context.connected || pending || !context.profileId || !context.submissionId,
+          ))}
+          <Dialog
+            id={dialogId}
+            label="Saved usage receipts"
+            open={context.open}
+            columns={columns}
+            {...(context.invokerId === undefined ? {} : { invokerId: context.invokerId })}
+            dismissible
+            closeOnEscape
+            closeOnOutsideClick={false}
+            closeCommandId="savedUsage.close"
+            close={null}
+            className={compact ? "col gap-0 bg-surface" : "col gap-1 bg-surface"}
+          >
+            <Panel
+              label="Saved usage receipts"
+              className={compact ? "col gap-0 p-1 bg-surface" : "col gap-1 p-1 bg-surface"}
+            >
+              {renderTaskControls?.(Math.max(1, columns - 4)) ?? null}
+              <Text
+                text={`Provider-reported native-request and auxiliary usage · not whole-system spend · ${context.submissionId}`}
+                tone="accent"
+              />
+              <Stack direction="row" gap={1}>
+                {button(
+                  "refresh",
+                  "Refresh",
+                  !context.connected || pending || !context.profileId || !context.submissionId,
+                )}
+                {button(
+                  "inspect",
+                  "Inspect",
+                  !context.connected ||
+                    pending ||
+                    !peer.getSessionContributors ||
+                    !context.profileId ||
+                    !context.submissionId,
+                )}
+                {button("close", "Close")}
+              </Stack>
+              <Stack direction="row" gap={1}>
+                {button("previous", "Previous call", !receipt || page === 0)}
+                {button("next", "Next call", !receipt || page + 1 >= receipt.calls.length)}
+              </Stack>
+              <Stack direction="row" gap={1}>
+                {button("previousRequest", "Previous request", !request || requestPage === 0)}
+                {button(
+                  "nextRequest",
+                  "Next request",
+                  !contributors || requestPage + 1 >= contributors.requests.length,
+                )}
+              </Stack>
+              <Stack direction="row" gap={1}>
+                {button("firstContributor", "First", !contributor || contributorPage === 0)}
+                {button(
+                  "previousContributor",
+                  "Previous contributor",
+                  !contributor || contributorPage === 0,
+                )}
+                {button(
+                  "nextContributor",
+                  "Next contributor",
+                  !request || contributorPage + 1 >= request.contributors.length,
+                )}
+                {button(
+                  "lastContributor",
+                  "Last",
+                  !request || contributorPage + 1 >= request.contributors.length,
+                )}
+              </Stack>
+              {!contributors && (
+                <RichText
+                  columns={Math.max(1, columns - 4)}
+                  wrap
+                  gap={compact ? 0 : 1}
+                  blocks={[
+                    {
+                      kind: "paragraph",
+                      text: "Account evidence, subscription allowance (5-hour/weekly), resets, API prices/spend and context capacity: unavailable unless separately reported below.",
+                    },
+                    {
+                      kind: "paragraph",
+                      text: !context.connected
+                        ? "Disconnected; saved receipts unavailable."
+                        : status,
+                    },
+                    ...(inspectedAt
+                      ? [
+                          {
+                            kind: "paragraph" as const,
+                            text: `Local inspection time: ${inspectedAt}. Not a billing or provider observation time.`,
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
               )}
-              {button(
-                "inspect",
-                "Inspect",
-                !context.connected ||
-                  pending ||
-                  !peer.getSessionContributors ||
-                  !context.profileId ||
-                  !context.submissionId,
+              {!contributors && (
+                <RichText
+                  label="Inspect saved call"
+                  columns={Math.max(1, columns - 4)}
+                  wrap
+                  gap={compact ? 0 : 1}
+                  blocks={paragraphs.map((text) => ({ kind: "paragraph", text }))}
+                />
               )}
-              {button("close", "Close")}
-            </Stack>
-            <Stack direction="row" gap={1}>
-              {button("previous", "Previous call", !receipt || page === 0)}
-              {button("next", "Next call", !receipt || page + 1 >= receipt.calls.length)}
-            </Stack>
-            <Stack direction="row" gap={1}>
-              {button("previousRequest", "Previous request", !request || requestPage === 0)}
-              {button(
-                "nextRequest",
-                "Next request",
-                !contributors || requestPage + 1 >= contributors.requests.length,
-              )}
-            </Stack>
-            <Stack direction="row" gap={1}>
-              {button("firstContributor", "First", !contributor || contributorPage === 0)}
-              {button(
-                "previousContributor",
-                "Previous contributor",
-                !contributor || contributorPage === 0,
-              )}
-              {button(
-                "nextContributor",
-                "Next contributor",
-                !request || contributorPage + 1 >= request.contributors.length,
-              )}
-              {button(
-                "lastContributor",
-                "Last",
-                !request || contributorPage + 1 >= request.contributors.length,
-              )}
-            </Stack>
-            {!contributors && (
               <RichText
                 columns={Math.max(1, columns - 4)}
                 wrap
@@ -258,79 +309,47 @@ export function createSavedUsageView(
                 blocks={[
                   {
                     kind: "paragraph",
-                    text: "Account evidence, subscription allowance (5-hour/weekly), resets, API prices/spend and context capacity: unavailable unless separately reported below.",
+                    text: peer.getSessionContributors
+                      ? "Inspect reads structure-only redacted contributors. Checksums are not content-integrity proof; no content or dollars."
+                      : "Contributor inspection unavailable: unsupported peer.",
                   },
-                  {
-                    kind: "paragraph",
-                    text: !context.connected ? "Disconnected; saved receipts unavailable." : status,
-                  },
-                  ...(inspectedAt
+                  ...(contributors
                     ? [
                         {
                           kind: "paragraph" as const,
-                          text: `Local inspection time: ${inspectedAt}. Not a billing or provider observation time.`,
+                          text: `Saved contributors: ${contributors.status}.`,
                         },
+                        ...(contributors.requests.length === 0
+                          ? [{ kind: "paragraph" as const, text: "No saved contributor requests." }]
+                          : []),
+                      ]
+                    : []),
+                  ...(request
+                    ? [
+                        {
+                          kind: "paragraph" as const,
+                          text: `Request ${requestPage + 1} of ${contributors?.requests.length}: ${request.effectId}; ${request.status}. Contributor ${request.contributors.length ? contributorPage + 1 : 0} of ${request.contributors.length}.`,
+                        },
+                        ...(contributor
+                          ? [
+                              {
+                                kind: "paragraph" as const,
+                                text: `${contributor.redacted.kind}; ${contributor.redacted.format}; sourceId: ${contributor.sourceId}; checksum: ${contributor.checksum}; content: redacted`,
+                              },
+                            ]
+                          : [
+                              {
+                                kind: "paragraph" as const,
+                                text: "No saved contributors for this request.",
+                              },
+                            ]),
                       ]
                     : []),
                 ]}
               />
-            )}
-            {!contributors && (
-              <RichText
-                label="Inspect saved call"
-                columns={Math.max(1, columns - 4)}
-                wrap
-                gap={compact ? 0 : 1}
-                blocks={paragraphs.map((text) => ({ kind: "paragraph", text }))}
-              />
-            )}
-            <RichText
-              columns={Math.max(1, columns - 4)}
-              wrap
-              gap={compact ? 0 : 1}
-              blocks={[
-                {
-                  kind: "paragraph",
-                  text: peer.getSessionContributors
-                    ? "Inspect reads structure-only redacted contributors. Checksums are not content-integrity proof; no content or dollars."
-                    : "Contributor inspection unavailable: unsupported peer.",
-                },
-                ...(contributors
-                  ? [
-                      {
-                        kind: "paragraph" as const,
-                        text: `Saved contributors: ${contributors.status}.`,
-                      },
-                      ...(contributors.requests.length === 0
-                        ? [{ kind: "paragraph" as const, text: "No saved contributor requests." }]
-                        : []),
-                    ]
-                  : []),
-                ...(request
-                  ? [
-                      {
-                        kind: "paragraph" as const,
-                        text: `Request ${requestPage + 1} of ${contributors?.requests.length}: ${request.effectId}; ${request.status}. Contributor ${request.contributors.length ? contributorPage + 1 : 0} of ${request.contributors.length}.`,
-                      },
-                      ...(contributor
-                        ? [
-                            {
-                              kind: "paragraph" as const,
-                              text: `${contributor.redacted.kind}; ${contributor.redacted.format}; sourceId: ${contributor.sourceId}; checksum: ${contributor.checksum}; content: redacted`,
-                            },
-                          ]
-                        : [
-                            {
-                              kind: "paragraph" as const,
-                              text: "No saved contributors for this request.",
-                            },
-                          ]),
-                    ]
-                  : []),
-              ]}
-            />
-          </Panel>
-        </Dialog>
+            </Panel>
+          </Dialog>
+        </>
       );
     },
   });
@@ -339,7 +358,6 @@ export function createSavedUsageView(
       !disposed &&
       context.open &&
       input.commandId === `savedUsage.${action}` &&
-      input.nodeId === nodes.get(action) &&
       (input.inputRoute === "keyboard" || input.inputRoute === "pointer")
     );
   }
@@ -431,97 +449,84 @@ export function createSavedUsageView(
       contributorPage = Math.max(0, request.contributors.length - 1);
     refresh();
   }
+  const actions = {
+    "savedUsage.refresh": read,
+    "savedUsage.previousRequest": (input: UIActionContext) => navigate("previousRequest", input),
+    "savedUsage.nextRequest": (input: UIActionContext) => navigate("nextRequest", input),
+    "savedUsage.firstContributor": (input: UIActionContext) => navigate("firstContributor", input),
+    "savedUsage.previousContributor": (input: UIActionContext) =>
+      navigate("previousContributor", input),
+    "savedUsage.nextContributor": (input: UIActionContext) => navigate("nextContributor", input),
+    "savedUsage.lastContributor": (input: UIActionContext) => navigate("lastContributor", input),
+    "savedUsage.inspect": async (input: UIActionContext) => {
+      if (
+        !allowed("inspect", input) ||
+        !context.connected ||
+        pending ||
+        !context.profileId ||
+        !context.submissionId ||
+        !peer.getSessionContributors
+      )
+        return;
+      const selected = context;
+      const requestGeneration = generation;
+      pending = true;
+      contributors = null;
+      requestPage = 0;
+      contributorPage = 0;
+      status = "Reading saved contributor structure…";
+      refresh();
+      try {
+        const result = await peer.getSessionContributors(selected.profileId, selected.submissionId);
+        if (disposed || generation !== requestGeneration) return;
+        if (
+          result.profileId !== selected.profileId ||
+          result.submissionId !== selected.submissionId ||
+          result.identity.runtimeId !== selected.identity.runtimeId ||
+          result.identity.historyId !== selected.identity.historyId ||
+          result.identity.sessionId !== selected.identity.sessionId
+        ) {
+          status = "Contributor identity mismatch; evidence unavailable.";
+        } else {
+          contributors = result;
+          status = `Saved contributors: ${result.status}. Structure only; not content-integrity proof.`;
+        }
+      } catch {
+        if (!disposed && generation === requestGeneration)
+          status = "Saved contributors could not be read; evidence unavailable.";
+      } finally {
+        if (!disposed && generation === requestGeneration) {
+          pending = false;
+          refresh();
+        }
+      }
+    },
+    "savedUsage.previous": (input: UIActionContext) => {
+      if (allowed("previous", input) && page > 0) {
+        page--;
+        refresh();
+      }
+    },
+    "savedUsage.next": (input: UIActionContext) => {
+      if (allowed("next", input) && receipt && page + 1 < receipt.calls.length) {
+        page++;
+        refresh();
+      }
+    },
+    "savedUsage.close": (input: UIActionContext) => {
+      if (!allowed("close", input)) return;
+      clear();
+      context = { ...context, open: false };
+      selectedKey = key(context);
+      refresh();
+      onClose();
+    },
+  };
   return {
     source,
-    getActionOrigins() {
-      return [
-        ...Array.from(nodes, ([action, nodeId]) => ({ commandId: `savedUsage.${action}`, nodeId })),
-        { commandId: "savedUsage.close", nodeId: dialogId },
-      ];
-    },
-    actions: {
-      "savedUsage.refresh": read,
-      "savedUsage.previousRequest": (input: UIActionContext) => navigate("previousRequest", input),
-      "savedUsage.nextRequest": (input: UIActionContext) => navigate("nextRequest", input),
-      "savedUsage.firstContributor": (input: UIActionContext) =>
-        navigate("firstContributor", input),
-      "savedUsage.previousContributor": (input: UIActionContext) =>
-        navigate("previousContributor", input),
-      "savedUsage.nextContributor": (input: UIActionContext) => navigate("nextContributor", input),
-      "savedUsage.lastContributor": (input: UIActionContext) => navigate("lastContributor", input),
-      "savedUsage.inspect": async (input: UIActionContext) => {
-        if (
-          !allowed("inspect", input) ||
-          !context.connected ||
-          pending ||
-          !context.profileId ||
-          !context.submissionId ||
-          !peer.getSessionContributors
-        )
-          return;
-        const selected = context;
-        const requestGeneration = generation;
-        pending = true;
-        contributors = null;
-        requestPage = 0;
-        contributorPage = 0;
-        status = "Reading saved contributor structure…";
-        refresh();
-        try {
-          const result = await peer.getSessionContributors(
-            selected.profileId,
-            selected.submissionId,
-          );
-          if (disposed || generation !== requestGeneration) return;
-          if (
-            result.profileId !== selected.profileId ||
-            result.submissionId !== selected.submissionId ||
-            result.identity.runtimeId !== selected.identity.runtimeId ||
-            result.identity.historyId !== selected.identity.historyId ||
-            result.identity.sessionId !== selected.identity.sessionId
-          ) {
-            status = "Contributor identity mismatch; evidence unavailable.";
-          } else {
-            contributors = result;
-            status = `Saved contributors: ${result.status}. Structure only; not content-integrity proof.`;
-          }
-        } catch {
-          if (!disposed && generation === requestGeneration)
-            status = "Saved contributors could not be read; evidence unavailable.";
-        } finally {
-          if (!disposed && generation === requestGeneration) {
-            pending = false;
-            refresh();
-          }
-        }
-      },
-      "savedUsage.previous": (input: UIActionContext) => {
-        if (allowed("previous", input) && page > 0) {
-          page--;
-          refresh();
-        }
-      },
-      "savedUsage.next": (input: UIActionContext) => {
-        if (allowed("next", input) && receipt && page + 1 < receipt.calls.length) {
-          page++;
-          refresh();
-        }
-      },
-      "savedUsage.close": (input: UIActionContext) => {
-        const escape =
-          !disposed &&
-          context.open &&
-          input.commandId === "savedUsage.close" &&
-          input.nodeId === dialogId &&
-          input.inputRoute === "keyboard";
-        if (!allowed("close", input) && !escape) return;
-        clear();
-        context = { ...context, open: false };
-        selectedKey = key(context);
-        refresh();
-        onClose();
-      },
-    },
+    isOpen: () => !disposed && context.open,
+    /** True after any of the view's own actions rejected; the host shows the failure. */
+    actionFailed: () => actionFailed,
     update(next: SavedUsageContext) {
       if (disposed) return;
       context = { ...next, identity: { ...next.identity } };

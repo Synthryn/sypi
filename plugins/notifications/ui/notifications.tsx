@@ -1,7 +1,14 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
-import { createAppSource } from "sytui";
-import { Button, Stack, Text } from "sytui/ui";
+import {
+  Button,
+  Stack,
+  Text,
+  useAction,
+  useRenderContext,
+  useSyncExternalStore,
+} from "@sytui/react";
+import type { UIViewport } from "sytui";
 import {
   validateNotificationPayload,
   type NotificationDeliveryStatus,
@@ -43,7 +50,35 @@ export function createTerminalNotification(options: TerminalNotificationOptions)
   let generation = 0;
   let disposed = false;
   let dismissed = false;
+  let revision = 0;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  function invalidate(): void {
+    revision++;
+    for (const listener of listeners) listener();
+  }
   const rowStyle = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+
+  /** Owns the notice's commands for exactly as long as this generation's notice is mounted. */
+  function NoticeActions({ deliveryId }: { readonly deliveryId: string }): null {
+    const captured = generation;
+    const current = () => !disposed && !dismissed && captured === generation;
+    useAction(`notification.open.${captured}`, () => {
+      if (current()) options.onNavigate(deliveryId);
+    });
+    useAction(`notification.dismiss.${captured}`, () => {
+      if (!current()) return;
+      dismissed = true;
+      invalidate();
+      options.onDismiss(deliveryId);
+    });
+    return null;
+  }
 
   function view(columns: number, rows: number) {
     if (disposed || dismissed) return <Text text="" />;
@@ -75,6 +110,7 @@ export function createTerminalNotification(options: TerminalNotificationOptions)
         />
         {state.notice ? (
           <Stack direction="column" gap={0}>
+            <NoticeActions key={generation} deliveryId={state.notice.deliveryId} />
             <Button
               label="Open notification context"
               commandId={`notification.open.${generation}`}
@@ -95,48 +131,30 @@ export function createTerminalNotification(options: TerminalNotificationOptions)
     );
   }
 
-  const source = createAppSource({
-    initialState: null,
-    render: (_state, context) =>
-      view(context?.viewport.columns ?? 80, context?.viewport.rows ?? 24),
-  });
+  function Notification({ viewport }: { readonly viewport?: UIViewport | undefined }) {
+    useSyncExternalStore(subscribe, () => revision);
+    const host = useRenderContext();
+    const { columns, rows } = viewport ?? host.viewport;
+    return view(columns, rows);
+  }
 
   return {
-    source,
+    Component: Notification,
     view,
-    get actions() {
-      const capturedGeneration = generation;
-      const deliveryId = state.notice?.deliveryId;
-      function current(): boolean {
-        return (
-          !disposed && !dismissed && capturedGeneration === generation && deliveryId !== undefined
-        );
-      }
-      return {
-        [`notification.open.${generation}`]: () => {
-          if (current() && deliveryId !== undefined) options.onNavigate(deliveryId);
-        },
-        [`notification.dismiss.${generation}`]: () => {
-          if (!current() || deliveryId === undefined) return;
-          dismissed = true;
-          source.invalidate();
-          options.onDismiss(deliveryId);
-        },
-      };
-    },
     update(next: TerminalNotificationState): void {
       if (disposed) return;
       const captured = capture(next);
       if (captured.notice?.deliveryId !== state.notice?.deliveryId) dismissed = false;
       state = captured;
       generation++;
-      source.invalidate();
+      invalidate();
     },
     dispose(): void {
       if (disposed) return;
       disposed = true;
       generation++;
-      source.dispose();
+      invalidate();
+      listeners.clear();
     },
   };
 }

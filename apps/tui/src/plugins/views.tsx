@@ -1,15 +1,18 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
+import { Fragment, type ReactNode } from "react";
 import {
-  createControllerSource,
-  createInputRef,
-  type SytuiControllerSource,
-  type SytuiInputAttachment,
+  Button,
+  Input,
+  Panel,
+  RichText,
+  Stack,
+  Table,
+  Text,
   type UIActionContext,
-  type UIElement,
-} from "sytui";
-import { createStateSource } from "../presentation/state-source.ts";
-import { Button, Input, Panel, RichText, Stack, Table, Text, TextInputController } from "sytui/ui";
-import { collectSceneNodeIds } from "@sytui/jsx";
+} from "@sytui/react";
+import { TextInputController } from "sytui/ui";
+import { createReactView, type ReactView } from "../presentation/react-bridge.tsx";
+import { OwnedAction } from "../presentation/owned-action.tsx";
 import type { ContributionDelivery } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import {
   matchPublicAction,
@@ -20,10 +23,8 @@ import {
 } from "../../../../packages/protocol/src/public-session-contract.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 
-type Action = (context?: UIActionContext) => Promise<void>;
 export interface PortableContributionView {
-  readonly source: SytuiControllerSource<null>;
-  readonly actions: Record<string, Action>;
+  readonly source: ReactView<null>;
   readonly dispose: () => void;
 }
 
@@ -37,8 +38,6 @@ export function createPortableContributionView(options: {
   const delivery = structuredClone(options.delivery);
   const binding = structuredClone(options.binding);
   const controllers: Record<string, TextInputController> = {};
-  const inputRefs = new Map<string, SytuiInputAttachment>();
-  const actions: Record<string, Action> = {};
   const consumed = new Set<string>();
   const localIds = new Map<string, string>();
   let disposed = false;
@@ -51,21 +50,17 @@ export function createPortableContributionView(options: {
           maxLength: node.maxBytes,
         });
         controllers[node.nodeId] = controller;
-        inputRefs.set(node.nodeId, createInputRef(controller));
       }
       if (node.kind === "group") node.children.forEach(collect);
     }
     collect(delivery.view.root);
   }
-  const subscriptions = Object.values(controllers).map((controller) =>
-    controller.subscribe(() => app.invalidate()),
-  );
   function control(
     nodeId: string,
     label: string,
     value: () => PublicActionValue,
     optionId = "",
-  ): UIElement {
+  ): ReactNode {
     const key = JSON.stringify([nodeId, optionId]);
     let localId = localIds.get(key);
     if (!localId) {
@@ -74,24 +69,10 @@ export function createPortableContributionView(options: {
     }
     const commandId = `plugin.view.${localId}`;
     const handle = binding?.actions.find((item) => item.nodeId === nodeId)?.handle;
-    const element = (
-      <Button
-        id={localId}
-        commandId={commandId}
-        label={label}
-        disabled={disposed || !handle || consumed.has(handle.actionId)}
-        style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
-      >
-        {label}
-      </Button>
-    );
-    const originIds = collectSceneNodeIds(element);
-    actions[commandId] = async (context) => {
+    const act = async (context: UIActionContext): Promise<void> => {
       if (
         disposed ||
-        !context ||
         context.commandId !== commandId ||
-        !originIds.has(context.nodeId) ||
         (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
         !handle ||
         consumed.has(handle.actionId) ||
@@ -126,9 +107,22 @@ export function createPortableContributionView(options: {
       }
       if (!disposed) app.invalidate();
     };
-    return element;
+    return (
+      <Fragment key={localId}>
+        <Button
+          id={localId}
+          commandId={commandId}
+          label={label}
+          disabled={disposed || !handle || consumed.has(handle.actionId)}
+          style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+        >
+          {label}
+        </Button>
+        <OwnedAction commandId={commandId} handler={act} />
+      </Fragment>
+    );
   }
-  function renderNode(node: PublicClientNode, columns: number): UIElement {
+  function renderNode(node: PublicClientNode, columns: number): ReactNode {
     switch (node.kind) {
       case "text":
         return (
@@ -158,13 +152,10 @@ export function createPortableContributionView(options: {
         );
       case "input": {
         const controller = controllers[node.nodeId];
-        const inputRef = inputRefs.get(node.nodeId);
-        if (!controller || !inputRef) throw new Error("Missing portable field controller");
+        if (!controller) throw new Error("Missing portable field controller");
         return (
           <Stack direction="column" gap={0}>
-            {inputRef.attach(
-              <Input label={node.label} controller={controller} disabled={disposed} />,
-            )}
+            <Input label={node.label} controller={controller} disabled={disposed} />
             {control(node.nodeId, `Apply ${node.label}`, () => ({
               kind: "input",
               text: controller.snapshot.value,
@@ -174,11 +165,12 @@ export function createPortableContributionView(options: {
       }
     }
   }
-  const app = createStateSource({
+  const app = createReactView({
     initialState: null,
+    controllers,
     render: (_state, context) => {
       if (disposed) return <></>;
-      const columns = Math.max(1, (context?.viewport.columns ?? 80) - 2);
+      const columns = Math.max(1, context.viewport.columns - 2);
       return (
         <Stack direction="column" gap={0}>
           <Text
@@ -219,17 +211,13 @@ export function createPortableContributionView(options: {
       );
     },
   });
-  const source = createControllerSource({ source: app, controllers });
   return {
-    source,
-    actions,
+    source: app,
     dispose: () => {
       if (disposed) return;
       disposed = true;
-      subscriptions.forEach((unsubscribe) => unsubscribe());
-      source.dispose();
+      app.dispose();
       Object.values(controllers).forEach((controller) => controller.dispose());
-      for (const command of Object.keys(actions)) Reflect.deleteProperty(actions, command);
     },
   };
 }

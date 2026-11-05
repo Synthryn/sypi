@@ -1,6 +1,4 @@
-/** @jsxImportSource sytui */
-import { createControllerSource, createInputRef, type UIActionContext } from "sytui";
-import { createStateSource } from "../presentation/state-source.ts";
+/** @jsxImportSource @sytui/react */
 import {
   Button,
   CodeBlock,
@@ -9,8 +7,11 @@ import {
   ScrollArea,
   Stack,
   Text,
-  TextInputController,
-} from "sytui/ui";
+  type UIActionContext,
+} from "@sytui/react";
+import { TextInputController } from "sytui/ui";
+import { createReactView } from "../presentation/react-bridge.tsx";
+import { OwnedAction } from "../presentation/owned-action.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { originalCaptureNote } from "./original-capture.ts";
@@ -51,16 +52,12 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
   const unsubscribeSubmission = submission.subscribe(referenceChanged);
   const unsubscribeEffect = effect.subscribe(referenceChanged);
   const inputs = { submission, effect, days };
-  const refs = {
-    submission: createInputRef(submission),
-    effect: createInputRef(effect),
-    days: createInputRef(days),
-  };
   let context = getContext();
   let open = false;
   let pending = false;
   let disposed = false;
   let revision = 0;
+  let contextEpoch = 0;
   let settingsRevision: number | undefined;
   let selected: { submissionId: string; effectId: string; pinned: boolean } | undefined;
   let message = "Enter the request and tool-call IDs to retrieve stored original bytes.";
@@ -92,101 +89,110 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       encodingNote = "";
       captureNote = "";
       revision++;
+      contextEpoch++;
       ids.clear();
     }
   }
-  const appSource = createStateSource({
+  const source = createReactView({
     initialState: null,
+    controllers: inputs,
     render: (_state, renderContext) => {
       reconcile();
       if (!open) return <Stack />;
       return (
-        <Dialog
-          label="Original outputs"
-          title="Original outputs"
-          columns={renderContext?.viewport.columns ?? 80}
-        >
-          <Stack direction="column" gap={0}>
-            <Text text="Only original bytes expire. History and receipts are kept. Active work and pinned originals are protected." />
-            {refs.submission.attach(<Input label="Request ID" controller={submission} />)}
-            {refs.effect.attach(<Input label="Tool-call ID" controller={effect} />)}
-            <Button
-              id={node("read")}
-              label="Read original"
-              commandId="originals.read"
-              disabled={pending || !context}
+        <>
+          {(["read", "previous", "next", "pin", "save", "close"] as const).map((command) => (
+            <OwnedAction
+              key={`${contextEpoch}:${command}`}
+              commandId={`originals.${command}`}
+              handler={actions[`originals.${command}` as const]}
             />
-            <Text text={message} />
-            {encodingNote ? <Text text={encodingNote} /> : null}
-            {captureNote ? <Text text={captureNote} /> : null}
-            {text ? (
-              // A stored window can be taller than the dialog; bound it so controls stay reachable.
-              <ScrollArea
-                followEnd={false}
-                id={node("content")}
-                label="Stored original content"
-                style={{
-                  layout: {
-                    height: {
-                      kind: "cells",
-                      value: Math.max(3, (renderContext?.viewport.rows ?? 24) - 24),
-                    },
-                  },
-                }}
-              >
-                <CodeBlock
-                  code={text}
-                  columns={Math.max(1, (renderContext?.viewport.columns ?? 80) - 6)}
-                  wrap
-                  showLineNumbers={false}
-                />
-              </ScrollArea>
-            ) : null}
-            {window && peer.getSessionOriginalRange ? (
-              <Stack direction="row" gap={1}>
-                <Button
-                  id={node("previous")}
-                  label="Previous byte window"
-                  commandId="originals.previous"
-                  disabled={pending || window.start === 0}
-                />
-                <Button
-                  id={node("next")}
-                  label="Next byte window"
-                  commandId="originals.next"
-                  disabled={pending || window.end >= window.total}
-                />
-              </Stack>
-            ) : null}
-            {selected ? (
+          ))}
+          <Dialog
+            label="Original outputs"
+            title="Original outputs"
+            columns={renderContext.viewport.columns}
+          >
+            <Stack direction="column" gap={0}>
+              <Text text="Only original bytes expire. History and receipts are kept. Active work and pinned originals are protected." />
+              {<Input label="Request ID" controller={submission} />}
+              {<Input label="Tool-call ID" controller={effect} />}
               <Button
-                id={node("pin")}
-                label={selected.pinned ? "Unpin original" : "Pin original"}
-                commandId="originals.pin"
-                disabled={pending}
+                id={node("read")}
+                label="Read original"
+                commandId="originals.read"
+                disabled={pending || !context}
               />
-            ) : null}
-            {refs.days.attach(<Input label="Original retention days" controller={days} />)}
-            <Button
-              id={node("save")}
-              label="Save retention days"
-              commandId="originals.save"
-              disabled={pending || settingsRevision === undefined}
-            />
-            <Button id={node("close")} label="Close originals" commandId="originals.close" />
-          </Stack>
-        </Dialog>
+              <Text text={message} />
+              {encodingNote ? <Text text={encodingNote} /> : null}
+              {captureNote ? <Text text={captureNote} /> : null}
+              {text ? (
+                // A stored window can be taller than the dialog; bound it so controls stay reachable.
+                <ScrollArea
+                  followEnd={false}
+                  id={node("content")}
+                  label="Stored original content"
+                  style={{
+                    layout: {
+                      height: {
+                        kind: "cells",
+                        value: Math.max(3, renderContext.viewport.rows - 24),
+                      },
+                    },
+                  }}
+                >
+                  <CodeBlock
+                    code={text}
+                    columns={Math.max(1, renderContext.viewport.columns - 6)}
+                    wrap
+                    showLineNumbers={false}
+                  />
+                </ScrollArea>
+              ) : null}
+              {window && peer.getSessionOriginalRange ? (
+                <Stack direction="row" gap={1}>
+                  <Button
+                    id={node("previous")}
+                    label="Previous byte window"
+                    commandId="originals.previous"
+                    disabled={pending || window.start === 0}
+                  />
+                  <Button
+                    id={node("next")}
+                    label="Next byte window"
+                    commandId="originals.next"
+                    disabled={pending || window.end >= window.total}
+                  />
+                </Stack>
+              ) : null}
+              {selected ? (
+                <Button
+                  id={node("pin")}
+                  label={selected.pinned ? "Unpin original" : "Pin original"}
+                  commandId="originals.pin"
+                  disabled={pending}
+                />
+              ) : null}
+              {<Input label="Original retention days" controller={days} />}
+              <Button
+                id={node("save")}
+                label="Save retention days"
+                commandId="originals.save"
+                disabled={pending || settingsRevision === undefined}
+              />
+              <Button id={node("close")} label="Close originals" commandId="originals.close" />
+            </Stack>
+          </Dialog>
+        </>
       );
     },
   });
-  const source = createControllerSource({ source: appSource, controllers: inputs });
   function trusted(action: UIActionContext | undefined, command: string) {
     reconcile();
     return (
       !disposed &&
       !!context &&
       action?.commandId === `originals.${command}` &&
-      action.nodeId === ids.get(command) &&
       (action.inputRoute === "pointer" || action.inputRoute === "keyboard")
     );
   }
@@ -215,8 +221,8 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       }
     }
   }
-  const actions: Record<string, (action?: UIActionContext) => void | Promise<void>> = {
-    "originals.open": async (action) => {
+  const actions = {
+    "originals.open": async (action: UIActionContext) => {
       if (!trusted(action, "open") || pending) return;
       open = true;
       text = "";
@@ -230,7 +236,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
         days.setValue(String(settings.retentionDays));
       });
     },
-    "originals.close": (action) => {
+    "originals.close": (action: UIActionContext) => {
       if (trusted(action, "close")) {
         open = false;
         revision++;
@@ -242,7 +248,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
         source.invalidate();
       }
     },
-    "originals.read": async (action) => {
+    "originals.read": async (action: UIActionContext) => {
       if (!trusted(action, "read") || !open || pending || !peer.getSessionOriginal) return;
       const read = peer.getSessionOriginal.bind(peer);
       const submissionId = submission.snapshot.value;
@@ -290,9 +296,9 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
           selected = { submissionId, effectId, pinned: lifetime["pinned"] === true };
       });
     },
-    "originals.previous": (action) => moveWindow(action, "previous"),
-    "originals.next": (action) => moveWindow(action, "next"),
-    "originals.pin": async (action) => {
+    "originals.previous": (action: UIActionContext) => moveWindow(action, "previous"),
+    "originals.next": (action: UIActionContext) => moveWindow(action, "next"),
+    "originals.pin": async (action: UIActionContext) => {
       if (!trusted(action, "pin") || !open || pending || !selected || !peer.pinSessionOriginal)
         return;
       const pin = peer.pinSessionOriginal.bind(peer);
@@ -316,7 +322,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
         }
       });
     },
-    "originals.save": async (action) => {
+    "originals.save": async (action: UIActionContext) => {
       if (
         !trusted(action, "save") ||
         !open ||
@@ -382,17 +388,27 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
   }
   return {
     source,
-    actions,
+    isOpen() {
+      reconcile();
+      return open;
+    },
     entry() {
       reconcile();
       return (
-        <Button
-          id={node("open")}
-          label="Original outputs"
-          commandId="originals.open"
-          disabled={!context}
-          {...ONE_ROW_BUTTON}
-        />
+        <>
+          <OwnedAction
+            key={contextEpoch}
+            commandId="originals.open"
+            handler={actions["originals.open"]}
+          />
+          <Button
+            id={node("open")}
+            label="Original outputs"
+            commandId="originals.open"
+            disabled={!context}
+            {...ONE_ROW_BUTTON}
+          />
+        </>
       );
     },
     dispose() {

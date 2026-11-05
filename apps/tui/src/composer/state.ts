@@ -1,4 +1,5 @@
-import { createRichTextModel, wrapRichTextLines, type TextInputController } from "sytui/ui";
+import type { TextInputController } from "sytui/ui";
+import { wrapRowCount } from "../presentation/text-wrap.ts";
 
 export interface MultilineComposerOptions {
   readonly controller: TextInputController;
@@ -62,13 +63,7 @@ export function createComposerState(options: MultilineComposerOptions) {
               : 1
             : Math.min(
                 maximumHeight,
-                Math.max(
-                  1,
-                  wrapRichTextLines(
-                    createRichTextModel([{ text: draft }]),
-                    Math.max(1, options.controller.snapshot.viewport.width),
-                  ).length,
-                ),
+                Math.max(1, wrapRowCount(draft, options.controller.snapshot.viewport.width)),
               );
       return { state, idleSubmitHint, characterCount, largeDraft, expanded, height, submitKey };
     },

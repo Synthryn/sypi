@@ -1,8 +1,17 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
-import { type AppSource, type UIActionContext } from "sytui";
-import { createStateSource } from "../presentation/state-source.ts";
-import { Button, createActionBinding, Panel, RichText, ScrollArea, Stack, Text } from "sytui/ui";
+import {
+  Button,
+  Panel,
+  RichText,
+  ScrollArea,
+  Stack,
+  Text,
+  type UIActionContext,
+} from "@sytui/react";
+import { createActionBinding } from "sytui/ui";
+import { createReactView } from "../presentation/react-bridge.tsx";
+import { OwnedAction } from "../presentation/owned-action.tsx";
 import type { PluginRequestImpact } from "../../../../packages/runtime/src/plugins/request-impact.ts";
 import type {
   PluginRegistryInspection,
@@ -163,12 +172,12 @@ export function createInstallationImpactView(
   let scrollRow = 0;
   let delta = 0;
   let navigation: string | null = null;
-  const app = createStateSource({
+  const source = createReactView({
     initialState: 0,
     render: (_revision, context) => {
-      const columns = context?.viewport.columns ?? 80;
-      const rows = context?.viewport.rows ?? 24;
-      const measurement = context?.measuredScrollFor?.(detailsId);
+      const columns = context.viewport.columns;
+      const rows = context.viewport.rows;
+      const measurement = context.measuredScrollFor?.(detailsId);
       const placement = measurement?.commit.geometry?.placements.find(
         (item) =>
           item.node === detailsId &&
@@ -191,65 +200,77 @@ export function createInstallationImpactView(
       delta = 0;
       navigation = null;
       return (
-        <Panel
-          label="declared installation impact"
-          className="col gap-1 p-1 grow min-h-0"
-          style={{
-            layout: {
-              width: { kind: "cells", value: columns },
-              height: { kind: "cells", value: rows },
-            },
-          }}
-        >
-          <Text text="Declared installation impact" className="fg-accent bold" />
-          <Text text="Inspection only. No install, approval, trust or activation." />
-          <ScrollArea
-            followEnd={false}
-            id={detailsId}
-            label="installation impact details"
-            className="col gap-1 grow min-h-0 min-w-0 w-full"
-            offsetRow={scrollRow}
-            scrollCommandId="installation-impact.scroll"
-            bindings={[scrollBinding]}
-          >
-            {[status, ...disclosure(preview)].map((text) => (
-              <RichText
-                columns={Math.max(1, columns - 4)}
-                wrap
-                blocks={[{ kind: "paragraph", text }]}
+        <>
+          {closed ? null : (
+            <>
+              <OwnedAction
+                commandId="installation-impact.refresh"
+                key={refreshId}
+                handler={refresh}
               />
-            ))}
-          </ScrollArea>
-          <Stack direction="column" gap={0}>
-            <Button
-              id={refreshId}
-              label="Refresh declared impact"
-              commandId="installation-impact.refresh"
-              disabled={pending || !selection.connected || closed}
+              <OwnedAction commandId="installation-impact.close" handler={closeInspection} />
+              <OwnedAction commandId="installation-impact.scroll" handler={scroll} />
+            </>
+          )}
+          <Panel
+            label="declared installation impact"
+            className="col gap-1 p-1 grow min-h-0"
+            style={{
+              layout: {
+                width: { kind: "cells", value: columns },
+                height: { kind: "cells", value: rows },
+              },
+            }}
+          >
+            <Text text="Declared installation impact" className="fg-accent bold" />
+            <Text text="Inspection only. No install, approval, trust or activation." />
+            <ScrollArea
+              followEnd={false}
+              id={detailsId}
+              label="installation impact details"
+              className="col gap-1 grow min-h-0 min-w-0 w-full"
+              offsetRow={scrollRow}
+              scrollCommandId="installation-impact.scroll"
+              bindings={[scrollBinding]}
             >
-              Refresh
-            </Button>
-            <Button
-              id={closeId}
-              label="Close impact inspection"
-              commandId="installation-impact.close"
-              disabled={closed}
-            >
-              Close
-            </Button>
-          </Stack>
-        </Panel>
+              {[status, ...disclosure(preview)].map((text) => (
+                <RichText
+                  columns={Math.max(1, columns - 4)}
+                  wrap
+                  blocks={[{ kind: "paragraph", text }]}
+                />
+              ))}
+            </ScrollArea>
+            <Stack direction="column" gap={0}>
+              <Button
+                id={refreshId}
+                label="Refresh declared impact"
+                commandId="installation-impact.refresh"
+                disabled={pending || !selection.connected || closed}
+              >
+                Refresh
+              </Button>
+              <Button
+                id={closeId}
+                label="Close impact inspection"
+                commandId="installation-impact.close"
+                disabled={closed}
+              >
+                Close
+              </Button>
+            </Stack>
+          </Panel>
+        </>
       );
     },
   });
   function publish(): void {
-    if (!disposed) app.updateState((revision) => revision + 1);
+    if (!disposed) source.updateState((revision) => revision + 1);
   }
-  function trusted(context: UIActionContext, id: string, command: string): boolean {
+  function trusted(context: UIActionContext, command: string): boolean {
     return (
       !disposed &&
       !closed &&
-      context.nodeId === id &&
       context.commandId === command &&
       (context.inputRoute === "keyboard" || context.inputRoute === "pointer")
     );
@@ -259,78 +280,63 @@ export function createInstallationImpactView(
     disposed = true;
     epoch += 1;
     preview = null;
-    app.dispose();
+    source.dispose();
   }
-  const source: AppSource<number> = {
-    getSnapshot: () => app.getSnapshot(),
-    subscribe: (listener) => app.subscribe(listener),
-    render: (revision, context) => app.render(revision, context),
-    dispose,
-  };
+  async function refresh(context: UIActionContext): Promise<void> {
+    if (!trusted(context, "installation-impact.refresh") || pending || !selection.connected) return;
+    const captured = selection;
+    const attempt = ++epoch;
+    pending = true;
+    preview = null;
+    scrollRow = 0;
+    status = "Reading selected declarations…";
+    publish();
+    try {
+      const result = await callbacks.inspect(captured);
+      if (disposed || closed || attempt !== epoch || captured !== selection) return;
+      preview = result;
+      status =
+        result.status === "inspection-only"
+          ? "Declared metadata inspected; installation remains unauthorized."
+          : "Selected metadata unavailable or rejected.";
+    } catch {
+      if (disposed || closed || attempt !== epoch || captured !== selection) return;
+      status = "Inspection unavailable. No installation authorized.";
+    } finally {
+      if (!disposed && !closed && attempt === epoch && captured === selection) {
+        pending = false;
+        refreshId = nodeId();
+        publish();
+      }
+    }
+  }
+  function closeInspection(context: UIActionContext): void {
+    if (!trusted(context, "installation-impact.close")) return;
+    closed = true;
+    epoch += 1;
+    pending = false;
+    preview = null;
+    status = "Inspection closed.";
+    publish();
+    callbacks.close();
+  }
+  function scroll(context: UIActionContext): void {
+    if (!trusted(context, "installation-impact.scroll")) return;
+    const key = context.key?.toLowerCase().replaceAll("-", "");
+    navigation =
+      context.inputRoute === "keyboard" && (key === "pageup" || key === "pagedown") ? key : null;
+    delta =
+      context.inputRoute === "keyboard"
+        ? context.key === "up"
+          ? -1
+          : context.key === "down"
+            ? 1
+            : 0
+        : (context.pointer?.wheel?.deltaRow ?? context.pointer?.dy ?? 0);
+    publish();
+  }
   return {
     source,
-    actions: {
-      "installation-impact.refresh": async (context: UIActionContext): Promise<void> => {
-        if (
-          !trusted(context, refreshId, "installation-impact.refresh") ||
-          pending ||
-          !selection.connected
-        )
-          return;
-        const captured = selection;
-        const attempt = ++epoch;
-        pending = true;
-        preview = null;
-        scrollRow = 0;
-        status = "Reading selected declarations…";
-        publish();
-        try {
-          const result = await callbacks.inspect(captured);
-          if (disposed || closed || attempt !== epoch || captured !== selection) return;
-          preview = result;
-          status =
-            result.status === "inspection-only"
-              ? "Declared metadata inspected; installation remains unauthorized."
-              : "Selected metadata unavailable or rejected.";
-        } catch {
-          if (disposed || closed || attempt !== epoch || captured !== selection) return;
-          status = "Inspection unavailable. No installation authorized.";
-        } finally {
-          if (!disposed && !closed && attempt === epoch && captured === selection) {
-            pending = false;
-            refreshId = nodeId();
-            publish();
-          }
-        }
-      },
-      "installation-impact.close": (context: UIActionContext): void => {
-        if (!trusted(context, closeId, "installation-impact.close")) return;
-        closed = true;
-        epoch += 1;
-        pending = false;
-        preview = null;
-        status = "Inspection closed.";
-        publish();
-        callbacks.close();
-      },
-      "installation-impact.scroll": (context: UIActionContext): void => {
-        if (!trusted(context, detailsId, "installation-impact.scroll")) return;
-        const key = context.key?.toLowerCase().replaceAll("-", "");
-        navigation =
-          context.inputRoute === "keyboard" && (key === "pageup" || key === "pagedown")
-            ? key
-            : null;
-        delta =
-          context.inputRoute === "keyboard"
-            ? context.key === "up"
-              ? -1
-              : context.key === "down"
-                ? 1
-                : 0
-            : (context.pointer?.wheel?.deltaRow ?? context.pointer?.dy ?? 0);
-        publish();
-      },
-    },
     update(next: InstallationInspectionSelection): void {
       if (disposed || closed) return;
       if (

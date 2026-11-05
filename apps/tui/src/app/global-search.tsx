@@ -1,30 +1,27 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
 import {
-  createControllerSource,
-  createInputAttachment,
-  attachInput,
-  type UIActionContext,
-  type UIElement,
-} from "sytui";
-import { createStateSource } from "../presentation/state-source.ts";
-import { collectSceneNodeIds, type UIActionBinding } from "@sytui/jsx";
-import {
   Button,
-  createActionBinding,
-  DialogController,
-  dispatchControllerAction,
   EmptyState,
-  filterCommandPaletteItems,
   Input,
   List,
-  ListController,
   Popover,
   Stack,
   Text,
+  type UIActionContext,
+} from "@sytui/react";
+import {
+  createActionBinding,
+  DialogController,
+  dispatchControllerAction,
+  filterCommandPaletteItems,
+  ListController,
   TextInputController,
   type CommandPaletteItem,
 } from "sytui/ui";
+import type { UIActionBinding } from "@sytui/jsx";
+import { createReactView } from "../presentation/react-bridge.tsx";
+import { OwnedAction } from "../presentation/owned-action.tsx";
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import type { ProfileEditorPeer } from "../profiles/editor.tsx";
 import {
@@ -94,15 +91,6 @@ export function createGlobalSearch(options: {
 }) {
   const dialog = new DialogController();
   const query = new TextInputController({ maxLength: 128 });
-  const queryAttachment = createInputAttachment(query);
-  let queryNodeIds: ReadonlySet<string> = new Set();
-  function attachQuery(element: UIElement): UIElement {
-    queryNodeIds = new Set();
-    if (!dialog.snapshot.open || !current()) return element;
-    const attached = attachInput(element, queryAttachment);
-    queryNodeIds = collectSceneNodeIds(attached);
-    return attached;
-  }
   const results = new ListController({ items: [] });
   let disposed = false;
   let epoch = 0;
@@ -125,22 +113,19 @@ export function createGlobalSearch(options: {
   let items: readonly CommandPaletteItem[] = [];
   let resultCommands: string[] = [];
   let resultBindings: readonly UIActionBinding[] = [];
-  let resultNodeIds = new Set<string>();
-  let resultViewportIds: ReadonlySet<string> = new Set();
-  const actions: Record<string, (input?: UIActionContext) => void | Promise<void>> = {};
+  const actions: Record<string, (input: UIActionContext) => void | Promise<void>> = {};
 
   function handlesInputAction(input: UIActionContext): boolean {
     return (
       dialog.snapshot.open &&
       current() &&
       input.commandId === "input.focus" &&
-      queryNodeIds.has(input.nodeId) &&
       (input.inputRoute === "keyboard" || input.inputRoute === "pointer")
     );
   }
 
   actions["input.focus"] = (input) => {
-    if (!input || !handlesInputAction(input)) return;
+    if (!handlesInputAction(input)) return;
     const result = dispatchControllerAction(query, input);
     if (!result.ok) throw new Error(`Global search input failed: ${result.error.code}`);
   };
@@ -164,8 +149,6 @@ export function createGlobalSearch(options: {
     for (const command of resultCommands) Reflect.deleteProperty(actions, command);
     resultCommands = [];
     resultBindings = [];
-    resultNodeIds.clear();
-    resultViewportIds = new Set();
     items = [];
     results.setItems([]);
   }
@@ -180,7 +163,7 @@ export function createGlobalSearch(options: {
     composerCommandText = undefined;
     dialog.close();
     query.setValue("");
-    appSource.updateState((revision) => revision + 1);
+    source.updateState((revision) => revision + 1);
   }
 
   function prepareResults(): void {
@@ -205,16 +188,13 @@ export function createGlobalSearch(options: {
       resultCommands.push(commandId);
       actions[commandId] = (input) => {
         if (
-          !input ||
           input.commandId !== commandId ||
           epoch !== selectedEpoch ||
           !dialog.snapshot.open ||
           !current() ||
           (movement === "scroll"
-            ? input.inputRoute !== "pointer" ||
-              input.gesture !== "scroll" ||
-              !resultViewportIds.has(input.nodeId)
-            : input.inputRoute !== "keyboard" || !resultNodeIds.has(input.nodeId))
+            ? input.inputRoute !== "pointer" || input.gesture !== "scroll"
+            : input.inputRoute !== "keyboard")
         )
           return;
         const result = dispatchControllerAction(results, input, {
@@ -231,50 +211,25 @@ export function createGlobalSearch(options: {
     });
   }
 
-  function renderResults(emptyLabel: string): UIElement {
-    resultNodeIds = new Set();
-    resultViewportIds = new Set();
-    if (items.length === 0)
-      return EmptyState({ label: "Global search status", message: emptyLabel });
+  function renderResults(emptyLabel: string) {
+    if (items.length === 0) return <EmptyState label="Global search status" message={emptyLabel} />;
     const scrollCommandId = resultBindings.find((binding) =>
       binding.commandId.endsWith(".scroll"),
     )?.commandId;
-    const list = List({
-      id: `global-search.results.${epoch}`,
-      label: "Global search results",
-      items,
-      controller: results,
-      navigation: false,
-      bindings: resultBindings.filter((binding) => !binding.commandId.endsWith(".scroll")),
-      ...(scrollCommandId === undefined ? {} : { scrollCommandId }),
-      maxVisibleItems: 5,
-      emptyLabel,
-      style: { layout: { width: { kind: "percent", basisPoints: 10_000 } } },
-    });
-    function remember(node: UIElement): void {
-      const semantics = node.props["semantics"];
-      if (semantics && typeof semantics === "object" && "role" in semantics) {
-        const bindings = node.props["bindings"];
-        if (
-          semantics["role"] === "listitem" &&
-          Array.isArray(bindings) &&
-          bindings.some(
-            (binding: unknown) =>
-              binding !== null &&
-              typeof binding === "object" &&
-              "commandId" in binding &&
-              resultBindings.some((candidate) => candidate.commandId === binding.commandId),
-          )
-        ) {
-          for (const id of collectSceneNodeIds({ ...node, children: [] })) resultNodeIds.add(id);
-        } else if (semantics["role"] === "list") {
-          resultViewportIds = collectSceneNodeIds({ ...node, children: [] });
-        }
-      }
-      for (const child of node.children) remember(child);
-    }
-    if (dialog.snapshot.open && current()) remember(list);
-    return list;
+    return (
+      <List
+        id={`global-search.results.${epoch}`}
+        label="Global search results"
+        items={items}
+        controller={results}
+        navigation={false}
+        bindings={resultBindings.filter((binding) => !binding.commandId.endsWith(".scroll"))}
+        {...(scrollCommandId === undefined ? {} : { scrollCommandId })}
+        maxVisibleItems={5}
+        emptyLabel={emptyLabel}
+        style={{ layout: { width: { kind: "percent", basisPoints: 10_000 } } }}
+      />
+    );
   }
 
   function startTitleRead(): void {
@@ -315,13 +270,13 @@ export function createGlobalSearch(options: {
             };
           });
           prepareResults();
-          appSource.updateState((revision) => revision + 1);
+          source.updateState((revision) => revision + 1);
           return undefined;
         },
         () => {
           if (!eligible()) return;
           titleDisclosure = "Saved-session titles unavailable; change query or reopen to retry.";
-          appSource.updateState((revision) => revision + 1);
+          source.updateState((revision) => revision + 1);
           return undefined;
         },
       )
@@ -566,7 +521,7 @@ export function createGlobalSearch(options: {
       }
     }
     prepareResults();
-    appSource.updateState((revision) => revision + 1);
+    source.updateState((revision) => revision + 1);
   }
 
   function open(initialQuery = "", commandText?: string, returnFocusId?: string): void {
@@ -600,33 +555,50 @@ export function createGlobalSearch(options: {
     };
   }
 
-  const appSource = createStateSource({
+  const source = createReactView({
     initialState: 0,
-    render: (_revision, host) => (
-      <>
-        {options.invokerId ? null : (
-          <Button id="global-search.invoker" label="Search" commandId="global-search.open">
-            Search
-          </Button>
-        )}
-        <Popover
-          label="Global search"
-          description="Search one category"
-          columns={host?.viewport.columns ?? 80}
-          style={{
-            layout: { width: { kind: "cells", value: host?.viewport.columns ?? 80 } },
-            interaction: { focusable: false },
-          }}
-          open={dialog.snapshot.open && current()}
-          controller={dialog}
-          invokerId={invokerId}
-          role="dialog"
-          layer="modal"
-          dismissible
-          closeCommandId="global-search.close"
-        >
-          <Stack direction="column" style={{ layout: { overflow: "clip" } }}>
-            {attachQuery(
+    controllers: { dialog, query, results },
+    render: (_revision, host) => {
+      const live = dialog.snapshot.open && current();
+      const mounted = live
+        ? [
+            "input.focus",
+            "global-search.close",
+            "global-search.captured",
+            ...scopes.map((category) => `global-search.scope.${category}`),
+            ...resultCommands,
+          ]
+        : [];
+      return (
+        <>
+          {["global-search.open", ...mounted].map((commandId) => {
+            const handler = actions[commandId];
+            return handler ? (
+              <OwnedAction key={commandId} commandId={commandId} handler={handler} />
+            ) : null;
+          })}
+          {options.invokerId ? null : (
+            <Button id="global-search.invoker" label="Search" commandId="global-search.open">
+              Search
+            </Button>
+          )}
+          <Popover
+            label="Global search"
+            description="Search one category"
+            columns={host.viewport.columns}
+            style={{
+              layout: { width: { kind: "cells", value: host.viewport.columns } },
+              interaction: { focusable: false },
+            }}
+            open={live}
+            controller={dialog}
+            invokerId={invokerId}
+            role="dialog"
+            layer="modal"
+            dismissible
+            closeCommandId="global-search.close"
+          >
+            <Stack direction="column" style={{ layout: { overflow: "clip" } }}>
               <Input
                 label="Scoped search"
                 placeholder="@profiles name or id"
@@ -647,74 +619,73 @@ export function createGlobalSearch(options: {
                     pointerRoutes: [],
                   }),
                 ]}
-              />,
-            )}
-            {renderResults(
-              scope === "profiles"
-                ? "No matching profiles"
-                : scope === "commands" && options.getNavigationCommands
-                  ? "No matching available commands"
-                  : scope === "settings" && options.getSettingsFields && options.onSelectSetting
-                    ? "No matching available settings"
-                    : scope === "sessions" && searchCaptured
-                      ? "No matching captured assistant entries"
-                      : scope === "sessions" &&
-                          options.searchSessionTitles &&
-                          options.onSelectSavedSession
-                        ? "No matching saved-session titles"
-                        : `@${scope} search unavailable`,
-            )}
-            <Stack
-              direction="row"
-              style={{ layout: { width: { kind: "cells", value: host?.viewport.columns ?? 80 } } }}
-            >
-              {scopes.map((category) => (
-                <Button
-                  id={`global-search.scope.${category}`}
-                  label={`@${category}`}
-                  commandId={`global-search.scope.${category}`}
-                  style={{ layout: { width: { kind: "percent", basisPoints: 2_500 } } }}
-                >
-                  @{category}
-                </Button>
-              ))}
+              />
+              {renderResults(
+                scope === "profiles"
+                  ? "No matching profiles"
+                  : scope === "commands" && options.getNavigationCommands
+                    ? "No matching available commands"
+                    : scope === "settings" && options.getSettingsFields && options.onSelectSetting
+                      ? "No matching available settings"
+                      : scope === "sessions" && searchCaptured
+                        ? "No matching captured assistant entries"
+                        : scope === "sessions" &&
+                            options.searchSessionTitles &&
+                            options.onSelectSavedSession
+                          ? "No matching saved-session titles"
+                          : `@${scope} search unavailable`,
+              )}
+              <Stack
+                direction="row"
+                style={{ layout: { width: { kind: "cells", value: host.viewport.columns } } }}
+              >
+                {scopes.map((category) => (
+                  <Button
+                    key={category}
+                    id={`global-search.scope.${category}`}
+                    label={`@${category}`}
+                    commandId={`global-search.scope.${category}`}
+                    style={{ layout: { width: { kind: "percent", basisPoints: 2_500 } } }}
+                  >
+                    @{category}
+                  </Button>
+                ))}
+              </Stack>
+              <Button label="Close search" commandId="global-search.close">
+                Close
+              </Button>
+              {scope === "sessions" && !searchCaptured && titleDisclosure ? (
+                <Text text={titleDisclosure} />
+              ) : null}
+              {scope === "sessions" &&
+              options.getCapturedEntries &&
+              options.onSelectCapturedEntry ? (
+                <>
+                  <Button
+                    label="Search captured assistant entries"
+                    commandId="global-search.captured"
+                  >
+                    Search captured assistant entries
+                  </Button>
+                  <Text
+                    text={
+                      searchCaptured
+                        ? captureDisclosure
+                        : options.searchSessionTitles
+                          ? "Opt in separately to search current captured assistant text instead of saved titles."
+                          : "Explicitly opt in to search current captured assistant entries. Session titles and stored history are not searched."
+                    }
+                  />
+                </>
+              ) : null}
+              <Text
+                text={`Profiles: cached names and ids. ${options.getNavigationCommands ? "Commands: available workspace navigation. " : "Commands: unavailable. "}${options.getSettingsFields && options.onSelectSetting ? "Settings: field names and section navigation. " : "Settings: unavailable. "}${options.searchSessionTitles && options.onSelectSavedSession ? "Sessions: indexed saved titles; captured text requires separate opt-in." : options.getCapturedEntries && options.onSelectCapturedEntry ? "Sessions: current captured assistant entries by explicit opt-in only." : "Sessions: unavailable."}`}
+              />
             </Stack>
-            <Button label="Close search" commandId="global-search.close">
-              Close
-            </Button>
-            {scope === "sessions" && !searchCaptured && titleDisclosure ? (
-              <Text text={titleDisclosure} />
-            ) : null}
-            {scope === "sessions" && options.getCapturedEntries && options.onSelectCapturedEntry ? (
-              <>
-                <Button
-                  label="Search captured assistant entries"
-                  commandId="global-search.captured"
-                >
-                  Search captured assistant entries
-                </Button>
-                <Text
-                  text={
-                    searchCaptured
-                      ? captureDisclosure
-                      : options.searchSessionTitles
-                        ? "Opt in separately to search current captured assistant text instead of saved titles."
-                        : "Explicitly opt in to search current captured assistant entries. Session titles and stored history are not searched."
-                  }
-                />
-              </>
-            ) : null}
-            <Text
-              text={`Profiles: cached names and ids. ${options.getNavigationCommands ? "Commands: available workspace navigation. " : "Commands: unavailable. "}${options.getSettingsFields && options.onSelectSetting ? "Settings: field names and section navigation. " : "Settings: unavailable. "}${options.searchSessionTitles && options.onSelectSavedSession ? "Sessions: indexed saved titles; captured text requires separate opt-in." : options.getCapturedEntries && options.onSelectCapturedEntry ? "Sessions: current captured assistant entries by explicit opt-in only." : "Sessions: unavailable."}`}
-            />
-          </Stack>
-        </Popover>
-      </>
-    ),
-  });
-  const source = createControllerSource({
-    source: appSource,
-    controllers: { dialog, query, results },
+          </Popover>
+        </>
+      );
+    },
   });
   let lastQuery = query.snapshot.value;
   const unsubscribeQuery = query.subscribe(() => {
@@ -737,7 +708,6 @@ export function createGlobalSearch(options: {
   return {
     source: { ...source, dispose },
     actions,
-    handlesInputAction,
     isOpen: () => dialog.snapshot.open,
     open,
     close,

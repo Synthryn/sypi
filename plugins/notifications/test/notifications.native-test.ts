@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
+import { createRoot } from "@sytui/react";
 import { testRender } from "@sytui/testing";
 import {
   createTerminalNotification,
@@ -38,6 +40,15 @@ function state(deliveryId = "notice-a"): TerminalNotificationState {
   };
 }
 
+/** The notification commands the root currently answers. */
+function live(root: ReturnType<typeof createRoot>): string[] {
+  return ["open", "dismiss"].flatMap((kind) =>
+    Array.from({ length: 16 }, (_, generation) => `notification.${kind}.${generation}`).filter(
+      (commandId) => root.actionRegistry.getHandler(commandId) !== undefined,
+    ),
+  );
+}
+
 function fixture(initial = state(), columns = 80, rows = 24) {
   const dismissed: string[] = [];
   const navigated: string[] = [];
@@ -46,27 +57,31 @@ function fixture(initial = state(), columns = 80, rows = 24) {
     onDismiss: (id) => dismissed.push(id),
     onNavigate: (id) => navigated.push(id),
   });
-  const actions = { ...component.actions };
+  const root = createRoot();
+  root.render(createElement(component.Component, {}));
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(component.source, { viewport: { columns, rows }, actions });
+    renderer = testRender(root, {
+      viewport: { columns, rows },
+      actionRegistry: root.actionRegistry,
+    });
   } catch (cause) {
+    root.unmount();
     component.dispose();
     throw cause;
   }
   assert.equal(renderer.native.acknowledgement.accepted, true);
   return {
     component,
+    root,
     renderer,
     dismissed,
     navigated,
     async idle() {
-      await component.source.whenIdle();
       await renderer.user.idle();
     },
     async update(next: TerminalNotificationState) {
       component.update(next);
-      Object.assign(actions, component.actions);
       await this.idle();
     },
     async click(name: string) {
@@ -80,6 +95,7 @@ function fixture(initial = state(), columns = 80, rows = 24) {
       try {
         assert.equal(renderer.dispose().ok, true);
       } finally {
+        root.unmount();
         component.dispose();
       }
     },
@@ -138,9 +154,11 @@ void test("notification mouse and keyboard actions target only the exact deliver
     await f.idle();
     await f.click("Open notification context");
     assert.deepEqual(f.navigated, ["notice-a"]);
-    const stale = f.component.actions;
+    const stale = live(f.root);
+    assert.equal(stale.length, 2);
     await f.update(state("notice-b"));
-    for (const action of Object.values(stale)) action();
+    for (const commandId of stale)
+      assert.equal(f.root.actionRegistry.getHandler(commandId), undefined);
     assert.deepEqual(f.dismissed, []);
     assert.deepEqual(f.navigated, ["notice-a"]);
     await f.click("Dismiss notification");
@@ -202,9 +220,12 @@ void test("notification status repair stays truthful and disposal fences local c
     }
     assert.deepEqual(f.navigated, []);
     assert.deepEqual(f.dismissed, []);
-    const stale = f.component.actions;
+    const stale = live(f.root);
+    assert.equal(stale.length, 2);
     f.component.dispose();
-    for (const action of Object.values(stale)) action();
+    await f.idle();
+    for (const commandId of stale)
+      assert.equal(f.root.actionRegistry.getHandler(commandId), undefined);
     assert.deepEqual(f.navigated, []);
     assert.deepEqual(f.dismissed, []);
   } finally {
