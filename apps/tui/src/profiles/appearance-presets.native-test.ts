@@ -31,6 +31,7 @@ import {
   type PresentationMode,
 } from "../presentation/select.ts";
 import { presentationPalette } from "../presentation/theme.ts";
+import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 await prepareFullPresentation();
 await prepareReactSurfaces();
 
@@ -322,7 +323,7 @@ void test(
         result.ok,
         `${name} could not be activated: ${result.ok ? "" : `${result.error.code} ${result.error.received.join(", ")}`}\n${renderer.screen.captureText()}`,
       );
-      assert.equal(result.value.command?.commandId, commandId);
+      assert.equal(baseCommandId(result.value.command?.commandId), commandId);
       assert.equal(result.value.pointer?.activated, true);
       assert.ok((await renderer.user.idle()).ok);
     }
@@ -346,7 +347,10 @@ void test(
       const loaded = readiness.expectNext(profileId);
       const result = await renderer.user.clickTarget(option);
       assert.ok(result.ok, `${label} could not be selected`);
-      assert.equal(result.value.command?.commandId, peer.profileCommandId(profileId));
+      assert.equal(
+        baseCommandId(result.value.command?.commandId),
+        peer.profileCommandId(profileId),
+      );
       assert.equal(result.value.pointer?.activated, true);
       await loaded;
       assert.ok((await renderer.user.idle()).ok);
@@ -398,7 +402,10 @@ void test(
       fullBarrier.release();
       const paperReceipt = await paperPreview;
       assert.ok(paperReceipt.ok);
-      assert.equal(paperReceipt.value.command?.commandId, "profile.appearance.preset.paper");
+      assert.equal(
+        baseCommandId(paperReceipt.value.command?.commandId),
+        "profile.appearance.preset.paper",
+      );
       assert.ok(paperReceipt.value.pointer?.activated);
       assert.ok((await renderer.user.idle()).ok);
       assert.equal(peer.resolveDraft(childProfileId).sections.appearance.values["theme"], "light");
@@ -518,7 +525,7 @@ void test(
       fullBarrier.release();
       const saved = await save;
       assert.ok(saved.ok);
-      assert.equal(saved.value.command?.commandId, "profile.save");
+      assert.equal(baseCommandId(saved.value.command?.commandId), "profile.save");
       assert.ok(saved.value.pointer?.activated);
       assert.ok((await renderer.user.idle()).ok);
       await renderer.screen.waitForText(/Saved/u);
@@ -578,7 +585,10 @@ void test(
       const asciiSwitch = renderer.screen.getByRole("switch", { name: "ASCII text" });
       const asciiToggle = await renderer.user.clickTarget(asciiSwitch);
       assert.ok(asciiToggle.ok);
-      assert.equal(asciiToggle.value.command?.commandId, "profile.appearance.text-display.toggle");
+      assert.equal(
+        baseCommandId(asciiToggle.value.command?.commandId),
+        "profile.appearance.text-display.toggle",
+      );
       assert.ok(asciiToggle.value.pointer?.activated);
       assert.ok((await renderer.user.idle()).ok);
       await clickButton("Session", "workspace.session");

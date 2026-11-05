@@ -921,7 +921,8 @@ void test("profile editor action origins reject replaced owner and delete prompt
       ({ renderer, registry } = mountView(
         source,
         { viewport: { columns: 80, rows: 24 } },
-        (commandId, handler) => (input) => {
+        (boundId, handler) => (input) => {
+          const commandId = baseCommandId(boundId) ?? boundId;
           if (late) return handler(input);
           if (input) inputs.set(commandId, input);
           // Delay delivery of genuine A confirmation input, not the producer's mutation implementation.

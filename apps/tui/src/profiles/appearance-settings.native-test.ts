@@ -33,6 +33,7 @@ import {
   type PresentationMode,
 } from "../presentation/select.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
+import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 
 // Setting ink equal to the Full action fill exercises the low-contrast text fallback.
 const CORAL_HEX = `#${FULL_PALETTE.coral.slice("truecolor:".length)}`;
@@ -186,7 +187,7 @@ async function pressEnterOnSwitch(
   assert.equal(renderer.screen.queryFocused(), target.nodeId);
   const result = await renderer.user.keyboard({ key: "Enter" });
   assert.ok(result.ok);
-  assert.equal(result.value.command?.commandId, commandId);
+  assert.equal(baseCommandId(result.value.command?.commandId), commandId);
   assert.ok(result.value.keyboard?.handled);
   assert.ok((await renderer.user.idle()).ok);
 }
@@ -327,7 +328,7 @@ void test(
       assert.equal(target.node?.state.disabled, false, `${name} is disabled`);
       const result = await renderer.user.clickTarget(target);
       assert.ok(result.ok, `${name} could not be activated: ${renderer.screen.captureText()}`);
-      assert.equal(result.value.command?.commandId, commandId);
+      assert.equal(baseCommandId(result.value.command?.commandId), commandId);
       assert.equal(result.value.pointer?.activated, true);
       assert.ok((await renderer.user.idle()).ok);
       await settleDraft();
@@ -339,7 +340,7 @@ void test(
       assert.equal(target.node?.state.disabled, false, `${name} is disabled`);
       const result = await renderer.user.clickTarget(target);
       assert.ok(result.ok, `${name} could not be toggled: ${renderer.screen.captureText()}`);
-      assert.equal(result.value.command?.commandId, commandId);
+      assert.equal(baseCommandId(result.value.command?.commandId), commandId);
       assert.equal(result.value.pointer?.activated, true);
       assert.ok((await renderer.user.idle()).ok);
       await settleDraft();
@@ -513,7 +514,10 @@ void test(
         );
         throw new Error(`${label} could not be selected (${result.error.code})`);
       }
-      assert.equal(result.value.command?.commandId, peer.profileCommandId(profileId));
+      assert.equal(
+        baseCommandId(result.value.command?.commandId),
+        peer.profileCommandId(profileId),
+      );
       assert.equal(result.value.pointer?.activated, true);
       await loaded;
       assert.ok((await renderer.user.idle()).ok);
@@ -529,7 +533,10 @@ void test(
       assert.ok(option, `appearance color role ${role} is unavailable`);
       const result = await renderer.user.clickTarget(option);
       assert.ok(result.ok, `${role} could not be selected: ${renderer.screen.captureText()}`);
-      assert.equal(result.value.command?.commandId, `profile.appearance.color-role.${role}`);
+      assert.equal(
+        baseCommandId(result.value.command?.commandId),
+        `profile.appearance.color-role.${role}`,
+      );
       assert.equal(result.value.pointer?.activated, true);
       assert.ok((await renderer.user.idle()).ok);
     }
@@ -656,7 +663,10 @@ void test(
       const contrastSwitch = renderer.screen.getByRole("switch", { name: "High contrast" });
       const disabledContrast = await renderer.user.clickTarget(contrastSwitch);
       assert.ok(disabledContrast.ok);
-      assert.equal(disabledContrast.value.command?.commandId, "profile.appearance.contrast.toggle");
+      assert.equal(
+        baseCommandId(disabledContrast.value.command?.commandId),
+        "profile.appearance.contrast.toggle",
+      );
       assert.ok(disabledContrast.value.pointer?.activated);
       assert.ok((await renderer.user.idle()).ok);
       await clickButton("Session", "workspace.session");

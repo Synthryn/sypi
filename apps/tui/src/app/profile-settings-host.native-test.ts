@@ -272,7 +272,7 @@ function fixture(
     const old = takenBy.get(commandId);
     assert.ok(old, `no control took ${commandId}`);
     return async (input: UIActionContext): Promise<void> => {
-      await redeliver(old, input);
+      await redeliver(() => old(input), input);
       await current(commandId, input);
     };
   }

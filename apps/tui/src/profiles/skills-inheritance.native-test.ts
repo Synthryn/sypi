@@ -507,7 +507,7 @@ void test(
       );
       assert.ok(saved.ok);
       assert.equal(saved.value.handled, true);
-      assert.equal(saved.value.command?.commandId, "profile.save");
+      assert.equal(baseCommandId(saved.value.command?.commandId), "profile.save");
       assert.equal(
         healthyPublications(),
         1,

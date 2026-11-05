@@ -30,6 +30,7 @@ import {
 } from "../presentation/select.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { createProfileEditor } from "./editor.tsx";
+import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 await prepareFullPresentation();
 await prepareReactSurfaces();
 
@@ -379,7 +380,7 @@ function createAppearanceFixture() {
     if (!renderer || !workspace) throw new Error("native workspace is unavailable");
     const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
     assert.ok(result.ok, `${name} could not be activated: ${renderer.screen.captureText()}`);
-    assert.equal(result.value.command?.commandId, commandId);
+    assert.equal(baseCommandId(result.value.command?.commandId), commandId);
     assert.equal(result.value.pointer?.activated, true);
     assert.ok((await renderer.user.idle()).ok);
   }
@@ -413,7 +414,7 @@ function createAppearanceFixture() {
       renderer.screen.getByRole("switch", { name: "Dark appearance" }),
     );
     assert.ok(action.ok, `appearance switch failed: ${renderer.screen.captureText()}`);
-    assert.equal(action.value.command?.commandId, "profile.theme.toggle");
+    assert.equal(baseCommandId(action.value.command?.commandId), "profile.theme.toggle");
     assert.ok(action.value.pointer?.activated);
     await renderer.user.idle();
     await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
@@ -446,7 +447,10 @@ function createAppearanceFixture() {
         selected.ok,
         `${name} could not be selected (${selected.ok ? "ok" : selected.error.code}): ${activeRenderer.screen.captureText()}`,
       );
-      assert.equal(selected.value.command?.commandId, activePeer.profileCommandId(profileId));
+      assert.equal(
+        baseCommandId(selected.value.command?.commandId),
+        activePeer.profileCommandId(profileId),
+      );
       assert.ok(selected.value.pointer?.activated);
     };
     if (alreadySelected) await activate();
@@ -758,7 +762,10 @@ void test(
         nightOpenIsHeld = false;
         const nightSelection = await selectNight;
         assert.ok(nightSelection.ok);
-        assert.equal(nightSelection.value.command?.commandId, peer.profileCommandId(nightId));
+        assert.equal(
+          baseCommandId(nightSelection.value.command?.commandId),
+          peer.profileCommandId(nightId),
+        );
         await renderer.user.idle();
         await selectProfile(dayId, "Day", "light");
       } finally {

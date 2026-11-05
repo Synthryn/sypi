@@ -506,6 +506,27 @@ function clampScroll(placement: MeasuredPlacement, row: number): number {
   );
 }
 
+/** Source of the `boundCommand` generations; every owner, prompt and mount takes a fresh one. */
+let editorGenerations = 0;
+/** The commands whose ids carry the editor's owner, prompt and mount (`boundCommand`). */
+const EDITOR_BOUND_COMMANDS: ReadonlySet<string> = new Set([
+  "profile.close.request",
+  "profile.close.save",
+  "profile.close.cancel",
+  "profile.close.dismiss",
+  "profile.close.discard",
+  "profile.delete.request",
+  "profile.delete.confirm",
+  "profile.delete.cancel",
+  "profile.delete.dismiss",
+  "profile.discard",
+  "profile.save",
+  "profile.create",
+  "profile.copy",
+  "profile.select.open",
+  "profile.select.close",
+]);
+
 export function createProfileEditor(
   initial: ProfileEditorIdentity,
   peer: ProfileEditorPeer,
@@ -555,6 +576,8 @@ export function createProfileEditor(
   let profilePromptScope: string | undefined;
   let profileOriginsAvailability: string | undefined;
   let profilePromptGeneration = 0;
+  /** Changes with the node ids the controls are issued: the owner, a reopened prompt or a mount. */
+  let commandGeneration = ++editorGenerations;
   let identity = initial;
   let resolved: ResolvedProfile | null = null;
   let status = deletionLifetime?.isDeleted(initial.id)
@@ -1879,13 +1902,30 @@ export function createProfileEditor(
   function skillsCommand(commandId: string): string {
     return boundCommand(commandId, skillsVisibilityGeneration);
   }
+  /** The generation of the present owner and prompt; it changes whenever either does. */
+  function editorGeneration(): number {
+    reconcileProfileOrigins();
+    return commandGeneration;
+  }
+  /** `commandId` for the present owner, prompt and mount: a replacement releases the old id. */
+  function editorCommand(commandId: string): string {
+    return boundCommand(commandId, editorGeneration());
+  }
   /** A command the editor owns while a control that offers it is rendered. */
   function resolveEditorAction(boundId: string) {
-    const suffix = boundCommand("", skillsVisibilityGeneration);
+    const skillsSuffix = boundCommand("", skillsVisibilityGeneration);
+    const editorSuffix = boundCommand("", editorGeneration());
+    const editorBase = boundId.endsWith(editorSuffix)
+      ? boundId.slice(0, -editorSuffix.length)
+      : undefined;
     const commandId =
-      boundId.startsWith("profile.skills.") && boundId.endsWith(suffix)
-        ? boundId.slice(0, -suffix.length)
-        : boundId;
+      boundId.startsWith("profile.skills.") && boundId.endsWith(skillsSuffix)
+        ? boundId.slice(0, -skillsSuffix.length)
+        : editorBase !== undefined && EDITOR_BOUND_COMMANDS.has(editorBase)
+          ? editorBase
+          : boundId;
+    // An unbound or stale id of a bound command is refused.
+    if (EDITOR_BOUND_COMMANDS.has(commandId) && commandId === boundId) return undefined;
     if (Object.hasOwn(settingsActions, commandId))
       return profileCommandAllowed(commandId) ? actions[commandId] : undefined;
     // A saved-profile row owns the command id the host peer assigned to its profile.
@@ -3004,7 +3044,7 @@ export function createProfileEditor(
           <Button
             id={profileActionId("profile.close.request")}
             label="Close editor"
-            commandId="profile.close.request"
+            commandId={editorCommand("profile.close.request")}
             disabled={
               !(canWrite || (editorCompleted && isConnected())) ||
               saving ||
@@ -3146,8 +3186,8 @@ export function createProfileEditor(
               selectedId={identity.id}
               disabled={!canWrite || saving || profileState !== "available"}
               open={profilesOpen}
-              openCommandId="profile.select.open"
-              closeCommandId="profile.select.close"
+              openCommandId={editorCommand("profile.select.open")}
+              closeCommandId={editorCommand("profile.select.close")}
               typeahead
               selectCommandId="profile.select"
               className="bg-raised"
@@ -3242,7 +3282,7 @@ export function createProfileEditor(
             <Button
               label="Discard ALL profile changes"
               id={profileActionId("profile.discard")}
-              commandId="profile.discard"
+              commandId={editorCommand("profile.discard")}
               disabled={
                 !canWrite ||
                 resolved === null ||
@@ -3259,7 +3299,7 @@ export function createProfileEditor(
             <Button
               label="Save ALL profile changes"
               id={profileActionId("profile.save")}
-              commandId="profile.save"
+              commandId={editorCommand("profile.save")}
               disabled={
                 !canEdit ||
                 saving ||
@@ -3278,7 +3318,7 @@ export function createProfileEditor(
             <Button
               id={profileActionId("profile.delete.request")}
               label={deleteAvailable ? "Delete profile" : "Delete unsupported"}
-              commandId="profile.delete.request"
+              commandId={editorCommand("profile.delete.request")}
               disabled={!canWrite || !deleteAvailable || profileState !== "available" || saving}
               className="bg-raised"
               {...compactButtonProps(deleteAvailable ? "Delete" : "Delete unsupported")}
@@ -3351,7 +3391,7 @@ export function createProfileEditor(
                 <Button
                   label="Create profile"
                   id={profileActionId("profile.create")}
-                  commandId="profile.create"
+                  commandId={editorCommand("profile.create")}
                   disabled={!canWrite || saving || profileState === "pending"}
                   className="bg-raised"
                   {...compactButtonProps("Create profile")}
@@ -3361,7 +3401,7 @@ export function createProfileEditor(
                 <Button
                   label="Save as copy"
                   id={profileActionId("profile.copy")}
-                  commandId="profile.copy"
+                  commandId={editorCommand("profile.copy")}
                   disabled={
                     !canUseCurrent ||
                     saving ||
@@ -4543,7 +4583,7 @@ export function createProfileEditor(
           description={displayAppearanceText(closeStatus, palette?.textDisplay)}
           open={closePromptOpen && canWrite}
           invokerId={profileActionId("profile.close.request")}
-          closeCommandId="profile.close.dismiss"
+          closeCommandId={editorCommand("profile.close.dismiss")}
           closeOnEscape={!saving}
           closeOnOutsideClick={!saving}
         >
@@ -4552,7 +4592,7 @@ export function createProfileEditor(
           <Stack direction="column" className="col">
             <Button
               label="Cancel"
-              commandId="profile.close.cancel"
+              commandId={editorCommand("profile.close.cancel")}
               id={profilePromptId("profile.close.cancel")}
               disabled={saving}
               semantics={{ role: "button", state: { selected: true } }}
@@ -4562,7 +4602,7 @@ export function createProfileEditor(
             </Button>
             <Button
               label="Save ALL profile changes and close"
-              commandId="profile.close.save"
+              commandId={editorCommand("profile.close.save")}
               id={profilePromptId("profile.close.save")}
               disabled={
                 saving ||
@@ -4579,7 +4619,7 @@ export function createProfileEditor(
             </Button>
             <Button
               label="Discard ALL profile changes and close"
-              commandId="profile.close.discard"
+              commandId={editorCommand("profile.close.discard")}
               id={profilePromptId("profile.close.discard")}
               disabled={
                 !canWrite || saving || pendingDraftMutations > 0 || !canPublishSettingsDraft()
@@ -4895,9 +4935,9 @@ export function createProfileEditor(
           severity="destructive"
           confirmLabel="Confirm delete"
           cancelLabel="Keep profile"
-          confirmCommandId="profile.delete.confirm"
-          cancelCommandId="profile.delete.cancel"
-          closeCommandId="profile.delete.dismiss"
+          confirmCommandId={editorCommand("profile.delete.confirm")}
+          cancelCommandId={editorCommand("profile.delete.cancel")}
+          closeCommandId={editorCommand("profile.delete.dismiss")}
           defaultAction="cancel"
           loading={saving}
         />
@@ -4930,6 +4970,7 @@ export function createProfileEditor(
       profileOriginScope = scope;
       profileControlIds.clear();
       profilePromptIds.clear();
+      commandGeneration = ++editorGenerations;
     }
     const promptScope = JSON.stringify([
       profilePromptGeneration,
@@ -4941,6 +4982,7 @@ export function createProfileEditor(
     if (promptScope !== profilePromptScope) {
       profilePromptScope = promptScope;
       profilePromptIds.clear();
+      commandGeneration = ++editorGenerations;
     }
     const availability = JSON.stringify([
       saving,
@@ -6036,25 +6078,25 @@ export function createProfileEditor(
   };
   // The controls the editor renders own these commands; only a person's input may fire them.
   const profileControlActions: Record<string, SettingsAction> = {
-    "profile.close.request": () => void editor.requestClose(),
+    "profile.close.request": () => editor.requestClose(),
     "profile.close.save": () => editor.saveAndClose(),
-    "profile.close.discard": () => void editor.discardAndClose(),
-    "profile.close.cancel": () => void editor.cancelClose(),
-    "profile.close.dismiss": () => void editor.cancelClose(),
-    "profile.delete.request": () => void editor.requestDelete(),
-    "profile.delete.confirm": () => void editor.confirmDelete(),
-    "profile.delete.cancel": () => void editor.cancelDelete(),
-    "profile.delete.dismiss": () => void editor.cancelDelete(),
+    "profile.close.discard": () => editor.discardAndClose(),
+    "profile.close.cancel": () => editor.cancelClose(),
+    "profile.close.dismiss": () => editor.cancelClose(),
+    "profile.delete.request": () => editor.requestDelete(),
+    "profile.delete.confirm": () => editor.confirmDelete(),
+    "profile.delete.cancel": () => editor.cancelDelete(),
+    "profile.delete.dismiss": () => editor.cancelDelete(),
     "profile.theme.toggle": () => editor.toggleTheme(),
-    "profile.theme.revert": () => void editor.revertTheme(),
-    "profile.appearance.freeze": () => void editor.freezeAppearance(),
-    "profile.appearance.detach": () => void editor.detachAppearance(),
-    "profile.appearance.follow": () => void editor.followAppearanceSource(),
-    "profile.appearance.color-role.open": () => void editor.openAppearanceColorRoles(),
-    "profile.appearance.color-role.close": () => void editor.closeAppearanceColorRoles(),
-    "profile.appearance.optional.toggle": () => void editor.toggleOptionalAppearance(),
-    "profile.appearance.optional.colors": () => void editor.setOptionalAppearanceTab("colors"),
-    "profile.appearance.optional.modes": () => void editor.setOptionalAppearanceTab("modes"),
+    "profile.theme.revert": () => editor.revertTheme(),
+    "profile.appearance.freeze": () => editor.freezeAppearance(),
+    "profile.appearance.detach": () => editor.detachAppearance(),
+    "profile.appearance.follow": () => editor.followAppearanceSource(),
+    "profile.appearance.color-role.open": () => editor.openAppearanceColorRoles(),
+    "profile.appearance.color-role.close": () => editor.closeAppearanceColorRoles(),
+    "profile.appearance.optional.toggle": () => editor.toggleOptionalAppearance(),
+    "profile.appearance.optional.colors": () => editor.setOptionalAppearanceTab("colors"),
+    "profile.appearance.optional.modes": () => editor.setOptionalAppearanceTab("modes"),
     "profile.appearance.color.preview": () => editor.previewAppearanceColor(),
     "profile.appearance.color.reset": () => editor.resetAppearanceColor(),
     "profile.appearance.contrast.toggle": () => editor.toggleAppearanceContrast(),
@@ -6063,18 +6105,18 @@ export function createProfileEditor(
     "profile.appearance.spacing.reset": () => editor.resetAppearanceSpacing(),
     "profile.appearance.text-display.toggle": () => editor.toggleAppearanceTextDisplay(),
     "profile.appearance.text-display.reset": () => editor.resetAppearanceTextDisplay(),
-    "profile.authReferences.freeze": () => void editor.freezeAuthReferences(),
-    "profile.authReferences.detach": () => void editor.detachAuthReferences(),
-    "profile.authReferences.follow": () => void editor.followAuthReferencesSource(),
+    "profile.authReferences.freeze": () => editor.freezeAuthReferences(),
+    "profile.authReferences.detach": () => editor.detachAuthReferences(),
+    "profile.authReferences.follow": () => editor.followAuthReferencesSource(),
     "profile.authReferences.binding.choose": (input) =>
-      input ? void editor.selectProviderBindingChoice(input) : undefined,
+      input ? editor.selectProviderBindingChoice(input) : undefined,
     "profile.authReferences.binding.use": () => editor.useSelectedProviderBinding(),
-    "profile.authReferences.detail.toggle": () => void editor.toggleCompactAuthReferenceDetail(),
+    "profile.authReferences.detail.toggle": () => editor.toggleCompactAuthReferenceDetail(),
     "profile.layout.apply": () => editor.applyPluginLayout(),
     ...Object.fromEntries(
       (["previous", "next"] as const).map((direction) => [
         `profile.layout.${direction}`,
-        () => void editor.choosePluginLayout(direction),
+        () => editor.choosePluginLayout(direction),
       ]),
     ),
     ...Object.fromEntries(
@@ -6085,18 +6127,18 @@ export function createProfileEditor(
     "profile.pluginConfiguration.freeze": () => editor.freezePluginConfiguration(),
     "profile.pluginConfiguration.detach": () => editor.detachPluginConfiguration(),
     "profile.pluginConfiguration.follow": () => editor.followPluginConfigurationSource(),
-    "profile.pluginConfiguration.section": () => void editor.showPluginConfigurationControls(),
-    "profile.instructions.section": () => void editor.showInstructionsControls(),
+    "profile.pluginConfiguration.section": () => editor.showPluginConfigurationControls(),
+    "profile.instructions.section": () => editor.showInstructionsControls(),
     "profile.instructions.freeze": () => editor.freezeInstructions(),
     "profile.instructions.detach": () => editor.detachInstructions(),
     "profile.instructions.follow": () => editor.followInstructionsSource(),
-    "profile.section.toggle": () => void editor.toggleCompactSection(),
+    "profile.section.toggle": () => editor.toggleCompactSection(),
     "profile.discard": () => editor.discard(),
     "profile.save": () => editor.save(),
     "profile.create": () => editor.create(),
     "profile.copy": () => editor.saveAsCopy(),
-    "profile.select.open": () => void editor.openProfileOptions(),
-    "profile.select.close": () => void editor.closeProfileOptions(),
+    "profile.select.open": () => editor.openProfileOptions(),
+    "profile.select.close": () => editor.closeProfileOptions(),
     ...Object.fromEntries(
       NAMED_APPEARANCE_PRESETS.map((preset) => [
         `profile.appearance.preset.${preset.id}`,
@@ -6112,7 +6154,8 @@ export function createProfileEditor(
   };
   for (const [id, action] of Object.entries(profileControlActions)) {
     settingsActions[id] = (input) => {
-      if (!input || input.commandId !== id || !isDirectInput(input)) return;
+      if (!input || !isDirectInput(input)) return;
+      if (input.commandId !== id && input.commandId !== editorCommand(id)) return;
       return action(input);
     };
   }

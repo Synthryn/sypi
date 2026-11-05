@@ -281,7 +281,16 @@ export function createCommandApprovalView(
   const grantAttemptGenerations = new Map<string, number>();
   let grantAttemptGeneration = 0;
   const callbackFailureMessages = new Map<string, string>();
-  const consent = actions.consent ? createConsentControls(actions.consent) : null;
+  const consent = actions.consent
+    ? createConsentControls({
+        ...actions.consent,
+        // The consent's own state changes (offers loaded, selection) must repaint this view.
+        invalidate: () => {
+          actions.consent?.invalidate();
+          view.updateState((revision) => revision + 1);
+        },
+      })
+    : null;
   consent?.update(
     currentDecisionTarget,
     JSON.stringify([currentApprovalKey, currentApprovalDisclosureKey]),
