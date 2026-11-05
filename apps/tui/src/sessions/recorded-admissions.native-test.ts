@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { UIActionContext } from "sytui";
 import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { Button } from "sytui/ui";
 import { jsx } from "sytui/jsx-runtime";
 import {
@@ -113,7 +114,7 @@ void test("user pages saved admissions and explicitly chooses verified messages"
     () => {},
   );
   const draft = { text: "keep my draft", activeSubmission: "active" };
-  const renderer = testRender(browser.source, {
+  const renderer = renderView(browser.source, {
     viewport: { columns: 80, rows: 24 },
     actions: browser.actions,
   });
@@ -250,7 +251,7 @@ void test("saved admission browser fences stale owners and preserves pending con
   browser.actions["task.stop"] = () => {
     stopped = "exact-active-task";
   };
-  const renderer = testRender(browser.source, {
+  const renderer = renderView(browser.source, {
     viewport: { columns: 60, rows: 18 },
     actions: browser.actions,
   });
@@ -405,7 +406,7 @@ void test("saved admission browser fences stale owners and preserves pending con
     () => assert.fail("legacy must not select"),
     () => {},
   );
-  const legacyRenderer = testRender(legacy.source, {
+  const legacyRenderer = renderView(legacy.source, {
     viewport: { columns: 60, rows: 18 },
     actions: legacy.actions,
   });

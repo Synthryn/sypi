@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { inspect } from "node:util";
-import { testRender } from "@sytui/testing";
-import { jsx } from "sytui/jsx-runtime";
-import { Button, RichText, Stack } from "sytui/ui";
-import type { AppSource, UIActionContext } from "sytui";
+import { Button, RichText, Stack } from "@sytui/react";
+import { jsx } from "@sytui/react/jsx-runtime";
+import type { UIActionContext } from "sytui";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
+import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   encodeRpcResponse,
@@ -18,14 +19,17 @@ import {
 
 const invokerId = "model-browser-opener";
 
-function withOpener<State>(source: AppSource<State>): AppSource<State> {
+function withOpener(view: EmbeddableView): EmbeddableView {
   return {
-    ...source,
-    render: (state, context) =>
+    Component: (props) =>
       jsx(Stack, {
         children: [
-          jsx(Button, { id: invokerId, label: "Open model destinations", commandId: "test.open" }),
-          source.render(state, context),
+          jsx(
+            Button,
+            { id: invokerId, label: "Open model destinations", commandId: "test.open" },
+            "opener",
+          ),
+          jsx(view.Component, props, "view"),
         ],
       }),
   };
@@ -155,7 +159,7 @@ void test("user browses reported model identifiers without changing admitted des
   }
   let browser = makeBrowser();
   function makeRenderer() {
-    return testRender(withOpener(browser.source), {
+    return renderView(withOpener(browser.source), {
       viewport: { columns: 100, rows: 36 },
       actions: browser.actions,
     });
@@ -391,7 +395,7 @@ void test("user browses reported model identifiers without changing admitted des
     () => {},
     invokerId,
   );
-  const unsupportedRenderer = testRender(withOpener(unsupported.source), {
+  const unsupportedRenderer = renderView(withOpener(unsupported.source), {
     viewport: { columns: 100, rows: 36 },
     actions: unsupported.actions,
   });
@@ -474,7 +478,7 @@ void test("configured model destinations preserve complete long identities throu
     () => {},
     invokerId,
   );
-  const renderer = testRender(withOpener(browser.source), {
+  const renderer = renderView(withOpener(browser.source), {
     viewport: { columns: 100, rows: 36 },
     actions: browser.actions,
   });
@@ -641,7 +645,7 @@ void test("wide configured destinations remain selectable after inspecting repor
     },
     invokerId,
   );
-  const renderer = testRender(withOpener(browser.source), {
+  const renderer = renderView(withOpener(browser.source), {
     viewport: { columns: 100, rows: 36 },
     actions: browser.actions,
   });
@@ -844,7 +848,7 @@ void test("configured destinations remain reachable beyond the first visible win
       () => {},
       invokerId,
     );
-    const renderer = testRender(withOpener(browser.source), {
+    const renderer = renderView(withOpener(browser.source), {
       viewport: { columns: 100, rows: 36 },
       actions: browser.actions,
     });
@@ -1065,7 +1069,7 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
         },
       },
     );
-    const renderer = testRender(withOpener(browser.source), {
+    const renderer = renderView(withOpener(browser.source), {
       viewport: { columns: 80, rows: 24 },
       actions,
     });
@@ -1321,7 +1325,7 @@ void test("configured model preferences bound populated disclosure at 100x24", a
     },
     invokerId,
   );
-  const renderer = testRender(withOpener(browser.source), {
+  const renderer = renderView(withOpener(browser.source), {
     viewport: { columns: 100, rows: 24 },
     actions: browser.actions,
   });
@@ -1481,7 +1485,7 @@ void test("configured destination search preserves explicit binding identity and
     },
     invokerId,
   );
-  const renderer = testRender(withOpener(browser.source), {
+  const renderer = renderView(withOpener(browser.source), {
     viewport: { columns: 80, rows: 24 },
     actions: browser.actions,
   });
@@ -1653,7 +1657,7 @@ void test("configured destination search preserves explicit binding identity and
           },
         }),
     );
-    const narrowRenderer = testRender(withOpener(narrowBrowser.source), {
+    const narrowRenderer = renderView(withOpener(narrowBrowser.source), {
       viewport: { columns: 60, rows: 18 },
       actions: { ...narrowBrowser.actions, "test.stop": () => {} },
     });
@@ -1757,7 +1761,7 @@ for (const presentation of ["Full", "Minimal"] as const) {
       () => {},
       invokerId,
     );
-    const renderer = testRender(withOpener(browser.source), {
+    const renderer = renderView(withOpener(browser.source), {
       viewport: {
         columns: presentation === "Full" ? 110 : 80,
         rows: presentation === "Full" ? 40 : 24,
@@ -1879,7 +1883,7 @@ void test(
       () => {},
       invokerId,
     );
-    const renderer = testRender(withOpener(browser.source), {
+    const renderer = renderView(withOpener(browser.source), {
       viewport: { columns: 110, rows: 40 },
       actions: browser.actions,
     });

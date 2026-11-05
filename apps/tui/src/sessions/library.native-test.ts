@@ -12,7 +12,8 @@ import type {
 } from "../../../../packages/protocol/src/session-catalog.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender, type ComponentTestRenderer } from "@sytui/testing";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { RemoteRecordedSessionPage } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { parseRecordedAdmissionPage } from "../../../../packages/runtime/src/sessions/recorded-admissions.ts";
@@ -62,7 +63,7 @@ void test("recorded React graph repeatedly mounts, resizes and retires child rou
       },
       () => {},
     );
-    const renderer = testRender(library.source, {
+    const renderer = renderView(library.source, {
       viewport: { columns: 80, rows: 24 },
       actions: library.actions,
     });
@@ -164,7 +165,7 @@ void test("Library message search returns to its retained recorded selection", a
       },
       () => {},
     );
-    const renderer = testRender(library.source, {
+    const renderer = renderView(library.source, {
       viewport: { columns, rows: 24 },
       actions: library.actions,
     });
@@ -219,7 +220,7 @@ void test("Library message search returns to its retained recorded selection", a
     {},
     () => {},
   );
-  const renderer = testRender(unsupported.source, {
+  const renderer = renderView(unsupported.source, {
     viewport: { columns: 40, rows: 24 },
     actions: unsupported.actions,
   });
@@ -316,7 +317,7 @@ void test("Library chooses an older admission and returns without refetching met
     },
     () => {},
   );
-  const renderer = testRender(library.source, {
+  const renderer = renderView(library.source, {
     viewport: { columns: 80, rows: 24 },
     actions: library.actions,
   });
@@ -415,7 +416,7 @@ void test("user browses recorded identity pages without replay or stale publicat
     },
   };
   const library = createRecordedSessionLibrary(context, peer, () => closes++);
-  const renderer = testRender(library.source, {
+  const renderer = renderView(library.source, {
     viewport: { columns: 100, rows: 24 },
     actions: {
       ...library.actions,
@@ -655,7 +656,7 @@ void test("user browses recorded identity pages without replay or stale publicat
   }
 
   const missing = createRecordedSessionLibrary(context, undefined, () => {});
-  const unavailable = testRender(missing.source, {
+  const unavailable = renderView(missing.source, {
     viewport: { columns: 80, rows: 20 },
     actions: missing.actions,
   });
@@ -733,7 +734,7 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     },
   };
   const library = createRecordedSessionLibrary(context, peer, () => {});
-  const renderer = testRender(library.source, {
+  const renderer = renderView(library.source, {
     viewport: { columns: 80, rows: 24 },
     actions: {
       ...library.actions,
@@ -1019,7 +1020,7 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
       },
     };
     const library = createRecordedSessionLibrary(context, peer, () => {});
-    const renderer = testRender(library.source, { viewport, actions: library.actions });
+    const renderer = renderView(library.source, { viewport, actions: library.actions });
     async function idle() {
       await renderer.user.idle();
       await library.source.whenIdle();
@@ -1137,7 +1138,7 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
     },
   };
   const legacy = createRecordedSessionLibrary(context, legacyPeer, () => {});
-  const legacyRenderer = testRender(legacy.source, {
+  const legacyRenderer = renderView(legacy.source, {
     viewport: { columns: 60, rows: 18 },
     actions: legacy.actions,
   });
@@ -1198,7 +1199,7 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
     },
   };
   const library = createRecordedSessionLibrary(context, peer, () => closes++);
-  const renderer = testRender(library.source, {
+  const renderer = renderView(library.source, {
     viewport: { columns: 80, rows: 24 },
     actions: library.actions,
   });
@@ -1261,7 +1262,7 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
     },
   };
   const reopened = createRecordedSessionLibrary(context, reopenedPeer, () => {});
-  const reopenedRenderer = testRender(reopened.source, {
+  const reopenedRenderer = renderView(reopened.source, {
     viewport: { columns: 80, rows: 24 },
     actions: reopened.actions,
   });
@@ -1311,7 +1312,7 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
     },
   };
   const disposal = createRecordedSessionLibrary(context, disposalPeer, () => {});
-  const disposalRenderer = testRender(disposal.source, {
+  const disposalRenderer = renderView(disposal.source, {
     viewport: { columns: 80, rows: 24 },
     actions: disposal.actions,
   });
@@ -1398,7 +1399,7 @@ void test("Library explicitly opens canonical saved admission messages", async (
     },
     () => {},
   );
-  const renderer = testRender(library.source, {
+  const renderer = renderView(library.source, {
     viewport: { columns: 60, rows: 18 },
     actions: library.actions,
   });
@@ -1507,7 +1508,7 @@ void test("Library filtered sessions return to their retained selection", async 
       },
       () => {},
     );
-    const renderer = testRender(library.source, {
+    const renderer = renderView(library.source, {
       viewport: { columns, rows: 24 },
       actions: library.actions,
     });
@@ -1627,7 +1628,7 @@ void test("session library names pins and archives recorded sessions without rep
     const library = createRecordedSessionLibrary(context, peer, () => {}, state);
     return {
       library,
-      renderer: testRender(library.source, {
+      renderer: renderView(library.source, {
         viewport: { columns, rows: 24 },
         actions: library.actions,
       }),

@@ -3,7 +3,8 @@ import test from "node:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { testRender, type ComponentTestRenderer } from "@sytui/testing";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { UIActionContext } from "sytui";
 import {
   openJournal,
@@ -125,7 +126,7 @@ void test("bulk session flags preserve exact selection and report partial outcom
       },
     });
     const active = view;
-    renderer = testRender(active.source, {
+    renderer = renderView(active.source, {
       viewport: { columns: 80, rows: 24 },
       actions: active.actions,
     });
@@ -263,7 +264,7 @@ void test("Library bulk selection is page scoped and late operations cannot affe
     };
     library = createRecordedSessionLibrary(context, peer, () => {});
     const active = library;
-    renderer = testRender(active.source, {
+    renderer = renderView(active.source, {
       viewport: { columns: 80, rows: 24 },
       actions: active.actions,
     });

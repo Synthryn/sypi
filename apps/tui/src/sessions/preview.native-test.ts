@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { createAdmissionPreview, type AdmissionPreviewSelection } from "./preview.tsx";
 
@@ -47,7 +47,7 @@ void test("user previews selected admission metadata without changing active wor
     },
   };
   const preview = createAdmissionPreview(selected, peer);
-  const renderer = testRender(preview.source, {
+  const renderer = renderView(preview.source, {
     viewport: { columns: 100, rows: 18 },
     actions: {
       "session.admission.preview": () => preview.preview(),
@@ -243,7 +243,7 @@ void test("admission preview retains its result across resize and retires repeat
         };
       },
     });
-    const renderer = testRender(preview.source, {
+    const renderer = renderView(preview.source, {
       viewport: { columns: 100, rows: 24 },
     });
     let updates = 0;

@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { renderView } from "../tests/helpers/react-view.ts";
 import { startPrivateRuntimeApplication } from "../packages/runtime/src/service/application.ts";
 import { openPrivateProfileStore } from "../packages/runtime/src/profiles/private-store.ts";
 import { connectPrivateLocalService } from "../packages/client/src/local-connection.ts";
@@ -277,7 +278,7 @@ await test(
           peer,
           () => {},
         );
-        const renderer = testRender(library.source, {
+        const renderer = renderView(library.source, {
           viewport: { columns: 100, rows: 42 },
           actions: library.actions,
         });

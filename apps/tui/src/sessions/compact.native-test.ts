@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
@@ -77,7 +77,7 @@ void test(
         },
       );
       disposeView = () => library.dispose();
-      const renderer = testRender(library.source, {
+      const renderer = renderView(library.source, {
         viewport: { columns: 80, rows: 40 },
         actions: library.actions,
       });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { prepareFullPresentation } from "../presentation/select.ts";
 import { createTranscriptNavigation } from "./navigation.tsx";
@@ -56,7 +56,7 @@ for (const columns of [80, 120]) {
     const navigation = createTranscriptNavigation(snapshot());
     const copied: string[] = [];
     const actions = { ...navigation.actions };
-    const renderer = testRender(navigation.source, {
+    const renderer = renderView(navigation.source, {
       viewport: { columns, rows: 70 },
       actions,
     });

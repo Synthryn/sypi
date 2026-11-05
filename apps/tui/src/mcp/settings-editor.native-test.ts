@@ -3,10 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
-import type { RenderContext } from "sytui";
-import { jsx } from "sytui/jsx-runtime";
-import { Button, Stack } from "sytui/ui";
+import type { testRender } from "@sytui/testing";
+import { renderView, withInvoker } from "../../../../tests/helpers/react-view.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -100,17 +98,12 @@ function requiredAction(
 
 function renderEditor(editor: McpSettingsEditor) {
   try {
-    return testRender(
-      {
-        ...editor.source,
-        render: (state, context) =>
-          jsx(Stack, {
-            children: [
-              jsx(Button, { id: invokerId, label: "Open MCP settings", commandId: "test.open" }),
-              editor.source.render(state, context as RenderContext),
-            ],
-          }),
-      },
+    return renderView(
+      withInvoker(editor.source, {
+        id: invokerId,
+        label: "Open MCP settings",
+        commandId: "test.open",
+      }),
       {
         viewport: { columns: 80, rows: 24 },
         actions: editor.actions,

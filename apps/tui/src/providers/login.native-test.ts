@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
-import { createControllerSource } from "sytui";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { createReactView } from "../presentation/react-bridge.tsx";
 import { createProviderLogin } from "./login.tsx";
 import type {
@@ -13,10 +12,6 @@ for (const presentation of ["Full", "Minimal"] as const) {
   void test(`${presentation} provider login choices mask secrets and preserve billing identity`, async () => {
     const calls: ProviderAuthRequest[] = [];
     let accounts: ProviderAuthResult["accounts"] = [];
-    const app = createReactView({
-      initialState: 0,
-      render: (_state, context) => view.render(context.viewport.columns - 2),
-    });
     const view = createProviderLogin({
       async request(request) {
         calls.push(request);
@@ -59,8 +54,12 @@ for (const presentation of ["Full", "Minimal"] as const) {
       refresh: () => app.updateState((revision) => revision + 1),
       changed: async () => {},
     });
-    const source = createControllerSource({ source: app, controllers: view.controllers });
-    const renderer = testRender(source, {
+    const app = createReactView({
+      initialState: 0,
+      controllers: view.controllers,
+      render: (_state, context) => view.render(context.viewport.columns - 2),
+    });
+    const renderer = renderView(app, {
       viewport: {
         columns: presentation === "Full" ? 110 : 80,
         rows: presentation === "Full" ? 36 : 24,
@@ -141,7 +140,7 @@ for (const presentation of ["Full", "Minimal"] as const) {
       assert.equal(view.controllers["authSecret"]?.snapshot.value, "");
     } finally {
       assert.equal(renderer.dispose().ok, true);
-      source.dispose();
+      app.dispose();
       view.dispose();
     }
   });

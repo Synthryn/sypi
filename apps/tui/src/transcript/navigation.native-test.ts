@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { createTranscriptNavigation } from "./navigation.tsx";
 import { createElement, StrictMode } from "react";
@@ -68,7 +69,7 @@ for (const createNavigation of [createTranscriptNavigation, createReactNavigatio
     const actions = { ...navigation.actions };
     let renderer: ReturnType<typeof testRender>;
     try {
-      renderer = testRender(navigation.source, { viewport: { columns, rows }, actions });
+      renderer = renderView(navigation.source, { viewport: { columns, rows }, actions });
     } catch (cause) {
       navigation.dispose();
       throw cause;

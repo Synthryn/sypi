@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AppSource, UIActionContext } from "sytui";
 import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { Button } from "sytui/ui";
 import { jsx } from "sytui/jsx-runtime";
 import {
@@ -65,7 +66,7 @@ void test("selected admission reader verifies the expected stored owner before e
     },
     () => {},
   );
-  const renderer = testRender(reader.source, {
+  const renderer = renderView(reader.source, {
     viewport: { columns: 80, rows: 24 },
     actions: reader.actions,
   });
@@ -365,7 +366,7 @@ void test("saved message reader fences stale owners and keeps pending controls r
     () => jsx(Button, { label: "Stop current task", commandId: "task.stop", children: "Stop" }),
   );
   let staleLoad: UIActionContext | undefined;
-  const renderer = testRender(reader.source, {
+  const renderer = renderView(reader.source, {
     viewport: { columns: 80, rows: 24 },
     actions: {
       ...reader.actions,
@@ -525,7 +526,7 @@ void test("saved message reader fences stale owners and keeps pending controls r
     reader.dispose();
   }
   const legacy = createRecordedMessagesViewer(initial, {}, () => {});
-  const legacyRenderer = testRender(legacy.source, {
+  const legacyRenderer = renderView(legacy.source, {
     viewport: { columns: 60, rows: 18 },
     actions: legacy.actions,
   });

@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender, type ComponentTestRenderer } from "@sytui/testing";
-import type { RenderContext, UIActionContext } from "sytui";
-import { jsx } from "sytui/jsx-runtime";
-import { Button, Stack } from "sytui/ui";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import type { UIActionContext } from "sytui";
+import { renderView, withInvoker } from "../../../../tests/helpers/react-view.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { httpRevisionFixture } from "../../../../tests/fixtures/mcp-revisions.mjs";
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
@@ -16,18 +15,13 @@ import {
 } from "./settings-editor.tsx";
 import type { McpContextHistory } from "./context-view.tsx";
 
-function renderEditor(editor: McpSettingsEditor, invokerId: string): ComponentTestRenderer<null> {
-  return testRender(
-    {
-      ...editor.source,
-      render: (state, context) =>
-        jsx(Stack, {
-          children: [
-            jsx(Button, { id: invokerId, label: "Open MCP settings", commandId: "fixture.open" }),
-            editor.source.render(state, context as RenderContext),
-          ],
-        }),
-    },
+function renderEditor(editor: McpSettingsEditor, invokerId: string): ComponentTestRenderer {
+  return renderView(
+    withInvoker(editor.source, {
+      id: invokerId,
+      label: "Open MCP settings",
+      commandId: "fixture.open",
+    }),
     { viewport: { columns: 80, rows: 24 }, actions: editor.actions },
   );
 }

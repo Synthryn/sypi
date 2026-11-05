@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { UIActionContext } from "sytui";
 import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import {
   parseRecordedMessageSearchPage,
   type RecordedMessageSearchPage,
@@ -104,7 +105,7 @@ void test("saved message search finds older exact admissions without replay", as
     },
     () => {},
   );
-  const renderer = testRender(component.source, {
+  const renderer = renderView(component.source, {
     viewport: { columns: 80, rows: 24 },
     actions: component.actions,
   });
@@ -201,7 +202,7 @@ void test("saved message search fences stale owners and keeps compact controls r
         closed++;
       },
     );
-    const renderer = testRender(component.source, {
+    const renderer = renderView(component.source, {
       viewport: { columns, rows: 24 },
       actions: component.actions,
     });

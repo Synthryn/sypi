@@ -6,31 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
-import type { AppSource, SytuiMeasuredScroll } from "sytui";
 import { parsePrivateNativeArguments, runPrivateNativeApplication } from "../main.tsx";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
-
-function summarizeMeasurement(measurement: SytuiMeasuredScroll | null | undefined) {
-  if (!measurement) return null;
-  const { target, commit } = measurement;
-  const placement = commit.geometry?.placements.find(
-    (candidate) =>
-      candidate.node === target.node &&
-      candidate.generation === target.generation &&
-      candidate.nativeNode === target.nativeNode,
-  );
-  return {
-    target,
-    commitViewport: { columns: commit.columns, rows: commit.rows },
-    placement: placement
-      ? {
-          contentRect: placement.contentRect,
-          scrollExtent: placement.scrollExtent,
-          scrollOffset: placement.scrollOffset,
-        }
-      : null,
-  };
-}
 
 function buttonVisual(renderer: ReturnType<typeof testRender>, name: string) {
   const button = renderer.screen.getByRole("button", { name });
@@ -97,30 +74,9 @@ void test(
         grants: [{ id: "fixture-files", directory: "allowed", operations: ["read", "edit"] }],
         presentation: parsed.presentation,
         runUi: async (workspace) => {
-          let detailsNodeId: string | null = null;
-          const renderEvidence: {
-            current: {
-              readonly outerViewport: { readonly columns: number; readonly rows: number } | null;
-              readonly measurement: ReturnType<typeof summarizeMeasurement>;
-            } | null;
-          } = { current: null };
-          const source: AppSource<null> = {
-            getSnapshot: () => workspace.source.getSnapshot(),
-            subscribe: (listener) => workspace.source.subscribe(listener),
-            render: (revision, context) => {
-              if (detailsNodeId !== null) {
-                renderEvidence.current = {
-                  outerViewport: context?.viewport ?? null,
-                  measurement: summarizeMeasurement(context?.measuredScrollFor?.(detailsNodeId)),
-                };
-              }
-              return workspace.source.render(revision, context);
-            },
-            dispose: () => workspace.source.dispose(),
-          };
-          const renderer = testRender(source, {
+          const renderer = testRender(workspace.source, {
             viewport: { columns: 40, rows: 24 },
-            actions: workspace.actions,
+            actionRegistry: workspace.source.actionRegistry,
           });
           await enterNativeWorkspace(workspace, renderer);
           const controls = ["Session", "Profiles", "Approvals", "Stop"] as const;
@@ -186,7 +142,6 @@ void test(
             const details = renderer.screen.getByRole("region", { name: "approval details" });
             assert.ok(details.nodeId);
             assert.ok(details.node?.bounds);
-            detailsNodeId = details.nodeId;
             for (
               let attempts = 0;
               attempts < 16 && renderer.screen.queryFocused() !== details.nodeId;
@@ -434,7 +389,6 @@ void test(
               const beforeIdle = {
                 focus: renderer.screen.queryFocused(),
                 applied: placement,
-                renderMeasurement: renderEvidence.current,
               };
               assert.equal((await renderer.user.idle()).ok, true);
               placement = approvalDetailsPlacement(focusedDetailsNodeId);
@@ -451,7 +405,6 @@ void test(
                       digest: `Replacement digest: ${approval.replacementDigest}`,
                     }
                   : null;
-                const measuredCommit = renderEvidence.current?.measurement?.commitViewport ?? null;
                 process.stdout.write(
                   `${JSON.stringify({
                     firstCompactArrow: {
@@ -472,7 +425,6 @@ void test(
                           scrollExtent: beforeIdle.applied.scrollExtent,
                           scrollOffset: beforeIdle.applied.scrollOffset,
                         },
-                        renderMeasurement: beforeIdle.renderMeasurement,
                       },
                       after: {
                         focus: renderer.screen.queryFocused(),
@@ -481,14 +433,6 @@ void test(
                           scrollExtent: placement.scrollExtent,
                           scrollOffset: placement.scrollOffset,
                         },
-                        renderMeasurement: renderEvidence.current,
-                      },
-                      viewportComparison: {
-                        outer: { columns: 40, rows: 24 },
-                        child: { columns: 40, rows: 19 },
-                        measuredCommit,
-                        matchesOuter: measuredCommit?.columns === 40 && measuredCommit.rows === 24,
-                        matchesChild: measuredCommit?.columns === 40 && measuredCommit.rows === 19,
                       },
                       approvalFields: approval
                         ? {

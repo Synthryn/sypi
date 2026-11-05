@@ -2,7 +2,7 @@ import type { ComponentTestRenderer, testRender } from "@sytui/testing";
 
 /** Wait for an observable workspace state after its native render has settled. */
 export async function waitForNativeWorkspace(
-  workspace: { readonly source: { subscribe(listener: () => void): () => void } },
+  workspace: { subscribe(listener: () => void): () => void },
   renderer: ReturnType<typeof testRender>,
   ready: () => boolean,
   description: string,
@@ -51,14 +51,14 @@ export async function waitForNativeWorkspace(
       () => finish(new Error(`${description} did not occur\n${renderer.screen.captureText()}`)),
       30_000,
     );
-    unsubscribe = workspace.source.subscribe(check);
+    unsubscribe = workspace.subscribe(check);
     check();
   });
 }
 
 /** Returning-user fixtures explicitly skip optional setup without changing their contracts. */
 export async function enterNativeWorkspace(
-  workspace: { readonly source: { subscribe(listener: () => void): () => void } },
+  workspace: { subscribe(listener: () => void): () => void },
   renderer: ComponentTestRenderer<number>,
 ): Promise<void> {
   try {

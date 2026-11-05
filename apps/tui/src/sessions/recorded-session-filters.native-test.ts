@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { UIActionContext } from "sytui";
 import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import {
   parseRecordedSessionFilterPage,
   type RecordedSessionFilterPage,
@@ -108,7 +109,7 @@ void test("saved session filters find matching owners across pages without repla
     },
     () => {},
   );
-  const renderer = testRender(component.source, {
+  const renderer = renderView(component.source, {
     viewport: { columns: 80, rows: 24 },
     actions: component.actions,
   });
@@ -274,7 +275,7 @@ void test("saved session filters reject stale owners and preserve compact input 
         closes++;
       },
     );
-    const renderer = testRender(component.source, {
+    const renderer = renderView(component.source, {
       viewport: { columns, rows: 24 },
       actions: component.actions,
     });
@@ -361,7 +362,7 @@ void test("saved session filters reject stale owners and preserve compact input 
       component.dispose();
     }
     const unsupported = createRecordedSessionFilters(initial, {}, () => {});
-    const legacyRenderer = testRender(unsupported.source, {
+    const legacyRenderer = renderView(unsupported.source, {
       viewport: { columns, rows: 24 },
       actions: unsupported.actions,
     });

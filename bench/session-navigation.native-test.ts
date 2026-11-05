@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { renderView } from "../tests/helpers/react-view.ts";
 import {
   SESSION_CATALOG_PAGE_SIZE,
   type SessionCatalogQuery,
@@ -88,7 +89,7 @@ void test("user navigates three hundred saved sessions through native Library pa
 
     const mounted = createRecordedSessionLibrary(context, peer, () => {});
     library = mounted;
-    const view = testRender(mounted.source, {
+    const view = renderView(mounted.source, {
       viewport: { columns: 80, rows: 32 },
       actions: mounted.actions,
     });

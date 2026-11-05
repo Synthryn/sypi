@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { NativeFrameCell } from "@sytui/host-node";
 import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { AppSource, SytuiMeasuredScroll, UIActionContext } from "sytui";
 import { jsx } from "sytui/jsx-runtime";
 import { Panel } from "sytui/ui";
@@ -630,7 +631,7 @@ void test("approval details scroll through the full client workspace", async (te
   });
   let renderer: TestRenderer | undefined;
   try {
-    renderer = testRender(workspace.source, {
+    renderer = renderView(workspace.source, {
       viewport: { columns: 40, rows: 20 },
       actions: workspace.actions,
     });
@@ -831,7 +832,7 @@ void test("compact approval decisions remain visible with long runtime status", 
       stopSession: async () => undefined,
     },
   });
-  const renderer = testRender(workspace.source, {
+  const renderer = renderView(workspace.source, {
     viewport: { columns: 100, rows: 32 },
     actions: workspace.actions,
   });
@@ -1444,7 +1445,7 @@ void test("file approval decisions reject replaced request contexts", async () =
       return invokeApprovalAction("approval.deny", context);
     },
   };
-  const renderer = testRender(workspace.source, {
+  const renderer = renderView(workspace.source, {
     viewport: { columns: 100, rows: 32 },
     actions,
   });
@@ -1686,7 +1687,7 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
   });
   let retainedContext: UIActionContext | undefined;
   let hold = true;
-  const renderer = testRender(view.source, {
+  const renderer = renderView(view.source, {
     viewport: { columns: 32, rows: 8 },
     actions: {
       ...view.actions,
@@ -1761,7 +1762,7 @@ for (const operation of ["read", "edit"] as const) {
       },
       { approve: () => assert.fail("not approved"), deny: () => assert.fail("not denied") },
     );
-    const renderer = testRender(view.source, {
+    const renderer = renderView(view.source, {
       viewport: { columns: 100, rows: 40 },
       actions: view.actions,
     });
