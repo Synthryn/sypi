@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
-import type { UIActionContext, UIActionHandler } from "@sytui/jsx";
+import { testRender, type ComponentTestRenderer } from "@sytui/testing";
+import type { UIActionContext, UIActionHandler, UIActionRegistry } from "@sytui/jsx";
 import { createElement } from "react";
 import {
   baseCommandId,
@@ -50,11 +50,37 @@ import {
   enterNativeWorkspace,
   waitForNativeWorkspace as waitForWorkspace,
 } from "../helpers/native-workspace.ts";
+import { prepareFullPresentation } from "../../apps/tui/src/presentation/select.ts";
+
+await prepareFullPresentation();
 
 function controlObject(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error("private RPC parameters were not an object");
   return value as ControlObject;
+}
+
+/** The handler a mounted control owns for `base` right now, called the way a press calls it. */
+function captureMounted(
+  renderer: ComponentTestRenderer,
+  registry: UIActionRegistry,
+  base: string,
+): () => void | Promise<void> {
+  const target = renderer.output.interaction.commandTargets.find(
+    (candidate) => baseCommandId(candidate.semanticCommandId) === base,
+  );
+  assert.ok(target, `${base} has no mounted control`);
+  const handler = registry.getHandler(target.semanticCommandId);
+  assert.ok(handler, `${base} has no registered handler`);
+  return () =>
+    handler({
+      commandId: target.semanticCommandId,
+      actionId: String(target.actionId),
+      nodeId: String(target.nodeId),
+      inputRoute: "pointer",
+      gesture: "activate",
+      button: "primary",
+    });
 }
 
 test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }, async () => {
@@ -101,6 +127,11 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           assert.equal(
             renderer.screen.getByRole("button", { name: "send" }).node?.state.disabled,
             false,
+          );
+          const lateSubmit = captureMounted(
+            renderer,
+            workspace.source.actionRegistry,
+            "message.submit",
           );
           assert.equal((await renderer.user.clickTarget(composer)).ok, true);
           assert.equal((await renderer.user.text("Keep this unsent message.")).ok, true);
@@ -158,6 +189,12 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           const originalFile = readFileSync(file, "utf8");
           assert.equal(provider.requests(), 0);
 
+          const lateActions = [
+            "profile.create",
+            "profile.save",
+            "profile.delete.request",
+            "workspace.stop",
+          ].map((base) => captureMounted(renderer, workspace.source.actionRegistry, base));
           await runtime.close();
           await waitForWorkspace(
             workspace,
@@ -186,13 +223,9 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           );
           assert.match(renderer.screen.captureText(), /Keep this profile draft\./u);
 
-          await Promise.resolve(workspace.actions["profile.create"]?.());
-          await Promise.resolve(workspace.actions["profile.save"]?.());
-          await Promise.resolve(workspace.actions["profile.delete.request"]?.());
-          await Promise.resolve(workspace.actions["approval.approve"]?.());
-          await Promise.resolve(workspace.actions["approval.deny"]?.());
-          await Promise.resolve(workspace.actions["workspace.stop"]?.());
-          await Promise.resolve(workspace.actions["message.submit"]?.());
+          // A disabled control registers no handler, so a late caller holds the one it captured
+          // while the control was live; the owner must refuse it after the loss.
+          for (const late of [...lateActions, lateSubmit]) await dispatchRefused(late);
 
           const profilesAfterLoss = openPrivateProfileStore({
             stateDirectory,
@@ -230,7 +263,15 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
         }
       },
     });
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
+/** `decide` presses both consent buttons before the socket drops; otherwise none is pressed. */
+async function runTargetedControls(decide: boolean): Promise<void> {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-disconnect-"));
+  try {
     const controlDirectory = join(temporary, "targeted-controls");
     const controlWorkspaceDirectory = join(controlDirectory, "workspace");
     const controlStateDirectory = join(controlDirectory, "private-state");
@@ -704,11 +745,13 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
         renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
         false,
       );
-      for (const name of ["Allow Once — this operation only", "Deny"]) {
-        assert.equal(
-          (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
-          true,
-        );
+      if (decide) {
+        for (const name of ["Allow Once — this operation only", "Deny"]) {
+          assert.equal(
+            (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+            true,
+          );
+        }
       }
       assert.equal(
         replays.filter(
@@ -716,7 +759,7 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
             replay.commandId.startsWith("consent.activate") &&
             replay.context.inputRoute === "pointer",
         ).length,
-        1,
+        decide ? 1 : 0,
       );
 
       armRequest = observedConnection.sendFrame(
@@ -743,7 +786,14 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           (entry) => entry.content === completedText && entry.status === "completed",
         ),
       );
-      assert.match(renderer.screen.captureText(), /Disconnected · approval unavailable/u);
+      const lossStatus = decide
+        ? "Connection lost · approval outcome unknown"
+        : "Disconnected · approval unavailable";
+      assert.match(renderer.screen.captureText(), new RegExp(lossStatus, "u"));
+      assert.doesNotMatch(
+        renderer.screen.captureText(),
+        decide ? /Disconnected · approval unavailable/u : /approval outcome unknown/u,
+      );
       assert.doesNotMatch(renderer.screen.captureText(), /Runtime accepted this approval/u);
       assert.doesNotMatch(renderer.screen.captureText(), /Stop pending/u);
       assert.equal(
@@ -762,10 +812,13 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
       );
 
       const methodsBeforeStaleActions = [...workspaceMethods];
+      const effectsBeforeStaleActions = [...effects];
       for (const { handler, context } of replays) await dispatchRefused(() => handler(context));
       assert.deepEqual(workspaceMethods, methodsBeforeStaleActions);
       assert.deepEqual(postLossRequests, []);
-      assert.deepEqual(effects, []);
+      // The decision pressed while connected reached the runtime; nothing after the loss may.
+      assert.deepEqual(effectsBeforeStaleActions, decide ? ["approval"] : []);
+      assert.deepEqual(effects, effectsBeforeStaleActions);
 
       const disconnectedSessionTab = renderer.screen.getByRole("button", {
         name: "Session",
@@ -801,4 +854,16 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
-});
+}
+
+test(
+  "socket loss with a consent decision in flight reports an unknown outcome",
+  { timeout: 60_000 },
+  () => runTargetedControls(true),
+);
+
+test(
+  "socket loss with no consent decision reports approval unavailable",
+  { timeout: 60_000 },
+  () => runTargetedControls(false),
+);

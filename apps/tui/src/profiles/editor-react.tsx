@@ -2055,14 +2055,16 @@ export function createProfileEditor(
     }
     const sectionsPlacement = scrollPlacement(context, profileActionId("profile.sections.scroll"));
     // Movement starts from the applied offset, which a shrunken section may have clamped.
-    if (sectionsPlacement)
+    if (sectionsPlacement) {
       sectionsScrollRow = clampScroll(
         sectionsPlacement.placement,
         sectionsScrollDelta === 0
           ? sectionsScrollRow
           : sectionsPlacement.placement.scrollOffset.rows + sectionsScrollDelta,
       );
-    sectionsScrollDelta = 0;
+      // A render outside a frame reads stale geometry; keep the movement for the frame's render.
+      sectionsScrollDelta = 0;
+    }
     if (fieldReveal && fieldReveal.renders++ > 0) {
       const { nodeId, scrolls } = fieldReveal;
       const candidates = scrolls

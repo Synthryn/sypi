@@ -435,6 +435,7 @@ void test(
         selectedChild.activeStop,
         selectedChild.nextDestination,
       );
+      assert.ok((await renderer.user.idle()).ok);
       assert.equal(workspace.session.snapshot?.profile.id, childProfileId);
       await clickButton("Session", "workspace.session");
       assertSelectedNavigation(
