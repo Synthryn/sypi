@@ -1,3 +1,4 @@
+import { sypiTheme } from "../../apps/tui/src/presentation/theme.ts";
 import assert from "node:assert/strict";
 import { createRoot, type ReactRoot } from "@sytui/react";
 import { UIActionRegistry, type UIActionContext, type UIActionHandler } from "@sytui/jsx";
@@ -105,7 +106,10 @@ export function renderNodeSpied(
     actions ? { actions, actionRegistry: registry } : { actionRegistry: registry },
   );
   root.render(element);
-  return { renderer: testRender(root, { ...rest, actionRegistry: registry }), registry };
+  return {
+    renderer: testRender(root, { theme: sypiTheme(), ...rest, actionRegistry: registry }),
+    registry,
+  };
 }
 
 export function renderViewSpied(
@@ -194,7 +198,10 @@ export function mountNode(
   const actionRegistry = new WrappedActionRegistry(observe ?? ((_commandId, handler) => handler));
   const root = createRoot({ ...(actions ? { actions } : {}), actionRegistry });
   root.render(element);
-  return { renderer: testRender(root, { ...rest, actionRegistry }), registry: actionRegistry };
+  return {
+    renderer: testRender(root, { theme: sypiTheme(), ...rest, actionRegistry }),
+    registry: actionRegistry,
+  };
 }
 
 export function mountView(

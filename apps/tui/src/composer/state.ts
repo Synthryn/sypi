@@ -15,6 +15,16 @@ export interface MultilineComposerOptions {
       readonly background: string;
       readonly border: string;
     };
+    /** Attached files; the card shows a chip each. Omitted when the runtime has none. */
+    readonly attachments?: readonly { readonly label: string; readonly removeCommandId?: string }[];
+    /** `+ Context` opens this command; omitted when the runtime has no way to add context. */
+    readonly context?: { readonly commandId: string; readonly disabled?: boolean };
+    /** The model dropdown: the current model's label and the command that changes it. */
+    readonly model?: {
+      readonly label: string;
+      readonly commandId: string;
+      readonly disabled?: boolean;
+    };
   };
   readonly height?: number;
   readonly collapseThreshold?: number;

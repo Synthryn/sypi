@@ -3,7 +3,6 @@ import {
   Card,
   CodeBlock,
   cx,
-  Diff,
   Icon,
   Markdown,
   RichText,
@@ -14,6 +13,7 @@ import {
 } from "sytui/ui";
 import type { UIChild } from "@sytui/jsx";
 import { isUnifiedPatch, splitMarkdownBlocks, type MarkdownSegment } from "./markdown-blocks.ts";
+import { diffCardModel, type DiffCardRow } from "./diff-card.ts";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 export type TranscriptRowState = "done" | "queued" | "running" | "stopped" | "failed" | "unknown";
@@ -36,7 +36,11 @@ export interface TranscriptRenderOptions {
   readonly columns: number;
   readonly copyCommandId: (rowId: string, index: number) => string;
   readonly copyEnabled: boolean;
+  /** `full` draws cards and labels; `minimal` draws bare lines (`>`, `✓`, `±`). Default `full`. */
+  readonly look?: TranscriptLook;
 }
+
+export type TranscriptLook = "full" | "minimal";
 
 const STATE_TEXT: Readonly<Record<TranscriptRowState, string>> = {
   done: "",
@@ -82,8 +86,10 @@ function cardAction(text: string) {
 }
 
 const CARD_CLASS = ["col", "gap-0", "px-1", "py-0", "border-border"] as const;
-/** Border columns plus horizontal padding, per nested card. */
-const CARD_INSET = 4;
+/** Horizontal padding of a fenced code block. */
+const BLOCK_INSET = 2;
+/** The `> ` marker column of a Minimal user message. */
+const MARKER_INSET = 2;
 
 /** Records carry identity and body; the renderer recovers the role from the same window. */
 export function transcriptRecords(
@@ -131,87 +137,96 @@ const STATE_TONE = {
 const FILE_CHANGE = /^(.*) · \+(\d+) \/ -(\d+) · collapsed diff$/u;
 const TOOL_OUTCOME = /^Tool result · (.*)$/u;
 
-/** The body of a tool card: the file change as path and counts, or the outcome line. */
-function toolDetail(row: TranscriptRow): UIChild | undefined {
+interface ToolSpan {
+  readonly text: string;
+  readonly strong?: boolean;
+  readonly tone?: "success" | "danger" | "muted";
+}
+
+/** The detail of a tool row: the file change as path and counts, or an unusual outcome line. */
+function toolDetail(row: TranscriptRow): readonly ToolSpan[] | undefined {
   if (row.content.length === 0) return undefined;
   const change = FILE_CHANGE.exec(row.content);
   if (change)
-    return RichText({
-      label: `${row.heading} change`,
-      spans: [
-        { text: change[1] ?? "", strong: true },
-        { text: "  " },
-        { text: `+${change[2]}`, tone: "success", strong: true },
-        { text: " " },
-        { text: `−${change[3]}`, tone: "danger", strong: true },
-        { text: " · collapsed diff", tone: "muted" },
-      ],
-    });
+    return [
+      { text: change[1] ?? "", strong: true },
+      { text: "  " },
+      { text: `+${change[2]}`, tone: "success", strong: true },
+      { text: " " },
+      { text: `−${change[3]}`, tone: "danger", strong: true },
+      { text: " · collapsed diff", tone: "muted" },
+    ];
   const outcome = TOOL_OUTCOME.exec(row.content);
-  // The outcome is already the card's state; only unusual detail adds a line of its own.
+  // The outcome is already the row's state; only unusual detail adds text of its own.
   if (outcome && ["completed", "cancelled", "failed", "outcome unknown"].includes(outcome[1] ?? ""))
     return undefined;
-  return Text({ text: row.content, tone: "muted" });
+  return [{ text: row.content, tone: "muted" }];
 }
 
-function toolCard(row: TranscriptRow, separated: boolean): UIChild {
+/** The one status line of a tool: icon, name, state and detail, then the details control. */
+function toolLine(row: TranscriptRow, look: TranscriptLook): UIChild {
   const detail = toolDetail(row);
   const expand = row.expand;
+  return Stack({
+    direction: "row",
+    gap: 1,
+    className: "row items-center w-full",
+    children: [
+      Stack({
+        direction: "row",
+        gap: 1,
+        className: "row items-center grow overflow-clip",
+        children: [
+          stateIcon(row.state),
+          RichText({
+            label: `${row.heading} status`,
+            selectable: false,
+            spans: [
+              { text: row.heading, strong: look === "full" },
+              ...(row.state === "done"
+                ? []
+                : [{ text: ` · ${STATE_TEXT[row.state]}`, tone: STATE_TONE[row.state] }]),
+              ...(detail ? [{ text: "  " }, ...detail] : []),
+            ],
+          }),
+        ],
+      }),
+      ...(expand
+        ? [
+            Button({
+              label: expand.label,
+              commandId: expand.commandId,
+              variant: "ghost",
+              ...cardAction("›"),
+            }),
+          ]
+        : []),
+    ],
+  });
+}
+
+/** Full: one bordered summary row. Minimal: a bare `✓ Read  path` line. */
+function toolCard(row: TranscriptRow, separated: boolean, look: TranscriptLook): UIChild {
   return Stack({
     direction: "column",
     className: "col",
     children: [
       ...(separated ? [Text({ text: " " })] : []),
-      Card({
-        elevation: "none",
-        radius: "md",
-        className: cx(...CARD_CLASS, "bg-surface"),
-        label: `${row.heading} tool`,
-        children: [
-          Stack({
-            direction: "row",
-            gap: 1,
-            className: "row items-center w-full",
-            children: [
-              Stack({
-                direction: "row",
-                gap: 1,
-                className: "row items-center grow",
-                children: [
-                  stateIcon(row.state),
-                  RichText({
-                    label: `${row.heading} status`,
-                    selectable: false,
-                    spans: [
-                      { text: row.heading, strong: true },
-                      ...(row.state === "done"
-                        ? []
-                        : [{ text: ` · ${STATE_TEXT[row.state]}`, tone: STATE_TONE[row.state] }]),
-                    ],
-                  }),
-                ],
-              }),
-              ...(expand
-                ? [
-                    Button({
-                      label: expand.label,
-                      commandId: expand.commandId,
-                      variant: "ghost",
-                      ...cardAction("Details ›"),
-                    }),
-                  ]
-                : []),
-            ],
+      look === "minimal"
+        ? toolLine(row, look)
+        : Card({
+            elevation: "none",
+            radius: "md",
+            className: cx(...CARD_CLASS, "bg-surface"),
+            label: `${row.heading} tool`,
+            children: [toolLine(row, look)],
           }),
-          ...(detail ? [detail] : []),
-        ],
-      }),
     ],
   });
 }
 
 const MARKDOWN_THEME = {
-  heading: "fg-accent bold",
+  heading: "fg-focus bold",
   link: "fg-accent",
   inlineCode: "fg-accent bg-raised",
   listBullet: "fg-accent",
@@ -230,29 +245,92 @@ function copyButton(row: TranscriptRow, index: number, options: TranscriptRender
   });
 }
 
+const DIFF_TINT = { added: "bg-diff-add-bg", removed: "bg-diff-del-bg" } as const;
+const DIFF_MARKER = { added: "+", removed: "−", context: " ", hunk: " " } as const;
+const DIFF_MARKER_CLASS = { added: "fg-success bold", removed: "fg-danger bold" } as const;
+
+/** One physical diff row: gutter, marker and text; Full tints the whole row, Minimal only colors the marker. */
+function diffRowView(row: DiffCardRow, gutter: number, look: TranscriptLook): UIChild {
+  const changed = row.kind === "added" || row.kind === "removed";
+  const number = row.number === undefined ? "" : String(row.number);
+  return Stack({
+    direction: "row",
+    className: cx("row", "w-full", look === "full" && changed && DIFF_TINT[row.kind]),
+    children: [
+      ...(gutter > 0
+        ? [Text({ text: ` ${number.padStart(gutter)} `, className: "fg-muted", selectable: false })]
+        : []),
+      Text({
+        text: `${row.number === undefined ? " " : DIFF_MARKER[row.kind]} `,
+        ...(changed ? { className: DIFF_MARKER_CLASS[row.kind] } : {}),
+        selectable: false,
+      }),
+      Text({
+        text: row.text === "" ? " " : row.text,
+        ...(row.kind === "hunk" ? { className: "fg-muted" } : {}),
+      }),
+    ],
+  });
+}
+
+/** A patch block: Full is a card (file header with counts, line numbers, tinted rows); Minimal is `±` lines under the file name. */
+function diffCard(
+  row: TranscriptRow,
+  segment: Extract<MarkdownSegment, { kind: "code" }>,
+  options: TranscriptRenderOptions,
+  look: TranscriptLook,
+): UIChild {
+  const full = look === "full";
+  const model = diffCardModel(segment.code, options.columns, full);
+  const header = RichText({
+    label: "diff file",
+    selectable: false,
+    spans: full
+      ? [
+          { text: model.file, strong: true },
+          { text: "  " },
+          { text: `+${model.added}`, tone: "success", strong: true },
+          { text: " " },
+          { text: `−${model.removed}`, tone: "danger", strong: true },
+        ]
+      : [{ text: model.file, tone: "muted" }],
+  });
+  return Stack({
+    direction: "column",
+    className: cx("col", "w-full", full && "bg-code"),
+    label: "diff code",
+    children: [
+      Stack({
+        direction: "row",
+        gap: 1,
+        className: cx("row", "items-center", "w-full", full && "bg-raised px-1"),
+        children: [
+          Stack({ direction: "row", className: "row grow overflow-clip", children: [header] }),
+          copyButton(row, segment.index, options),
+        ],
+      }),
+      ...model.rows.map((diffRow) => diffRowView(diffRow, model.gutter, look)),
+      ...(model.hidden > 0
+        ? [Text({ text: `… ${model.hidden} more lines`, className: "fg-muted px-1" })]
+        : []),
+    ],
+  });
+}
+
 /** A fenced block: language label and copy control over the highlighted body. */
 function codeCard(
   row: TranscriptRow,
   segment: Extract<MarkdownSegment, { kind: "code" }>,
   options: TranscriptRenderOptions,
 ): UIChild {
+  const look = options.look ?? "full";
+  if (isUnifiedPatch(segment.language, segment.code)) return diffCard(row, segment, options, look);
   const language = segment.language.length === 0 ? "text" : segment.language;
-  const columns = Math.max(8, options.columns - CARD_INSET);
-  const body = isUnifiedPatch(segment.language, segment.code)
-    ? Diff({ source: segment.code, columns, mode: "unified", label: `${language} block` })
-    : CodeBlock({
-        code: segment.code,
-        ...(segment.language.length === 0 ? {} : { language: segment.language }),
-        columns,
-        wrap: true,
-        label: `${language} block`,
-        copyCommandId: options.copyCommandId(row.id, segment.index),
-      });
   // Code blocks differ in height, and every distinct rounded box is its own graphics image; a
   // square color block keeps the frame inside the terminal's image budget.
   return Stack({
     direction: "column",
-    className: cx("col", "px-1", "bg-raised"),
+    className: cx("col", "px-1", look === "full" && "bg-code"),
     label: `${language} code`,
     children: [
       Stack({
@@ -268,7 +346,14 @@ function codeCard(
           copyButton(row, segment.index, options),
         ],
       }),
-      body,
+      CodeBlock({
+        code: segment.code,
+        ...(segment.language.length === 0 ? {} : { language: segment.language }),
+        columns: Math.max(8, options.columns - BLOCK_INSET),
+        wrap: true,
+        label: `${language} block`,
+        copyCommandId: options.copyCommandId(row.id, segment.index),
+      }),
     ],
   });
 }
@@ -288,70 +373,114 @@ function assistantBody(row: TranscriptRow, options: TranscriptRenderOptions): UI
   );
 }
 
-function transcriptBlock(
+/** The user's words: Full is a `YOU` label over plain text; Minimal a cyan `>` with a hanging indent. */
+function userBlock(
   row: TranscriptRow,
-  separated: boolean,
+  separator: UIChild[],
   options: TranscriptRenderOptions,
+  look: TranscriptLook,
 ): UIChild {
-  if (row.role === "tool") return toolCard(row, separated);
-  // Cell layouts ignore padding utilities here; an empty row separates speakers.
-  const separator = separated ? [Text({ text: " " })] : [];
-  if (row.role === "user") {
-    return Stack({
-      direction: "column",
-      className: "col",
-      children: [
-        ...separator,
-        Card({
-          elevation: "none",
-          radius: "md",
-          className: cx(...CARD_CLASS, "bg-raised"),
-          label: `${row.heading} message`,
-          children: [
-            RichText({
-              label: `${row.heading} heading`,
-              selectable: false,
-              spans: [{ text: row.heading, strong: true, tone: "muted" }],
-            }),
-            RichText({
-              label: `${row.heading} message text`,
-              columns: Math.max(8, options.columns - CARD_INSET),
-              gap: 0,
-              // One paragraph per line keeps blank lines and indentation; each wraps at the card.
-              blocks: row.content.split("\n").map((line) => ({
-                kind: "paragraph" as const,
-                spans: [{ text: line.length === 0 ? " " : line }],
-              })),
-            }),
-          ],
-        }),
+  const lines = row.content.split("\n");
+  const message = RichText({
+    label: `${row.heading} message text`,
+    columns: Math.max(8, look === "full" ? options.columns : options.columns - MARKER_INSET),
+    gap: 0,
+    // One paragraph per line keeps blank lines and indentation; each wraps at the column.
+    blocks: lines.map((line, index) => ({
+      kind: "paragraph" as const,
+      spans: [
+        {
+          text: line.length === 0 ? " " : line,
+          strong: look === "minimal" && index === 0 && lines.length > 1,
+        },
       ],
-    });
-  }
-  const tone = row.quiet === true ? "muted" : row.state === "done" ? "accent" : "muted";
-  const state = STATE_TEXT[row.state];
-  const running = row.state === "running";
+    })),
+  });
   return Stack({
     direction: "column",
     className: "col",
     children: [
       ...separator,
-      RichText({
-        label: `${row.heading} heading`,
-        selectable: false,
-        spans: [
-          { text: `◆ ${row.heading}`, strong: true, tone },
-          ...(state.length === 0 || running
-            ? []
-            : [{ text: ` · ${state}`, tone: "muted" as const }]),
-        ],
-      }),
+      ...(look === "full"
+        ? [
+            Text({
+              text: row.heading.toUpperCase(),
+              className: "fg-muted bold",
+              label: `${row.heading} heading`,
+              selectable: false,
+            }),
+            message,
+          ]
+        : [
+            Stack({
+              direction: "row",
+              gap: 1,
+              className: "row",
+              label: `${row.heading} message`,
+              children: [
+                Text({
+                  text: ">",
+                  className: "fg-role-user bold",
+                  label: `${row.heading} marker`,
+                  selectable: false,
+                }),
+                message,
+              ],
+            }),
+          ]),
+    ],
+  });
+}
+
+function transcriptBlock(
+  row: TranscriptRow,
+  separated: boolean,
+  options: TranscriptRenderOptions,
+): UIChild {
+  const look = options.look ?? "full";
+  if (row.role === "tool") return toolCard(row, separated, look);
+  // Cell layouts ignore padding utilities here; an empty row separates speakers.
+  const separator = separated ? [Text({ text: " " })] : [];
+  if (row.role === "user") return userBlock(row, separator, options, look);
+  const state = STATE_TEXT[row.state];
+  const running = row.state === "running";
+  const stateText = state.length === 0 || running ? [] : [state];
+  return Stack({
+    direction: "column",
+    className: "col",
+    children: [
+      ...separator,
+      ...(look === "full"
+        ? [
+            Stack({
+              direction: "row",
+              className: "row",
+              label: `${row.heading} heading`,
+              children: [
+                Text({
+                  text: row.heading.toUpperCase(),
+                  className:
+                    row.quiet === true || !(row.state === "done" || running)
+                      ? "fg-muted bold"
+                      : "fg-focus bold",
+                  selectable: false,
+                }),
+                ...stateText.map((text) =>
+                  Text({ text: ` · ${text}`, className: "fg-muted", selectable: false }),
+                ),
+              ],
+            }),
+          ]
+        : []),
       ...assistantBody(row, options),
+      ...(look === "minimal"
+        ? stateText.map((text) => Text({ text: `· ${text}`, className: "fg-muted" }))
+        : []),
       ...(running
         ? [
             Text({
               text: `${spinnerGlyph()} ${row.content.length === 0 ? "thinking…" : "writing…"}`,
-              className: "fg-accent",
+              className: look === "full" ? "fg-accent" : "fg-role-user",
               label: "turn running",
             }),
           ]
@@ -368,17 +497,28 @@ function wrappedRows(text: string, width: number): number {
 }
 
 /** Rows a row occupies once drawn at `columns`; the reader fills its window with these. */
-export function rowHeight(row: TranscriptRow, columns: number): number {
+export function rowHeight(
+  row: TranscriptRow,
+  columns: number,
+  look: TranscriptLook = "full",
+): number {
+  const full = look === "full";
   const separator = 1;
-  if (row.role === "tool") return separator + 3 + (toolDetail(row) === undefined ? 0 : 1);
-  if (row.role === "user") return separator + 3 + wrappedRows(row.content, columns - CARD_INSET);
-  const body = splitMarkdownBlocks(row.content).reduce(
-    (total, segment) =>
-      total +
-      (segment.kind === "code"
-        ? 2 + wrappedRows(segment.code, columns - CARD_INSET)
-        : wrappedRows(segment.text, columns)),
-    0,
+  if (row.role === "tool") return separator + (full ? 3 : 1);
+  if (row.role === "user")
+    return (
+      separator + (full ? 1 : 0) + wrappedRows(row.content, full ? columns : columns - MARKER_INSET)
+    );
+  const body = splitMarkdownBlocks(row.content).reduce((total, segment) => {
+    if (segment.kind !== "code") return total + wrappedRows(segment.text, columns);
+    if (isUnifiedPatch(segment.language, segment.code)) {
+      const model = diffCardModel(segment.code, columns, full);
+      return total + 1 + model.rows.length + (model.hidden > 0 ? 1 : 0);
+    }
+    return total + 2 + wrappedRows(segment.code, columns - BLOCK_INSET);
+  }, 0);
+  const stateLine = !full && STATE_TEXT[row.state] !== "" && row.state !== "running" ? 1 : 0;
+  return (
+    separator + (full ? 1 : 0) + Math.max(1, body) + stateLine + (row.state === "running" ? 1 : 0)
   );
-  return separator + 1 + Math.max(1, body) + (row.state === "running" ? 1 : 0);
 }

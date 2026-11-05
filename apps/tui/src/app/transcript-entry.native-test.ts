@@ -83,7 +83,7 @@ function position(text: string, mode: "Live" | "Reading") {
 }
 
 /** A speaker heading alone on its row inside the bordered transcript. */
-const USER_HEADING = /^[\s│]*You[\s│]*$/mu;
+const USER_HEADING = /^[\s│]*YOU[\s│]*$/mu;
 
 function fixture(
   presentationMode: "full" | "minimal" = "full",

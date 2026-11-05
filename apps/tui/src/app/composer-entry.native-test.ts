@@ -523,14 +523,14 @@ void test("shell Send paints selected high-contrast action colors in expanded an
         span.text.trim().length > 0,
     );
     assert.ok(spans.length > 0);
-    assert.match(spans.map(({ text }) => text).join(""), /send/u);
+    assert.match(spans.map(({ text }) => text).join(""), /send/iu);
     for (const span of spans) {
       const style = renderer.frame.styles.find(({ id }) => id === span.styleId);
       assert.ok(style);
       assert.equal(style.background, background);
       // The label takes the action foreground; a collapsed draft's bordered Send draws its border
       // in the fill colour so the edge reads as part of the button.
-      assert.equal(style.foreground, /^[a-z]+$/u.test(span.text) ? foreground : background);
+      assert.equal(style.foreground, /[─│╭╮╰╯]/u.test(span.text) ? background : foreground);
     }
   }
   try {

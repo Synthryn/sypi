@@ -8,7 +8,7 @@ import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot) {
   const store = createPresentationStore();
-  const model = createTranscriptState(initial, store.invalidate);
+  const model = createTranscriptState(initial, store.invalidate, "minimal");
   function Navigation({ columns, rows }: { readonly columns: number; readonly rows: number }) {
     useSyncExternalStore(store.subscribe, store.getSnapshot);
     const {
@@ -72,6 +72,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
           {...transcriptRecords(entries, {
             columns,
             copyEnabled,
+            look: "minimal",
             copyCommandId: (rowId, index) => transcriptCopyCommandId(generation, rowId, index),
           })}
           maxMaterialized={windowSize}

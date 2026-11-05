@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderView } from "../../../../tests/helpers/react-view.ts";
+import { renderNode, renderView } from "../../../../tests/helpers/react-view.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { prepareFullPresentation } from "../presentation/select.ts";
 import { createTranscriptNavigation } from "./navigation.tsx";
+import { createMinimalTranscriptNavigation } from "./minimal-navigation.tsx";
+import { createElement } from "react";
 
 await prepareFullPresentation();
 
@@ -67,7 +69,12 @@ for (const columns of [80, 120]) {
         assert.ok(line.length <= columns, `line wider than ${columns}: ${line}`);
 
       // Wrapped, never clipped: the end of the long message is on screen.
-      assert.match(frame, /review it\s+quickly\./u);
+      assert.match(frame, /review\s+it\s+quickly\./u);
+      // Role labels: muted YOU, SYPI in the focus color; neither draws a card.
+      assert.match(frame, /^YOU$/mu);
+      assert.match(frame, /^SYPI$/mu);
+      // The tool summary is one bordered row with the details control at its end.
+      assert.match(frame, /│✓\s+edit-1\s+allowed\/notes\.txt\s+\+3 −2 · collapsed diff\s+›\s+│/u);
       // Tool results: heading with status, path with counts, no raw outcome sentence.
       assert.match(frame, /edit-1/u);
       assert.match(frame, /allowed\/notes\.txt\s+\+3 −2 · collapsed diff/u);
@@ -78,6 +85,29 @@ for (const columns of [80, 120]) {
       assert.doesNotMatch(frame, /```/u);
       assert.match(frame, /export function greet/u);
       assert.match(frame, /after approved edit/u);
+      // The diff card: file header with counts, a line-number gutter, full-row tint per change.
+      assert.match(frame, /^notes\.txt\s+\+1 −1\s+Copy$/mu);
+      assert.match(frame, /^\s+1 − before$/mu);
+      assert.match(frame, /^\s+1 \+ after approved edit$/mu);
+      assert.match(frame, /^\s+2 {3}same$/mu);
+      const rows = frame.split("\n");
+      const rowBackgrounds = (needle: RegExp): Set<string | undefined> => {
+        const row = rows.findIndex((line) => needle.test(line));
+        assert.ok(row >= 0, `no row for ${needle}`);
+        const styles = new Set<string | undefined>();
+        for (const span of renderer.frame.spans.filter((candidate) => candidate.row === row))
+          styles.add(renderer.frame.styles.find(({ id }) => id === span.styleId)?.background);
+        return styles;
+      };
+      const added = rowBackgrounds(/1 \+ after approved edit/u);
+      const removed = rowBackgrounds(/1 − before/u);
+      const context = rowBackgrounds(/2 {3}same/u);
+      assert.equal(added.size, 1, "an added row is one tint end to end");
+      assert.equal(removed.size, 1, "a removed row is one tint end to end");
+      assert.equal(context.size, 1);
+      assert.notDeepEqual([...added], [...removed]);
+      assert.notDeepEqual([...added], [...context]);
+      assert.notDeepEqual([...removed], [...context]);
       assert.match(frame, /Bye\./u);
       // The running turn shows its own indicator.
       assert.match(frame, /writing…/u);
@@ -113,3 +143,28 @@ for (const columns of [80, 120]) {
     }
   });
 }
+
+void test("Minimal transcript draws bare lines: > user marker, ✓ tool lines, ± diff lines", async () => {
+  const navigation = createMinimalTranscriptNavigation(snapshot());
+  const renderer = renderNode(createElement(navigation.Component, { columns: 100, rows: 60 }), {
+    viewport: { columns: 100, rows: 60 },
+    actions: navigation.actions,
+  });
+  try {
+    const frame = renderer.screen.captureText();
+    assert.match(frame, /^> Please read allowed\/notes\.txt/mu);
+    // The wrapped second line hangs under the text, not under the marker.
+    assert.match(frame, /^ {2}\S.*quickly\./mu);
+    assert.match(frame, /^✓\s+edit-1\s+allowed\/notes\.txt\s+\+3 −2 · collapsed diff\s+›$/mu);
+    assert.match(frame, /^✗\s+edit-2 · failed$/mu);
+    assert.match(frame, /^notes\.txt\s+Copy$/mu);
+    assert.match(frame, /^− before$/mu);
+    assert.match(frame, /^\+ after approved edit$/mu);
+    // No cards, labels or borders.
+    assert.doesNotMatch(frame, /[╭╰│]|YOU|SYPI/u);
+    renderer.screen.getByRole("button", { name: "Expand result edit-1" });
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    navigation.dispose();
+  }
+});

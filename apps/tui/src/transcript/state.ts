@@ -2,7 +2,7 @@ import { historyMessageIdentifier } from "../../../../packages/runtime/src/sessi
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createHistoryWindow } from "./history.ts";
-import { rowHeight, type TranscriptRow } from "./record-view.ts";
+import { rowHeight, type TranscriptLook, type TranscriptRow } from "./record-view.ts";
 import { codeBlockAt, splitMarkdownBlocks } from "./markdown-blocks.ts";
 
 export type TranscriptHistoryLoader = NonNullable<RemoteProfilePeer["pageSessionHistory"]>;
@@ -56,11 +56,6 @@ const TRANSCRIPT_CONTROL_ROWS = 3;
 /** Upper bound on materialized entries, independent of terminal height. */
 const MAX_TRANSCRIPT_WINDOW = 48;
 
-/** Rows the reader reserves for one entry at the given width. */
-function entryRows(entry: RuntimeTranscriptEntry, width: number): number {
-  return rowHeight(transcriptRow(entry, 0), width);
-}
-
 export function transcriptCopyCommandId(generation: number, rowId: string, index: number): string {
   return `transcript.copy.${generation}.${rowId}.${index}`;
 }
@@ -69,7 +64,11 @@ export function transcriptCopyCommandId(generation: number, rowId: string, index
 export type TranscriptCopy = (text: string) => Promise<string>;
 
 /** Saved history is inert text; only the runtime reads retained evidence. */
-export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate: () => void) {
+export function createTranscriptState(
+  initial: RuntimeClientSnapshot,
+  invalidate: () => void,
+  look: TranscriptLook = "full",
+) {
   let snapshot = initial;
   let entries = initial.transcript;
   let history = createHistoryWindow();
@@ -118,7 +117,7 @@ export function createTranscriptState(initial: RuntimeClientSnapshot, invalidate
     ) {
       const entry = entries[index];
       if (entry === undefined) break;
-      used += entryRows(entry, width);
+      used += rowHeight(transcriptRow(entry, 0), width, look);
       if (count > 0 && used > budget) break;
       count += 1;
     }

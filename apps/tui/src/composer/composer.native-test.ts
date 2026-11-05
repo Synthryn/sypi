@@ -338,13 +338,13 @@ void test("configured Send colors remain painted across collapsed and expanded d
         span.text.trim().length > 0,
     );
     assert.ok(painted.length > 0, "Send text must actually be painted");
-    assert.match(painted.map(({ text }) => text).join(""), /send/u);
+    assert.match(painted.map(({ text }) => text).join(""), /send/iu);
     for (const span of painted) {
       const style = renderer.frame.styles.find(({ id }) => id === span.styleId);
       assert.ok(style);
       assert.equal(style.background, background);
       // A collapsed draft's bordered Send draws its border in the fill colour.
-      assert.equal(style.foreground, /^[a-z]+$/u.test(span.text) ? foreground : background);
+      assert.equal(style.foreground, /[─│╭╮╰╯]/u.test(span.text) ? background : foreground);
     }
   }
   try {

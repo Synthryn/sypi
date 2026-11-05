@@ -1,9 +1,24 @@
 /** @jsxImportSource @sytui/react */
 
 import { Button, Editor, Stack, Text } from "@sytui/react";
+import { Chip } from "../presentation/ui/chip.tsx";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { createReactView } from "../presentation/react-bridge.tsx";
 import { createComposerState, type MultilineComposerOptions } from "./state.ts";
 export type { MultilineComposerOptions } from "./state.ts";
+
+/** A one-row ghost button sized to its text. */
+function footerButton(text: string) {
+  return {
+    ...ONE_ROW_BUTTON,
+    style: {
+      layout: {
+        ...ONE_ROW_BUTTON.style.layout,
+        width: { kind: "cells" as const, value: Array.from(text).length + 2 },
+      },
+    },
+  };
+}
 
 export function createMultilineComposer(options: MultilineComposerOptions) {
   const model = createComposerState(options);
@@ -61,12 +76,25 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
       }
       return (
         <Stack direction="column" gap={0} label="Message draft">
+          {state.attachments === undefined || state.attachments.length === 0 ? null : (
+            <Stack direction="row" gap={1} className="row w-full overflow-clip">
+              {state.attachments.map((attachment) => (
+                <Chip
+                  key={attachment.label}
+                  text={attachment.label}
+                  {...(attachment.removeCommandId === undefined
+                    ? {}
+                    : { removeCommandId: attachment.removeCommandId })}
+                />
+              ))}
+            </Stack>
+          )}
           <Editor
             {...(options.editorId === undefined ? {} : { id: options.editorId })}
             controller={options.controller}
             cursor={options.controller.snapshot.cursor}
             label="Message input"
-            placeholder="Message this session"
+            placeholder="Ask SyPi…"
             style={{ layout: { width: { kind: "percent", basisPoints: 10_000 }, minWidth: 0 } }}
             status={state.status}
             {...(state.message === undefined ? {} : { statusMessage: state.message })}
@@ -98,6 +126,31 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
             </Button>
           ) : null}
           <Stack direction="row" gap={1} className="row items-center w-full">
+            {state.context === undefined ? null : (
+              <Button
+                commandId={state.context.commandId}
+                label="Add context"
+                variant="ghost"
+                disabled={state.context.disabled === true}
+                {...footerButton("+ Context")}
+              >
+                + Context
+              </Button>
+            )}
+            {state.model === undefined ? null : (
+              <>
+                <Text className="fg-muted" text="│" />
+                <Button
+                  commandId={state.model.commandId}
+                  label={`Model ${state.model.label}`}
+                  variant="ghost"
+                  disabled={state.model.disabled === true}
+                  {...footerButton(`${state.model.label} ▾`)}
+                >
+                  {`${state.model.label} ▾`}
+                </Button>
+              </>
+            )}
             <Text className="grow fg-muted truncate" text={state.message ?? idleSubmitHint ?? ""} />
             <Button
               commandId="message.submit"
@@ -107,14 +160,14 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
               variant="primary"
               style={{
                 layout: {
-                  width: { kind: "cells", value: 8 },
+                  width: { kind: "cells", value: 10 },
                   height: { kind: "cells", value: 1 },
                   padding: 0,
                 },
                 ...(state.submitColors === undefined ? {} : { paint: state.submitColors }),
               }}
             >
-              send
+              ➤ Send
             </Button>
           </Stack>
         </Stack>
