@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { OwnActions, commandSegment, type ViewAction } from "../presentation/owned-actions.tsx";
 import type { ReactNode } from "react";
 import { Button, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
-import { TextInputController, createActionBinding, cx } from "sytui/ui";
+import { TextInputController, createActionBinding } from "sytui/ui";
 import {
   PrivateRuntimeRpcError,
   type RemoteProfilePeerWithTransfer,
@@ -24,7 +24,8 @@ import {
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
 import { createReactView } from "../presentation/react-bridge.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
-import { BRAND_GRADIENT_CLASS } from "../presentation/theme.ts";
+import { ActionBar } from "../presentation/ui/action-bar.tsx";
+import { Stepper } from "../presentation/ui/stepper.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { createModelBrowser } from "../providers/model-browser.tsx";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
@@ -43,6 +44,26 @@ const STARTER_SUMMARY = {
   Review: "Correctness, security and missing-test findings · offers read access",
   Planning: "Short ordered plans and open decisions · offers no file access",
   Blank: "No instructions or offers · configure everything yourself",
+} as const;
+
+/** Reference step rail; "Save" is the Finish setup action and is complete once Packages shows. */
+const STEPS = [
+  { id: "profile", label: "Profile" },
+  { id: "model", label: "Model" },
+  { id: "credentials", label: "Credentials" },
+  { id: "settings", label: "Settings" },
+  { id: "grants", label: "Starter grants" },
+  { id: "save", label: "Save" },
+  { id: "packages", label: "Packages" },
+] as const;
+
+const STEP_HEADINGS = {
+  profile: "Your workspace, your profile.",
+  model: "Choose a model destination.",
+  credentials: "Credentials stay with the runtime.",
+  settings: "Set the everyday defaults.",
+  grants: "Review starter grants.",
+  packages: "Only add what you need.",
 } as const;
 
 /** The step action that leads reads as primary; skipping and cancelling recede; danger stays red. */
@@ -350,15 +371,30 @@ export function createOnboarding(options: {
         );
       };
       const profiles = peer.listProfiles().filter((profile) => profile.id !== profileId);
+      const stepNumber =
+        step === "packages"
+          ? 6
+          : Math.max(
+              0,
+              STEPS.findIndex((entry) => entry.id === step),
+            );
       return (
         <OwnActions resolve={(commandId) => scrollActions[commandId] ?? handlers.get(commandId)}>
           <Stack direction="column" gap={0} className="col w-full h-full bg-canvas">
-            <Stack direction="row" gap={1} className={cx("row", "px-1", BRAND_GRADIENT_CLASS)}>
-              <Text className="fg-canvas bold" text="◆" />
-              <Text className="fg-canvas bold" text="Welcome to SyPi" />
-              <Text className="fg-canvas" text="· Short setup · every step is optional" />
+            <Stack direction="row" gap={1} className="row px-1 items-center">
+              <Text className="fg-focus bold" text="◇" />
+              <Text className="bold" text="Welcome to SyPi" />
+              <Text className="fg-muted" text="guided first run · every step is optional" />
             </Stack>
-            <Text text=" " />
+            <Stepper steps={STEPS} current={stepNumber} />
+            <Text
+              className="fg-muted caps px-1"
+              text={`STEP ${stepNumber + 1} OF 7 · ${(STEPS[stepNumber]?.label ?? "").toUpperCase()}`}
+            />
+            <Text
+              className="fg-focus bold px-1"
+              text={STEP_HEADINGS[step as keyof typeof STEP_HEADINGS] ?? ""}
+            />
             {stepBody(
               <>
                 {step === "profile" && !importPreview ? (
@@ -385,7 +421,12 @@ export function createOnboarding(options: {
                     {creationUnknown ? null : (
                       <>
                         {(["General", "Review", "Planning", "Blank"] as const).map((starter) => (
-                          <Stack key={starter} direction="row" gap={2} className="row">
+                          <Stack
+                            key={starter}
+                            direction="row"
+                            gap={2}
+                            className="row items-center px-1 bg-surface border-border rounded-lg"
+                          >
                             <Stack
                               direction="row"
                               style={{ layout: { width: { kind: "cells", value: 10 } } }}
@@ -612,19 +653,26 @@ export function createOnboarding(options: {
                   : null}
               </>,
             )}
-            {button("Skip this step", async () => {
-              if (step === "profile") advance("model");
-              else if (step === "model") advance("credentials");
-              else if (step === "credentials") advance("settings");
-              else if (step === "settings") advance("grants");
-              else if (step === "packages" && savedSnapshot) {
-                const snapshot = savedSnapshot;
-                advance("done");
-                options.onFinish(snapshot);
-              } else await finish();
-            })}
-            {button("Jump right in", () => finish(true))}
             {status ? paragraph(status) : null}
+            <ActionBar
+              columns={columns}
+              end={
+                <>
+                  {button("Skip this step", async () => {
+                    if (step === "profile") advance("model");
+                    else if (step === "model") advance("credentials");
+                    else if (step === "credentials") advance("settings");
+                    else if (step === "settings") advance("grants");
+                    else if (step === "packages" && savedSnapshot) {
+                      const snapshot = savedSnapshot;
+                      advance("done");
+                      options.onFinish(snapshot);
+                    } else await finish();
+                  })}
+                  {button("Jump right in", () => finish(true))}
+                </>
+              }
+            />
             {packagePage ? (
               <packagePage.source.Component />
             ) : browser ? (

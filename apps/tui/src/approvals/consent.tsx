@@ -30,6 +30,8 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
   let selectedId = "";
   let confirmation: { decision: GrantDecision; offer: SelectorOffer } | null = null;
   let pending = false;
+  // The host's latest verdict: a control rendered before the host locked the decision is refused.
+  let locked = false;
   let message = "";
   // Plain-language scope by default; the exact selector is one toggle away.
   let showExact = false;
@@ -71,7 +73,8 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
     const captured = generation;
     const command = `${commandId}:${commandSegment(identity)}:${generation}:${commandSegment(key)}`;
     handlers.set(command, async () => {
-      if (disabled || pending || captured !== generation || options.allowed?.() === false) return;
+      if (disabled || locked || pending || captured !== generation || options.allowed?.() === false)
+        return;
       await action();
     });
     return (
@@ -109,6 +112,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
       return target === null ? null : controlId("Deny");
     },
     update(next: T | null, key: string, disabled: boolean, reconciled = false) {
+      locked = disabled;
       if (identity === key && !reconciled) {
         if (disabled) handlers.clear();
         return;

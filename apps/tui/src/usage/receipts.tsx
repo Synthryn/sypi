@@ -1,6 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import type { ReactNode } from "react";
 import { Button, Dialog, Panel, RichText, Stack, Text, type UIActionContext } from "@sytui/react";
+import { cx } from "sytui/ui";
 import { createReactView } from "../presentation/react-bridge.tsx";
 import { OwnedAction, boundCommand, trackGeneration } from "../presentation/owned-actions.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -80,6 +81,7 @@ export function createSavedUsageView(
   // before is refused instead of acting on the changed view.
   const hostGeneration = trackGeneration(hostState);
   const bound = (commandId: string) => boundCommand(commandId, generation + hostGeneration());
+  let boundHostGeneration = 0;
   let disposed = false;
   let pending = false;
   let receipt: UsageReadback | null = null;
@@ -112,6 +114,7 @@ export function createSavedUsageView(
   const source = createReactView({
     initialState: 0,
     render: (_revision, renderContext) => {
+      boundHostGeneration = hostGeneration();
       const columns = renderContext.viewport.columns;
       const compact = columns <= 80 || renderContext.viewport.rows <= 24;
       const button = (action: string, label: string, disabled = false) => {
@@ -213,7 +216,13 @@ export function createSavedUsageView(
             closeOnOutsideClick={false}
             closeCommandId={bound("savedUsage.close")}
             close={null}
-            className={compact ? "col gap-0 bg-surface" : "col gap-1 bg-surface"}
+            className={cx(
+              "col",
+              compact ? "gap-0" : "gap-1",
+              "bg-surface",
+              "border-border",
+              "rounded-lg",
+            )}
           >
             <Panel
               label="Saved usage receipts"
@@ -544,6 +553,13 @@ export function createSavedUsageView(
         clear();
         status = "Selection changed; Refresh to inspect saved receipts.";
       }
+      refresh();
+    },
+    /** Re-renders the controls under the host's current binding after its state changed. */
+    rebind() {
+      const next = hostGeneration();
+      if (disposed || next === boundHostGeneration) return;
+      boundHostGeneration = next;
       refresh();
     },
     dispose,

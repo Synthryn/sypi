@@ -137,12 +137,6 @@ export type DesignThemeId = keyof typeof DESIGN_THEMES;
 
 const color = (hex: string) => `truecolor:${hex}`;
 
-/**
- * The warm gradient the Full workspace no longer paints; only Onboarding and the approval header
- * still use it until their slice drops it.
- */
-export const BRAND_GRADIENT_CLASS = "bg-gradient-to-r from-orange-500 via-orange-400 to-amber-300";
-
 /** `top` over `base` at `ratio` (0..1), as six hex digits. */
 function blend(top: string, base: string, ratio: number): string {
   let out = "";

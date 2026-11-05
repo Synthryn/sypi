@@ -1735,6 +1735,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     );
   }
   function updateSavedUsageContext(): void {
+    savedUsage?.rebind();
     const scope = savedUsageContextKey();
     if (savedUsageSelector && (savedUsageSelector.scope !== scope || !savedUsageAvailable()))
       detachSavedUsage();

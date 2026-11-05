@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createThemeProvider } from "sytui";
-import { BRAND_GRADIENT_CLASS, presentationPalette, sypiTheme } from "./theme.ts";
+import { presentationPalette, sypiTheme } from "./theme.ts";
 
 // §3 of the SyPi design spec, which matches `src/data/design.js` in the design reference.
 const TOKENS = {
@@ -152,11 +152,9 @@ void test("every spec utility alias compiles under every theme variant", () => {
   }
 });
 
-void test("presentation palettes agree with the theme tokens and the gradient is not default chrome", () => {
+void test("presentation palettes agree with the theme tokens", () => {
   const palette = presentationPalette("synthryn");
   assert.equal(palette.roleUser, "truecolor:7dc7ff");
   assert.equal(palette.canvasMinimal, "truecolor:10131a");
   assert.equal(presentationPalette("paper").canvasMinimal, "truecolor:f5f2ec");
-  // Onboarding and the approval header still import it; the Full workspace no longer does.
-  assert.match(BRAND_GRADIENT_CLASS, /gradient/u);
 });

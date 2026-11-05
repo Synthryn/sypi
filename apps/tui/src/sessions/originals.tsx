@@ -117,6 +117,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
           <Dialog
             label="Original outputs"
             title="Original outputs"
+            className="col bg-surface border-border rounded-lg"
             columns={renderContext.viewport.columns}
           >
             <Stack direction="column" gap={0}>

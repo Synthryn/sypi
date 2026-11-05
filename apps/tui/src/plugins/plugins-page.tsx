@@ -568,6 +568,7 @@ export function createPluginsPage(options: {
           title={destinationsOpen ? "Network destinations" : "Plugins"}
           label={destinationsOpen ? "Network destinations" : "Plugins"}
           columns={columns}
+          className="col bg-surface border-border rounded-lg"
           invokerId={options.invokerId}
           dismissible
           closeId={id("plugins.close")}
