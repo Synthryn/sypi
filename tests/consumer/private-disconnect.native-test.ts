@@ -729,7 +729,7 @@ async function runTargetedControls(decide: boolean): Promise<void> {
       await renderer.user.idle();
       assert.match(
         renderer.screen.captureText(),
-        /Completed reply survives private socket loss\./u,
+        /Completed reply survives private socket[\s│]+loss\./u,
       );
       const composerAfterReply = renderer.screen.getByRole("textbox", {
         name: "Message input",
@@ -835,7 +835,7 @@ async function runTargetedControls(decide: boolean): Promise<void> {
       await renderer.user.idle();
       assert.match(
         renderer.screen.captureText(),
-        /Completed reply survives private socket loss\./u,
+        /Completed reply survives private socket[\s│]+loss\./u,
       );
       assert.match(renderer.screen.captureText(), /Keep this draft after socket loss\./u);
       assert.equal(

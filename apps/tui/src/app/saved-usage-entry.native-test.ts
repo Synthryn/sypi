@@ -876,7 +876,10 @@ function fixture(
             void Promise.resolve(nativeOpener.handler(nativeOpener.input)).catch(
               (error: unknown) => {
                 if (
-                  !(error instanceof Error && Reflect.get(error, "code") === "react-adapter-disposed")
+                  !(
+                    error instanceof Error &&
+                    Reflect.get(error, "code") === "react-adapter-disposed"
+                  )
                 )
                   throw error;
               },

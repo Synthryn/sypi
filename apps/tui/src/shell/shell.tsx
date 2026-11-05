@@ -31,7 +31,7 @@ import { deriveFileChanges } from "./file-changes.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { StatusIcon } from "../presentation/status-icon.tsx";
-import { createReactView } from "../presentation/react-bridge.tsx";
+import { createReactView, type EmbeddableView } from "../presentation/react-bridge.tsx";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { useActionFreshness } from "../presentation/action-freshness.ts";
 import type { MultilineComposerOptions } from "../composer/state.ts";
@@ -140,6 +140,19 @@ export type ComposerFooter = Pick<
   "model" | "attachments" | "context"
 >;
 
+/** What Minimal's status line shows beyond the snapshot; the app owns every value. */
+export interface MinimalStatusLine {
+  readonly model?: string;
+  /** `context 18%`; absent while the ratio is unknown. */
+  readonly context?: string;
+  /** The Stop control: Escape binds the command, this is its clickable form. */
+  readonly stop?: { readonly id: string; readonly disabled: boolean };
+  /** Waiting decisions the user can open. */
+  readonly approvals?: boolean;
+  /** The original-outputs entry. */
+  readonly originals?: EmbeddableView | null;
+}
+
 export function createRuntimeClientShell(
   initial: RuntimeClientSnapshot,
   sendFrame: RuntimeClientPeer,
@@ -157,6 +170,7 @@ export function createRuntimeClientShell(
   interceptSubmission?: (text: string) => boolean,
   railsHost?: WorkspaceRailsHost,
   getComposerFooter?: () => ComposerFooter,
+  getStatusLine?: () => MinimalStatusLine,
 ) {
   const minimalModules = presentation === "minimal" ? preparedMinimalPresentation() : undefined;
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
@@ -287,6 +301,7 @@ export function createRuntimeClientShell(
               profileId: shortId(snapshot.profile.id),
               runId: execution ? shortId(execution.runId) : "none",
               generation: execution ? shortId(execution.generation) : "none",
+              status: getStatusLine?.() ?? {},
               queueExpanded,
               queueError,
               queueMutable: mutateQueue !== undefined,

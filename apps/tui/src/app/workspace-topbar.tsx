@@ -1,6 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Stack, Text, type UIActionHandler } from "@sytui/react";
 import { cx, type UIActionBinding } from "sytui/ui";
+import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import type { ReactElement } from "react";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
@@ -49,6 +50,8 @@ export interface WorkspaceTopBarView {
   readonly searchDisabled: boolean;
   /** Inspect toggles the right rail; absent when the workspace has no rails to toggle. */
   readonly inspect: { readonly shown: boolean } | null;
+  /** The original-outputs entry; its command is bound to the opening context, so it stays a real control. */
+  readonly originals: EmbeddableView | null;
 }
 
 /** The Full workspace's top bar: brand, profile, search field, Session, Inspect and Settings. */
@@ -59,11 +62,15 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
     foreground: appearanceTextColor(color, background, palette.contrast),
   });
   const control = (selected: boolean) => ({
+    variant: "ghost" as const,
     semantics: { role: "button" as const, state: { selected } },
     className: selected ? "bold rounded-none" : "rounded-none",
     style: {
       layout: ONE_ROW_BUTTON.style.layout,
-      paint: selected ? ink(palette.indigo, palette.canvas) : ink(palette.muted),
+      paint: {
+        background: palette.canvas,
+        foreground: ink(selected ? palette.indigo : palette.muted, palette.canvas).foreground,
+      },
     },
   });
   const marker = ascii ? ">" : "▸";
@@ -132,6 +139,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
         </Button>
         {plan.keycap ? <Text text={view.searchKeys} style={{ paint: ink(palette.muted) }} /> : null}
       </Stack>
+      {view.originals ? <view.originals.Component /> : null}
       <Button label="Session" commandId="workspace.session" {...control(view.selected.session)}>
         {label("Session", view.selected.session)}
       </Button>

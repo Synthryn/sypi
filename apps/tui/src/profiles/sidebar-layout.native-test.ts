@@ -9,6 +9,7 @@ import { createElement } from "react";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
+import { RAIL_DEFAULT_WIDTH } from "../shell/workspace-rails.ts";
 import {
   createProfileEditor,
   type ProfileEditorPeer,
@@ -1078,11 +1079,11 @@ void test("workspace rail keyboard and pointer edits survive Save Discard and re
       await activate(`Restore ${side} rail`);
       assert.equal(rails()?.[side].collapsed, false);
       await activate(`Wider ${side} rail`);
-      assert.equal(rails()?.[side].width, 21);
+      assert.equal(rails()?.[side].width, RAIL_DEFAULT_WIDTH[side] + 1);
       await f.click(`Wider ${side} rail`);
-      assert.equal(rails()?.[side].width, 22);
+      assert.equal(rails()?.[side].width, RAIL_DEFAULT_WIDTH[side] + 2);
       await f.click(`Narrower ${side} rail`);
-      assert.equal(rails()?.[side].width, 21);
+      assert.equal(rails()?.[side].width, RAIL_DEFAULT_WIDTH[side] + 1);
       await f.click(`Collapse ${side} rail`);
       assert.equal(rails()?.[side].collapsed, true);
       await f.click(`Restore ${side} rail`);

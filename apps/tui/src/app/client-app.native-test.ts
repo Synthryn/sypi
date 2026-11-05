@@ -2062,8 +2062,15 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
         }
       }
       // The top bar keeps its controls on one line inside its own rows; the footer sits below the content.
-      assert.equal(new Set(top.map((bounds) => bounds.row)).size, 1, "top bar controls share a row");
-      assert.ok(Math.max(...top.map((bounds) => bounds.row)) < topRows, "top bar stays in its rows");
+      assert.equal(
+        new Set(top.map((bounds) => bounds.row)).size,
+        1,
+        "top bar controls share a row",
+      );
+      assert.ok(
+        Math.max(...top.map((bounds) => bounds.row)) < topRows,
+        "top bar stays in its rows",
+      );
       const footerRows = new Set(footer.map((bounds) => bounds.row));
       // Footer controls flow across the full width: one row when wide, at most three at 40 columns.
       assert.ok(
@@ -2366,7 +2373,7 @@ void test("workspace Stop targets current request and waits for terminal", async
     assert.match(workspacePaint(), /^\s*Stopped · outcome unknown\s*$/mu);
     assert.match(
       renderer.screen.captureText(),
-      /SYPI · outcome unknown[\s│]*\n[\s│]*No reply was saved before Stop/u,
+      /SYPI · outcome unknown[^\n]*\n[^\n]*No reply was saved before Stop/u,
     );
     assert.match(renderer.screen.captureText(), /keep this draft/u);
   } finally {

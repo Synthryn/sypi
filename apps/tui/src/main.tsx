@@ -866,6 +866,14 @@ export async function runPrivateNativeApplication(
       ...(initial.activeStop === undefined ? {} : { initialStopTarget: initial.activeStop }),
       initialCommandState,
       commandPeer: approvalPeer,
+      hostCommands: () => [
+        { id: "host.quit", label: "Quit", navigate: () => void exitDialog.requestQuit() },
+        {
+          id: "host.quit.settings",
+          label: "Quit settings",
+          navigate: () => void exitDialog.actions["host.quit.settings"]?.(),
+        },
+      ],
       queuePeer: profilePeer,
       requestResync,
       requestCommandResync: (reason) => {

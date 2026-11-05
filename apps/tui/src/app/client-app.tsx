@@ -91,6 +91,7 @@ import type { EventHistoryIdentity } from "../../../../packages/protocol/src/eve
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import {
   createRuntimeClientShell,
+  type MinimalStatusLine,
   type RuntimeClientPeer,
   type RuntimeClientSnapshot,
 } from "../shell/shell.tsx";
@@ -98,7 +99,6 @@ import {
   displayAppearanceText,
   selectPresentation,
   type PresentationMode,
-  packToolbarRows,
   type PresentationPalette,
   type WorkspacePresentation,
   type WorkspacePresentationFrame,
@@ -228,6 +228,12 @@ export interface ClientWorkspaceOptions extends WorkspaceUiOptions {
   readonly presentationMode?: PresentationMode;
   readonly presentation?: WorkspacePresentation;
   readonly queuePeer?: Pick<RemoteProfilePeer, "mutateQueue" | "stopAndContinue">;
+  /** Host-owned commands (quit, quit settings) the palette lists next to the workspace's own. */
+  readonly hostCommands?: () => readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly navigate: () => void;
+  }[];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -746,8 +752,6 @@ function selectedProfileSnapshot(snapshot: RemoteWorkspaceSnapshot): {
   return { snapshotFrame: snapshot.snapshotFrame, runtime: snapshot.runtime };
 }
 
-const toolbarText = (key: string, value: string) => ({ key, width: value.length });
-
 function nextDestinationLabel(destination: PrivateNextDestination | undefined): string {
   if (!destination) return "Next: unknown";
   switch (destination.status) {
@@ -998,7 +1002,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     if (!pageCatalog || disposed || runtimeSnapshot.connection !== "connected") return;
     const owner = sessionRailOwner();
     const previous = sessionRail?.owner === owner ? sessionRail : undefined;
-    sessionRail = { owner, loading: true, rows: previous?.rows ?? [], loaded: previous?.loaded ?? false };
+    sessionRail = {
+      owner,
+      loading: true,
+      rows: previous?.rows ?? [],
+      loaded: previous?.loaded ?? false,
+    };
     sessionRailStale = false;
     void (async () => {
       const rows: NonNullable<typeof sessionRail>["rows"][number][] = [];
@@ -1019,9 +1028,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       return rows;
     })()
       .then((rows) => {
-        if (disposed || sessionRail?.owner !== owner) return;
+        if (disposed || sessionRail?.owner !== owner) return undefined;
         sessionRail = { owner, loading: false, rows, loaded: true };
         shell.source.invalidate?.();
+        return undefined;
       })
       .catch(() => {
         // Keep the last rows and do not retry until the owner or the library changes.
@@ -1074,6 +1084,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       invalidate();
     },
   };
+  let statusLine: MinimalStatusLine = {};
   const shell = createRuntimeClientShell(
     options.initialSnapshot,
     (frame) => {
@@ -1189,6 +1200,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               disabled: !globalSearchContext().connected,
             },
           },
+    () => statusLine,
   );
   let savedSidebarRead: Promise<void> | undefined;
   let savedSidebarReadOwner: string | undefined;
@@ -2823,6 +2835,18 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         const navigate = actions[id];
         return navigate ? [{ id, label, owner: "SyPi workspace", available, navigate }] : [];
       }),
+      {
+        id: "workspace.usage",
+        label: "Usage",
+        owner: "SyPi workspace",
+        available: view === "session" && !!options.profilePeer.getSessionUsage,
+        navigate: () => showSavedUsage(),
+      },
+      ...(options.hostCommands?.() ?? []).map((entry) => ({
+        ...entry,
+        owner: "SyPi host",
+        available: true,
+      })),
       ...pluginNavigationCommands().map((entry) => ({ ...entry, invokeWithText: entry.navigate })),
       ...mcpNavigationCommands().map((entry) => ({ ...entry, invokeWithText: entry.navigate })),
     ];
@@ -3952,15 +3976,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       : undefined;
     const selectedPalette = currentPalette();
     const showToolbarUsage = view === "session" && !recordedLibrary;
-    const preferredToolbarGap =
-      selectedPalette?.spacing === "compact"
-        ? 0
-        : selectedPalette?.spacing === "comfortable"
-          ? 2
-          : 1;
-    const toolbarGap =
-      viewport.columns < 48 ? Math.min(preferredToolbarGap, 1) : preferredToolbarGap;
-    const toolbarRowGap = viewport.columns < 48 ? toolbarGap : toolbarGap + 1;
     const savedUsageLabel =
       options.profilePeer.getSessionUsage &&
       (savedUsageEntries.length ||
@@ -4016,66 +4031,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           });
       }
     }
-    // Minimal's controls flow left to right and wrap by their label widths.
-    const toolbarLayout = (region: "priority" | "menu") => {
-      const textDisplay = (selectedPalette ?? FULL_PALETTE).textDisplay;
-      const marked = textDisplay !== undefined;
-      const control = (key: string, label: string, selected = false) => ({
-        key,
-        width: label.length + (marked && selected ? 1 : 0),
-      });
-      const menu = [
-        control("search", "Menu"),
-        control("session", "Session", sessionViewSelected),
-        control("profiles", "Profiles", view === "profiles"),
-        ...(options.profilePeer.listPlugins ? [control("plugins", "Plugins", !!pluginsPage)] : []),
-      ];
-      const priority = [
-        control("approvals", "Approvals", fileApprovalViewSelected),
-        ...(options.commandPeer || commandApproval
-          ? [control("commands", "Commands", commandViewSelected)]
-          : []),
-        control("stop", "Stop"),
-        ...(showToolbarUsage ? [control("usage", savedUsageLabel)] : []),
-        ...(showToolbarUsage && originals ? [control("originals", "Original outputs")] : []),
-        ...(viewport.rows < 20
-          ? []
-          : [
-              toolbarText(
-                "next",
-                displayAppearanceText(nextDestinationLabel(shownDestination), textDisplay),
-              ),
-            ]),
-      ];
-      const available = Math.max(1, viewport.columns);
-      const contextUsage =
-        view === "session" &&
-        showContextUsage &&
-        viewport.rows >= 20 &&
-        options.profilePeer.getContextState
-          ? toolbarText("contextUsage", contextView.usage())
-          : undefined;
-      // Minimal keeps context usage beside its short menu instead of spending a row on it.
-      const menuContext = region === "menu" && contextUsage;
-      const wanted = region === "priority" ? [] : menu;
-      const rest = region === "menu" ? [] : priority;
-      const rows = packToolbarRows(
-        [...wanted, ...(menuContext ? [contextUsage] : []), ...rest],
-        available,
-        toolbarRowGap,
-      );
-      // Transient notices keep their own row so they read as messages, not controls.
-      if (region === "menu") return rows;
-      if (stopStatus)
-        rows.push([toolbarText("stopStatus", displayAppearanceText(stopStatus, textDisplay))]);
-      if (continuationNotice) rows.push([toolbarText("continuation", continuationNotice)]);
-      if (destinationNotice)
-        rows.push([
-          toolbarText("destinationChange", displayAppearanceText(destinationNotice, textDisplay)),
-        ]);
-      if (contextUsage && region !== "priority") rows.push([contextUsage]);
-      return rows;
-    };
     const usageForView =
       view === "session" &&
       !recordedLibrary &&
@@ -4202,15 +4157,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       palette,
       columns: viewport.columns,
       selected: {
-        plugins: !!pluginsPage,
         approvals: fileApprovalViewSelected,
         commands: commandViewSelected,
       },
       controls: {
-        plugins: !!options.profilePeer.listPlugins,
-        commands: !!(options.commandPeer || commandApproval),
-        approvals: true,
-        next: viewport.rows >= 20,
+        commands: commandViewSelected || !!commandApproval,
+        approvals: fileApprovalViewSelected || !!approval || !!pluginApproval || !!mcpApproval,
       },
       usage: savedUsageControl,
       context:
@@ -4222,7 +4174,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             ? contextReadback
             : `Context ${contextPercent}%`
           : undefined,
-      originals: showToolbarUsage && originals ? originalsEntryView : null,
       stopDisabled,
       stopUnknown: stopRequest?.status === "unknown",
       searchKeys,
@@ -4230,18 +4181,32 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       stopStatus,
       destinationNotice,
       continuationNotice,
-      nextLabel: nextDestinationLabel(shownDestination),
     } satisfies WorkspaceFooterLayout;
+    const originalsControl = showToolbarUsage && originals ? originalsEntryView : null;
     const topPlan = topBarPlan(viewport.columns, viewport.rows);
+    const notices = [
+      ...(stopStatus ? [stopStatus] : []),
+      ...(continuationNotice ? [continuationNotice] : []),
+      ...(destinationNotice ? [destinationNotice] : []),
+    ];
+    const stopStatusControls = toolbarIds("minimal:status");
+    statusLine = {
+      model:
+        shownDestination?.status === "configured"
+          ? shownDestination.model
+          : runtimeSnapshot.profile.label,
+      ...(contextPercent === undefined ? {} : { context: `context ${contextPercent}%` }),
+      stop: { id: stopStatusControls.button, disabled: stopDisabled },
+      approvals: footerLayout.controls.approvals,
+      originals: originalsControl,
+    };
     const frame: WorkspacePresentationFrame = {
       viewport,
       ...(selectedPalette === undefined ? {} : { palette: selectedPalette }),
       renderContent: (childViewport) =>
         reactElement(WorkspaceContentView, { content, viewport: childViewport }),
       toolbarRows:
-        presentationMode === "minimal"
-          ? toolbarLayout("menu").length + toolbarLayout("priority").length
-          : topPlan.rows + footerHeight(footerLayout),
+        presentationMode === "minimal" ? notices.length : topPlan.rows + footerHeight(footerLayout),
       renderToolbar: (mode: PresentationMode, region) => {
         if (mode === "full") {
           const bindings = view === "profiles" ? [] : [stopBinding];
@@ -4260,6 +4225,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 selected: { session: sessionViewSelected, profiles: view === "profiles" },
                 searchDisabled,
                 inspect: sessionViewSelected ? { shown: !rightRailCollapsed() } : null,
+                originals: originalsControl,
               },
             });
           };
@@ -4274,7 +4240,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 ids: {
                   keys: controls.keys,
                   stop: controls.button,
-                  plugins: pluginsInvokerId,
                   savedUsage: savedUsageInvokerId,
                 },
               },
@@ -4292,38 +4257,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         const toolbarControls = toolbarIds(`${mode}:${region ?? "all"}`);
         return reactElement(WorkspaceToolbar, {
           view: {
-            mode,
             palette,
             applyPalette: selectedPalette !== undefined,
-            rows: toolbarLayout(region === "priority" ? "priority" : "menu"),
-            rowGap: toolbarRowGap,
+            notices: region === "priority" ? notices : [],
             bindings: view === "profiles" ? [] : [stopBinding],
             actions: toolbarActions(region),
-            ids: {
-              keys: toolbarControls.keys,
-              stop: toolbarControls.button,
-              search: globalSearchInvokerId,
-              plugins: pluginsInvokerId,
-              savedUsage: savedUsageInvokerId,
-            },
-            selected: {
-              session: sessionViewSelected,
-              profiles: view === "profiles",
-              plugins: !!pluginsPage,
-              approvals: fileApprovalViewSelected,
-              commands: commandViewSelected,
-            },
-            commandsAvailable: !!(options.commandPeer || commandApproval),
-            searchDisabled,
-            stopDisabled,
-            stopUnknown: stopRequest?.status === "unknown",
-            usage: savedUsageControl,
-            contextUsage: contextReadback,
-            originals: originalsEntryView,
-            stopStatus,
-            destinationNotice,
-            continuationNotice,
-            nextLabel: nextDestinationLabel(shownDestination),
+            ids: { keys: toolbarControls.keys },
           },
         });
       },

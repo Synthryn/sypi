@@ -4,7 +4,6 @@ import { cx, type UIActionBinding } from "sytui/ui";
 import { Fragment, type ReactElement } from "react";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
-import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import {
   appearanceTextColor,
   displayAppearanceText,
@@ -12,31 +11,20 @@ import {
   type PresentationPalette,
 } from "../presentation/select.ts";
 
-export type FooterKey =
-  | "context"
-  | "usage"
-  | "originals"
-  | "plugins"
-  | "approvals"
-  | "commands"
-  | "stop"
-  | "next";
+export type FooterKey = "context" | "usage" | "approvals" | "commands" | "stop";
 
 /** What the footer shows and how it wraps; the workspace decides, this lays it out. */
 export interface WorkspaceFooterLayout {
   readonly palette: PresentationPalette;
   readonly columns: number;
   readonly selected: {
-    readonly plugins: boolean;
     readonly approvals: boolean;
     readonly commands: boolean;
   };
-  /** Present controls in display order; absent ones are omitted. */
+  /** Decision shortcuts appear only while there is something to decide or visit. */
   readonly controls: {
-    readonly plugins: boolean;
     readonly commands: boolean;
     readonly approvals: boolean;
-    readonly next: boolean;
   };
   readonly usage: {
     readonly label: string;
@@ -46,8 +34,6 @@ export interface WorkspaceFooterLayout {
   } | null;
   /** `Context 36%`, or the whole readback when the ratio is unknown; absent when hidden. */
   readonly context: string | undefined;
-  /** The original-outputs control. */
-  readonly originals: EmbeddableView | null;
   readonly stopDisabled: boolean;
   readonly stopUnknown: boolean;
   readonly searchKeys: string;
@@ -55,7 +41,6 @@ export interface WorkspaceFooterLayout {
   readonly stopStatus: string;
   readonly destinationNotice: string | undefined;
   readonly continuationNotice: string | undefined;
-  readonly nextLabel: string;
 }
 
 export interface WorkspaceFooterView extends WorkspaceFooterLayout {
@@ -63,7 +48,6 @@ export interface WorkspaceFooterView extends WorkspaceFooterLayout {
   readonly ids: {
     readonly keys: string;
     readonly stop: string;
-    readonly plugins: string;
     readonly savedUsage: string;
   };
   /** Commands the footer's controls and key bindings carry; owned while the footer is mounted. */
@@ -79,29 +63,24 @@ function usageText(usage: NonNullable<WorkspaceFooterLayout["usage"]>, ascii: bo
 /** Controls left to right with their widths; the footer wraps them like the old toolbar did. */
 export function footerItems(view: WorkspaceFooterLayout): { key: FooterKey; width: number }[] {
   const ascii = view.palette.textDisplay === "ascii";
-  const marked = (selected: boolean) => (selected ? 1 : 0);
   return [
-    ...(view.context === undefined ? [] : [{ key: "context" as const, width: view.context.length }]),
+    ...(view.context === undefined
+      ? []
+      : [{ key: "context" as const, width: view.context.length }]),
     ...(view.usage ? [{ key: "usage" as const, width: usageText(view.usage, ascii).length }] : []),
-    ...(view.originals ? [{ key: "originals" as const, width: "Original outputs".length }] : []),
-    ...(view.controls.plugins
-      ? [{ key: "plugins" as const, width: "Plugins".length + marked(view.selected.plugins) }]
+    ...(view.controls.approvals
+      ? [{ key: "approvals" as const, width: "Approvals".length + Number(view.selected.approvals) }]
       : []),
-    {
-      key: "approvals" as const,
-      width: "Approvals".length + marked(view.selected.approvals),
-    },
     ...(view.controls.commands
-      ? [{ key: "commands" as const, width: "Commands".length + marked(view.selected.commands) }]
+      ? [{ key: "commands" as const, width: "Commands".length + Number(view.selected.commands) }]
       : []),
-    { key: "stop" as const, width: "Stop".length },
-    ...(view.controls.next
-      ? [{ key: "next" as const, width: displayAppearanceText(view.nextLabel, view.palette.textDisplay).length }]
-      : []),
+    { key: "stop" as const, width: (ascii ? "esc stop" : "esc interrupt").length },
   ];
 }
 
-export function footerRows(view: WorkspaceFooterLayout): readonly (readonly { key: FooterKey }[])[] {
+export function footerRows(
+  view: WorkspaceFooterLayout,
+): readonly (readonly { key: FooterKey }[])[] {
   const hint = view.columns >= HINT_COLUMNS ? `${view.searchKeys} Commands`.length + GAP : 0;
   return packToolbarRows(footerItems(view), Math.max(1, view.columns - 2 - hint), GAP);
 }
@@ -122,22 +101,28 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
     foreground: appearanceTextColor(color, palette.surface, palette.contrast),
   });
   const control = (selected: boolean) => ({
+    variant: "ghost" as const,
     semantics: { role: "button" as const, state: { selected } },
     className: selected ? "bold rounded-none" : "rounded-none",
     style: {
       layout: ONE_ROW_BUTTON.style.layout,
-      paint: selected
-        ? {
-            background: palette.raised,
-            foreground: appearanceTextColor(palette.indigo, palette.raised, palette.contrast),
-          }
-        : ink(palette.muted),
+      paint: {
+        background: palette.surface,
+        foreground: appearanceTextColor(
+          selected ? palette.indigo : palette.muted,
+          palette.surface,
+          palette.contrast,
+        ),
+      },
     },
   });
   const marker = ascii ? ">" : "▸";
   const label = (text: string, selected: boolean) => (selected ? `${marker}${text}` : text);
   const nodes: Record<FooterKey, ReactElement | null> = {
-    context: view.context === undefined ? null : <Text text={view.context} style={{ paint: ink(palette.mist) }} />,
+    context:
+      view.context === undefined ? null : (
+        <Text text={view.context} style={{ paint: ink(palette.mist) }} />
+      ),
     usage: view.usage ? (
       <Button
         id={view.ids.savedUsage}
@@ -149,19 +134,12 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
         {usageText(view.usage, ascii)}
       </Button>
     ) : null,
-    originals: view.originals ? <view.originals.Component /> : null,
-    plugins: (
-      <Button
-        id={view.ids.plugins}
-        label="Plugins"
-        commandId="workspace.plugins"
-        {...control(view.selected.plugins)}
-      >
-        {label("Plugins", view.selected.plugins)}
-      </Button>
-    ),
     approvals: (
-      <Button label="Approvals" commandId="workspace.approvals" {...control(view.selected.approvals)}>
+      <Button
+        label="Approvals"
+        commandId="workspace.approvals"
+        {...control(view.selected.approvals)}
+      >
         {label("Approvals", view.selected.approvals)}
       </Button>
     ),
@@ -178,14 +156,8 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
         disabled={view.stopDisabled}
         {...control(false)}
       >
-        Stop
+        {ascii ? "esc stop" : "esc interrupt"}
       </Button>
-    ),
-    next: (
-      <Text
-        text={displayAppearanceText(view.nextLabel, palette.textDisplay)}
-        style={{ paint: ink(palette.muted) }}
-      />
     ),
   };
   const rows = footerRows(view);
@@ -220,12 +192,7 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
       {view.continuationNotice ? notice(view.continuationNotice, palette.muted) : null}
       {view.destinationNotice ? notice(view.destinationNotice, palette.indigo) : null}
       {rows.map((row, index) => (
-        <Stack
-          key={index}
-          className="row items-center px-1"
-          direction="row"
-          gap={GAP}
-        >
+        <Stack key={index} className="row items-center px-1" direction="row" gap={GAP}>
           {row.map((item) => (
             <Fragment key={item.key}>{nodes[item.key as FooterKey]}</Fragment>
           ))}

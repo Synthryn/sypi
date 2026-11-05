@@ -245,7 +245,7 @@ export function createTranscriptState(
               : "Reading entry unavailable; nearest captured entry"
             : total === 0
               ? "No captured entries"
-              : `${following ? "Live" : "Reading"} ${offset + 1}–${last}/${total}${!following && last < total ? " · newer captured entries" : ""}`) +
+              : `${following ? "Live" : "Reading"} ${offset + 1}–${last}/${total}${!following && last < total ? " · newer entries" : ""}`) +
           (historyMessage ? ` · ${historyMessage}` : "") +
           (copyNote ? ` · ${copyNote}` : ""),
       };

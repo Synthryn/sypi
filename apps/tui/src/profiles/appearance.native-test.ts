@@ -265,6 +265,7 @@ function assertProfilePalette(
   const selectedButton = renderer.screen.getByRole("button", { name: selectedNavigation });
   const selectedBounds = selectedButton.node?.bounds;
   assert.ok(selectedBounds, `the selected ${selectedNavigation} navigation control is visible`);
+  // The selected top-bar control is bold focus-coloured text on the profile canvas.
   const styles = renderer.frame.spans.flatMap((span) => {
     if (
       span.row < selectedBounds.row ||
@@ -280,7 +281,7 @@ function assertProfilePalette(
   assert.ok(
     styles.some(
       ({ background, foreground }) =>
-        background === palette.indigo && foreground === palette.selectionForeground,
+        background === palette.canvas && foreground === palette.indigo,
     ),
     `the selected ${selectedNavigation} control does not use the ${theme} profile palette`,
   );

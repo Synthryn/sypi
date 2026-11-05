@@ -6,6 +6,16 @@ import { createTranscriptState, transcriptCopyCommandId } from "./state.ts";
 import { transcriptRecords } from "./record-view.ts";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
+const quiet = (text: string) => ({
+  variant: "ghost" as const,
+  style: {
+    layout: {
+      ...ONE_ROW_BUTTON.style.layout,
+      width: { kind: "cells" as const, value: text.length },
+    },
+  },
+});
+
 export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot) {
   const store = createPresentationStore();
   const model = createTranscriptState(initial, store.invalidate, "minimal");
@@ -27,16 +37,15 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
     if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
     const atStart = offset === 0 && !canLoadOlder;
     const atEnd = last >= total && !hasNewerHistory;
-    const quiet = { variant: "ghost" as const, ...ONE_ROW_BUTTON };
     return (
       <Stack direction="column" gap={0} className="col w-full overflow-clip">
         {atStart && atEnd && following ? null : (
-          <Stack direction="row" gap={1} className="row">
+          <Stack direction="row" gap={2} className="row fg-muted">
             <Button
               label="Earlier entries"
               commandId={`transcript.earlier.${generation}`}
               disabled={atStart}
-              {...quiet}
+              {...quiet("↑ earlier")}
             >
               ↑ earlier
             </Button>
@@ -44,7 +53,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
               label="Later entries"
               commandId={`transcript.later.${generation}`}
               disabled={atEnd}
-              {...quiet}
+              {...quiet("↓ later")}
             >
               ↓ later
             </Button>
@@ -52,7 +61,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
               label="Follow live tail"
               commandId={`transcript.live.${generation}`}
               disabled={following}
-              {...quiet}
+              {...quiet("live")}
             >
               live
             </Button>
@@ -60,7 +69,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
               label="Load older history"
               commandId={`transcript.older.${generation}`}
               disabled={!canLoadOlder}
-              {...quiet}
+              {...quiet("older")}
             >
               older
             </Button>

@@ -330,7 +330,8 @@ function fixture(mode: "full" | "minimal", configured = true) {
   // inside the nav column.
   async function openProfilesSection() {
     const nodes = renderer.accessibility.nodes.filter(
-      (node) => node.role === "button" && node.name === "Profiles" && (node.bounds?.column ?? 99) < 26,
+      (node) =>
+        node.role === "button" && node.name === "Profiles" && (node.bounds?.column ?? 99) < 26,
     );
     assert.equal(nodes.length, 1, "one Profiles entry in the settings nav");
     const node = nodes[0];

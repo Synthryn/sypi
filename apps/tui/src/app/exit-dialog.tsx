@@ -4,7 +4,6 @@ import {
   Button,
   Checkbox,
   Dialog,
-  Overlay,
   Stack,
   Text,
   useApp,
@@ -152,30 +151,6 @@ export function ExitDialogShell({
   const app = useApp();
   useLayoutEffect(() => exit.bindExit(() => app.exit()), [exit, app]);
   const { columns, rows } = useRenderContext().viewport;
-  // Wide terminals overlay the quit controls on the top row's right edge, like a title bar.
-  const overlayChrome = columns >= 80;
-  const contentRows = overlayChrome ? rows : Math.max(1, rows - 1);
-  const quitChrome = (
-    <Stack
-      direction="row"
-      gap={2}
-      className="row h-1 justify-end px-1"
-      {...(overlayChrome ? { style: { layout: { width: { kind: "cells", value: 21 } } } } : {})}
-    >
-      <Button
-        label="Quit settings"
-        commandId="host.quit.settings"
-        className="h-1 p-0 fg-muted"
-        style={{ layout: { width: { kind: "cells", value: 13 } } }}
-      />
-      <Button
-        label="Quit"
-        commandId="host.quit"
-        className="h-1 p-0 fg-muted"
-        style={{ layout: { width: { kind: "cells", value: 4 } } }}
-      />
-    </Stack>
-  );
   if (dialog) {
     return (
       <Stack direction="column" className="col w-full h-full">
@@ -247,6 +222,7 @@ export function ExitDialogShell({
       </Stack>
     );
   }
+  const contentRows = error ? Math.max(1, rows - 1) : rows;
   return (
     <Stack direction="column" className="col w-full h-full">
       <Stack
@@ -256,14 +232,6 @@ export function ExitDialogShell({
       >
         {children({ columns, rows: contentRows })}
       </Stack>
-      {/* Narrow terminals keep quit controls below the content so the brand stays on top. */}
-      {overlayChrome ? (
-        <Overlay layer="chrome" placementRow={0} placementRight={0}>
-          {quitChrome}
-        </Overlay>
-      ) : (
-        quitChrome
-      )}
       {error ? <Text text={error} /> : null}
     </Stack>
   );

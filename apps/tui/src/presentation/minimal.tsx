@@ -9,8 +9,7 @@ const STOCK_PALETTE = presentationPalette("synthryn");
 
 export const renderMinimalPresentation: WorkspacePresentation = (frame) => {
   const palette = frame.palette ?? STOCK_PALETTE;
-  const comfortable = palette.spacing === "comfortable";
-  const inset = comfortable ? 2 : 0;
+  const inset = 4;
   const canvas = palette.canvasMinimal ?? palette.canvas;
   const paint = {
     paint: {
@@ -29,9 +28,9 @@ export const renderMinimalPresentation: WorkspacePresentation = (frame) => {
         {frame.renderToolbar("minimal", "priority")}
       </Stack>
       <Stack
-        className={cx("col", "grow", "overflow-clip", comfortable ? "px-1" : undefined)}
+        className={cx("col", "grow", "overflow-clip")}
         direction="column"
-        style={paint}
+        style={{ ...paint, layout: { paddingLeft: 2, paddingRight: 2 } }}
       >
         {frame.renderContent({
           columns: Math.max(1, frame.viewport.columns - inset),

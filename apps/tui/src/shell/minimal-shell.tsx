@@ -9,7 +9,7 @@ import {
   displayAppearanceText,
   type PresentationPalette,
 } from "../presentation/select.ts";
-import type { RuntimeClientSnapshot } from "./shell.tsx";
+import type { MinimalStatusLine, RuntimeClientSnapshot } from "./shell.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 export interface MinimalShellState {
@@ -23,6 +23,7 @@ export interface MinimalShellState {
   readonly profileId: string;
   readonly runId: string;
   readonly generation: string;
+  readonly status: MinimalStatusLine;
   readonly queueExpanded: boolean;
   readonly queueError: string;
   readonly queueMutable: boolean;
@@ -245,13 +246,10 @@ export function createMinimalShell(
         <Stack className="row" direction="row" gap={1}>
           <Text {...muted} text="SyPi" />
           <Text {...muted} text={bullet} />
-          <Text {...muted} text={snapshot.connection} />
-          {snapshot.projection.waitingApprovals.length > 0 ? (
-            <Text
-              {...muted}
-              text={`${bullet} ${snapshot.projection.waitingApprovals.length} approvals`}
-            />
-          ) : null}
+          <Text {...muted} text={state.status.model ?? snapshot.profile.label} />
+          {snapshot.connection === "connected" ? null : (
+            <Text {...muted} text={`${bullet} ${snapshot.connection}`} />
+          )}
           <Text {...muted} text={bullet} />
           <Button
             id={contextDetailsInvoker}
@@ -260,10 +258,32 @@ export function createMinimalShell(
             variant="ghost"
             {...ONE_ROW_BUTTON}
           >
-            context
+            {state.status.context ?? "context"}
           </Button>
           <Text {...muted} className="grow" text="" />
-          {state.runId === "none" ? null : <Text {...muted} text="esc interrupt" />}
+          {state.status.approvals || snapshot.projection.waitingApprovals.length > 0 ? (
+            <Button
+              label="Approvals"
+              commandId="workspace.approvals"
+              variant="ghost"
+              {...ONE_ROW_BUTTON}
+            >
+              {`${snapshot.projection.waitingApprovals.length || ""} approvals`.trim()}
+            </Button>
+          ) : null}
+          {state.status.originals ? <state.status.originals.Component /> : null}
+          {state.status.stop ? (
+            <Button
+              id={state.status.stop.id}
+              label="Stop"
+              commandId="workspace.stop"
+              disabled={state.status.stop.disabled}
+              variant="ghost"
+              {...ONE_ROW_BUTTON}
+            >
+              esc interrupt
+            </Button>
+          ) : null}
         </Stack>
         <Dialog
           open={state.contextDetailsOpen}

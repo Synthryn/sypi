@@ -234,6 +234,7 @@ void test(
     await idle();
     assert.equal(renderer.native.acknowledgement.accepted, true);
     await click("Profiles");
+    await click("Tools & MCP");
     await fill("Skills follow source ID", "parent");
     await click("Follow Skills source");
     assert.equal(sourceKind(), "follow");
@@ -268,6 +269,7 @@ void test(
     await dispatchRefused(() => stale(followInput), sourceKind);
     assert.equal(sourceKind(), "none", "hidden editor cannot mutate");
     await click("Profiles");
+    await click("Tools & MCP");
     await dispatchRefused(() => stale(followInput), sourceKind);
     assert.equal(sourceKind(), "none", "old visibility lifetime cannot mutate after reopening");
     await fill("Skills follow source ID", "parent");
@@ -307,6 +309,7 @@ void test(
     await dispatchRefused(() => beforeClose(followInput), sourceKind);
     assert.equal(sourceKind(), "none", "closed editor cannot mutate");
     await click("Profiles");
+    await click("Tools & MCP");
     await renderer.screen.waitFor(
       () => {
         const input = renderer.screen.getByRole("textbox", { name: "Skills follow source ID" });
@@ -426,7 +429,9 @@ void test(
 
     // An issued mutation may finish, but its old-context result cannot replace the editor view.
     await click("Detach Skills source");
+    await click("General");
     await fill("Profile name", "Context transition draft");
+    await click("Tools & MCP");
     const follow = followSkills;
     let enterFollow!: () => void;
     let releaseFollow!: () => void;

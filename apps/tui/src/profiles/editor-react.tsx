@@ -5927,7 +5927,10 @@ export function createProfileEditor(
   ): Promise<void> {
     if (
       !guarded ||
-      !(sidebarOpen || (targetRail !== undefined && shellLayoutRendered)) ||
+      !(
+        sidebarOpen ||
+        (targetRail !== undefined && shellLayoutRendered && shellSection === "layout")
+      ) ||
       saving ||
       disposed ||
       closed ||
