@@ -32,7 +32,7 @@ import { allocateNodeId } from "../presentation/node-id.ts";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { StatusIcon } from "../presentation/status-icon.tsx";
 import { createReactView, type EmbeddableView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-actions.tsx";
+import { OwnedAction, type ViewAction } from "../presentation/owned-actions.tsx";
 import { useActionFreshness } from "../presentation/action-freshness.ts";
 import type { MultilineComposerOptions } from "../composer/state.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
@@ -151,6 +151,15 @@ export interface MinimalStatusLine {
   readonly approvals?: boolean;
   /** The original-outputs entry. */
   readonly originals?: EmbeddableView | null;
+  /** The saved-usage opener; `commandId` is bound to the saved-usage generation. */
+  readonly usage?: {
+    readonly id: string;
+    readonly label: string;
+    readonly commandId: string;
+    readonly disabled: boolean;
+    /** Registered beside the button, so a command bound to a new generation is owned with it. */
+    readonly action: ViewAction;
+  } | null;
 }
 
 export function createRuntimeClientShell(

@@ -19,6 +19,7 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
       entries,
       copyEnabled,
       message,
+      notice,
       canLoadOlder,
       hasNewerHistory,
     } = model.read(columns, rows);
@@ -63,7 +64,10 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             Older
           </Button>
         </Stack>
-        <Text tone="muted" text={message} />
+        <Stack direction="column" gap={0} className="col w-full overflow-clip">
+          <Text className="truncate min-w-0" tone="muted" text={message} />
+          {notice === "" ? null : <Text className="truncate min-w-0" tone="muted" text={notice} />}
+        </Stack>
         <Transcript
           columns={columns}
           {...transcriptRecords(entries, {

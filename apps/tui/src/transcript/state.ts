@@ -238,16 +238,14 @@ export function createTranscriptState(
           .slice(offset, offset + windowSize)
           .map((entry) => transcriptRow(entry, generation)),
         copyEnabled: copy !== undefined,
-        message:
-          (anchorMissing
-            ? total === 0
-              ? "Reading entry unavailable; no captured entries"
-              : "Reading entry unavailable; nearest captured entry"
-            : total === 0
-              ? "No captured entries"
-              : `${following ? "Live" : "Reading"} ${offset + 1}–${last}/${total}${!following && last < total ? " · newer" : ""}`) +
-          (historyMessage ? ` · ${historyMessage}` : "") +
-          (copyNote ? ` · ${copyNote}` : ""),
+        message: anchorMissing
+          ? total === 0
+            ? "Reading entry unavailable; no captured entries"
+            : "Reading entry unavailable; nearest captured entry"
+          : total === 0
+            ? "No captured entries"
+            : `${following ? "Live" : "Reading"} ${offset + 1}–${last}/${total}${!following && last < total ? " · newer entries" : ""}`,
+        notice: [historyMessage, copyNote].filter(Boolean).join(" · "),
       };
     },
     get actions() {

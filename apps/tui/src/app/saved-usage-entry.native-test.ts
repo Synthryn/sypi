@@ -966,7 +966,7 @@ function fixture(
       const receipt = await renderer.user.clickTarget(
         renderer.screen.getByRole("button", { name }),
       );
-      assert.ok(receipt.ok, `${name} click failed: ${renderer.screen.captureText()}`);
+      assert.ok(receipt.ok, `${name} click failed`);
       assert.ok((await renderer.user.idle()).ok);
       assert.equal(renderer.native.acknowledgement.accepted, true);
     },
@@ -1725,7 +1725,8 @@ void test(
   },
 );
 
-function paintedUsageButton(renderer: ReturnType<typeof testRender>, name: string) {
+/** `visible` is the painted text when it differs from the accessible name (Minimal's status line). */
+function paintedUsageButton(renderer: ReturnType<typeof testRender>, name: string, visible = name) {
   const target = renderer.screen.getByRole("button", { name });
   const bounds = target.node?.bounds;
   assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
@@ -1753,7 +1754,7 @@ function paintedUsageButton(renderer: ReturnType<typeof testRender>, name: strin
     .toSorted((a, b) => a.row - b.row || a.startColumn - b.startColumn)
     .map((span) => span.text)
     .join("");
-  assert.ok(text.includes(name), `Fully painted control: ${name}`);
+  assert.ok(text.includes(visible), `Fully painted control: ${name}`);
   return target;
 }
 
@@ -1990,8 +1991,8 @@ void test(
       f.event({ kind: "submission.terminal", clientId: "usage-client", submissionId, outcome });
     }
     assert.ok((await f.renderer.user.idle()).ok);
-    paintedUsageButton(f.renderer, "Stop");
-    const invokerId = paintedUsageButton(f.renderer, "Usage").nodeId;
+    paintedUsageButton(f.renderer, "Stop", "esc interrupt");
+    const invokerId = paintedUsageButton(f.renderer, "Usage", "usage").nodeId;
     assert.ok(invokerId);
     assert.ok(!f.capture().includes(failed), "history identities must not expand the toolbar");
     await f.click("Usage");

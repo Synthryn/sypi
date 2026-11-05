@@ -31,6 +31,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
       entries,
       copyEnabled,
       message,
+      notice,
       canLoadOlder,
       hasNewerHistory,
     } = model.read(columns, rows);
@@ -75,7 +76,14 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
             </Button>
           </Stack>
         )}
-        {message === "" ? null : <Text tone="muted" text={message} />}
+        {message === "" ? null : (
+          <Stack direction="column" gap={0} className="col w-full overflow-clip">
+            <Text className="truncate min-w-0" tone="muted" text={message} />
+            {notice === "" ? null : (
+              <Text className="truncate min-w-0" tone="muted" text={notice} />
+            )}
+          </Stack>
+        )}
         <Transcript
           columns={columns}
           {...transcriptRecords(entries, {

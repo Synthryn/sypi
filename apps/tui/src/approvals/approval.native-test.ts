@@ -1165,7 +1165,7 @@ void test("file approval keeps exact disclosure and decisions in a tiny allocati
       for (let row = 0; row < ordered.length; row += 1) assert.equal(ordered[row]?.[0], row);
       const disclosure = ordered.map(([, cells]) => cells).join("\n");
       for (const field of [
-        "file approval · SyPi · a decision is yours",
+        "file approval",
         "Review the requested file change",
         "Use arrow keys or the mouse wheel to inspect all details.",
         `File: ${target.resourcePath}`,

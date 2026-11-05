@@ -1747,6 +1747,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
   function detachSavedUsage(): void {
     savedUsageGeneration++;
+    // Minimal's status line carries the opener bound to this generation; re-read it once the
+    // workspace has rendered the new one.
+    queueMicrotask(() => {
+      if (!disposed) shell.source.invalidate?.();
+    });
     savedUsageSelector = undefined;
     unsubscribeSavedUsage?.();
     unsubscribeSavedUsage = undefined;
@@ -4199,6 +4204,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       stop: { id: stopStatusControls.button, disabled: stopDisabled },
       approvals: footerLayout.controls.approvals,
       originals: originalsControl,
+      usage: savedUsageControl && {
+        ...savedUsageControl,
+        id: savedUsageInvokerId,
+        action: usageAction,
+      },
     };
     const frame: WorkspacePresentationFrame = {
       viewport,
@@ -4261,7 +4271,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             applyPalette: selectedPalette !== undefined,
             notices: region === "priority" ? notices : [],
             bindings: view === "profiles" ? [] : [stopBinding],
-            actions: toolbarActions(region),
+            actions: Object.fromEntries(
+              Object.entries(toolbarActions(region)).filter(([id]) => id !== usageCommandId),
+            ),
             ids: { keys: toolbarControls.keys },
           },
         });

@@ -10,6 +10,7 @@ import {
   type PresentationPalette,
 } from "../presentation/select.ts";
 import type { MinimalStatusLine, RuntimeClientSnapshot } from "./shell.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 export interface MinimalShellState {
@@ -269,6 +270,24 @@ export function createMinimalShell(
               {...ONE_ROW_BUTTON}
             >
               {`${snapshot.projection.waitingApprovals.length || ""} approvals`.trim()}
+            </Button>
+          ) : null}
+          {state.status.usage ? (
+            <OwnedAction
+              commandId={state.status.usage.commandId}
+              onAction={state.status.usage.action}
+            />
+          ) : null}
+          {state.status.usage ? (
+            <Button
+              id={state.status.usage.id}
+              label={state.status.usage.label}
+              commandId={state.status.usage.commandId}
+              disabled={state.status.usage.disabled}
+              variant="ghost"
+              {...ONE_ROW_BUTTON}
+            >
+              {state.status.usage.label === "Usage" ? "usage" : state.status.usage.label}
             </Button>
           ) : null}
           {state.status.originals ? <state.status.originals.Component /> : null}
