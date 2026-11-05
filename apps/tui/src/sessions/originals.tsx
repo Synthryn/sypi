@@ -11,7 +11,7 @@ import {
 } from "@sytui/react";
 import { TextInputController } from "sytui/ui";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-actions.tsx";
+import { OwnedAction, boundCommand } from "../presentation/owned-actions.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { originalCaptureNote } from "./original-capture.ts";
@@ -97,6 +97,8 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       });
     }
   }
+  /** The id a control of this context owns; a replaced context refuses the old ids. */
+  const own = (command: string) => boundCommand(`originals.${command}`, contextEpoch);
   const source = createReactView({
     initialState: null,
     controllers: inputs,
@@ -107,8 +109,8 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
         <>
           {(["read", "previous", "next", "pin", "save", "close"] as const).map((command) => (
             <OwnedAction
-              key={`${contextEpoch}:${command}`}
-              commandId={`originals.${command}`}
+              key={command}
+              commandId={own(command)}
               onAction={actions[`originals.${command}` as const]}
             />
           ))}
@@ -124,7 +126,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
               <Button
                 id={node("read")}
                 label="Read original"
-                commandId="originals.read"
+                commandId={own("read")}
                 disabled={pending || !context}
               />
               <Text text={message} />
@@ -158,13 +160,13 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
                   <Button
                     id={node("previous")}
                     label="Previous byte window"
-                    commandId="originals.previous"
+                    commandId={own("previous")}
                     disabled={pending || window.start === 0}
                   />
                   <Button
                     id={node("next")}
                     label="Next byte window"
-                    commandId="originals.next"
+                    commandId={own("next")}
                     disabled={pending || window.end >= window.total}
                   />
                 </Stack>
@@ -173,7 +175,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
                 <Button
                   id={node("pin")}
                   label={selected.pinned ? "Unpin original" : "Pin original"}
-                  commandId="originals.pin"
+                  commandId={own("pin")}
                   disabled={pending}
                 />
               ) : null}
@@ -181,10 +183,10 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
               <Button
                 id={node("save")}
                 label="Save retention days"
-                commandId="originals.save"
+                commandId={own("save")}
                 disabled={pending || settingsRevision === undefined}
               />
-              <Button id={node("close")} label="Close originals" commandId="originals.close" />
+              <Button id={node("close")} label="Close originals" commandId={own("close")} />
             </Stack>
           </Dialog>
         </>
@@ -196,7 +198,7 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
     return (
       !disposed &&
       !!context &&
-      action?.commandId === `originals.${command}` &&
+      action?.commandId === own(command) &&
       (action.inputRoute === "pointer" || action.inputRoute === "keyboard")
     );
   }
@@ -400,15 +402,11 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
       reconcile();
       return (
         <>
-          <OwnedAction
-            key={contextEpoch}
-            commandId="originals.open"
-            onAction={actions["originals.open"]}
-          />
+          <OwnedAction commandId={own("open")} onAction={actions["originals.open"]} />
           <Button
             id={node("open")}
             label="Original outputs"
-            commandId="originals.open"
+            commandId={own("open")}
             disabled={!context}
             {...ONE_ROW_BUTTON}
           />

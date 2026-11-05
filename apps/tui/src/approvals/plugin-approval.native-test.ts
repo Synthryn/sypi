@@ -101,11 +101,11 @@ for (const presentationMode of ["full", "minimal"] as const) {
         const captured: UIActionContext[] = [];
         let hold = true;
         let realActivate: UIActionHandler | undefined;
-        const { renderer, registry } = renderNodeSpied(
+        const { renderer } = renderNodeSpied(
           createElement(workspace.Frame),
           { viewport: { columns: 110, rows: 40 }, actions: workspace.actions },
           (commandId, handler) =>
-            !commandId.startsWith("consent.activate:")
+            !commandId.startsWith("consent.plugin:")
               ? handler
               : (context) => {
                   realActivate = handler;
@@ -115,7 +115,6 @@ for (const presentationMode of ["full", "minimal"] as const) {
         );
         /** The mounted consent control's own handler, replayed with a captured native route. */
         const activate = (context: UIActionContext) => {
-          registry.getHandler("consent.activate");
           if (!realActivate) throw new Error("consent control is not mounted");
           return realActivate(context);
         };
@@ -262,7 +261,10 @@ for (const presentationMode of ["full", "minimal"] as const) {
             () => loads === 2 && Boolean(renderer.screen.queryByRole("button", { name: "Deny" })),
             "trusted plugin offer reload",
           );
-          await dispatchRefused(() => activate(stale));
+          await dispatchRefused(
+            () => activate(stale),
+            () => [attempts, effects],
+          );
           assert.equal(attempts, 1, "lost-response controls cannot replay");
           await click(label);
           const result = await effect;
@@ -280,7 +282,10 @@ for (const presentationMode of ["full", "minimal"] as const) {
           const nextEffect = ledger.execute(action());
           const nextApproval = await nextNotice;
           await ready();
-          await dispatchRefused(() => activate(stale));
+          await dispatchRefused(
+            () => activate(stale),
+            () => [attempts, effects],
+          );
           assert.equal(effects, decision === "deny" ? 1 : 2);
           await peer.decidePluginApproval(nextApproval, "deny");
           assert.equal((await nextEffect).status, "refused");

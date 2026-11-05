@@ -123,13 +123,35 @@ export function boundCommand(commandId: string, generation: string | number): st
   return `${commandId}:g${generation}`;
 }
 
-/** `resolveFrom` for ids made by `boundCommand(id, generation)`; other ids resolve as they are. */
+/**
+ * A generation that advances whenever any value `read` returns changes. Read it at render and at
+ * dispatch: it is computed from live state, so a dispatch between a state change and the next
+ * render is already refused.
+ */
+export function trackGeneration(read: () => readonly unknown[]): () => number {
+  let seen: readonly unknown[] = [];
+  let generation = 0;
+  return () => {
+    const next = read();
+    if (next.length !== seen.length || next.some((value, index) => value !== seen[index])) {
+      seen = next;
+      generation++;
+    }
+    return generation;
+  };
+}
+
+/**
+ * `resolveFrom` for ids made by `boundCommand(id, generation)`; other ids resolve as they are.
+ * A function generation is read on every resolution.
+ */
 export function resolveBound(
   actions: Readonly<Record<string, ViewAction>>,
-  generation: string | number,
+  generation: string | number | (() => string | number),
 ): ActionResolver {
-  const suffix = boundCommand("", generation);
   const resolve = resolveFrom(actions);
-  return (commandId) =>
-    resolve(commandId.endsWith(suffix) ? commandId.slice(0, -suffix.length) : commandId);
+  return (commandId) => {
+    const suffix = boundCommand("", typeof generation === "function" ? generation() : generation);
+    return resolve(commandId.endsWith(suffix) ? commandId.slice(0, -suffix.length) : commandId);
+  };
 }

@@ -3,7 +3,7 @@ import test from "node:test";
 import { Fragment } from "react";
 import { Stack } from "@sytui/react";
 import { jsx } from "@sytui/react/jsx-runtime";
-import { renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import { baseCommandId, renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { createReactView } from "../presentation/react-bridge.tsx";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
@@ -236,7 +236,7 @@ for (const boundary of ["body", "lifetime"] as const)
         source,
         { viewport: { columns: 110, rows: 32 } },
         (commandId, handler) =>
-          commandId !== "originals.read"
+          baseCommandId(commandId) !== "originals.read"
             ? handler
             : (input) => {
                 pending.promise = Promise.resolve(handler(input));

@@ -393,7 +393,10 @@ void test("user inspects declared installation impact without authorizing effect
     view.update({ ...selection, selectionRevision: "changed" });
     await renderer.user.idle();
     assert.ok(!renderer.screen.captureText().includes(first.metadataIdentity.digest));
-    await dispatchRefused(() => original(oldContext));
+    await dispatchRefused(
+      () => original(oldContext),
+      () => calls,
+    );
     assert.equal(
       calls,
       beforeSelectionRefusal,
@@ -490,7 +493,10 @@ void test("user inspects declared installation impact without authorizing effect
     assert.ok(renderer.screen.captureText().includes("Disconnected"));
     assert.ok(!renderer.screen.captureText().includes("Declared packages"));
     const beforeRefusal = calls;
-    await dispatchRefused(() => original(delayedContext));
+    await dispatchRefused(
+      () => original(delayedContext),
+      () => calls,
+    );
     assert.equal(calls, beforeRefusal);
     gate = null;
     view.update({ ...selection, generation: 3 });
@@ -519,10 +525,16 @@ void test("user inspects declared installation impact without authorizing effect
     const closeRefusalContext = readCapturedContext(capturedRefresh);
     assert.ok(closeRefusalContext);
     const beforeCloseRefusal = calls;
-    await dispatchRefused(() => original(closeRefusalContext));
+    await dispatchRefused(
+      () => original(closeRefusalContext),
+      () => calls,
+    );
     assert.equal(calls, beforeCloseRefusal);
     view.source.dispose();
-    await dispatchRefused(() => original(closeRefusalContext));
+    await dispatchRefused(
+      () => original(closeRefusalContext),
+      () => calls,
+    );
     assert.equal(calls, beforeCloseRefusal);
 
     const disposalCapture: { context: UIActionContext | null } = { context: null };
@@ -556,7 +568,10 @@ void test("user inspects declared installation impact without authorizing effect
       disposalView.source.dispose();
       release();
       await late;
-      await dispatchRefused(() => disposalRefresh(disposalContext));
+      await dispatchRefused(
+        () => disposalRefresh(disposalContext),
+        () => calls,
+      );
     } finally {
       release();
       assert.equal(disposalRenderer.dispose().ok, true);

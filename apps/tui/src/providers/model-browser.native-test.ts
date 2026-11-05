@@ -246,7 +246,8 @@ void test("user browses reported model identifiers without changing admitted des
     // Context changes before dispatch must not send the previously highlighted account.
     const beforeSwitch = calls.length;
     live = { ...live, profileId: "profile-before-dispatch", generation: 2 };
-    for (const retained of identityBound) await dispatchRefused(retained.handler);
+    for (const retained of identityBound)
+      await dispatchRefused(retained.handler, () => calls.length);
     assert.equal(
       calls.length,
       beforeSwitch,
@@ -259,7 +260,8 @@ void test("user browses reported model identifiers without changing admitted des
     await invokeAction("models.binding.0");
     await renderer.user.idle();
     const beforeRetained = calls.length;
-    for (const retained of identityBound) await dispatchRefused(retained.handler);
+    for (const retained of identityBound)
+      await dispatchRefused(retained.handler, () => calls.length);
     assert.equal(
       calls.length,
       beforeRetained,
@@ -292,7 +294,7 @@ void test("user browses reported model identifiers without changing admitted des
     const reopeningCalls = calls.length;
     await click("Close");
     assert.equal(live.open, false);
-    await dispatchRefused(oldBindingAction);
+    await dispatchRefused(oldBindingAction, () => calls.length);
     assert.equal(calls.length, reopeningCalls);
     live = { ...live, open: true };
     recreate();
@@ -302,7 +304,7 @@ void test("user browses reported model identifiers without changing admitted des
       live = { ...live, open: true };
       browser.reopen();
       await renderer.user.idle();
-      await dispatchRefused(oldBindingAction);
+      await dispatchRefused(oldBindingAction, () => calls.length);
       assert.equal(browser.canPublishDraft(live.profileId), false);
       assert.equal(calls.length, reopeningCalls);
     }
@@ -331,7 +333,7 @@ void test("user browses reported model identifiers without changing admitted des
     assert.equal(browser.canPublishDraft(live.profileId), false);
     assert.equal(draftState.unknownDrafts.has(live.profileId), true);
     assert.equal(draftState.pendingDrafts.has(live.profileId), true);
-    await dispatchRefused(disposedUse);
+    await dispatchRefused(disposedUse, () => [calls.length, draftState.pendingDrafts.size]);
     hold = false;
     await browser.refreshBindings();
     await renderer.user.idle();
@@ -346,7 +348,10 @@ void test("user browses reported model identifiers without changing admitted des
       "client.profile.open",
     ]);
     releasePending();
-    await dispatchRefused(() => mutating);
+    await dispatchRefused(
+      () => mutating,
+      () => [calls.length, draftState.pendingDrafts.size],
+    );
     assert.equal(browser.canPublishDraft(live.profileId), false);
     assert.equal(draftState.pendingDrafts.has(live.profileId), false);
     hold = false;
@@ -1235,7 +1240,7 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       await activate("Stop current task");
       assert.equal(stops, 1);
       assert.equal(painted("Use destination in draft").node?.state.disabled, true);
-      await dispatchRefused(use);
+      await dispatchRefused(use, () => [writes, reads]);
       await browser.recoverDraft();
       assert.equal(writes, 2);
       assert.equal(reads, readsBeforePendingWrite, "readback cannot race a pending write");
@@ -1552,8 +1557,8 @@ void test("configured destination search preserves explicit binding identity and
         .disabled,
       true,
     );
-    await dispatchRefused(staleRow);
-    await dispatchRefused(staleUse);
+    await dispatchRefused(staleRow, () => [selections, calls.length]);
+    await dispatchRefused(staleUse, () => [selections, calls.length]);
     assert.equal(selections, 0);
     assert.equal(calls.length, callsBeforeHiddenSearch);
 
@@ -1608,8 +1613,8 @@ void test("configured destination search preserves explicit binding identity and
     browser.refresh();
     await renderer.user.idle();
     assert.equal(renderer.screen.captureText().includes(labelNeedle.toLocaleLowerCase()), false);
-    await dispatchRefused(staleContextRow);
-    await dispatchRefused(staleContextUse);
+    await dispatchRefused(staleContextRow, () => calls.length);
+    await dispatchRefused(staleContextUse, () => calls.length);
     assert.equal(calls.length, beforeContextChange);
 
     await fillSearch("account-0");
@@ -1620,7 +1625,7 @@ void test("configured destination search preserves explicit binding identity and
     );
     const beforeClose = calls.length;
     await clickButton("Close");
-    await dispatchRefused(staleContextRow);
+    await dispatchRefused(staleContextRow, () => calls.length);
     assert.equal(calls.length, beforeClose);
     live = { ...live, open: true };
     browser.reopen();

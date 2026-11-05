@@ -460,7 +460,10 @@ await test("user edits scoped MCP preferences without activating or granting ser
       assert.ok(!renderer.screen.captureText().includes("Preference saved"));
       const writesBeforeStaleActions = writes;
       for (const [id, run] of oldSessionActions)
-        await dispatchRefused(() => run(keyboardContext(id)));
+        await dispatchRefused(
+          () => run(keyboardContext(id)),
+          () => [reads, writes, closed],
+        );
       assert.equal(reads, readsBeforeSwitch);
       assert.equal(writes, writesBeforeStaleActions);
       assert.equal(closed, 0);
@@ -511,7 +514,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
       await renderer.user.idle();
       assert.equal(reads, beforeReopen);
       assert.ok(renderer.screen.captureText().includes("Refresh to read preferences"));
-      await dispatchRefused(oldClose);
+      await dispatchRefused(oldClose, () => [reads, writes, closed]);
       assert.equal(closed, 1);
       await action("mcp.refresh");
       assert.ok(renderer.screen.captureText().includes("Preferences loaded"));
@@ -527,12 +530,15 @@ await test("user edits scoped MCP preferences without activating or granting ser
       editor.reopen();
       const afterReopenReads = reads;
       releaseOld(beforeReopenSettings);
-      await dispatchRefused(() => oldRead);
+      await dispatchRefused(
+        () => oldRead,
+        () => [reads, writes, closed],
+      );
       pending = undefined;
       await renderer.user.idle();
       assert.equal(reads, afterReopenReads);
       assert.ok(!renderer.screen.captureText().includes("Preferences loaded"));
-      await dispatchRefused(secondClose);
+      await dispatchRefused(secondClose, () => [reads, writes, closed]);
       assert.equal(closed, 2);
       await action("mcp.refresh");
       assert.deepEqual(await peer.getMcpSettings(profileId), beforeReopenSettings);
@@ -552,7 +558,11 @@ await test("user edits scoped MCP preferences without activating or granting ser
     const { renderer: escapeRenderer, registry: escapeRegistry } = renderEditor(escapeEditor);
     const escapeHandlers = mountedActions(escapeRegistry);
     const runEscapeHandlers = async (): Promise<void> => {
-      for (const [id, run] of escapeHandlers) await dispatchRefused(() => run(keyboardContext(id)));
+      for (const [id, run] of escapeHandlers)
+        await dispatchRefused(
+          () => run(keyboardContext(id)),
+          () => [reads, writes, closed],
+        );
     };
     let notifications = 0;
     const unsubscribe = escapeEditor.source.subscribe(() => {
@@ -606,10 +616,13 @@ await test("user edits scoped MCP preferences without activating or granting ser
       disposedEditor.dispose();
       const beforeReply = disposedNotifications;
       releaseDisposed(await peer.getMcpSettings(profileId));
-      await dispatchRefused(() => inFlight);
+      await dispatchRefused(
+        () => inFlight,
+        () => [reads, writes, closed, disposedNotifications],
+      );
       disposedEditor.invalidate();
       disposedEditor.reopen();
-      await dispatchRefused(disposedClose);
+      await dispatchRefused(disposedClose, () => [reads, writes, closed, disposedNotifications]);
       assert.equal(disposedNotifications, beforeReply);
       assert.equal(closed, 4);
     } finally {

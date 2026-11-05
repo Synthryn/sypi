@@ -225,7 +225,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
       assert.ok(publish);
       publish({ ...replacement, snapshot: { ...replacement.snapshot, records: [] } });
       await renderer.user.idle();
-      await dispatchRefused(stale);
+      await dispatchRefused(stale, () => [invoked.length, modelSubmissions]);
       assert.equal(invoked.length, 3);
       assert.equal(modelSubmissions, 0);
     } finally {

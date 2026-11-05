@@ -173,11 +173,11 @@ class Tap {
   }
 
   /** The command's latest dispatch, replayable later: the owner refuses it once it is stale. */
-  retain(key: string): () => Promise<void> {
+  retain(key: string, effect: () => unknown): () => Promise<void> {
     const handler = this.handlers.get(key);
     const context = this.context(key);
     assert.ok(handler);
-    return () => dispatchRefused(() => handler(context));
+    return () => dispatchRefused(() => handler(context), effect);
   }
 
   /** Like `retain`, for a control that left the tree: the root, not the owner, must refuse it. */
@@ -411,7 +411,10 @@ void test("command approval presentation preserves bound targets and mode semant
       visibleButton(renderer, "Approve this exact command"),
     );
     assertClickCommand(preTruncation, "command-approval.approve");
-    const replayBeforeTruncation = tap.retain("command-approval.approve");
+    const replayBeforeTruncation = tap.retain("command-approval.approve", () => [
+      decisions,
+      modeChanges,
+    ]);
     Object.defineProperty(initialActionProjection, "truncated", { value: true });
     await replayBeforeTruncation();
     assert.deepEqual(decisions, []);
@@ -673,7 +676,7 @@ void test("command approval compact replacement preserves bound targets", async 
     await renderer.user.idle();
     assert.equal(visibleButton(renderer, "Approve this exact command").node?.state.disabled, true);
     assert.equal(visibleButton(renderer, "Deny this exact command").node?.state.disabled, true);
-    await tap.retain("command-approval.approve")();
+    await tap.retain("command-approval.approve", () => decisions)();
     assert.equal(decisions.length, 1, "a bound approval cannot be submitted twice");
   } finally {
     renderer.dispose();
@@ -761,7 +764,7 @@ void test("command approval grants remain reachable and single-submit", async ()
       visibleButton(renderer, "Revoke grant grant-overflow-11").node?.state.disabled,
       true,
     );
-    await tap.retain(GRANT_REVOKE)();
+    await tap.retain(GRANT_REVOKE, () => [decisions, revokedGrants])();
     assert.deepEqual(revokedGrants, ["grant-overflow-11"]);
   } finally {
     renderer.dispose();
@@ -820,7 +823,11 @@ void test("command approval callback recovery and disposal reject stale contexts
     await renderer.user.idle();
     assert.equal(visibleButton(renderer, "Approve this exact command").node?.state.disabled, true);
     assert.equal(decisions.length, 1);
-    const replayFailed = tap.retain("command-approval.approve");
+    const replayFailed = tap.retain("command-approval.approve", () => [
+      decisions,
+      modeChanges,
+      revokedGrants,
+    ]);
     view.update(current, { reconciled: true });
     await renderer.user.idle();
     assert.equal(visibleButton(renderer, "Approve this exact command").node?.state.disabled, false);
@@ -862,19 +869,31 @@ void test("command approval callback recovery and disposal reject stale contexts
       visibleButton(renderer, "Select Auto-approve mode"),
     );
     assertClickCommand(capturedMode, "command-approval.mode.auto-approve");
-    const replayMode = tap.retain("command-approval.mode.auto-approve");
+    const replayMode = tap.retain("command-approval.mode.auto-approve", () => [
+      decisions,
+      modeChanges,
+      revokedGrants,
+    ]);
     tap.swallow.add("command-approval.approve");
     const capturedApprove = await renderer.user.clickTarget(
       visibleButton(renderer, "Approve this exact command"),
     );
     assertClickCommand(capturedApprove, "command-approval.approve");
-    const replayApprove = tap.retain("command-approval.approve");
+    const replayApprove = tap.retain("command-approval.approve", () => [
+      decisions,
+      modeChanges,
+      revokedGrants,
+    ]);
     tap.swallow.add("command-approval.deny");
     const capturedDeny = await renderer.user.clickTarget(
       visibleButton(renderer, "Deny this exact command"),
     );
     assertClickCommand(capturedDeny, "command-approval.deny");
-    const replayDeny = tap.retain("command-approval.deny");
+    const replayDeny = tap.retain("command-approval.deny", () => [
+      decisions,
+      modeChanges,
+      revokedGrants,
+    ]);
     const details = renderer.screen.getByRole("region", { name: "command approval details" });
     assert.ok(details.nodeId);
     await focus(renderer, details.nodeId);
@@ -889,8 +908,12 @@ void test("command approval callback recovery and disposal reject stale contexts
     assert.ok(disposeGrantContext.commandId?.startsWith(`${GRANT_REVOKE}.`));
     assert.equal(disposeGrantContext.nodeId, disposeGrantButton.nodeId);
     assert.equal(disposeGrantContext.inputRoute, "pointer");
-    const replayGrant = tap.retain(GRANT_REVOKE);
-    const replayScroll = tap.retain("command-approval.scroll");
+    const replayGrant = tap.retain(GRANT_REVOKE, () => [decisions, modeChanges, revokedGrants]);
+    const replayScroll = tap.retain("command-approval.scroll", () => [
+      decisions,
+      modeChanges,
+      revokedGrants,
+    ]);
     const callbackCounts = [decisions.length, modeChanges.length, revokedGrants.length];
     const sourceRevision = view.source.getSnapshot();
     view.source.dispose();

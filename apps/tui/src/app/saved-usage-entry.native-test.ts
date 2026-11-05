@@ -402,9 +402,25 @@ interface CapturedAction {
   readonly input: UIActionContext;
 }
 
-/** Replays a captured dispatch the way a late caller would; the owner must refuse it. */
-const replay = (action: CapturedAction, input: UIActionContext = action.input) =>
-  dispatchRefused(() => action.handler(input));
+/** Every saved-usage read a fixture has issued. */
+interface ReadLedger {
+  readonly requests: readonly unknown[];
+  readonly inspections: readonly unknown[];
+  readonly pageRequests: readonly unknown[];
+  readonly catalogRequests: readonly unknown[];
+}
+
+/** Replays a captured dispatch the way a late caller would; the owner must refuse it and read nothing. */
+const replay = (f: ReadLedger, action: CapturedAction, input: UIActionContext = action.input) =>
+  dispatchRefused(
+    () => action.handler(input),
+    () => [
+      f.requests.length,
+      f.inspections.length,
+      f.pageRequests.length,
+      f.catalogRequests.length,
+    ],
+  );
 
 const wire = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(value)}\n`);
 
@@ -429,10 +445,10 @@ for (const outcome of ["failed", "cancelled"] as const) {
       assert.ok(stale);
       await f.click("Close");
       const before = f.inspections.length;
-      await replay(stale);
+      await replay(f, stale);
       assert.equal(f.inspections.length, before, "old native input cannot inspect hidden evidence");
       await f.click(`Usage · ${outcome} request first`);
-      await replay(stale);
+      await replay(f, stale);
       assert.equal(f.inspections.length, before, "replaced owner cannot inspect");
       await f.click("Inspect");
       assert.equal(f.inspections.length, before + 1, "current permitted control still reads");
@@ -447,7 +463,7 @@ for (const outcome of ["failed", "cancelled"] as const) {
       });
       await f.renderer.user.idle();
       const beforeRetired = f.inspections.length;
-      await replay(retired);
+      await replay(f, retired);
       assert.equal(
         f.inspections.length,
         beforeRetired,
@@ -1050,13 +1066,13 @@ void test(
     await f.click("Refresh");
     assert.ok(f.captured);
     const stale = f.captured;
-    await replay(stale, { ...stale.input, nodeId: "foreign-entry" });
+    await replay(f, stale, { ...stale.input, nodeId: "foreign-entry" });
     assert.equal(f.requests.length, 1, "foreign action targets cannot read saved usage");
     await f.click("Close");
-    await replay(stale);
+    await replay(f, stale);
     assert.equal(f.requests.length, 1);
     await f.click("Usage · completed request first");
-    await replay(stale);
+    await replay(f, stale);
     assert.equal(f.requests.length, 1);
     await f.click("Refresh");
     assert.equal(f.requests.length, 2);
@@ -1069,7 +1085,7 @@ void test(
       }).status,
       "applied",
     );
-    await replay(stale);
+    await replay(f, stale);
     assert.equal(f.requests.length, 2);
     await f.renderer.user.idle();
     assert.ok(!f.capture().includes("receipt-first"));
@@ -1080,7 +1096,7 @@ void test(
     await f.click("Refresh");
     assert.equal(f.requests.length, 3);
     f.workspace.disconnect();
-    await replay(stale);
+    await replay(f, stale);
     assert.equal(f.requests.length, 3);
     await f.renderer.user.idle();
     assert.ok(!f.capture().includes("receipt-first"));
@@ -1198,7 +1214,7 @@ void test(
         ],
       });
       await settleRead(f.renderer, held);
-      await replay(stale);
+      await replay(f, stale);
       await f.renderer.user.idle();
       assert.equal(f.requests.length, 2);
       assert.ok(!f.capture().includes("late-receipt"));
@@ -1285,7 +1301,7 @@ void test(
       assert.ok(deliver);
       deliver({ identity, profileId: "work", submissionId: "first", status: "unknown", calls: [] });
       await settleRead(f.renderer, held);
-      await replay(stale);
+      await replay(f, stale);
       await f.renderer.user.idle();
       assert.equal(f.requests.length, 2, "preempted stale actions cannot issue another usage RPC");
       assert.ok(!f.capture().includes("Saved usage receipts"));
@@ -1404,7 +1420,7 @@ void test(
       ],
     });
     await settleRead(f.renderer, held);
-    await replay(stale);
+    await replay(f, stale);
     await f.renderer.user.idle();
     assert.equal(f.requests.length, 2);
     assert.ok(!f.capture().includes("late-command-navigation-receipt"));
@@ -1612,7 +1628,7 @@ void test(
       const old = f.capturedOpen;
       assert.ok(old);
       await f.click("Next");
-      await replay(old);
+      await replay(f, old);
       assert.ok(f.renderer.screen.getByRole("button", { name: "Open request" }));
       assert.match(f.capture(), /Request 64 of 64 on this page/u);
       t.diagnostic("fences local selection changed");
@@ -1646,7 +1662,7 @@ void test(
       t.diagnostic("fences held metadata pending");
       const retiredUsage = f.capturedUsage;
       assert.ok(retiredUsage);
-      await replay(old);
+      await replay(f, old);
       assert.ok(f.renderer.screen.getByRole("button", { name: "Open request" }));
       for (const name of ["Close", "Stop current task"]) paintedUsageButton(f.renderer, name);
       await f.click("Stop current task");
@@ -1656,7 +1672,7 @@ void test(
       assert.ok(pending.pending);
       t.diagnostic("fences selector closed");
       const beforeRetired = f.pageRequests.length;
-      await replay(retiredUsage);
+      await replay(f, retiredUsage);
       assert.equal(
         f.pageRequests.length,
         beforeRetired,
@@ -1786,7 +1802,7 @@ for (const boundary of ["Close", "Escape", "history"] as const) {
         assert.ok((await f.renderer.user.idle()).ok);
       }
       assert.equal(f.renderer.screen.queryByRole("button", { name: "Open request" }), null);
-      await replay(retiredOpener);
+      await replay(f, retiredOpener);
       assert.equal(
         f.catalogRequests.length,
         1,

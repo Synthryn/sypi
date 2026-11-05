@@ -352,7 +352,7 @@ void test("workspace reads an explicitly chosen older admission in both presenta
       const staleLoad = current.retain("recordedMessages.load");
       await current.click("button", "Close");
       renderer.screen.getByText(/Submission: saved-7/u);
-      await dispatchRefused(staleLoad);
+      await dispatchRefused(staleLoad, () => reads.length);
       await current.idle();
       assert.equal(reads.length, 1);
       assert.deepEqual(metadata, [undefined, "older-cut"]);
@@ -412,7 +412,7 @@ void test("workspace recorded identities preserve drafts and current task cancel
       await current.idle();
       const staleRefresh = current.retain("library.refresh");
       await current.click("button", "Close");
-      await dispatchRefused(staleRefresh);
+      await dispatchRefused(staleRefresh, () => current.requests.length);
       assert.equal(requests.length, 3);
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
@@ -606,7 +606,7 @@ void test("workspace recorded replies open explicitly in Full and Minimal withou
         ],
       ]);
       await current.click("button", "Close");
-      await dispatchRefused(stalePreview);
+      await dispatchRefused(stalePreview, () => reads.length);
       await current.idle();
       assert.equal(reads.length, 2);
       assert.doesNotMatch(renderer.screen.captureText(), /Recorded session identities/u);
@@ -619,7 +619,7 @@ void test("workspace recorded replies open explicitly in Full and Minimal withou
       await current.open();
       assert.equal(current.requests.length, 1, "reopening does not auto-refresh");
       assert.equal(reads.length, 2, "reopening does not auto-preview");
-      await dispatchRefused(stalePreview);
+      await dispatchRefused(stalePreview, () => reads.length);
       await current.idle();
       assert.equal(reads.length, 2, "a retained callback cannot target the reopened view");
       await settleReply(1, "selected", "Late closed host reply must stay hidden");
@@ -776,12 +776,12 @@ void test("recorded message entry preserves current task controls and draft owne
       ]);
       await current.click("button", "Close");
       assert.match(renderer.screen.captureText(), /Recorded session identities/u);
-      await dispatchRefused(staleLoad);
+      await dispatchRefused(staleLoad, () => reads.length);
       await settle(2, "LATE-CLOSED-TEXT");
       assert.doesNotMatch(renderer.screen.captureText(), /LATE-CLOSED-TEXT/u);
       assert.equal(reads.length, 3);
       await readMessages();
-      await dispatchRefused(staleLoad);
+      await dispatchRefused(staleLoad, () => reads.length);
       await current.idle();
       assert.equal(reads.length, 3, "retained callbacks cannot load a reopened reader");
       await current.click("button", "Load");

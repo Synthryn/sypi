@@ -47,7 +47,7 @@ function controlOf(commandId: string): string {
 
 /** The command a per-button id belongs to. */
 function commandFamily(commandId: string): string {
-  return controlOf(commandId).replace(/^(consent\.activate|profile\.grants\.activate):.*/u, "$1");
+  return controlOf(commandId).replace(/^(consent\.file|profile\.grants\.activate):.*/u, "$1");
 }
 
 function fixture(
@@ -252,7 +252,10 @@ function fixture(
   ): Promise<void> {
     replaying = true;
     try {
-      await dispatchRefused(() => handler(input));
+      await dispatchRefused(
+        () => handler(input),
+        () => [saves.length, deletes.length, stops.length, sent.length],
+      );
     } finally {
       replaying = false;
     }
@@ -580,11 +583,11 @@ void test("workspace consent routes current controls and fences replaced file co
     },
   });
   await f.renderer.user.idle();
-  f.held.add("consent.activate");
+  f.held.add("consent.file");
   await f.click("Allow Once — this operation only");
-  const stale = f.captured.get("consent.activate");
+  const stale = f.captured.get("consent.file");
   assert.ok(stale);
-  const staleConsent = f.staleOf("consent.activate");
+  const staleConsent = f.staleOf("consent.file");
   f.workspace.updateSnapshot(
     f.initialSnapshot,
     f.frame,
@@ -826,9 +829,9 @@ void test("workspace failed consent reloads offers only after trusted reconcilia
   });
   await f.renderer.user.idle();
   await f.click("Allow Once — this operation only");
-  const stale = f.captured.get("consent.activate");
+  const stale = f.captured.get("consent.file");
   assert.ok(stale);
-  const staleConsent = f.staleOf("consent.activate");
+  const staleConsent = f.staleOf("consent.file");
   assert.deepEqual(reasons, ["file-approval-decision-outcome-unknown"]);
   await staleConsent(stale);
   assert.equal(decisions, 1);
@@ -1111,11 +1114,11 @@ void test("settled MCP approvals admit the next target and fence old controls", 
         f.workspace.receiveNotification(encodeRpcNotification(method, params as ControlObject));
       notice("runtime.mcp.approval.pending", target);
       await f.renderer.user.idle();
-      f.held.add("consent.activate");
+      f.held.add("consent.file");
       await f.click("Allow Once — this operation only");
-      const stale = f.captured.get("consent.activate");
+      const stale = f.captured.get("consent.file");
       assert.ok(stale);
-      const staleConsent = f.staleOf("consent.activate");
+      const staleConsent = f.staleOf("consent.file");
       const overlapping = {
         ...target,
         approvalId: "overlapping-mcp",
@@ -1163,7 +1166,7 @@ void test("settled MCP approvals admit the next target and fence old controls", 
         await f.renderer.user.idle();
         await staleConsent(stale);
         assert.deepEqual(decisions, []);
-        f.held.delete("consent.activate");
+        f.held.delete("consent.file");
         await f.click("Allow Once — this operation only");
         assert.deepEqual(decisions, ["overlapping-mcp"]);
       }
@@ -1224,9 +1227,9 @@ void test("MCP lost decision response reloads trusted offers and rotates control
   );
   await f.renderer.user.idle();
   await f.click("Allow Once — this operation only");
-  const stale = f.captured.get("consent.activate");
+  const stale = f.captured.get("consent.file");
   assert.ok(stale);
-  const staleConsent = f.staleOf("consent.activate");
+  const staleConsent = f.staleOf("consent.file");
   assert.equal(loads, 2);
   await staleConsent(stale);
   assert.equal(decisions.length, 1, "failed controls cannot replay");

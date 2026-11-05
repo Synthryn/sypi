@@ -27,6 +27,7 @@ import {
   OwnedAction,
   boundCommand,
   commandSegment,
+  trackGeneration,
   type ViewAction,
 } from "../presentation/owned-actions.tsx";
 import type { McpEditorIdentity } from "./settings-editor.tsx";
@@ -158,11 +159,9 @@ export function createMcpContextView(options: {
     captured.open &&
     captured.connected &&
     key(options.getIdentity()) === identityKey;
-  let ownedPage = page;
-  let ownedApproval: McpContextApproval | null = approval;
   // The page and approval the controls act on; a new one changes every command id, so a handler
-  // kept for the previous one is refused.
-  let ownedGeneration = 0;
+  // kept for the previous one is refused. Read at dispatch, so it is never behind the state.
+  const liveGeneration = trackGeneration(() => [page, approval]);
   const busy = () => loading || reading || pending !== undefined;
   const invalidate = () => {
     if (!disposed) source.invalidate();
@@ -185,7 +184,7 @@ export function createMcpContextView(options: {
     return value;
   }
   function trusted(action: UIActionContext, commandId: string): boolean {
-    return current() && action.commandId === boundCommand(commandId, ownedGeneration);
+    return current() && action.commandId === boundCommand(commandId, liveGeneration());
   }
   const selected = () => rows.find((row) => row.id === list.snapshot.selectedId)?.entry;
   function approvalDocument(): void {
@@ -502,11 +501,7 @@ export function createMcpContextView(options: {
       }
       const detailRows = Math.max(1, viewportRows - (approval ? 10 : 18));
       detailOffset = Math.max(0, Math.min(detailOffset, Math.max(0, wrapped.length - detailRows)));
-      if (ownedPage !== page || ownedApproval !== approval) {
-        ownedPage = page;
-        ownedApproval = approval;
-        ownedGeneration++;
-      }
+      const ownedGeneration = liveGeneration();
       const button = (command: string, label: string, disabled = false) => (
         <Button
           id={node(command)}
@@ -701,7 +696,7 @@ export function createMcpContextView(options: {
   }
   /** A row owns its command only while the list still offers it. */
   function resolveAction(bound: string): ViewAction | undefined {
-    const suffix = boundCommand("", ownedGeneration);
+    const suffix = boundCommand("", liveGeneration());
     const commandId = bound.endsWith(suffix) ? bound.slice(0, -suffix.length) : bound;
     if (commandId.startsWith(ROW_COMMAND)) {
       const id = commandId.slice(ROW_COMMAND.length);

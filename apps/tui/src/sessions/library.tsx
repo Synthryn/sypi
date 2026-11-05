@@ -32,7 +32,12 @@ import {
 } from "./recorded-admissions.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { listNavigation } from "../presentation/list-navigation.ts";
-import { OwnActions, boundCommand, resolveBound } from "../presentation/owned-actions.tsx";
+import {
+  OwnActions,
+  boundCommand,
+  resolveBound,
+  trackGeneration,
+} from "../presentation/owned-actions.tsx";
 import { createBulkSessionMetadata, type BulkSessionMetadataView } from "./bulk-metadata.tsx";
 
 type RecordedSessionPeer = Pick<
@@ -417,9 +422,16 @@ export function createRecordedSessionLibrary(
     }
   }
   // The page, record and context the controls act on; a new one changes every command id, so a
-  // late dispatch of an old id is refused.
-  let ownedTarget: readonly unknown[] = [];
-  let ownedGeneration = 0;
+  // late dispatch of an old id is refused. Read at dispatch too, so a change since the last
+  // render already refuses the old ids.
+  const ownedGeneration = trackGeneration(() => [
+    page,
+    metadataRow,
+    peer,
+    context.connectionId,
+    context.profileId,
+    context.generation,
+  ]);
   const own = (tree: ReactNode) => (
     <OwnActions resolve={resolveBound(library.actions, ownedGeneration)}>{tree}</OwnActions>
   );
@@ -427,19 +439,8 @@ export function createRecordedSessionLibrary(
     initialState: null,
     controllers: { filter, selection, nameInput },
     render: (_state, renderContext) => {
-      const target = [
-        page,
-        metadataRow,
-        peer,
-        context.connectionId,
-        context.profileId,
-        context.generation,
-      ];
-      if (target.some((value, index) => value !== ownedTarget[index])) {
-        ownedTarget = target;
-        ownedGeneration++;
-      }
-      const cmd = (commandId: string) => boundCommand(commandId, ownedGeneration);
+      const generation = ownedGeneration();
+      const cmd = (commandId: string) => boundCommand(commandId, generation);
       const nested = bulk ?? sessionFilters ?? messageSearch ?? messages ?? admissions;
       if (nested) return <nested.source.Component viewport={renderContext.viewport} />;
       const columns = renderContext.viewport.columns;

@@ -10,6 +10,7 @@ import {
   OwnedAction,
   boundCommand,
   resolveBound,
+  trackGeneration,
 } from "../presentation/owned-actions.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -99,12 +100,21 @@ export function createModelBrowser(
   let revision = 0;
   let rowRevision = 0;
   // The context, rows and destination the identity-bound controls act on; a new set changes
-  // their command ids, so a handler kept for the previous one is refused.
-  let generation = 0;
-  let ownedContext = { ...identity };
-  let ownedRevision = revision;
-  let ownedRows = rowRevision;
-  let ownedSelected: Binding | undefined;
+  // their command ids, so a handler kept for the previous one is refused. Read at dispatch, so
+  // it is never behind the state.
+  const liveGeneration = trackGeneration(() => {
+    reconcile();
+    return [
+      revision,
+      rowRevision,
+      selected,
+      identity.profileId,
+      identity.sessionId,
+      identity.generation,
+      identity.open,
+      identity.connected,
+    ];
+  });
   let disposed = false;
   let closed = false;
   let busy = false;
@@ -500,7 +510,7 @@ export function createModelBrowser(
     "selection.last",
   ];
   const own = (content: ReactNode) => (
-    <OwnActions resolve={resolveBound(actions, generation)}>{content}</OwnActions>
+    <OwnActions resolve={resolveBound(actions, liveGeneration)}>{content}</OwnActions>
   );
   const source = createReactView({
     initialState: 0,
@@ -530,18 +540,7 @@ export function createModelBrowser(
       }
       const captured = { ...identity };
       const token = revision;
-      if (
-        ownedRevision !== revision ||
-        ownedRows !== rowRevision ||
-        ownedSelected !== selected ||
-        !sameModelBrowserContext(ownedContext, identity)
-      ) {
-        ownedContext = captured;
-        ownedRevision = revision;
-        ownedRows = rowRevision;
-        ownedSelected = selected;
-        generation++;
-      }
+      const generation = liveGeneration();
       const visibleBindings = matchingBindings();
       if (controlsBinding !== selected) {
         controlsBinding = selected;

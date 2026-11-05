@@ -309,7 +309,10 @@ void test("Library bulk selection is page scoped and late operations cannot affe
       surface.screen.getByRole("button", { name: "Pin selected" }).node?.state.disabled,
       true,
     );
-    await dispatchRefused(() => staleToggle(stale));
+    await dispatchRefused(
+      () => staleToggle(stale),
+      () => calls,
+    );
     await active.source.whenIdle();
     assert.ok((await surface.user.idle()).ok);
     assert.equal(

@@ -760,14 +760,17 @@ void test(
         const dayCommandId = peer.profileCommandId(dayId);
         // The saved-profile row owns its select command; a row that left the tree has no handler.
         const selectDay = f.registry.getHandler(liveCommandId(f.registry, dayCommandId));
-        await dispatchRefused(async () => {
-          await selectDay?.({
-            actionId: "0",
-            commandId: dayCommandId,
-            inputRoute: "programmatic",
-            nodeId: "0",
-          });
-        });
+        await dispatchRefused(
+          async () => {
+            await selectDay?.({
+              actionId: "0",
+              commandId: dayCommandId,
+              inputRoute: "programmatic",
+              nodeId: "0",
+            });
+          },
+          () => workspace.session.snapshot?.profile.id,
+        );
         assert.equal(workspace.session.snapshot?.profile.id, nightId);
         assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
         assert.equal(peer.hasUnsavedChanges(nightId), true);

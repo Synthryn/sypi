@@ -220,7 +220,18 @@ function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcut
       gesture: "activate",
       button: "primary",
     };
-    return () => dispatchRefused(() => action(input));
+    return () =>
+      dispatchRefused(
+        () => action(input),
+        () => [
+          selectedProfiles.length,
+          draftOperations.length,
+          stops.length,
+          continuations.length,
+          decisions.length,
+          sent.length,
+        ],
+      );
   };
   return {
     workspace,

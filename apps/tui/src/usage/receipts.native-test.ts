@@ -17,7 +17,11 @@ import {
   type SavedUsageContext,
   type SubscriptionObservation,
 } from "./receipts.tsx";
-import { renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import {
+  baseCommandId,
+  liveCommandId,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { flowText, packedText } from "../../../../tests/helpers/screen-text.ts";
 
@@ -467,7 +471,7 @@ void test(
         view.source,
         { viewport: { columns: 80, rows: 24 } },
         (commandId, handler) =>
-          commandId !== "savedUsage.inspect"
+          baseCommandId(commandId) !== "savedUsage.inspect"
             ? handler
             : (input: UIActionContext) => {
                 const completion = Promise.resolve(handler(input));
@@ -685,7 +689,7 @@ void test(
       view.source,
       { viewport: { columns: 120, rows: 45 } },
       (commandId, handler) =>
-        commandId !== "savedUsage.refresh"
+        baseCommandId(commandId) !== "savedUsage.refresh"
           ? handler
           : (input: UIActionContext) => {
               const completion = Promise.resolve(handler(input));
@@ -820,7 +824,7 @@ void test(
       first.source,
       { viewport: { columns: 120, rows: 45 } },
       (commandId, handler) =>
-        commandId !== "savedUsage.refresh"
+        baseCommandId(commandId) !== "savedUsage.refresh"
           ? handler
           : (input: UIActionContext) => {
               captured = input;
@@ -852,7 +856,9 @@ void test(
     assert.ok(firstRenderer.screen.captureText().includes("first-call"));
     assert.ok(captured);
     const oldAction = captured;
-    await secondRegistry.getHandler("savedUsage.refresh")?.(oldAction);
+    await secondRegistry.getHandler(liveCommandId(secondRegistry, "savedUsage.refresh"))?.(
+      oldAction,
+    );
     await secondRenderer.user.idle();
     assert.equal(secondReads, 0, "another instance cannot reuse an owner's native action target");
     assert.ok(!secondRenderer.screen.captureText().includes("first-call"));
@@ -868,7 +874,7 @@ void test(
     assert.ok(secondRenderer.screen.captureText().includes("first-call"));
     first.update({ ...initial, generation: "next" });
     await firstRenderer.user.idle();
-    await firstRegistry.getHandler("savedUsage.refresh")?.(oldAction);
+    await firstRegistry.getHandler(liveCommandId(firstRegistry, "savedUsage.refresh"))?.(oldAction);
     await firstRenderer.user.idle();
     assert.equal(firstReads, 1, "a prior epoch's action target cannot fetch for the new selection");
     assert.ok(!firstRenderer.screen.captureText().includes("first-call"));

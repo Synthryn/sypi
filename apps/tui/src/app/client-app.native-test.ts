@@ -1294,7 +1294,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
         workspace.session.receiveEventFrames([new TextEncoder().encode("{not-json\n")]),
         { status: "resync-required", reason: "invalid-frame" },
       );
-      await dispatchRefused(lateSubmit);
+      await dispatchRefused(lateSubmit, () => [sentFrames.length, resyncs.length]);
       workspace.session.setConnection("disconnected");
       await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal(resyncs.length, 0);

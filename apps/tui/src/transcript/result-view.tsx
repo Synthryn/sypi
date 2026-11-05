@@ -1,7 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Dialog, Diff, Stack, Text } from "@sytui/react";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-actions.tsx";
+import { OwnedAction, boundCommand } from "../presentation/owned-actions.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RuntimeTranscriptEntry } from "../shell/shell.tsx";
@@ -70,6 +70,7 @@ export function createResultView(
       lines = [];
     }
   }
+  const own = (commandId: string) => boundCommand(commandId, revision);
   const source = createReactView({
     initialState: null,
     render: (_state, context) => {
@@ -83,9 +84,13 @@ export function createResultView(
         <>
           {Object.entries(actions).map(([commandId, handler]) => (
             <OwnedAction
-              key={`${revision}:${commandId}`}
-              commandId={commandId}
-              onAction={handler}
+              key={commandId}
+              commandId={own(commandId)}
+              onAction={(input) => {
+                // Read live: a result replaced since the last render refuses the old id.
+                reconcile();
+                if (input.commandId === own(commandId)) return handler();
+              }}
             />
           ))}
           <Dialog
@@ -101,7 +106,7 @@ export function createResultView(
             invokerId={composerId}
             dismissible
             closeOnEscape
-            closeCommandId="results.close"
+            closeCommandId={own("results.close")}
             close={null}
           >
             <Stack direction="column" gap={0}>
@@ -112,28 +117,28 @@ export function createResultView(
                   id="retained-diff"
                   lines={diffPage(lines, offset, pageSize, left, contentColumns)}
                   mode={layout.mode}
-                  focusCommandId="results.focus"
-                  copyCommandId="results.copy-patch"
+                  focusCommandId={own("results.focus")}
+                  copyCommandId={own("results.copy-patch")}
                   bindings={[
                     {
-                      commandId: "results.copy-patch",
+                      commandId: own("results.copy-patch"),
                       title: "Copy patch",
                       keyboardRoutes: [],
                       pointerRoutes: [{ gesture: "context", button: "secondary" }],
                     },
                     {
-                      commandId: "results.previous-hunk",
+                      commandId: own("results.previous-hunk"),
                       title: "Previous hunk",
                       keyboardRoutes: [{ keys: ["["] }],
                     },
                     {
-                      commandId: "results.next-hunk",
+                      commandId: own("results.next-hunk"),
                       title: "Next hunk",
                       keyboardRoutes: [{ keys: ["]"] }],
                     },
                   ]}
-                  previousHunkCommandId="results.previous-hunk"
-                  nextHunkCommandId="results.next-hunk"
+                  previousHunkCommandId={own("results.previous-hunk")}
+                  nextHunkCommandId={own("results.next-hunk")}
                   maxLines={pageSize}
                   columns={context.viewport.columns}
                   label="File edit diff"
@@ -149,14 +154,14 @@ export function createResultView(
                       variant="ghost"
                       {...ONE_ROW_BUTTON}
                       label="Previous hunk"
-                      commandId="results.previous-hunk"
+                      commandId={own("results.previous-hunk")}
                       disabled={!hunks.some((line) => line < offset)}
                     />
                     <Button
                       variant="ghost"
                       {...ONE_ROW_BUTTON}
                       label="Next hunk"
-                      commandId="results.next-hunk"
+                      commandId={own("results.next-hunk")}
                       disabled={!hunks.some((line) => line > offset)}
                     />
                   </Stack>
@@ -165,20 +170,20 @@ export function createResultView(
                       variant="ghost"
                       {...ONE_ROW_BUTTON}
                       label={preferSplit ? "Use unified" : "Use side-by-side"}
-                      commandId="results.mode"
+                      commandId={own("results.mode")}
                     />
                     <Button
                       variant="ghost"
                       {...ONE_ROW_BUTTON}
                       label="Left"
-                      commandId="results.left"
+                      commandId={own("results.left")}
                       disabled={left === 0}
                     />
                     <Button
                       variant="ghost"
                       {...ONE_ROW_BUTTON}
                       label="Right"
-                      commandId="results.right"
+                      commandId={own("results.right")}
                     />
                   </Stack>
                   <Stack direction="row" gap={1}>
@@ -186,14 +191,14 @@ export function createResultView(
                       variant="primary"
                       {...ONE_ROW_BUTTON}
                       label="Copy patch"
-                      commandId="results.copy-patch"
+                      commandId={own("results.copy-patch")}
                       disabled={!copy}
                     />
                     <Button
                       variant="secondary"
                       {...ONE_ROW_BUTTON}
                       label="Copy new hunk source"
-                      commandId="results.copy-source"
+                      commandId={own("results.copy-source")}
                       disabled={!copy || newHunkSource(lines, hunks, offset) === undefined}
                     />
                   </Stack>
@@ -206,7 +211,7 @@ export function createResultView(
                     variant="ghost"
                     {...ONE_ROW_BUTTON}
                     label="Previous result page"
-                    commandId="results.previous"
+                    commandId={own("results.previous")}
                     disabled={offset === 0}
                   />
                   <Text
@@ -216,7 +221,7 @@ export function createResultView(
                     variant="ghost"
                     {...ONE_ROW_BUTTON}
                     label="Next result page"
-                    commandId="results.next"
+                    commandId={own("results.next")}
                     disabled={offset + pageSize >= lines.length}
                   />
                 </Stack>
@@ -225,7 +230,7 @@ export function createResultView(
                 variant="secondary"
                 {...ONE_ROW_BUTTON}
                 label="Close result"
-                commandId="results.close"
+                commandId={own("results.close")}
               />
             </Stack>
           </Dialog>

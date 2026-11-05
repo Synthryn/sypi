@@ -173,6 +173,8 @@ export function createProfileGrantsView(options: {
       status = `Grant change unconfirmed: ${String(error)}. Refresh before retrying.`;
       displayed = null;
     } finally {
+      // The rows the old ids were rendered for are gone; refuse their late dispatches.
+      generation++;
       pending = false;
       invalidate();
     }

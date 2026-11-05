@@ -217,7 +217,10 @@ void test("saved message search fences stale owners and keeps compact controls r
       context = { ...context, generation: 2 };
       component.refresh();
       await renderer.user.idle();
-      await dispatchRefused(() => staleSearch(keyboardContext("recordedMessageSearch.search")));
+      await dispatchRefused(
+        () => staleSearch(keyboardContext("recordedMessageSearch.search")),
+        () => requests.length,
+      );
       await renderer.user.idle();
       assert.equal(requests.length, 1, "old owner's action cannot dispatch on its replacement");
       requests[0]?.resolve(page());
@@ -276,7 +279,10 @@ void test("saved message search fences stale owners and keeps compact controls r
       await click(renderer, "Read selected");
       const load = mountedAction(registry, "recordedMessages.load");
       // Synthetic activation isolates the queued-read race; the preceding case proves native Load.
-      const queuedLoad = dispatchRefused(() => load());
+      const queuedLoad = dispatchRefused(
+        () => load(),
+        () => requests.length,
+      );
       context = { ...context, open: false };
       await Promise.resolve();
       await queuedLoad;

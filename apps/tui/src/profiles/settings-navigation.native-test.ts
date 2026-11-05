@@ -504,7 +504,10 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       assert.ok(whileOpening);
       await whileOpening(openingInput.input);
       assert.equal(opens, opensBeforeRefusal);
-      await dispatchRefused(() => background.action(background.input));
+      await dispatchRefused(
+        () => background.action(background.input),
+        () => [themeWrites, opens],
+      );
       assert.equal(themeWrites, 1);
       holdOpen.resolve();
       await settleRequest(workspaceRequests, openingIndex);
@@ -515,7 +518,10 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       await whileOpen(openingInput.input);
       assert.equal(opens, opensBeforeRefusal);
       assert.equal(currentDialog(), "models");
-      await dispatchRefused(() => background.action(background.input));
+      await dispatchRefused(
+        () => background.action(background.input),
+        () => [themeWrites, opens],
+      );
       assert.equal(themeWrites, 1);
       await click("Back to settings");
       assertInvoker("Models");
@@ -645,7 +651,10 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       const beforeReplacement: number = mcpReads;
       const opensBeforeReplacement: number = opens;
       for (const entry of retainedNavigation) {
-        const result = dispatchRefused(() => entry.action(entry.input));
+        const result = dispatchRefused(
+          () => entry.action(entry.input),
+          () => mcpReads,
+        );
         const current = mountedAction(registry, entry.key);
         assert.ok(current);
         const currentResult = current(entry.input);
@@ -653,13 +662,19 @@ void test("profile settings navigation preserves drafts across model and MCP pre
         await result;
         await currentResult;
       }
-      await dispatchRefused(() => retained.action(retained.input)); // Refuse even before the replacement is painted.
+      await dispatchRefused(
+        () => retained.action(retained.input),
+        () => mcpReads,
+      ); // Refuse even before the replacement is painted.
       assert.equal(mcpReads, beforeReplacement);
       editor.source.invalidate();
       await renderer.user.idle();
       await click("MCP preferences");
       for (const entry of retainedNavigation) {
-        await dispatchRefused(() => entry.action(entry.input));
+        await dispatchRefused(
+          () => entry.action(entry.input),
+          () => mcpReads,
+        );
         const current = mountedAction(registry, entry.key);
         assert.ok(current);
         await current(entry.input);
@@ -909,7 +924,10 @@ void test("profile editor action origins reject replaced owner and delete prompt
     ): Promise<void> {
       late = true;
       try {
-        await dispatchRefused(() => handler(input));
+        await dispatchRefused(
+          () => handler(input),
+          () => [deletions.length, closeReads.length],
+        );
       } finally {
         late = false;
       }

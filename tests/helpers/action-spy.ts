@@ -138,9 +138,15 @@ export function mountedAction(
 /**
  * Dispatches `call` the way a late or foreign caller would. The refusal is either the owner's
  * own check or, once the control left the tree, the root's `react-adapter-disposed` rejection;
- * any other failure propagates.
+ * any other failure propagates. A call that returns normally is only a refusal if it had no
+ * effect, so `effect` must read what the call would have changed (a count or a plain-data
+ * snapshot): it is compared, serialised, before and after.
  */
-export async function dispatchRefused(call: () => void | Promise<void>): Promise<void> {
+export async function dispatchRefused(
+  call: () => void | Promise<void>,
+  effect: () => unknown,
+): Promise<void> {
+  const before = JSON.stringify(effect());
   try {
     await call();
   } catch (error) {
@@ -148,6 +154,7 @@ export async function dispatchRefused(call: () => void | Promise<void>): Promise
       throw error;
     }
   }
+  assert.equal(JSON.stringify(effect()), before, "a refused dispatch must have no effect");
 }
 
 /**

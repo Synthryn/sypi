@@ -581,7 +581,7 @@ void test("workspace model browser fences stale context and holds uncertain draf
     await assert.rejects(heldSelection, /synthetic response lost after destination mutation/u);
     assert.ok((await current.idle()).ok);
     assert.match(renderer.screen.captureText(), /Destination draft outcome unknown/u);
-    await dispatchRefused(staleUse);
+    await dispatchRefused(staleUse, () => [current.rpc.length, current.publications.length]);
     await current.idle();
     assert.equal(
       current.rpc.filter((call) => call.method === "client.profile.authReferences.select").length,
@@ -647,7 +647,11 @@ void test("workspace model browser fences stale context and holds uncertain draf
         );
         changed.workspace.updateSnapshot(next.snapshot, next.frame, undefined, next.stop);
       }
-      for (const { action, input } of retained) await dispatchRefused(() => action(input));
+      for (const { action, input } of retained)
+        await dispatchRefused(
+          () => action(input),
+          () => changed.rpc.length,
+        );
       assert.equal(
         changed.rpc.length,
         count,
@@ -661,7 +665,7 @@ void test("workspace model browser fences stale context and holds uncertain draf
       changed.release();
       await changed.idle();
       assert.ok(changed.renderer.screen.queryByRole("button", { name: "Close" }));
-      await dispatchRefused(staleRefresh);
+      await dispatchRefused(staleRefresh, () => changed.rpc.length);
       await changed.idle();
       assert.equal(changed.rpc.length, count, "stale context must not send or automatically retry");
       assert.equal(changed.renderer.screen.queryByRole("listitem", { name: destinationB }), null);
@@ -674,7 +678,11 @@ void test("workspace model browser fences stale context and holds uncertain draf
         for (const { commandId, action, input } of retained) {
           // The identity-bound Use control of the old context is gone: the root refuses it.
           if (commandId === "models.use") await dispatchStale(() => action(input));
-          else await dispatchRefused(() => action(input));
+          else
+            await dispatchRefused(
+              () => action(input),
+              () => changed.rpc.length,
+            );
           await changed.idle();
         }
         assert.equal(

@@ -362,7 +362,7 @@ void test("workspace admission preview preserves current work and drafts", async
       await current.click("button", "Close");
       assert.doesNotMatch(renderer.screen.captureText(), /Admission preview/u);
       const afterClose = reads.length;
-      await dispatchRefused(stalePreviewAction);
+      await dispatchRefused(stalePreviewAction, () => reads.length);
       await current.idle();
       assert.equal(reads.length, afterClose);
       heldRead.resolve({
@@ -384,7 +384,7 @@ void test("workspace admission preview preserves current work and drafts", async
 
       await current.openByKeyboard();
       assert.equal(reads.length, afterClose, "reopening must not read until Preview is explicit");
-      await dispatchRefused(stalePreviewAction);
+      await dispatchRefused(stalePreviewAction, () => reads.length);
       await current.idle();
       assert.equal(reads.length, afterClose, "a prior view action cannot target the reopened view");
       await current.activateButtonByKeyboard("Preview", "session.admission.preview");
@@ -459,7 +459,7 @@ void test("workspace admission preview fences pending replies on profile, sessio
     workspace.updateSnapshot(personal, initial.frame, undefined, initial.stop);
     await current.idle();
     assert.doesNotMatch(renderer.screen.captureText(), /Admission preview/u);
-    await dispatchRefused(staleProfileAction);
+    await dispatchRefused(staleProfileAction, () => reads.length);
     await current.idle();
     assert.deepEqual(reads, [initial.stop.submissionId]);
     profileRead.resolve({
@@ -493,7 +493,7 @@ void test("workspace admission preview fences pending replies on profile, sessio
     workspace.updateSnapshot(nextSession.snapshot, nextSession.frame, undefined, nextSession.stop);
     await current.idle();
     assert.doesNotMatch(renderer.screen.captureText(), /Admission preview/u);
-    await dispatchRefused(staleSessionAction);
+    await dispatchRefused(staleSessionAction, () => reads.length);
     await current.idle();
     assert.deepEqual(reads, [initial.stop.submissionId, initial.stop.submissionId]);
     sessionRead.resolve({
@@ -516,7 +516,7 @@ void test("workspace admission preview fences pending replies on profile, sessio
     workspace.disconnect();
     await current.idle();
     assert.doesNotMatch(renderer.screen.captureText(), /Admission preview/u);
-    await dispatchRefused(staleDisconnectAction);
+    await dispatchRefused(staleDisconnectAction, () => reads.length);
     await current.idle();
     assert.deepEqual(reads, [
       initial.stop.submissionId,

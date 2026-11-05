@@ -181,7 +181,10 @@ void test(
         nodeId: oldRead,
         inputRoute: "pointer",
       };
-      await dispatchRefused(() => oldRetrieve(stale));
+      await dispatchRefused(
+        () => oldRetrieve(stale),
+        () => reads,
+      );
       await idle();
       assert.equal(
         surface.screen.getByRole("button", { name: "Read selected resource" }).node?.state.disabled,
@@ -325,13 +328,15 @@ void test(
       identity = { ...identity, profileId: "replacement-profile", generation: 2 };
       active.invalidate();
       await idle();
-      await dispatchRefused(() =>
-        oldConsent({
-          commandId: allowCommand,
-          actionId: "old-consent",
-          nodeId: allow,
-          inputRoute: "pointer",
-        }),
+      await dispatchRefused(
+        () =>
+          oldConsent({
+            commandId: allowCommand,
+            actionId: "old-consent",
+            nodeId: allow,
+            inputRoute: "pointer",
+          }),
+        () => reads,
       );
       await idle();
       assert.equal(reads, 0);

@@ -14,8 +14,8 @@ import { describeScope } from "./scope-text.ts";
 
 /** Only runtime-issued selectors are selectable; controls retain their displayed revision. */
 export interface ConsentControlsOptions<T> {
-  /** Prefix of the per-button command ids; each button owns `${commandId}:${generation}:${commandSegment(key)}`. */
-  readonly commandId?: string;
+  /** Prefix of the per-button command ids; unique per approval view so no view serves another's ids. */
+  readonly commandId: string;
   /** Refuses every consent button while false; defaults to always allowed. */
   allowed?(): boolean;
   load(target: T): Promise<ApprovalOffers>;
@@ -23,7 +23,7 @@ export interface ConsentControlsOptions<T> {
   invalidate(): void;
 }
 export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
-  const commandId = options.commandId ?? "consent.activate";
+  const commandId = options.commandId;
   let identity = "";
   let target: T | null = null;
   let displayed: ApprovalOffers | null = null;
@@ -69,7 +69,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
   ) {
     const id = controlId(key);
     const captured = generation;
-    const command = `${commandId}:${generation}:${commandSegment(key)}`;
+    const command = `${commandId}:${commandSegment(identity)}:${generation}:${commandSegment(key)}`;
     handlers.set(command, async () => {
       if (disabled || pending || captured !== generation || options.allowed?.() === false) return;
       await action();

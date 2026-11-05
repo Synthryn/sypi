@@ -401,7 +401,7 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
       const before = current.text();
       for (const [id, action] of stale) {
         assert.equal(current.registry.getHandler(id), undefined);
-        await dispatchRefused(action);
+        await dispatchRefused(action, () => current.text());
       }
       await current.idle();
       assert.equal(current.text(), before);
@@ -424,7 +424,7 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
     const before = current.text();
     for (const [id, action] of stale) {
       assert.equal(current.registry.getHandler(id), undefined);
-      await dispatchRefused(action);
+      await dispatchRefused(action, () => current.text());
     }
     await current.idle();
     assert.equal(current.text(), before);

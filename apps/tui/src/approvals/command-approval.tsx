@@ -66,7 +66,7 @@ export interface CommandApprovalViewActions {
   deny(target: CommandApprovalDecisionTarget): void | Promise<void>;
   selectMode(mode: CommandApprovalMode): void | Promise<void>;
   revokeGrant(id: string): void | Promise<void>;
-  readonly consent?: ConsentControlsOptions<CommandApprovalDecisionTarget>;
+  readonly consent?: Omit<ConsentControlsOptions<CommandApprovalDecisionTarget>, "commandId">;
 }
 
 export interface CommandApprovalViewUpdateOptions {
@@ -284,6 +284,7 @@ export function createCommandApprovalView(
   const consent = actions.consent
     ? createConsentControls({
         ...actions.consent,
+        commandId: "consent.command",
         // The consent's own state changes (offers loaded, selection) must repaint this view.
         invalidate: () => {
           actions.consent?.invalidate();

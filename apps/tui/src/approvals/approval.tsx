@@ -84,7 +84,7 @@ export function createFileApprovalView(
   actions: {
     readonly approve: (approval: PrivateRuntimeApproval) => void;
     readonly deny: (approval: PrivateRuntimeApproval) => void;
-    readonly consent?: ConsentControlsOptions<PrivateRuntimeApproval>;
+    readonly consent?: Omit<ConsentControlsOptions<PrivateRuntimeApproval>, "commandId">;
   },
 ) {
   let state = initial;
@@ -108,7 +108,9 @@ export function createFileApprovalView(
     readonly columnDelta: number;
     readonly rowDelta: number;
   } | null = null;
-  const consent = actions.consent ? createConsentControls(actions.consent) : null;
+  const consent = actions.consent
+    ? createConsentControls({ ...actions.consent, commandId: "consent.file" })
+    : null;
   // Decision buttons are re-keyed per approval generation so a stale press cannot decide.
   function ensureDecisionIds(): void {
     if (decisionButtonIds?.generation === approvalGeneration) return;

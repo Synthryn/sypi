@@ -500,7 +500,10 @@ for (const mode of ["full", "minimal"] as const) {
       const retained = f.retainedOnce[0];
       const context = f.delayed[0];
       assert.ok(retained && context);
-      await dispatchRefused(() => retained(context));
+      await dispatchRefused(
+        () => retained(context),
+        () => f.choices,
+      );
       assert.deepEqual(f.choices, []);
       await f.click("Decline");
       assert.deepEqual(f.choices, ["decline"]);
@@ -518,7 +521,10 @@ for (const mode of ["full", "minimal"] as const) {
       assert.deepEqual(f.choices, ["once"]);
       assert.equal(f.renderer.screen.queryByRole("dialog", { name: "Context compaction" }), null);
       assert.match(f.renderer.screen.captureText(), /declined/u);
-      await dispatchRefused(() => retainedOnce());
+      await dispatchRefused(
+        () => retainedOnce(),
+        () => f.choices,
+      );
       assert.deepEqual(f.choices, ["once"]);
     } finally {
       f.renderer.dispose();

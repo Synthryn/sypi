@@ -135,7 +135,10 @@ void test("scoped profile search never queries unavailable categories or stale d
     assert.equal(selections.at(-1), "profile-11");
 
     await click("button", "Search");
-    await dispatchRefused(nextAction);
+    await dispatchRefused(
+      nextAction,
+      () => renderer.screen.getByRole("list", { name: "Global search results" }).node?.value,
+    );
     await renderer.user.idle();
     assert.equal(
       renderer.screen.getByRole("list", { name: "Global search results" }).node?.value,
@@ -154,30 +157,30 @@ void test("scoped profile search never queries unavailable categories or stale d
     await click("button", "@profiles");
     const removed = retainedResult();
     profiles = profiles.filter((profile) => profile.id !== "profile-0");
-    await dispatchRefused(removed);
+    await dispatchRefused(removed, () => [selections.length, draft.snapshot.value]);
     assert.equal(selections.length, selectedCount);
 
     const generationStale = retainedResult();
     context = { ...context, uiGeneration: "generation-2" };
-    await dispatchRefused(generationStale);
+    await dispatchRefused(generationStale, () => [selections.length, draft.snapshot.value]);
     search.updateContext();
     await renderer.user.idle();
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
     await click("button", "Search");
     const closed = retainedResult();
     await click("button", "Close search");
-    await dispatchRefused(closed);
+    await dispatchRefused(closed, () => [selections.length, draft.snapshot.value]);
     await click("button", "Search");
     const disconnected = retainedResult();
     context = { ...context, connected: false };
-    await dispatchRefused(disconnected);
+    await dispatchRefused(disconnected, () => [selections.length, draft.snapshot.value]);
     search.updateContext();
     await renderer.user.idle();
     context = { ...context, connected: true, connectionId: "connection-2" };
     await click("button", "Search");
     const profileStale = retainedResult();
     context = { ...context, profileId: "profile-2" };
-    await dispatchRefused(profileStale);
+    await dispatchRefused(profileStale, () => [selections.length, draft.snapshot.value]);
     search.updateContext();
     await renderer.user.idle();
     await click("button", "Search");
@@ -190,7 +193,7 @@ void test("scoped profile search never queries unavailable categories or stale d
     await click("button", "Search");
     const disposed = retainedResult();
     search.dispose();
-    await dispatchRefused(disposed);
+    await dispatchRefused(disposed, () => [selections.length, draft.snapshot.value]);
     assert.equal(selections.length, selectedCount);
     assert.equal(draft.snapshot.value, "keep my draft");
   } finally {
@@ -270,12 +273,12 @@ void test("navigation command search is lazy and rejects replaced or unavailable
     navigate = () => {
       selected.push("replacement");
     };
-    await dispatchRefused(replaced);
+    await dispatchRefused(replaced, () => selected);
     await renderer.user.idle();
     assert.deepEqual(selected, []);
     const disabled = retained();
     available = false;
-    await dispatchRefused(disabled);
+    await dispatchRefused(disabled, () => selected);
     await renderer.user.idle();
     assert.match(renderer.screen.captureText(), /No matching available commands/u);
     assert.deepEqual(selected, []);
@@ -292,12 +295,12 @@ void test("navigation command search is lazy and rejects replaced or unavailable
     await click("button", "@commands");
     const closed = retained();
     await click("button", "Close search");
-    await dispatchRefused(closed);
+    await dispatchRefused(closed, () => selected);
     await click("button", "Search");
     await click("button", "@commands");
     const stale = retained();
     context = { ...context, uiGeneration: "2" };
-    await dispatchRefused(stale);
+    await dispatchRefused(stale, () => selected);
     search.updateContext();
     await renderer.user.idle();
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
@@ -387,12 +390,12 @@ void test("scoped settings search selects only current available metadata", asyn
     navigate = () => {
       selected.push("replacement");
     };
-    await dispatchRefused(replaced);
+    await dispatchRefused(replaced, () => selected);
     await renderer.user.idle();
     assert.deepEqual(selected, ["original"]);
     const unavailable = retained();
     available = false;
-    await dispatchRefused(unavailable);
+    await dispatchRefused(unavailable, () => selected);
     await renderer.user.idle();
     assert.equal(renderer.screen.queryByRole("listitem", { name: "Spacing" }), null);
     assert.match(renderer.screen.captureText(), /No matching available settings/u);
@@ -406,7 +409,7 @@ void test("scoped settings search selects only current available metadata", asyn
     await click("button", "@settings");
     const stale = retained();
     context = { ...context, uiGeneration: "2" };
-    await dispatchRefused(stale);
+    await dispatchRefused(stale, () => selected);
     search.updateContext();
     await renderer.user.idle();
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
@@ -505,14 +508,14 @@ void test("captured search selects original assistant output without replay", as
     assert.equal(renderer.native.acknowledgement.accepted, true);
     const replaced = await findCaptured();
     entries = Object.freeze([...entries]);
-    await dispatchRefused(replaced);
+    await dispatchRefused(replaced, () => selected.length);
     await renderer.user.idle();
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
     assert.deepEqual(selected, []);
 
     const disconnected = await findCaptured();
     context = { ...context, connected: false };
-    await dispatchRefused(disconnected);
+    await dispatchRefused(disconnected, () => selected.length);
     search.updateContext();
     await renderer.user.idle();
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
@@ -523,7 +526,7 @@ void test("captured search selects original assistant output without replay", as
     const capturedInput = entries;
     const beforeSelectProfiles = profileReads;
     await click("listitem", "Captured entry 3");
-    await dispatchRefused(closed);
+    await dispatchRefused(closed, () => selected.length);
     assert.equal(selected.length, 1);
     assert.strictEqual(selected[0], original);
     assert.strictEqual(entries, capturedInput);

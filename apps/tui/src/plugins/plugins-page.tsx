@@ -6,7 +6,12 @@ import { Button, Dialog, Input, RichText, ScrollArea, Stack, Text } from "@sytui
 import type { UIActionContext } from "sytui";
 import { TextInputController, createActionBinding } from "sytui/ui";
 import { createReactView, type ReactView } from "../presentation/react-bridge.tsx";
-import { OwnActions, boundCommand, resolveBound } from "../presentation/owned-actions.tsx";
+import {
+  OwnActions,
+  boundCommand,
+  resolveBound,
+  trackGeneration,
+} from "../presentation/owned-actions.tsx";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
 import type {
   InstalledPlugins,
@@ -106,16 +111,15 @@ export function createPluginsPage(options: {
   let disposed = false;
   let epoch = 0;
   // The packages and review the controls act on; a new one changes every command id, so a
-  // handler kept for the previous one is refused.
-  let ownedTarget: readonly unknown[] = [];
-  let ownedGeneration = 0;
+  // handler kept for the previous one is refused. Read at dispatch, so it is never behind the state.
+  const liveGeneration = trackGeneration(() => [installed, review, selected]);
   let offset = 0;
   const actions: Record<string, Action> = {};
   const available = () => !disposed && options.connected();
   /** `fixed` commands are authored by a binding, not per generation. */
   function bind(command: string, callback: Action, fixed = false): void {
-    const expected = fixed ? command : boundCommand(command, ownedGeneration);
     actions[command] = (context) => {
+      const expected = fixed ? command : boundCommand(command, liveGeneration());
       if (!context || !available() || context.commandId !== expected) return;
       return callback(context);
     };
@@ -133,7 +137,7 @@ export function createPluginsPage(options: {
         key={identity}
         id={id(identity)}
         className="w-full"
-        commandId={boundCommand(command, ownedGeneration)}
+        commandId={boundCommand(command, liveGeneration())}
         label={label}
         disabled={disabled || !available()}
         style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
@@ -213,14 +217,7 @@ export function createPluginsPage(options: {
     controllers: { path, destinationId, destinationUrl, credentialReference },
     render: (_state, context) => {
       const columns = context.viewport.columns;
-      if (
-        ownedTarget[0] !== installed ||
-        ownedTarget[1] !== review ||
-        ownedTarget[2] !== selected
-      ) {
-        ownedTarget = [installed, review, selected];
-        ownedGeneration++;
-      }
+      const ownedGeneration = liveGeneration();
       const item = browsing ? undefined : installed?.packages[selected];
       const displayedReview = review;
       const binding = review?.binding ?? item?.binding;
@@ -837,7 +834,7 @@ export function createPluginsPage(options: {
           true,
         );
       }
-      return <OwnActions resolve={resolveBound(actions, ownedGeneration)}>{rendered}</OwnActions>;
+      return <OwnActions resolve={resolveBound(actions, liveGeneration)}>{rendered}</OwnActions>;
     },
   });
   let observedPath = path.snapshot.value;

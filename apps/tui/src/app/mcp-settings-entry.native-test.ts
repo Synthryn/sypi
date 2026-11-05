@@ -645,7 +645,7 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
         const calls = current.rpc.length;
         const settings = current.effective();
         for (const { commandId, action } of retainedActions) {
-          await dispatchRefused(action);
+          await dispatchRefused(action, () => [current.rpc.length, current.effective()]);
           await current.idle();
           assert.equal(
             current.rpc.length,
@@ -676,8 +676,8 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
       // The new owner's prompt-command mappings may load once; stale controls issue nothing.
       const afterTransition = current.rpc.length;
       assert.ok(afterTransition - beforeTransition <= 1);
-      await dispatchRefused(staleRefresh);
-      await dispatchRefused(staleClose);
+      await dispatchRefused(staleRefresh, () => current.rpc.length);
+      await dispatchRefused(staleClose, () => current.rpc.length);
       await current.idle();
       assert.equal(current.rpc.length, afterTransition);
       assert.equal(
@@ -755,9 +755,9 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
     // Reopening may reload prompt-command mappings once; stale controls must issue nothing more.
     await current.idle();
     const afterReopen = current.rpc.length;
-    await dispatchRefused(staleSave);
-    await dispatchRefused(staleClose);
-    await dispatchRefused(staleRefresh);
+    await dispatchRefused(staleSave, () => current.rpc.length);
+    await dispatchRefused(staleClose, () => current.rpc.length);
+    await dispatchRefused(staleRefresh, () => current.rpc.length);
     await current.idle();
     assert.equal(current.rpc.length, afterReopen);
     assert.ok(current.renderer.screen.queryByRole("dialog", { name: "MCP preferences" }));
@@ -781,7 +781,11 @@ void test("workspace MCP preferences fence stale identity and pending replies", 
     const retained = current.retain("mcp.refresh");
     const count = current.rpc.length;
     current.dispose();
-    await dispatchRefused(retained);
+    await dispatchRefused(retained, () => [
+      current.rpc.length,
+      current.publications.length,
+      current.sends.length,
+    ]);
     assert.equal(current.rpc.length, count);
     assert.deepEqual(current.publications, []);
     assert.deepEqual(current.sends, []);

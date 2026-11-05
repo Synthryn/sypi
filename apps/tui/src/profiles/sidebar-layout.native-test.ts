@@ -1008,7 +1008,14 @@ void test("sidebar keyboard pointer and stale profile outcomes remain generation
       await f.renderer.user.idle();
       const nextGuard = f.peer.getProfileEditorState?.("other")?.guard;
       const focus = f.renderer.screen.queryFocused();
-      await dispatchRefused(() => stale.action(stale.input));
+      await dispatchRefused(
+        () => stale.action(stale.input),
+        () => [
+          f.peer.getProfileEditorState?.("other")?.guard,
+          f.catalog.getDraftName("editor", "other"),
+          f.catalog.getDraftName("editor", "layout"),
+        ],
+      );
       assert.deepEqual(f.peer.getProfileEditorState?.("other")?.guard, nextGuard);
       assert.equal(f.peer.getProfileEditorState?.("other")?.nameChanged, false);
       assert.equal(f.catalog.getDraftName("editor", "other"), "Other");

@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { Button, Dialog, Panel, RichText, Stack, Text, type UIActionContext } from "@sytui/react";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction } from "../presentation/owned-actions.tsx";
+import { OwnedAction, boundCommand } from "../presentation/owned-actions.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { UsageReadback } from "../../../../packages/runtime/src/usage/reported.ts";
@@ -119,7 +119,7 @@ export function createSavedUsageView(
           <Button
             id={id}
             label={label}
-            commandId={`savedUsage.${action}`}
+            commandId={boundCommand(`savedUsage.${action}`, generation)}
             disabled={disabled}
             variant={
               action === "refresh" ? "primary" : action === "inspect" ? "secondary" : "ghost"
@@ -185,8 +185,8 @@ export function createSavedUsageView(
         <>
           {Object.entries(actions).map(([commandId, handler]) => (
             <OwnedAction
-              key={`${generation}:${commandId}`}
-              commandId={commandId}
+              key={commandId}
+              commandId={boundCommand(commandId, generation)}
               onAction={async (input) => {
                 try {
                   await handler(input);
@@ -206,7 +206,7 @@ export function createSavedUsageView(
             dismissible
             closeOnEscape
             closeOnOutsideClick={false}
-            closeCommandId="savedUsage.close"
+            closeCommandId={boundCommand("savedUsage.close", generation)}
             close={null}
             className={compact ? "col gap-0 bg-surface" : "col gap-1 bg-surface"}
           >
@@ -357,11 +357,7 @@ export function createSavedUsageView(
     return (
       !disposed &&
       context.open &&
-      input.commandId === `savedUsage.${action}` &&
-      // Only this instance's own controls (as of the current selection) may drive it.
-      (input.nodeId === "" ||
-        input.nodeId === dialogId ||
-        [...nodes.values()].includes(input.nodeId)) &&
+      input.commandId === boundCommand(`savedUsage.${action}`, generation) &&
       (input.inputRoute === "keyboard" || input.inputRoute === "pointer")
     );
   }

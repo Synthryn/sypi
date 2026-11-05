@@ -48,6 +48,7 @@ export function createPluginApprovalView(
     },
   });
   const consent = createConsentControls<PluginApproval>({
+    commandId: "consent.plugin",
     load: (approval) => peer.getPluginApprovalOffers(approval),
     decide: async (approval, decision, choice) => {
       try {

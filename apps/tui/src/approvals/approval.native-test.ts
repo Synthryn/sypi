@@ -5,7 +5,7 @@ import type { NativeFrameCell } from "@sytui/host-node";
 import { Panel } from "@sytui/react";
 import { jsx } from "@sytui/react/jsx-runtime";
 import type { testRender } from "@sytui/testing";
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import type { UIActionContext, UIActionHandler } from "sytui";
 import {
   baseCommandId,
@@ -13,6 +13,7 @@ import {
   mountNode,
   mountView,
   mountedAction,
+  liveCommandIds,
   type ActionObserver,
 } from "../../../../tests/helpers/action-spy.ts";
 import { renderNode, renderView } from "../../../../tests/helpers/react-view.ts";
@@ -22,6 +23,9 @@ import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/se
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { prepareFullPresentation } from "../presentation/select.ts";
 import { createFileApprovalView } from "./approval.tsx";
+import { createMcpApprovalView } from "./mcp-approval.tsx";
+import type { McpApproval } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { GrantSelector } from "../../../../packages/runtime/src/permissions/grants.ts";
 await prepareFullPresentation();
 
 type TestRenderer = ReturnType<typeof testRender>;
@@ -1198,7 +1202,10 @@ void test("file approval keeps exact disclosure and decisions in a tiny allocati
     };
     view.update({ approval: revised, status: unknownStatus, pendingDecision: false });
     assert.ok((await renderer.user.idle()).ok);
-    await dispatchRefused(() => staleApprove(staleContext));
+    await dispatchRefused(
+      () => staleApprove(staleContext),
+      () => decisions,
+    );
     assert.deepEqual(decisions, [], "a replaced disclosure must reject its old native context");
     captureOnly = false;
     assertAction(
@@ -1220,7 +1227,10 @@ void test("file approval keeps exact disclosure and decisions in a tiny allocati
     assert.ok(pendingContext);
     const pendingApprove = latestApprove;
     assert.ok(pendingApprove);
-    await dispatchRefused(() => pendingApprove(pendingContext));
+    await dispatchRefused(
+      () => pendingApprove(pendingContext),
+      () => decisions,
+    );
     assert.deepEqual(decisions, [{ decision: "approve", target: revised }]);
     view.update({ approval: revised, status: unknownStatus, pendingDecision: false });
     assert.ok((await renderer.user.idle()).ok);
@@ -1436,7 +1446,10 @@ void test("file approval decisions reject replaced request contexts", async () =
     assert.deepEqual(workspace.getPendingApproval(), approvalB);
     const staleHandler = staleApprove;
     assert.ok(staleHandler);
-    await dispatchRefused(() => staleHandler(staleContext));
+    await dispatchRefused(
+      () => staleHandler(staleContext),
+      () => peerDecisions.length,
+    );
     // A program, not a person, cannot decide even at the current owner.
     await mountedAction(
       registry,
@@ -1548,7 +1561,10 @@ void test("file approval decisions reject replaced request contexts", async () =
     );
     assert.ok(unknownClick.ok);
     assert.equal(unknownClick.value.command, null);
-    await dispatchRefused(() => retainedDeny()(keyboardContext));
+    await dispatchRefused(
+      () => retainedDeny()(keyboardContext),
+      () => peerDecisions.length,
+    );
     assert.equal(peerDecisions.length, 3);
 
     workspace.updateSnapshot(initialSnapshot, snapshotFrame, changedB, undefined);
@@ -1567,7 +1583,10 @@ void test("file approval decisions reject replaced request contexts", async () =
     assert.equal(workspace.getPendingApproval(), null);
 
     workspace.dispose();
-    await dispatchRefused(() => retainedDeny()(keyboardContext));
+    await dispatchRefused(
+      () => retainedDeny()(keyboardContext),
+      () => peerDecisions.length,
+    );
     assert.equal(peerDecisions.length, 4);
     assert.deepEqual(resyncReasons, ["file-approval-decision-outcome-unknown"]);
   } finally {
@@ -1642,7 +1661,7 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
     view.source,
     { viewport: { columns: 32, rows: 8 } },
     (commandId, handler) =>
-      !commandId.startsWith("consent.activate:")
+      !commandId.startsWith("consent.file:")
         ? handler
         : async (context) => {
             if (hold) {
@@ -1667,7 +1686,7 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
     assert.ok(heldClick.ok);
     assert.equal(heldClick.value.pointer?.activated, true);
     assert.ok(retainedContext);
-    assert.match(retainedContext.commandId, /^consent\.activate:/u);
+    assert.match(retainedContext.commandId, /^consent\.file:/u);
     hold = false;
     state.approval = {
       ...state.approval,
@@ -1679,7 +1698,10 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
     const lateContext = retainedContext;
     const lateActivate = retainedActivate;
     assert.ok(lateContext && lateActivate);
-    await dispatchRefused(() => lateActivate(lateContext));
+    await dispatchRefused(
+      () => lateActivate(lateContext),
+      () => decisions,
+    );
     assert.deepEqual(decisions, []);
     assert.ok(
       renderer.screen.getByRole("button", {
@@ -1695,6 +1717,139 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
   } finally {
     renderer.dispose();
     view.dispose();
+  }
+});
+
+const offers = (approvalId: string, selector: GrantSelector) => ({
+  approvalId,
+  profileId: "original",
+  workspaceId: "workspace",
+  incarnation: "i",
+  epoch: 0,
+  revision: "risk1",
+  defaultOfferId: "local",
+  persistentUnavailableReason: null,
+  offers: [
+    {
+      id: "local",
+      selector,
+      scope: { kind: "workspace" as const, workspaceId: "workspace" },
+      highRisk: false,
+      risk: "Scoped risk",
+    },
+  ],
+});
+void test("a file approval's consent handler cannot decide an MCP approval after the surface swaps", async () => {
+  const fileState = {
+    approval: {
+      approvalId: "file-approval",
+      approvalBinding: "binding",
+      operation: "read" as const,
+      grantId: "grant",
+      execution: { profileId: "original", runId: "run", generation: "g", configRevision: "c" },
+      path: "src/note",
+      resourcePath: "/workspace/src/note",
+      expectedRevision: "r",
+      replacementDigest: "",
+      replacement: "",
+    },
+    status: "",
+    pendingDecision: false,
+  };
+  const fileDecisions: unknown[] = [];
+  const mcpDecisions: unknown[] = [];
+  const fileView = createFileApprovalView(fileState, {
+    approve: () => assert.fail("not approved"),
+    deny: () => assert.fail("not denied"),
+    consent: {
+      load: async (target) =>
+        offers(target.approvalId, {
+          family: "file",
+          operations: ["read"],
+          resource: { kind: "exact", path: "src/note" },
+        }),
+      decide: async (...args) => {
+        fileDecisions.push(args);
+      },
+      invalidate: () => fileView.update(fileState),
+    },
+  });
+  const mcpSelector = {
+    family: "mcp" as const,
+    serverIdentity: "server",
+    tool: "tool",
+    schemaBinding: "schema",
+    argumentsDigest: "digest",
+  };
+  const mcpApproval = {
+    approvalId: "mcp-approval",
+    binding: "binding",
+    execution: { profileId: "original", runId: "run", generation: "g", configRevision: "c" },
+    tool: "tool",
+    arguments: {},
+    selector: mcpSelector,
+  } as McpApproval;
+  const mcpView = createMcpApprovalView(
+    {
+      getMcpApprovalOffers: async (target) => offers(target.approvalId, mcpSelector),
+      decideMcpApproval: async (...args) => {
+        mcpDecisions.push(args);
+      },
+    },
+    () => {},
+  );
+  mcpView.update(mcpApproval);
+  let surface!: (next: "file" | "mcp") => void;
+  function Surface() {
+    const [shown, setShown] = useState<"file" | "mcp">("file");
+    surface = setShown;
+    const View = shown === "file" ? fileView.source.Component : mcpView.source.Component;
+    return createElement(View, {});
+  }
+  let retainedContext: UIActionContext | undefined;
+  const { renderer, registry } = mountNode(
+    createElement(Surface),
+    { viewport: { columns: 60, rows: 24 } },
+    (commandId, handler) =>
+      !commandId.startsWith("consent.file:")
+        ? handler
+        : (context) => {
+            retainedContext = context;
+            return handler(context);
+          },
+  );
+  try {
+    await renderer.user.idle();
+    const consentClick = await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Allow Once — this operation only" }),
+    );
+    assert.ok(consentClick.ok);
+    assert.equal(fileDecisions.length, 1);
+    const fileId = retainedContext?.commandId;
+    assert.match(fileId ?? "", /^consent\.file:/u);
+
+    surface("mcp");
+    await renderer.user.idle();
+    assert.ok(fileId && registry.getHandler(fileId) === undefined, "the swap releases the id");
+    const mcpIds = liveCommandIds(registry).filter((id) => id.startsWith("consent."));
+    assert.ok(mcpIds.length > 0);
+    for (const id of mcpIds) assert.match(id, /^consent\.mcp:/u);
+    assert.ok(retainedContext);
+    const stale = retainedContext;
+    await assert.rejects(
+      async () => {
+        const handler = registry.getHandler(stale.commandId);
+        if (!handler) throw Object.assign(new Error("refused"), { code: "react-adapter-disposed" });
+        await handler(stale);
+      },
+      { code: "react-adapter-disposed" },
+    );
+    assert.deepEqual(mcpDecisions, [], "the file press must not decide the MCP approval");
+    assert.equal(fileDecisions.length, 1);
+  } finally {
+    renderer.dispose();
+    fileView.dispose();
+    mcpView.dispose();
   }
 });
 

@@ -225,7 +225,12 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
 
           // A disabled control registers no handler, so a late caller holds the one it captured
           // while the control was live; the owner must refuse it after the loss.
-          for (const late of [...lateActions, lateSubmit]) await dispatchRefused(late);
+          for (const late of [...lateActions, lateSubmit])
+            await dispatchRefused(late, () => [
+              openPrivateProfileStore({ stateDirectory, workspaceDirectory }).listProfiles(),
+              readFileSync(file, "utf8"),
+              provider.requests(),
+            ]);
 
           const profilesAfterLoss = openPrivateProfileStore({
             stateDirectory,
@@ -407,7 +412,7 @@ async function runTargetedControls(decide: boolean): Promise<void> {
     let workspace: PrivateNativeWorkspace | undefined;
     let renderer: ReturnType<typeof testRender> | undefined;
     const replayable = new Set([
-      "consent.activate",
+      "consent.file",
       "approval.approve",
       "approval.deny",
       "workspace.stop",
@@ -756,8 +761,7 @@ async function runTargetedControls(decide: boolean): Promise<void> {
       assert.equal(
         replays.filter(
           (replay) =>
-            replay.commandId.startsWith("consent.activate") &&
-            replay.context.inputRoute === "pointer",
+            replay.commandId.startsWith("consent.file:") && replay.context.inputRoute === "pointer",
         ).length,
         decide ? 1 : 0,
       );
@@ -813,7 +817,11 @@ async function runTargetedControls(decide: boolean): Promise<void> {
 
       const methodsBeforeStaleActions = [...workspaceMethods];
       const effectsBeforeStaleActions = [...effects];
-      for (const { handler, context } of replays) await dispatchRefused(() => handler(context));
+      for (const { handler, context } of replays)
+        await dispatchRefused(
+          () => handler(context),
+          () => [workspaceMethods, postLossRequests, effects],
+        );
       assert.deepEqual(workspaceMethods, methodsBeforeStaleActions);
       assert.deepEqual(postLossRequests, []);
       // The decision pressed while connected reached the runtime; nothing after the loss may.

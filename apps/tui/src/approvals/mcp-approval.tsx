@@ -48,6 +48,7 @@ export function createMcpApprovalView(
     },
   });
   const consent = createConsentControls<McpApproval>({
+    commandId: "consent.mcp",
     load: (approval) => peer.getMcpApprovalOffers(approval),
     decide: async (approval, decision, choice) => {
       try {

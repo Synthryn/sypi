@@ -1749,7 +1749,10 @@ void test("session library names pins and archives recorded sessions without rep
         mounted.renderer.screen.queryByRole("button", { name: "Use current revision" }) !== null,
       "conflict readback",
     );
-    await dispatchRefused(() => staleSave(stale));
+    await dispatchRefused(
+      () => staleSave(stale),
+      () => writes,
+    );
     assert.equal(writes, 0);
     assert.equal(
       (await journal.getSessionMetadata(collection, target.identity))?.title,
