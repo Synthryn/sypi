@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createStateSource } from "../presentation/state-source.ts";
-import { Stack } from "sytui/ui";
+import { Stack } from "@sytui/react";
 import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode, renderView } from "../../../../tests/helpers/react-view.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { createRuntimeClientShell, type RuntimeClientSnapshot } from "../shell/shell.tsx";
@@ -83,25 +84,15 @@ for (const mode of ["full", "minimal"] as const) {
     shell.setOriginalOpener((entry) => {
       void view.show(entry);
     });
-    const source = createStateSource({
-      initialState: null,
-      render: (_state, context) =>
-        Stack({
-          direction: "column",
-          children: [
-            shell.source.render(shell.source.getSnapshot(), context),
-            view.source.render(view.source.getSnapshot(), context),
-          ],
-        }),
-    });
-    const unsub = [
-      shell.source.subscribe(() => source.invalidate()),
-      view.source.subscribe(() => source.invalidate()),
-    ];
-    const renderer = testRender(source, {
-      viewport: { columns: 100, rows: 32 },
-      actions: { ...shell.actions, ...view.actions },
-    });
+    const renderer = renderNode(
+      createElement(
+        Stack,
+        { direction: "column" },
+        createElement(shell.source.Component, { key: "shell" }),
+        createElement(view.source.Component, { key: "view" }),
+      ),
+      { viewport: { columns: 100, rows: 32 } },
+    );
     async function activate(name: string, keyboard = false) {
       const target = renderer.screen.getByRole("button", { name });
       if (keyboard) {
@@ -143,15 +134,13 @@ for (const mode of ["full", "minimal"] as const) {
       assert.match(renderer.screen.captureText(), /Original unavailable/u);
       assert.doesNotMatch(renderer.screen.captureText(), /empty/u);
       owner = undefined;
-      source.invalidate();
+      view.source.invalidate();
       await renderer.user.idle();
       assert.equal(renderer.screen.queryByRole("dialog", { name: "Tool result" }), null);
     } finally {
       assert.equal(renderer.dispose().ok, true);
-      unsub.forEach((fn) => fn());
-      source.dispose();
       view.dispose();
-      shell.source.dispose();
+      shell.dispose();
     }
   });
 }
@@ -182,10 +171,7 @@ void test("truncated original previews stay explicit and range retrieval reconst
     () => "work",
     "composer",
   );
-  const renderer = testRender(view.source, {
-    viewport: { columns: 80, rows: 24 },
-    actions: view.actions,
-  });
+  const renderer = renderView(view.source, { viewport: { columns: 80, rows: 24 } });
   const partial = createResultView(
     {
       async getSessionOriginal() {
@@ -195,10 +181,7 @@ void test("truncated original previews stay explicit and range retrieval reconst
     () => "work",
     "composer",
   );
-  const preview = testRender(partial.source, {
-    viewport: { columns: 80, rows: 24 },
-    actions: partial.actions,
-  });
+  const preview = renderView(partial.source, { viewport: { columns: 80, rows: 24 } });
   try {
     await view.show(entry);
     await renderer.user.idle();
@@ -243,10 +226,7 @@ void test("credential-bearing edits are protected in the stored original and nat
     () => "work",
     "composer",
   );
-  const renderer = testRender(view.source, {
-    viewport: { columns: 100, rows: 32 },
-    actions: view.actions,
-  });
+  const renderer = renderView(view.source, { viewport: { columns: 100, rows: 32 } });
   try {
     await journal.admit({ scope, payload: { text: "remove credential" } });
     const tools = await createManagedFileTools({
@@ -316,10 +296,7 @@ void test("native transcript distinguishes unknown tool outcomes from confirmed 
     undefined,
     "minimal",
   );
-  const renderer = testRender(shell.source, {
-    viewport: { columns: 100, rows: 32 },
-    actions: shell.actions,
-  });
+  const renderer = renderView(shell.source, { viewport: { columns: 100, rows: 32 } });
   try {
     await renderer.user.idle();
     const screen = renderer.screen.captureText();
@@ -328,7 +305,7 @@ void test("native transcript distinguishes unknown tool outcomes from confirmed 
     assert.doesNotMatch(screen, /unknown-tool · failed/u);
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    shell.source.dispose();
+    shell.dispose();
   }
 });
 
@@ -365,25 +342,15 @@ async function readableDiff(columns: number, longContent = `${"x".repeat(180)} r
       );
     },
   );
-  const source = createStateSource({
-    initialState: null,
-    render: (_state, context) =>
-      Stack({
-        direction: "column",
-        children: [
-          shell.source.render(shell.source.getSnapshot(), context),
-          view.source.render(view.source.getSnapshot(), context),
-        ],
-      }),
-  });
-  const unsub = [
-    shell.source.subscribe(() => source.invalidate()),
-    view.source.subscribe(() => source.invalidate()),
-  ];
-  const renderer = testRender(source, {
-    viewport: { columns, rows: 36 },
-    actions: { ...shell.actions, ...view.actions },
-  });
+  const renderer = renderNode(
+    createElement(
+      Stack,
+      { direction: "column" },
+      createElement(shell.source.Component, { key: "shell" }),
+      createElement(view.source.Component, { key: "view" }),
+    ),
+    { viewport: { columns, rows: 36 } },
+  );
   const entry = snapshot().transcript[0];
   assert.ok(entry);
   await view.show(entry);
@@ -403,10 +370,8 @@ async function readableDiff(columns: number, longContent = `${"x".repeat(180)} r
     shell,
     dispose() {
       assert.equal(renderer.dispose().ok, true);
-      unsub.forEach((off) => off());
-      source.dispose();
       view.dispose();
-      shell.source.dispose();
+      shell.dispose();
     },
   };
 }

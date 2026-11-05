@@ -4,8 +4,8 @@ import { testRender } from "@sytui/testing";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { createRuntimeClientShell, type RuntimeClientSnapshot } from "./shell.tsx";
-import { Button, createRoot, NativeSource, useRenderContext } from "@sytui/react";
-import { resolveRootSource } from "../presentation/react-bridge.tsx";
+import { Button, createRoot, useRenderContext } from "@sytui/react";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { createElement, StrictMode } from "react";
 import { TextInputController } from "sytui/ui";
 import { createMinimalComposer } from "../composer/minimal-composer.tsx";
@@ -104,10 +104,7 @@ void test(
       undefined,
       "minimal",
     );
-    const renderer = testRender(shell.source, {
-      viewport: { columns: 80, rows: 24 },
-      actions: shell.actions,
-    });
+    const renderer = renderView(shell.source, { viewport: { columns: 80, rows: 24 } });
     try {
       assertMinimal(renderer, 24);
       assert.equal(
@@ -154,10 +151,7 @@ void test(
   { timeout: 60_000 },
   async () => {
     const full = createRuntimeClientShell(snapshot(), async () => {});
-    const control = testRender(full.source, {
-      viewport: { columns: 80, rows: 32 },
-      actions: full.actions,
-    });
+    const control = renderView(full.source, { viewport: { columns: 80, rows: 32 } });
     try {
       assert.equal(control.native.acknowledgement.accepted, true);
       assert.ok(control.screen.captureText().includes("Info only"));
@@ -179,10 +173,7 @@ void test(
       undefined,
       "minimal",
     );
-    const renderer = testRender(shell.source, {
-      viewport: { columns: 80, rows: 24 },
-      actions: shell.actions,
-    });
+    const renderer = renderView(shell.source, { viewport: { columns: 80, rows: 24 } });
     try {
       assert.equal(
         (
@@ -259,9 +250,9 @@ void test("Minimal React StrictMode remounts release subscriptions and retain co
       root.render(tree());
       root.flush();
       assert.equal(subscriptions, 1, "StrictMode leaves exactly one draft subscriber");
-      const renderer = testRender(root.source, {
+      const renderer = testRender(root, {
         viewport: { columns: 80, rows: 24 },
-        actions,
+        actionRegistry: root.actionRegistry,
       });
       try {
         assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -338,16 +329,14 @@ void test("comfortable Minimal preserves complete Markdown paragraphs across res
         viewport: useRenderContext().viewport,
         palette: { ...FULL_PALETTE, spacing: "comfortable" },
         renderToolbar: () => null,
-        renderContent: (viewport) =>
-          createElement(NativeSource, { source: shell.source, viewport }),
+        renderContent: (viewport) => createElement(shell.source.Component, { viewport }),
       });
     }),
   );
   root.flush();
-  const source = resolveRootSource(root, () => undefined);
-  const renderer = testRender(source, {
+  const renderer = testRender(root, {
     viewport: { columns: 64, rows: 40 },
-    actions: shell.actions,
+    actionRegistry: root.actionRegistry,
   });
   try {
     for (const columns of [64, 48, 80]) {
@@ -357,7 +346,7 @@ void test("comfortable Minimal preserves complete Markdown paragraphs across res
     }
   } finally {
     renderer.dispose();
-    source.dispose();
+    root.unmount();
     shell.dispose();
   }
 });

@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import {
@@ -76,7 +78,7 @@ async function fixture(
       failures.push(cause);
     }
     try {
-      workspace?.source.dispose();
+      workspace?.dispose();
     } catch (cause) {
       failures.push(cause);
     }
@@ -303,7 +305,10 @@ async function fixture(
       approvalPeer: peer,
     });
     const activeWorkspace = workspace;
-    renderer = testRender(activeWorkspace.source, { viewport, actions: activeWorkspace.actions });
+    renderer = renderNode(createElement(activeWorkspace.Frame), {
+      viewport,
+      actions: activeWorkspace.actions,
+    });
     const activeRenderer = renderer;
     if (reads.length) await bounded(Promise.all(reads), "initial consumer saved reads");
     function sidebarDiagnostic(phase: string): string {
@@ -770,11 +775,11 @@ void test(
         assert.ok(queued);
         const queuedOutcome = Promise.allSettled([queued]);
         let updates = 0;
-        const unsubscribe = f.workspace.source.subscribe(() => {
+        const unsubscribe = f.workspace.subscribe(() => {
           updates++;
         });
         try {
-          f.workspace.source.dispose();
+          f.workspace.dispose();
           const updatesAtDispose = updates;
           const ownerAtDispose = f.workspace.session.snapshot;
           const paintAtDispose = f.renderer.screen.captureText();

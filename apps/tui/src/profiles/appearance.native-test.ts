@@ -6,7 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
-import type { AppSource } from "sytui";
+import { createElement } from "react";
+import { renderNode, renderView } from "../../../../tests/helpers/react-view.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -36,21 +37,6 @@ await prepareMinimalPresentation();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function createNonOwningRenderSource<State>(source: AppSource<State>): AppSource<State> {
-  return {
-    getSnapshot: () => source.getSnapshot(),
-    subscribe: (listener) => source.subscribe(listener),
-    render: (snapshot, context) => source.render(snapshot, context),
-    ...(source.invalidate === undefined
-      ? {}
-      : { invalidate: (change) => source.invalidate?.(change) }),
-    ...(source.whenIdle === undefined
-      ? {}
-      : { whenIdle: () => source.whenIdle?.() ?? Promise.resolve() }),
-    dispose() {},
-  };
 }
 
 function createHeldProfileConnection(connection: PrivateLocalConnection) {
@@ -382,9 +368,9 @@ function createAppearanceFixture() {
       presentation: selectPresentation(presentation),
     });
     workspace = activeWorkspace;
-    renderer = testRender(createNonOwningRenderSource(activeWorkspace.source), {
+    renderer = renderNode(createElement(activeWorkspace.Frame), {
       viewport: { columns: 100, rows: 32 },
-      actions: workspace.actions,
+      actions: activeWorkspace.actions,
     });
     return held;
   }
@@ -759,7 +745,12 @@ void test(
         const dayCommandId = peer.profileCommandId(dayId);
         const selectDay = workspace.actions[dayCommandId];
         assert.ok(selectDay, `workspace command ${dayCommandId} is unavailable`);
-        await selectDay();
+        await selectDay({
+          actionId: "0",
+          commandId: dayCommandId,
+          inputRoute: "programmatic",
+          nodeId: "0",
+        });
         assert.equal(workspace.session.snapshot?.profile.id, nightId);
         assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
         assert.equal(peer.hasUnsavedChanges(nightId), true);
@@ -793,10 +784,7 @@ void test(
       let unsubscribePreview: (() => void) | undefined;
       const projectedProfiles: string[] = [];
       try {
-        staleRenderer = testRender(staleEditor.source, {
-          viewport: { columns: 100, rows: 32 },
-          actions: staleEditor.actions,
-        });
+        staleRenderer = renderView(staleEditor.source, { viewport: { columns: 100, rows: 32 } });
         await held.waitForHeldOpen();
         const staleDayLoad = staleReadiness.expectNextProfileDraft(dayId);
         unsubscribePreview = staleEditor.source.subscribe(() => {

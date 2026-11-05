@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/main.ts";
@@ -61,7 +62,7 @@ for (const mode of ["full", "minimal"] as const) {
                 throw new Error(reason);
               },
             });
-            const renderer = testRender(workspace.source, {
+            const renderer = renderNode(createElement(workspace.Frame), {
               viewport: { columns: 120, rows: 44 },
               actions: workspace.actions,
               keymap: workspace.keymap,
@@ -156,7 +157,7 @@ for (const mode of ["full", "minimal"] as const) {
               }
             } finally {
               assert.ok(renderer.dispose().ok);
-              workspace.source.dispose();
+              workspace.dispose();
             }
           }
         }

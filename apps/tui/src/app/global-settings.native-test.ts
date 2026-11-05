@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender, type ComponentTestRenderer } from "@sytui/testing";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
@@ -78,13 +80,13 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
   });
   let renderer: ComponentTestRenderer<number>;
   try {
-    renderer = testRender(workspace.source, {
+    renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 100, rows: 40 },
       actions: workspace.actions,
     });
   } catch (error) {
     release.resolve();
-    workspace.source.dispose();
+    workspace.dispose();
     await service.close();
     throw error;
   }
@@ -135,7 +137,7 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
       try {
         assert.ok(renderer.dispose().ok);
       } finally {
-        workspace.source.dispose();
+        workspace.dispose();
         await service.close();
       }
     },

@@ -6,8 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 
+import { createRoot, type ReactRoot } from "@sytui/react";
 import { ComponentTestRendererException, testRender } from "@sytui/testing";
-import type { UIActionContext } from "sytui";
+import { createElement } from "react";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   ProfileDraftCatalog,
@@ -271,13 +273,32 @@ function assertAction(
   );
 }
 
-function requiredAction(
-  actions: Readonly<Record<string, (() => void | Promise<void>) | undefined>>,
+/** A late dispatch of `commandId`: a mounted control may take it, but only on a direct input. */
+async function dispatchLate(
+  registry: ReactRoot["actionRegistry"],
   commandId: string,
-): () => void | Promise<void> {
-  const action = actions[commandId];
-  if (action === undefined) throw new Error(`missing workspace action: ${commandId}`);
-  return action;
+): Promise<void> {
+  await registry.getHandler(commandId)?.({
+    actionId: "0",
+    commandId,
+    inputRoute: "programmatic",
+    nodeId: "0",
+  });
+}
+
+function mountWorkspace(
+  workspace: ReturnType<typeof createClientWorkspace>,
+  viewport: { readonly columns: number; readonly rows: number },
+): {
+  readonly renderer: ReturnType<typeof testRender>;
+  readonly registry: ReactRoot["actionRegistry"];
+} {
+  const root = createRoot({ actions: workspace.actions });
+  root.render(createElement(workspace.Frame));
+  return {
+    renderer: testRender(root, { viewport, actionRegistry: root.actionRegistry }),
+    registry: root.actionRegistry,
+  };
 }
 
 void test("profile editor keeps create and save controls reachable in short viewports", async (context) => {
@@ -364,8 +385,6 @@ void test("profile editor keeps create and save controls reachable in short view
   );
   catalog.listProfiles().forEach(({ id }) => addProfileSelection(id));
   Object.assign(actions, {
-    "profile.editor.open": (input?: UIActionContext) =>
-      editor.actions["profile.editor.open"]?.(input),
     "profile.select.open": () => editor.openProfileOptions(),
     "profile.select.close": () => editor.closeProfileOptions(),
     "profile.section.toggle": () => editor.toggleCompactSection(),
@@ -377,7 +396,7 @@ void test("profile editor keeps create and save controls reachable in short view
   });
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(editor.source, {
+    renderer = renderView(editor.source, {
       viewport: { columns: 98, rows: 25 },
       actions,
     });
@@ -705,7 +724,7 @@ void test("profile edits remain temporary and save conflicts retain drafts", asy
   const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer, () => {});
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(editor.source, {
+    renderer = renderView(editor.source, {
       viewport: { columns: 40, rows: 28 },
       actions: {
         "profile.theme.toggle": () => editor.toggleTheme(),
@@ -1054,7 +1073,7 @@ void test("create and copy preserve the original profile draft", async (context)
   const editor = createProfileEditor({ id: "profile-work", label: "Work" }, peer, () => {});
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(editor.source, {
+    renderer = renderView(editor.source, {
       viewport: { columns: 40, rows: 28 },
       actions: {
         "profile.theme.toggle": () => editor.toggleTheme(),
@@ -1445,7 +1464,7 @@ void test("unsaved profile close preserves drafts and rejects stale completion",
   ): ReturnType<typeof testRender> {
     creationFailure = undefined;
     try {
-      return testRender(nextEditor.source, {
+      return renderView(nextEditor.source, {
         viewport: { columns: 40, rows: 28 },
         actions: {
           "profile.close.request": () => nextEditor.requestClose(),
@@ -1871,11 +1890,9 @@ void test("catalog peer publishes native profile edits without crossing clients"
   const editor = createProfileEditor({ id: profileId, label: profileName }, peer, () => {});
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(editor.source, {
+    renderer = renderView(editor.source, {
       viewport: { columns: 80, rows: 28 },
       actions: {
-        "profile.editor.open": (input?: UIActionContext) =>
-          editor.actions["profile.editor.open"]?.(input),
         "profile.theme.toggle": () => editor.toggleTheme(),
         "profile.save": () => editor.save(),
         "profile.create": () => editor.create(),
@@ -1952,10 +1969,6 @@ void test("catalog peer publishes native profile edits without crossing clients"
             ),
             guardState: peer.getProfileEditorState?.(profileId) ?? null,
             preview: editor.appearancePreview() ?? null,
-            publishedOrigins: editor
-              .getActionOrigins()
-              .filter(({ commandId }) => commandId === "profile.theme.toggle")
-              .slice(0, 4),
             readiness:
               "No public saving/ready flag; guard, preview, control and origins are separate observations",
             focus: renderer.screen.queryFocused(),
@@ -1980,14 +1993,6 @@ void test("catalog peer publishes native profile edits without crossing clients"
     assert.equal(readyThemeSwitch.node?.state.disabled, false);
     assert.ok((readyThemeSwitch.node?.bounds?.width ?? 0) > 0);
     assert.ok((readyThemeSwitch.node?.bounds?.height ?? 0) > 0);
-    assert.ok(
-      editor
-        .getActionOrigins()
-        .some(
-          ({ commandId, nodeId }) =>
-            commandId === "profile.theme.toggle" && nodeId === readyThemeSwitch.nodeId,
-        ),
-    );
     observeInitialTheme("ready and committed before first catalog pointer");
     publicBounds = renderer.screen.getByRole("switch", { name: "Dark appearance" }).node?.bounds;
     const pointerEdit = await renderer.user.clickTarget(
@@ -2214,7 +2219,7 @@ void test("profile deletion keeps admitted settings and future defaults", async 
   );
   let raceRenderer: ReturnType<typeof testRender>;
   try {
-    raceRenderer = testRender(raceEditor.source, {
+    raceRenderer = renderView(raceEditor.source, {
       viewport: { columns: 40, rows: 28 },
       actions: {
         "profile.delete.request": () => raceEditor.requestDelete(),
@@ -2331,14 +2336,12 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     },
     sendFrame: async () => {},
   });
+  let registry: ReactRoot["actionRegistry"];
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(workspace.source, {
-      viewport: { columns: 40, rows: 28 },
-      actions: workspace.actions,
-    });
+    ({ renderer, registry } = mountWorkspace(workspace, { columns: 40, rows: 28 }));
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
 
@@ -2394,7 +2397,7 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     );
     assert.equal(admittedSnapshot.profile.sections.appearance.values["theme"], "dark");
 
-    await requiredAction(workspace.actions, "profile.delete.request")();
+    await dispatchLate(registry, "profile.delete.request");
     assert.equal(deleteCalls.get("profile-work"), 1);
     const profileName = renderer.screen.getByRole("textbox", { name: "New profile name" });
     assert.equal((await renderer.user.clickTarget(profileName)).ok, true);
@@ -2421,18 +2424,18 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     const reopenedFrame = renderer.screen.captureText();
     assert.ok(reopenedFrame.includes("Profile: Work"), reopenedFrame);
     assert.ok(reopenedFrame.includes("Profile deleted"), reopenedFrame);
-    await requiredAction(workspace.actions, "profile.delete.request")();
+    await dispatchLate(registry, "profile.delete.request");
     assert.equal(deleteCalls.get("profile-work"), 1);
     const closeDeleted = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Close editor" }),
     );
     assertAction(closeDeleted, "pointer", "profile.close.request");
     await renderer.user.idle();
-    await requiredAction(workspace.actions, "profile.delete.confirm")();
+    await dispatchLate(registry, "profile.delete.confirm");
     assert.equal(deleteCalls.get("profile-work"), 1);
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
 
@@ -2501,7 +2504,7 @@ void test("profile theme revert preserves inherited sources until save", async (
   );
   let unsupportedRenderer: ReturnType<typeof testRender>;
   try {
-    unsupportedRenderer = testRender(unsupportedEditor.source, {
+    unsupportedRenderer = renderView(unsupportedEditor.source, {
       viewport: { columns: 40, rows: 28 },
       actions: { "profile.theme.revert": () => unsupportedEditor.revertTheme() },
     });
@@ -2529,10 +2532,6 @@ void test("profile theme revert preserves inherited sources until save", async (
           control: diagnosticControl(
             unsupportedRenderer.screen.queryByRole("button", { name: "Theme revert unsupported" }),
           ),
-          publishedOrigins: unsupportedEditor
-            .getActionOrigins()
-            .filter(({ commandId }) => commandId === "profile.theme.revert")
-            .slice(0, 4),
           saving: "Not publicly exposed; no admission inferred from disabled unsupported control",
           frame: unsupportedRenderer.screen.captureText().slice(0, 4096),
         }),
@@ -2600,16 +2599,12 @@ void test("profile theme revert preserves inherited sources until save", async (
     },
     sendFrame: async () => {},
   });
-  // Retain this old host wrapper only for its missing/current-origin refusal control.
-  const revertAction = requiredAction(workspace.actions, "profile.theme.revert");
+  let registry: ReactRoot["actionRegistry"];
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(workspace.source, {
-      viewport: { columns: 40, rows: 28 },
-      actions: workspace.actions,
-    });
+    ({ renderer, registry } = mountWorkspace(workspace, { columns: 40, rows: 28 }));
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
 
@@ -2632,7 +2627,6 @@ void test("profile theme revert preserves inherited sources until save", async (
     );
     assertAction(revert, "pointer", "profile.theme.revert");
     await renderer.user.idle();
-    await workspace.source.whenIdle?.();
     await renderer.screen.waitForText(/Appearance: light/u, { attempts: 100 });
     assert.equal(revertActionCalls, 1);
     const previewFrame = renderer.screen.captureText();
@@ -2674,7 +2668,6 @@ void test("profile theme revert preserves inherited sources until save", async (
         context,
         JSON.stringify(
           {
-            workspaceSourceWhenIdleAvailable: typeof workspace.source.whenIdle === "function",
             target: {
               nodeId: disabledRevert.nodeId,
               role: disabledRevert.role,
@@ -2701,7 +2694,7 @@ void test("profile theme revert preserves inherited sources until save", async (
     assert.equal(blockedRevert.value.route, "pointer");
     assert.equal(revertActionCalls, revertCallsBeforeDisabledClick);
     assert.equal(draftAfterPointer, revertedDraft);
-    await revertAction();
+    await dispatchLate(registry, "profile.theme.revert");
     assert.equal(revertActionCalls, 1);
     assert.equal(catalog.getDraft(editorClient, "profile-work"), revertedDraft);
 
@@ -2739,7 +2732,7 @@ void test("profile theme revert preserves inherited sources until save", async (
     throw cause;
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
 
@@ -2877,16 +2870,12 @@ void test("appearance source snapshots stay independent until saved", async (con
     },
     sendFrame: async () => {},
   });
-  // Keep the old host producer only for the intentional originless/stale refusal below.
-  const freezeAction = requiredAction(workspace.actions, "profile.appearance.freeze");
+  let registry: ReactRoot["actionRegistry"];
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(workspace.source, {
-      viewport: { columns: 40, rows: 28 },
-      actions: workspace.actions,
-    });
+    ({ renderer, registry } = mountWorkspace(workspace, { columns: 40, rows: 28 }));
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
 
@@ -2912,7 +2901,6 @@ void test("appearance source snapshots stay independent until saved", async (con
     await renderer.screen.waitForText(/Appearance frozen in draft/u, { attempts: 100 });
     assert.equal(freezeActionCalls, 1);
     await renderer.user.idle();
-    await workspace.source.whenIdle?.();
 
     const draft = catalog.getDraft(editorClient, "profile-work");
     assert.ok(draft);
@@ -2963,7 +2951,7 @@ void test("appearance source snapshots stay independent until saved", async (con
     assert.equal(repeated.value.command, null);
     assert.equal(freezeActionCalls, 1);
     assert.equal(catalog.getDraft(editorClient, "profile-work"), draft);
-    await freezeAction();
+    await dispatchLate(registry, "profile.appearance.freeze");
     assert.equal(catalog.getDraft(editorClient, "profile-work"), draft);
 
     const save = await renderer.user.clickTarget(
@@ -3058,7 +3046,7 @@ void test("appearance source snapshots stay independent until saved", async (con
     await readyEditor(pendingEditor);
     let pendingRenderer: ReturnType<typeof testRender> | undefined;
     try {
-      pendingRenderer = testRender(pendingEditor.source, {
+      pendingRenderer = renderView(pendingEditor.source, {
         viewport: { columns: 40, rows: 28 },
         actionPolicy: "allow-unmanaged",
       });
@@ -3144,7 +3132,7 @@ void test("appearance source snapshots stay independent until saved", async (con
     throw cause;
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
 
@@ -3269,12 +3257,9 @@ void test("appearance source choice previews identity and rejects cycles", async
   });
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(workspace.source, {
-      viewport: { columns: 40, rows: 28 },
-      actions: workspace.actions,
-    });
+    ({ renderer } = mountWorkspace(workspace, { columns: 40, rows: 28 }));
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
 
@@ -3291,7 +3276,6 @@ void test("appearance source choice previews identity and rejects cycles", async
     const follow = await renderer.user.clickTarget(followButton);
     assertAction(follow, "pointer", "profile.appearance.follow");
     await renderer.user.idle();
-    await workspace.source.whenIdle?.();
   }
 
   try {
@@ -3438,7 +3422,6 @@ void test("appearance source choice previews identity and rejects cycles", async
     );
     assertAction(reentry, "pointer", "profile.editor.open");
     await renderer.user.idle();
-    await workspace.source.whenIdle?.();
     const nextGuard = catalog.getDraftGuard(editorClient, "profile-work");
     assert.ok(nextGuard);
     assert.notEqual(nextGuard.lifetime, guardBeforeSave.lifetime);
@@ -3502,7 +3485,7 @@ void test("appearance source choice previews identity and rejects cycles", async
     throw cause;
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
 
@@ -3607,12 +3590,9 @@ void test("appearance detach preserves local values and admitted snapshots", asy
   });
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(workspace.source, {
-      viewport: { columns: 40, rows: 28 },
-      actions: workspace.actions,
-    });
+    ({ renderer } = mountWorkspace(workspace, { columns: 40, rows: 28 }));
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
 
@@ -3627,7 +3607,6 @@ void test("appearance detach preserves local values and admitted snapshots", asy
     );
     assertAction(follow, "pointer", "profile.appearance.follow");
     await renderer.user.idle();
-    await workspace.source.whenIdle?.();
   }
 
   try {
@@ -3683,7 +3662,6 @@ void test("appearance detach preserves local values and admitted snapshots", asy
     observeDetach("after first detach receipt before verification/idle", detach);
     assertAction(detach, "pointer", "profile.appearance.detach");
     await renderer.user.idle();
-    await workspace.source.whenIdle?.();
     await renderer.screen.waitForText(/Appearance detached in draft/u, { attempts: 100 });
     assert.equal(detachActionCalls, 1);
     observeDetach("after existing detach idle before feedback/effect assertions");
@@ -3731,7 +3709,6 @@ void test("appearance detach preserves local values and admitted snapshots", asy
     );
     assertAction(fixCycle, "pointer", "profile.appearance.detach");
     await renderer.user.idle();
-    await workspace.source.whenIdle?.();
     await renderer.screen.waitForText(/Appearance detached in draft/u, { attempts: 100 });
     assert.equal(detachActionCalls, 2);
     assert.equal(catalog.resolve(editorClient, "profile-work").draftError, undefined);
@@ -3789,7 +3766,7 @@ void test("appearance detach preserves local values and admitted snapshots", asy
     throw cause;
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
 
@@ -3825,7 +3802,7 @@ void test("retained profile callbacks cannot mutate or save a replacement profil
     undefined,
     () => owner,
   );
-  const renderer = testRender(editor.source, {
+  const renderer = renderView(editor.source, {
     viewport: { columns: 80, rows: 30 },
     actions: {},
   });
@@ -3901,10 +3878,9 @@ void test("StrictMode profile editor remount saves once per user activation", as
       },
       () => {},
     );
-    const renderer = testRender(editor.source, {
+    const renderer = renderView(editor.source, {
       viewport: { columns: 100, rows: 32 },
       actions: {
-        ...editor.actions,
         "profile.theme.toggle": () => editor.toggleTheme(),
         "profile.save": () => editor.save(),
       },
@@ -3964,10 +3940,9 @@ void test("package settings edit through native keyboard and pointer remains a d
   assert.equal(catalog.createProfile("settings", "Package settings").status, "created");
   const peer = createProfileEditorPeer(catalog, "native-settings-editor");
   const editor = createProfileEditor({ id: "settings", label: "Package settings" }, peer, () => {});
-  const renderer = testRender(editor.source, {
+  const renderer = renderView(editor.source, {
     viewport: { columns: 120, rows: 40 },
     actions: {
-      ...editor.actions,
       "profile.pluginConfiguration.section": () => editor.showPluginConfigurationControls(),
       "profile.save": () => editor.save(),
     },

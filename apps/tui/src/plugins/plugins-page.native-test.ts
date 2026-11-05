@@ -6,7 +6,9 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { inspect } from "node:util";
 import { c } from "tar";
-import { testRender, type ComponentTestRenderer } from "@sytui/testing";
+import type { ReactRoot } from "@sytui/react";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import { mountView } from "../../../../tests/helpers/action-spy.ts";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import {
   createPluginRuntime,
@@ -22,6 +24,7 @@ import { PrivateEffectState } from "../../../../packages/runtime/src/plugins/eff
 interface Fixture {
   page: PluginsPage;
   renderer: ComponentTestRenderer;
+  registry: ReactRoot["actionRegistry"];
   management: PrivatePluginManagement;
   generations: PluginGenerationRegistry;
   artifactPath: string;
@@ -205,16 +208,15 @@ async function fixture(
       );
       await management.approve("user", review.reviewId, "profile");
     }
-    renderer = testRender(page.source, {
-      viewport: { columns: 100, rows: 40 },
-      actions: page.actions,
-    });
+    const mounted = mountView(page.source, { viewport: { columns: 100, rows: 40 } });
+    renderer = mounted.renderer;
     await page.refresh();
     await renderer.user.idle();
     await check({
       page,
       closeCount: () => closeCount,
       renderer,
+      registry: mounted.registry,
       management,
       generations: runtime.generations,
       artifactPath,
@@ -476,34 +478,26 @@ void test("remove and delete package data discloses profile namespaces and requi
 
 void test("retained approval activation cannot approve a replacement review", async () => {
   await fixture(async (input) => {
-    const { page, renderer, management } = input;
+    const { renderer, registry, management } = input;
     await reviewLocal(input);
-    const original = page
-      .getActionOrigins()
-      .find(({ commandId }) => commandId === "plugins.approve");
-    assert.ok(original);
-    const actionId = String(
-      renderer.output.interaction.commandTargets.find(
-        (target) => target.semanticCommandId === original.commandId,
-      )?.actionId,
-    );
-    const retained = page.actions["plugins.approve"];
+    const retained = registry.getHandler("plugins.approve");
+    assert.ok(retained, "the displayed review owns plugins.approve while it is rendered");
     await click(renderer, "Discard review");
+    assert.equal(
+      registry.getHandler("plugins.approve"),
+      undefined,
+      "a discarded review's control no longer owns plugins.approve",
+    );
     await click(renderer, "Review local .tgz / update");
-    const replacement = page
-      .getActionOrigins()
-      .find(({ commandId }) => commandId === "plugins.approve");
-    assert.ok(replacement);
-    assert.notEqual(original.nodeId, replacement.nodeId);
-    const activation = {
-      ...original,
-      actionId,
-      inputRoute: "pointer" as const,
-      gesture: "activate" as const,
-      button: "primary" as const,
-    };
-    await retained?.(activation);
-    await page.actions["plugins.approve"]?.(activation);
+    assert.ok(registry.getHandler("plugins.approve"));
+    await retained({
+      commandId: "plugins.approve",
+      nodeId: "0",
+      actionId: "0",
+      inputRoute: "pointer",
+      gesture: "activate",
+      button: "primary",
+    });
     await renderer.user.idle();
     assert.equal(management.list().packages.length, 0);
     await click(renderer, "Approve reviewed installation");

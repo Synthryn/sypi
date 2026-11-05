@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
@@ -94,7 +95,7 @@ void test(
         undefined,
         () => owner,
       );
-      view = testRender(editor.source, {
+      view = renderView(editor.source, {
         viewport: { columns: 100, rows: 50 },
         actions: {
           "profile.instructions.section": () => editor?.showInstructionsControls(),
@@ -109,7 +110,7 @@ void test(
       await editor.source.whenIdle();
       await view.user.idle();
       await waitForNativeWorkspace(
-        editor,
+        editor.source,
         view,
         () => editor?.appearancePreview() !== undefined,
         "profile draft loaded",
@@ -251,7 +252,7 @@ void test(
           });
           await loaded;
           await waitForNativeWorkspace(
-            editor,
+            editor.source,
             view,
             () => editor?.appearancePreview()?.profileId === second.profile.id,
             "replacement profile loaded",

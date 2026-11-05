@@ -7,6 +7,7 @@ import type { PluginSlotSelection } from "../../../../packages/protocol/src/plug
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { ContributionSnapshot } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -71,7 +72,6 @@ void test(
       const editor = createProfileEditor({ id: profileId, label: "Work" }, peer, () => {});
       disposeUi = () => editor.dispose();
       const actions = {
-        ...editor.actions,
         "profile.layout.next": () => editor.choosePluginLayout("next"),
         "profile.layout.previous": () => editor.choosePluginLayout("previous"),
         ...Object.fromEntries(
@@ -83,7 +83,7 @@ void test(
           ),
         ),
       };
-      const renderer = testRender(editor.source, {
+      const renderer = renderView(editor.source, {
         viewport: { columns: 120, rows: 50 },
         actions,
       });
@@ -104,7 +104,7 @@ void test(
       const layout = () => peer.resolveDraft(profileId).sections.appearance.values["hostLayout"];
       try {
         await waitForNativeWorkspace(
-          editor,
+          editor.source,
           renderer,
           () => {
             const button = renderer.screen.queryByRole("button", {
@@ -117,7 +117,7 @@ void test(
         await click("Next registered layout");
         await click("Place layout left");
         await waitForNativeWorkspace(
-          editor,
+          editor.source,
           renderer,
           () => Array.isArray(layout()),
           "first layout placement",
@@ -125,14 +125,14 @@ void test(
         await click("Next registered layout");
         await click("Place layout left");
         await waitForNativeWorkspace(
-          editor,
+          editor.source,
           renderer,
           () => JSON.stringify(layout()).includes("two"),
           "second layout placement",
         );
         await click("Move layout earlier");
         await waitForNativeWorkspace(
-          editor,
+          editor.source,
           renderer,
           () =>
             JSON.stringify(layout()) ===
@@ -161,7 +161,7 @@ void test(
         assert.equal(renderer.screen.queryFocused(), right.nodeId);
         assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
         await waitForNativeWorkspace(
-          editor,
+          editor.source,
           renderer,
           () => JSON.stringify(layout()).includes('"slot":"right"'),
           "keyboard placement",
@@ -173,7 +173,7 @@ void test(
         );
         editor.updateSelectedProfile({ id: profileId, label: "Work" });
         await waitForNativeWorkspace(
-          editor,
+          editor.source,
           renderer,
           () => {
             const button = renderer.screen.queryByRole("button", {
@@ -186,14 +186,14 @@ void test(
         await click("Next registered layout");
         await click("Place layout left");
         await waitForNativeWorkspace(
-          editor,
+          editor.source,
           renderer,
           () => Array.isArray(layout()),
           "restored placement",
         );
         await click("Collapse layout module");
         await waitForNativeWorkspace(
-          editor,
+          editor.source,
           renderer,
           () => JSON.stringify(layout()).includes('"expanded":false'),
           "collapsed module",
@@ -204,14 +204,14 @@ void test(
         assert.equal(renderer.screen.queryFocused(), expand.nodeId);
         assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
         await waitForNativeWorkspace(
-          editor,
+          editor.source,
           renderer,
           () => JSON.stringify(layout()).includes('"expanded":true'),
           "expanded module",
         );
         await click("Collapse layout module");
         await waitForNativeWorkspace(
-          editor,
+          editor.source,
           renderer,
           () => JSON.stringify(layout()).includes('"expanded":false'),
           "saved collapsed module",

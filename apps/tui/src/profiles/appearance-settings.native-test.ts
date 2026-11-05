@@ -7,6 +7,8 @@ import test from "node:test";
 
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -278,7 +280,10 @@ void test(
         presentation: selectPresentation(mode),
       });
       workspace = activeWorkspace;
-      renderer = testRender(activeWorkspace.source, { viewport, actions: activeWorkspace.actions });
+      renderer = renderNode(createElement(activeWorkspace.Frame), {
+        viewport,
+        actions: activeWorkspace.actions,
+      });
       assert.equal(renderer.native.acknowledgement.accepted, true);
     }
 

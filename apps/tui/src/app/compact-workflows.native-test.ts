@@ -60,7 +60,7 @@ for (const mode of ["full", "minimal"] as const) {
             const peer = createRemoteProfilePeer(connection);
             const renderer = testRender(workspace.source, {
               viewport: wide,
-              actions: workspace.actions,
+              actionRegistry: workspace.source.actionRegistry,
             });
             const idle = async () => {
               assert.ok((await renderer.user.idle()).ok);

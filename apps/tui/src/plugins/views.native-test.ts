@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import type { UIActionHandler } from "@sytui/jsx";
+import { mountView } from "../../../../tests/helpers/action-spy.ts";
 import type { UIActionContext } from "sytui";
 import {
   matchPublicAction,
@@ -74,18 +75,18 @@ void test("portable forms and choices dispatch attachment bound actions and deta
   });
   let captured: UIActionContext | undefined;
   let captureOnly = false;
-  const renderer = testRender(portable.source, {
-    viewport: { columns: 36, rows: 24 },
-    actions: new Proxy(portable.actions, {
-      get: (target, command: string) =>
-        target[command]
-          ? async (context: UIActionContext) => {
-              captured = context;
-              if (!captureOnly) await target[command]?.(context);
-            }
-          : undefined,
-    }),
-  });
+  const dispatched = new Map<string, UIActionHandler>();
+  const { renderer } = mountView(
+    portable.source,
+    { viewport: { columns: 36, rows: 24 } },
+    (commandId, handler) => {
+      dispatched.set(commandId, handler);
+      return async (context) => {
+        captured = context;
+        if (!captureOnly) await handler(context);
+      };
+    },
+  );
   try {
     assert.match(renderer.screen.captureText(), /Choose preferences/u);
     assert.match(renderer.screen.captureText(), /Compile/u);
@@ -119,7 +120,7 @@ void test("portable forms and choices dispatch attachment bound actions and deta
     assert.equal(sent.length, 3, "Later callback has not been consumed");
     assert.ok(captured);
     assert.notEqual(captured.commandId, consumedCommandId, "Capture a fresh, unconsumed command");
-    const stale = portable.actions[captured.commandId];
+    const stale = dispatched.get(captured.commandId);
     assert.ok(stale);
     portable.dispose();
     await stale(captured);
@@ -183,9 +184,8 @@ void test("host provenance encloses spoofed approval content and equal labels re
       sent.push(request);
     },
   });
-  const renderer = testRender(portable.source, {
+  const { renderer, registry } = mountView(portable.source, {
     viewport: { columns: 60, rows: 20 },
-    actions: portable.actions,
   });
   try {
     const text = renderer.screen.captureText();
@@ -199,7 +199,7 @@ void test("host provenance encloses spoofed approval content and equal labels re
     assert.notEqual(controls[0]?.semanticCommandId, controls[1]?.semanticCommandId);
     const first = controls[0];
     assert.ok(first);
-    await portable.actions[first.semanticCommandId]?.({
+    await registry.getHandler(first.semanticCommandId)?.({
       commandId: first.semanticCommandId,
       nodeId: String(first.nodeId),
       actionId: String(first.actionId),

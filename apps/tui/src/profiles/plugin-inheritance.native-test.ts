@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { UIActionContext } from "sytui";
 import type {
   ProfileDefinition,
@@ -146,8 +147,6 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
   );
   const actions: Record<string, () => void | Promise<void>> = {};
   Object.assign(actions, {
-    "profile.editor.open": (input?: UIActionContext) =>
-      editor.actions["profile.editor.open"]?.(input),
     "profile.select.open": () => editor.openProfileOptions(),
     "profile.select.close": () => editor.closeProfileOptions(),
     "profile.section.toggle": () => editor.toggleCompactSection(),
@@ -164,7 +163,7 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
     | ReturnType<ReturnType<typeof testRender>["screen"]["queryByRole"]>
     | undefined;
   try {
-    renderer = testRender(editor.source, {
+    renderer = renderView(editor.source, {
       viewport: { columns: 100, rows: 40 },
       actions,
     });
@@ -239,15 +238,6 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
     });
     assert.equal(initialControl.node?.state.disabled, false);
     assertReachable("button", "Show plugin configuration controls", 100, 40);
-    assert.ok(
-      editor
-        .getActionOrigins()
-        .some(
-          ({ commandId, nodeId }) =>
-            commandId === "profile.pluginConfiguration.section" &&
-            nodeId === initialControl?.nodeId,
-        ),
-    );
     await clickButton("Show plugin configuration controls", "profile.pluginConfiguration.section");
     for (const [role, name] of [
       ["textbox", "Plugin configuration follow source ID"],

@@ -7,6 +7,9 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderViewObserved } from "../../../../tests/helpers/action-spy.ts";
+import { renderNode, renderView } from "../../../../tests/helpers/react-view.ts";
 import type { UIActionContext } from "sytui";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
@@ -201,16 +204,7 @@ for (const viewport of [
         "profile.close.request": () => editor.requestClose(),
         "profile.close.cancel": () => editor.cancelClose(),
       };
-      const actions = new Proxy(extra, {
-        get: (target, key: string | symbol) =>
-          typeof key === "string" ? (target[key] ?? editor.actions[key]) : Reflect.get(target, key),
-        ownKeys: (target) => [...new Set([...Object.keys(target), ...Object.keys(editor.actions)])],
-        getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
-      });
-      const renderer = testRender(editor.source, {
-        viewport,
-        actions,
-      });
+      const renderer = renderView(editor.source, { viewport, actions: extra });
       context.after(() => {
         assert.ok(renderer.dispose().ok);
         editor.dispose();
@@ -452,13 +446,13 @@ void test(
         },
       },
     });
-    const renderer = testRender(workspace.source, {
+    const renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 100, rows: 32 },
       actions: workspace.actions,
     });
     context.after(() => {
       assert.ok(renderer.dispose().ok);
-      workspace.source.dispose();
+      workspace.dispose();
     });
     async function idle() {
       assert.ok((await renderer.user.idle()).ok);
@@ -613,13 +607,13 @@ void test(
       nodeId: string;
       inputRoute: UIActionContext["inputRoute"];
     }[] = [];
-    const observedActions = new Proxy(editor.actions, {
-      get(target, key: string | symbol) {
-        if (typeof key !== "string") return Reflect.get(target, key);
-        const handler = target[key];
-        if (key !== "profile.search.show" || typeof handler !== "function") return handler;
-        return (input?: UIActionContext) => {
-          if (input && showInvocations.length < 4) {
+    const renderer = renderViewObserved(
+      editor.source,
+      { viewport: { columns: 100, rows: 50 } },
+      (commandId, handler) => {
+        if (commandId !== "profile.search.show") return handler;
+        return (input) => {
+          if (showInvocations.length < 4) {
             showInvocations.push({
               commandId: input.commandId,
               nodeId: input.nodeId,
@@ -629,11 +623,7 @@ void test(
           return handler(input);
         };
       },
-    });
-    const renderer = testRender(editor.source, {
-      viewport: { columns: 100, rows: 50 },
-      actions: observedActions,
-    });
+    );
     context.after(() => {
       assert.ok(renderer.dispose().ok);
       editor.dispose();
@@ -847,32 +837,23 @@ void test(
     );
     let armedCommand: string | undefined;
     const delayedActions: {
-      handler: (input?: UIActionContext) => void | Promise<void>;
+      handler: (input: UIActionContext) => void | Promise<void>;
       input: UIActionContext;
     }[] = [];
-    const observedActions = new Proxy(editor.actions, {
-      get(target, key: string | symbol) {
-        if (typeof key !== "string") return Reflect.get(target, key);
-        if (typeof target[key] !== "function") return target[key];
-        return (input?: UIActionContext) => {
-          const handler = target[key];
-          if (!handler) return;
-          if (armedCommand === key) {
-            assert.ok(input, "delayed action must originate in native input");
-            assert.equal(input.commandId, key);
-            assert.equal(input.inputRoute, "pointer");
-            delayedActions.push({ handler, input });
-            armedCommand = undefined;
-            return;
-          }
-          return handler(input);
-        };
+    const renderer = renderViewObserved(
+      editor.source,
+      { viewport: { columns: 40, rows: 32 } },
+      (commandId, handler) => (input) => {
+        if (armedCommand === commandId) {
+          assert.equal(input.commandId, commandId);
+          assert.equal(input.inputRoute, "pointer");
+          delayedActions.push({ handler, input });
+          armedCommand = undefined;
+          return;
+        }
+        return handler(input);
       },
-    });
-    const renderer = testRender(editor.source, {
-      viewport: { columns: 40, rows: 32 },
-      actions: observedActions,
-    });
+    );
     context.after(() => {
       assert.ok(renderer.dispose().ok);
       editor.dispose();
@@ -1095,16 +1076,13 @@ async function familySearchFixture(
     undefined,
     (nodeId) => focusRequests.push(nodeId),
   );
-  const renderer = testRender(editor.source, {
-    viewport,
-    actions: editor.actions,
-  });
+  const renderer = renderView(editor.source, { viewport });
   context.after(() => {
     assert.ok(renderer.dispose().ok);
     editor.dispose();
   });
   await waitForNativeWorkspace(
-    editor,
+    editor.source,
     renderer,
     () => {
       const button = renderer.screen.queryByRole("button", { name: "Search profile settings" });
@@ -1367,10 +1345,7 @@ void test(
       assert.equal((await peer.saveDraft(profileId)).status, "saved");
       const editor = createProfileEditor({ id: profileId, label: "Context child" }, peer, () => {});
       disposeUi = () => editor.dispose();
-      const renderer = testRender(editor.source, {
-        viewport: { columns: 110, rows: 42 },
-        actions: editor.actions,
-      });
+      const renderer = renderView(editor.source, { viewport: { columns: 110, rows: 42 } });
       disposeUi = () => {
         try {
           assert.ok(renderer.dispose().ok);
@@ -1379,7 +1354,7 @@ void test(
         }
       };
       await waitForNativeWorkspace(
-        editor,
+        editor.source,
         renderer,
         () => {
           const button = renderer.screen.queryByRole("button", { name: "Search profile settings" });
@@ -1438,7 +1413,7 @@ void test(
       await click("Show section");
       await click("Context freeze");
       await waitForNativeWorkspace(
-        editor,
+        editor.source,
         renderer,
         () => peer.getContextSourceKind?.(profileId) === "snapshot",
         "frozen Context source",
@@ -1537,10 +1512,7 @@ void test(
       },
     };
     const editor = createProfileEditor({ id: "child", label: "Child" }, peer, () => {});
-    const renderer = testRender(editor.source, {
-      viewport: { columns: 110, rows: 50 },
-      actions: editor.actions,
-    });
+    const renderer = renderView(editor.source, { viewport: { columns: 110, rows: 50 } });
     const click = async (name: string) => {
       assert.ok(
         (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
@@ -1550,7 +1522,7 @@ void test(
     };
     try {
       await waitForNativeWorkspace(
-        editor,
+        editor.source,
         renderer,
         () => {
           const button = renderer.screen.queryByRole("button", { name: "Search profile settings" });

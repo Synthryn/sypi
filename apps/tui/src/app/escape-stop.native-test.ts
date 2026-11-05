@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/main.ts";
@@ -236,12 +238,12 @@ function fixture(
   });
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(workspace.source, {
+    renderer = renderNode(createElement(workspace.Frame), {
       viewport: mode === "minimal" ? { columns: 120, rows: 40 } : { columns: 110, rows: 44 },
       actions: workspace.actions,
     });
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
   return {
@@ -283,7 +285,7 @@ function fixture(
       try {
         assert.ok(renderer.dispose().ok);
       } finally {
-        workspace.source.dispose();
+        workspace.dispose();
       }
     },
   };
@@ -540,7 +542,7 @@ void test(
       await renderer.user.idle();
       assert.equal(current.stops.length, 1);
       assert.deepEqual(current.sent, []);
-      workspace.source.dispose();
+      workspace.dispose();
       await workspace.actions["workspace.stop"]?.();
       assert.equal(current.stops.length, 1);
     } finally {
@@ -923,7 +925,7 @@ for (const mode of ["full", "minimal"] as const) {
         if (notice.kind === "notification" && notice.method === "runtime.session.terminal")
           terminals.push((notice.params as Record<string, unknown>)["status"]);
       });
-      const renderer = testRender(workspace.source, {
+      const renderer = renderNode(createElement(workspace.Frame), {
         viewport: { columns: 120, rows: 44 },
         actions: workspace.actions,
         keymap: workspace.keymap,
@@ -1016,7 +1018,7 @@ for (const mode of ["full", "minimal"] as const) {
         }
         detach();
         assert.ok(renderer.dispose().ok);
-        workspace.source.dispose();
+        workspace.dispose();
         await connection.close();
         await application.waitForActiveDispatches();
         await application.close();

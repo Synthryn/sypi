@@ -3,6 +3,7 @@ import { performance } from "node:perf_hooks";
 import test from "node:test";
 
 import { testRender } from "@sytui/testing";
+import { renderView } from "../tests/helpers/react-view.ts";
 import { replayEventProjection } from "../packages/protocol/src/event-contract.ts";
 import {
   createRuntimeClientShell,
@@ -97,7 +98,7 @@ async function runTrace(presentation: Presentation, run: number) {
   );
   let renderer: Renderer | undefined;
   try {
-    renderer = testRender(shell.source, { viewport, actions: shell.actions });
+    renderer = renderView(shell.source, { viewport });
     assert.equal(renderer.native.acknowledgement.accepted, true);
     await settledFrame(shell, renderer);
 
