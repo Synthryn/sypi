@@ -1,4 +1,8 @@
-import { enterNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import {
+  enterNativeWorkspace,
+  waitForNativeWorkspace,
+} from "../../../../tests/helpers/native-workspace.ts";
+import { sypiTheme } from "./theme.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -78,11 +82,18 @@ void test(
           const renderer = testRender(workspace.source, {
             viewport: { columns: 40, rows: 24 },
             actionRegistry: workspace.source.actionRegistry,
+            keymap: workspace.keymap,
+            theme: sypiTheme(),
           });
           await enterNativeWorkspace(workspace, renderer);
-          const controls = ["Session", "Profiles", "Approvals", "Stop"] as const;
+          // Session, Profiles and Approvals are palette destinations in Minimal; only Stop stays on screen.
+          const controls = ["Stop"] as const;
 
-          function assertControls(columns: number, rows: number): string {
+          function assertControls(
+            columns: number,
+            rows: number,
+            shown: readonly string[] = controls,
+          ): string {
             assert.equal(renderer.native.acknowledgement.accepted, true);
             assert.equal(renderer.native.applied.columns, columns);
             assert.equal(renderer.native.applied.rows, rows);
@@ -90,13 +101,17 @@ void test(
             assert.equal(renderer.frame.rows, rows);
             const capture = renderer.screen.captureText();
             const bounds = Object.fromEntries(
-              controls.map((name) => {
+              shown.map((name) => {
                 const visual = buttonVisual(renderer, name);
                 const { column, row, width, height } = visual.bounds;
                 assert.ok(width > 0 && height > 0);
                 assert.ok(column >= 0 && row >= 0);
                 assert.ok(column + width <= columns && row + height <= rows);
-                assert.ok(capture.includes(name), `${name} is outside the rendered frame`);
+                // Stop is drawn as its "esc interrupt" hint.
+                const drawn = name === "Stop" ? "esc interrupt" : name;
+                // A disabled Stop has nothing to interrupt and draws no hint.
+                if (renderer.screen.getByRole("button", { name }).node?.state.disabled === false)
+                  assert.ok(capture.includes(drawn), `${name} is outside the rendered frame`);
                 return [name, visual];
               }),
             );
@@ -118,24 +133,40 @@ void test(
             });
           }
 
-          async function activateByKeyboard(name: (typeof controls)[number]): Promise<void> {
-            const target = renderer.screen.getByRole("button", { name });
-            assert.equal(target.node?.state.disabled, false);
-            assert.ok(target.nodeId);
-            for (
-              let attempts = 0;
-              attempts < 16 && renderer.screen.queryFocused() !== target.nodeId;
-              attempts++
-            ) {
-              assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
-              assert.equal((await renderer.user.idle()).ok, true);
-            }
-            assert.equal(renderer.screen.queryFocused(), target.nodeId);
-            assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+          async function openDestination(
+            name: "Session" | "Profiles" | "Approvals",
+          ): Promise<void> {
+            assert.equal(
+              (await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok,
+              true,
+            );
+            assert.equal((await renderer.user.idle()).ok, true);
+            assert.equal(
+              (
+                await renderer.user.clickTarget(
+                  renderer.screen.getByRole("textbox", { name: "Scoped search" }),
+                )
+              ).ok,
+              true,
+            );
+            assert.equal((await renderer.user.fill(`@commands ${name}`)).ok, true);
+            assert.equal((await renderer.user.idle()).ok, true);
+            assert.equal(
+              (await renderer.user.clickTarget(renderer.screen.getByRole("listitem", { name }))).ok,
+              true,
+            );
             assert.equal((await renderer.user.idle()).ok, true);
           }
 
           async function focusStop(): Promise<void> {
+            await waitForNativeWorkspace(
+              workspace,
+              renderer,
+              () =>
+                renderer.screen.queryByRole("button", { name: "Stop" })?.node?.state.disabled ===
+                false,
+              "Stop enabled",
+            );
             await focusButton("Stop");
           }
 
@@ -245,19 +276,11 @@ void test(
             assert.equal((await renderer.user.idle()).ok, true);
             assert.match(renderer.screen.captureText(), /draft survives presentation resize/u);
 
-            await activateByKeyboard("Profiles");
+            await openDestination("Profiles");
             renderer.screen.getByRole("textbox", { name: "New profile name" });
-            assert.equal(
-              (
-                await renderer.user.clickTarget(
-                  renderer.screen.getByRole("button", { name: "Approvals" }),
-                )
-              ).ok,
-              true,
-            );
-            assert.equal((await renderer.user.idle()).ok, true);
+            await openDestination("Approvals");
             assert.match(renderer.screen.captureText(), /No pending file approval/u);
-            await activateByKeyboard("Session");
+            await openDestination("Session");
             assert.match(renderer.screen.captureText(), /draft survives presentation resize/u);
             visualEvidence.push(`--- compact session with draft ---\n${assertControls(40, 24)}`);
 
@@ -298,7 +321,7 @@ void test(
             await editReady;
             assert.equal(workspace.getPendingApproval()?.operation, "edit");
             assert.equal((await renderer.user.idle()).ok, true);
-            assert.match(renderer.screen.captureText(), /SyPi file approval/u);
+            assert.match(renderer.screen.captureText(), /file approval · SyPi/u);
             assert.match(renderer.screen.captureText(), /Requested replacement/u);
             const captureApproval = (columns: number, rows: number): string => {
               const approvalActions = ["Allow Once — this operation only", "Deny"] as const;
@@ -317,7 +340,7 @@ void test(
               assert.match(capture, /Deny/u);
               return JSON.stringify({ viewport: `${columns}x${rows}`, text: capture, actions });
             };
-            visualEvidence.push(`--- wide pending approval ---\n${assertControls(100, 32)}`);
+            visualEvidence.push(`--- wide pending approval ---\n${assertControls(100, 32, [])}`);
             visualEvidence.push(`--- wide approval actions ---\n${captureApproval(100, 32)}`);
             await focusButton("Allow Once — this operation only");
 
@@ -459,7 +482,7 @@ void test(
               );
             }
             assert.equal(placement.scrollOffset.rows, 0);
-            assert.match(renderer.screen.captureText(), /SyPi file approval/u);
+            assert.match(renderer.screen.captureText(), /file approval · SyPi/u);
             visualEvidence.push(
               `--- compact approval disclosure at top ---${JSON.stringify({
                 scrollOffset: placement.scrollOffset,
@@ -494,10 +517,9 @@ void test(
             }
             assert.ok(renderer.screen.captureText().includes("allowed/notes.txt"));
             visualEvidence.push(
-              `--- compact pending approval controls ---\n${assertControls(40, 24)}`,
+              `--- compact pending approval controls ---\n${assertControls(40, 24, [])}`,
             );
-            await focusStop();
-            visualEvidence.push(`--- compact pending approval ---\n${assertControls(40, 24)}`);
+            visualEvidence.push(`--- compact pending approval ---\n${assertControls(40, 24, [])}`);
             visualEvidence.push(`--- compact approval actions ---\n${captureApproval(40, 24)}`);
             await focusButton("Deny");
           } finally {

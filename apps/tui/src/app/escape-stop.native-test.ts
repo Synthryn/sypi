@@ -241,6 +241,7 @@ function fixture(
     renderer = renderNode(createElement(workspace.Frame), {
       viewport: mode === "minimal" ? { columns: 120, rows: 40 } : { columns: 110, rows: 44 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     });
   } catch (cause) {
     workspace.dispose();
@@ -261,6 +262,30 @@ function fixture(
       if (!clicked.ok)
         throw new Error(`${clicked.error.code}: ${clicked.error.received.join(", ")}`);
       await renderer.user.idle();
+    },
+    // Minimal has no menu buttons and Full has no Approvals button: those destinations live in the Ctrl+P palette.
+    async palette(name: string) {
+      if (renderer.screen.queryByRole("textbox", { name: "Message input" }))
+        await this.focusEditor();
+      assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+      await renderer.user.idle();
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Scoped search" }),
+          )
+        ).ok,
+      );
+      assert.ok((await renderer.user.fill(`@commands ${name}`)).ok);
+      await renderer.user.idle();
+      assert.ok(
+        (await renderer.user.clickTarget(renderer.screen.getByRole("listitem", { name }))).ok,
+      );
+      await renderer.user.idle();
+    },
+    async go(name: string) {
+      if (mode === "minimal" || name === "Approvals") await this.palette(name);
+      else await this.click(name);
     },
     async focusEditor() {
       assert.ok(
@@ -588,7 +613,7 @@ void test(
       const settled = renderer.screen.captureText();
       assert.match(settled, /^\s*Stopped\s*$/mu);
       assert.doesNotMatch(settled, /outcome unknown/u);
-      assert.match(settled, /SyPi · stopped[\s│]*\n[\s│]*Partial answer before stop/u);
+      assert.match(settled, /SYPI · stopped[\s│]*\n[\s│]*Partial answer before stop/u);
       assert.match(settled, /retain toolbar draft/u);
     } finally {
       current.dispose();
@@ -672,7 +697,7 @@ void test(
             renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
             false,
           );
-          await current.click("Profiles");
+          await current.go("Profiles");
           await current.click("Delete profile");
           assert.ok(renderer.screen.getByRole("dialog", { name: "Delete profile" }));
           assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
@@ -680,17 +705,12 @@ void test(
           assert.equal(renderer.screen.queryByRole("dialog", { name: "Delete profile" }), null);
           assert.deepEqual(current.stops, [], "Escape dismisses an overlay before stopping work");
           assert.equal(workspace.getPendingApproval(), null);
-          await current.click("Session");
+          await current.go("Session");
         }
         workspace.receiveNotification(pending);
         await renderer.user.idle();
         assert.ok(workspace.getPendingApproval());
         assert.ok(renderer.screen.getByRole("region", { name: "approval details" }));
-        if (mode === "minimal") {
-          const sessionId = renderer.screen.getByRole("button", { name: "Session" }).nodeId;
-          assert.ok(sessionId);
-          renderer.screen.assertFocus(sessionId);
-        }
         assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
         await renderer.user.idle();
         assert.equal(current.stops.length, 1);
@@ -705,11 +725,17 @@ void test(
         assert.ok(showsSession(), "settling the approval must return to the session");
 
         // A later visit to Approvals is the user's choice and stays until they leave it.
-        await current.click("Approvals");
+        await current.go("Approvals");
         assert.equal(showsSession(), false);
-        await current.click("Session");
+        await current.go("Session");
         assert.ok(showsSession(), "Session pointer activation");
-        await current.click("Approvals");
+        await current.go("Approvals");
+        if (mode === "minimal") {
+          await current.go("Session");
+          assert.ok(showsSession(), "Session palette activation");
+          assert.deepEqual(current.decisions, []);
+          continue;
+        }
         const session = renderer.screen.getByRole("button", { name: "Session" });
         assert.ok(session.nodeId);
         for (let tabs = 0; tabs < 24 && renderer.screen.queryFocused() !== session.nodeId; tabs++) {
@@ -736,6 +762,22 @@ void test(
       const current = fixture(false, mode);
       const { renderer } = current;
       try {
+        if (mode === "minimal") {
+          for (let visit = 0; visit < 3; visit++) {
+            await current.palette("Profiles");
+            await renderer.screen.waitFor(() =>
+              renderer.screen.getByRole("textbox", { name: "New profile name" }),
+            );
+            await current.palette("Session");
+            renderer.screen.getByRole("textbox", { name: "Message input" });
+            assert.equal(
+              renderer.screen.queryByRole("textbox", { name: "New profile name" }),
+              null,
+            );
+          }
+          assert.deepEqual(current.stops, []);
+          continue;
+        }
         const assertSelection = (selected: "Profiles" | "Session") => {
           for (const name of ["Profiles", "Session"] as const) {
             const button = renderer.screen.getByRole("button", { name });
@@ -802,20 +844,24 @@ for (const mode of ["full", "minimal"] as const) {
           );
           await renderer.user.idle();
           assert.deepEqual(workspace.getPendingApproval()?.execution, childExecution);
-          assert.equal(
-            renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
-            operation === "create",
-          );
+          // Minimal shows its Stop control only on the session view; Escape is probed below.
+          if (mode === "full")
+            assert.equal(
+              renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
+              operation === "create",
+            );
+          assert.deepEqual(current.stops, []);
           workspace.receiveNotification(
             encodeRpcNotification("runtime.session.stop.state", {
               snapshot: { activeStop: target },
             }),
           );
           await renderer.user.idle();
-          assert.equal(
-            renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
-            false,
-          );
+          if (mode === "full")
+            assert.equal(
+              renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
+              false,
+            );
           assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
           await renderer.user.idle();
           assert.deepEqual(current.stops, [[identity, target.submissionId, execution]]);

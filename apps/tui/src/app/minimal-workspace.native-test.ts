@@ -142,6 +142,13 @@ function fixture() {
     );
     await idle();
   }
+  // Minimal has no menu buttons: navigation lives in the Ctrl+P palette.
+  async function palette() {
+    if (renderer.screen.queryByRole("textbox", { name: "Message input" }))
+      await click("textbox", "Message input");
+    assert.equal((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok, true);
+    await idle();
+  }
   async function query(value: string) {
     await click("textbox", "Scoped search");
     assert.equal((await renderer.user.text(value)).ok, true);
@@ -155,6 +162,7 @@ function fixture() {
     sent,
     idle,
     click,
+    palette,
     query,
     dispose() {
       try {
@@ -169,7 +177,7 @@ function fixture() {
 function assertMinimal(renderer: ReturnType<typeof testRender>, rows = 40) {
   assert.equal(renderer.native.acknowledgement.accepted, true);
   const frame = renderer.screen.captureText();
-  assert.ok(frame.includes("Menu"), frame);
+  assert.ok(!frame.includes("Menu"), frame);
   assert.ok(!frame.includes("Info only"), frame);
   assert.equal(renderer.screen.queryByRole("region", { name: "runtime context" }), null);
   assert.ok(renderer.screen.getByRole("log", { name: "Captured transcript" }));
@@ -177,10 +185,11 @@ function assertMinimal(renderer: ReturnType<typeof testRender>, rows = 40) {
   assert.ok(editor && editor.width > 0 && editor.height > 0);
   assert.ok(editor.row > rows / 2 && editor.row + editor.height <= rows);
   assert.ok(frame.includes("Retained runtime answer"), frame);
-  for (const name of ["Search", "Session", "Profiles", "Approvals", "Stop"]) {
-    const bounds = renderer.screen.getByRole("button", { name }).node?.bounds;
-    assert.ok(bounds && bounds.row <= 1, `${name} stays within the two-row Minimal menu`);
+  for (const name of ["Search", "Session", "Profiles", "Approvals", "Commands"]) {
+    assert.equal(renderer.screen.queryByRole("button", { name }), null, `${name} is not on screen`);
   }
+  const stopBounds = renderer.screen.getByRole("button", { name: "Stop" }).node?.bounds;
+  assert.ok(stopBounds && stopBounds.row === rows - 1, "Stop sits in the status line");
 }
 
 void test(
@@ -192,19 +201,20 @@ void test(
     try {
       await current.idle();
       assertMinimal(renderer);
-      await current.click("button", "Search");
+      await current.palette();
       assert.ok(renderer.screen.getByRole("dialog", { name: "Global search" }));
       await current.query("@commands profiles");
       await current.click("listitem", "Profiles");
       assert.ok(renderer.screen.getByRole("textbox", { name: "Profile name" }));
-      await current.click("button", "Session");
+      await current.palette();
+      await current.query("@commands Session");
+      await current.click("listitem", "Session");
       assertMinimal(renderer);
-      await current.click("button", "Search");
+      await current.palette();
       assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
       await current.idle();
       assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
-      assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
-      await current.idle();
+      await current.palette();
       assert.ok(renderer.screen.getByRole("dialog", { name: "Global search" }));
       await current.click("button", "Close search");
       assert.deepEqual(current.stops, []);
@@ -224,10 +234,12 @@ void test(
     try {
       await current.click("textbox", "Message input");
       assert.equal((await renderer.user.text("retained Minimal draft")).ok, true);
-      await current.click("button", "Search");
+      await current.palette();
       await current.query("@commands profiles");
       await current.click("listitem", "Profiles");
-      await current.click("button", "Session");
+      await current.palette();
+      await current.query("@commands Session");
+      await current.click("listitem", "Session");
       assert.equal((await renderer.user.resize({ columns: 80, rows: 32 })).ok, true);
       workspace.updateSnapshot(
         { ...current.initial.snapshot, profile: { id: "personal", label: "Personal" } },
@@ -241,7 +253,7 @@ void test(
         renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
         "retained Minimal draft",
       );
-      await current.click("button", "Search");
+      await current.palette();
       assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
       await current.idle();
       assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);

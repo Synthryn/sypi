@@ -28,9 +28,9 @@ export const renderMinimalPresentation: WorkspacePresentation = (frame) => {
         {frame.renderToolbar("minimal", "priority")}
       </Stack>
       <Stack
-        className={cx("col", "grow", "overflow-clip")}
+        className={cx("col", "grow", "overflow-clip", "px-2")}
         direction="column"
-        style={{ ...paint, layout: { paddingLeft: 2, paddingRight: 2 } }}
+        style={paint}
       >
         {frame.renderContent({
           columns: Math.max(1, frame.viewport.columns - inset),

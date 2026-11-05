@@ -845,6 +845,14 @@ export async function runPrivateNativeApplication(
     const hostedPluginIndex = options.stateDirectory
       ? createDefaultHostedIndexClient(options.stateDirectory)
       : undefined;
+    const hostCommands = [
+      { id: "host.quit", label: "Quit", navigate: () => void exitDialog.requestQuit() },
+      {
+        id: "host.quit.settings",
+        label: "Quit settings",
+        navigate: () => void exitDialog.actions["host.quit.settings"]?.(),
+      },
+    ];
     workspace = createClientWorkspace({
       pluginClient: createPluginClient(trackedClientConnection, portableContributionMode, [
         "table",
@@ -866,14 +874,8 @@ export async function runPrivateNativeApplication(
       ...(initial.activeStop === undefined ? {} : { initialStopTarget: initial.activeStop }),
       initialCommandState,
       commandPeer: approvalPeer,
-      hostCommands: () => [
-        { id: "host.quit", label: "Quit", navigate: () => void exitDialog.requestQuit() },
-        {
-          id: "host.quit.settings",
-          label: "Quit settings",
-          navigate: () => void exitDialog.actions["host.quit.settings"]?.(),
-        },
-      ],
+      // Stable identities: the palette re-checks an entry by its `navigate` reference.
+      hostCommands: () => hostCommands,
       queuePeer: profilePeer,
       requestResync,
       requestCommandResync: (reason) => {
