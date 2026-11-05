@@ -15,7 +15,7 @@ import {
   selectPresentation,
 } from "../presentation/select.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
-import { presentationPalette } from "../presentation/theme.ts";
+import { presentationPalette, sypiTheme } from "../presentation/theme.ts";
 assert.throws(
   () => createRuntimeClientShell(snapshot(), async () => {}),
   /await prepareFullPresentation/u,
@@ -252,6 +252,7 @@ void test("Minimal React StrictMode remounts release subscriptions and retain co
       root.flush();
       assert.equal(subscriptions, 1, "StrictMode leaves exactly one draft subscriber");
       const renderer = testRender(root, {
+        theme: sypiTheme(),
         viewport: { columns: 80, rows: 24 },
         actionRegistry: root.actionRegistry,
       });
@@ -336,6 +337,7 @@ void test("comfortable Minimal preserves complete Markdown paragraphs across res
   );
   root.flush();
   const renderer = testRender(root, {
+    theme: sypiTheme(),
     viewport: { columns: 64, rows: 40 },
     actionRegistry: root.actionRegistry,
   });
@@ -377,7 +379,8 @@ void test(
         const prompt = rowOf("›");
         assert.ok(prompt > rule, `${id}: prompt is not under the rule`);
         assert.ok(lines[prompt]?.includes("Ask a follow-up…"), `${id}: no prompt placeholder`);
-        const status = rowOf("connected");
+        // A connected runtime adds no word; the status line is the profile and the context button.
+        const status = lines.findLastIndex((line) => line.includes("SyPi •"));
         assert.ok(status > prompt, `${id}: no status line`);
         assert.ok(lines[status]?.includes("context"), `${id}: status lacks the context button`);
         // No card, panel or composer border survives in Minimal.

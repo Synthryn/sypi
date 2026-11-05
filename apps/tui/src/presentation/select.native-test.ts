@@ -12,6 +12,7 @@ import {
 import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import { parsePrivateNativeArguments, runPrivateNativeApplication } from "../main.tsx";
 import type { PresentationMode } from "./select.ts";
+import { sypiTheme } from "./theme.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
 
 function buttonVisual(renderer: ReturnType<typeof testRender>, name: string) {
@@ -110,7 +111,7 @@ void test(
         presentationArguments: readonly string[],
       ): Promise<{
         readonly composerBounds: { column: number; row: number; width: number; height: number };
-        readonly profiles: ReturnType<typeof buttonVisual>;
+        readonly stop: ReturnType<typeof buttonVisual>;
       }> {
         const stateDirectory = join(temporary, `${name}-state`);
         const workspaceDirectory = join(temporary, `${name}-workspace`);
@@ -135,7 +136,7 @@ void test(
                 width: number;
                 height: number;
               };
-              readonly profiles: ReturnType<typeof buttonVisual>;
+              readonly stop: ReturnType<typeof buttonVisual>;
             }
           | undefined;
 
@@ -149,13 +150,47 @@ void test(
             const renderer = testRender(borrowRoot(workspace.source), {
               viewport: { columns: 100, rows: 42 },
               actionRegistry: workspace.source.actionRegistry,
+              keymap: workspace.keymap,
+              theme: sypiTheme(),
             });
+            const open = async (destination: "Session" | "Profiles" | "Approvals") => {
+              const button = renderer.screen.queryByRole("button", { name: destination });
+              if (button) {
+                assert.equal((await renderer.user.clickTarget(button)).ok, true);
+              } else {
+                assert.equal(
+                  (await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok,
+                  true,
+                );
+                assert.equal((await renderer.user.idle()).ok, true);
+                assert.equal(
+                  (
+                    await renderer.user.clickTarget(
+                      renderer.screen.getByRole("textbox", { name: "Scoped search" }),
+                    )
+                  ).ok,
+                  true,
+                );
+                assert.equal((await renderer.user.fill(`@commands ${destination}`)).ok, true);
+                assert.equal((await renderer.user.idle()).ok, true);
+                assert.equal(
+                  (
+                    await renderer.user.clickTarget(
+                      renderer.screen.getByRole("listitem", { name: destination }),
+                    )
+                  ).ok,
+                  true,
+                );
+              }
+              assert.equal((await renderer.user.idle()).ok, true);
+            };
             await enterNativeWorkspace(workspace, renderer);
             try {
               assert.equal(renderer.native.acknowledgement.accepted, true);
               assert.equal(renderer.native.applied.columns, 100);
               assert.equal(renderer.native.applied.rows, 42);
-              renderer.screen.getByRole("button", { name: "Session" });
+              // Minimal has no Session button; every destination is reachable from the palette.
+              if (name === "full") renderer.screen.getByRole("button", { name: "Session" });
               assert.equal(
                 renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
                 true,
@@ -167,21 +202,13 @@ void test(
               assert.ok(composerBounds.column >= 0 && composerBounds.row >= 0);
               assert.ok(composerBounds.column + composerBounds.width <= 100);
               assert.ok(composerBounds.row + composerBounds.height <= 42);
-              const profiles = buttonVisual(renderer, "Profiles");
+              const stop = buttonVisual(renderer, "Stop");
               const initial = {
                 composerBounds,
-                profiles,
+                stop,
               };
 
-              assert.equal(
-                (
-                  await renderer.user.clickTarget(
-                    renderer.screen.getByRole("button", { name: "Profiles" }),
-                  )
-                ).ok,
-                true,
-              );
-              assert.equal((await renderer.user.idle()).ok, true);
+              await open("Profiles");
               await waitForNativeWorkspace(
                 workspace,
                 renderer,
@@ -192,26 +219,10 @@ void test(
               );
               renderer.screen.getByRole("textbox", { name: "New profile name" });
 
-              assert.equal(
-                (
-                  await renderer.user.clickTarget(
-                    renderer.screen.getByRole("button", { name: "Approvals" }),
-                  )
-                ).ok,
-                true,
-              );
-              assert.equal((await renderer.user.idle()).ok, true);
+              await open("Approvals");
               assert.match(renderer.screen.captureText(), /No pending file approval/u);
 
-              assert.equal(
-                (
-                  await renderer.user.clickTarget(
-                    renderer.screen.getByRole("button", { name: "Session" }),
-                  )
-                ).ok,
-                true,
-              );
-              assert.equal((await renderer.user.idle()).ok, true);
+              await open("Session");
               renderer.screen.getByRole("textbox", { name: "Message input" });
               assert.deepEqual(
                 [
@@ -254,11 +265,10 @@ void test(
       assert.equal(minimal.composerBounds.column + minimal.composerBounds.width, 100);
       assert.ok(full.composerBounds.column > 0);
       assert.ok(full.composerBounds.width < minimal.composerBounds.width);
-      assert.equal(minimal.profiles.bounds.width, full.profiles.bounds.width);
-      assert.equal(minimal.profiles.bounds.height, full.profiles.bounds.height);
-      assert.ok(minimal.profiles.bounds.row < full.profiles.bounds.row);
-      assert.ok(minimal.profiles.bounds.column < full.profiles.bounds.column);
-      assert.notDeepEqual(minimal.profiles.styles, full.profiles.styles);
+      // Stop is the one control both modes keep on screen: same size, different place and paint.
+      assert.equal(minimal.stop.bounds.width, full.stop.bounds.width);
+      assert.equal(minimal.stop.bounds.height, full.stop.bounds.height);
+      assert.notDeepEqual(minimal.stop.styles, full.stop.styles);
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }

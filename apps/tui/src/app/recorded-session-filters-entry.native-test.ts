@@ -162,8 +162,10 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
       },
     });
     const { renderer, registry } = mountNode(createElement(workspace.Frame), {
-      viewport: { columns: mode === "full" ? 80 : 40, rows: 24 },
+      // Minimal insets its content by 4 columns, so 58 leaves the 54 the view's notices need.
+      viewport: { columns: mode === "full" ? 80 : 58, rows: 24 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     });
     async function idle() {
       await eventHandoff();
@@ -246,15 +248,15 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
       const staleRequest = requests[0];
       assert.ok(staleRequest);
       assert.deepEqual(staleRequest.filter, { profileId: "stored-profile", recovery: "pending" });
-      if (mode === "full") {
-        const targets = renderer.output.interaction.commandTargets.filter(
-          (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
-        );
-        const receipt = await renderer.user.keyboard({ key: "Escape" });
-        assert.ok(receipt.ok);
+      // Minimal draws Stop only in the session status line, so away from it Escape is the owner.
+      const targets = renderer.output.interaction.commandTargets.filter(
+        (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
+      );
+      const receipt = await renderer.user.keyboard({ key: "Escape" });
+      assert.ok(receipt.ok);
+      if (mode === "full")
         assert.ok(targets.some((target) => target.commandId === receipt.value.command?.commandId));
-        await idle();
-      } else await click("button", "Stop");
+      await idle();
       assert.deepEqual(stops, [[identity, stop.submissionId, execution]]);
       await click("button", "Close");
       await dispatchStale(staleApply);

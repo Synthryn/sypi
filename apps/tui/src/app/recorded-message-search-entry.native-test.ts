@@ -156,7 +156,8 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
       },
     });
     const { renderer, registry } = mountNode(createElement(workspace.Frame), {
-      viewport: { columns: mode === "full" ? 80 : 40, rows: 24 },
+      // Minimal insets its content by 4 columns; 58 leaves the view the width it needs.
+      viewport: { columns: mode === "full" ? 80 : 58, rows: 24 },
       actions: workspace.actions,
       keymap: workspace.keymap,
     });
@@ -326,7 +327,12 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
       await click("textbox", "Message input");
       assert.ok((await renderer.user.text("retained search draft")).ok);
       await idle();
-      await click("button", "Search");
+      if (renderer.screen.queryByRole("button", { name: "Search" }))
+        await click("button", "Search");
+      else {
+        assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+        await idle();
+      }
       await click("textbox", "Scoped search");
       assert.ok((await renderer.user.fill("@commands Recorded identities")).ok);
       await idle();
@@ -336,15 +342,15 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
       const staleSearch = retain("recordedMessageSearch.search");
       await clickSavedSearch();
       assert.equal(requests.length, 1);
-      if (mode === "full") {
-        const targets = renderer.output.interaction.commandTargets.filter(
-          (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
-        );
-        const receipt = await renderer.user.keyboard({ key: "Escape" });
-        assert.ok(receipt.ok);
+      // Minimal draws Stop only in the session status line, so away from it Escape is the owner.
+      const targets = renderer.output.interaction.commandTargets.filter(
+        (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
+      );
+      const receipt = await renderer.user.keyboard({ key: "Escape" });
+      assert.ok(receipt.ok);
+      if (mode === "full")
         assert.ok(targets.some((target) => target.commandId === receipt.value.command?.commandId));
-        await idle();
-      } else await click("button", "Stop");
+      await idle();
       assert.deepEqual(stops, [[identity, stop.submissionId, execution]]);
       await click("button", "Close");
       await dispatchStale(staleSearch);

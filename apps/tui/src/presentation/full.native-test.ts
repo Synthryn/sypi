@@ -12,7 +12,8 @@ import { FULL_PALETTE } from "./full.tsx";
 import { colorContrastRatio } from "./select.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
 
-const controls = ["Session", "Profiles", "Approvals", "Stop"] as const;
+// Approvals appears in the footer only while a decision is pending, so it is not a standing control.
+const controls = ["Session", "Profiles", "Stop"] as const;
 
 function captureStyles(
   renderer: ReturnType<typeof testRender>,
@@ -114,11 +115,13 @@ function assertNativeVisibleWordOnRow(
 }
 
 function captureBrandRow(renderer: ReturnType<typeof testRender>, columns: number) {
-  const header = captureFrameRow(renderer, 0);
-  assert.ok(
-    renderer.screen.captureText().split("\n")[0]?.includes("SyPi"),
-    "brand is not visible in the top row",
-  );
+  // The wide bar is bordered, so the brand sits on the row below the top rule.
+  const brandRow = renderer.screen
+    .captureText()
+    .split("\n")
+    .findIndex((line, index) => index < 3 && line.includes("SyPi"));
+  assert.ok(brandRow >= 0, "brand is not visible in the top rows");
+  const header = captureFrameRow(renderer, brandRow);
   for (const span of header) {
     assert.ok(span.startColumn >= 0 && span.width > 0);
     assert.ok(span.startColumn + span.width <= columns, "top-row content is clipped");
@@ -212,10 +215,10 @@ void test(
             assert.equal(renderer.native.applied.rows, 32);
             assert.equal(renderer.frame.columns, 100);
             assert.equal(renderer.frame.rows, 32);
-            assertNativeVisibleWordOnRow(renderer, "runtime", renderer.frame.rows - 2);
-            assertNativeVisibleWordOnRow(renderer, "connected", renderer.frame.rows - 2);
+            assertNativeVisibleWordOnRow(renderer, "Context", renderer.frame.rows - 1);
+            assertNativeVisibleWordOnRow(renderer, "Usage", renderer.frame.rows - 1);
             let text = renderer.screen.captureText();
-            assert.match(text, /◆ SyPi Workspace/u);
+            assert.match(text, /◆ SyPi/u);
             assert.match(text, /▸Session/u);
             renderer.screen.getByRole("button", { name: "Session" });
             assert.equal(
@@ -226,7 +229,7 @@ void test(
             const wideHeader = captureBrandRow(renderer, 100);
             // The brand sits on the canvas, with no accent bar behind it.
             const brandText = wideHeader.filter(
-              ({ text: word, startColumn }) => startColumn < 12 && word.trim() !== "",
+              ({ text: word }) => word.includes("◆") || word.includes("SyPi"),
             );
             assert.ok(
               brandText.some(({ text: word }) => word.includes("◆")),
@@ -247,17 +250,12 @@ void test(
             assertNoControlOverlap(wideControls);
             const selectedStyles =
               wideControls.find(({ name }) => name === "Session")?.styles ?? [];
+            // Selection is the accent ink with a marker, not a filled block.
             assert.ok(
               selectedStyles.some((style) =>
-                style.includes(`"background":"${FULL_PALETTE.indigo}"`),
+                style.includes(`"foreground":"${FULL_PALETTE.indigo}"`),
               ),
-              "selected Full navigation does not render the selection fill",
-            );
-            assert.ok(
-              selectedStyles.some((style) =>
-                style.includes(`"foreground":"${FULL_PALETTE.selectionForeground}"`),
-              ),
-              "selected Full navigation does not render selection text",
+              "selected Full navigation does not render the accent ink",
             );
             const markerSpan = renderer.frame.spans.find((span) => span.text.includes("▸"));
             assert.ok(markerSpan, "selected Full navigation marker is not visible");
@@ -265,12 +263,15 @@ void test(
               (span) => span.startColumn === markerSpan.startColumn && span.text.includes("▸"),
             );
             assert.ok(selectedMarker, "selected Full navigation marker has no style evidence");
-            assert.equal(selectedMarker.style.foreground, FULL_PALETTE.selectionForeground);
-            assert.equal(selectedMarker.style.background, FULL_PALETTE.indigo);
-            assert.notEqual(
+            assert.equal(selectedMarker.style.foreground, FULL_PALETTE.indigo);
+            assert.equal(selectedMarker.style.background, FULL_PALETTE.canvas);
+            const markerRatio = colorContrastRatio(
               selectedMarker.style.foreground,
               selectedMarker.style.background,
-              "selected Full navigation marker must contrast with its fill",
+            );
+            assert.ok(
+              markerRatio !== undefined && markerRatio >= 4.5,
+              `selected Full navigation marker is illegible (${String(markerRatio)})`,
             );
             const primaryButton = renderer.screen.getByRole("button", { name: /send/iu });
             const primaryBounds = primaryButton.node?.bounds;
@@ -360,7 +361,7 @@ void test(
             assert.equal(renderer.native.applied.columns, 40);
             assert.equal(renderer.native.applied.rows, 24);
             text = renderer.screen.captureText();
-            assert.match(text, /◆ SyPi Workspace/u);
+            assert.match(text, /◆ SyPi/u);
             assert.equal(
               renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
               "Studio draft",
@@ -461,8 +462,8 @@ void test(
             assert.equal(fallback.native.applied.columns, 40);
             assert.equal(fallback.native.applied.rows, 24);
             let text = fallback.screen.captureText();
-            assert.match(text, /◆ SyPi Workspace/u);
-            assert.match(text, />Profiles/u);
+            assert.match(text, /◆ SyPi/u);
+            assert.match(text, /▸Settings/u);
             const selectedProfiles = fallback.screen.getByRole("button", { name: "Profiles" });
             assert.equal(selectedProfiles.node?.state.selected, true);
             assert.equal(selectedProfiles.node?.state.disabled, false);
@@ -490,7 +491,7 @@ void test(
             assert.equal((await fallback.user.idle()).ok, true);
             text = fallback.screen.captureText();
             assert.match(text, /disconnected|Disconnected/u);
-            assert.match(text, />Session/u);
+            assert.match(text, /▸Session/u);
             assert.equal(
               fallback.screen.getByRole("textbox", { name: "Message input" }).node?.value,
               "Keep this draft",

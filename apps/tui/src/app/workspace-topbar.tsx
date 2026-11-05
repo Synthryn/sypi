@@ -64,7 +64,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
   const control = (selected: boolean) => ({
     variant: "ghost" as const,
     semantics: { role: "button" as const, state: { selected } },
-    className: selected ? "bold rounded-none" : "rounded-none",
+    className: selected ? "bold rounded-none shrink-0" : "rounded-none shrink-0",
     style: {
       layout: ONE_ROW_BUTTON.style.layout,
       paint: {

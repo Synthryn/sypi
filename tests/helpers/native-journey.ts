@@ -20,7 +20,12 @@ export function createNativeJourney(
   }
 
   async function searchCommands(name: string) {
-    await click("button", "Search");
+    // Minimal has no Search button; the palette keybinding needs `keymap: workspace.keymap`.
+    if (renderer.screen.queryByRole("button", { name: "Search" })) await click("button", "Search");
+    else {
+      assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+      await idle();
+    }
     await click("textbox", "Scoped search");
     assert.ok((await renderer.user.fill(`@commands ${name}`)).ok);
     await idle();
