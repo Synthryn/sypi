@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { UIActionContext } from "sytui";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
+import {
+  dispatchRefused,
+  keyboardContext,
+  mountedAction,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import {
   parseRecordedMessageSearchPage,
   type RecordedMessageSearchPage,
@@ -107,7 +112,6 @@ void test("saved message search finds older exact admissions without replay", as
   );
   const renderer = renderView(component.source, {
     viewport: { columns: 80, rows: 24 },
-    actions: component.actions,
   });
   try {
     await enter(renderer, "needle");
@@ -202,24 +206,18 @@ void test("saved message search fences stale owners and keeps compact controls r
         closed++;
       },
     );
-    const renderer = renderView(component.source, {
+    const { renderer, registry } = renderViewSpied(component.source, {
       viewport: { columns, rows: 24 },
-      actions: component.actions,
     });
     try {
       await enter(renderer, "needle");
       await click(renderer, "Search");
       assert.equal(requests.length, 1);
-      const origin = component
-        .getActionOrigins()
-        .find((entry) => entry.commandId === "recordedMessageSearch.search");
-      assert.ok(origin);
-      assert.equal(origin.nodeId, renderer.screen.getByRole("button", { name: "Search" }).nodeId);
-      const stale = { ...origin, inputRoute: "pointer" } as UIActionContext;
+      const staleSearch = mountedAction(registry, "recordedMessageSearch.search");
       context = { ...context, generation: 2 };
       component.refresh();
       await renderer.user.idle();
-      component.actions["recordedMessageSearch.search"]?.(stale);
+      await dispatchRefused(() => staleSearch(keyboardContext("recordedMessageSearch.search")));
       await renderer.user.idle();
       assert.equal(requests.length, 1, "old owner's action cannot dispatch on its replacement");
       requests[0]?.resolve(page());
@@ -276,17 +274,12 @@ void test("saved message search fences stale owners and keeps compact controls r
       );
       await renderer.user.idle();
       await click(renderer, "Read selected");
-      const loadOrigin = component
-        .getActionOrigins()
-        .find((entry) => entry.commandId === "recordedMessages.load");
-      assert.ok(loadOrigin);
+      const load = mountedAction(registry, "recordedMessages.load");
       // Synthetic activation isolates the queued-read race; the preceding case proves native Load.
-      component.actions["recordedMessages.load"]?.({
-        ...loadOrigin,
-        inputRoute: "pointer",
-      } as UIActionContext);
+      const queuedLoad = dispatchRefused(() => load());
       context = { ...context, open: false };
       await Promise.resolve();
+      await queuedLoad;
       await renderer.user.idle();
       assert.equal(
         reads,

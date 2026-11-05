@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
 import { renderView } from "../tests/helpers/react-view.ts";
 import {
   SESSION_CATALOG_PAGE_SIZE,
@@ -91,7 +91,6 @@ void test("user navigates three hundred saved sessions through native Library pa
     library = mounted;
     const view = renderView(mounted.source, {
       viewport: { columns: 80, rows: 32 },
-      actions: mounted.actions,
     });
     renderer = view;
     const idle = async () => {

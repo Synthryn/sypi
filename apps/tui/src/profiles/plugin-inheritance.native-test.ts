@@ -8,7 +8,6 @@ import test from "node:test";
 
 import type { testRender } from "@sytui/testing";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
-import type { UIActionContext } from "sytui";
 import type {
   ProfileDefinition,
   ResolutionInput,

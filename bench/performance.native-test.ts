@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
-import { renderView } from "../tests/helpers/react-view.ts";
+import { borrowRoot, renderView } from "../tests/helpers/react-view.ts";
 import { startPrivateRuntimeApplication } from "../packages/runtime/src/service/application.ts";
 import { openPrivateProfileStore } from "../packages/runtime/src/profiles/private-store.ts";
 import { connectPrivateLocalService } from "../packages/client/src/local-connection.ts";
@@ -280,7 +280,6 @@ await test(
         );
         const renderer = renderView(library.source, {
           viewport: { columns: 100, rows: 42 },
-          actions: library.actions,
         });
         const idle = async () => {
           await library.source.whenIdle();
@@ -302,7 +301,7 @@ await test(
             const navigation = performance.now();
             await click("button", "Refresh");
             await waitForNativeWorkspace(
-              library,
+              library.source,
               renderer,
               () =>
                 renderer.screen.getByRole("button", { name: "Next" }).node?.state.disabled ===
@@ -313,7 +312,7 @@ await test(
             const nextPage = performance.now();
             await click("button", "Next");
             await waitForNativeWorkspace(
-              library,
+              library.source,
               renderer,
               () =>
                 renderer.screen.getByRole("button", { name: "Previous" }).node?.state.disabled ===
@@ -352,16 +351,12 @@ await test(
           runUi: async (workspace) => {
             record("clientWorkspaceMs", performance.now() - runtimeReady);
             const renderStart = performance.now();
-            const renderer = testRender(
-              { ...workspace.source, dispose() {} },
-              {
-                viewport: { columns: 100, rows: 42 },
-                actions: workspace.actions,
-              },
-            );
+            const renderer = testRender(borrowRoot(workspace.source), {
+              viewport: { columns: 100, rows: 42 },
+              actionRegistry: workspace.source.actionRegistry,
+            });
             let rendererAttached = true;
             const idle = async () => {
-              await workspace.source.whenIdle?.();
               if (rendererAttached) assert.ok((await renderer.user.idle()).ok);
             };
             try {

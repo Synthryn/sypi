@@ -1,8 +1,11 @@
 import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender, type ComponentTestRendererOptions } from "@sytui/testing";
-import type { UIActionContext } from "sytui";
+import type { ComponentTestRendererOptions } from "@sytui/testing";
+import type { UIActionContext, UIActionHandler } from "@sytui/jsx";
+import { dispatchRefused } from "../../../../tests/helpers/action-spy.ts";
+import { mountTapped } from "../../../../tests/helpers/action-tap.ts";
+import { createElement } from "react";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
@@ -105,31 +108,16 @@ function fixture(
     closedAppearance = editor.appearancePreview();
     closes++;
   });
-  type Action = (input?: UIActionContext) => void | Promise<void>;
+  type Action = UIActionHandler;
   const delivered = new Map<string, { action: Action; input: UIActionContext }>();
-  const direct: Record<string, Action> = {
-    "profile.save": () => editor.save(),
-    "profile.discard": () => editor.discard(),
-    "profile.close.request": () => editor.requestClose(),
-    "profile.close.save": () => editor.saveAndClose(),
-    "profile.close.discard": () => editor.discardAndClose(),
-    "profile.instructions.section": () => editor.showInstructionsControls(),
-    "profile.section.toggle": () => editor.toggleCompactSection(),
-  };
-  const actions = new Proxy(direct, {
-    get: (target, key) => {
-      if (typeof key !== "string") return undefined;
-      const action = target[key] ?? editor.actions[key];
-      if (!action) return undefined;
-      return (input?: UIActionContext) => {
-        if (input) delivered.set(key, { action, input });
-        return action(input);
-      };
+  const { renderer, registry } = mountTapped(
+    createElement(editor.source.Component, {}),
+    { viewport, ...(onText ? { onText } : {}) },
+    (commandId, action) => (input) => {
+      delivered.set(commandId, { action, input });
+      return action(input);
     },
-    ownKeys: () => [...new Set([...Object.keys(direct), ...Object.keys(editor.actions)])],
-    getOwnPropertyDescriptor: () => ({ configurable: true, enumerable: true }),
-  });
-  const renderer = testRender(editor.source, { viewport, actions, ...(onText ? { onText } : {}) });
+  );
   function captureDispatch(
     nodeId: string | null,
     route: "keyboard" | "pointer",
@@ -143,7 +131,7 @@ function fixture(
       semanticCommandId,
       targets: renderer.output.interaction.commandTargets,
       previous: new Map(delivered),
-      origins: editor.getActionOrigins(),
+      mounted: registry.getHandler(semanticCommandId ?? "") !== undefined,
       guard: peer.getProfileEditorState?.("layout")?.guard,
     };
   }
@@ -169,7 +157,7 @@ function fixture(
         command,
         mapped,
         delivered: delivery?.input,
-        origins: before.origins,
+        mounted: before.mounted,
         guard: before.guard,
         focus: renderer.screen.queryFocused(),
       },
@@ -189,20 +177,13 @@ function fixture(
     assert.equal(delivery.input.actionId, String(mapped.actionId), detail);
     assert.equal(delivery.input.inputRoute, before.route, detail);
     assert.notEqual(delivery, before.previous.get(mapped.semanticCommandId), detail);
-    assert.ok(
-      before.origins.some(
-        (origin) =>
-          origin.commandId === mapped.semanticCommandId && origin.nodeId === delivery.input.nodeId,
-      ),
-      detail,
-    );
+    assert.ok(registry.getHandler(mapped.semanticCommandId), detail);
     if (before.semanticCommandId)
       assert.equal(mapped.semanticCommandId, before.semanticCommandId, detail);
     return {
       generatedCommandId: mapped.commandId,
       semanticCommandId: mapped.semanticCommandId,
       input: delivery.input,
-      origins: before.origins,
       guard: before.guard,
     };
   }
@@ -377,6 +358,7 @@ function fixture(
     editor,
     renderer,
     delivered,
+    mounted: (commandId: string) => registry.getHandler(commandId) !== undefined,
     click,
     fill,
     rowKey,
@@ -442,7 +424,6 @@ void test("sidebar nested close preserves whole profile draft and restores focus
               (target) => target.commandId === result.value.command?.commandId,
             ),
             expectedDialog: before.nodeId,
-            origins: before.origins,
             delivered: f.delivered.get(semanticCommandId)?.input,
           }),
           { cause },
@@ -844,15 +825,7 @@ void test("sidebar keyboard pointer and stale profile outcomes remain generation
       await f.renderer.user.idle();
       await f.waitForEditor(() => {
         const target = f.renderer.screen.queryByRole("button", { name: "Sidebar layout" });
-        return (
-          target?.node?.state.disabled === false &&
-          f.editor
-            .getActionOrigins()
-            .some(
-              (origin) =>
-                origin.commandId === "profile.sidebar.open" && origin.nodeId === target.nodeId,
-            )
-        );
+        return target?.node?.state.disabled === false && f.mounted("profile.sidebar.open");
       }, "initial guarded editor ready before sidebar interaction");
       await f.click("Sidebar layout");
       await f.click("Runtime context");
@@ -1035,7 +1008,7 @@ void test("sidebar keyboard pointer and stale profile outcomes remain generation
       await f.renderer.user.idle();
       const nextGuard = f.peer.getProfileEditorState?.("other")?.guard;
       const focus = f.renderer.screen.queryFocused();
-      await stale.action(stale.input);
+      await dispatchRefused(() => stale.action(stale.input));
       assert.deepEqual(f.peer.getProfileEditorState?.("other")?.guard, nextGuard);
       assert.equal(f.peer.getProfileEditorState?.("other")?.nameChanged, false);
       assert.equal(f.catalog.getDraftName("editor", "other"), "Other");
@@ -1083,11 +1056,7 @@ void test("workspace rail keyboard and pointer edits survive Save Discard and re
   };
   try {
     await f.renderer.user.idle();
-    await f.waitForEditor(
-      () =>
-        f.editor.getActionOrigins().some((origin) => origin.commandId === "profile.sidebar.open"),
-      "guarded sidebar ready",
-    );
+    await f.waitForEditor(() => f.mounted("profile.sidebar.open"), "guarded sidebar ready");
     await f.click("Sidebar layout");
     await f.click("Workspace rails");
     for (const side of ["left", "right"] as const) {
@@ -1138,11 +1107,7 @@ void test("sidebar reset recovers saved inputs without losing original instructi
     const f = fixture(undefined, viewports[0], undefined, kind);
     try {
       await f.renderer.user.idle();
-      await f.waitForEditor(
-        () =>
-          f.editor.getActionOrigins().some((origin) => origin.commandId === "profile.sidebar.open"),
-        "saved sidebar ready",
-      );
+      await f.waitForEditor(() => f.mounted("profile.sidebar.open"), "saved sidebar ready");
       assert.equal(
         f.peer.getProfileEditorState?.("layout")?.sidebar.status,
         kind === "invalid" ? "invalid" : "ready",

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Stack } from "@sytui/react";
-import { testRender } from "@sytui/testing";
-import { createElement } from "react";
+import { jsx } from "@sytui/react/jsx-runtime";
 import { renderNode, renderView } from "../../../../tests/helpers/react-view.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
@@ -85,12 +84,13 @@ for (const mode of ["full", "minimal"] as const) {
       void view.show(entry);
     });
     const renderer = renderNode(
-      createElement(
-        Stack,
-        { direction: "column" },
-        createElement(shell.source.Component, { key: "shell" }),
-        createElement(view.source.Component, { key: "view" }),
-      ),
+      jsx(Stack, {
+        direction: "column",
+        children: [
+          jsx(shell.source.Component, {}, "shell"),
+          jsx(view.source.Component, {}, "view"),
+        ],
+      }),
       { viewport: { columns: 100, rows: 32 } },
     );
     async function activate(name: string, keyboard = false) {
@@ -343,12 +343,10 @@ async function readableDiff(columns: number, longContent = `${"x".repeat(180)} r
     },
   );
   const renderer = renderNode(
-    createElement(
-      Stack,
-      { direction: "column" },
-      createElement(shell.source.Component, { key: "shell" }),
-      createElement(view.source.Component, { key: "view" }),
-    ),
+    jsx(Stack, {
+      direction: "column",
+      children: [jsx(shell.source.Component, {}, "shell"), jsx(view.source.Component, {}, "view")],
+    }),
     { viewport: { columns, rows: 36 } },
   );
   const entry = snapshot().transcript[0];
@@ -501,10 +499,15 @@ void test("retained diff copies exact patch and selected new hunk source through
       true,
     );
     await renderer.user.idle();
-    const region = renderer.screen.getByRole("region", { name: "new added line" });
-    const rect = renderer.native.applied.geometry?.placements.find(
-      (entry) => entry.node === region.nodeId,
-    )?.contentRect;
+    const rows = renderer.screen.captureText().split("\n");
+    const rect = renderer.accessibility.nodes
+      .filter((node) => node.role === "region" && node.name === "new added line")
+      .map(
+        (node) =>
+          renderer.native.applied.geometry?.placements.find((entry) => entry.node === node.id)
+            ?.contentRect,
+      )
+      .find((placed) => placed && rows[placed.row]?.includes("new last 💎"));
     assert.ok(rect);
     const spans = renderer.textSelection.frame?.spans.filter(
       (span) =>

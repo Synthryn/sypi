@@ -2,7 +2,8 @@ import { sessionCatalogFixture } from "../../../../tests/helpers/session-catalog
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as eventHandoff } from "node:timers/promises";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import type { UIActionContext } from "sytui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
@@ -149,9 +150,10 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
         },
       },
     });
-    const renderer = testRender(workspace.source, {
+    const renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: mode === "full" ? 80 : 40, rows: 24 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     });
     let idleOk: boolean | undefined;
     function witness(query: string | undefined) {
@@ -212,7 +214,7 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
           () => finish(new Error(`saved result timed out: ${witness(query)}`)),
           5000,
         );
-        unsubscribe = workspace.source.subscribe(check);
+        unsubscribe = workspace.subscribe(check);
         check();
       });
     }
@@ -389,7 +391,7 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
       assert.deepEqual(effects, []);
     } finally {
       renderer.dispose();
-      workspace.source.dispose();
+      workspace.dispose();
     }
   }
 });

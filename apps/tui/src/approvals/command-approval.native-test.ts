@@ -2,10 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { testRender } from "@sytui/testing";
-import { renderNode, renderView as renderReactView } from "../../../../tests/helpers/react-view.ts";
+import {
+  mountNode,
+  dispatchRefused,
+  type ActionObserver,
+} from "../../../../tests/helpers/action-spy.ts";
+import { mountTapped } from "../../../../tests/helpers/action-tap.ts";
+import { createElement } from "react";
 import { Stack } from "@sytui/react";
 import { jsx } from "@sytui/react/jsx-runtime";
-import type { UIActionContext } from "sytui";
+import type { UIActionContext, UIActionHandler } from "@sytui/jsx";
 import type { CommandUserApprovalRequest } from "../../../../packages/runtime/src/commands/command-approval.ts";
 import type { DisplayedGrantChoice } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { GrantDecision } from "../../../../packages/runtime/src/service/grants.ts";
@@ -28,18 +34,18 @@ function allocatedParent(
   allocated: { readonly columns: number; readonly rows: number },
 ) {
   return jsx(Stack, {
-      direction: "column",
-      style: {
-        layout: {
-          width: { kind: "cells", value: allocated.columns },
-          height: { kind: "cells", value: allocated.rows },
-          minWidth: 0,
-          minHeight: 0,
-          overflow: "hidden",
-        },
+    direction: "column",
+    style: {
+      layout: {
+        width: { kind: "cells", value: allocated.columns },
+        height: { kind: "cells", value: allocated.rows },
+        minWidth: 0,
+        minHeight: 0,
+        overflow: "hidden",
       },
-      children: jsx(view.source.Component, { viewport: allocated }),
-    });
+    },
+    children: jsx(view.source.Component, { viewport: allocated }),
+  });
 }
 
 type Decision = {
@@ -131,12 +137,55 @@ function recordDecision(
   decisions.push({ decision, target });
 }
 
+/** Every command id the view registers for one grant row shares this prefix. */
+const GRANT_REVOKE = "command-approval.grant.revoke";
+
+/**
+ * Watches what the mounted controls dispatch: the handler and native context of each command's
+ * latest dispatch, so a test can replay them after the owner changed, and one-shot hooks that
+ * hold back or precede a dispatch.
+ */
+class Tap {
+  readonly handlers = new Map<string, UIActionHandler>();
+  readonly contexts = new Map<string, UIActionContext>();
+  readonly calls: { readonly key: string; readonly context: UIActionContext }[] = [];
+  readonly swallow = new Set<string>();
+  before: ((key: string, context: UIActionContext) => void) | undefined;
+
+  readonly observe: ActionObserver = (commandId, handler) => (context) => {
+    const key = commandId.startsWith(`${GRANT_REVOKE}.`) ? GRANT_REVOKE : commandId;
+    this.handlers.set(key, handler);
+    this.contexts.set(key, context);
+    this.calls.push({ key, context });
+    this.before?.(key, context);
+    if (this.swallow.delete(key)) return;
+    return handler(context);
+  };
+
+  context(key: string): UIActionContext {
+    const context = this.contexts.get(key);
+    assert.ok(context, `${key} was never dispatched`);
+    return context;
+  }
+
+  /** The command's latest dispatch, replayable later: the owner refuses it once it is stale. */
+  retain(key: string): () => Promise<void> {
+    const handler = this.handlers.get(key);
+    const context = this.context(key);
+    assert.ok(handler);
+    return () => dispatchRefused(() => handler(context));
+  }
+}
+
 function renderView(
   view: CommandApprovalView,
-  actions: CommandApprovalView["actions"] = view.actions,
+  tap?: Tap,
   viewport: { readonly columns: number; readonly rows: number } = { columns: 100, rows: 30 },
 ): TestRenderer {
-  return renderReactView(view.source, { viewport, actions });
+  const element = createElement(view.source.Component, {});
+  return tap
+    ? mountTapped(element, { viewport }, tap.observe).renderer
+    : mountNode(element, { viewport }).renderer;
 }
 
 function visibleButton(renderer: TestRenderer, name: string) {
@@ -330,21 +379,9 @@ void test("command approval presentation preserves bound targets and mode semant
     },
     revokeGrant: () => {},
   });
-  const baseApprove = view.actions["command-approval.approve"];
-  let captureOnlyApprove = true;
-  let retainedContext: UIActionContext | null = null;
-  const actions: CommandApprovalView["actions"] = {
-    ...view.actions,
-    "command-approval.approve": async (context) => {
-      retainedContext = context;
-      if (captureOnlyApprove) {
-        captureOnlyApprove = false;
-        return;
-      }
-      await baseApprove(context);
-    },
-  };
-  const renderer = renderView(view, actions);
+  const tap = new Tap();
+  tap.swallow.add("command-approval.approve");
+  const renderer = renderView(view, tap);
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -362,15 +399,14 @@ void test("command approval presentation preserves bound targets and mode semant
       visibleButton(renderer, "Approve this exact command"),
     );
     assertClickCommand(preTruncation, "command-approval.approve");
-    const capturedBeforeTruncation = retainedContext;
-    assert.ok(capturedBeforeTruncation);
+    const replayBeforeTruncation = tap.retain("command-approval.approve");
     Object.defineProperty(initialActionProjection, "truncated", { value: true });
-    await view.actions["command-approval.approve"](capturedBeforeTruncation);
+    await replayBeforeTruncation();
     assert.deepEqual(decisions, []);
     current = state(presentedInitialApproval);
     view.update(current);
     await renderer.user.idle();
-    await view.actions["command-approval.approve"](capturedBeforeTruncation);
+    await replayBeforeTruncation();
     assert.deepEqual(decisions, []);
 
     await focus(renderer, details.nodeId);
@@ -548,23 +584,14 @@ void test("command approval compact replacement preserves bound targets", async 
     revokeGrant: () => {},
   });
   let replaceBeforeDecision = true;
-  let staleContext: UIActionContext | null = null;
-  let latestApprovalContext: UIActionContext | null = null;
-  const approve = view.actions["command-approval.approve"];
-  const actions: CommandApprovalView["actions"] = {
-    ...view.actions,
-    "command-approval.approve": async (context) => {
-      latestApprovalContext = context;
-      if (replaceBeforeDecision) {
-        replaceBeforeDecision = false;
-        staleContext = context;
-        current = state(nextApproval);
-        view.update(current);
-      }
-      await approve(context);
-    },
+  const tap = new Tap();
+  tap.before = (key) => {
+    if (key !== "command-approval.approve" || !replaceBeforeDecision) return;
+    replaceBeforeDecision = false;
+    current = state(nextApproval);
+    view.update(current);
   };
-  const renderer = renderView(view, actions, { columns: 54, rows: 20 });
+  const renderer = renderView(view, tap, { columns: 54, rows: 20 });
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -573,9 +600,6 @@ void test("command approval compact replacement preserves bound targets", async 
     );
     assertClickCommand(staleClick, "command-approval.approve");
     await renderer.user.idle();
-    assert.deepEqual(decisions, []);
-    assert.ok(staleContext);
-    await approve(staleContext);
     assert.deepEqual(decisions, []);
 
     const details = renderer.screen.getByRole("region", { name: "command approval details" });
@@ -637,9 +661,7 @@ void test("command approval compact replacement preserves bound targets", async 
     await renderer.user.idle();
     assert.equal(visibleButton(renderer, "Approve this exact command").node?.state.disabled, true);
     assert.equal(visibleButton(renderer, "Deny this exact command").node?.state.disabled, true);
-    if (!latestApprovalContext)
-      throw new Error("replacement approval did not retain native context");
-    await approve(latestApprovalContext);
+    await tap.retain("command-approval.approve")();
     assert.equal(decisions.length, 1, "a bound approval cannot be submitted twice");
   } finally {
     renderer.dispose();
@@ -661,41 +683,22 @@ void test("command approval grants remain reachable and single-submit", async ()
       revokedGrants.push(id);
     },
   });
-  let captureApprovalOnly = true;
-  let retainedApprovalContext: UIActionContext | null = null;
-  const lastGrantContextCapture: { value: UIActionContext | null } = { value: null };
-  const approve = view.actions["command-approval.approve"];
-  const revoke = view.actions["command-approval.grant.revoke"];
-  const actions: CommandApprovalView["actions"] = {
-    ...view.actions,
-    "command-approval.approve": async (context) => {
-      retainedApprovalContext = context;
-      if (captureApprovalOnly) {
-        captureApprovalOnly = false;
-        return;
-      }
-      await approve(context);
-    },
-    "command-approval.grant.revoke": async (context) => {
-      lastGrantContextCapture.value = context;
-      await revoke(context);
-    },
-  };
-  const renderer = renderView(view, actions, { columns: 54, rows: 20 });
+  const tap = new Tap();
+  tap.swallow.add("command-approval.approve");
+  const renderer = renderView(view, tap, { columns: 54, rows: 20 });
 
   try {
     const capturedApproval = await renderer.user.clickTarget(
       visibleButton(renderer, "Approve this exact command"),
     );
     assertClickCommand(capturedApproval, "command-approval.approve");
-    const staleApproval = retainedApprovalContext;
-    assert.ok(staleApproval);
+    const replayApproval = tap.retain("command-approval.approve");
     current = state(null);
     view.update(current);
     await renderer.user.idle();
     assert.ok(renderer.screen.captureText().includes("No pending command approval"));
     assert.ok(!renderer.screen.captureText().includes("CLEAR-COMMAND"));
-    await approve(staleApproval);
+    await replayApproval();
     assert.deepEqual(decisions, []);
 
     const revokedGrant = {
@@ -738,17 +741,15 @@ void test("command approval grants remain reachable and single-submit", async ()
     const lastRevoke = await renderer.user.clickTarget(revokeButton);
     assertClickCommand(lastRevoke, revokeRoute);
     assert.deepEqual(revokedGrants, ["grant-overflow-11"]);
-    const lastGrantContext = lastGrantContextCapture.value;
-    if (lastGrantContext === null)
-      throw new Error("grant revocation did not retain native context");
-    assert.equal(lastGrantContext.commandId, "command-approval.grant.revoke");
+    const lastGrantContext = tap.context(GRANT_REVOKE);
+    assert.ok(lastGrantContext.commandId?.startsWith(`${GRANT_REVOKE}.`));
     assert.equal(lastGrantContext.nodeId, revokeButton.nodeId);
     assert.equal(lastGrantContext.inputRoute, "pointer");
     assert.equal(
       visibleButton(renderer, "Revoke grant grant-overflow-11").node?.state.disabled,
       true,
     );
-    await revoke(lastGrantContext);
+    await tap.retain(GRANT_REVOKE)();
     assert.deepEqual(revokedGrants, ["grant-overflow-11"]);
   } finally {
     renderer.dispose();
@@ -782,58 +783,8 @@ void test("command approval callback recovery and disposal reject stale contexts
       revokedGrants.push(id);
     },
   });
-  let captureOnlyMode = false;
-  let captureOnlyApprove = false;
-  let captureOnlyDeny = false;
-  let captureOnlyGrant = false;
-  let failedContext: UIActionContext | null = null;
-  let disposeApproveContext: UIActionContext | null = null;
-  let disposeDenyContext: UIActionContext | null = null;
-  let disposeModeContext: UIActionContext | null = null;
-  const disposeGrantContextCapture: { value: UIActionContext | null } = { value: null };
-  let disposeScrollContext: UIActionContext | null = null;
-  const viewActions = view.actions;
-  const actions: CommandApprovalView["actions"] = {
-    ...viewActions,
-    "command-approval.approve": async (context) => {
-      failedContext = context;
-      if (captureOnlyApprove) {
-        captureOnlyApprove = false;
-        disposeApproveContext = context;
-        return;
-      }
-      await viewActions["command-approval.approve"](context);
-    },
-    "command-approval.deny": async (context) => {
-      if (captureOnlyDeny) {
-        captureOnlyDeny = false;
-        disposeDenyContext = context;
-        return;
-      }
-      await viewActions["command-approval.deny"](context);
-    },
-    "command-approval.scroll": (context) => {
-      disposeScrollContext = context;
-      return viewActions["command-approval.scroll"](context);
-    },
-    "command-approval.mode.auto-approve": async (context) => {
-      if (captureOnlyMode) {
-        captureOnlyMode = false;
-        disposeModeContext = context;
-        return;
-      }
-      await viewActions["command-approval.mode.auto-approve"](context);
-    },
-    "command-approval.grant.revoke": async (context) => {
-      if (captureOnlyGrant) {
-        captureOnlyGrant = false;
-        disposeGrantContextCapture.value = context;
-        return;
-      }
-      await viewActions["command-approval.grant.revoke"](context);
-    },
-  };
-  const renderer = renderView(view, actions, { columns: 54, rows: 20 });
+  const tap = new Tap();
+  const renderer = renderView(view, tap, { columns: 54, rows: 20 });
 
   try {
     const failed = await renderer.user.clickTarget(
@@ -857,11 +808,11 @@ void test("command approval callback recovery and disposal reject stale contexts
     await renderer.user.idle();
     assert.equal(visibleButton(renderer, "Approve this exact command").node?.state.disabled, true);
     assert.equal(decisions.length, 1);
-    if (!failedContext) throw new Error("failed submission did not retain native context");
+    const replayFailed = tap.retain("command-approval.approve");
     view.update(current, { reconciled: true });
     await renderer.user.idle();
     assert.equal(visibleButton(renderer, "Approve this exact command").node?.state.disabled, false);
-    await viewActions["command-approval.approve"](failedContext);
+    await replayFailed();
     assert.equal(decisions.length, 1, "old failure context cannot retry after reconciliation");
     const retryButton = visibleButton(renderer, "Approve this exact command");
     assert.ok(retryButton.nodeId);
@@ -894,53 +845,50 @@ void test("command approval callback recovery and disposal reject stale contexts
     current = state(disposeApproval, "always-ask", [disposalGrant]);
     view.update(current);
     await renderer.user.idle();
-    captureOnlyMode = true;
+    tap.swallow.add("command-approval.mode.auto-approve");
     const capturedMode = await renderer.user.clickTarget(
       visibleButton(renderer, "Select Auto-approve mode"),
     );
     assertClickCommand(capturedMode, "command-approval.mode.auto-approve");
-    captureOnlyApprove = true;
+    const replayMode = tap.retain("command-approval.mode.auto-approve");
+    tap.swallow.add("command-approval.approve");
     const capturedApprove = await renderer.user.clickTarget(
       visibleButton(renderer, "Approve this exact command"),
     );
     assertClickCommand(capturedApprove, "command-approval.approve");
-    captureOnlyDeny = true;
+    const replayApprove = tap.retain("command-approval.approve");
+    tap.swallow.add("command-approval.deny");
     const capturedDeny = await renderer.user.clickTarget(
       visibleButton(renderer, "Deny this exact command"),
     );
     assertClickCommand(capturedDeny, "command-approval.deny");
+    const replayDeny = tap.retain("command-approval.deny");
     const details = renderer.screen.getByRole("region", { name: "command approval details" });
     assert.ok(details.nodeId);
     await focus(renderer, details.nodeId);
     await scrollToBottom(renderer, details.nodeId);
-    captureOnlyGrant = true;
+    tap.swallow.add(GRANT_REVOKE);
     const disposeGrantButton = visibleButton(renderer, "Revoke grant grant-dispose");
     assert.ok(disposeGrantButton.nodeId);
     const disposeGrantRoute = registeredGrantRoute(renderer, disposeGrantButton.nodeId);
     const capturedGrant = await renderer.user.clickTarget(disposeGrantButton);
     assertClickCommand(capturedGrant, disposeGrantRoute);
-    const disposeGrantContext = disposeGrantContextCapture.value;
-    if (!disposeGrantContext) throw new Error("disposal grant did not retain native context");
-    assert.equal(disposeGrantContext.commandId, "command-approval.grant.revoke");
+    const disposeGrantContext = tap.context(GRANT_REVOKE);
+    assert.ok(disposeGrantContext.commandId?.startsWith(`${GRANT_REVOKE}.`));
     assert.equal(disposeGrantContext.nodeId, disposeGrantButton.nodeId);
     assert.equal(disposeGrantContext.inputRoute, "pointer");
-    assert.ok(
-      disposeModeContext &&
-        disposeApproveContext &&
-        disposeDenyContext &&
-        disposeGrantContext &&
-        disposeScrollContext,
-    );
+    const replayGrant = tap.retain(GRANT_REVOKE);
+    const replayScroll = tap.retain("command-approval.scroll");
     const callbackCounts = [decisions.length, modeChanges.length, revokedGrants.length];
     const sourceRevision = view.source.getSnapshot();
     view.source.dispose();
     view.dispose();
     view.update(state(null, "approve-all"), { reconciled: true });
-    await viewActions["command-approval.approve"](disposeApproveContext);
-    await viewActions["command-approval.deny"](disposeDenyContext);
-    await viewActions["command-approval.mode.auto-approve"](disposeModeContext);
-    await viewActions["command-approval.grant.revoke"](disposeGrantContext);
-    viewActions["command-approval.scroll"](disposeScrollContext);
+    await replayApprove();
+    await replayDeny();
+    await replayMode();
+    await replayGrant();
+    await replayScroll();
     assert.deepEqual([decisions.length, modeChanges.length, revokedGrants.length], callbackCounts);
     assert.equal(view.source.getSnapshot(), sourceRevision);
   } finally {
@@ -959,10 +907,7 @@ void test("command approval decisions fit a parent smaller than the logical view
     revokeGrant: () => {},
   });
   const source = allocatedParent(view, { columns: 73, rows: 35 });
-  const renderer = renderNode(source, {
-    viewport: { columns: 100, rows: 47 },
-    actions: view.actions,
-  });
+  const { renderer } = mountNode(source, { viewport: { columns: 100, rows: 47 } });
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
     for (const name of ["Approve this exact command", "Deny this exact command"]) {
@@ -992,25 +937,15 @@ void test("command approval decisions remain reachable in a tiny allocated paren
   assert.ok(request);
   const current = state(request, "approve-all");
   const decisions: Decision[] = [];
-  const decisionContexts: UIActionContext[] = [];
   const view = createCommandApprovalView(current, {
     approve: (target) => recordDecision(decisions, "approve", target),
     deny: (target) => recordDecision(decisions, "deny", target),
     selectMode: () => {},
     revokeGrant: () => {},
   });
-  const actions: CommandApprovalView["actions"] = {
-    ...view.actions,
-    "command-approval.approve": async (context) => {
-      decisionContexts.push(context);
-      await view.actions["command-approval.approve"](context);
-    },
-  };
+  const tap = new Tap();
   const source = allocatedParent(view, { columns: 40, rows: 3 });
-  const renderer = renderNode(source, {
-    viewport: { columns: 40, rows: 6 },
-    actions,
-  });
+  const { renderer } = mountTapped(source, { viewport: { columns: 40, rows: 6 } }, tap.observe);
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -1153,9 +1088,8 @@ void test("command approval decisions remain reachable in a tiny allocated paren
       },
     ]);
     assert.equal(decisions.length, 1, "one centered pointer activation submits once");
-    assert.equal(decisionContexts.length, 1);
-    const decisionContext = decisionContexts[0];
-    assert.ok(decisionContext);
+    assert.equal(tap.calls.length, 1);
+    const decisionContext = tap.context("command-approval.approve");
     assert.equal(decisionContext.inputRoute, "pointer");
     assert.equal(decisionContext.commandId, "command-approval.approve");
     assert.equal(decisionContext.nodeId, approveButton.nodeId);
@@ -1226,7 +1160,7 @@ void test("four command choices retain mode warnings and explicit all workspace 
       invalidate: () => view.update(current),
     },
   });
-  const renderer = renderView(view, view.actions, { columns: 120, rows: 100 });
+  const renderer = renderView(view, undefined, { columns: 120, rows: 100 });
   try {
     await renderer.user.idle();
     for (const name of [

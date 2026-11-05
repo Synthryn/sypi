@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
@@ -121,12 +123,13 @@ function fixture() {
   });
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(workspace.source, {
+    renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 100, rows: 40 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     });
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
   async function idle() {
@@ -157,7 +160,7 @@ function fixture() {
       try {
         assert.equal(renderer.dispose().ok, true);
       } finally {
-        workspace.source.dispose();
+        workspace.dispose();
       }
     },
   };

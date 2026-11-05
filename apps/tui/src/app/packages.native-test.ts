@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -87,13 +88,14 @@ for (const presentationMode of ["full", "minimal"] as const) {
             throw new Error("Slash commands must not submit to the model");
           },
         });
-        const renderer = testRender(workspace.source, {
+        const renderer = renderNode(createElement(workspace.Frame), {
           viewport: { columns: 120, rows: 48 },
           actions: workspace.actions,
+          keymap: workspace.keymap,
         });
         dispose = () => {
           assert.equal(renderer.dispose().ok, true);
-          workspace.source.dispose();
+          workspace.dispose();
         };
         await withDeadline(subscribed, 10000, "contribution subscription");
         await renderer.user.idle();
