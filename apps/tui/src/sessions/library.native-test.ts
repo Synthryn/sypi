@@ -78,7 +78,7 @@ function renderDetached(
   });
   return {
     ...spied,
-    awaited(commandId: string) {
+    awaited: (commandId: string) => {
       if (!spied.registry.getHandler(commandId))
         throw new Error(`no mounted handler for ${commandId}`);
       const handler = raw.get(commandId);

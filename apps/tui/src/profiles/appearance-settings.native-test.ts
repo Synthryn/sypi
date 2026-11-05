@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
 import { createElement } from "react";
 import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import {

@@ -488,7 +488,9 @@ export function createModelBrowser(
     "selection.last",
   ];
   const own = (content: ReactNode) => (
-    <OwnActions resolve={(commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined)}>
+    <OwnActions
+      resolve={(commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined)}
+    >
       {content}
     </OwnActions>
   );
@@ -515,7 +517,7 @@ export function createModelBrowser(
             closeId={controlIds.close}
           >
             {login.render(columns)}
-          </Dialog>
+          </Dialog>,
         );
       }
       const captured = { ...identity };
@@ -694,45 +696,37 @@ export function createModelBrowser(
       return own(
         <>
           {SELECTION_COMMANDS.map((command) => (
-            <OwnedAction key={command} commandId={command} onAction={(action) => actions[command]?.(action)} />
-          ))}
-        <Dialog
-          id={controlIds.dialog}
-          label="Model destinations"
-          title="Model destinations"
-          open={identity.open && !closed}
-          columns={columns}
-          style={{ layout: { padding: 0, gap: 0 } }}
-          partStyles={{ close: { style: controlStyle } }}
-          dismissible
-          closeCommandId="models.close"
-          closeLabel="Close"
-          closeId={controlIds.close}
-          invokerId={invokerId}
-        >
-          <Stack direction="column" gap={0}>
-            {renderTaskControls?.(columns)}
-            {login ? (
-              <Button
-                id={controlIds.login}
-                label="Provider login"
-                commandId="models.login"
-                disabled={!enabled}
-                style={controlStyle}
-              />
-            ) : null}
-            <RichText
-              columns={columns}
-              wrap
-              gap={0}
-              blocks={[
-                {
-                  kind: "paragraph",
-                  text: identity.connected ? status : "Disconnected · Refresh required",
-                },
-              ]}
+            <OwnedAction
+              key={command}
+              commandId={command}
+              onAction={(action) => actions[command]?.(action)}
             />
-            {!canPublishDraft(identity.profileId) ? (
+          ))}
+          <Dialog
+            id={controlIds.dialog}
+            label="Model destinations"
+            title="Model destinations"
+            open={identity.open && !closed}
+            columns={columns}
+            style={{ layout: { padding: 0, gap: 0 } }}
+            partStyles={{ close: { style: controlStyle } }}
+            dismissible
+            closeCommandId="models.close"
+            closeLabel="Close"
+            closeId={controlIds.close}
+            invokerId={invokerId}
+          >
+            <Stack direction="column" gap={0}>
+              {renderTaskControls?.(columns)}
+              {login ? (
+                <Button
+                  id={controlIds.login}
+                  label="Provider login"
+                  commandId="models.login"
+                  disabled={!enabled}
+                  style={controlStyle}
+                />
+              ) : null}
               <RichText
                 columns={columns}
                 wrap
@@ -740,256 +734,268 @@ export function createModelBrowser(
                 blocks={[
                   {
                     kind: "paragraph",
-                    text: "Destination draft outcome unknown · selection and Save held · Read back draft to recover",
+                    text: identity.connected ? status : "Disconnected · Refresh required",
                   },
                 ]}
               />
-            ) : null}
-            <Stack direction="row" gap={1}>
-              <Button
-                id={controlIds.recover}
-                style={controlStyle}
-                label="Read back draft"
-                commandId="models.recover"
-                disabled={
-                  !enabled ||
-                  !unknownDrafts.has(identity.profileId) ||
-                  pendingDrafts.has(identity.profileId)
-                }
-              />
-              <Button
-                id={controlIds.refresh}
-                style={controlStyle}
-                label="Refresh configured destinations"
-                commandId="models.refresh"
-                disabled={!enabled}
-              />
-            </Stack>
-            {!compact || section === "destinations" ? (
-              <Stack direction="column" gap={0}>
-                <Input
-                  label="Search configured destinations"
-                  controller={configuredSearch}
-                  disabled={!enabled}
-                  style={controlStyle}
-                />
-                <List
-                  id={controlIds.list}
-                  controller={selection}
-                  label="Configured destinations"
-                  items={items}
-                  emptyLabel={
-                    bindings.length
-                      ? "No matching configured destinations"
-                      : "No destinations loaded"
-                  }
-                  maxVisibleItems={compact ? 2 : 4}
-                  partStyles={{
-                    root: { style: { layout: { padding: 0 } } },
-                    item: { style: { layout: { padding: 0 } } },
-                  }}
-                />
-                <Stack direction="row" gap={1}>
-                  <Button
-                    id={controlIds.previous}
-                    style={controlStyle}
-                    label="Previous destination"
-                    commandId="selection.previous"
-                    disabled={!enabled || visibleBindings.length === 0}
-                  />
-                  <Button
-                    id={controlIds.next}
-                    style={controlStyle}
-                    label="Next destination"
-                    commandId="selection.next"
-                    disabled={!enabled || visibleBindings.length === 0}
-                  />
-                </Stack>
-                {selected ? (
-                  <RichText
-                    label="Selected destination"
-                    columns={columns}
-                    wrap
-                    blocks={[
-                      {
-                        kind: "paragraph",
-                        text: compact
-                          ? `Selected destination: ${displayField(selected.label)}`
-                          : `Selected destination: ${selected.label} · ${selected.credentialReference} / ${selected.modelReference}`,
-                      },
-                    ]}
-                  />
-                ) : null}
-              </Stack>
-            ) : null}
-            {changingAccount ? (
-              <RichText
-                columns={columns}
-                wrap
-                gap={0}
-                blocks={[
-                  {
-                    kind: "paragraph",
-                    text: "Different account selected. The next message carries conversation history to it; admitted work keeps its account.",
-                  },
-                ]}
-              />
-            ) : null}
-            <Stack direction="row" gap={1}>
-              <Button
-                id={controlIds.use}
-                style={controlStyle}
-                label="Use destination in draft"
-                commandId="models.use"
-                disabled={!enabled || !selected || !canPublishDraft(identity.profileId)}
-              />
-              <Button
-                id={controlIds.inspect}
-                style={controlStyle}
-                label="Inspect reported identifiers"
-                commandId="models.inspect"
-                disabled={!enabled || !selected || !peer.listReportedModels}
-              />
-            </Stack>
-            {compact ? (
-              <Stack direction="row" gap={1}>
-                <Button
-                  id={controlIds.destinations}
-                  style={controlStyle}
-                  label="Destinations"
-                  commandId="models.destinations"
-                  disabled={!enabled}
-                />
-                <Button
-                  id={controlIds.details}
-                  style={controlStyle}
-                  label="Destination details"
-                  commandId="models.details"
-                  disabled={!enabled || !selected}
-                />
-                {section !== "destinations" ? (
-                  <Button
-                    id={controlIds.page}
-                    style={controlStyle}
-                    label="Next detail page"
-                    commandId="models.page"
-                    disabled={!enabled || pageCount < 2}
-                  />
-                ) : null}
-              </Stack>
-            ) : null}
-            {!compact || section === "reported" ? (
-              <Stack direction="column" gap={0}>
-                <Input
-                  label="Search reported identifiers"
-                  controller={search}
-                  disabled={!enabled}
-                  style={controlStyle}
-                />
+              {!canPublishDraft(identity.profileId) ? (
                 <RichText
-                  label="Reported identifiers (not selectable)"
                   columns={columns}
                   wrap
                   gap={0}
                   blocks={[
-                    { kind: "paragraph", text: "Reported identifiers (not selectable)" },
-                    ...(compact
-                      ? [{ kind: "paragraph" as const, text: compactText }]
-                      : reportedIds.length
-                        ? reportedIds.map((id) => ({ kind: "paragraph" as const, text: id }))
-                        : [
-                            {
-                              kind: "paragraph" as const,
-                              text: "No matching reported identifiers",
-                            },
-                          ]),
+                    {
+                      kind: "paragraph",
+                      text: "Destination draft outcome unknown · selection and Save held · Read back draft to recover",
+                    },
                   ]}
                 />
+              ) : null}
+              <Stack direction="row" gap={1}>
+                <Button
+                  id={controlIds.recover}
+                  style={controlStyle}
+                  label="Read back draft"
+                  commandId="models.recover"
+                  disabled={
+                    !enabled ||
+                    !unknownDrafts.has(identity.profileId) ||
+                    pendingDrafts.has(identity.profileId)
+                  }
+                />
+                <Button
+                  id={controlIds.refresh}
+                  style={controlStyle}
+                  label="Refresh configured destinations"
+                  commandId="models.refresh"
+                  disabled={!enabled}
+                />
               </Stack>
-            ) : null}
-            {compact && section === "details" ? (
+              {!compact || section === "destinations" ? (
+                <Stack direction="column" gap={0}>
+                  <Input
+                    label="Search configured destinations"
+                    controller={configuredSearch}
+                    disabled={!enabled}
+                    style={controlStyle}
+                  />
+                  <List
+                    id={controlIds.list}
+                    controller={selection}
+                    label="Configured destinations"
+                    items={items}
+                    emptyLabel={
+                      bindings.length
+                        ? "No matching configured destinations"
+                        : "No destinations loaded"
+                    }
+                    maxVisibleItems={compact ? 2 : 4}
+                    partStyles={{
+                      root: { style: { layout: { padding: 0 } } },
+                      item: { style: { layout: { padding: 0 } } },
+                    }}
+                  />
+                  <Stack direction="row" gap={1}>
+                    <Button
+                      id={controlIds.previous}
+                      style={controlStyle}
+                      label="Previous destination"
+                      commandId="selection.previous"
+                      disabled={!enabled || visibleBindings.length === 0}
+                    />
+                    <Button
+                      id={controlIds.next}
+                      style={controlStyle}
+                      label="Next destination"
+                      commandId="selection.next"
+                      disabled={!enabled || visibleBindings.length === 0}
+                    />
+                  </Stack>
+                  {selected ? (
+                    <RichText
+                      label="Selected destination"
+                      columns={columns}
+                      wrap
+                      blocks={[
+                        {
+                          kind: "paragraph",
+                          text: compact
+                            ? `Selected destination: ${displayField(selected.label)}`
+                            : `Selected destination: ${selected.label} · ${selected.credentialReference} / ${selected.modelReference}`,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </Stack>
+              ) : null}
+              {changingAccount ? (
+                <RichText
+                  columns={columns}
+                  wrap
+                  gap={0}
+                  blocks={[
+                    {
+                      kind: "paragraph",
+                      text: "Different account selected. The next message carries conversation history to it; admitted work keeps its account.",
+                    },
+                  ]}
+                />
+              ) : null}
+              <Stack direction="row" gap={1}>
+                <Button
+                  id={controlIds.use}
+                  style={controlStyle}
+                  label="Use destination in draft"
+                  commandId="models.use"
+                  disabled={!enabled || !selected || !canPublishDraft(identity.profileId)}
+                />
+                <Button
+                  id={controlIds.inspect}
+                  style={controlStyle}
+                  label="Inspect reported identifiers"
+                  commandId="models.inspect"
+                  disabled={!enabled || !selected || !peer.listReportedModels}
+                />
+              </Stack>
+              {compact ? (
+                <Stack direction="row" gap={1}>
+                  <Button
+                    id={controlIds.destinations}
+                    style={controlStyle}
+                    label="Destinations"
+                    commandId="models.destinations"
+                    disabled={!enabled}
+                  />
+                  <Button
+                    id={controlIds.details}
+                    style={controlStyle}
+                    label="Destination details"
+                    commandId="models.details"
+                    disabled={!enabled || !selected}
+                  />
+                  {section !== "destinations" ? (
+                    <Button
+                      id={controlIds.page}
+                      style={controlStyle}
+                      label="Next detail page"
+                      commandId="models.page"
+                      disabled={!enabled || pageCount < 2}
+                    />
+                  ) : null}
+                </Stack>
+              ) : null}
+              {!compact || section === "reported" ? (
+                <Stack direction="column" gap={0}>
+                  <Input
+                    label="Search reported identifiers"
+                    controller={search}
+                    disabled={!enabled}
+                    style={controlStyle}
+                  />
+                  <RichText
+                    label="Reported identifiers (not selectable)"
+                    columns={columns}
+                    wrap
+                    gap={0}
+                    blocks={[
+                      { kind: "paragraph", text: "Reported identifiers (not selectable)" },
+                      ...(compact
+                        ? [{ kind: "paragraph" as const, text: compactText }]
+                        : reportedIds.length
+                          ? reportedIds.map((id) => ({ kind: "paragraph" as const, text: id }))
+                          : [
+                              {
+                                kind: "paragraph" as const,
+                                text: "No matching reported identifiers",
+                              },
+                            ]),
+                    ]}
+                  />
+                </Stack>
+              ) : null}
+              {compact && section === "details" ? (
+                <RichText
+                  columns={columns}
+                  wrap
+                  gap={0}
+                  blocks={[{ kind: "paragraph", text: compactText }]}
+                />
+              ) : null}
+              {selected && (!compact || section === "details") ? (
+                <Stack direction="column" gap={0}>
+                  <Text
+                    text={`Model controls (UNVERIFIED-OFFLINE): ${JSON.stringify(modelControls)} · Use destination, then Save`}
+                  />
+                  <Stack direction="row" gap={1}>
+                    {effortCommands.map(({ effort, commandId }) => (
+                      <Button
+                        key={commandId}
+                        id={controlNode(commandId)}
+                        style={controlStyle}
+                        label={`Effort ${effort}`}
+                        commandId={commandId}
+                        disabled={!enabled}
+                      />
+                    ))}
+                  </Stack>
+                  <Stack direction="row" gap={1}>
+                    {thinkingCommands.map(({ thinking, commandId }) => (
+                      <Button
+                        key={commandId}
+                        id={controlNode(commandId)}
+                        style={controlStyle}
+                        label={`Thinking ${thinking}`}
+                        commandId={commandId}
+                        disabled={!enabled}
+                      />
+                    ))}
+                  </Stack>
+                  {capabilities.budget ? (
+                    <>
+                      <Input
+                        label={`Thinking budget (${capabilities.budget.min}-${capabilities.budget.max})`}
+                        controller={thinkingBudget}
+                        disabled={!enabled}
+                        style={controlStyle}
+                      />
+                      <Button
+                        id={controlNode(budgetCommand)}
+                        style={controlStyle}
+                        label="Apply thinking budget"
+                        commandId={budgetCommand}
+                        disabled={!enabled}
+                      />
+                    </>
+                  ) : null}
+                  <Button
+                    id={controlNode(defaultCommand)}
+                    style={controlStyle}
+                    label="Model control defaults"
+                    commandId={defaultCommand}
+                    disabled={!enabled}
+                  />
+                  {!capabilities.efforts && !capabilities.thinking && !capabilities.budget ? (
+                    <Text text="Effort/thinking controls unavailable for this model" />
+                  ) : null}
+                  <Text text={subscriptionUsageText(selected.subscriptionUsage)} />
+                </Stack>
+              ) : null}
+              {compact && section !== "destinations" ? (
+                <Text text={`Detail page ${page + 1} of ${pageCount}`} />
+              ) : null}
               <RichText
                 columns={columns}
                 wrap
                 gap={0}
-                blocks={[{ kind: "paragraph", text: compactText }]}
+                blocks={[
+                  {
+                    kind: "paragraph",
+                    text: "Pricing and account entitlement unknown. Reported identifiers do not authorize model selection.",
+                  },
+                ]}
               />
-            ) : null}
-            {selected && (!compact || section === "details") ? (
-              <Stack direction="column" gap={0}>
-                <Text
-                  text={`Model controls (UNVERIFIED-OFFLINE): ${JSON.stringify(modelControls)} · Use destination, then Save`}
-                />
-                <Stack direction="row" gap={1}>
-                  {effortCommands.map(({ effort, commandId }) => (
-                    <Button
-                      key={commandId}
-                      id={controlNode(commandId)}
-                      style={controlStyle}
-                      label={`Effort ${effort}`}
-                      commandId={commandId}
-                      disabled={!enabled}
-                    />
-                  ))}
-                </Stack>
-                <Stack direction="row" gap={1}>
-                  {thinkingCommands.map(({ thinking, commandId }) => (
-                    <Button
-                      key={commandId}
-                      id={controlNode(commandId)}
-                      style={controlStyle}
-                      label={`Thinking ${thinking}`}
-                      commandId={commandId}
-                      disabled={!enabled}
-                    />
-                  ))}
-                </Stack>
-                {capabilities.budget ? (
-                  <>
-                    <Input
-                      label={`Thinking budget (${capabilities.budget.min}-${capabilities.budget.max})`}
-                      controller={thinkingBudget}
-                      disabled={!enabled}
-                      style={controlStyle}
-                    />
-                    <Button
-                      id={controlNode(budgetCommand)}
-                      style={controlStyle}
-                      label="Apply thinking budget"
-                      commandId={budgetCommand}
-                      disabled={!enabled}
-                    />
-                  </>
-                ) : null}
-                <Button
-                  id={controlNode(defaultCommand)}
-                  style={controlStyle}
-                  label="Model control defaults"
-                  commandId={defaultCommand}
-                  disabled={!enabled}
-                />
-                {!capabilities.efforts && !capabilities.thinking && !capabilities.budget ? (
-                  <Text text="Effort/thinking controls unavailable for this model" />
-                ) : null}
-                <Text text={subscriptionUsageText(selected.subscriptionUsage)} />
-              </Stack>
-            ) : null}
-            {compact && section !== "destinations" ? (
-              <Text text={`Detail page ${page + 1} of ${pageCount}`} />
-            ) : null}
-            <RichText
-              columns={columns}
-              wrap
-              gap={0}
-              blocks={[
-                {
-                  kind: "paragraph",
-                  text: "Pricing and account entitlement unknown. Reported identifiers do not authorize model selection.",
-                },
-              ]}
-            />
-          </Stack>
-        </Dialog>
+            </Stack>
+          </Dialog>
         </>,
       );
     },

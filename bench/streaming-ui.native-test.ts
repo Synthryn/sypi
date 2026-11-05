@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
 import { renderView } from "../tests/helpers/react-view.ts";
 import { replayEventProjection } from "../packages/protocol/src/event-contract.ts";
 import {

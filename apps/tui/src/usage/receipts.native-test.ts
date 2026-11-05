@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
 import {
   parseUsageReadback,

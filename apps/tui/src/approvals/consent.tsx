@@ -223,7 +223,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
                 </Stack>
               </>
             ) : null}
-          </Stack>
+          </Stack>,
         );
       return owned(
         <Stack direction="column" gap={0}>
@@ -304,7 +304,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
           {message ? (
             <RichText columns={columns} wrap blocks={[{ kind: "paragraph", text: message }]} />
           ) : null}
-        </Stack>
+        </Stack>,
       );
     },
     dispose() {

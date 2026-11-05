@@ -46,7 +46,12 @@ export function createProfileGrantsView(options: {
           if (!pending && !disposed && captured === generation && !disabled) await action();
         });
         return (
-          <Button key={commandId} commandId={commandId} label={label} disabled={pending || disabled}>
+          <Button
+            key={commandId}
+            commandId={commandId}
+            label={label}
+            disabled={pending || disabled}
+          >
             {label}
           </Button>
         );

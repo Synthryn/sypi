@@ -6,7 +6,7 @@ import { createContext, useContext } from "react";
  * refuse the action when it is false. Outside a host that provides it, every action is fresh.
  */
 export interface ActionFreshness {
-  isFresh(): boolean;
+  readonly isFresh: () => boolean;
 }
 
 export const ActionFreshnessContext = createContext<ActionFreshness>({ isFresh: () => true });

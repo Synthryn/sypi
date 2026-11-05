@@ -2,7 +2,11 @@
 import { type UIActionContext } from "sytui";
 import { Button, Dialog, Input, List, RichText, SecretInput, Stack, Text } from "@sytui/react";
 import { ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
-import { createReactView, type ReactView, type TaskControls } from "../presentation/react-bridge.tsx";
+import {
+  createReactView,
+  type ReactView,
+  type TaskControls,
+} from "../presentation/react-bridge.tsx";
 import { OwnActions, OwnedAction } from "../presentation/owned-actions.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -329,291 +333,299 @@ export function createMcpSettingsEditor(options: {
         return { ...item, commandId, disabled: !available() || busy };
       });
       return (
-        <OwnActions resolve={(commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined)}>
-          {SELECTION_COMMANDS.map((command) => (
-            <OwnedAction key={command} commandId={command} onAction={(action) => actions[command]?.(action)} />
-          ))}
-        <Dialog
-          id={controlIds.dialog}
-          open={!closed && captured.open}
-          label="MCP preferences"
-          title="MCP preferences"
-          columns={columns}
-          style={{ layout: { padding: 0, gap: 0 } }}
-          partStyles={{ close: { style: controlStyle } }}
-          invokerId={options.invokerId}
-          dismissible
-          closeCommandId="mcp.close"
-          closeLabel="Close"
-          closeId={controlIds.close}
+        <OwnActions
+          resolve={(commandId) =>
+            Object.hasOwn(actions, commandId) ? actions[commandId] : undefined
+          }
         >
-          <Stack direction="column" gap={0}>
-            {options.renderTaskControls?.(columns)}
-            <Text>Enablement is a preference, not permission or a connection.</Text>
-            <Text>
-              {options.connections
-                ? "Connect explicitly uses existing command review; each tool call still needs consent."
-                : "Transport/authentication and hidden-layer editing unavailable."}
-            </Text>
-            {options.connections && (
+          {SELECTION_COMMANDS.map((command) => (
+            <OwnedAction
+              key={command}
+              commandId={command}
+              onAction={(action) => actions[command]?.(action)}
+            />
+          ))}
+          <Dialog
+            id={controlIds.dialog}
+            open={!closed && captured.open}
+            label="MCP preferences"
+            title="MCP preferences"
+            columns={columns}
+            style={{ layout: { padding: 0, gap: 0 } }}
+            partStyles={{ close: { style: controlStyle } }}
+            invokerId={options.invokerId}
+            dismissible
+            closeCommandId="mcp.close"
+            closeLabel="Close"
+            closeId={controlIds.close}
+          >
+            <Stack direction="column" gap={0}>
+              {options.renderTaskControls?.(columns)}
+              <Text>Enablement is a preference, not permission or a connection.</Text>
               <Text>
-                Existing tools servers · selected protocol · HTTPS, anonymous loopback HTTP or
-                legacy stdio.
+                {options.connections
+                  ? "Connect explicitly uses existing command review; each tool call still needs consent."
+                  : "Transport/authentication and hidden-layer editing unavailable."}
               </Text>
-            )}
-            {options.connections && (
+              {options.connections && (
+                <Text>
+                  Existing tools servers · selected protocol · HTTPS, anonymous loopback HTTP or
+                  legacy stdio.
+                </Text>
+              )}
+              {options.connections && (
+                <Stack direction="row" gap={1}>
+                  <Button
+                    id={controlIds.connect}
+                    label="Connect"
+                    commandId="mcp.connect"
+                    disabled={!available() || busy || selected?.definition.enabled !== true}
+                    style={controlStyle}
+                  >
+                    Connect
+                  </Button>
+                  <Button
+                    id={controlIds.disconnect}
+                    label="Disconnect"
+                    commandId="mcp.disconnect"
+                    disabled={!available() || !selected}
+                    style={controlStyle}
+                  >
+                    Disconnect
+                  </Button>
+                  <Button
+                    id={controlIds.refreshTools}
+                    label="Refresh tools"
+                    commandId="mcp.refresh-tools"
+                    disabled={!available() || busy || selected?.definition.enabled !== true}
+                    style={controlStyle}
+                  >
+                    Refresh tools
+                  </Button>
+                  <Button
+                    id={controlIds.contexts}
+                    label="Browse contexts"
+                    commandId="mcp.contexts"
+                    disabled={
+                      !available() ||
+                      busy ||
+                      !selected ||
+                      !supportsMcpContextPeer(options.contexts) ||
+                      connectionStates.find((entry) => entry.serverId === visibleServerId)
+                        ?.status !== "connected"
+                    }
+                    style={controlStyle}
+                  >
+                    Browse contexts
+                  </Button>
+                </Stack>
+              )}
               <Stack direction="row" gap={1}>
                 <Button
-                  id={controlIds.connect}
-                  label="Connect"
-                  commandId="mcp.connect"
-                  disabled={!available() || busy || selected?.definition.enabled !== true}
+                  id={controlIds.refresh}
+                  label="Refresh"
+                  commandId="mcp.refresh"
+                  disabled={!available() || busy}
+                  style={{ layout: { ...controlStyle.layout, width: { kind: "cells", value: 9 } } }}
+                >
+                  Refresh
+                </Button>
+                <RichText
+                  columns={Math.max(1, columns - 10)}
+                  wrap
+                  gap={0}
+                  blocks={[
+                    {
+                      kind: "paragraph",
+                      text: !captured.connected
+                        ? "Unavailable · disconnected"
+                        : busy
+                          ? "Loading preferences"
+                          : status,
+                    },
+                  ]}
+                />
+              </Stack>
+              <List
+                id={listId}
+                controller={selection}
+                label="Effective servers"
+                maxVisibleItems={compact ? 2 : 4}
+                items={items}
+                emptyLabel="No effective servers loaded"
+                partStyles={{
+                  root: { style: { layout: { padding: 0 } } },
+                  item: { style: { layout: { padding: 0 } } },
+                }}
+              />
+              <Stack direction="row">
+                <Button
+                  id={controlIds.previous}
+                  label="Previous server"
+                  commandId="selection.previous"
+                  disabled={!available() || busy || items.length === 0}
                   style={controlStyle}
                 >
-                  Connect
+                  Previous server
                 </Button>
                 <Button
-                  id={controlIds.disconnect}
-                  label="Disconnect"
-                  commandId="mcp.disconnect"
-                  disabled={!available() || !selected}
+                  id={controlIds.next}
+                  label="Next server"
+                  commandId="selection.next"
+                  disabled={!available() || busy || items.length === 0}
                   style={controlStyle}
                 >
-                  Disconnect
-                </Button>
-                <Button
-                  id={controlIds.refreshTools}
-                  label="Refresh tools"
-                  commandId="mcp.refresh-tools"
-                  disabled={!available() || busy || selected?.definition.enabled !== true}
-                  style={controlStyle}
-                >
-                  Refresh tools
-                </Button>
-                <Button
-                  id={controlIds.contexts}
-                  label="Browse contexts"
-                  commandId="mcp.contexts"
-                  disabled={
-                    !available() ||
-                    busy ||
-                    !selected ||
-                    !supportsMcpContextPeer(options.contexts) ||
-                    connectionStates.find((entry) => entry.serverId === visibleServerId)?.status !==
-                      "connected"
-                  }
-                  style={controlStyle}
-                >
-                  Browse contexts
+                  Next server
                 </Button>
               </Stack>
-            )}
-            <Stack direction="row" gap={1}>
-              <Button
-                id={controlIds.refresh}
-                label="Refresh"
-                commandId="mcp.refresh"
-                disabled={!available() || busy}
-                style={{ layout: { ...controlStyle.layout, width: { kind: "cells", value: 9 } } }}
-              >
-                Refresh
-              </Button>
+              <Stack direction="row" gap={1}>
+                <Text
+                  text="Existing server ID:"
+                  style={{ layout: { width: { kind: "cells", value: 19 } } }}
+                />
+                {
+                  <Input
+                    label="Existing server ID"
+                    controller={serverId}
+                    disabled={!available() || busy}
+                    style={controlStyle}
+                  />
+                }
+              </Stack>
+              <Input
+                label="Prompt commands JSON (profile only)"
+                controller={promptCommands}
+                disabled={!available() || busy || scope !== "profile"}
+                style={controlStyle}
+              />
+              {options.credentials && supportsBearerToken(selected?.definition.transport) && (
+                <Stack direction="column" gap={0}>
+                  <Text>{`Token origin: ${selected?.definition.transport.kind === "remote" ? new URL(selected.definition.transport.url).origin : ""}`}</Text>
+                  <Text>
+                    {credentialStored === undefined
+                      ? "Token status unavailable · Refresh to read"
+                      : credentialStored
+                        ? "token stored"
+                        : "no token"}
+                  </Text>
+                  <SecretInput
+                    key={bearerTokenGeneration}
+                    label="HTTPS bearer token"
+                    controller={bearerToken}
+                    disabled={!available() || busy}
+                    columns={columns}
+                    style={controlStyle}
+                  />
+                  <Stack direction="row" gap={1}>
+                    <Button
+                      id={controlIds.saveToken}
+                      label="Save token"
+                      commandId="mcp.token.save"
+                      disabled={!available() || busy || bearerToken.snapshot.value.length === 0}
+                      style={controlStyle}
+                    >
+                      Save token
+                    </Button>
+                    <Button
+                      id={controlIds.removeToken}
+                      label="Remove token"
+                      commandId="mcp.token.remove"
+                      disabled={!available() || busy}
+                      style={controlStyle}
+                    >
+                      Remove token
+                    </Button>
+                  </Stack>
+                </Stack>
+              )}
               <RichText
-                columns={Math.max(1, columns - 10)}
+                columns={columns}
                 wrap
                 gap={0}
                 blocks={[
                   {
                     kind: "paragraph",
-                    text: !captured.connected
-                      ? "Unavailable · disconnected"
-                      : busy
-                        ? "Loading preferences"
-                        : status,
+                    text: selected
+                      ? `Effective ${serverId.snapshot.value}: ${selected.definition.enabled ? "enabled" : "disabled"} · source ${selected.source}`
+                      : "Select an existing server",
                   },
                 ]}
               />
-            </Stack>
-            <List
-              id={listId}
-              controller={selection}
-              label="Effective servers"
-              maxVisibleItems={compact ? 2 : 4}
-              items={items}
-              emptyLabel="No effective servers loaded"
-              partStyles={{
-                root: { style: { layout: { padding: 0 } } },
-                item: { style: { layout: { padding: 0 } } },
-              }}
-            />
-            <Stack direction="row">
-              <Button
-                id={controlIds.previous}
-                label="Previous server"
-                commandId="selection.previous"
-                disabled={!available() || busy || items.length === 0}
-                style={controlStyle}
-              >
-                Previous server
-              </Button>
-              <Button
-                id={controlIds.next}
-                label="Next server"
-                commandId="selection.next"
-                disabled={!available() || busy || items.length === 0}
-                style={controlStyle}
-              >
-                Next server
-              </Button>
-            </Stack>
-            <Stack direction="row" gap={1}>
-              <Text
-                text="Existing server ID:"
-                style={{ layout: { width: { kind: "cells", value: 19 } } }}
-              />
-              {
-                <Input
-                  label="Existing server ID"
-                  controller={serverId}
-                  disabled={!available() || busy}
-                  style={controlStyle}
+              {selected ? (
+                <Text
+                  text={
+                    scopeOrder.indexOf(scope) < scopeOrder.indexOf(selected.source)
+                      ? "Save/clear unavailable · scope is below the effective source"
+                      : selected.source !== scope
+                        ? "Save creates this scope's override; Clear is unavailable."
+                        : "Clear override restores inheritance."
+                  }
                 />
-              }
-            </Stack>
-            <Input
-              label="Prompt commands JSON (profile only)"
-              controller={promptCommands}
-              disabled={!available() || busy || scope !== "profile"}
-              style={controlStyle}
-            />
-            {options.credentials && supportsBearerToken(selected?.definition.transport) && (
-              <Stack direction="column" gap={0}>
-                <Text>{`Token origin: ${selected?.definition.transport.kind === "remote" ? new URL(selected.definition.transport.url).origin : ""}`}</Text>
-                <Text>
-                  {credentialStored === undefined
-                    ? "Token status unavailable · Refresh to read"
-                    : credentialStored
-                      ? "token stored"
-                      : "no token"}
-                </Text>
-                <SecretInput
-                  key={bearerTokenGeneration}
-                  label="HTTPS bearer token"
-                  controller={bearerToken}
-                  disabled={!available() || busy}
-                  columns={columns}
-                  style={controlStyle}
-                />
-                <Stack direction="row" gap={1}>
+              ) : null}
+              <Text>{`Write scope: ${scope} · draft: ${enabled ? "enabled" : "disabled"} · revision: ${settings?.revision ?? "unread"}`}</Text>
+              <Stack direction="row">
+                {scopeOrder.map((value) => (
                   <Button
-                    id={controlIds.saveToken}
-                    label="Save token"
-                    commandId="mcp.token.save"
-                    disabled={!available() || busy || bearerToken.snapshot.value.length === 0}
-                    style={controlStyle}
-                  >
-                    Save token
-                  </Button>
-                  <Button
-                    id={controlIds.removeToken}
-                    label="Remove token"
-                    commandId="mcp.token.remove"
+                    key={value}
+                    id={scopeIds[value]}
+                    label={`Scope ${value}`}
+                    commandId={`mcp.scope.${value}`}
                     disabled={!available() || busy}
                     style={controlStyle}
                   >
-                    Remove token
+                    {`Scope ${value}`}
                   </Button>
-                </Stack>
-              </Stack>
-            )}
-            <RichText
-              columns={columns}
-              wrap
-              gap={0}
-              blocks={[
-                {
-                  kind: "paragraph",
-                  text: selected
-                    ? `Effective ${serverId.snapshot.value}: ${selected.definition.enabled ? "enabled" : "disabled"} · source ${selected.source}`
-                    : "Select an existing server",
-                },
-              ]}
-            />
-            {selected ? (
-              <Text
-                text={
-                  scopeOrder.indexOf(scope) < scopeOrder.indexOf(selected.source)
-                    ? "Save/clear unavailable · scope is below the effective source"
-                    : selected.source !== scope
-                      ? "Save creates this scope's override; Clear is unavailable."
-                      : "Clear override restores inheritance."
-                }
-              />
-            ) : null}
-            <Text>{`Write scope: ${scope} · draft: ${enabled ? "enabled" : "disabled"} · revision: ${settings?.revision ?? "unread"}`}</Text>
-            <Stack direction="row">
-              {scopeOrder.map((value) => (
+                ))}
                 <Button
-                  key={value}
-                  id={scopeIds[value]}
-                  label={`Scope ${value}`}
-                  commandId={`mcp.scope.${value}`}
+                  id={controlIds.protocol}
+                  label={`Protocol: ${selectedProtocol}`}
+                  commandId="mcp.protocol"
+                  disabled={!canSave}
+                  style={controlStyle}
+                >
+                  {`Protocol: ${selectedProtocol}`}
+                </Button>
+              </Stack>
+              <Stack direction="row">
+                <Button
+                  id={controlIds.enable}
+                  label="Enable preference"
+                  commandId="mcp.enable"
                   disabled={!available() || busy}
                   style={controlStyle}
                 >
-                  {`Scope ${value}`}
+                  Enable preference
                 </Button>
-              ))}
-              <Button
-                id={controlIds.protocol}
-                label={`Protocol: ${selectedProtocol}`}
-                commandId="mcp.protocol"
-                disabled={!canSave}
-                style={controlStyle}
-              >
-                {`Protocol: ${selectedProtocol}`}
-              </Button>
+                <Button
+                  id={controlIds.disable}
+                  label="Disable preference"
+                  commandId="mcp.disable"
+                  disabled={!available() || busy}
+                  style={controlStyle}
+                >
+                  Disable preference
+                </Button>
+                <Button
+                  id={controlIds.save}
+                  label="Save"
+                  commandId="mcp.save"
+                  disabled={!canSave}
+                  style={controlStyle}
+                >
+                  Save
+                </Button>
+                <Button
+                  id={controlIds.clear}
+                  label="Clear override"
+                  commandId="mcp.clear"
+                  disabled={!canClear}
+                  style={controlStyle}
+                >
+                  Clear override
+                </Button>
+              </Stack>
             </Stack>
-            <Stack direction="row">
-              <Button
-                id={controlIds.enable}
-                label="Enable preference"
-                commandId="mcp.enable"
-                disabled={!available() || busy}
-                style={controlStyle}
-              >
-                Enable preference
-              </Button>
-              <Button
-                id={controlIds.disable}
-                label="Disable preference"
-                commandId="mcp.disable"
-                disabled={!available() || busy}
-                style={controlStyle}
-              >
-                Disable preference
-              </Button>
-              <Button
-                id={controlIds.save}
-                label="Save"
-                commandId="mcp.save"
-                disabled={!canSave}
-                style={controlStyle}
-              >
-                Save
-              </Button>
-              <Button
-                id={controlIds.clear}
-                label="Clear override"
-                commandId="mcp.clear"
-                disabled={!canClear}
-                style={controlStyle}
-              >
-                Clear override
-              </Button>
-            </Stack>
-          </Stack>
-        </Dialog>
+          </Dialog>
         </OwnActions>
       );
     },

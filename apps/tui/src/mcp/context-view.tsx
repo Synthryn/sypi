@@ -2,10 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { Button, Dialog, Input, List, Stack, Text } from "@sytui/react";
 import { type UIActionContext } from "sytui";
-import {
-  ListController,
-  TextInputController,
-} from "sytui/ui";
+import { ListController, TextInputController } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type {
   McpContextEntry,
@@ -19,9 +16,18 @@ import type { McpContextApproval } from "../../../../packages/runtime/src/mcp/co
 import type { ApprovalOffers } from "../../../../packages/runtime/src/service/grants.ts";
 import { createConsentControls } from "../approvals/consent.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
-import { createReactView, type ReactView, type TaskControls } from "../presentation/react-bridge.tsx";
+import {
+  createReactView,
+  type ReactView,
+  type TaskControls,
+} from "../presentation/react-bridge.tsx";
 import { wrapRows } from "../presentation/text-wrap.ts";
-import { OwnActions, OwnedAction, commandSegment, type ViewAction } from "../presentation/owned-actions.tsx";
+import {
+  OwnActions,
+  OwnedAction,
+  commandSegment,
+  type ViewAction,
+} from "../presentation/owned-actions.tsx";
 import type { McpEditorIdentity } from "./settings-editor.tsx";
 
 export type McpContextPeer = Required<
@@ -683,7 +689,9 @@ export function createMcpContextView(options: {
   function resolveAction(commandId: string): ViewAction | undefined {
     if (commandId.startsWith(ROW_COMMAND)) {
       const id = commandId.slice(ROW_COMMAND.length);
-      return rows.some((row) => commandSegment(row.id) === id) ? (context) => openRow(context, id) : undefined;
+      return rows.some((row) => commandSegment(row.id) === id)
+        ? (context) => openRow(context, id)
+        : undefined;
     }
     return Object.hasOwn(actions, commandId) ? actions[commandId] : undefined;
   }

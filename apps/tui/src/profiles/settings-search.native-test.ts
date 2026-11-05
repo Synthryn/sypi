@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
 import { createElement } from "react";
 import { renderViewObserved } from "../../../../tests/helpers/action-spy.ts";
 import { renderNode, renderView } from "../../../../tests/helpers/react-view.ts";

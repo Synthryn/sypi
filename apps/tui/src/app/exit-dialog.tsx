@@ -149,8 +149,8 @@ export function ExitDialogShell({
     exit.subscribe,
     exit.getSnapshot,
   );
-  const { exit: exitApplication } = useApp();
-  useLayoutEffect(() => exit.bindExit(exitApplication), [exit, exitApplication]);
+  const app = useApp();
+  useLayoutEffect(() => exit.bindExit(() => app.exit()), [exit, app]);
   const { columns, rows } = useRenderContext().viewport;
   // Wide terminals overlay the quit controls on the top row's right edge, like a title bar.
   const overlayChrome = columns >= 80;

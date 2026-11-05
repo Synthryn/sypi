@@ -82,7 +82,11 @@ export function createResultView(
       return (
         <>
           {Object.entries(actions).map(([commandId, handler]) => (
-            <OwnedAction key={`${revision}:${commandId}`} commandId={commandId} onAction={handler} />
+            <OwnedAction
+              key={`${revision}:${commandId}`}
+              commandId={commandId}
+              onAction={handler}
+            />
           ))}
           <Dialog
             label="Tool result"

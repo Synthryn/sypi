@@ -296,11 +296,10 @@ void test("saved admission browser fences stale owners and preserves pending con
     assert.ok(staleRefresh);
     const beforeStale = pending.length;
     await dispatchRefused(() => staleRefresh?.handler(staleRefresh.action));
-    const lateRefresh = await registry.dispatch(
-      staleRefresh.scene,
-      String(staleRefresh.action.nodeId),
-      { kind: "keyboard", key: "Enter" },
-    );
+    const lateRefresh = await registry.dispatch(staleRefresh.scene, staleRefresh.action.nodeId, {
+      kind: "keyboard",
+      key: "Enter",
+    });
     assert.equal(lateRefresh.ok, false, "a late dispatch for the previous Refresh is refused");
     await idle();
     assert.equal(pending.length, beforeStale);
@@ -329,7 +328,7 @@ void test("saved admission browser fences stale owners and preserves pending con
     );
     await idle();
     await dispatchRefused(() => staleRead?.handler(staleRead.action));
-    const lateRead = await registry.dispatch(staleRead.scene, String(staleRead.action.nodeId), {
+    const lateRead = await registry.dispatch(staleRead.scene, staleRead.action.nodeId, {
       kind: "keyboard",
       key: "Enter",
     });

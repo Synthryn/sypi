@@ -821,7 +821,9 @@ export function createPluginsPage(options: {
       }
       return (
         <OwnActions
-          resolve={(commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined)}
+          resolve={(commandId) =>
+            Object.hasOwn(actions, commandId) ? actions[commandId] : undefined
+          }
         >
           {rendered}
         </OwnActions>
