@@ -1,20 +1,43 @@
-import { createSourceScheduler, type SytuiAppSource, type SytuiAppSourceOptions } from "sytui";
+import {
+  createSourceScheduler,
+  type SytuiSourceChange,
+  type SytuiSourceChangeKind,
+  type SytuiSourceCommit,
+  type SytuiSourceScheduler,
+  type SytuiSourceTransaction,
+} from "sytui";
+
+/** A state holder views and controllers observe: snapshot, coalesced invalidation, transactions. */
+export interface StateSource<State> {
+  /** The source-owned invalidation authority shared by all update paths. */
+  readonly scheduler: SytuiSourceScheduler;
+  getSnapshot(): State;
+  subscribe(listener: () => void): () => void;
+  setState(next: State): void;
+  updateState(updater: (current: State) => State): void;
+  beginTransaction(): SytuiSourceTransaction;
+  transaction<Value>(run: () => Value): Value;
+  runTransaction<Value>(run: () => Value): Value;
+  batch<Value>(run: () => Value): Value;
+  invalidate(change?: SytuiSourceChange | SytuiSourceChangeKind): void;
+  flush(): SytuiSourceCommit | null;
+  whenIdle(): Promise<void>;
+  dispose(): void;
+}
 
 /**
- * A state holder with a render function: the snapshot, coalesced invalidation, transactions and
- * disposal that SyPi's views and controllers observe. SyPi's views reach the terminal through a
- * React root, so the host never consumes these sources directly.
+ * A state holder: the snapshot, coalesced invalidation, transactions and disposal that SyPi's
+ * views and controllers observe. React views subscribe to it; it renders nothing itself.
  */
-export function createStateSource<State>(
-  options: SytuiAppSourceOptions<State>,
-): SytuiAppSource<State> {
+export function createStateSource<State>(options: {
+  readonly initialState: State;
+}): StateSource<State> {
   let state = options.initialState;
   let disposed = false;
   const scheduler = createSourceScheduler();
-  const source: SytuiAppSource<State> = {
+  const source: StateSource<State> = {
     scheduler,
     getSnapshot: () => state,
-    render: (snapshot, context) => options.render(snapshot, context),
     subscribe: (listener) => {
       if (disposed) return () => undefined;
       return scheduler.subscribe(() => listener());

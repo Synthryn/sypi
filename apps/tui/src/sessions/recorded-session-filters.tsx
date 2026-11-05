@@ -1,15 +1,10 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Input, List, Stack, Text } from "@sytui/react";
-import { createControlledReactView, nativeSlot } from "../presentation/react-bridge.tsx";
-import { type UIActionContext, type UIElement } from "sytui";
-import { collectSceneNodeIds } from "@sytui/jsx";
-import {
-  ListController,
-  TextInputController,
-  createRichTextModel,
-  dispatchControllerAction,
-  wrapRichTextLines,
-} from "sytui/ui";
+import type { ReactNode } from "react";
+import { createReactView } from "../presentation/react-bridge.tsx";
+import type { UIActionContext } from "sytui";
+import { ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
+import { wrapRows } from "../presentation/text-wrap.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   parseRecordedSessionFilterPage,
@@ -40,10 +35,10 @@ const contextKey = (context: RecordedSessionFiltersContext) =>
   ]);
 
 function line(text: string, columns: number) {
-  const lines = wrapRichTextLines(createRichTextModel([{ text }]), Math.max(1, columns - 1));
-  if (lines.length <= 1) return lines[0]?.text ?? "";
-  const clipped = wrapRichTextLines(createRichTextModel([{ text }]), Math.max(1, columns - 13));
-  return `${clipped[0]?.text ?? ""}… [clipped]`;
+  const lines = wrapRows(text, columns - 1);
+  if (lines.length <= 1) return lines[0] ?? "";
+  const clipped = wrapRows(text, columns - 13);
+  return `${clipped[0] ?? ""}… [clipped]`;
 }
 
 /** Filter authoritative saved-session metadata; never read or replay implicitly. */
@@ -53,7 +48,7 @@ export function createRecordedSessionFilters(
     | Pick<RemoteProfilePeer, "pageFilteredRecordedSessions" | "pageRecordedMessages">
     | undefined,
   onClose: () => void,
-  renderTaskControls?: (columns: number) => UIElement,
+  renderTaskControls?: (columns: number) => ReactNode,
 ) {
   let context = { ...getContext() };
   let key = contextKey(context);
@@ -154,7 +149,17 @@ export function createRecordedSessionFilters(
     );
   }
   function navigate(action: UIActionContext, command: string) {
-    if (!trusted(action, action.commandId) || !available() || pending) return;
+    reconcile();
+    // The list's own nodes carry no authored ids, so its rows are trusted by route and state.
+    if (
+      disposed ||
+      closed ||
+      reader ||
+      (action.inputRoute !== "pointer" && action.inputRoute !== "keyboard") ||
+      !available() ||
+      pending
+    )
+      return;
     const result = dispatchControllerAction(selection, action, { commandId: command });
     if (!result.ok) return;
     selected = result.value.snapshot.selectedId ?? result.value.snapshot.activeId ?? undefined;
@@ -162,7 +167,7 @@ export function createRecordedSessionFilters(
     origins = [];
     invalidate();
   }
-  const source = createControlledReactView({
+  const source = createReactView({
     initialState: null,
     controllers: { query, selection },
     render: (_state, renderContext) => {
@@ -171,17 +176,24 @@ export function createRecordedSessionFilters(
       const columns = renderContext.viewport.columns;
       const narrow = columns < 60;
       const chosen = page?.sessions.find((hit) => hit.identity.sessionId === selected);
-      const button = (command: string, label: string, disabled = false) => (
-        <Button
-          id={node(command)}
-          label={label}
-          commandId={`recordedSessionFilters.${command}`}
-          disabled={disabled}
-          style={rowStyle}
-        >
-          {label}
-        </Button>
-      );
+      // What this render offers: the controls a trusted action may come from.
+      const offered: { commandId: string; nodeId: string }[] = [];
+      origins = offered;
+      const button = (command: string, label: string, disabled = false) => {
+        if (!disabled)
+          offered.push({ commandId: `recordedSessionFilters.${command}`, nodeId: node(command) });
+        return (
+          <Button
+            id={node(command)}
+            label={label}
+            commandId={`recordedSessionFilters.${command}`}
+            disabled={disabled}
+            style={rowStyle}
+          >
+            {label}
+          </Button>
+        );
+      };
       return (
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="Filter saved sessions" style={rowStyle} />
@@ -217,7 +229,7 @@ export function createRecordedSessionFilters(
               !available() || pending || !chosen || chosen.profileId === null,
             )}
           </Stack>
-          {renderTaskControls ? nativeSlot(renderTaskControls(columns)) : null}
+          {renderTaskControls?.(columns)}
           <Text text={line(status, columns)} style={rowStyle} />
           <Text
             text={line(
@@ -281,29 +293,6 @@ export function createRecordedSessionFilters(
           />
         </Stack>
       );
-    },
-    observe: (root: UIElement) => {
-      const captured: { commandId: string; nodeId: string }[] = [];
-      function visit(element: UIElement) {
-        const bindings = element.props["bindings"];
-        if (Array.isArray(bindings))
-          for (const binding of bindings) {
-            if (
-              binding &&
-              typeof binding === "object" &&
-              "commandId" in binding &&
-              typeof binding.commandId === "string" &&
-              Object.hasOwn(actions, binding.commandId) &&
-              !("disabled" in binding && binding.disabled === true)
-            ) {
-              for (const nodeId of collectSceneNodeIds({ ...element, children: [] }))
-                captured.push({ commandId: binding.commandId, nodeId });
-            }
-          }
-        for (const child of element.children) visit(child);
-      }
-      visit(root);
-      origins = captured;
     },
   });
   let draft = query.snapshot.value;

@@ -1,20 +1,12 @@
 /** @jsxImportSource @sytui/react */
 import type { ReactNode } from "react";
 import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
-import {
-  createControlledReactView,
-  type ControlledReactViewSource,
-} from "../presentation/react-bridge.tsx";
+import { createReactView, type ReactView } from "../presentation/react-bridge.tsx";
 import type { UIActionContext } from "sytui";
-import {
-  ListController,
-  TextInputController,
-  createRichTextModel,
-  dispatchControllerAction,
-  wrapRichTextLines,
-} from "sytui/ui";
+import { ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createHash } from "node:crypto";
+import { wrapRows } from "../presentation/text-wrap.ts";
 import {
   DEFAULT_SESSION_CATALOG_QUERY,
   SESSION_CATALOG_RECOVERIES,
@@ -31,7 +23,6 @@ import {
   parseRecordedReplyPreview,
   type RecordedReplyPreview,
 } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
-import { collectSceneNodeIds } from "@sytui/jsx";
 import { createRecordedMessagesViewer } from "./recorded-messages.tsx";
 import { createRecordedSessionFilters } from "./recorded-session-filters.tsx";
 import { createRecordedMessageSearch } from "./recorded-message-search.tsx";
@@ -142,7 +133,7 @@ export interface RecordedLibrarySelection {
 }
 
 export interface RecordedSessionLibrary {
-  readonly source: ControlledReactViewSource;
+  readonly source: ReactView<null>;
   readonly actions: RecordedLibraryActions;
   openSelection(selection: RecordedLibrarySelection): Promise<void>;
   updateContext(context: RecordedLibraryContext, peer: RecordedSessionPeer | undefined): void;
@@ -173,8 +164,7 @@ const sameIdentity = (left: EventHistoryIdentity, right: EventHistoryIdentity) =
   left.sessionId === right.sessionId;
 function displayLine(text: string, columns: number) {
   const width = Math.max(1, columns - 1);
-  const fits = (candidate: string) =>
-    wrapRichTextLines(createRichTextModel([{ text: candidate }]), width).length <= 1;
+  const fits = (candidate: string) => wrapRows(candidate, width).length <= 1;
   if (fits(text)) return { text, truncated: false };
   // Word wrapping moves an overlong identifier to the next row and would leave only its label;
   // keep the longest code-point prefix that still occupies one row so the identity stays visible.
@@ -584,14 +574,10 @@ export function createRecordedSessionLibrary(
       }
     }
   }
-  // Which surface the latest render chose decides what the tree it produced says about entry origins.
-  let frame: "main" | "elsewhere" = "elsewhere";
-  let frameHasSelection = false;
-  const source = createControlledReactView({
+  const source = createReactView({
     initialState: null,
     controllers: { filter, selection, nameInput },
     render: (_state, renderContext) => {
-      frame = "elsewhere";
       const nested = bulk ?? sessionFilters ?? messageSearch ?? messages ?? admissions;
       if (nested) return <nested.source.Component viewport={renderContext.viewport} />;
       const columns = renderContext.viewport.columns;
@@ -741,10 +727,7 @@ export function createRecordedSessionLibrary(
       const previewResult = recordedReply?.kind === "result" ? recordedReply.value : undefined;
       const previewLines =
         previewResult?.status === "available"
-          ? wrapRichTextLines(
-              createRichTextModel([{ text: previewResult.text ?? "" }]),
-              Math.max(1, columns - 2),
-            )
+          ? wrapRows(previewResult.text ?? "", columns - 2)
           : [];
       const selectedLine = selected
         ? displayLine(`Selected identity: ${label(selected)} · metadata only`, columns)
@@ -863,8 +846,12 @@ export function createRecordedSessionLibrary(
           {columns < 80 ? "Filters" : "Filter recorded sessions"}
         </Button>
       );
-      frame = "main";
-      frameHasSelection = hasSelection;
+      // The entry buttons this render offers are the only trusted origins of their commands.
+      entryOrigins = hasSelection ? [entryId] : [];
+      admissionEntryOrigins = hasSelection ? [admissionEntryId] : [];
+      const searchable = !disposed && !closed && context.connected;
+      searchEntryOrigins = searchable ? [searchEntryId] : [];
+      filtersEntryOrigins = searchable ? [filtersEntryId] : [];
       return (
         <Stack direction="column" gap={0} className="grow min-h-0">
           {columns < 60 ? (
@@ -1196,7 +1183,7 @@ export function createRecordedSessionLibrary(
                       }}
                       blocks={excerptLines.map((line) => ({
                         kind: "paragraph" as const,
-                        runs: line.spans,
+                        runs: [{ text: line }],
                       }))}
                     />
                   ) : null}
@@ -1244,21 +1231,6 @@ export function createRecordedSessionLibrary(
           ) : null}
         </Stack>
       );
-    },
-    observe: (root) => {
-      if (frame !== "main") return;
-      const committed = collectSceneNodeIds(root);
-      entryOrigins = frameHasSelection && committed.has(entryId) ? [entryId] : [];
-      admissionEntryOrigins =
-        frameHasSelection && committed.has(admissionEntryId) ? [admissionEntryId] : [];
-      searchEntryOrigins =
-        !disposed && !closed && context.connected && committed.has(searchEntryId)
-          ? [searchEntryId]
-          : [];
-      filtersEntryOrigins =
-        !disposed && !closed && context.connected && committed.has(filtersEntryId)
-          ? [filtersEntryId]
-          : [];
     },
   });
   let filterValue = filter.snapshot.value;

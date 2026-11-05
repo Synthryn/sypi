@@ -1,9 +1,10 @@
 /** @jsxImportSource @sytui/react */
 import { Button, RichText, ScrollArea, Stack, Text } from "@sytui/react";
-import { createReactView, nativeSlot } from "../presentation/react-bridge.tsx";
-import type { UIActionContext, UIElement } from "sytui";
-import { collectSceneNodeIds } from "@sytui/jsx";
-import { createActionBinding, createRichTextModel, wrapRichTextLines } from "sytui/ui";
+import type { ReactNode } from "react";
+import { createReactView } from "../presentation/react-bridge.tsx";
+import type { UIActionContext } from "sytui";
+import { createActionBinding } from "sytui/ui";
+import { wrapRows } from "../presentation/text-wrap.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import {
@@ -54,7 +55,7 @@ export function createRecordedMessagesViewer(
   getContext: () => RecordedMessagesContext,
   peer: ReaderPeer | undefined,
   onClose: () => void,
-  renderTaskControls?: (columns: number) => UIElement,
+  renderTaskControls?: (columns: number) => ReactNode,
 ) {
   let context = captureContext();
   let key = contextKey(context);
@@ -176,22 +177,28 @@ export function createRecordedMessagesViewer(
                 : ["No saved user or assistant text in this admission."]),
             ]
           : [];
-      const lines = paragraphs.flatMap((text) =>
-        wrapRichTextLines(createRichTextModel([{ text }]), Math.max(1, columns - 1)),
-      );
+      const lines = paragraphs.flatMap((text) => wrapRows(text, columns - 1));
       lineCount = lines.length;
       line = Math.min(line, Math.max(0, lineCount - capacity));
-      const button = (action: string, label: string, disabled = false) => (
-        <Button
-          id={node(action)}
-          label={label}
-          commandId={`recordedMessages.${action}`}
-          disabled={disabled}
-          style={rowStyle}
-        >
-          {label}
-        </Button>
-      );
+      // What this render offers: the controls a trusted action may come from.
+      const offered: { commandId: string; nodeId: string }[] = [];
+      origins = offered;
+      const button = (action: string, label: string, disabled = false) => {
+        if (!disabled)
+          offered.push({ commandId: `recordedMessages.${action}`, nodeId: node(action) });
+        return (
+          <Button
+            id={node(action)}
+            label={label}
+            commandId={`recordedMessages.${action}`}
+            disabled={disabled}
+            style={rowStyle}
+          >
+            {label}
+          </Button>
+        );
+      };
+      offered.push({ commandId: "recordedMessages.scroll", nodeId: scrollNode });
       return (
         <Stack direction="column" gap={0} className="grow min-h-0">
           <Text text="This admission's saved messages" style={rowStyle} />
@@ -206,7 +213,7 @@ export function createRecordedMessagesViewer(
             {button("next", "Next", !available() || pending || !result?.nextCursor)}
             {button("close", "Close", disposed || closed)}
           </Stack>
-          {renderTaskControls ? nativeSlot(renderTaskControls(columns)) : null}
+          {renderTaskControls?.(columns)}
           <Text text={status} style={rowStyle} />
           <Stack direction="row" gap={1} style={rowStyle}>
             {button("up", "Up", pending || capacity === 0 || line === 0)}
@@ -242,35 +249,12 @@ export function createRecordedMessagesViewer(
                 })),
                 ...lines
                   .slice(line, line + displayRows)
-                  .map((entry) => ({ kind: "paragraph" as const, runs: entry.spans })),
+                  .map((entry) => ({ kind: "paragraph" as const, runs: [{ text: entry }] })),
               ]}
             />
           </ScrollArea>
         </Stack>
       );
-    },
-    observe: (root: UIElement) => {
-      const captured: { commandId: string; nodeId: string }[] = [];
-      function visit(element: UIElement) {
-        const bindings = element.props["bindings"];
-        if (Array.isArray(bindings))
-          for (const binding of bindings) {
-            if (
-              binding &&
-              typeof binding === "object" &&
-              "commandId" in binding &&
-              typeof binding.commandId === "string" &&
-              binding.commandId.startsWith("recordedMessages.") &&
-              !("disabled" in binding && binding.disabled === true)
-            ) {
-              for (const nodeId of collectSceneNodeIds({ ...element, children: [] }))
-                captured.push({ commandId: binding.commandId, nodeId });
-            }
-          }
-        for (const child of element.children) visit(child);
-      }
-      visit(root);
-      origins = captured;
     },
   });
   async function read(cursor: string | undefined, history: string[], submissionId?: string) {

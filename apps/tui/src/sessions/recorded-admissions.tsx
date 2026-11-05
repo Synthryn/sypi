@@ -1,8 +1,8 @@
 /** @jsxImportSource @sytui/react */
 import { Button, List, Stack, Text } from "@sytui/react";
-import { createControlledReactView, nativeSlot } from "../presentation/react-bridge.tsx";
-import { type UIActionContext, type UIElement } from "sytui";
-import { collectSceneNodeIds } from "@sytui/jsx";
+import type { ReactNode } from "react";
+import { createReactView } from "../presentation/react-bridge.tsx";
+import type { UIActionContext } from "sytui";
 import { ListController, dispatchControllerAction } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
@@ -45,7 +45,7 @@ export function createRecordedAdmissionBrowser(
   peer: Pick<RemoteProfilePeer, "pageRecordedAdmissions"> | undefined,
   onSelect: (selection: RecordedAdmissionSelection) => void,
   onClose: () => void,
-  renderTaskControls?: (columns: number) => UIElement,
+  renderTaskControls?: (columns: number) => ReactNode,
 ) {
   const capture = () => {
     const value = getContext();
@@ -121,7 +121,15 @@ export function createRecordedAdmissionBrowser(
   }
   function select(action: UIActionContext, commandId: string) {
     reconcile();
-    if (!available() || pending || !trusted(action, action.commandId)) return;
+    // The list's own nodes carry no authored ids, so its rows are trusted by route and state.
+    if (
+      !available() ||
+      pending ||
+      disposed ||
+      closed ||
+      (action.inputRoute !== "pointer" && action.inputRoute !== "keyboard")
+    )
+      return;
     const result = dispatchControllerAction(selection, action, { commandId });
     if (!result.ok) return;
     selected = result.value.snapshot.activeId ?? undefined;
@@ -130,7 +138,7 @@ export function createRecordedAdmissionBrowser(
     origins = [];
     invalidate();
   }
-  const source = createControlledReactView({
+  const source = createReactView({
     initialState: null,
     controllers: { selection },
     render: (_state, renderContext) => {
@@ -138,17 +146,24 @@ export function createRecordedAdmissionBrowser(
       const columns = renderContext.viewport.columns;
       const narrow = columns < 60;
       const chosen = page?.admissions.find((row) => row.submissionId === selected);
-      const button = (command: string, label: string, disabled = false) => (
-        <Button
-          id={node(command)}
-          label={label}
-          commandId={`recordedAdmissions.${command}`}
-          disabled={disabled}
-          style={rowStyle}
-        >
-          {label}
-        </Button>
-      );
+      // What this render offers: the controls a trusted action may come from.
+      const offered: { commandId: string; nodeId: string }[] = [];
+      origins = offered;
+      const button = (command: string, label: string, disabled = false) => {
+        if (!disabled)
+          offered.push({ commandId: `recordedAdmissions.${command}`, nodeId: node(command) });
+        return (
+          <Button
+            id={node(command)}
+            label={label}
+            commandId={`recordedAdmissions.${command}`}
+            disabled={disabled}
+            style={rowStyle}
+          >
+            {label}
+          </Button>
+        );
+      };
       const items = (page?.admissions ?? []).map((row, index) => {
         const commandId = `recordedAdmissions.row.${index}`;
         actions[commandId] = (action) => select(action, "selection.select");
@@ -178,7 +193,7 @@ export function createRecordedAdmissionBrowser(
             {button("next", "Next", !available() || pending || !page?.nextCursor)}
             {button("close", "Close", disposed || closed)}
           </Stack>
-          {renderTaskControls ? nativeSlot(renderTaskControls(columns)) : null}
+          {renderTaskControls?.(columns)}
           <Text text={status} style={rowStyle} />
           <Text
             text={`${page?.admissions.length ?? 0} admissions on this page · newest first`}
@@ -220,29 +235,6 @@ export function createRecordedAdmissionBrowser(
           {button("read", "Read selected", !available() || pending || !chosen)}
         </Stack>
       );
-    },
-    observe: (root: UIElement) => {
-      const captured: { commandId: string; nodeId: string }[] = [];
-      function visit(element: UIElement) {
-        const bindings = element.props["bindings"];
-        if (Array.isArray(bindings))
-          for (const binding of bindings) {
-            if (
-              binding &&
-              typeof binding === "object" &&
-              "commandId" in binding &&
-              typeof binding.commandId === "string" &&
-              Object.hasOwn(actions, binding.commandId) &&
-              !("disabled" in binding && binding.disabled === true)
-            ) {
-              for (const nodeId of collectSceneNodeIds({ ...element, children: [] }))
-                captured.push({ commandId: binding.commandId, nodeId });
-            }
-          }
-        for (const child of element.children) visit(child);
-      }
-      visit(root);
-      origins = captured;
     },
   });
   async function read(cursor: string | undefined, history: string[]) {

@@ -1,7 +1,6 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Menu, Stack, Text } from "@sytui/react";
-import { collectSceneNodeIds } from "@sytui/jsx";
-import type { UIActionContext, UIElement } from "sytui";
+import type { UIActionContext } from "sytui";
 import { ListController, dispatchControllerAction } from "sytui/ui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
@@ -10,8 +9,8 @@ import {
   type SessionMetadataValues,
 } from "../../../../packages/protocol/src/session-catalog.ts";
 import {
-  createControlledReactView,
-  type ControlledReactViewSource,
+  createReactView,
+  type ReactView,
 } from "../presentation/react-bridge.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RecordedLibraryContext, RecordedLibraryPendingMetadata } from "./library.tsx";
@@ -21,7 +20,7 @@ export interface BulkSessionMetadataContext extends RecordedLibraryContext {
 }
 export type BulkSessionMetadataAction = (action?: UIActionContext) => void | Promise<void>;
 export interface BulkSessionMetadataView {
-  readonly source: ControlledReactViewSource;
+  readonly source: ReactView<null>;
   readonly actions: Readonly<Record<string, BulkSessionMetadataAction>>;
   dispose(): void;
 }
@@ -132,13 +131,19 @@ export function createBulkSessionMetadata(options: {
     }
     return id;
   }
-  function trusted(action: UIActionContext | undefined, command: string): boolean {
+  /** The menu's own nodes carry no authored ids, so its rows are trusted by command, route and state. */
+  function trustedMenu(action: UIActionContext | undefined, command: string): boolean {
     return (
       current() &&
       action !== undefined &&
       action.commandId === command &&
-      (action.inputRoute === "keyboard" || action.inputRoute === "pointer") &&
-      origins.some((origin) => origin.commandId === command && origin.nodeId === action.nodeId)
+      (action.inputRoute === "keyboard" || action.inputRoute === "pointer")
+    );
+  }
+  function trusted(action: UIActionContext | undefined, command: string): boolean {
+    return (
+      trustedMenu(action, command) &&
+      origins.some((origin) => origin.commandId === command && origin.nodeId === action?.nodeId)
     );
   }
   function deselect(entry: Entry): void {
@@ -251,11 +256,11 @@ export function createBulkSessionMetadata(options: {
     }
   }
   function navigate(action: UIActionContext | undefined, command: string): void {
-    if (!action || !trusted(action, action.commandId) || busy) return;
+    if (!action || !trustedMenu(action, action.commandId) || busy) return;
     dispatchControllerAction(selection, action, { commandId: command });
     invalidate();
   }
-  const source = createControlledReactView({
+  const source = createReactView({
     initialState: null,
     controllers: { selection },
     render: (_state, renderContext) => {
@@ -267,17 +272,23 @@ export function createBulkSessionMetadata(options: {
       const blocked = chosen.some(
         (entry) => entry.blocked || options.pending.has(sourceKey(entry.row)),
       );
-      const button = (command: string, label: string, disabled: boolean) => (
-        <Button
-          id={node(command)}
-          label={label}
-          commandId={`bulkMetadata.${command}`}
-          disabled={disabled}
-          style={rowStyle}
-        >
-          {label}
-        </Button>
-      );
+      // What this render offers: the controls a trusted action may come from.
+      const offered: { commandId: string; nodeId: string }[] = [];
+      origins = offered;
+      const button = (command: string, label: string, disabled: boolean) => {
+        if (!disabled) offered.push({ commandId: `bulkMetadata.${command}`, nodeId: node(command) });
+        return (
+          <Button
+            id={node(command)}
+            label={label}
+            commandId={`bulkMetadata.${command}`}
+            disabled={disabled}
+            style={rowStyle}
+          >
+            {label}
+          </Button>
+        );
+      };
       const count = (outcome: Outcome) =>
         entries.filter((entry) => entry.outcome === outcome).length;
       return (
@@ -399,33 +410,11 @@ export function createBulkSessionMetadata(options: {
         </Stack>
       );
     },
-    observe: (root: UIElement) => {
-      const captured: { commandId: string; nodeId: string }[] = [];
-      function visit(element: UIElement): void {
-        const bindings = element.props["bindings"];
-        if (Array.isArray(bindings))
-          for (const binding of bindings) {
-            if (
-              binding &&
-              typeof binding === "object" &&
-              "commandId" in binding &&
-              typeof binding.commandId === "string" &&
-              Object.hasOwn(actions, binding.commandId) &&
-              !("disabled" in binding && binding.disabled === true)
-            )
-              for (const nodeId of collectSceneNodeIds({ ...element, children: [] }))
-                captured.push({ commandId: binding.commandId, nodeId });
-          }
-        for (const child of element.children) visit(child);
-      }
-      visit(root);
-      origins = captured;
-    },
   });
   for (const entry of entries) {
     const command = `bulkMetadata.row.${entry.slot}`;
     actions[command] = (action) => {
-      if (!trusted(action, command) || busy) return;
+      if (!trustedMenu(action, command) || busy) return;
       selection.focus(entry.id);
       const ids = selection.snapshot.selectedIds;
       selection.setSelectedIds(
