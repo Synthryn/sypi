@@ -240,7 +240,7 @@ it.each(["completed", "timed out"] as const)(
       const closeFailure = closing.catch((error: unknown) => error);
       expect(journal.close()).toBe(closing);
       // Expire the ACK before yielding to native worker messages, independent of host load.
-      vi.advanceTimersByTime(250);
+      vi.advanceTimersByTime(5_000);
       expect(await blockedIntent).toMatchObject({
         message: "journal worker close acknowledgement timed out",
       });

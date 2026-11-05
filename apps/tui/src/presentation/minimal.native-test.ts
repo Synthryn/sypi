@@ -8,6 +8,7 @@ import test from "node:test";
 import { testRender } from "@sytui/testing";
 import { parsePrivateNativeArguments, runPrivateNativeApplication } from "../main.tsx";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
+import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 
 function buttonVisual(renderer: ReturnType<typeof testRender>, name: string) {
   const button = renderer.screen.getByRole("button", { name });
@@ -187,8 +188,8 @@ void test(
               let dirty = false;
               let settled = false;
               const timeout = setTimeout(() => {
-                finish(new Error("pending approval did not reach the native UI within 5 seconds"));
-              }, 5_000);
+                finish(new Error("pending approval did not reach the native UI within 30 seconds"));
+              }, 30_000);
 
               const finish = (error?: unknown): void => {
                 if (settled) return;

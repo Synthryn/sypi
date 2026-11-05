@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { Button, Dialog, Panel, RichText, Stack, Text, type UIActionContext } from "@sytui/react";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction, boundCommand } from "../presentation/owned-actions.tsx";
+import { OwnedAction, boundCommand, trackGeneration } from "../presentation/owned-actions.tsx";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { UsageReadback } from "../../../../packages/runtime/src/usage/reported.ts";
@@ -71,10 +71,15 @@ export function createSavedUsageView(
   renderTaskControls?: (columns: number) => ReactNode,
   dialogId = allocateNodeId(),
   now: () => number = Date.now,
+  hostState: () => readonly unknown[] = () => [],
 ) {
   let context = { ...initial, identity: { ...initial.identity } };
   let selectedKey = key(initial);
   let generation = 0;
+  // Advances when the host's state changes under the open view, so a handler retained from
+  // before is refused instead of acting on the changed view.
+  const hostGeneration = trackGeneration(hostState);
+  const bound = (commandId: string) => boundCommand(commandId, generation + hostGeneration());
   let disposed = false;
   let pending = false;
   let receipt: UsageReadback | null = null;
@@ -119,7 +124,7 @@ export function createSavedUsageView(
           <Button
             id={id}
             label={label}
-            commandId={boundCommand(`savedUsage.${action}`, generation)}
+            commandId={bound(`savedUsage.${action}`)}
             disabled={disabled}
             variant={
               action === "refresh" ? "primary" : action === "inspect" ? "secondary" : "ghost"
@@ -186,7 +191,7 @@ export function createSavedUsageView(
           {Object.entries(actions).map(([commandId, handler]) => (
             <OwnedAction
               key={commandId}
-              commandId={boundCommand(commandId, generation)}
+              commandId={bound(commandId)}
               onAction={async (input) => {
                 try {
                   await handler(input);
@@ -206,7 +211,7 @@ export function createSavedUsageView(
             dismissible
             closeOnEscape
             closeOnOutsideClick={false}
-            closeCommandId={boundCommand("savedUsage.close", generation)}
+            closeCommandId={bound("savedUsage.close")}
             close={null}
             className={compact ? "col gap-0 bg-surface" : "col gap-1 bg-surface"}
           >
@@ -357,7 +362,7 @@ export function createSavedUsageView(
     return (
       !disposed &&
       context.open &&
-      input.commandId === boundCommand(`savedUsage.${action}`, generation) &&
+      input.commandId === bound(`savedUsage.${action}`) &&
       // Only this instance's own controls (as of the current selection) may drive it.
       (input.nodeId === "" ||
         input.nodeId === dialogId ||

@@ -7,7 +7,12 @@ import type { UIActionHandler } from "@sytui/jsx";
 import { testRender } from "@sytui/testing";
 import { createElement } from "react";
 import type { UIActionContext } from "sytui";
-import { dispatchRefused, renderNodeSpied } from "../../../../tests/helpers/action-spy.ts";
+import {
+  baseCommandId,
+  detached,
+  dispatchRefused,
+  renderNodeSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import {
   enterNativeWorkspace,
@@ -829,6 +834,8 @@ function fixture(
   let closeReplays = 0;
   let renderer: ReturnType<typeof testRender>;
   let registry: ReturnType<typeof renderNodeSpied>["registry"];
+  // Held reads must not stall the renderer's serialized dispatch queue.
+  const detach = detached("savedUsage.refresh", "savedUsage.inspect", "savedUsage.select.open");
   try {
     ({ renderer, registry } = renderNodeSpied(
       createElement(workspace.Frame),
@@ -836,7 +843,8 @@ function fixture(
         viewport:
           options.minimal || options.paged ? { columns: 80, rows: 24 } : { columns: 180, rows: 45 },
       },
-      (commandId, handler) => {
+      (boundId, handler) => {
+        const commandId = baseCommandId(boundId);
         if (
           commandId !== "savedUsage.refresh" &&
           commandId !== "savedUsage.inspect" &&
@@ -844,8 +852,8 @@ function fixture(
           commandId !== "savedUsage.select.close" &&
           commandId !== "savedUsage.select.open"
         )
-          return handler;
-        return (input) => {
+          return detach(boundId, handler);
+        return detach(boundId, (input) => {
           const action = { handler, input };
           if (commandId === "savedUsage.inspect") capturedInspect = action;
           else if (commandId === "savedUsage.refresh") captured = action;
@@ -873,7 +881,7 @@ function fixture(
           }
           if (commandId === "workspace.saved-usage") capturedUsage = action;
           return handler(input);
-        };
+        });
       },
     ));
   } catch (cause) {

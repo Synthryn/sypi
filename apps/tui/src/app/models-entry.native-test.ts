@@ -7,6 +7,7 @@ import type { UIActionContext } from "sytui";
 import {
   baseCommandId,
   dispatchRefused,
+  detached,
   dispatchStale,
   mountedAction,
   renderNodeSpied,
@@ -297,11 +298,23 @@ function fixture(mode: "full" | "minimal", configured = true) {
   let renderer: ComponentTestRenderer;
   let registry: UIActionRegistry;
   try {
-    ({ renderer, registry } = renderNodeSpied(createElement(workspace.Frame), {
-      viewport: { columns: 140, rows: 56 },
-      actions: workspace.actions,
-      keymap: workspace.keymap,
-    }));
+    ({ renderer, registry } = renderNodeSpied(
+      createElement(workspace.Frame),
+      {
+        viewport: { columns: 140, rows: 56 },
+        actions: workspace.actions,
+        keymap: workspace.keymap,
+      },
+      // A held read must not stall the renderer's serialized dispatch queue; others stay awaited.
+      (commandId, handler) => {
+        const detach = detached(
+          "models.inspect",
+          "models.use",
+          "models.refresh",
+        )(commandId, handler);
+        return (input) => (heldMethod === undefined ? handler(input) : detach(input));
+      },
+    ));
   } catch (cause) {
     workspace.dispose();
     throw cause;

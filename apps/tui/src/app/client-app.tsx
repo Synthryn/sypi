@@ -1618,6 +1618,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     savedUsageSelection = undefined;
     savedUsageScope = undefined;
   }
+  function savedUsageEpoch(): string {
+    return JSON.stringify(
+      runtimeSnapshot.projection.submissions.map((submission) => [
+        submission.submissionId,
+        submission.terminal,
+      ]),
+    );
+  }
   function updateSavedUsageContext(): void {
     const scope = savedUsageContextKey();
     if (savedUsageSelector && (savedUsageSelector.scope !== scope || !savedUsageAvailable()))
@@ -2047,6 +2055,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       },
       renderMcpTaskControls,
       selector.dialogId,
+      Date.now,
+      // A submission change rebinds the open view, so a handler retained from before is refused.
+      () => [savedUsageEpoch()],
     );
     unsubscribeSavedUsage = savedUsage.source.subscribe(invalidate);
     const instance = savedUsage;
