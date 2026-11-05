@@ -140,7 +140,6 @@ export function createFileApprovalView(
               ? "file read"
               : "file edit";
       const queuedScroll = pendingScroll;
-      pendingScroll = null;
       const measuredScroll = scrollNodeId ? context.measuredScrollFor?.(scrollNodeId) : undefined;
       const target = measuredScroll?.target;
       const placement = target
@@ -153,6 +152,8 @@ export function createFileApprovalView(
           )
         : undefined;
       if (placement) {
+        // An eager render sees the previous frame; only a measured render consumes the queued scroll.
+        pendingScroll = null;
         const maxScrollColumn = Math.max(
           0,
           placement.scrollExtent.width - placement.contentRect.width,

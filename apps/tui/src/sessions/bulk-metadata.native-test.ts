@@ -282,7 +282,8 @@ void test("Library bulk selection is page scoped and late operations cannot affe
     );
     await click("button", "Select sessions");
     await click("button", "Select page");
-    await mountedAction(registry, "library.details")();
+    // Bulk mode unmounts the single-session details control, so nothing can open it.
+    assert.equal(surface.screen.queryByRole("button", { name: "Session details" }), null);
     const oldRow = surface.screen.getByRole("menuitem", { name: "session-34" }).nodeId;
     assert.ok(oldRow);
     const staleToggle = mountedAction(registry, "bulkMetadata.row.0");

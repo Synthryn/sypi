@@ -299,7 +299,6 @@ export function createCommandApprovalView(
       const selectedMode = modeOptions.find((option) => option.mode === state.settings.mode);
       const action = approval ? displayAction(approval.action) : null;
       const queuedScroll = pendingScroll;
-      pendingScroll = null;
       const measuredNodeId = scrollNodeId ?? detailsNodeId;
       const measuredScroll = context.measuredScrollFor?.(measuredNodeId);
       const scrollTarget = measuredScroll?.target;
@@ -313,6 +312,7 @@ export function createCommandApprovalView(
           )
         : undefined;
       if (placement) {
+        pendingScroll = null;
         const maxScrollColumn = Math.max(
           0,
           placement.scrollExtent.width - placement.contentRect.width,

@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import { renderNode } from "../helpers/react-view.ts";
 
+import { createElement } from "react";
 import { createSytuiConsumerFixture } from "./sytui-consumer.fixture.tsx";
 
 void test("public consumer survives input resize and disposal", async () => {
   const fixture = createSytuiConsumerFixture();
   const submitted: string[] = [];
-  const renderer = testRender(fixture.source, {
+  const renderer = renderNode(createElement(fixture.View), {
     viewport: { columns: 40, rows: 12 },
     actions: {
       "composer.submit": () => {
@@ -34,7 +35,6 @@ void test("public consumer survives input resize and disposal", async () => {
 
     const streamed = fixture.stream.appendText("assistant", "; streamed");
     assert.equal(streamed.ok, true);
-    await fixture.source.whenIdle();
     assert.equal((await renderer.user.idle()).ok, true);
     assert.match(renderer.screen.captureText(), /The answer; streamed/u);
 

@@ -7,6 +7,7 @@ import { testRender } from "@sytui/testing";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import { runPrivateNativeApplication } from "../main.tsx";
 
 for (const presentation of ["full", "minimal"] as const) {
@@ -48,10 +49,10 @@ for (const presentation of ["full", "minimal"] as const) {
             const peer = createRemoteProfilePeer(connection);
             await peer.openWorkspace();
             const originalIds = peer.listProfiles().map((profile) => profile.id);
-            const renderer = testRender(
-              { ...workspace.source, dispose() {} },
-              { viewport: { columns: 100, rows: 32 }, actions: workspace.actions },
-            );
+            const renderer = testRender(borrowRoot(workspace.source), {
+              viewport: { columns: 100, rows: 32 },
+              actionRegistry: workspace.source.actionRegistry,
+            });
             const text = () => renderer.screen.captureText().replace(/\s+/gu, " ");
             const wait = (predicate: () => boolean, label: string) =>
               waitForNativeWorkspace(workspace, renderer, predicate, label);

@@ -196,9 +196,10 @@ export function createInstallationImpactView(
               (navigation === "pageup" ? -stride : navigation === "pagedown" ? stride : delta),
           ),
         );
+        // An eager render sees the previous frame; only a measured render consumes the queued scroll.
+        delta = 0;
+        navigation = null;
       }
-      delta = 0;
-      navigation = null;
       return (
         <>
           {closed ? null : (

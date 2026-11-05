@@ -1,8 +1,7 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
-import { createControllerSource } from "sytui";
-import { createStateSource } from "../../apps/tui/src/presentation/state-source.ts";
-import { AgentStream, AgentStreamController, Composer, Stack, TextInputController } from "sytui/ui";
+import { AgentStream, Composer, Stack, useSyncExternalStore } from "@sytui/react";
+import { AgentStreamController, TextInputController } from "sytui/ui";
 
 const initialReply = "The answer";
 
@@ -19,21 +18,23 @@ export function createSytuiConsumerFixture() {
       },
     ],
   });
-  const source = createControllerSource({
-    controllers: { stream },
-    source: createStateSource({
-      initialState: null,
-      render: (_state, context) => {
-        const columns = context?.viewport.columns ?? 40;
-        return (
-          <Stack direction="column">
-            <AgentStream controller={stream} columns={columns} label="Assistant response" />
-            <Composer controller={draft} columns={columns} label="Message" />
-          </Stack>
-        );
-      },
-    }),
-  });
 
-  return { draft, source, stream };
+  function View() {
+    useSyncExternalStore(
+      (notify) => stream.subscribe(notify),
+      () => stream.snapshot,
+    );
+    useSyncExternalStore(
+      (notify) => draft.subscribe(notify),
+      () => draft.snapshot,
+    );
+    return (
+      <Stack direction="column">
+        <AgentStream controller={stream} label="Assistant response" />
+        <Composer controller={draft} label="Message" />
+      </Stack>
+    );
+  }
+
+  return { draft, View, stream };
 }

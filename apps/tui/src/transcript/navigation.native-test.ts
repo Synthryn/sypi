@@ -4,9 +4,10 @@ import type { testRender } from "@sytui/testing";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { createTranscriptNavigation } from "./navigation.tsx";
-import { createElement, StrictMode } from "react";
+import { createElement, Fragment, StrictMode } from "react";
 import { createMinimalTranscriptNavigation } from "./minimal-navigation.tsx";
 import { createReactView } from "../presentation/react-bridge.tsx";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 
 function createReactNavigation(initial: RuntimeClientSnapshot) {
   const navigation = createMinimalTranscriptNavigation(initial);
@@ -66,11 +67,26 @@ function snapshot(count: number): RuntimeClientSnapshot {
 for (const createNavigation of [createTranscriptNavigation, createReactNavigation]) {
   function render(initial: RuntimeClientSnapshot, columns = 80, rows = 24) {
     const navigation = createNavigation(initial);
-    const actions = { ...navigation.actions };
+    // Like the shell, the host owns the navigation's current commands for as long as it is mounted.
+    const host = createReactView({
+      initialState: 0,
+      render: () =>
+        createElement(
+          Fragment,
+          null,
+          ...Object.entries(navigation.actions).map(([commandId, onAction]) =>
+            createElement(OwnedAction, { key: commandId, commandId, onAction }),
+          ),
+          createElement(navigation.source.Component, {}),
+        ),
+    });
+    const unsubscribe = navigation.source.subscribe(() => host.invalidate());
     let renderer: ReturnType<typeof testRender>;
     try {
-      renderer = renderView(navigation.source, { viewport: { columns, rows }, actions });
+      renderer = renderView(host, { viewport: { columns, rows } });
     } catch (cause) {
+      unsubscribe();
+      host.dispose();
       navigation.dispose();
       throw cause;
     }
@@ -80,7 +96,6 @@ for (const createNavigation of [createTranscriptNavigation, createReactNavigatio
       renderer,
       async update(next: RuntimeClientSnapshot) {
         navigation.updateSnapshot(next);
-        Object.assign(actions, navigation.actions);
         await navigation.source.whenIdle();
         await renderer.user.idle();
       },
@@ -102,6 +117,8 @@ for (const createNavigation of [createTranscriptNavigation, createReactNavigatio
         try {
           assert.equal(renderer.dispose().ok, true);
         } finally {
+          unsubscribe();
+          host.dispose();
           navigation.dispose();
         }
       },
