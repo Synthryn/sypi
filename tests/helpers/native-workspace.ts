@@ -17,6 +17,7 @@ export async function waitForNativeWorkspace(
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
+      clearInterval(poll);
       unsubscribe?.();
       if (error) reject(error);
       else resolve();
@@ -51,6 +52,8 @@ export async function waitForNativeWorkspace(
       () => finish(new Error(`${description} did not occur\n${renderer.screen.captureText()}`)),
       30_000,
     );
+    // The mounted React root renders onboarding and overlays the workspace source never signals.
+    const poll = setInterval(check, 50);
     unsubscribe = workspace.subscribe(check);
     check();
   });

@@ -5,6 +5,7 @@ import { createRoot } from "@sytui/react";
 import { createElement } from "react";
 import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
+import { dispatchStale } from "../../../../tests/helpers/action-spy.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type {
   PublicParams,
@@ -760,7 +761,8 @@ void test("portable command and view detach while draft session and narrow actio
         assert.ok((await renderer.user.keyboard("Escape")).ok);
         await renderer.user.idle();
         assert.equal(renderer.screen.queryByRole("button", { name: "Portable action" }), null);
-        await staleAction?.(staleContext);
+        assert.ok(staleAction);
+        await dispatchStale(() => staleAction(staleContext));
         const late = await uiRoot.actionRegistry.dispatch(staleScene, String(target.nodeId), {
           kind: "keyboard",
           key: "Enter",

@@ -562,7 +562,11 @@ export function createRecordedSessionLibrary(
             <Text text="Archive does not delete; pin does not change retention." style={rowStyle} />
             <Text text={displayLine(status, columns).text} style={rowStyle} />
             <Stack direction="row" gap={1} style={rowStyle}>
-              <Button label="Back to library" commandId={cmd("library.metadata.back")} style={rowStyle}>
+              <Button
+                label="Back to library"
+                commandId={cmd("library.metadata.back")}
+                style={rowStyle}
+              >
                 Back to library
               </Button>
               <Button label="Close" commandId={cmd("library.close")} style={rowStyle}>
@@ -668,7 +672,12 @@ export function createRecordedSessionLibrary(
         );
       }
       const readButton = (
-        <Button id={entryId} label="Read messages" commandId={cmd("library.messages")} style={rowStyle}>
+        <Button
+          id={entryId}
+          label="Read messages"
+          commandId={cmd("library.messages")}
+          style={rowStyle}
+        >
           Read messages
         </Button>
       );

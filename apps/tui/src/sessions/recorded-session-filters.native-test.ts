@@ -4,6 +4,7 @@ import type { testRender } from "@sytui/testing";
 import {
   baseCommandId,
   dispatchStale,
+  liveCommandId,
   mountedAction,
   mountView,
 } from "../../../../tests/helpers/action-spy.ts";
@@ -312,7 +313,11 @@ void test("saved session filters reject stale owners and preserve compact input 
       );
       await idle(renderer);
       assert.match(renderer.screen.captureText(), /metadata only/u);
-      void mountedAction(registry, "recordedSessionFilters.read")();
+      assert.equal(
+        registry.getHandler(liveCommandId(registry, "recordedSessionFilters.read")),
+        undefined,
+        "a metadata-only row offers no read command",
+      );
       assert.equal(reads, 0, "legacy null profile cannot borrow current profile");
       await click(renderer, "Apply/Refresh");
       context = { ...context, connected: false };

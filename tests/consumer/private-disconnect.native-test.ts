@@ -4,7 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
-import type { UIActionContext } from "@sytui/core";
+import type { UIActionContext, UIActionHandler } from "@sytui/jsx";
+import { createElement } from "react";
+import {
+  baseCommandId,
+  dispatchRefused,
+  keyboardContext,
+  renderNodeSpied,
+} from "../helpers/action-spy.ts";
+import { borrowRoot } from "../helpers/react-view.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -66,12 +74,18 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
       stateDirectory,
       workspaceDirectory,
       provider,
-      grants: [{ id: "fixture-files", directory: "allowed", operations: ["read", "edit"] }],
+      grants: [
+        {
+          id: "fixture-files",
+          directory: "allowed",
+          operations: ["read", "edit"],
+        },
+      ],
       runUi: async (workspace, runtime) => {
         if (!runtime) throw new Error("disconnect test requires an owned runtime");
-        const renderer = testRender(workspace.source, {
+        const renderer = testRender(borrowRoot(workspace.source), {
           viewport: { columns: 100, rows: 42 },
-          actions: workspace.actions,
+          actionRegistry: workspace.source.actionRegistry,
         });
         await enterNativeWorkspace(workspace, renderer);
         try {
@@ -80,7 +94,9 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           assert.ok(profileId);
           assert.equal(workspace.session.snapshot?.connection, "connected");
 
-          const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+          const composer = renderer.screen.getByRole("textbox", {
+            name: "Message input",
+          });
           assert.equal(composer.node?.state.disabled, false);
           assert.equal(
             renderer.screen.getByRole("button", { name: "send" }).node?.state.disabled,
@@ -91,20 +107,27 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           await renderer.user.idle();
           assert.match(renderer.screen.captureText(), /Keep this unsent message\./u);
 
-          const profileTab = renderer.screen.getByRole("button", { name: "Profiles" });
+          const profileTab = renderer.screen.getByRole("button", {
+            name: "Profiles",
+          });
           assert.equal((await renderer.user.clickTarget(profileTab)).ok, true);
           await waitForWorkspace(
             workspace,
             renderer,
             () =>
-              renderer.screen.getByRole("button", { name: "Save ALL profile changes" }).node?.state
-                .disabled === false,
+              renderer.screen.getByRole("button", {
+                name: "Save ALL profile changes",
+              }).node?.state.disabled === false,
             "connected profile editor load",
           );
-          const profileName = renderer.screen.getByRole("textbox", { name: "New profile name" });
+          const profileName = renderer.screen.getByRole("textbox", {
+            name: "New profile name",
+          });
           assert.equal((await renderer.user.clickTarget(profileName)).ok, true);
           assert.equal((await renderer.user.text("Create while connected")).ok, true);
-          const create = renderer.screen.getByRole("button", { name: "Create profile" });
+          const create = renderer.screen.getByRole("button", {
+            name: "Create profile",
+          });
           assert.equal(create.node?.state.disabled, false);
           assert.equal((await renderer.user.clickTarget(create)).ok, true);
           await waitForWorkspace(
@@ -112,15 +135,18 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
             renderer,
             () =>
               workspace.session.snapshot?.profile.id !== profileId &&
-              renderer.screen.getByRole("button", { name: "Save ALL profile changes" }).node?.state
-                .disabled === false,
+              renderer.screen.getByRole("button", {
+                name: "Save ALL profile changes",
+              }).node?.state.disabled === false,
             "connected profile creation and load",
           );
           const selectedProfileId = workspace.session.snapshot?.profile.id;
           assert.ok(selectedProfileId);
           assert.equal(workspace.session.snapshot?.connection, "connected");
 
-          const offlineDraft = renderer.screen.getByRole("textbox", { name: "New profile name" });
+          const offlineDraft = renderer.screen.getByRole("textbox", {
+            name: "New profile name",
+          });
           assert.equal((await renderer.user.clickTarget(offlineDraft)).ok, true);
           assert.equal((await renderer.user.text("Keep this profile draft.")).ok, true);
           await renderer.user.idle();
@@ -142,11 +168,15 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           assert.equal(workspace.session.snapshot?.profile.id, selectedProfileId);
           assert.equal(workspace.session.snapshot?.connection, "disconnected");
 
-          const offlineCreate = renderer.screen.getByRole("button", { name: "Create profile" });
+          const offlineCreate = renderer.screen.getByRole("button", {
+            name: "Create profile",
+          });
           const offlineSave = renderer.screen.getByRole("button", {
             name: "Save ALL profile changes",
           });
-          const offlineDelete = renderer.screen.getByRole("button", { name: "Delete profile" });
+          const offlineDelete = renderer.screen.getByRole("button", {
+            name: "Delete profile",
+          });
           assert.equal(offlineCreate.node?.state.disabled, true);
           assert.equal(offlineSave.node?.state.disabled, true);
           assert.equal(offlineDelete.node?.state.disabled, true);
@@ -172,10 +202,14 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           assert.equal(readFileSync(file, "utf8"), originalFile);
           assert.equal(provider.requests(), 0);
 
-          const sessionTab = renderer.screen.getByRole("button", { name: "Session" });
+          const sessionTab = renderer.screen.getByRole("button", {
+            name: "Session",
+          });
           assert.equal((await renderer.user.clickTarget(sessionTab)).ok, true);
           await renderer.user.idle();
-          const preservedComposer = renderer.screen.getByRole("textbox", { name: "Message input" });
+          const preservedComposer = renderer.screen.getByRole("textbox", {
+            name: "Message input",
+          });
           // SYPI-77 disables submission routes, not local draft editing.
           assert.equal(preservedComposer.node?.state.disabled, false);
           assert.match(renderer.screen.captureText(), /Keep this unsent message\./u);
@@ -206,7 +240,10 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
 
     const controlSchemas: SectionSchemas = {
       authReferences: { kind: "object", fields: {} },
-      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      appearance: {
+        kind: "object",
+        fields: { theme: { kind: "string", required: true } },
+      },
       permissionRequests: { kind: "object", fields: {} },
       pluginConfiguration: { kind: "namespaces" },
     };
@@ -277,7 +314,11 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
       approvalId: "approval-controls",
       approvalBinding: "binding-controls",
       operation: "edit",
-      principal: { kind: "model", provider: "responses", model: "private-fixture-model" },
+      principal: {
+        kind: "model",
+        provider: "responses",
+        model: "private-fixture-model",
+      },
       grantId: "grant-controls",
       path: "allowed/notes.txt",
       resourcePath: "allowed/notes.txt",
@@ -324,7 +365,18 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
     let unsubscribeFrames: (() => void) | undefined;
     let workspace: PrivateNativeWorkspace | undefined;
     let renderer: ReturnType<typeof testRender> | undefined;
-    const consentContexts: UIActionContext[] = [];
+    const replayable = new Set([
+      "consent.activate",
+      "approval.approve",
+      "approval.deny",
+      "workspace.stop",
+      "message.submit",
+    ]);
+    const replays: {
+      commandId: string;
+      handler: UIActionHandler;
+      context: UIActionContext;
+    }[] = [];
     let armRequest: Promise<Uint8Array> | undefined;
     let dropRequest: Promise<Uint8Array> | undefined;
     let workspaceSubmit: Promise<void> | undefined;
@@ -384,7 +436,9 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
               )
             )
               throw new Error("pending approval notification was not delivered");
-            return encodeRpcResponse(call.id, { result: { status: "admitted" } });
+            return encodeRpcResponse(call.id, {
+              result: { status: "admitted" },
+            });
           }
           if (call.method === "client.approval.offers.get") {
             if (connectionId !== workspaceConnectionId)
@@ -408,7 +462,10 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
                       operations: ["edit"],
                       resource: { kind: "exact", path: controlApproval.path },
                     },
-                    scope: { kind: "workspace", workspaceId: controlWorkspaceDirectory },
+                    scope: {
+                      kind: "workspace",
+                      workspaceId: controlWorkspaceDirectory,
+                    },
                     highRisk: false,
                     risk: "Edits replace workspace file contents.",
                   },
@@ -423,14 +480,18 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
             workspaceSendFrame = sendFrame;
             startArm();
             await armGate;
-            return encodeRpcResponse(call.id, { result: { status: "armed" } });
+            return encodeRpcResponse(call.id, {
+              result: { status: "armed" },
+            });
           }
           if (call.method === "client.approval.decide") {
             if (connectionId !== workspaceConnectionId)
               throw new Error("approval did not use the workspace-owned connection");
             workspaceMethods.push(call.method);
             effects.push("approval");
-            return encodeRpcResponse(call.id, { result: { status: "approved" } });
+            return encodeRpcResponse(call.id, {
+              result: { status: "approved" },
+            });
           }
           if (call.method === "client.session.stop") {
             if (connectionId !== workspaceConnectionId)
@@ -458,13 +519,17 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
               throw new Error("selected workspace connection was not armed");
             if (
               sendToWorkspace(
-                encodeRpcResponse(call.id, { result: { invalidServerMessage: true } }),
+                encodeRpcResponse(call.id, {
+                  result: { invalidServerMessage: true },
+                }),
               )
             )
               throw new Error("workspace fault frame did not close its owned socket");
             releaseArm();
             await workspaceSettled;
-            return encodeRpcResponse(call.id, { result: { status: "dropped" } });
+            return encodeRpcResponse(call.id, {
+              result: { status: "dropped" },
+            });
           }
           return encodeRpcResponse(call.id, {
             error: { code: -32601, message: "method not found" },
@@ -535,21 +600,34 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
         disconnected = true;
         workspace?.disconnect();
       });
-      renderer = testRender(workspace.source, {
-        viewport: { columns: 100, rows: 42 },
-        actions: {
-          ...workspace.actions,
-          "consent.activate": (context: UIActionContext) => {
-            consentContexts.push(context);
-          },
+      renderer = renderNodeSpied(
+        createElement(workspace.Frame),
+        { viewport: { columns: 100, rows: 42 }, actions: workspace.actions },
+        (commandId, handler) => {
+          const base = baseCommandId(commandId) ?? commandId;
+          if (!replayable.has(base.split(":")[0] ?? base)) return handler;
+          replays.push({
+            commandId,
+            handler,
+            context: keyboardContext(commandId),
+          });
+          return (context) => {
+            replays.push({ commandId, handler, context });
+            return handler(context);
+          };
         },
-      });
+      ).renderer;
       assert.equal(renderer.native.acknowledgement.accepted, true);
       assert.equal(workspace.session.snapshot?.connection, "connected");
+      await renderer.user.idle();
 
-      const sessionTab = renderer.screen.getByRole("button", { name: "Session" });
+      const sessionTab = renderer.screen.getByRole("button", {
+        name: "Session",
+      });
       assert.equal((await renderer.user.clickTarget(sessionTab)).ok, true);
-      const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+      const composer = renderer.screen.getByRole("textbox", {
+        name: "Message input",
+      });
       assert.equal((await renderer.user.clickTarget(composer)).ok, true);
       assert.equal((await renderer.user.text("Request one controlled stream.")).ok, true);
       const send = renderer.screen.getByRole("button", { name: "send" });
@@ -584,8 +662,9 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
         "runtime consent offers",
       );
       assert.equal(
-        renderer.screen.getByRole("button", { name: "Allow Once — this operation only" }).node
-          ?.state.disabled,
+        renderer.screen.getByRole("button", {
+          name: "Allow Once — this operation only",
+        }).node?.state.disabled,
         false,
       );
       assert.equal(
@@ -597,21 +676,28 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
         false,
       );
 
-      const sessionAfterReply = renderer.screen.getByRole("button", { name: "Session" });
+      const sessionAfterReply = renderer.screen.getByRole("button", {
+        name: "Session",
+      });
       assert.equal((await renderer.user.clickTarget(sessionAfterReply)).ok, true);
       await renderer.user.idle();
       assert.match(
         renderer.screen.captureText(),
         /Completed reply survives private socket loss\./u,
       );
-      const composerAfterReply = renderer.screen.getByRole("textbox", { name: "Message input" });
+      const composerAfterReply = renderer.screen.getByRole("textbox", {
+        name: "Message input",
+      });
       assert.equal((await renderer.user.clickTarget(composerAfterReply)).ok, true);
       assert.equal((await renderer.user.text("Keep this draft after socket loss.")).ok, true);
-      const approvalTab = renderer.screen.getByRole("button", { name: "Approvals" });
+      const approvalTab = renderer.screen.getByRole("button", {
+        name: "Approvals",
+      });
       assert.equal((await renderer.user.clickTarget(approvalTab)).ok, true);
       assert.equal(
-        renderer.screen.getByRole("button", { name: "Allow Once — this operation only" }).node
-          ?.state.disabled,
+        renderer.screen.getByRole("button", {
+          name: "Allow Once — this operation only",
+        }).node?.state.disabled,
         false,
       );
       assert.equal(
@@ -624,7 +710,14 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           true,
         );
       }
-      assert.equal(consentContexts.length, 2);
+      assert.equal(
+        replays.filter(
+          (replay) =>
+            replay.commandId.startsWith("consent.activate") &&
+            replay.context.inputRoute === "pointer",
+        ).length,
+        1,
+      );
 
       armRequest = observedConnection.sendFrame(
         encodeRpcRequest("test.arm-workspace-drop", "arm-workspace", {}),
@@ -654,8 +747,9 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
       assert.doesNotMatch(renderer.screen.captureText(), /Runtime accepted this approval/u);
       assert.doesNotMatch(renderer.screen.captureText(), /Stop pending/u);
       assert.equal(
-        renderer.screen.getByRole("button", { name: "Allow Once — this operation only" }).node
-          ?.state.disabled,
+        renderer.screen.getByRole("button", {
+          name: "Allow Once — this operation only",
+        }).node?.state.disabled,
         true,
       );
       assert.equal(
@@ -668,16 +762,14 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
       );
 
       const methodsBeforeStaleActions = [...workspaceMethods];
-      for (const context of consentContexts) await workspace.actions["consent.activate"]?.(context);
-      await Promise.resolve(workspace.actions["approval.approve"]?.());
-      await Promise.resolve(workspace.actions["approval.deny"]?.());
-      await Promise.resolve(workspace.actions["workspace.stop"]?.());
-      await Promise.resolve(workspace.actions["message.submit"]?.());
+      for (const { handler, context } of replays) await dispatchRefused(() => handler(context));
       assert.deepEqual(workspaceMethods, methodsBeforeStaleActions);
       assert.deepEqual(postLossRequests, []);
       assert.deepEqual(effects, []);
 
-      const disconnectedSessionTab = renderer.screen.getByRole("button", { name: "Session" });
+      const disconnectedSessionTab = renderer.screen.getByRole("button", {
+        name: "Session",
+      });
       assert.equal((await renderer.user.clickTarget(disconnectedSessionTab)).ok, true);
       await renderer.user.idle();
       assert.match(
@@ -694,7 +786,7 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
       unsubscribeFrames?.();
       disconnectWorkspace?.();
       if (renderer) renderer.dispose();
-      workspace?.source.dispose();
+      workspace?.dispose();
       await rawWorkspaceConnection?.close().catch(() => undefined);
       await Promise.allSettled(
         [armRequest, dropRequest].filter(

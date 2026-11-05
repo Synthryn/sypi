@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { renderView } from "../../../../tests/helpers/react-view.ts";
+import { borrowRoot, renderView } from "../../../../tests/helpers/react-view.ts";
 import {
   enterNativeWorkspace,
   waitForNativeWorkspace,
@@ -602,9 +602,9 @@ void test(
           workspaceDirectory,
           presentation,
           runUi: async (workspace, runtime) => {
-            const view = testRender(workspace.source, {
+            const view = testRender(borrowRoot(workspace.source), {
               viewport: { columns: 100, rows: 50 },
-              actions: workspace.actions,
+              actionRegistry: workspace.source.actionRegistry,
             });
             await enterNativeWorkspace(workspace, view);
             renderer = view;
