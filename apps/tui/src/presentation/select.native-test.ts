@@ -9,6 +9,7 @@ import {
   enterNativeWorkspace,
   waitForNativeWorkspace,
 } from "../../../../tests/helpers/native-workspace.ts";
+import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import { parsePrivateNativeArguments, runPrivateNativeApplication } from "../main.tsx";
 import type { PresentationMode } from "./select.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
@@ -145,9 +146,9 @@ void test(
           presentation: parsed.presentation,
           runUi: async (workspace) => {
             uiStarts++;
-            const renderer = testRender(workspace.source, {
+            const renderer = testRender(borrowRoot(workspace.source), {
               viewport: { columns: 100, rows: 42 },
-              actions: workspace.actions,
+              actionRegistry: workspace.source.actionRegistry,
             });
             await enterNativeWorkspace(workspace, renderer);
             try {
@@ -221,15 +222,16 @@ void test(
                   "message.submit",
                   "approval.approve",
                   "approval.deny",
-                ].map((id) => typeof workspace.actions[id]),
+                ].map((id) => typeof workspace.source.actionRegistry.getHandler(id)),
                 [
                   "function",
                   "function",
                   "function",
                   "function",
                   "function",
-                  "function",
-                  "function",
+                  // Approval controls own these only while a pending approval renders them.
+                  "undefined",
+                  "undefined",
                 ],
               );
               result = initial;
@@ -305,9 +307,9 @@ async function requestedTools(arguments_: readonly string[]): Promise<string[]> 
       provider,
       presentation: parsed.presentation,
       runUi: async (nativeWorkspace) => {
-        const renderer = testRender(nativeWorkspace.source, {
+        const renderer = testRender(borrowRoot(nativeWorkspace.source), {
           viewport: { columns: 100, rows: 42 },
-          actions: nativeWorkspace.actions,
+          actionRegistry: nativeWorkspace.source.actionRegistry,
         });
         await enterNativeWorkspace(nativeWorkspace, renderer);
         try {

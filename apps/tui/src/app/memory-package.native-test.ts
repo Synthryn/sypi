@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
@@ -175,7 +176,7 @@ for (const composer of [false, true])
             await connection.sendFrame(frame);
           },
         });
-        const renderer = testRender(workspace.source, {
+        const renderer = renderNode(createElement(workspace.Frame), {
           viewport: { columns: 120, rows: 42 },
           actions: workspace.actions,
         });
@@ -189,7 +190,7 @@ for (const composer of [false, true])
         dispose = () => {
           detach();
           assert.equal(renderer.dispose().ok, true);
-          workspace.source.dispose();
+          workspace.dispose();
         };
         const click = async (role: "button" | "textbox", name: string) => {
           assert.equal(

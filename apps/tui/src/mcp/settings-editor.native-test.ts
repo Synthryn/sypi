@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { testRender } from "@sytui/testing";
-import { renderView, withInvoker } from "../../../../tests/helpers/react-view.ts";
+import type { UIActionHandler, UIActionRegistry } from "@sytui/jsx";
+import {
+  keyboardContext,
+  mountedAction,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
+import { withInvoker } from "../../../../tests/helpers/react-view.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -87,32 +93,40 @@ function assertCompactControls(renderer: ReturnType<typeof testRender>): void {
   assert.ok(renderer.screen.captureText().includes("Existing server ID:"));
 }
 
-function requiredAction(
-  actions: McpSettingsEditor["actions"],
-  name: string,
-): () => void | Promise<void> {
-  const run = actions[name];
-  assert.ok(run, `Missing action: ${name}`);
-  return run;
-}
-
 function renderEditor(editor: McpSettingsEditor) {
   try {
-    return renderView(
+    return renderViewSpied(
       withInvoker(editor.source, {
         id: invokerId,
         label: "Open MCP settings",
         commandId: "test.open",
       }),
-      {
-        viewport: { columns: 80, rows: 24 },
-        actions: editor.actions,
-      },
+      { viewport: { columns: 80, rows: 24 } },
     );
   } catch (error) {
     editor.dispose();
     throw error;
   }
+}
+
+/** Every command the editor's controls own while mounted, captured for later stale use. */
+function mountedActions(
+  registry: UIActionRegistry,
+): readonly (readonly [string, UIActionHandler])[] {
+  return [
+    "mcp.refresh",
+    "mcp.save",
+    "mcp.clear",
+    "mcp.close",
+    "mcp.enable",
+    "mcp.disable",
+    "mcp.scope.global",
+    "mcp.scope.project",
+    "mcp.scope.profile",
+  ].flatMap((id) => {
+    const handler = registry.getHandler(id);
+    return handler ? [[id, handler] as const] : [];
+  });
 }
 
 function disposeEditor(renderer: ReturnType<typeof testRender>, editor: McpSettingsEditor): void {
@@ -213,7 +227,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
         closed++;
       },
     });
-    const renderer = renderEditor(editor);
+    const { renderer, registry } = renderEditor(editor);
     async function click(name: string): Promise<void> {
       assertPaintedControl(renderer, "button", name);
       const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
@@ -223,9 +237,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
         assertCompactControls(renderer);
     }
     async function action(name: string): Promise<void> {
-      const run = editor.actions[name];
-      assert.ok(run);
-      await run();
+      await registry.getHandler(name)?.(keyboardContext(name));
       await renderer.user.idle();
       if (renderer.screen.queryByRole("dialog", { name: "MCP preferences" }))
         assertCompactControls(renderer);
@@ -431,9 +443,9 @@ await test("user edits scoped MCP preferences without activating or granting ser
       pendingMutation = new Promise((resolve) => {
         releaseMutation = resolve;
       });
-      const delayedSave = requiredAction(editor.actions, "mcp.save")();
+      const delayedSave = mountedAction(registry, "mcp.save")();
       const readsBeforeSwitch = reads;
-      const oldSessionActions = { ...editor.actions };
+      const oldSessionActions = mountedActions(registry);
       identity = { ...identity, sessionId: "session-b", generation: 2 };
       editor.invalidate();
       releaseMutation({ status: "updated", revision: actual.revision + 1 });
@@ -442,7 +454,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
       assert.equal(reads, readsBeforeSwitch);
       assert.ok(!renderer.screen.captureText().includes("Preference saved"));
       const writesBeforeStaleActions = writes;
-      for (const run of Object.values(oldSessionActions)) await run();
+      for (const [id, run] of oldSessionActions) await run(keyboardContext(id));
       assert.equal(reads, readsBeforeSwitch);
       assert.equal(writes, writesBeforeStaleActions);
       assert.equal(closed, 0);
@@ -451,7 +463,7 @@ await test("user edits scoped MCP preferences without activating or granting ser
       pending = new Promise((resolve) => {
         release = resolve;
       });
-      const late = requiredAction(editor.actions, "mcp.refresh")();
+      const late = mountedAction(registry, "mcp.refresh")();
       await editor.source.whenIdle();
       assert.ok(renderer.screen.captureText().includes("Loading preferences"));
       identity = { ...identity, profileId: "replacement-profile", generation: 2 };
@@ -480,13 +492,13 @@ await test("user edits scoped MCP preferences without activating or granting ser
         false,
       );
       assert.equal(requests, 0);
+      const oldClose = mountedAction(registry, "mcp.close");
       await click("Close");
       assert.equal(closed, 1);
       await action("mcp.close");
       assert.equal(closed, 1);
       await action("mcp.refresh");
       assert.equal(reads, beforeDisconnected + 1);
-      const oldClose = requiredAction(editor.actions, "mcp.close");
       failRead = false;
       const beforeReopen = reads;
       editor.reopen();
@@ -502,8 +514,8 @@ await test("user edits scoped MCP preferences without activating or granting ser
       pending = new Promise((resolve) => {
         releaseOld = resolve;
       });
-      const oldRead = requiredAction(editor.actions, "mcp.refresh")();
-      const secondClose = requiredAction(editor.actions, "mcp.close");
+      const oldRead = mountedAction(registry, "mcp.refresh")();
+      const secondClose = mountedAction(registry, "mcp.close");
       await secondClose();
       assert.equal(closed, 2);
       editor.reopen();
@@ -531,7 +543,11 @@ await test("user edits scoped MCP preferences without activating or granting ser
         closed++;
       },
     });
-    const escapeRenderer = renderEditor(escapeEditor);
+    const { renderer: escapeRenderer, registry: escapeRegistry } = renderEditor(escapeEditor);
+    const escapeHandlers = mountedActions(escapeRegistry);
+    const runEscapeHandlers = async (): Promise<void> => {
+      for (const [id, run] of escapeHandlers) await run(keyboardContext(id));
+    };
     let notifications = 0;
     const unsubscribe = escapeEditor.source.subscribe(() => {
       notifications++;
@@ -546,15 +562,11 @@ await test("user edits scoped MCP preferences without activating or granting ser
       disposeEditor(escapeRenderer, escapeEditor);
     }
     const notificationsAfterDispose = notifications;
-    await requiredAction(escapeEditor.actions, "mcp.close")();
+    await runEscapeHandlers();
     identity = { ...identity, generation: identity.generation + 1 };
     escapeEditor.invalidate();
     escapeEditor.reopen();
-    await requiredAction(escapeEditor.actions, "mcp.refresh")();
-    await requiredAction(escapeEditor.actions, "mcp.save")();
-    await requiredAction(escapeEditor.actions, "mcp.clear")();
-    await requiredAction(escapeEditor.actions, "mcp.enable")();
-    await requiredAction(escapeEditor.actions, "mcp.scope.global")();
+    await runEscapeHandlers();
     assert.equal(closed, 4);
     assert.equal(notifications, notificationsAfterDispose);
     unsubscribe();
@@ -579,15 +591,19 @@ await test("user edits scoped MCP preferences without activating or granting ser
       disposedNotifications++;
     });
     try {
-      const inFlight = requiredAction(disposedEditor.actions, "mcp.refresh")();
+      const { renderer: disposedRenderer, registry: disposedRegistry } =
+        renderEditor(disposedEditor);
+      const inFlight = mountedAction(disposedRegistry, "mcp.refresh")();
+      const disposedClose = mountedAction(disposedRegistry, "mcp.close");
       await disposedEditor.source.whenIdle();
+      assert.equal(disposedRenderer.dispose().ok, true);
       disposedEditor.dispose();
       const beforeReply = disposedNotifications;
       releaseDisposed(await peer.getMcpSettings(profileId));
       await inFlight;
       disposedEditor.invalidate();
       disposedEditor.reopen();
-      await requiredAction(disposedEditor.actions, "mcp.close")();
+      await disposedClose();
       assert.equal(disposedNotifications, beforeReply);
       assert.equal(closed, 4);
     } finally {
@@ -660,7 +676,7 @@ await test("HTTPS token editor accepts typing and paste and forgets secrets acro
       refreshMcpTools: async () => [],
     },
   });
-  const renderer = renderEditor(editor);
+  const { renderer } = renderEditor(editor);
   const field = () => renderer.screen.getByRole("textbox", { name: "HTTPS bearer token" });
   const save = () => renderer.screen.getByRole("button", { name: "Save token" });
   async function click(name: string) {

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
+import { UIActionRegistry, type UIActionHandler } from "@sytui/jsx";
+import { createRoot } from "@sytui/react";
+import { createElement } from "react";
 import type { UIActionContext } from "sytui";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
@@ -69,6 +72,20 @@ function capture(profileId = "work") {
     ),
   };
   return { snapshot, frame };
+}
+
+class ReplaceableActionRegistry extends UIActionRegistry {
+  readonly #replacements: ReadonlyMap<string, UIActionHandler>;
+
+  constructor(replacements: ReadonlyMap<string, UIActionHandler>) {
+    super();
+    this.#replacements = replacements;
+  }
+
+  override getHandler(commandId: string): UIActionHandler | undefined {
+    const mounted = super.getHandler(commandId);
+    return mounted && (this.#replacements.get(commandId) ?? mounted);
+  }
 }
 
 function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcutOptions = {}) {
@@ -175,15 +192,19 @@ function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcut
       },
     },
   });
+  const replacements = new Map<string, UIActionHandler>();
+  const registry = new ReplaceableActionRegistry(replacements);
+  const root = createRoot({ actions: workspace.actions, actionRegistry: registry });
+  root.render(createElement(workspace.Frame));
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(workspace.source, {
+    renderer = testRender(root, {
       viewport: { columns: 120, rows: 44 },
-      actions: workspace.actions,
+      actionRegistry: registry,
       keymap: workspace.keymap,
     });
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
   const click = async (role: "button" | "textbox" | "listitem", name: string) => {
@@ -203,7 +224,7 @@ function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcut
       entry.semanticCommandId.startsWith("global-search.result."),
     );
     assert.ok(target);
-    const action = workspace.actions[target.semanticCommandId];
+    const action = registry.getHandler(target.semanticCommandId);
     assert.ok(action);
     const input: UIActionContext = {
       commandId: target.semanticCommandId,
@@ -228,11 +249,13 @@ function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcut
     click,
     query,
     retainResult,
+    registry,
+    replacements,
     dispose() {
       try {
         assert.equal(renderer.dispose().ok, true);
       } finally {
-        workspace.source.dispose();
+        workspace.dispose();
       }
     },
   };
@@ -300,14 +323,14 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
     await current.click("button", "@commands");
     await current.query("workspace.profiles");
     const replaced = current.retainResult();
-    const navigateProfiles = workspace.actions["workspace.profiles"];
+    const navigateProfiles = current.registry.getHandler("workspace.profiles");
     assert.ok(navigateProfiles);
-    workspace.actions["workspace.profiles"] = () => {
+    current.replacements.set("workspace.profiles", () => {
       throw new Error("Search must not invoke a replacement navigation handler");
-    };
+    });
     await replaced();
     assert.equal(renderer.screen.queryByRole("textbox", { name: "Profile name" }), null);
-    workspace.actions["workspace.profiles"] = navigateProfiles;
+    current.replacements.delete("workspace.profiles");
     await current.click("button", "@commands");
     await current.query("workspace.profiles");
     assert.equal(renderer.screen.queryByRole("listitem", { name: "Stop" }), null);

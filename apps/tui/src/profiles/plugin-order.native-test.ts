@@ -1,7 +1,7 @@
 import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor } from "./editor.tsx";
@@ -30,18 +30,7 @@ void test("plugin order editor exposes conflicts and keeps keyboard and pointer 
   assert.equal(catalog.createProfile("work", "Work").status, "created");
   const peer = createProfileEditorPeer(catalog, "editor");
   const editor = createProfileEditor({ id: "work", label: "Work" }, peer, () => {});
-  const renderer = testRender(editor.source, {
-    viewport: { columns: 110, rows: 40 },
-    actions: new Proxy(editor.actions, {
-      get(target, key: string) {
-        if (key === "profile.pluginConfiguration.section")
-          return () => editor.showPluginConfigurationControls();
-        if (key === "profile.section.toggle") return () => editor.toggleCompactSection();
-        if (key === "profile.save") return () => editor.save();
-        return target[key];
-      },
-    }),
-  });
+  const renderer = renderView(editor.source, { viewport: { columns: 110, rows: 40 } });
   const click = async (role: "button" | "textbox", name: string): Promise<void> => {
     const target = renderer.screen.getByRole(role, { name });
     const receipt = await renderer.user.clickTarget(target);

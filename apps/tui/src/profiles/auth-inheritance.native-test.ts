@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
@@ -213,28 +214,9 @@ void test("profile auth inheritance controls keep independent section sources", 
     peer,
     () => {},
   );
-  const profileSelectionActions: Record<string, () => Promise<void>> = {};
-  for (const { id } of catalog.listProfiles()) {
-    const commandId = profileCommandIds.get(id);
-    if (!commandId) throw new Error("profile selector command is unavailable");
-    profileSelectionActions[commandId] = () => editor.selectProfile(id);
-  }
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(editor.source, {
-      viewport: { columns: 100, rows: 48 },
-      actions: {
-        ...profileSelectionActions,
-        "profile.select.open": () => editor.openProfileOptions(),
-        "profile.select.close": () => editor.closeProfileOptions(),
-        "profile.section.toggle": () => editor.toggleCompactSection(),
-        "profile.authReferences.detail.toggle": () => editor.toggleCompactAuthReferenceDetail(),
-        "profile.authReferences.follow": () => editor.followAuthReferencesSource(),
-        "profile.authReferences.freeze": () => editor.freezeAuthReferences(),
-        "profile.authReferences.detach": () => editor.detachAuthReferences(),
-        "profile.appearance.follow": () => editor.followAppearanceSource(),
-      },
-    });
+    renderer = renderView(editor.source, { viewport: { columns: 100, rows: 48 } });
   } catch (cause) {
     editor.dispose();
     throw cause;

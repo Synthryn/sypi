@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import {
   replayEventProjection,
   type EventProjection,
@@ -196,10 +197,7 @@ void test("client draft survives runtime events and disconnection", async (testC
     pending.push(wait);
     return wait.promise;
   });
-  const renderer = testRender(shell.source, {
-    viewport: { columns: 40, rows: 32 },
-    actions: { ...shell.actions, "message.submit": () => shell.submit() },
-  });
+  const renderer = renderView(shell.source, { viewport: { columns: 40, rows: 32 } });
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -451,10 +449,7 @@ void test("wrapped transcript text stays beside the sidebar without losing chara
     [80, 24],
   ] as const) {
     const shell = createRuntimeClientShell(initial, () => Promise.resolve());
-    const renderer = testRender(shell.source, {
-      viewport: { columns, rows },
-      actions: {},
-    });
+    const renderer = renderView(shell.source, { viewport: { columns, rows } });
     try {
       const lines = renderer.screen.captureText().split(/\r?\n/u);
       // The sidebar owns the first 20 cells; transcript text must be complete to its right.
@@ -530,10 +525,7 @@ void test("workspace rails preserve composer approval and preferences across ter
     {},
     () => ({ producer: { epoch: "native-rails", sequence: 1 }, state: sidebar }),
   );
-  const renderer = testRender(shell.source, {
-    viewport: { columns: 120, rows: 40 },
-    actions: shell.actions,
-  });
+  const renderer = renderView(shell.source, { viewport: { columns: 120, rows: 40 } });
   try {
     for (const viewport of [
       { columns: 120, rows: 40 },

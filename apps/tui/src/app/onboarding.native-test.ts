@@ -12,6 +12,7 @@ import {
   PrivateRuntimeRpcError,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
+import { borrowRoot, renderView } from "../../../../tests/helpers/react-view.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 import { createOnboarding } from "./onboarding.tsx";
@@ -49,10 +50,10 @@ for (const presentation of ["full", "minimal"] as const) {
           provider,
           runUi: async (workspace, runtime) => {
             assert.ok(runtime);
-            const renderer = testRender(
-              { ...workspace.source, dispose() {} },
-              { viewport: { columns: 100, rows: 32 }, actions: workspace.actions },
-            );
+            const renderer = testRender(borrowRoot(workspace.source), {
+              viewport: { columns: 100, rows: 32 },
+              actionRegistry: workspace.source.actionRegistry,
+            });
             const text = () => renderer.screen.captureText().replace(/\s+/gu, " ");
             const wait = (predicate: () => boolean, label: string) =>
               waitForNativeWorkspace(workspace, renderer, predicate, label);
@@ -145,10 +146,10 @@ for (const presentation of ["full", "minimal"] as const) {
           presentation,
           provider,
           runUi: async (workspace) => {
-            const renderer = testRender(
-              { ...workspace.source, dispose() {} },
-              { viewport: { columns: 100, rows: 32 }, actions: workspace.actions },
-            );
+            const renderer = testRender(borrowRoot(workspace.source), {
+              viewport: { columns: 100, rows: 32 },
+              actionRegistry: workspace.source.actionRegistry,
+            });
             try {
               await renderer.user.idle();
               assert.doesNotMatch(renderer.screen.captureText(), /Welcome to SyPi/u);
@@ -167,10 +168,10 @@ for (const presentation of ["full", "minimal"] as const) {
           presentation,
           provider,
           runUi: async (workspace) => {
-            const renderer = testRender(
-              { ...workspace.source, dispose() {} },
-              { viewport: { columns: 100, rows: 32 }, actions: workspace.actions },
-            );
+            const renderer = testRender(borrowRoot(workspace.source), {
+              viewport: { columns: 100, rows: 32 },
+              actionRegistry: workspace.source.actionRegistry,
+            });
             try {
               await renderer.user.idle();
               assert.match(renderer.screen.captureText(), /last-used profile was deleted/u);
@@ -240,10 +241,10 @@ void test(
           presentation,
           runUi: async (workspace, runtime) => {
             assert.ok(runtime);
-            const renderer = testRender(
-              { ...workspace.source, dispose() {} },
-              { viewport: { columns: 100, rows: 32 }, actions: workspace.actions },
-            );
+            const renderer = testRender(borrowRoot(workspace.source), {
+              viewport: { columns: 100, rows: 32 },
+              actionRegistry: workspace.source.actionRegistry,
+            });
             try {
               await renderer.user.idle();
               assert.match(
@@ -421,13 +422,12 @@ void test(
                   finished = true;
                 },
               });
-              const renderer = testRender(
-                { ...onboarding.source, dispose() {} },
-                { viewport: { columns: 120, rows: 40 }, actions: onboarding.actions },
-              );
+              const renderer = renderView(onboarding.source, {
+                viewport: { columns: 120, rows: 40 },
+              });
               const text = () => renderer.screen.captureText().replace(/\s+/gu, " ");
               const wait = (ready: () => boolean, label: string) =>
-                waitForNativeWorkspace(onboarding, renderer, ready, label);
+                waitForNativeWorkspace(onboarding.source, renderer, ready, label);
               const click = async (name: string) => {
                 await wait(() => {
                   const node = renderer.screen.getByRole("button", { name }).node;
@@ -534,13 +534,10 @@ for (const presentation of ["full", "minimal"] as const) {
           presentation,
           runUi: async (workspace, runtime) => {
             assert.ok(runtime);
-            const renderer = testRender(
-              { ...workspace.source, dispose() {} },
-              {
-                viewport: { columns: 110, rows: 40 },
-                actions: workspace.actions,
-              },
-            );
+            const renderer = testRender(borrowRoot(workspace.source), {
+              viewport: { columns: 110, rows: 40 },
+              actionRegistry: workspace.source.actionRegistry,
+            });
             const text = () => renderer.screen.captureText();
             const wait = (predicate: () => boolean, label: string) =>
               waitForNativeWorkspace(workspace, renderer, predicate, label);
@@ -636,13 +633,10 @@ void test(
           },
           runUi: async (workspace, runtime) => {
             assert.ok(runtime);
-            const renderer = testRender(
-              { ...workspace.source, dispose() {} },
-              {
-                viewport: { columns: 120, rows: 45 },
-                actions: workspace.actions,
-              },
-            );
+            const renderer = testRender(borrowRoot(workspace.source), {
+              viewport: { columns: 120, rows: 45 },
+              actionRegistry: workspace.source.actionRegistry,
+            });
             const text = () => renderer.screen.captureText();
             const click = async (name: string) => {
               assert.ok(
@@ -750,17 +744,14 @@ void test(
         },
         onFinish: () => {},
       });
-      renderer = testRender(onboarding.source, {
-        viewport: { columns: 100, rows: 40 },
-        actions: onboarding.actions,
-      });
+      renderer = renderView(onboarding.source, { viewport: { columns: 100, rows: 40 } });
       const view = renderer;
       await view.user.idle();
       assert.ok(
         (await view.user.clickTarget(view.screen.getByRole("button", { name: "General" }))).ok,
       );
       await waitForNativeWorkspace(
-        onboarding,
+        onboarding.source,
         view,
         () => view.screen.captureText().includes("outcome unknown"),
         "unknown creation outcome",
@@ -817,10 +808,7 @@ void test(
         },
         onFinish: () => {},
       });
-      renderer = testRender(onboarding.source, {
-        viewport: { columns: 100, rows: 40 },
-        actions: onboarding.actions,
-      });
+      renderer = renderView(onboarding.source, { viewport: { columns: 100, rows: 40 } });
       const view = renderer;
       const click = async (name: string) =>
         assert.ok(
@@ -838,14 +826,14 @@ void test(
       assert.ok((await view.user.fill(file)).ok);
       await click("Import file");
       await waitForNativeWorkspace(
-        onboarding,
+        onboarding.source,
         view,
         () => view.screen.captureText().includes("Nothing committed"),
         "import preview",
       );
       await click("Confirm import");
       await waitForNativeWorkspace(
-        onboarding,
+        onboarding.source,
         view,
         () => view.screen.captureText().includes("Import refused"),
         "import refusal",
@@ -853,7 +841,7 @@ void test(
       assert.doesNotMatch(view.screen.captureText(), /outcome unknown/u);
       await click("Cancel import");
       await waitForNativeWorkspace(
-        onboarding,
+        onboarding.source,
         view,
         () => !!view.screen.queryByRole("button", { name: "General" }),
         "choices restored",

@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AppSource, UIActionContext } from "sytui";
-import { testRender } from "@sytui/testing";
+import type { UIActionContext } from "sytui";
+import type { UIActionHandler } from "@sytui/jsx";
+import { Button, useRenderContext } from "@sytui/react";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import { createElement, Fragment } from "react";
+import { renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
-import { Button } from "sytui/ui";
-import { jsx } from "sytui/jsx-runtime";
+import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import {
   parseRecordedMessagePage,
   type RecordedMessagePage,
@@ -66,10 +70,7 @@ void test("selected admission reader verifies the expected stored owner before e
     },
     () => {},
   );
-  const renderer = renderView(reader.source, {
-    viewport: { columns: 80, rows: 24 },
-    actions: reader.actions,
-  });
+  const renderer = renderView(reader.source, { viewport: { columns: 80, rows: 24 } });
   async function idle() {
     await renderer.user.idle();
     await reader.source.whenIdle();
@@ -89,14 +90,11 @@ void test("selected admission reader verifies the expected stored owner before e
   try {
     assert.equal(requests.length, 0);
     assert.deepEqual(
-      reader.getActionOrigins().filter((origin) => origin.commandId === "recordedMessages.load"),
-      [
-        {
-          commandId: "recordedMessages.load",
-          nodeId: renderer.screen.getByRole("button", { name: "Load" }).nodeId,
-        },
-      ],
-      "trusted origins come from the lowered native button, not its React element",
+      renderer.output.interaction.commandTargets
+        .filter((target) => target.semanticCommandId === "recordedMessages.load")
+        .map((target) => target.nodeId),
+      [renderer.screen.getByRole("button", { name: "Load" }).nodeId],
+      "the handler is owned by the rendered native button, not its React element",
     );
     for (const override of [
       { profileId: "wrong-profile" },
@@ -228,25 +226,15 @@ void test("user reads every saved message part without replay or draft changes",
     () => {},
   );
   // Native ancestors can leave less space than a presentation's estimated viewport.
-  const source: AppSource<null> = {
-    getSnapshot: () => reader.source.getSnapshot(),
-    subscribe: (listener) => reader.source.subscribe(listener),
-    render: (state, renderContext) =>
-      reader.source.render(
-        state,
-        renderContext
-          ? {
-              ...renderContext,
-              viewport: { ...renderContext.viewport, rows: renderContext.viewport.rows + 6 },
-            }
-          : renderContext,
-      ),
-    dispose: () => reader.source.dispose(),
+  const source: EmbeddableView = {
+    Component: () => {
+      const { viewport } = useRenderContext();
+      return createElement(reader.source.Component, {
+        viewport: { ...viewport, rows: viewport.rows + 6 },
+      });
+    },
   };
-  const renderer = testRender(source, {
-    viewport: { columns: 60, rows: 18 },
-    actions: reader.actions,
-  });
+  const renderer = renderView(source, { viewport: { columns: 60, rows: 18 } });
   async function idle() {
     await renderer.user.idle();
     await reader.source.whenIdle();
@@ -363,22 +351,39 @@ void test("saved message reader fences stale owners and keeps pending controls r
     () => context,
     peer,
     () => closes++,
-    () => jsx(Button, { label: "Stop current task", commandId: "task.stop", children: "Stop" }),
+    () =>
+      createElement(
+        Fragment,
+        null,
+        createElement(Button, {
+          label: "Stop current task",
+          commandId: "task.stop",
+          children: "Stop",
+        }),
+        createElement(OwnedAction, {
+          commandId: "task.stop",
+          onAction: () => {
+            stopped = activeTask;
+          },
+        }),
+      ),
   );
   let staleLoad: UIActionContext | undefined;
-  const renderer = renderView(reader.source, {
-    viewport: { columns: 80, rows: 24 },
-    actions: {
-      ...reader.actions,
-      "recordedMessages.load": (action: UIActionContext) => {
+  let staleScene: ComponentTestRenderer["scene"] | undefined;
+  let staleHandler: UIActionHandler | undefined;
+  const { renderer, registry } = renderViewSpied(
+    reader.source,
+    { viewport: { columns: 80, rows: 24 } },
+    (commandId, handler) => {
+      if (commandId !== "recordedMessages.load") return handler;
+      return (action) => {
         staleLoad = action;
-        reader.actions["recordedMessages.load"](action);
-      },
-      "task.stop": () => {
-        stopped = activeTask;
-      },
+        staleScene = renderer.scene;
+        staleHandler = handler;
+        return handler(action);
+      };
     },
-  });
+  );
   async function idle() {
     await renderer.user.idle();
     await reader.source.whenIdle();
@@ -412,7 +417,13 @@ void test("saved message reader fences stale owners and keeps pending controls r
     await idle();
     assert.ok(staleLoad);
     const beforeStaleAction = requests.length;
-    reader.actions["recordedMessages.load"](staleLoad);
+    assert.ok(staleScene && staleHandler);
+    await staleHandler(staleLoad);
+    const late = await registry.dispatch(staleScene, String(staleLoad.nodeId), {
+      kind: "keyboard",
+      key: "Enter",
+    });
+    assert.equal(late.ok, false, "a late dispatch for the previous Load is refused");
     await idle();
     assert.equal(requests.length, beforeStaleAction);
     await click("Load");

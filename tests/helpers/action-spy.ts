@@ -75,18 +75,3 @@ export function mountedAction(
   if (!handler) throw new Error(`no mounted handler for ${commandId}`);
   return (context = keyboardContext(commandId)) => handler(context);
 }
-
-/**
- * Dispatches `call` the way a late or foreign caller would. The refusal is either the owner's
- * own check or, once the control left the tree, the root's `react-adapter-disposed` rejection;
- * any other failure propagates.
- */
-export async function dispatchRefused(call: () => void | Promise<void>): Promise<void> {
-  try {
-    await call();
-  } catch (error) {
-    if (!(error instanceof Error && Reflect.get(error, "code") === "react-adapter-disposed")) {
-      throw error;
-    }
-  }
-}

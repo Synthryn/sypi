@@ -10,6 +10,7 @@ import {
   enterNativeWorkspace,
   waitForNativeWorkspace,
 } from "../../../../tests/helpers/native-workspace.ts";
+import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import type { PrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
@@ -51,9 +52,9 @@ for (const mode of ["full", "minimal"] as const) {
               },
               runUi: async (workspace, owner) => {
                 runtime = owner;
-                const renderer = testRender(workspace.source, {
+                const renderer = testRender(borrowRoot(workspace.source), {
                   viewport: { columns: 110, rows: 42 },
-                  actions: workspace.actions,
+                  actionRegistry: workspace.source.actionRegistry,
                 });
                 try {
                   await enterNativeWorkspace(workspace, renderer);
@@ -160,9 +161,9 @@ for (const mode of ["full", "minimal"] as const) {
                     undefined,
                     "reopening attaches without starting another runtime",
                   );
-                  const renderer = testRender(workspace.source, {
+                  const renderer = testRender(borrowRoot(workspace.source), {
                     viewport: { columns: 110, rows: 42 },
-                    actions: workspace.actions,
+                    actionRegistry: workspace.source.actionRegistry,
                   });
                   try {
                     assert.ok((await renderer.user.idle()).ok);
@@ -219,9 +220,9 @@ for (const mode of ["full", "minimal"] as const) {
         workspaceDirectory,
         presentation: mode,
         runUi: async (workspace) => {
-          const renderer = testRender(workspace.source, {
+          const renderer = testRender(borrowRoot(workspace.source), {
             viewport: { columns: 100, rows: 32 },
-            actions: workspace.actions,
+            actionRegistry: workspace.source.actionRegistry,
           });
           try {
             await enterNativeWorkspace(workspace, renderer);

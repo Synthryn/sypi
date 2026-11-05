@@ -1,6 +1,8 @@
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createRoot } from "@sytui/react";
+import { createElement } from "react";
 import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
@@ -290,9 +292,11 @@ void test("portable command and view detach while draft session and narrow actio
         historyRefreshes.push(reason);
       },
     });
-    const renderer = testRender(workspace.source, {
+    const uiRoot = createRoot({ actions: workspace.actions });
+    uiRoot.render(createElement(workspace.Frame));
+    const renderer = testRender(uiRoot, {
       viewport: { columns: 80, rows: 36 },
-      actions: workspace.actions,
+      actionRegistry: uiRoot.actionRegistry,
     });
     const click = async (role: "button" | "textbox" | "listitem", name: string) => {
       assert.ok((await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok);
@@ -347,7 +351,8 @@ void test("portable command and view detach while draft session and narrow actio
         entry.semanticCommandId.startsWith("plugin.view."),
       );
       assert.ok(target);
-      const staleAction = workspace.actions[target.semanticCommandId];
+      const staleAction = uiRoot.actionRegistry.getHandler(target.semanticCommandId);
+      const staleScene = renderer.scene;
       const staleContext: UIActionContext = {
         commandId: target.semanticCommandId,
         actionId: String(target.actionId),
@@ -756,6 +761,11 @@ void test("portable command and view detach while draft session and narrow actio
         await renderer.user.idle();
         assert.equal(renderer.screen.queryByRole("button", { name: "Portable action" }), null);
         await staleAction?.(staleContext);
+        const late = await uiRoot.actionRegistry.dispatch(staleScene, String(target.nodeId), {
+          kind: "keyboard",
+          key: "Enter",
+        });
+        assert.equal(late.ok, false, "a late dispatch after the view unmounted is refused");
         assert.equal(viewActions.length, 2);
         assert.equal(
           renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
@@ -777,7 +787,7 @@ void test("portable command and view detach while draft session and narrow actio
       assert.equal(unsubscriptions, 1);
     } finally {
       renderer.dispose();
-      workspace.source.dispose();
+      workspace.dispose();
     }
   }
 });

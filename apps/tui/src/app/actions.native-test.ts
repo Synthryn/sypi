@@ -7,6 +7,8 @@ import { testRender } from "@sytui/testing";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
+import { createElement } from "react";
+import { borrowRoot, renderNode } from "../../../../tests/helpers/react-view.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { assessContextCapacity } from "../../../../packages/runtime/src/context/capacity.ts";
@@ -57,9 +59,9 @@ for (const mode of ["full", "minimal"] as const) {
               provider,
               grants: [{ id: "action-files", directory: "allowed", operations: ["read", "edit"] }],
               runUi: async (workspace, runtime) => {
-                const renderer = testRender(workspace.source, {
+                const renderer = testRender(borrowRoot(workspace.source), {
                   viewport: { columns: 120, rows: 50 },
-                  actions: workspace.actions,
+                  actionRegistry: workspace.source.actionRegistry,
                 });
                 const idle = async () => {
                   assert.ok((await renderer.user.idle()).ok);
@@ -485,7 +487,7 @@ for (const mode of ["full", "minimal"] as const) {
           assert.fail(reason);
         },
       });
-      const renderer = testRender(workspace.source, {
+      const renderer = renderNode(createElement(workspace.Frame), {
         viewport: { columns: 120, rows: 50 },
         actions: workspace.actions,
       });
@@ -528,7 +530,7 @@ for (const mode of ["full", "minimal"] as const) {
         ]);
       } finally {
         assert.ok(renderer.dispose().ok);
-        workspace.source.dispose();
+        workspace.dispose();
       }
     });
   }

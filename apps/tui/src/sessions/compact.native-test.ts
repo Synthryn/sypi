@@ -77,10 +77,7 @@ void test(
         },
       );
       disposeView = () => library.dispose();
-      const renderer = renderView(library.source, {
-        viewport: { columns: 80, rows: 40 },
-        actions: library.actions,
-      });
+      const renderer = renderView(library.source, { viewport: { columns: 80, rows: 40 } });
       disposeView = () => {
         try {
           assert.ok(renderer.dispose().ok);
@@ -93,7 +90,7 @@ void test(
       assert.ok((await renderer.user.fill("Narrow")).ok);
       await journey.click("button", "Refresh");
       await waitForNativeWorkspace(
-        library,
+        library.source,
         renderer,
         () =>
           !!renderer.screen.queryByRole("listitem", { name: "Narrow retained record" })?.node
@@ -103,7 +100,7 @@ void test(
       await journey.click("listitem", "Narrow retained record");
       await journey.click("button", "Preview saved reply");
       await waitForNativeWorkspace(
-        library,
+        library.source,
         renderer,
         () => renderer.screen.captureText().includes("RETAINED CANONICAL REPLY"),
         "canonical retained preview",
@@ -122,7 +119,7 @@ void test(
       );
       await journey.click("button", "Session details");
       await waitForNativeWorkspace(
-        library,
+        library.source,
         renderer,
         () => !!renderer.screen.queryByRole("textbox", { name: "Session name" })?.node?.bounds,
         "compact saved metadata",

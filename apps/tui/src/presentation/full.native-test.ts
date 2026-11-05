@@ -6,29 +6,13 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { ComponentTestRendererException, testRender } from "@sytui/testing";
-import type { AppSource } from "sytui";
+import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import { runPrivateNativeApplication } from "../main.tsx";
 import { FULL_PALETTE } from "./full.tsx";
 import { colorContrastRatio } from "./select.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
 
 const controls = ["Session", "Profiles", "Approvals", "Stop"] as const;
-
-function createNonOwningRenderSource<State>(source: AppSource<State>): AppSource<State> {
-  return {
-    getSnapshot: () => source.getSnapshot(),
-    subscribe: (listener) => source.subscribe(listener),
-    render: (snapshot, context) => source.render(snapshot, context),
-    ...(source.invalidate === undefined
-      ? {}
-      : { invalidate: (change) => source.invalidate?.(change) }),
-    ...(source.whenIdle === undefined
-      ? {}
-      : { whenIdle: () => source.whenIdle?.() ?? Promise.resolve() }),
-    // The application owner disposes the source after every renderer has detached.
-    dispose() {},
-  };
-}
 
 function captureStyles(
   renderer: ReturnType<typeof testRender>,
@@ -216,9 +200,9 @@ void test(
         presentation: "full",
         runUi: async (workspace) => {
           uiStarts++;
-          const renderer = testRender(createNonOwningRenderSource(workspace.source), {
+          const renderer = testRender(borrowRoot(workspace.source), {
             viewport: { columns: 100, rows: 32 },
-            actions: workspace.actions,
+            actionRegistry: workspace.source.actionRegistry,
           });
           await enterNativeWorkspace(workspace, renderer);
           let action = "render the ordinary full workspace";
@@ -434,9 +418,9 @@ void test(
           } as const;
           let fallback: ReturnType<typeof testRender>;
           try {
-            fallback = testRender(createNonOwningRenderSource(workspace.source), {
+            fallback = testRender(borrowRoot(workspace.source), {
               viewport: fallbackViewport,
-              actions: workspace.actions,
+              actionRegistry: workspace.source.actionRegistry,
               styleEnvironment: fallbackStyleEnvironment,
             });
           } catch (cause) {

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import {
+  keyboardContext,
+  mountedAction,
+  renderNodeSpied,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
@@ -112,13 +118,13 @@ function fixture(presentation: "full" | "minimal" = "full") {
     undefined,
     presentation,
   );
-  const renderer = testRender(shell.source, {
+  const { renderer, registry } = renderViewSpied(shell.source, {
     viewport: { columns: 100, rows: 40 },
-    actions: shell.actions,
   });
   return {
     shell,
     renderer,
+    registry,
     sent,
     pending,
     async idle() {
@@ -324,7 +330,7 @@ for (const presentation of ["full", "minimal"] as const) {
       assert.match(current.renderer.screen.captureText(), /Admission uncertain/u);
       current.shell.updateSnapshot(capture("history-2", "generation-2").snapshot);
       current.shell.submit();
-      current.shell.actions["message.submit"]();
+      await current.registry.getHandler("message.submit")?.(keyboardContext("message.submit"));
       await current.idle();
       assert.equal(
         current.sent.length,
@@ -383,7 +389,7 @@ void test("workspace composer actions cannot submit or expand behind profile and
     },
     requestResync: (reason) => assert.fail(reason),
   });
-  const renderer = testRender(workspace.source, {
+  const { renderer, registry } = renderNodeSpied(createElement(workspace.Frame), {
     viewport: { columns: 120, rows: 40 },
     actions: workspace.actions,
   });
@@ -401,15 +407,10 @@ void test("workspace composer actions cannot submit or expand behind profile and
     assert.equal((await renderer.user.paste(text)).ok, true);
     await renderer.user.idle();
     assert.ok(renderer.screen.getByRole("button", { name: "Expand message draft" }));
-    const submit = workspace.actions["message.submit"];
-    const expand = workspace.actions["message.expand"];
-    const collapse = workspace.actions["message.collapse"];
-    assert.ok(submit);
-    assert.ok(expand);
-    assert.ok(collapse);
+    const submit = mountedAction(registry, "message.submit");
+    const expand = mountedAction(registry, "message.expand");
     for (const command of ["workspace.profiles", "workspace.approvals"]) {
-      const showView = workspace.actions[command];
-      assert.ok(showView);
+      const showView = mountedAction(registry, command);
       await showView();
       await renderer.user.idle();
       if (command === "workspace.profiles")
@@ -420,23 +421,22 @@ void test("workspace composer actions cannot submit or expand behind profile and
           "loaded profile draft",
         );
       const before = renderer.screen.captureText();
+      for (const hidden of ["message.submit", "message.expand", "message.collapse"])
+        assert.equal(registry.getHandler(hidden), undefined, `${hidden} is refused when hidden`);
       await submit();
       await expand();
-      await collapse();
       await renderer.user.idle();
       assert.equal(renderer.screen.captureText(), before);
       assert.deepEqual(sent, []);
     }
-    const showSession = workspace.actions["workspace.session"];
-    assert.ok(showSession);
+    const showSession = mountedAction(registry, "workspace.session");
     await showSession();
     await renderer.user.idle();
     assert.ok(
       renderer.screen.getByRole("button", { name: "Expand message draft" }),
       "hidden expand/collapse did not mutate the draft view",
     );
-    const currentExpand = workspace.actions["message.expand"];
-    assert.ok(currentExpand);
+    const currentExpand = mountedAction(registry, "message.expand");
     await currentExpand();
     await renderer.user.idle();
     assert.ok(renderer.screen.getByRole("textbox", { name: "Message input" }));
@@ -450,10 +450,8 @@ void test("workspace composer actions cannot submit or expand behind profile and
     const sentFrame = sent[0];
     assert.ok(sentFrame);
     assert.equal(request(sentFrame).payload.text, text);
-    const liveSubmit = workspace.actions["message.submit"];
-    const liveExpand = workspace.actions["message.expand"];
-    assert.ok(liveSubmit);
-    assert.ok(liveExpand);
+    const liveSubmit = mountedAction(registry, "message.submit");
+    const liveExpand = registry.getHandler("message.expand");
     workspace.receiveNotification(
       encodeRpcNotification("runtime.approval.pending", {
         approvalId: "approval-1",
@@ -472,12 +470,12 @@ void test("workspace composer actions cannot submit or expand behind profile and
     await renderer.user.idle();
     assert.ok(workspace.getPendingApproval());
     await liveSubmit();
-    await liveExpand();
+    await liveExpand?.(keyboardContext("message.expand"));
     await renderer.user.idle();
     assert.equal(sent.length, 1, "pending file decision cannot trigger another admission");
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
   }
 });
 
@@ -498,10 +496,7 @@ void test("shell Send paints selected high-contrast action colors in expanded an
     false,
     () => palette,
   );
-  const renderer = testRender(shell.source, {
-    viewport: { columns: 100, rows: 40 },
-    actions: shell.actions,
-  });
+  const { renderer } = renderViewSpied(shell.source, { viewport: { columns: 100, rows: 40 } });
   function assertSendPaint(background: string, foreground: string): void {
     const bounds = renderer.screen.getByRole("button", { name: "send" }).node?.bounds;
     assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
@@ -751,17 +746,17 @@ function composerWorkspace(
       : { composerHeight: preferences.composerHeight }),
     ...overrides,
   });
-  const renderer = testRender(workspace.source, {
+  const { renderer, registry } = renderNodeSpied(createElement(workspace.Frame), {
     viewport: { columns: 120, rows: 40 },
     actions: workspace.actions,
   });
-  return { workspace, renderer, sent };
+  return { workspace, renderer, registry, sent };
 }
 
 for (const presentation of ["full", "minimal"] as const) {
   void test(`${presentation} workspace large Unicode paste stays literal during streaming and sends once`, async () => {
     const invoked: unknown[] = [];
-    const { workspace, renderer, sent } = composerWorkspace(
+    const { workspace, renderer, registry, sent } = composerWorkspace(
       presentation,
       { submitKey: "enter" },
       {
@@ -829,9 +824,7 @@ for (const presentation of ["full", "minimal"] as const) {
     const text = "資料 👩🏽‍💻 e\u0301 — pasted notes\n/review never execute pasted lines\n".repeat(64);
     try {
       await renderer.user.idle();
-      const showSession = workspace.actions["workspace.session"];
-      assert.ok(showSession);
-      await showSession();
+      await mountedAction(registry, "workspace.session")();
       await renderer.user.idle();
       assert.equal(
         (
@@ -878,14 +871,14 @@ for (const presentation of ["full", "minimal"] as const) {
       assert.deepEqual(invoked, []);
     } finally {
       assert.equal(renderer.dispose().ok, true);
-      workspace.source.dispose();
+      workspace.dispose();
     }
   });
 }
 
 void test("submission key option reaches both presentation composers", async () => {
   for (const presentationMode of ["full", "minimal"] as const) {
-    const { workspace, renderer, sent } = composerWorkspace(presentationMode);
+    const { workspace, renderer, registry, sent } = composerWorkspace(presentationMode);
     const idle = async (): Promise<void> => {
       await Promise.resolve();
       await renderer.user.idle();
@@ -898,9 +891,7 @@ void test("submission key option reaches both presentation composers", async () 
 
     try {
       await idle();
-      const showSession = workspace.actions["workspace.session"];
-      assert.ok(showSession);
-      await showSession();
+      await mountedAction(registry, "workspace.session")();
       await idle();
       assert.ok(renderer.screen.captureText().includes("Ctrl+Enter sends"));
       assert.equal(
@@ -965,7 +956,7 @@ void test("submission key option reaches both presentation composers", async () 
       assert.ok(renderer.screen.captureText().includes("Disconnected"));
     } finally {
       assert.equal(renderer.dispose().ok, true);
-      workspace.source.dispose();
+      workspace.dispose();
     }
   }
 });
@@ -977,10 +968,7 @@ void test("queued acknowledgment clears only the submitted draft and permits ano
     requests.push(frame);
     return { status: "admitted", sequenceId: request(frame).sequenceId };
   });
-  const renderer = testRender(shell.source, {
-    viewport: { columns: 100, rows: 40 },
-    actions: shell.actions,
-  });
+  const { renderer } = renderViewSpied(shell.source, { viewport: { columns: 100, rows: 40 } });
   try {
     shell.draft.setValue("first queued message");
     shell.submit();
@@ -1082,7 +1070,7 @@ void test(
         }
       } finally {
         assert.equal(renderer.dispose().ok, true);
-        workspace.source.dispose();
+        workspace.dispose();
       }
     }
   },
@@ -1105,7 +1093,7 @@ void test("next message destination change is disclosed before history is sent",
     let current: PrivateNextDestination = destination;
     const submitted: string[] = [];
     let release: (() => void) | undefined;
-    const { workspace, renderer } = composerWorkspace(
+    const { workspace, renderer, registry } = composerWorkspace(
       mode,
       {},
       {
@@ -1157,10 +1145,12 @@ void test("next message destination change is disclosed before history is sent",
       await rerender();
       assert.match(flat(), notice);
       // Other workspace pages do not describe this conversation's next request.
-      await workspace.actions["workspace.recorded-identities"]?.();
+      await registry.getHandler("workspace.recorded-identities")?.(
+        keyboardContext("workspace.recorded-identities"),
+      );
       await rerender();
       assert.doesNotMatch(flat(), /Next message switches/u);
-      await workspace.actions["workspace.session"]?.();
+      await registry.getHandler("workspace.session")?.(keyboardContext("workspace.session"));
       await rerender();
       assert.match(flat(), notice);
       // The destination used is the one shown at submission, even if it changes before acknowledgment.
@@ -1183,7 +1173,7 @@ void test("next message destination change is disclosed before history is sent",
       assert.deepEqual(submitted, ["first request", "delayed", "unknown destination"]);
     } finally {
       assert.equal(renderer.dispose().ok, true);
-      workspace.source.dispose();
+      workspace.dispose();
     }
   }
 });
