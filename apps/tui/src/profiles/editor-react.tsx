@@ -2013,7 +2013,7 @@ export function createProfileEditor(
       ) : null;
     reconcileInstructionPreview();
     const scroll = instructionPreviewScroll;
-    instructionPreviewScroll = undefined;
+    // An eager render sees the previous frame; only a measured render consumes the queued scroll.
     const scrollNodeId = instructionPreviewScrollNodeId;
     const measured = scrollNodeId ? context.measuredScrollFor?.(scrollNodeId) : undefined;
     const target = measured?.target;
@@ -2027,6 +2027,7 @@ export function createProfileEditor(
         )
       : undefined;
     if (placement) {
+      instructionPreviewScroll = undefined;
       instructionPreviewScrollRow = Math.max(
         0,
         Math.min(

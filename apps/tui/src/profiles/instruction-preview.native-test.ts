@@ -236,7 +236,8 @@ void test(
         const arrival = new Promise<void>((resolve) => {
           entered = resolve;
         });
-        await click("Preview composed instructions");
+        // Dispatch awaits the action's promise, so the click settles only once the preview is released.
+        const clicking = click("Preview composed instructions");
         await arrival;
         if (boundary === "close") editor.closeInstructionPreview();
         else if (boundary === "transport") {
@@ -262,6 +263,7 @@ void test(
           editor = undefined;
         }
         release?.();
+        await clicking;
         await pending;
         if (boundary !== "dispose") {
           await view.user.idle();
