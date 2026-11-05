@@ -38,6 +38,7 @@ import {
   type HostedIndex,
 } from "../../../../packages/runtime/src/plugins/index/schema.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
+import { wrapRows } from "../presentation/text-wrap.ts";
 import { disclosure, registryDisclosure, requestDisclosure } from "./impact.tsx";
 
 type Action = (context?: UIActionContext) => void | Promise<void>;
@@ -57,6 +58,17 @@ const hostedDetails = (entry: ListedPackage): string[] =>
         `Listing evidence: metadata served by ${originHost(entry.origin)}; no signature or safety review is implied.`,
       ]
     : [];
+
+function spacer(key: string, rows: number) {
+  return rows > 0 ? (
+    <Stack
+      key={key}
+      direction="column"
+      gap={0}
+      style={{ layout: { height: { kind: "cells", value: rows } } }}
+    />
+  ) : null;
+}
 
 /** Management stays on the authenticated client route; package code never enters this view. */
 export function createPluginsPage(options: {
@@ -310,8 +322,24 @@ export function createPluginsPage(options: {
                 "Choose the separately obtained pinned local .tgz below. Review verifies archive bytes; approval is separate.",
               ]
             : [];
-      const detailBlocks = [...details, ...(review ? disclosure(review.impact) : [])].map(
-        (text) => ({ kind: "paragraph" as const, text }),
+      // Every wrapped row is a native node and a batch holds at most 4096 records, so only the
+      // rows inside the scroll window are built; spacers keep the full scrollable height.
+      const detailRowsText = [...details, ...(review ? disclosure(review.impact) : [])].flatMap(
+        (text) => wrapRows(text, Math.max(1, columns - 6)),
+      );
+      const listed = browsing && !review ? listPackages(catalog, hosted) : [];
+      const leadingRows =
+        listed.length +
+        (!review && !browsing ? (installed?.packages.length ?? 0) : 0) +
+        (installed?.packages.length === 0 ? 1 : 0);
+      const windowTop = Math.min(
+        offset,
+        Math.max(0, leadingRows + detailRowsText.length - detailRows),
+      );
+      const windowStart = Math.min(detailRowsText.length, Math.max(0, windowTop - leadingRows));
+      const windowEnd = Math.min(
+        detailRowsText.length,
+        Math.max(windowStart, windowTop + detailRows - leadingRows),
       );
       const controls = (
         <Stack direction="column" gap={0} className="col w-full">
@@ -770,7 +798,7 @@ export function createPluginsPage(options: {
                   }}
                 >
                   {browsing && !review
-                    ? listPackages(catalog, hosted).map((entry, listIndex) =>
+                    ? listed.map((entry, listIndex) =>
                         button(
                           isHostedEntry(entry)
                             ? `plugins.hosted.${listIndex}`
@@ -801,14 +829,11 @@ export function createPluginsPage(options: {
                       )
                     : null}
                   {installed?.packages.length === 0 ? <Text>No installed packages</Text> : null}
-                  {detailBlocks.length > 0 ? (
-                    <RichText
-                      columns={Math.max(1, columns - 6)}
-                      wrap
-                      gap={0}
-                      blocks={detailBlocks}
-                    />
-                  ) : null}
+                  {spacer("detail-before", windowStart)}
+                  {detailRowsText.slice(windowStart, windowEnd).map((line, index) => (
+                    <Text key={`detail-${windowStart + index}`} text={line} />
+                  ))}
+                  {spacer("detail-after", detailRowsText.length - windowEnd)}
                 </ScrollArea>
                 {controls}
               </>

@@ -491,6 +491,10 @@ void test("retained diff copies exact patch and selected new hunk source through
     await click("Next hunk");
     await click("Next hunk");
     await renderer.user.idle();
+    // A press moves focus to the diff, and a focus restyle ends a drag; focus it before dragging.
+    const diff = renderer.screen.getByRole("list", { name: "File edit diff" });
+    assert.equal((await renderer.user.clickTarget(diff)).ok, true);
+    await renderer.user.idle();
     const rows = renderer.screen.captureText().split("\n");
     const rect = renderer.accessibility.nodes
       .filter((node) => node.role === "region" && node.name === "new added line")
