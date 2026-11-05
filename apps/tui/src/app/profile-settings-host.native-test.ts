@@ -47,7 +47,10 @@ function controlOf(commandId: string): string {
 
 /** The command a per-button id belongs to. */
 function commandFamily(commandId: string): string {
-  return controlOf(commandId).replace(/^(consent\.file|profile\.grants\.activate):.*/u, "$1");
+  return controlOf(commandId).replace(
+    /^(consent\.(?:file|mcp|command|plugin)|profile\.grants\.activate):.*/u,
+    "$1",
+  );
 }
 
 function fixture(
@@ -260,15 +263,32 @@ function fixture(
       replaying = false;
     }
   }
-  /** Dispatches to the control mounted now for `commandId` (and `input`'s control); refused when none is. */
-  async function current(commandId: string, input?: UIActionContext): Promise<void> {
+  /** The handler of the control mounted now for `commandId` (and `input`'s control), if any. */
+  function liveHandler(commandId: string, input?: UIActionContext) {
     const live = liveCommandIds(registry).filter((id) => commandFamily(id) === commandId);
     const id = input
       ? live.findLast((candidate) => controlOf(candidate) === controlOf(input.commandId))
       : live.at(-1);
     const handler = id === undefined ? undefined : registry.getHandler(id);
-    if (id === undefined || !handler) return;
-    await redeliver((context = keyboardContext(id)) => handler(context), input);
+    return id === undefined || !handler
+      ? undefined
+      : (context: UIActionContext = keyboardContext(id)) => handler(context);
+  }
+  /** Dispatches to the control mounted now for `commandId` (and `input`'s control); refused when none is. */
+  async function current(commandId: string, input?: UIActionContext): Promise<void> {
+    const handler = liveHandler(commandId, input);
+    if (handler) await redeliver(handler, input);
+  }
+  /** Delivers `input` to the control mounted now, which must act on it (no refusal is asserted). */
+  async function activate(commandId: string, input?: UIActionContext): Promise<void> {
+    const handler = liveHandler(commandId, input);
+    assert.ok(handler, `no control is mounted for ${commandId}`);
+    replaying = true;
+    try {
+      await handler(input);
+    } finally {
+      replaying = false;
+    }
   }
   /** A replayer that delivers an old input to the control that took it and to the one mounted at this call. */
   function staleOf(commandId: string) {
@@ -305,6 +325,7 @@ function fixture(
     grab: (commandId: string) => mountedAction(registry, commandId),
     redeliver,
     current,
+    activate,
     staleOf,
     click,
     resize,
@@ -431,7 +452,7 @@ void test(
     assert.ok(freshInput);
     assert.equal(freshInput.inputRoute, "pointer");
     assert.notEqual(freshInput.nodeId, savedInput.nodeId);
-    await f.current("profile.save", freshInput);
+    await f.activate("profile.save", freshInput);
     await f.renderer.user.idle();
     assert.deepEqual(f.saves, ["work"]);
     assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), false);
@@ -1114,11 +1135,11 @@ void test("settled MCP approvals admit the next target and fence old controls", 
         f.workspace.receiveNotification(encodeRpcNotification(method, params as ControlObject));
       notice("runtime.mcp.approval.pending", target);
       await f.renderer.user.idle();
-      f.held.add("consent.file");
+      f.held.add("consent.mcp");
       await f.click("Allow Once — this operation only");
-      const stale = f.captured.get("consent.file");
+      const stale = f.captured.get("consent.mcp");
       assert.ok(stale);
-      const staleConsent = f.staleOf("consent.file");
+      const staleConsent = f.staleOf("consent.mcp");
       const overlapping = {
         ...target,
         approvalId: "overlapping-mcp",
@@ -1166,7 +1187,7 @@ void test("settled MCP approvals admit the next target and fence old controls", 
         await f.renderer.user.idle();
         await staleConsent(stale);
         assert.deepEqual(decisions, []);
-        f.held.delete("consent.file");
+        f.held.delete("consent.mcp");
         await f.click("Allow Once — this operation only");
         assert.deepEqual(decisions, ["overlapping-mcp"]);
       }
@@ -1227,9 +1248,9 @@ void test("MCP lost decision response reloads trusted offers and rotates control
   );
   await f.renderer.user.idle();
   await f.click("Allow Once — this operation only");
-  const stale = f.captured.get("consent.file");
+  const stale = f.captured.get("consent.mcp");
   assert.ok(stale);
-  const staleConsent = f.staleOf("consent.file");
+  const staleConsent = f.staleOf("consent.mcp");
   assert.equal(loads, 2);
   await staleConsent(stale);
   assert.equal(decisions.length, 1, "failed controls cannot replay");
@@ -1326,7 +1347,7 @@ for (const mode of ["full", "minimal"] as const) {
     await f.click("Allow Once — this operation only");
     assert.deepEqual(decisions, ["third"]);
     assert.doesNotMatch(f.renderer.screen.captureText(), /MCP tool approval/u);
-    await f.current("workspace.stop");
+    await f.activate("workspace.stop");
     assert.deepEqual(f.stops, [[f.target.identity, f.target.submissionId, f.target.execution]]);
   });
 }

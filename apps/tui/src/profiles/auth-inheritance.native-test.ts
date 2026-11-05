@@ -20,6 +20,7 @@ import type {
 } from "../../../../packages/runtime/src/profiles/resolve.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
+import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 await prepareReactSurfaces();
 
 const schemas: SectionSchemas = {
@@ -93,7 +94,7 @@ function assertAction(
   if (!action.ok)
     throw new Error(`${action.error.code}: ${action.error.cause?.message ?? "failed"}`);
   assert.equal(action.value.route, "pointer");
-  assert.equal(action.value.command?.commandId, commandId);
+  assert.equal(baseCommandId(action.value.command?.commandId), commandId);
   assert.equal(action.value.pointer?.activated, true);
 }
 

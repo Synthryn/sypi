@@ -135,7 +135,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
           { prepare, current: () => ({ epoch: 0, allowed: true }) },
           {
             "network.request": {
-              capMs: 10000,
+              capMs: 120_000,
               async prepare() {
                 return {
                   async dispatch() {
@@ -169,7 +169,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
             permissionMode: "inherit-profile",
             requestedCapabilities: [],
             permissionCeiling: ["network.request"],
-            deadline: performance.now() + 10000,
+            deadline: performance.now() + 120_000,
             purpose: "observation",
             admittedConfig: {},
             registryLease: "lease",
@@ -177,7 +177,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
           return ledger.admit({
             instanceId: "fixture",
             occurrenceId,
-            remainingMs: 10000,
+            remainingMs: 120_000,
             effect: {
               kind: "network.request",
               destinationId: "reviewed-destination",

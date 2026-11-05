@@ -358,6 +358,10 @@ export function createSavedUsageView(
       !disposed &&
       context.open &&
       input.commandId === boundCommand(`savedUsage.${action}`, generation) &&
+      // Only this instance's own controls (as of the current selection) may drive it.
+      (input.nodeId === "" ||
+        input.nodeId === dialogId ||
+        [...nodes.values()].includes(input.nodeId)) &&
       (input.inputRoute === "keyboard" || input.inputRoute === "pointer")
     );
   }

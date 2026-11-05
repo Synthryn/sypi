@@ -8,6 +8,7 @@ import test from "node:test";
 import { ComponentTestRendererException, type testRender } from "@sytui/testing";
 import { createElement } from "react";
 import {
+  baseCommandId,
   dispatchRefused,
   mountedAction,
   mountNode,
@@ -429,7 +430,7 @@ void test(
         );
         assert.ok(result.ok, `Native ${name} action failed`);
         assert.equal(result.value.route, "pointer");
-        assert.equal(result.value.command?.commandId, commandId);
+        assert.equal(baseCommandId(result.value.command?.commandId), commandId);
         assert.equal(result.value.pointer?.activated, true);
         await renderer.user.idle();
       }
@@ -666,7 +667,7 @@ void test(
         );
         assert.ok(result.ok, `Native ${name} action failed`);
         assert.equal(result.value.route, "pointer");
-        assert.equal(result.value.command?.commandId, commandId);
+        assert.equal(baseCommandId(result.value.command?.commandId), commandId);
         assert.equal(result.value.pointer?.activated, true);
         await renderer.user.idle();
       }

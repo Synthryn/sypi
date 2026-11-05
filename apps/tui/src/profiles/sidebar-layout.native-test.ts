@@ -132,6 +132,11 @@ function fixture(
       targets: renderer.output.interaction.commandTargets,
       previous: new Map(delivered),
       mounted: registry.getHandler(semanticCommandId ?? "") !== undefined,
+      mountedCommands: new Set(
+        renderer.output.interaction.commandTargets
+          .map((target) => target.semanticCommandId)
+          .filter((id) => registry.getHandler(id) !== undefined),
+      ),
       guard: peer.getProfileEditorState?.("layout")?.guard,
     };
   }
@@ -177,7 +182,7 @@ function fixture(
     assert.equal(delivery.input.actionId, String(mapped.actionId), detail);
     assert.equal(delivery.input.inputRoute, before.route, detail);
     assert.notEqual(delivery, before.previous.get(mapped.semanticCommandId), detail);
-    assert.ok(registry.getHandler(mapped.semanticCommandId), detail);
+    assert.ok(before.mountedCommands.has(mapped.semanticCommandId), detail);
     if (before.semanticCommandId)
       assert.equal(mapped.semanticCommandId, before.semanticCommandId, detail);
     return {
