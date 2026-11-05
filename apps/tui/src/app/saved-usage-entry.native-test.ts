@@ -844,6 +844,7 @@ function fixture(
       {
         viewport:
           options.minimal || options.paged ? { columns: 80, rows: 24 } : { columns: 180, rows: 45 },
+        actions: workspace.actions,
       },
       (boundId, handler) => {
         const commandId = baseCommandId(boundId);
@@ -962,9 +963,10 @@ function fixture(
         await selectSavedUsage(renderer, name, (next) => this.click(next));
         return;
       }
-      assert.ok(
-        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+      const receipt = await renderer.user.clickTarget(
+        renderer.screen.getByRole("button", { name }),
       );
+      assert.ok(receipt.ok, `${name} click failed: ${renderer.screen.captureText()}`);
       assert.ok((await renderer.user.idle()).ok);
       assert.equal(renderer.native.acknowledgement.accepted, true);
     },

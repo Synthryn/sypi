@@ -898,7 +898,13 @@ void test(
       return async () => {
         assert.equal(consumed, false, "a delayed native observation is consumed once");
         consumed = true;
-        await recorded.handler(recorded.input);
+        // A control that already left the tree is refused by the root; a live one by the editor.
+        try {
+          await recorded.handler(recorded.input);
+        } catch (error) {
+          if (!(error instanceof Error && Reflect.get(error, "code") === "react-adapter-disposed"))
+            throw error;
+        }
         await idle();
       };
     }

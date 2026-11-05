@@ -601,7 +601,8 @@ void test(
         );
         const left = f.renderer.screen.getByRole("region", { name: "runtime context" });
         assert.ok(left.node?.bounds && composer.node?.bounds);
-        assert.ok(left.node.bounds.column < composer.node.bounds.column);
+        // The reference layout keeps Sessions on the left; saved modules live in the right inspector rail.
+        assert.ok(left.node.bounds.column > composer.node.bounds.column);
         await f.edit(layout(true, "right"));
         await f.renderer.user.idle();
         assert.equal(
@@ -660,7 +661,8 @@ void test(
           f.renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
           false,
         );
-        assert.ok(f.renderer.screen.getByRole("button", { name: "Approvals" }).node?.bounds);
+        // Approvals leaves the idle footer; its command stays reachable from the palette.
+        assert.ok(f.workspace.actions["workspace.approvals"]);
       });
     }
   },
@@ -867,7 +869,8 @@ void test(
           f.renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
           false,
         );
-        assert.ok(f.renderer.screen.getByRole("button", { name: "Approvals" }).node?.bounds);
+        // Approvals leaves the idle footer; its command stays reachable from the palette.
+        assert.ok(f.workspace.actions["workspace.approvals"]);
       });
     }
   },

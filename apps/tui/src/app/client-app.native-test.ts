@@ -2047,7 +2047,7 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
       };
       const topRows = topBarPlan(viewport.columns, viewport.rows).rows;
       const top = ["Search", "Session", "Profiles"].map(boundsFor);
-      const footer = ["Approvals", "Commands", "Stop"].map(boundsFor);
+      const footer = ["Stop"].map(boundsFor);
       const controls = [...top, ...footer];
       for (let index = 0; index < controls.length; index++) {
         for (const other of controls.slice(index + 1)) {
@@ -2094,7 +2094,8 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
           renderer.screen.getByRole("button", { name: "Search" }).node?.state.disabled,
           false,
         );
-        assert.match(painted, /Next: unknown/u);
+        // Approvals and Commands are palette destinations, not idle footer buttons.
+        assert.doesNotMatch(painted, /Approvals|Next:/u);
       };
       assertContentVisible();
       assert.equal(

@@ -380,6 +380,7 @@ function createAppearanceFixture() {
     ({ renderer, registry } = mountNode(createElement(activeWorkspace.Frame), {
       viewport: { columns: 100, rows: 32 },
       actions: activeWorkspace.actions,
+      keymap: activeWorkspace.keymap,
     }));
     return held;
   }
@@ -917,7 +918,16 @@ void test(
       const initialProfileId = f.initialProfileId;
       assert.ok(peer);
       assert.ok(renderer);
-      await clickButton("Profiles", "workspace.profiles");
+      // Minimal has no top bar; Profiles is a palette command.
+      assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+      await renderer.user.idle();
+      const scoped = renderer.screen.getByRole("textbox", { name: "Scoped search" });
+      assert.ok((await renderer.user.clickTarget(scoped)).ok);
+      assert.ok((await renderer.user.fill("@commands Profiles")).ok);
+      await renderer.user.idle();
+      const entry = renderer.screen.getByRole("listitem", { name: "Profiles" });
+      assert.ok((await renderer.user.clickTarget(entry)).ok, renderer.screen.captureText());
+      assert.ok((await renderer.user.idle()).ok);
       await profileReadiness.waitForProfileDraft(initialProfileId);
       assert.ok((await renderer.user.idle()).ok);
       await renderer.screen.waitForText(/Appearance: (light|dark)/u);
