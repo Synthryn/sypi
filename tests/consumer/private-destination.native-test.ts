@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
+import { createElement } from "react";
 
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
@@ -18,6 +19,7 @@ import { createClientWorkspace } from "../../apps/tui/src/app/client-app.tsx";
 import { prepareFullPresentation } from "../../apps/tui/src/presentation/select.ts";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
 import { waitForNativeWorkspace as waitFor } from "../helpers/native-workspace.ts";
+import { renderNode } from "../helpers/react-view.ts";
 
 await prepareFullPresentation();
 
@@ -98,7 +100,6 @@ test("next message destination stays bound to its profile and preserves controls
 
   let runtime: PrivateRuntimeApplication | undefined;
   let runtimeClosed = false;
-  let activeWorkspace: ReturnType<typeof createClientWorkspace> | undefined;
   let rendererForCleanup: ReturnType<typeof testRender> | undefined;
   let connection: Awaited<ReturnType<typeof connectPrivateLocalService>> | undefined;
   let unsubscribeDisconnect: (() => void) | undefined;
@@ -131,9 +132,8 @@ test("next message destination stays bound to its profile and preserves controls
         profilePeer.getNextDestination(selectedProfileId),
       ...(initial.activeStop === undefined ? {} : { initialStopTarget: initial.activeStop }),
     });
-    activeWorkspace = workspace;
     unsubscribeDisconnect = clientConnection.onDisconnect?.(() => workspace.disconnect());
-    const renderer = testRender(workspace.source, {
+    const renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 40, rows: 20 },
       actions: workspace.actions,
     });
@@ -355,7 +355,6 @@ test("next message destination stays bound to its profile and preserves controls
     assert.equal(provider.requests(), 0);
   } finally {
     rendererForCleanup?.dispose();
-    activeWorkspace?.source.dispose();
     unsubscribeDisconnect?.();
     await connection?.close().catch(() => undefined);
     if (runtime && !runtimeClosed) {

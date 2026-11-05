@@ -1114,8 +1114,11 @@ void test("next message destination change is disclosed before history is sent",
     const notice =
       /Next message switches from Responses · model-a to Messages · model-b; this conversation's history is sent to it/u;
     const flat = () => renderer.screen.captureText().replace(/\s+/gu, " ");
+    // A resize to the current size renders nothing, so alternate widths to force a render.
+    let wide = false;
     const rerender = async () => {
-      assert.equal((await renderer.dispatchResize({ columns: 160, rows: 40 })).ok, true);
+      wide = !wide;
+      assert.equal((await renderer.dispatchResize({ columns: wide ? 160 : 161, rows: 40 })).ok, true);
       await renderer.user.idle();
     };
     const send = async (text: string) => {

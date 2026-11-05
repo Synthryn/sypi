@@ -13,6 +13,7 @@ import {
 } from "../../apps/tui/src/main.tsx";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
 import { enterNativeWorkspace, waitForNativeWorkspace } from "../helpers/native-workspace.ts";
+import { borrowRoot } from "../helpers/react-view.ts";
 
 function deferred(): { readonly promise: Promise<void>; resolve(): void } {
   let resolvePromise!: () => void;
@@ -72,9 +73,9 @@ void test(
           provider: instrumentedProvider,
           grants: [{ id: "fixture-files", directory: "allowed", operations: ["read", "edit"] }],
           runUi: async (workspace) => {
-            const renderer = testRender(workspace.source, {
+            const renderer = testRender(borrowRoot(workspace.source), {
               viewport: { columns: 100, rows: 42 },
-              actions: workspace.actions,
+              actionRegistry: workspace.source.actionRegistry,
             });
             await enterNativeWorkspace(workspace, renderer);
             try {
@@ -204,9 +205,9 @@ void test(
         workspaceDirectory,
         provider: instrumentedProvider,
         runUi: async (workspace) => {
-          const renderer = testRender(workspace.source, {
+          const renderer = testRender(borrowRoot(workspace.source), {
             viewport: { columns: 100, rows: 42 },
-            actions: workspace.actions,
+            actionRegistry: workspace.source.actionRegistry,
           });
           await enterNativeWorkspace(workspace, renderer);
           try {

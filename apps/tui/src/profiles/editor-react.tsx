@@ -1444,10 +1444,16 @@ export function createProfileEditor(
           }
           return;
         }
-        if (!current()) return;
+        if (!current()) {
+          refresh();
+          return;
+        }
         instructionPreviewProfile = resolved;
         const result = await peer.previewInstructions(profileId);
-        if (!current()) return;
+        if (!current()) {
+          refresh();
+          return;
+        }
         if (
           result["status"] === "ready" &&
           result["profileId"] === profileId &&
@@ -1507,7 +1513,10 @@ export function createProfileEditor(
           instructionPreviewStatus = "Snapshot only · server checks each read";
         } else instructionPreviewStatus = "Instruction preview unavailable";
       } catch {
-        if (!current()) return;
+        if (!current()) {
+          refresh();
+          return;
+        }
         instructionPreviewStatus = "Instruction preview refused or unavailable";
       }
       if (current()) refresh();

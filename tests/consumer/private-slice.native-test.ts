@@ -22,12 +22,16 @@ import {
 import { openSessionViewStore } from "../../packages/runtime/src/storage/session-views.ts";
 import {
   runPrivateNativeApplication,
+  type PrivateNativeUi,
   type PrivateNativeWorkspace,
 } from "../../apps/tui/src/main.tsx";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
 import { enterNativeWorkspace, waitForNativeWorkspace } from "../helpers/native-workspace.ts";
+import type { UIActionHandler } from "@sytui/jsx";
+import type { ReactRoot } from "@sytui/react";
+import { baseCommandId } from "../helpers/action-spy.ts";
+import { borrowRoot } from "../helpers/react-view.ts";
 
-type ActionMap = Record<string, () => void | Promise<void>>;
 type PendingApproval = NonNullable<ReturnType<PrivateNativeWorkspace["getPendingApproval"]>>;
 type RuntimeCleanupSignal =
   | { readonly kind: "approval"; readonly approval: PendingApproval }
@@ -116,33 +120,35 @@ async function allowFixtureRead(runtime: PrivateRuntimeApplication): Promise<voi
   }
 }
 
-function trackActions(actions: ActionMap): {
-  readonly actions: ActionMap;
+/** Tracks the completion of every handler the workspace's views register on the root's registry. */
+function trackActions(root: ReactRoot): {
   last(action: string): Promise<void> | undefined;
   wait(action?: string): Promise<void>;
 } {
   const completions = new Map<string, Promise<void>>();
   const pending = new Set<Promise<void>>();
-  const wrapped = new Proxy(actions, {
-    get(target, key, receiver) {
-      const handler = Reflect.get(target, key, receiver);
-      if (typeof handler !== "function") return handler;
-      return (...args: unknown[]) => {
-        const result = Reflect.apply(handler, target, args) as void | Promise<void>;
-        if (!result || typeof result.then !== "function") return result;
-        const completion = Promise.resolve(result);
-        completions.set(String(key), completion);
-        pending.add(completion);
-        void completion.then(
-          () => pending.delete(completion),
-          () => pending.delete(completion),
-        );
-        return completion;
-      };
-    },
-  });
+  const registry = root.actionRegistry;
+  const wrap = (commandId: string, handler: UIActionHandler): UIActionHandler => {
+    return (context) => {
+      const result = handler(context);
+      if (!result || typeof result.then !== "function") return result;
+      const completion = Promise.resolve(result);
+      completions.set(commandId, completion);
+      completions.set(baseCommandId(commandId) ?? commandId, completion);
+      pending.add(completion);
+      void completion.then(
+        () => pending.delete(completion),
+        () => pending.delete(completion),
+      );
+      return completion;
+    };
+  };
+  const register = registry.register.bind(registry);
+  const registerLease = registry.registerLease.bind(registry);
+  registry.register = (commandId, handler) => register(commandId, wrap(commandId, handler));
+  registry.registerLease = (commandId, handler) =>
+    registerLease(commandId, wrap(commandId, handler));
   return {
-    actions: wrapped,
     last: (action) => completions.get(action),
     async wait(action) {
       if (action) {
@@ -153,6 +159,13 @@ function trackActions(actions: ActionMap): {
       while (pending.size > 0) await Promise.all(pending);
     },
   };
+}
+
+function renderWorkspace(workspace: PrivateNativeUi) {
+  return testRender(borrowRoot(workspace.source), {
+    viewport: { columns: 100, rows: 42 },
+    actionRegistry: workspace.source.actionRegistry,
+  });
 }
 
 function params(value: unknown): ControlObject {
@@ -525,11 +538,8 @@ test("private native slice saves profiles streams approved file work and reopens
       runUi: async (workspace, runtime) => {
         if (!runtime) throw new Error("native slice requires an owned headless runtime");
         let previousSubmissionIds = new Set<string>();
-        const actions = trackActions(workspace.actions);
-        const renderer = testRender(workspace.source, {
-          viewport: { columns: 100, rows: 42 },
-          actions: actions.actions,
-        });
+        const actions = trackActions(workspace.source);
+        const renderer = renderWorkspace(workspace);
         await enterNativeWorkspace(workspace, renderer);
         try {
           assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -682,10 +692,7 @@ test("private native slice saves profiles streams approved file work and reopens
               userCredentialPath: runtime.credentialPaths.user,
             },
             runUi: async (idleWorkspace) => {
-              const idleRenderer = testRender(idleWorkspace.source, {
-                viewport: { columns: 100, rows: 42 },
-                actions: idleWorkspace.actions,
-              });
+              const idleRenderer = renderWorkspace(idleWorkspace);
               await enterNativeWorkspace(idleWorkspace, idleRenderer);
               try {
                 assert.equal(idleWorkspace.getPendingApproval()?.approvalId, approval.approvalId);
@@ -906,11 +913,8 @@ test("private native slice saves profiles streams approved file work and reopens
       provider,
       grants: [{ id: "fixture-files", directory: "allowed", operations: ["read", "edit"] }],
       runUi: async (workspace) => {
-        const actions = trackActions(workspace.actions);
-        const renderer = testRender(workspace.source, {
-          viewport: { columns: 100, rows: 42 },
-          actions: actions.actions,
-        });
+        const actions = trackActions(workspace.source);
+        const renderer = renderWorkspace(workspace);
         await enterNativeWorkspace(workspace, renderer);
         try {
           await click(renderer, "button", "Profiles");
@@ -1087,10 +1091,7 @@ test("private native slice saves profiles streams approved file work and reopens
       grants: [{ id: "fixture-files", directory: "allowed", operations: ["read", "edit"] }],
       runUi: async (workspace, runtime) => {
         if (!runtime) throw new Error("quit slice requires an owned headless runtime");
-        const renderer = testRender(workspace.source, {
-          viewport: { columns: 100, rows: 42 },
-          actions: workspace.actions,
-        });
+        const renderer = renderWorkspace(workspace);
         await enterNativeWorkspace(workspace, renderer);
         try {
           quitHistoryIdentity = workspace.session.snapshot?.projection.identity;
@@ -1168,10 +1169,7 @@ test("private native slice saves profiles streams approved file work and reopens
           userCredentialPath: staleRuntime.credentialPaths.user,
         },
         runUi: async (ownerWorkspace) => {
-          const renderer = testRender(ownerWorkspace.source, {
-            viewport: { columns: 100, rows: 42 },
-            actions: ownerWorkspace.actions,
-          });
+          const renderer = renderWorkspace(ownerWorkspace);
           await enterNativeWorkspace(ownerWorkspace, renderer);
           try {
             const before = new Set(
@@ -1251,11 +1249,8 @@ test("private native slice saves profiles streams approved file work and reopens
           userCredentialPath: staleRuntime.credentialPaths.user,
         },
         runUi: async (secondWorkspace) => {
-          const actions = trackActions(secondWorkspace.actions);
-          const renderer = testRender(secondWorkspace.source, {
-            viewport: { columns: 100, rows: 42 },
-            actions: actions.actions,
-          });
+          const actions = trackActions(secondWorkspace.source);
+          const renderer = renderWorkspace(secondWorkspace);
           await enterNativeWorkspace(secondWorkspace, renderer);
           try {
             const before = new Set(
