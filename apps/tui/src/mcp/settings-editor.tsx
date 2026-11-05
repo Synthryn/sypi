@@ -77,6 +77,9 @@ function same(left: McpEditorIdentity, right: McpEditorIdentity): boolean {
   );
 }
 
+/** Counts open epochs across editors, so a replaced editor's command ids never match a new one's. */
+let openEpochs = 0;
+
 export function createMcpSettingsEditor(options: {
   readonly peer: Peer;
   readonly credentials?: Pick<
@@ -105,7 +108,7 @@ export function createMcpSettingsEditor(options: {
   let disposed = false;
   let closed = false;
   let sequence = 0;
-  let openEpoch = 0;
+  let openEpoch = ++openEpochs;
   let status = "Refresh to read preferences";
   let contextView: McpContextView | undefined;
   let unsubscribeContext: (() => void) | undefined;
@@ -267,7 +270,7 @@ export function createMcpSettingsEditor(options: {
     if (!same(captured, next)) {
       closeContext();
       captured = { ...next };
-      openEpoch++;
+      openEpoch = ++openEpochs;
       sequence++;
       replaceSettings(undefined);
       connectionStates = [];
@@ -905,7 +908,7 @@ export function createMcpSettingsEditor(options: {
       enabled = false;
     }
     captured = { ...next };
-    openEpoch++;
+    openEpoch = ++openEpochs;
     sequence++;
     closed = false;
     busy = false;

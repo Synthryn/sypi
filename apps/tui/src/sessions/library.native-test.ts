@@ -679,7 +679,11 @@ void test("user browses recorded identity pages without replay or stale publicat
   try {
     assert.equal(unavailable.native.acknowledgement.accepted, true);
     assert.match(unavailable.screen.captureText(), /unavailable/u);
-    await mountedAction(missingRegistry, "library.refresh")();
+    // Without a peer the Refresh control is disabled, so no handler is mounted to run an effect.
+    assert.equal(
+      missingRegistry.getHandler(liveCommandId(missingRegistry, "library.refresh")),
+      undefined,
+    );
     assert.equal(effects, 0);
   } finally {
     try {

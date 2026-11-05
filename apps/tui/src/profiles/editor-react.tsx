@@ -42,7 +42,12 @@ import {
   type ButtonProps,
 } from "sytui/ui";
 import { createReactView, type TaskControls } from "../presentation/react-bridge.tsx";
-import { OwnActions, boundCommand, isDirectInput } from "../presentation/owned-actions.tsx";
+import {
+  OwnActions,
+  OwnedAction,
+  boundCommand,
+  isDirectInput,
+} from "../presentation/owned-actions.tsx";
 import type {
   ProfileDraftAuthReferencesDetachResult,
   ProfileDraftAuthReferencesFollowResult,
@@ -554,6 +559,13 @@ export function createProfileEditor(
   let settingsProfileId = "";
   let settingsSessionId = "";
   let settingsOwner: string | undefined;
+  /** What the last render offered the settings controls; a command is only valid for that frame. */
+  let renderedSettings: {
+    readonly owner: string | undefined;
+    readonly profileId: string;
+    readonly revision: number;
+    readonly generation: number;
+  } = { owner: undefined, profileId: "", revision: -1, generation: -1 };
   let models: ReturnType<typeof createModelBrowser> | undefined;
   let mcp: McpSettingsEditor | undefined;
   let mcpContextHistory: McpContextHistory | undefined;
@@ -1967,6 +1979,12 @@ export function createProfileEditor(
 
   function renderEditor(context: RenderContext): ReactNode {
     reconcileSettings();
+    renderedSettings = {
+      owner: settingsOwner,
+      profileId: identity.id,
+      revision: selectionRevision,
+      generation: settingsGeneration,
+    };
     const inspection = pendingSettingInspection;
     pendingSettingInspection = undefined;
     if (
@@ -5321,12 +5339,23 @@ export function createProfileEditor(
   }
 
   function settingsTaskControls(columns: number): ReactElement {
+    // The dialogs render this outside the editor's own tree, so the Back control owns its command.
+    const generation = settingsGeneration;
+    const backCommandId = boundCommand("profile.settings.back", generation);
     return (
       <Stack direction="column" gap={0}>
+        <OwnedAction
+          commandId={backCommandId}
+          onAction={() => {
+            reconcileSettings();
+            if (generation !== settingsGeneration || disposed || closed || !isConnected()) return;
+            closeSettings();
+          }}
+        />
         <Button
           id={settingsControlIds.back}
           label="Back to settings"
-          commandId="profile.settings.back"
+          commandId={backCommandId}
           style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
         >
           Back to settings
@@ -6224,10 +6253,13 @@ export function createProfileEditor(
       if (typeof key === "string" && key.startsWith("profile.settings.")) {
         const handler = target[key];
         if (!handler) return undefined;
-        const capturedOwner = settingsOwner;
-        const capturedProfile = identity.id;
-        const capturedRevision = selectionRevision;
-        const capturedGeneration = settingsGeneration;
+        // The frame's state, not the state at dispatch: a replacement before the next paint refuses.
+        const {
+          owner: capturedOwner,
+          profileId: capturedProfile,
+          revision: capturedRevision,
+          generation: capturedGeneration,
+        } = renderedSettings;
         return (input?: UIActionContext) => {
           reconcileSettings();
           if (
@@ -8243,7 +8275,6 @@ export function createProfileEditor(
       if (disposed || closed) return;
       selectedLayout = undefined;
       layoutRecords = [];
-      closeSettings();
       sidebarOpen = false;
       sidebarMenuOpen = false;
       railsOpen = false;
@@ -8272,6 +8303,8 @@ export function createProfileEditor(
             : profileState === "unknown"
               ? "Delete failed · outcome unknown; profile may have changed"
               : "Temporary preview · Save to publish";
+      // After the identity moves, so no refresh projects the replaced profile.
+      closeSettings();
       void loadProfile();
       refresh();
     },

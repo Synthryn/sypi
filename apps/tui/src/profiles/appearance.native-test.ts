@@ -7,7 +7,7 @@ import test from "node:test";
 
 import type { testRender } from "@sytui/testing";
 import { createElement } from "react";
-import { renderNode, renderView } from "../../../../tests/helpers/react-view.ts";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -30,7 +30,13 @@ import {
 } from "../presentation/select.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { createProfileEditor } from "./editor.tsx";
-import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
+import {
+  baseCommandId,
+  dispatchRefused,
+  liveCommandId,
+  mountNode,
+  type MountedNode,
+} from "../../../../tests/helpers/action-spy.ts";
 await prepareFullPresentation();
 await prepareReactSurfaces();
 
@@ -294,6 +300,7 @@ function createAppearanceFixture() {
   let initialProfileId: string | undefined;
   let workspace: ReturnType<typeof createClientWorkspace> | undefined;
   let renderer: ReturnType<typeof testRender> | undefined;
+  let registry: MountedNode["registry"] | undefined;
   const ownedReadiness: ReturnType<typeof createProfileLoadReadiness>[] = [];
   let step = "initializing";
 
@@ -369,10 +376,10 @@ function createAppearanceFixture() {
       presentation: selectPresentation(presentation),
     });
     workspace = activeWorkspace;
-    renderer = renderNode(createElement(activeWorkspace.Frame), {
+    ({ renderer, registry } = mountNode(createElement(activeWorkspace.Frame), {
       viewport: { columns: 100, rows: 32 },
       actions: activeWorkspace.actions,
-    });
+    }));
     return held;
   }
 
@@ -512,6 +519,10 @@ function createAppearanceFixture() {
     get renderer() {
       assert.ok(renderer, "native renderer is unavailable");
       return renderer;
+    },
+    get registry() {
+      assert.ok(registry, "native action registry is unavailable");
+      return registry;
     },
     get workspace() {
       assert.ok(workspace, "workspace is unavailable");
@@ -747,13 +758,15 @@ void test(
           true,
         );
         const dayCommandId = peer.profileCommandId(dayId);
-        const selectDay = workspace.actions[dayCommandId];
-        assert.ok(selectDay, `workspace command ${dayCommandId} is unavailable`);
-        await selectDay({
-          actionId: "0",
-          commandId: dayCommandId,
-          inputRoute: "programmatic",
-          nodeId: "0",
+        // The saved-profile row owns its select command; a row that left the tree has no handler.
+        const selectDay = f.registry.getHandler(liveCommandId(f.registry, dayCommandId));
+        await dispatchRefused(async () => {
+          await selectDay?.({
+            actionId: "0",
+            commandId: dayCommandId,
+            inputRoute: "programmatic",
+            nodeId: "0",
+          });
         });
         assert.equal(workspace.session.snapshot?.profile.id, nightId);
         assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");

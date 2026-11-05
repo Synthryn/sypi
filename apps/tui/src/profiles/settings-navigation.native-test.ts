@@ -11,6 +11,7 @@ import { Button, Text } from "@sytui/react";
 import { createElement } from "react";
 import {
   baseCommandId,
+  detached,
   dispatchRefused,
   mountedAction,
   mountView,
@@ -359,6 +360,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
         }),
       () => owner,
     );
+    const detachHeld = detached("models.use", "mcp.refresh");
     const observed = new Map<string, { action: UIActionHandler; input: UIActionContext }>();
     let registry: MountedNode["registry"];
     let renderer: ReturnType<typeof testRender>;
@@ -373,10 +375,12 @@ void test("profile settings navigation preserves drafts across model and MCP pre
             },
           },
         },
-        (commandId, action) => (input) => {
-          if (input) observed.set(baseCommandId(commandId) ?? commandId, { action, input });
-          return action(input);
-        },
+        (commandId, action) =>
+          // A held write or read is started, not awaited, as a press does not wait for it.
+          detachHeld(commandId, (input) => {
+            if (input) observed.set(baseCommandId(commandId) ?? commandId, { action, input });
+            return action(input);
+          }),
       ));
     } catch (error) {
       holdOpen?.resolve();
