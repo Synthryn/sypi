@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import type { UIActionRegistry } from "@sytui/jsx";
+import { createElement } from "react";
 import type { UIActionContext } from "sytui";
+import {
+  dispatchRefused,
+  mountedAction,
+  renderNodeSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import {
@@ -285,14 +292,16 @@ function fixture(mode: "full" | "minimal", configured = true) {
       },
     },
   });
-  let renderer: ReturnType<typeof testRender>;
+  let renderer: ComponentTestRenderer;
+  let registry: UIActionRegistry;
   try {
-    renderer = testRender(workspace.source, {
+    ({ renderer, registry } = renderNodeSpied(createElement(workspace.Frame), {
       viewport: { columns: 140, rows: 56 },
       actions: workspace.actions,
-    });
+      keymap: workspace.keymap,
+    }));
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
   const idle = () => renderer.user.idle();
@@ -357,13 +366,13 @@ function fixture(mode: "full" | "minimal", configured = true) {
     };
   }
   function retain(commandId: string) {
-    const action = workspace.actions[commandId];
-    assert.ok(action);
+    const action = mountedAction(registry, commandId);
     const input = origin(commandId);
     return () => action(input);
   }
   return {
     workspace,
+    registry,
     renderer,
     initial,
     catalog,
@@ -403,7 +412,7 @@ function fixture(mode: "full" | "minimal", configured = true) {
       try {
         assert.equal(renderer.dispose().ok, true);
       } finally {
-        workspace.source.dispose();
+        workspace.dispose();
         releaseHeld?.();
         releaseHeld = undefined;
       }
@@ -465,10 +474,9 @@ void test("workspace model browser preserves active work and destination drafts"
       assert.equal(renderer.screen.queryByText("reported-one"), null);
       assert.ok(renderer.screen.queryByText("reported-two"));
       assert.equal(current.publications.length, 0);
-      const currentUse = workspace.actions["models.use"];
-      assert.ok(currentUse);
+      const currentUse = mountedAction(current.registry, "models.use");
       const beforeForeignUse = current.rpc.length;
-      await currentUse({ ...current.origin("models.refresh"), commandId: "models.use" });
+      await currentUse(current.origin("models.refresh"));
       await current.idle();
       assert.equal(
         current.rpc.length,
@@ -571,7 +579,7 @@ void test("workspace model browser fences stale context and holds uncertain draf
     await assert.rejects(heldSelection, /synthetic response lost after destination mutation/u);
     assert.ok((await current.idle()).ok);
     assert.match(renderer.screen.captureText(), /Destination draft outcome unknown/u);
-    await staleUse();
+    await dispatchRefused(staleUse);
     await current.idle();
     assert.equal(
       current.rpc.filter((call) => call.method === "client.profile.authReferences.select").length,
@@ -619,9 +627,10 @@ void test("workspace model browser fences stale context and holds uncertain draf
       await changed.open();
       await changed.click("button", "Refresh configured destinations");
       await changed.click("listitem", destinationB);
-      const retainedInputs = ["models.use", "models.refresh", "models.close"].map((commandId) =>
-        changed.origin(commandId),
-      );
+      const retained = ["models.use", "models.refresh", "models.close"].map((commandId) => ({
+        action: mountedAction(changed.registry, commandId),
+        input: changed.origin(commandId),
+      }));
       const staleRefresh = changed.retain("models.refresh");
       changed.hold("client.profile.providerBindings.list");
       await changed.click("button", "Refresh configured destinations");
@@ -635,12 +644,7 @@ void test("workspace model browser fences stale context and holds uncertain draf
         );
         changed.workspace.updateSnapshot(next.snapshot, next.frame, undefined, next.stop);
       }
-      const immediateActions = retainedInputs.map((input) => {
-        const action = changed.workspace.actions[input.commandId];
-        assert.ok(action);
-        return { action, input };
-      });
-      for (const { action, input } of immediateActions) void action(input);
+      for (const { action, input } of retained) await dispatchRefused(() => action(input));
       assert.equal(
         changed.rpc.length,
         count,
@@ -654,7 +658,7 @@ void test("workspace model browser fences stale context and holds uncertain draf
       changed.release();
       await changed.idle();
       assert.ok(changed.renderer.screen.queryByRole("button", { name: "Close" }));
-      await staleRefresh();
+      await dispatchRefused(staleRefresh);
       await changed.idle();
       assert.equal(changed.rpc.length, count, "stale context must not send or automatically retry");
       assert.equal(changed.renderer.screen.queryByRole("listitem", { name: destinationB }), null);
@@ -664,10 +668,8 @@ void test("workspace model browser fences stale context and holds uncertain draf
         await changed.enter("button", "Refresh configured destinations");
         await changed.click("listitem", destinationB);
         const beforeRetained = changed.rpc.length;
-        for (const input of retainedInputs) {
-          const currentAction = changed.workspace.actions[input.commandId];
-          assert.ok(currentAction);
-          await currentAction(input);
+        for (const { action, input } of retained) {
+          await dispatchRefused(() => action(input));
           await changed.idle();
         }
         assert.equal(

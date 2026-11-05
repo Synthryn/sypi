@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { testRender, type ComponentTestScreenMatch } from "@sytui/testing";
+import type { ComponentTestRenderer, ComponentTestScreenMatch } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -87,7 +89,7 @@ void test(
     let application: PrivateRuntimeApplication | undefined;
     let connection: PrivateLocalConnection | undefined;
     let workspace: ReturnType<typeof createClientWorkspace> | undefined;
-    let renderer: ReturnType<typeof testRender> | undefined;
+    let renderer: ComponentTestRenderer | undefined;
     const consumerRequests: Array<{
       profileId: string;
       port: string;
@@ -234,9 +236,10 @@ void test(
           throw new Error("unexpected runtime request");
         },
       });
-      renderer = testRender(workspace.source, {
+      renderer = renderNode(createElement(workspace.Frame), {
         viewport: { columns: 80, rows: 40 },
         actions: workspace.actions,
+        keymap: workspace.keymap,
       });
       assert.equal(renderer.native.acknowledgement.accepted, true);
       await renderer.user.idle();
@@ -584,7 +587,7 @@ void test(
       await cleanup("renderer disposal", () => {
         if (renderer) assert.equal(renderer.dispose().ok, true);
       });
-      await cleanup("workspace disposal", () => workspace?.source.dispose());
+      await cleanup("workspace disposal", () => workspace?.dispose());
       // Closing the transport rejects pending RPCs; observation must not prevent that close.
       await cleanup("connection close", () => connection?.close());
       await cleanup("runtime dispatch drain", () => application?.waitForActiveDispatches());

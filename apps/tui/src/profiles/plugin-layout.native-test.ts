@@ -304,7 +304,7 @@ async function assertInstalledSidebarComposition() {
         assert.equal(bodies(), 2);
       } finally {
         assert.ok(renderer.dispose().ok);
-        source.dispose();
+        source.unmount();
       }
     },
     false,

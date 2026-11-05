@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import {
   replayEventProjection,
   type EventHistoryIdentity,
@@ -200,14 +202,15 @@ void test("private usage remains informational and request targeted", async () =
       presentationMode,
       presentation: selectPresentation(presentationMode),
     });
-    let renderer: ReturnType<typeof testRender>;
+    let renderer: ComponentTestRenderer;
     try {
-      renderer = testRender(workspace.source, {
+      renderer = renderNode(createElement(workspace.Frame), {
         viewport: { columns: 180, rows: 32 },
         actions: workspace.actions,
+        keymap: workspace.keymap,
       });
     } catch (cause) {
-      workspace.source.dispose();
+      workspace.dispose();
       throw cause;
     }
 
@@ -372,7 +375,7 @@ void test("private usage remains informational and request targeted", async () =
       assert.deepEqual(resyncs, []);
     } finally {
       assert.equal(renderer.dispose().ok, true);
-      workspace.source.dispose();
+      workspace.dispose();
     }
   }
 });

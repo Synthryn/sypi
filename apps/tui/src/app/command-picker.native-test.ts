@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { dispatchRefused, renderNodeSpied } from "../../../../tests/helpers/action-spy.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type {
   PublicParams,
@@ -127,9 +128,10 @@ for (const presentationMode of ["full", "minimal"] as const) {
         throw new Error(reason);
       },
     });
-    const renderer = testRender(workspace.source, {
+    const { renderer, registry } = renderNodeSpied(createElement(workspace.Frame), {
       viewport: { columns: 100, rows: 36 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     });
     const click = async (role: "button" | "textbox" | "listitem", name: string): Promise<void> => {
       assert.equal(
@@ -205,21 +207,30 @@ for (const presentationMode of ["full", "minimal"] as const) {
       await click("textbox", "Scoped search");
       assert.equal((await renderer.user.text("/review")).ok, true);
       await renderer.user.idle();
-      const staleId = Object.keys(workspace.actions).find((id) =>
-        id.startsWith("global-search.result."),
+      const target = renderer.output.interaction.commandTargets.find((entry) =>
+        entry.semanticCommandId.startsWith("global-search.result."),
       );
-      assert.ok(staleId);
-      const stale = workspace.actions[staleId];
-      assert.ok(stale);
+      assert.ok(target);
+      const handler = registry.getHandler(target.semanticCommandId);
+      assert.ok(handler);
+      const stale = (): void | Promise<void> =>
+        handler({
+          commandId: target.semanticCommandId,
+          actionId: String(target.actionId),
+          nodeId: String(target.nodeId),
+          inputRoute: "pointer",
+          gesture: "activate",
+          button: "primary",
+        });
       assert.ok(publish);
       publish({ ...replacement, snapshot: { ...replacement.snapshot, records: [] } });
       await renderer.user.idle();
-      await stale();
+      await dispatchRefused(stale);
       assert.equal(invoked.length, 3);
       assert.equal(modelSubmissions, 0);
     } finally {
       assert.equal(renderer.dispose().ok, true);
-      workspace.source.dispose();
+      workspace.dispose();
     }
   });
 }

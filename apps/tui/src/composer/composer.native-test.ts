@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
 import { TextInputController } from "sytui/ui";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { createMultilineComposer } from "./composer.tsx";
 
 function draftState(controller: TextInputController) {
@@ -20,7 +20,7 @@ void test("Composer grows to its row bound, scrolls, and keeps explicit input ro
     },
     height: 3,
   });
-  const renderer = testRender(composer.source, {
+  const renderer = renderView(composer.source, {
     viewport: { columns: 48, rows: 18 },
     actions: composer.actions,
   });
@@ -98,7 +98,7 @@ void test("large pasted drafts expand without implicit submission", async () => 
     height: 3,
     collapseThreshold: 80,
   });
-  const renderer = testRender(composer.source, {
+  const renderer = renderView(composer.source, {
     viewport: { columns: 48, rows: 18 },
     actions: composer.actions,
   });
@@ -188,7 +188,7 @@ void test("focused editor submits Enter and retains explicit multiline input", a
       submissions.push(controller.snapshot.value);
     },
   });
-  const renderer = testRender(composer.source, {
+  const renderer = renderView(composer.source, {
     viewport: { columns: 48, rows: 18 },
     actions: composer.actions,
   });
@@ -252,7 +252,7 @@ void test("host state updates preserve draft selection through resize and disabl
     },
     height: 3,
   });
-  const renderer = testRender(composer.source, {
+  const renderer = renderView(composer.source, {
     viewport: { columns: 48, rows: 18 },
     actions: composer.actions,
   });
@@ -322,7 +322,7 @@ void test("configured Send colors remain painted across collapsed and expanded d
     height: 3,
     collapseThreshold: 80,
   });
-  const renderer = testRender(composer.source, {
+  const renderer = renderView(composer.source, {
     viewport: { columns: 48, rows: 18 },
     actions: composer.actions,
   });
@@ -413,7 +413,7 @@ void test("configured submission key preserves explicit intent and multiline dra
     },
     collapseThreshold: 80,
   });
-  const renderer = testRender(composer.source, {
+  const renderer = renderView(composer.source, {
     viewport: { columns: 48, rows: 18 },
     actions: composer.actions,
   });

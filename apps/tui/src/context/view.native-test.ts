@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as eventHandoff } from "node:timers/promises";
-import { testRender } from "@sytui/testing";
+import type { UIActionHandler } from "@sytui/jsx";
+import { createElement } from "react";
 import type { UIActionContext } from "sytui";
+import {
+  dispatchRefused,
+  mountedAction,
+  renderNodeSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { assessContextCapacity } from "../../../../packages/runtime/src/context/capacity.ts";
@@ -257,20 +263,21 @@ function fixture(
     },
     sendFrame: async () => undefined,
   });
-  const actions = new Proxy(workspace.actions, {
-    get(target, key) {
-      if (key !== "context.once") return Reflect.get(target, key);
-      return async (input?: UIActionContext) => {
-        if (holdOnce && input) delayed.push(input);
-        else if (options.pendingDecision) void target["context.once"]?.(input);
-        else await target["context.once"]?.(input);
+  const retainedOnce: UIActionHandler[] = [];
+  const { renderer, registry } = renderNodeSpied(
+    createElement(workspace.Frame),
+    { viewport: { columns: 40, rows: 24 }, actions: workspace.actions, keymap: workspace.keymap },
+    (commandId, handler) => {
+      if (commandId !== "context.once") return handler;
+      return async (input: UIActionContext) => {
+        if (holdOnce) {
+          delayed.push(input);
+          retainedOnce.push(handler);
+        } else if (options.pendingDecision) void handler(input);
+        else await handler(input);
       };
     },
-  });
-  const renderer = testRender(workspace.source, {
-    viewport: { columns: 40, rows: 24 },
-    actions,
-  });
+  );
   async function idle() {
     await eventHandoff();
     const receipt = await renderer.user.idle();
@@ -335,6 +342,8 @@ function fixture(
     catalog,
     peer,
     delayed,
+    retainedOnce,
+    registry,
     holdOnce: () => {
       holdOnce = true;
     },
@@ -378,7 +387,7 @@ for (const mode of ["full", "minimal"] as const) {
           f.releaseDecision();
           await f.idle();
           f.renderer.dispose();
-          f.workspace.source.dispose();
+          f.workspace.dispose();
         }
       }
     });
@@ -406,7 +415,7 @@ for (const mode of ["full", "minimal"] as const) {
           );
       } finally {
         f.renderer.dispose();
-        f.workspace.source.dispose();
+        f.workspace.dispose();
       }
     });
     void test(`Context ${mode} ${choice} is reachable at 40x24`, async () => {
@@ -422,7 +431,7 @@ for (const mode of ["full", "minimal"] as const) {
         if (choice === "Settings") assert.match(f.renderer.screen.captureText(), /Context/u);
       } finally {
         f.renderer.dispose();
-        f.workspace.source.dispose();
+        f.workspace.dispose();
       }
     });
   }
@@ -434,7 +443,7 @@ for (const mode of ["full", "minimal"] as const) {
       assert.deepEqual(f.choices, ["send-unchanged"]);
     } finally {
       f.renderer.dispose();
-      f.workspace.source.dispose();
+      f.workspace.dispose();
     }
   });
   void test(`Context ${mode} known overflow blocks unchanged send`, async () => {
@@ -446,7 +455,7 @@ for (const mode of ["full", "minimal"] as const) {
       await f.click("Decline");
     } finally {
       f.renderer.dispose();
-      f.workspace.source.dispose();
+      f.workspace.dispose();
     }
   });
   void test(`Context ${mode} usage follows growing context and cold hidden preference`, async () => {
@@ -462,7 +471,7 @@ for (const mode of ["full", "minimal"] as const) {
       assert.match(f.renderer.screen.captureText(), /95\/100/u);
     } finally {
       f.renderer.dispose();
-      f.workspace.source.dispose();
+      f.workspace.dispose();
     }
     const hidden = fixture(mode, "warning", { cold: true, hidden: true });
     try {
@@ -471,7 +480,7 @@ for (const mode of ["full", "minimal"] as const) {
       assert.doesNotMatch(hidden.renderer.screen.captureText(), /90\/100|Context unknown/u);
     } finally {
       hidden.renderer.dispose();
-      hidden.workspace.source.dispose();
+      hidden.workspace.dispose();
     }
   });
   void test(`Context ${mode} stale consent control cannot decide a replacement plan`, async () => {
@@ -488,28 +497,32 @@ for (const mode of ["full", "minimal"] as const) {
         offer: { ...state.offer, plan: { ...state.offer.plan, id: "replacement" } },
       });
       await f.idle();
-      await f.workspace.actions["context.once"]?.(f.delayed[0]);
+      const retained = f.retainedOnce[0];
+      const context = f.delayed[0];
+      assert.ok(retained && context);
+      await dispatchRefused(() => retained(context));
       assert.deepEqual(f.choices, []);
       await f.click("Decline");
       assert.deepEqual(f.choices, ["decline"]);
     } finally {
       f.renderer.dispose();
-      f.workspace.source.dispose();
+      f.workspace.dispose();
     }
   });
   void test(`Context ${mode} lost response reconciles without replaying consent`, async () => {
     const f = fixture(mode, "warning", { lostResponse: true });
     try {
       await f.idle();
+      const retainedOnce = mountedAction(f.registry, "context.once");
       await f.click("Once");
       assert.deepEqual(f.choices, ["once"]);
       assert.equal(f.renderer.screen.queryByRole("dialog", { name: "Context compaction" }), null);
       assert.match(f.renderer.screen.captureText(), /declined/u);
-      await f.workspace.actions["context.once"]?.(f.delayed[0]);
+      await dispatchRefused(() => retainedOnce());
       assert.deepEqual(f.choices, ["once"]);
     } finally {
       f.renderer.dispose();
-      f.workspace.source.dispose();
+      f.workspace.dispose();
     }
   });
   void test(`Context ${mode} profile edits save and inherit at 40x24`, async () => {
@@ -548,7 +561,7 @@ for (const mode of ["full", "minimal"] as const) {
       );
     } finally {
       f.renderer.dispose();
-      f.workspace.source.dispose();
+      f.workspace.dispose();
     }
   });
 }

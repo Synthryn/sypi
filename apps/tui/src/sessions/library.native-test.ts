@@ -14,6 +14,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ComponentTestRenderer } from "@sytui/testing";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
+import type { UIActionHandler, UIActionRegistry } from "@sytui/jsx";
+import {
+  dispatchRefused,
+  keyboardContext,
+  mountedAction,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import type { RemoteRecordedSessionPage } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { parseRecordedAdmissionPage } from "../../../../packages/runtime/src/sessions/recorded-admissions.ts";
@@ -50,6 +57,36 @@ const replyPreview = (
   truncated: false,
   ...overrides,
 });
+
+/**
+ * Renders `view` with refresh/next/previous started without being awaited, as a press does not wait
+ * for the read it starts. `awaited` returns the same command's handler for tests that wait.
+ */
+function renderDetached(
+  view: Parameters<typeof renderViewSpied>[0],
+  options: Parameters<typeof renderViewSpied>[1],
+) {
+  const detached = new Set(["library.refresh", "library.next", "library.previous"]);
+  const raw = new Map<string, UIActionHandler>();
+  const spied = renderViewSpied(view, options, (commandId, handler) => {
+    raw.set(commandId, handler);
+    return detached.has(commandId)
+      ? (context) => {
+          void handler(context);
+        }
+      : handler;
+  });
+  return {
+    ...spied,
+    awaited(commandId: string) {
+      if (!spied.registry.getHandler(commandId))
+        throw new Error(`no mounted handler for ${commandId}`);
+      const handler = raw.get(commandId);
+      if (!handler) throw new Error(`no handler for ${commandId}`);
+      return (context = keyboardContext(commandId)) => handler(context);
+    },
+  };
+}
 void test("recorded React graph repeatedly mounts, resizes and retires child routes", async () => {
   let catalogs = 0;
   for (let mount = 0; mount < 2; mount++) {
@@ -63,10 +100,7 @@ void test("recorded React graph repeatedly mounts, resizes and retires child rou
       },
       () => {},
     );
-    const renderer = renderView(library.source, {
-      viewport: { columns: 80, rows: 24 },
-      actions: library.actions,
-    });
+    const renderer = renderView(library.source, { viewport: { columns: 80, rows: 24 } });
     async function idle() {
       await renderer.user.idle();
       await library.source.whenIdle();
@@ -165,10 +199,7 @@ void test("Library message search returns to its retained recorded selection", a
       },
       () => {},
     );
-    const renderer = renderView(library.source, {
-      viewport: { columns, rows: 24 },
-      actions: library.actions,
-    });
+    const renderer = renderView(library.source, { viewport: { columns, rows: 24 } });
     async function idle() {
       await renderer.user.idle();
       await library.source.whenIdle();
@@ -220,10 +251,7 @@ void test("Library message search returns to its retained recorded selection", a
     {},
     () => {},
   );
-  const renderer = renderView(unsupported.source, {
-    viewport: { columns: 40, rows: 24 },
-    actions: unsupported.actions,
-  });
+  const renderer = renderView(unsupported.source, { viewport: { columns: 40, rows: 24 } });
   try {
     assert.ok(
       (
@@ -317,10 +345,7 @@ void test("Library chooses an older admission and returns without refetching met
     },
     () => {},
   );
-  const renderer = renderView(library.source, {
-    viewport: { columns: 80, rows: 24 },
-    actions: library.actions,
-  });
+  const renderer = renderView(library.source, { viewport: { columns: 80, rows: 24 } });
   async function idle() {
     await renderer.user.idle();
     await library.source.whenIdle();
@@ -349,7 +374,7 @@ void test("Library chooses an older admission and returns without refetching met
     assert.equal(renderer.screen.queryFocused(), row.nodeId);
     const end = await renderer.user.keyboard({ key: "End" });
     assert.ok(end.ok);
-    assert.equal(end.value.command?.commandId, "selection.last");
+    assert.equal(end.value.command?.commandId, "recordedAdmissions.last");
     await idle();
     renderer.screen.getByText("Submission: saved-7");
     await click("button", "Read selected");
@@ -416,20 +441,8 @@ void test("user browses recorded identity pages without replay or stale publicat
     },
   };
   const library = createRecordedSessionLibrary(context, peer, () => closes++);
-  const renderer = renderView(library.source, {
+  const { renderer, awaited } = renderDetached(library.source, {
     viewport: { columns: 100, rows: 24 },
-    actions: {
-      ...library.actions,
-      "library.refresh": () => {
-        void library.actions["library.refresh"]();
-      },
-      "library.next": () => {
-        void library.actions["library.next"]();
-      },
-      "library.previous": () => {
-        void library.actions["library.previous"]();
-      },
-    },
   });
   async function idle() {
     await renderer.user.idle();
@@ -518,7 +531,7 @@ void test("user browses recorded identity pages without replay or stale publicat
     );
     const end = await renderer.user.keyboard({ key: "End" });
     assert.ok(end.ok);
-    assert.equal(end.value.command?.commandId, "selection.last");
+    assert.equal(end.value.command?.commandId, "library.rows.last");
     await idle();
     const lastBounded = renderer.screen.getByRole("listitem", {
       name: "recorded-runtime / recorded-history / bounded-31",
@@ -565,27 +578,27 @@ void test("user browses recorded identity pages without replay or stale publicat
     assert.equal(renderer.screen.queryByRole("listitem", { name: /recorded-runtime/u }), null);
 
     // More than 64 forward pages cannot accumulate an unbounded back stack.
-    const restart = library.actions["library.refresh"]();
+    const restart = awaited("library.refresh")();
     const restartRequest = requests[requests.length - 1];
     assert.ok(restartRequest);
     restartRequest.resolve(page("bounded-navigation", "more"));
     await restart;
     for (let index = 0; index < 66; index++) {
-      const pending = library.actions["library.next"]();
+      const pending = awaited("library.next")();
       const request: (typeof requests)[number] | undefined = requests[requests.length - 1];
       assert.ok(request);
       request.resolve(page(`navigation-${index}`, "more"));
       await pending;
     }
     for (let index = 0; index < 64; index++) {
-      const pending = library.actions["library.previous"]();
+      const pending = awaited("library.previous")();
       const request: (typeof requests)[number] | undefined = requests[requests.length - 1];
       assert.ok(request);
       request.resolve(page(`back-${index}`, "more"));
       await pending;
     }
     const boundedCount = requests.length;
-    await library.actions["library.previous"]();
+    await awaited("library.previous")();
     assert.equal(requests.length, boundedCount);
     await idle();
 
@@ -656,14 +669,13 @@ void test("user browses recorded identity pages without replay or stale publicat
   }
 
   const missing = createRecordedSessionLibrary(context, undefined, () => {});
-  const unavailable = renderView(missing.source, {
+  const { renderer: unavailable, registry: missingRegistry } = renderViewSpied(missing.source, {
     viewport: { columns: 80, rows: 20 },
-    actions: missing.actions,
   });
   try {
     assert.equal(unavailable.native.acknowledgement.accepted, true);
     assert.match(unavailable.screen.captureText(), /unavailable/u);
-    await missing.actions["library.refresh"]();
+    await mountedAction(missingRegistry, "library.refresh")();
     assert.equal(effects, 0);
   } finally {
     try {
@@ -674,7 +686,8 @@ void test("user browses recorded identity pages without replay or stale publicat
   }
 
   const disposal = createRecordedSessionLibrary(context, peer, () => {});
-  const pending = disposal.actions["library.refresh"]();
+  const disposalView = renderViewSpied(disposal.source, { viewport: { columns: 80, rows: 24 } });
+  const pending = mountedAction(disposalView.registry, "library.refresh")();
   const disposalRequest = requests.length - 1;
   try {
     disposal.dispose();
@@ -684,6 +697,7 @@ void test("user browses recorded identity pages without replay or stale publicat
     await pending;
     assert.equal(effects, 0);
   } finally {
+    disposalView.renderer.dispose();
     disposal.dispose();
   }
 });
@@ -734,20 +748,8 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     },
   };
   const library = createRecordedSessionLibrary(context, peer, () => {});
-  const renderer = renderView(library.source, {
+  const { renderer, awaited } = renderDetached(library.source, {
     viewport: { columns: 80, rows: 24 },
-    actions: {
-      ...library.actions,
-      "library.refresh": () => {
-        void library.actions["library.refresh"]();
-      },
-      "library.next": () => {
-        void library.actions["library.next"]();
-      },
-      "library.previous": () => {
-        void library.actions["library.previous"]();
-      },
-    },
   });
   async function idle() {
     await renderer.user.idle();
@@ -844,7 +846,7 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     assert.equal(previews.length, 1);
     assert.deepEqual(previews[0]?.selected, identity("first"));
     assert.match(renderer.screen.captureText(), /Reading saved assistant reply/u);
-    library.actions["library.preview"]();
+    void awaited("library.preview")();
     assert.equal(previews.length, 1, "a pending preview cannot dispatch twice");
 
     await select("second");
@@ -1020,7 +1022,7 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
       },
     };
     const library = createRecordedSessionLibrary(context, peer, () => {});
-    const renderer = renderView(library.source, { viewport, actions: library.actions });
+    const renderer = renderView(library.source, { viewport });
     async function idle() {
       await renderer.user.idle();
       await library.source.whenIdle();
@@ -1138,12 +1140,11 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
     },
   };
   const legacy = createRecordedSessionLibrary(context, legacyPeer, () => {});
-  const legacyRenderer = renderView(legacy.source, {
+  const { renderer: legacyRenderer, registry: legacyRegistry } = renderViewSpied(legacy.source, {
     viewport: { columns: 60, rows: 18 },
-    actions: legacy.actions,
   });
   try {
-    await legacy.actions["library.refresh"]();
+    await mountedAction(legacyRegistry, "library.refresh")();
     await legacyRenderer.user.idle();
     await legacy.source.whenIdle();
     const selection = await legacyRenderer.user.clickTarget(
@@ -1199,16 +1200,15 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
     },
   };
   const library = createRecordedSessionLibrary(context, peer, () => closes++);
-  const renderer = renderView(library.source, {
+  const { renderer, registry } = renderViewSpied(library.source, {
     viewport: { columns: 80, rows: 24 },
-    actions: library.actions,
   });
   async function idle() {
     await renderer.user.idle();
     await library.source.whenIdle();
   }
   async function selectAndPreview() {
-    await library.actions["library.refresh"]();
+    await mountedAction(registry, "library.refresh")();
     await idle();
     const selection = await renderer.user.clickTarget(
       renderer.screen.getByRole("listitem", {
@@ -1262,14 +1262,14 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
     },
   };
   const reopened = createRecordedSessionLibrary(context, reopenedPeer, () => {});
-  const reopenedRenderer = renderView(reopened.source, {
-    viewport: { columns: 80, rows: 24 },
-    actions: reopened.actions,
-  });
+  const { renderer: reopenedRenderer, registry: reopenedRegistry } = renderViewSpied(
+    reopened.source,
+    { viewport: { columns: 80, rows: 24 } },
+  );
   try {
     assert.equal(reopenedRenderer.native.acknowledgement.accepted, true);
     assert.equal(reopenedRenderer.screen.captureText().includes("fresh explicit preview"), false);
-    await reopened.actions["library.refresh"]();
+    await mountedAction(reopenedRegistry, "library.refresh")();
     await reopenedRenderer.user.idle();
     await reopened.source.whenIdle();
     const selection = await reopenedRenderer.user.clickTarget(
@@ -1289,8 +1289,8 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
     await reopened.source.whenIdle();
     assert.match(reopenedRenderer.screen.captureText(), /fresh explicit preview/u);
     assert.equal(reopenedCalls, 1);
-    reopened.actions["library.preview"]();
-    reopened.actions["library.close"]();
+    void mountedAction(reopenedRegistry, "library.preview")();
+    void mountedAction(reopenedRegistry, "library.close")();
     await reopenedRenderer.user.idle();
     await reopened.source.whenIdle();
     assert.equal(reopenedCalls, 1, "close before the queued read dispatch prevents the peer call");
@@ -1312,12 +1312,12 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
     },
   };
   const disposal = createRecordedSessionLibrary(context, disposalPeer, () => {});
-  const disposalRenderer = renderView(disposal.source, {
-    viewport: { columns: 80, rows: 24 },
-    actions: disposal.actions,
-  });
+  const { renderer: disposalRenderer, registry: disposalRegistry } = renderViewSpied(
+    disposal.source,
+    { viewport: { columns: 80, rows: 24 } },
+  );
   try {
-    await disposal.actions["library.refresh"]();
+    await mountedAction(disposalRegistry, "library.refresh")();
     await disposalRenderer.user.idle();
     await disposal.source.whenIdle();
     const row = await disposalRenderer.user.clickTarget(
@@ -1399,10 +1399,7 @@ void test("Library explicitly opens canonical saved admission messages", async (
     },
     () => {},
   );
-  const renderer = renderView(library.source, {
-    viewport: { columns: 60, rows: 18 },
-    actions: library.actions,
-  });
+  const renderer = renderView(library.source, { viewport: { columns: 60, rows: 18 } });
   async function idle() {
     await renderer.user.idle();
     await library.source.whenIdle();
@@ -1508,10 +1505,7 @@ void test("Library filtered sessions return to their retained selection", async 
       },
       () => {},
     );
-    const renderer = renderView(library.source, {
-      viewport: { columns, rows: 24 },
-      actions: library.actions,
-    });
+    const renderer = renderView(library.source, { viewport: { columns, rows: 24 } });
     async function idle() {
       await new Promise<void>((resolve) => setImmediate(resolve));
       assert.ok((await renderer.user.idle()).ok);
@@ -1623,16 +1617,11 @@ void test("session library names pins and archives recorded sessions without rep
   interface MountedLibrary {
     readonly library: RecordedSessionLibrary;
     readonly renderer: ComponentTestRenderer<null>;
+    readonly registry: UIActionRegistry;
   }
   function mount(columns: number): MountedLibrary {
     const library = createRecordedSessionLibrary(context, peer, () => {}, state);
-    return {
-      library,
-      renderer: renderView(library.source, {
-        viewport: { columns, rows: 24 },
-        actions: library.actions,
-      }),
-    };
+    return { library, ...renderViewSpied(library.source, { viewport: { columns, rows: 24 } }) };
   }
   let mounted: MountedLibrary | undefined;
   async function click(role: "button" | "textbox" | "listitem", name: string) {
@@ -1735,6 +1724,7 @@ void test("session library names pins and archives recorded sessions without rep
       commandId: "library.metadata.save",
       inputRoute: "pointer",
     };
+    const staleSave = mountedAction(mounted.registry, "library.metadata.save");
     await journal.updateSessionMetadata(collection, target.identity, "0", {
       title: "Other editor",
       pinned: false,
@@ -1749,7 +1739,7 @@ void test("session library names pins and archives recorded sessions without rep
         mounted.renderer.screen.queryByRole("button", { name: "Use current revision" }) !== null,
       "conflict readback",
     );
-    await mounted.library.actions["library.metadata.save"](stale);
+    await dispatchRefused(() => staleSave(stale));
     assert.equal(writes, 0);
     assert.equal(
       (await journal.getSessionMetadata(collection, target.identity))?.title,

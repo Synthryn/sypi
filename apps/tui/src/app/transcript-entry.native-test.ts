@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import type { UIActionRegistry } from "@sytui/jsx";
+import { createElement } from "react";
+import {
+  dispatchRefused,
+  mountedAction,
+  renderNodeSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import {
   encodeRpcNotification,
@@ -144,24 +151,34 @@ function fixture(
       },
     },
   });
-  let renderer: ReturnType<typeof testRender>;
+  let renderer: ComponentTestRenderer;
+  let registry: UIActionRegistry;
   try {
-    renderer = testRender(workspace.source, {
+    ({ renderer, registry } = renderNodeSpied(createElement(workspace.Frame), {
       viewport: { columns: 120, rows: 40 },
       actions: workspace.actions,
-    });
+      keymap: workspace.keymap,
+    }));
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
   if (!renderer.native.acknowledgement.accepted) {
     renderer.dispose();
-    workspace.source.dispose();
+    workspace.dispose();
     assert.fail("native transcript workspace render was not accepted");
   }
   return {
     workspace,
     renderer,
+    registry,
+    /** The transcript commands the rendered controls own right now, retained for later use. */
+    retainTranscriptActions() {
+      return renderer.output.interaction.commandTargets
+        .map((target) => target.semanticCommandId)
+        .filter((id) => id.startsWith("transcript."))
+        .map((id) => [id, mountedAction(registry, id)] as const);
+    },
     sent,
     stops,
     decisions,
@@ -189,7 +206,7 @@ function fixture(
       try {
         assert.equal(renderer.dispose().ok, true);
       } finally {
-        workspace.source.dispose();
+        workspace.dispose();
       }
     },
   };
@@ -373,9 +390,7 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
       capture("profile-personal", "history-2"),
     ]) {
       await current.click("Earlier entries");
-      const stale = Object.entries(current.workspace.actions).filter(([id]) =>
-        id.startsWith("transcript."),
-      );
+      const stale = current.retainTranscriptActions();
       assert.deepEqual(stale.map(([id]) => id.replace(/\.\d+$/u, "")).toSorted(), [
         "transcript.earlier",
         "transcript.later",
@@ -385,8 +400,8 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
       await current.update(replacement);
       const before = current.text();
       for (const [id, action] of stale) {
-        assert.equal(current.workspace.actions[id], undefined);
-        await action();
+        assert.equal(current.registry.getHandler(id), undefined);
+        await dispatchRefused(action);
       }
       await current.idle();
       assert.equal(current.text(), before);
@@ -396,9 +411,7 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
       assert.match(current.text(), /Live/u);
     }
     await current.click("Earlier entries");
-    const stale = Object.entries(current.workspace.actions).filter(([id]) =>
-      id.startsWith("transcript."),
-    );
+    const stale = current.retainTranscriptActions();
     assert.deepEqual(stale.map(([id]) => id.replace(/\.\d+$/u, "")).toSorted(), [
       "transcript.earlier",
       "transcript.later",
@@ -410,8 +423,8 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
     await current.idle();
     const before = current.text();
     for (const [id, action] of stale) {
-      assert.equal(current.workspace.actions[id], undefined);
-      await action();
+      assert.equal(current.registry.getHandler(id), undefined);
+      await dispatchRefused(action);
     }
     await current.idle();
     assert.equal(current.text(), before);
