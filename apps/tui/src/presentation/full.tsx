@@ -1,6 +1,6 @@
 /** @jsxImportSource @sytui/react */
 
-import { Stack, Text } from "@sytui/react";
+import { Stack } from "@sytui/react";
 import { cx } from "sytui/ui";
 import {
   type AppearanceColorRole,
@@ -138,57 +138,29 @@ export function paletteForAppearance(
   return palette;
 }
 
+/** Top bar, the selected destination between the rails' edges, and the status footer. */
 export const renderFullPresentation: WorkspacePresentation = (frame) => {
   const palette = frame.palette ?? FULL_PALETTE;
   const { columns, rows } = frame.viewport;
-  const framed = columns >= 80 && rows >= 28;
-  const showBrand = columns >= 16 && rows >= 20;
-  const inset = framed && frame.palette?.spacing !== "compact" ? 1 : 0;
-  const canvasForeground = appearanceTextColor(palette.mist, palette.canvas, palette.contrast);
-  const brandForeground = (plain: string) =>
-    appearanceTextColor(plain, palette.canvas, palette.contrast);
   return (
     <Stack
       className={cx("col", "grow", "min-h-0", "overflow-clip", "bg-canvas")}
       direction="column"
-      style={{ paint: { background: palette.canvas, foreground: canvasForeground } }}
+      style={{
+        paint: {
+          background: palette.canvas,
+          foreground: appearanceTextColor(palette.mist, palette.canvas, palette.contrast),
+        },
+      }}
     >
-      {showBrand ? (
-        <Stack className={cx("row", "gap-1", "items-center", "px-1")} direction="row">
-          <Text
-            className="bold"
-            text={palette.textDisplay === "ascii" ? "*" : "◆"}
-            style={{ paint: { foreground: brandForeground(palette.coral) } }}
-          />
-          <Text
-            className="bold"
-            text="SyPi"
-            style={{ paint: { foreground: brandForeground(palette.mist) } }}
-          />
-          {columns >= 32 ? (
-            <Text
-              text="Workspace"
-              style={{ paint: { foreground: brandForeground(palette.muted) } }}
-            />
-          ) : null}
-        </Stack>
-      ) : null}
-      <Stack
-        className={cx("row", framed ? "px-1" : undefined)}
-        direction="row"
-        style={{ paint: { foreground: canvasForeground } }}
-      >
-        {frame.renderToolbar("full")}
-      </Stack>
-      <Stack
-        className={cx("col", "grow", "overflow-clip", inset ? "p-1" : undefined)}
-        direction="column"
-      >
+      {frame.renderToolbar("full", "navigation")}
+      <Stack className={cx("col", "grow", "overflow-clip")} direction="column">
         {frame.renderContent({
-          columns: Math.max(1, columns - inset * 2),
-          rows: Math.max(1, rows - (frame.toolbarRows ?? 4) - (showBrand ? 1 : 0) - inset * 2),
+          columns: Math.max(1, columns),
+          rows: Math.max(1, rows - (frame.toolbarRows ?? 4)),
         })}
       </Stack>
+      {frame.renderToolbar("full", "priority")}
     </Stack>
   );
 };

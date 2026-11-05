@@ -257,6 +257,12 @@ export function createContextView(options: {
       reconcile();
       return state ? contextUsage(state) : "Context unknown · limit unknown";
     },
+    /** Whole-number context fill from the last trusted readback; `undefined` while unknown. */
+    percent(): number | undefined {
+      reconcile();
+      const ratio = state?.capacity.ratio;
+      return ratio === null || ratio === undefined ? undefined : Math.round(ratio * 100);
+    },
     dispose() {
       disposed = true;
       generation++;
