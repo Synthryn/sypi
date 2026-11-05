@@ -3844,6 +3844,7 @@ export function createProfileEditor(
             ) : (
               <Text text={`Appearance: ${theme}`} />
             )}
+            {shell && shellSection === "privacy" ? grantsButton : null}
             {!shell || shellSection === "privacy" ? (
               <Button
                 label="Context settings"
@@ -4026,7 +4027,6 @@ export function createProfileEditor(
                 {shell && shellSection === "layout" ? layoutShell : null}
                 {shell && shellSection === "models" ? modelsButton : null}
                 {shell && shellSection === "tools" ? mcpButton : null}
-                {shell && shellSection === "privacy" ? grantsButton : null}
                 {shell && shellSection === "keybindings" ? (
                   <Text text="Key bindings are fixed in this build; there is nothing to edit here yet." />
                 ) : null}
@@ -6631,6 +6631,10 @@ export function createProfileEditor(
           if (
             !input ||
             input.commandId !== key ||
+            // A pointer input from a control of an earlier dialog generation names a different id.
+            (input.inputRoute === "pointer" &&
+              (key === "profile.search.close" || key === "profile.search.show") &&
+              input.nodeId !== profileActionId(`${key}.${settingsSearchGeneration}`)) ||
             (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
             scope !== profileOriginScope ||
             generation !==

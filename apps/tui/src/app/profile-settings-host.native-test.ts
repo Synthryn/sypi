@@ -304,6 +304,12 @@ function fixture(
     await pending;
     await renderer.user.idle();
   }
+  /** Opens a settings nav section; by command id because the topbar also has a "Profiles" button. */
+  async function section(id: string) {
+    await activate(`profile.shell.nav.${id}`);
+    await pending;
+    await renderer.user.idle();
+  }
   async function resize(columns: number) {
     assert.ok((await renderer.user.resize({ columns, rows: 60 })).ok);
     await renderer.user.idle();
@@ -328,6 +334,7 @@ function fixture(
     activate,
     staleOf,
     click,
+    section,
     resize,
   };
 }
@@ -341,6 +348,7 @@ void test(
     assert.equal(f.renderer.native.acknowledgement.accepted, true);
     await f.click("Profiles");
     await f.click("Dark appearance", "switch");
+    await f.section("profiles");
     const draftA = structuredClone(f.catalog.getDraft("settings-host", "work"));
     f.held.add("profile.save");
     await f.click("Save ALL profile changes");
@@ -369,6 +377,7 @@ void test(
     assert.deepEqual(f.saves, []);
     assert.deepEqual(f.deletes, []);
     assert.equal(f.renderer.screen.queryByRole("dialog", { name: "Delete profile" }), null);
+    await f.section("appearance");
     await f.click("Dark appearance", "switch");
     await f.click("Save ALL profile changes");
     assert.deepEqual(f.saves, ["other"]);
@@ -379,6 +388,7 @@ void test(
     );
     // Saving completes the draft; reopen the editor before deleting.
     await f.click("Open profile editor");
+    await f.section("profiles");
     await f.click("Delete profile");
     await f.current("profile.delete.confirm", confirmA);
     await f.renderer.user.idle();
@@ -412,7 +422,10 @@ void test(
         { direction: "column" },
         frame.renderToolbar("full"),
         frame.viewport.columns >= 100
-          ? frame.renderContent(frame.viewport)
+          ? frame.renderContent({
+              ...frame.viewport,
+              rows: frame.viewport.rows - frame.toolbarRows,
+            })
           : createElement(Text<{ text: string }>, { text: "Content hidden" }),
       );
     });
@@ -932,6 +945,7 @@ void test("workspace grants child revokes current grants and fences replacement 
   });
   await f.renderer.user.idle();
   await f.click("Profiles");
+  await f.section("privacy");
   await f.click("Permissions → Grants");
   await f.click("Revoke grant");
   assert.deepEqual(revoked, ["grant"]);
@@ -989,6 +1003,7 @@ void test("starter risk and effective grants remain visible before use", async (
   });
   await f.renderer.user.idle();
   await f.click("Profiles");
+  await f.section("profiles");
   await f.click("Create General starter");
   assert.deepEqual(starters, ["General"]);
   assert.equal(confirms, 0);

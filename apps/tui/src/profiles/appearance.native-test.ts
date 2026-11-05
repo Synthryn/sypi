@@ -259,9 +259,25 @@ function createProfileLoadReadiness(peer: RemoteProfilePeerWithTransfer) {
 function assertProfilePalette(
   renderer: ReturnType<typeof testRender>,
   theme: "light" | "dark",
-  selectedNavigation = "Profiles",
+  selectedNavigation: string | null = "Profiles",
 ): void {
   const palette = theme === "light" ? LIGHT_PALETTE : FULL_PALETTE;
+  if (selectedNavigation === null) {
+    // Minimal has no top bar to carry a selected control; the canvas itself shows the palette.
+    const other = theme === "light" ? FULL_PALETTE : LIGHT_PALETTE;
+    const own = [palette.canvas, palette.canvasMinimal];
+    const canvases = renderer.frame.styles.map(({ background }) => background);
+    assert.ok(
+      canvases.some((background) => own.includes(background)),
+      `the ${theme} canvas is painted`,
+    );
+    assert.equal(
+      canvases.some((background) => [other.canvas, other.canvasMinimal].includes(background)),
+      false,
+      `the ${theme} frame has no other canvas`,
+    );
+    return;
+  }
   const selectedButton = renderer.screen.getByRole("button", { name: selectedNavigation });
   const selectedBounds = selectedButton.node?.bounds;
   assert.ok(selectedBounds, `the selected ${selectedNavigation} navigation control is visible`);
@@ -311,6 +327,8 @@ function createAppearanceFixture() {
     return readiness;
   }
 
+  // Minimal has no top bar, so no Profiles control is selected.
+  let navigation: string | null = "Profiles";
   async function start(
     presentation: "full" | "minimal",
     holdProfileOpen = false,
@@ -320,6 +338,7 @@ function createAppearanceFixture() {
       request: ReturnType<RemoteProfilePeerWithTransfer["discardProfileEditor"]>,
     ) => void,
   ) {
+    navigation = presentation === "minimal" ? null : "Profiles";
     application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
     const rawConnection = await connectPrivateLocalService({
       socketPath: application.socketPath,
@@ -414,7 +433,7 @@ function createAppearanceFixture() {
     await profileReadiness.waitForProfileDraft(initialProfileId);
     assert.ok((await renderer.user.idle()).ok);
     await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
-    assertProfilePalette(renderer, theme);
+    assertProfilePalette(renderer, theme, navigation);
   }
 
   async function toggleTheme(theme: "light" | "dark"): Promise<void> {
@@ -427,7 +446,7 @@ function createAppearanceFixture() {
     assert.ok(action.value.pointer?.activated);
     await renderer.user.idle();
     await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
-    assertProfilePalette(renderer, theme);
+    assertProfilePalette(renderer, theme, navigation);
   }
 
   async function selectProfile(profileId: string, name: string, theme: "light" | "dark") {
@@ -467,7 +486,7 @@ function createAppearanceFixture() {
     await renderer.user.idle();
     await renderer.screen.waitForText(new RegExp(`Profile: ${name}`, "u"));
     await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
-    assertProfilePalette(renderer, theme);
+    assertProfilePalette(renderer, theme, navigation);
   }
 
   async function createProfile(name: string): Promise<string> {
@@ -933,12 +952,12 @@ void test(
       await renderer.screen.waitForText(/Appearance: (light|dark)/u);
       const initialTheme = /Appearance: (light|dark)/u.exec(renderer.screen.captureText())?.[1];
       assert.ok(initialTheme === "light" || initialTheme === "dark");
-      assertProfilePalette(renderer, initialTheme);
+      assertProfilePalette(renderer, initialTheme, null);
       await selectProfile(dayId, "Day", "dark");
       assert.equal((await renderer.user.resize({ columns: 40, rows: 24 })).ok, true);
       assert.ok((await renderer.user.idle()).ok);
       await renderer.screen.waitForText(/Appearance: dark/u);
-      assertProfilePalette(renderer, "dark");
+      assertProfilePalette(renderer, "dark", null);
 
       f.setStep("preview light and discard back to persisted dark appearance");
       await toggleTheme("light");
@@ -1038,7 +1057,7 @@ void test(
         null,
       );
       assert.equal(peer.getProfileEditorState(dayId)?.guard, null);
-      assertProfilePalette(renderer, "dark", "Session");
+      assertProfilePalette(renderer, "dark", null);
       assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "dark");
       assert.equal(peer.hasUnsavedChanges(dayId), false);
     });

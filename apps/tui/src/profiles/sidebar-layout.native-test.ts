@@ -1180,3 +1180,49 @@ void test("sidebar reset recovers saved inputs without losing original instructi
     }
   }
 });
+
+void test("a rail command dispatched after leaving the Settings Layout page is refused", async () => {
+  // The reference Settings shell needs 100 columns and 42 rows.
+  const f = fixture(undefined, { columns: 120, rows: 48 } as unknown as (typeof viewports)[0]);
+  const rails = () => {
+    const sidebar = f.peer.getProfileEditorState?.("layout")?.sidebar;
+    assert.ok(sidebar?.status === "ready");
+    return structuredClone(sidebar.value?.rails);
+  };
+  try {
+    await f.renderer.user.idle();
+    const open = async (name: string) => {
+      assert.ok(
+        (await f.renderer.user.clickTarget(f.renderer.screen.getByRole("button", { name }))).ok,
+      );
+      await f.renderer.user.idle();
+    };
+    await open("Layout");
+    await f.waitForEditor(
+      () => f.mounted("profile.sidebar.rail.left.wider"),
+      "Layout page rail controls ready",
+    );
+    await open("Wider left rail");
+    const widened = rails();
+    assert.equal(widened?.left.width, RAIL_DEFAULT_WIDTH.left + 1);
+    const key = [...f.delivered.keys()].find((id) =>
+      id.includes("profile.sidebar.rail.left.wider"),
+    );
+    assert.ok(key, "the Layout page delivered a rail command");
+    const stale = f.delivered.get(key);
+    assert.ok(stale);
+    await open("Appearance");
+    assert.equal(f.renderer.screen.queryByRole("button", { name: "Wider left rail" }), null);
+    await dispatchRefused(
+      () => stale.action(stale.input),
+      () => [rails(), f.catalog.hasUnsavedChanges("editor", "layout")],
+    );
+    assert.deepEqual(rails(), widened);
+    assert.equal(
+      f.catalog.resolve("observer", "layout").sections.appearance.values["contrast"],
+      "high",
+    );
+  } finally {
+    f.dispose();
+  }
+});

@@ -367,15 +367,30 @@ function fixture(mode: "full" | "minimal", configured = true) {
     assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
     await idle();
   }
+  // Minimal has no Search button; Ctrl+P opens the palette.
+  async function openSearch(keyboard = false) {
+    if (mode === "minimal") {
+      assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+      await idle();
+    } else if (keyboard) await enter("button", "Search");
+    else await click("button", "Search");
+  }
+  // Minimal has no Profiles button; the palette command is the entry.
+  async function openProfiles() {
+    if (mode === "minimal") {
+      await workspace.actions["workspace.profiles"]?.();
+      await idle();
+    } else await click("button", "Profiles");
+  }
   async function searchCommands() {
-    await click("button", "Search");
+    await openSearch();
     await click("textbox", "Scoped search");
     assert.ok((await renderer.user.fill("@commands Model destinations")).ok);
     await idle();
   }
   async function open(keyboard = false) {
     if (keyboard) {
-      await enter("button", "Search");
+      await openSearch(true);
       await focus("textbox", "Scoped search");
       assert.ok((await renderer.user.fill("@commands Model destinations")).ok);
       await idle();
@@ -419,6 +434,7 @@ function fixture(mode: "full" | "minimal", configured = true) {
     click,
     pressUnavailable,
     openProfilesSection,
+    openProfiles,
     focus,
     enter,
     open,
@@ -478,10 +494,11 @@ void test("workspace model browser preserves active work and destination drafts"
       assert.match(renderer.screen.captureText(), /Escape closes this browser/u);
       assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
       await current.idle();
-      assert.equal(
-        renderer.screen.queryFocused(),
-        renderer.screen.getByRole("button", { name: "Search" }).nodeId,
-      );
+      if (!keyboard)
+        assert.equal(
+          renderer.screen.queryFocused(),
+          renderer.screen.getByRole("button", { name: "Search" }).nodeId,
+        );
       assert.equal(
         current.stops.length,
         0,
@@ -491,7 +508,7 @@ void test("workspace model browser preserves active work and destination drafts"
         renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
         "unsent destination draft",
       );
-      await current.click("button", "Profiles");
+      await current.openProfiles();
       await current.click("button", "Close editor");
       const beforeReopen = current.rpc.length;
       await current.open(keyboard);
@@ -552,10 +569,11 @@ void test("workspace model browser preserves active work and destination drafts"
         }),
       );
       await activate("Close");
-      assert.equal(
-        renderer.screen.queryFocused(),
-        renderer.screen.getByRole("button", { name: "Search" }).nodeId,
-      );
+      if (!keyboard)
+        assert.equal(
+          renderer.screen.queryFocused(),
+          renderer.screen.getByRole("button", { name: "Search" }).nodeId,
+        );
       current.release();
       await current.idle();
       assert.equal(
@@ -564,7 +582,7 @@ void test("workspace model browser preserves active work and destination drafts"
       );
       assert.match(renderer.screen.captureText(), /Retained model transcript/u);
       assert.match(renderer.screen.captureText(), /Admitted task continued/u);
-      await current.click("button", "Profiles");
+      await current.openProfiles();
       await current.click("button", "Save ALL profile changes");
       assert.deepEqual(current.publications, ["save:work"]);
       assert.equal(
@@ -594,7 +612,7 @@ void test("workspace model browser fences stale context and holds uncertain draf
     await current.click("button", "Use destination in draft");
     const heldSelection = current.selectionRequest();
     await current.click("button", "Close");
-    await current.click("button", "Profiles");
+    await current.openProfiles();
     await current.openProfilesSection();
     assert.match(renderer.screen.captureText(), /Destination update pending/u);
     await current.pressUnavailable("button", "Save ALL profile changes");
@@ -644,7 +662,7 @@ void test("workspace model browser fences stale context and holds uncertain draf
     await current.click("button", "Read back draft");
     assert.ok(renderer.screen.queryByText(/Draft read back/u));
     await current.click("button", "Close");
-    await current.click("button", "Profiles");
+    await current.openProfiles();
     await current.click("button", "Save ALL profile changes");
     await current.click("button", "Open profile editor");
     await current.click("textbox", "New profile name");
