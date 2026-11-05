@@ -363,7 +363,7 @@ function registeredGrantRoute(renderer: TestRenderer, nodeId: string): string {
   const targets = renderer.output.interaction.commandTargets.filter(
     (target) =>
       target.nodeId.toString() === nodeId &&
-      target.semanticCommandId === "command-approval.grant.revoke",
+      target.semanticCommandId.startsWith(`${GRANT_REVOKE}.`),
   );
   assert.equal(targets.length, 1, "grant must have one registered public command target");
   assert.ok(targets[0]);
@@ -1100,7 +1100,7 @@ void test("command approval decisions remain reachable in a tiny allocated paren
       },
     ]);
     assert.equal(decisions.length, 1, "one centered pointer activation submits once");
-    assert.equal(tap.calls.length, 1);
+    assert.equal(tap.calls.filter(({ key }) => key === "command-approval.approve").length, 1);
     const decisionContext = tap.context("command-approval.approve");
     assert.equal(decisionContext.inputRoute, "pointer");
     assert.equal(baseCommandId(decisionContext.commandId), "command-approval.approve");

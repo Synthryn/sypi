@@ -5,7 +5,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { mountedAction, renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import {
+  baseCommandId,
+  mountedAction,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { openPrivateProfileCatalog } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import type { SectionSchemas } from "../../../../packages/runtime/src/profiles/resolve.ts";
@@ -195,7 +199,7 @@ void test(
       const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
       assert.ok(result.ok);
       assert.ok(commands[name]);
-      assert.equal(result.value.command?.commandId, commands[name]);
+      assert.equal(baseCommandId(result.value.command?.commandId), commands[name]);
       assert.equal(result.value.pointer?.activated, true);
       await pendingAction;
       await idle();

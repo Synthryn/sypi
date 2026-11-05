@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
-import { UIActionRegistry, type UIActionHandler } from "@sytui/jsx";
+import { UIActionRegistry } from "@sytui/jsx";
 import { createRoot } from "@sytui/react";
 import { createElement } from "react";
 import type { UIActionContext } from "sytui";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { dispatchRefused } from "../../../../tests/helpers/action-spy.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
@@ -72,20 +73,6 @@ function capture(profileId = "work") {
     ),
   };
   return { snapshot, frame };
-}
-
-class ReplaceableActionRegistry extends UIActionRegistry {
-  readonly #replacements: ReadonlyMap<string, UIActionHandler>;
-
-  constructor(replacements: ReadonlyMap<string, UIActionHandler>) {
-    super();
-    this.#replacements = replacements;
-  }
-
-  override getHandler(commandId: string): UIActionHandler | undefined {
-    const mounted = super.getHandler(commandId);
-    return mounted && (this.#replacements.get(commandId) ?? mounted);
-  }
 }
 
 function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcutOptions = {}) {
@@ -192,8 +179,7 @@ function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcut
       },
     },
   });
-  const replacements = new Map<string, UIActionHandler>();
-  const registry = new ReplaceableActionRegistry(replacements);
+  const registry = new UIActionRegistry();
   const root = createRoot({ actions: workspace.actions, actionRegistry: registry });
   root.render(createElement(workspace.Frame));
   let renderer: ReturnType<typeof testRender>;
@@ -234,7 +220,7 @@ function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcut
       gesture: "activate",
       button: "primary",
     };
-    return () => action(input);
+    return () => dispatchRefused(() => action(input));
   };
   return {
     workspace,
@@ -249,8 +235,6 @@ function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcut
     click,
     query,
     retainResult,
-    registry,
-    replacements,
     dispose() {
       try {
         assert.equal(renderer.dispose().ok, true);
@@ -323,14 +307,14 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
     await current.click("button", "@commands");
     await current.query("workspace.profiles");
     const replaced = current.retainResult();
-    const navigateProfiles = current.registry.getHandler("workspace.profiles");
+    const navigateProfiles = workspace.actions["workspace.profiles"];
     assert.ok(navigateProfiles);
-    current.replacements.set("workspace.profiles", () => {
+    workspace.actions["workspace.profiles"] = () => {
       throw new Error("Search must not invoke a replacement navigation handler");
-    });
+    };
     await replaced();
     assert.equal(renderer.screen.queryByRole("textbox", { name: "Profile name" }), null);
-    current.replacements.delete("workspace.profiles");
+    workspace.actions["workspace.profiles"] = navigateProfiles;
     await current.click("button", "@commands");
     await current.query("workspace.profiles");
     assert.equal(renderer.screen.queryByRole("listitem", { name: "Stop" }), null);

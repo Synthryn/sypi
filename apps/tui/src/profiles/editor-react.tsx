@@ -42,7 +42,7 @@ import {
   type ButtonProps,
 } from "sytui/ui";
 import { createReactView, type TaskControls } from "../presentation/react-bridge.tsx";
-import { OwnActions, isDirectInput } from "../presentation/owned-actions.tsx";
+import { OwnActions, boundCommand, isDirectInput } from "../presentation/owned-actions.tsx";
 import type {
   ProfileDraftAuthReferencesDetachResult,
   ProfileDraftAuthReferencesFollowResult,
@@ -1866,8 +1866,17 @@ export function createProfileEditor(
       (!deletePromptOpen || deletePromptCommand)
     );
   }
+  /** The skills commands of one visibility lifetime: a replaced lifetime releases the old id. */
+  function skillsCommand(commandId: string): string {
+    return boundCommand(commandId, skillsVisibilityGeneration);
+  }
   /** A command the editor owns while a control that offers it is rendered. */
-  function resolveEditorAction(commandId: string) {
+  function resolveEditorAction(boundId: string) {
+    const suffix = boundCommand("", skillsVisibilityGeneration);
+    const commandId =
+      boundId.startsWith("profile.skills.") && boundId.endsWith(suffix)
+        ? boundId.slice(0, -suffix.length)
+        : boundId;
     if (Object.hasOwn(settingsActions, commandId))
       return profileCommandAllowed(commandId) ? actions[commandId] : undefined;
     // A saved-profile row owns the command id the host peer assigned to its profile.
@@ -4372,7 +4381,7 @@ export function createProfileEditor(
                   <Stack direction="row" gap={1}>
                     <Button
                       label="Follow Skills source"
-                      commandId="profile.skills.follow"
+                      commandId={skillsCommand("profile.skills.follow")}
                       id={profileActionId("profile.skills.follow")}
                       disabled={!canWrite || saving || !peer.setSkillsFollowSource}
                       {...compactButtonProps("Follow")}
@@ -4381,7 +4390,7 @@ export function createProfileEditor(
                     </Button>
                     <Button
                       label="Freeze followed Skills"
-                      commandId="profile.skills.freeze"
+                      commandId={skillsCommand("profile.skills.freeze")}
                       id={profileActionId("profile.skills.freeze")}
                       disabled={
                         !canWrite ||
@@ -4396,7 +4405,7 @@ export function createProfileEditor(
                     </Button>
                     <Button
                       label="Detach Skills source"
-                      commandId="profile.skills.detach"
+                      commandId={skillsCommand("profile.skills.detach")}
                       id={profileActionId("profile.skills.detach")}
                       disabled={!canWrite || saving || !peer.detachSkillsSource}
                       {...compactButtonProps("Detach")}
@@ -4405,7 +4414,7 @@ export function createProfileEditor(
                     </Button>
                     <Button
                       label="Clear local Skills selection"
-                      commandId="profile.skills.clear"
+                      commandId={skillsCommand("profile.skills.clear")}
                       id={profileActionId("profile.skills.clear")}
                       disabled={!canWrite || saving || !peer.clearSkillsSelection}
                       {...compactButtonProps("Inherit")}

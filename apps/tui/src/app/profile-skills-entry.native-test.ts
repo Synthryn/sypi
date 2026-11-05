@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { UIActionContext } from "sytui";
 import { createElement } from "react";
-import { renderNode } from "../../../../tests/helpers/react-view.ts";
+import {
+  baseCommandId,
+  dispatchRefused,
+  liveCommandId,
+  mountNode,
+} from "../../../../tests/helpers/action-spy.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
@@ -128,22 +133,22 @@ void test(
     let restoreHeld: (() => void) | undefined;
     let actionEntered: (() => void) | undefined;
     let observeHeldClick: (() => Promise<void>) | undefined;
-    const rendererActions = new Proxy(workspace.actions, {
-      get(target, commandId: string | symbol) {
-        const action = Reflect.get(target, commandId);
-        if (typeof action !== "function") return action;
-        return (input?: UIActionContext) => {
-          trustedInput = input;
-          pendingAction = Promise.resolve(Reflect.apply(action, target, [input]));
-          if (commandId === "profile.skills.follow") actionEntered?.();
-          return pendingAction;
-        };
+    const { renderer, registry } = mountNode(
+      createElement(workspace.Frame),
+      { viewport: { columns: 120, rows: 100 }, actions: workspace.actions },
+      (commandId, action) => (input) => {
+        trustedInput = input;
+        pendingAction = Promise.resolve(action(input));
+        if (baseCommandId(commandId) === "profile.skills.follow") actionEntered?.();
+        return pendingAction;
       },
-    });
-    const renderer = renderNode(createElement(workspace.Frame), {
-      viewport: { columns: 120, rows: 100 },
-      actions: rendererActions,
-    });
+    );
+    // The handler a mounted control owns right now, kept to be redelivered after it is gone.
+    const grab = (baseId: string) => {
+      const handler = registry.getHandler(liveCommandId(registry, baseId));
+      if (!handler) throw new Error(`no mounted handler for ${baseId}`);
+      return handler;
+    };
     async function joinHeldWork(): Promise<void> {
       const results = await Promise.allSettled([heldMutation, pendingAction, observeHeldClick?.()]);
       for (const result of results) {
@@ -184,7 +189,7 @@ void test(
         "Discard ALL profile changes and close": "profile.close.discard",
       };
       if (commands[name]) {
-        assert.equal(result.value.command?.commandId, commands[name], evidence);
+        assert.equal(baseCommandId(result.value.command?.commandId), commands[name], evidence);
         assert.equal(result.value.pointer?.activated, true, evidence);
       }
       await pendingAction;
@@ -247,18 +252,22 @@ void test(
     assert.equal(sourceKind(), "none");
 
     if (!trustedInput) throw new Error("native input context unavailable");
-    const followInput = { ...trustedInput, commandId: "profile.skills.follow" };
+    const followInput = {
+      ...trustedInput,
+      commandId: liveCommandId(registry, "profile.skills.follow"),
+    };
     await fill("Skills follow source ID", "parent");
-    const stale = workspace.actions["profile.skills.follow"];
-    if (!stale) throw new Error("workspace Skills forwarding unavailable");
-    await stale();
-    await stale({ ...followInput, commandId: "profile.skills.detach" });
+    const stale = grab("profile.skills.follow");
+    await dispatchRefused(() => stale({ ...followInput, inputRoute: "programmatic" }));
+    await dispatchRefused(() =>
+      stale({ ...followInput, commandId: liveCommandId(registry, "profile.skills.detach") }),
+    );
     assert.equal(sourceKind(), "none", "missing or wrong command context cannot mutate");
     await click("Session");
-    await stale(followInput);
+    await dispatchRefused(() => stale(followInput));
     assert.equal(sourceKind(), "none", "hidden editor cannot mutate");
     await click("Profiles");
-    await stale(followInput);
+    await dispatchRefused(() => stale(followInput));
     assert.equal(sourceKind(), "none", "old visibility lifetime cannot mutate after reopening");
     await fill("Skills follow source ID", "parent");
     await click("Follow Skills source");
@@ -266,26 +275,20 @@ void test(
 
     await click("Detach Skills source");
     await fill("Skills follow source ID", "parent");
-    const beforeOverlay = workspace.actions["profile.skills.follow"];
-    if (!beforeOverlay) throw new Error("overlay forwarding unavailable");
+    const beforeOverlay = grab("profile.skills.follow");
     await click("Search");
     assert.ok(renderer.screen.getByRole("dialog", { name: "Global search" }));
-    await beforeOverlay(followInput);
+    await dispatchRefused(() => beforeOverlay(followInput));
     assert.equal(sourceKind(), "none", "overlay hides the editor");
-    await workspace.actions["global-search.close"]?.({
-      ...followInput,
-      commandId: "global-search.close",
-    });
-    await idle();
+    await click("Close search");
     assert.ok(!renderer.screen.queryByRole("dialog", { name: "Global search" }));
-    await beforeOverlay(followInput);
+    await dispatchRefused(() => beforeOverlay(followInput));
     assert.equal(sourceKind(), "none", "closing an overlay cannot revive its cached handler");
     await click("Follow Skills source");
     assert.equal(sourceKind(), "follow", "fresh native handler works after overlay closure");
     await click("Detach Skills source");
     await fill("Skills follow source ID", "parent");
-    const beforeClose = workspace.actions["profile.skills.follow"];
-    if (!beforeClose) throw new Error("current forwarding unavailable");
+    const beforeClose = grab("profile.skills.follow");
     await click("Close editor");
     await click("Discard ALL profile changes and close");
     await renderer.screen.waitFor(
@@ -300,7 +303,7 @@ void test(
       },
       { attempts: 20 },
     );
-    await beforeClose(followInput);
+    await dispatchRefused(() => beforeClose(followInput));
     assert.equal(sourceKind(), "none", "closed editor cannot mutate");
     await click("Profiles");
     await renderer.screen.waitFor(
@@ -316,7 +319,7 @@ void test(
       { attempts: 20 },
     );
     await fill("Skills follow source ID", "parent");
-    await beforeClose(followInput);
+    await dispatchRefused(() => beforeClose(followInput));
     assert.equal(
       sourceKind(),
       "none",
@@ -366,7 +369,7 @@ void test(
       const outcome = await waitingClick;
       if ("cause" in outcome) throw outcome.cause;
       assert.ok(outcome.result.ok);
-      assert.equal(outcome.result.value.command?.commandId, "profile.skills.follow");
+      assert.equal(baseCommandId(outcome.result.value.command?.commandId), "profile.skills.follow");
       assert.equal(outcome.result.value.pointer?.activated, true);
     };
     try {
@@ -457,7 +460,7 @@ void test(
       const outcome = await lateClick;
       if ("cause" in outcome) throw outcome.cause;
       assert.ok(outcome.result.ok);
-      assert.equal(outcome.result.value.command?.commandId, "profile.skills.follow");
+      assert.equal(baseCommandId(outcome.result.value.command?.commandId), "profile.skills.follow");
       assert.equal(outcome.result.value.pointer?.activated, true);
     };
     try {
@@ -492,20 +495,19 @@ void test(
     await idle();
     await click("Detach Skills source");
     await fill("Skills follow source ID", "parent");
-    const wrongProfile = workspace.actions["profile.skills.follow"];
-    if (!wrongProfile) throw new Error("current forwarding unavailable");
+    const wrongProfile = grab("profile.skills.follow");
     workspace.updateSnapshot(
       { ...snapshot, profile: { id: "parent", label: "Parent" } },
       frame,
       undefined,
       undefined,
     );
-    await wrongProfile(followInput);
+    await dispatchRefused(() => wrongProfile(followInput));
     assert.equal(sourceKind(), "none", "changed runtime profile cannot reuse old input");
     workspace.updateSnapshot(snapshot, frame, undefined, undefined);
     await Promise.resolve(workspace.actions["workspace.profiles"]?.());
     await idle();
-    await wrongProfile(followInput);
+    await dispatchRefused(() => wrongProfile(followInput));
     assert.equal(
       sourceKind(),
       "none",
@@ -513,11 +515,11 @@ void test(
     );
     await click("Follow Skills source");
     assert.equal(sourceKind(), "follow");
+    const detach = grab("profile.skills.detach");
     workspace.dispose();
-    await workspace.actions["profile.skills.detach"]?.({
-      ...followInput,
-      commandId: "profile.skills.detach",
-    });
+    await dispatchRefused(() =>
+      detach({ ...followInput, commandId: liveCommandId(registry, "profile.skills.detach") }),
+    );
     assert.equal(sourceKind(), "follow", "disposed workspace cannot mutate");
   },
 );

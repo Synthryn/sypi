@@ -7,6 +7,7 @@ import type { UIActionContext } from "sytui";
 import {
   baseCommandId,
   dispatchRefused,
+  liveCommandId,
   mountedAction,
   renderViewSpied,
 } from "../../../../tests/helpers/action-spy.ts";
@@ -178,6 +179,8 @@ void test("user browses reported model identifiers without changing admitted des
     return mountedAction(registry, name);
   }
   async function invokeAction(name: string) {
+    // While a draft is held the browser mounts no Use control: nothing can be invoked.
+    if (name === "models.use" && !registry.getHandler(liveCommandId(registry, name))) return;
     // A row is selected by its native control: an owned row action needs the activating input.
     if (name !== "models.binding.0") return getAction(name)();
     const row = renderer.screen.getByRole("listitem", {
