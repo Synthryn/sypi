@@ -415,7 +415,7 @@ void test("saved message reader fences stale owners and keeps pending controls r
     assert.doesNotMatch(renderer.screen.captureText(), /CLOSED-SECRET/u);
     reader.reopen();
     await idle();
-    assert.ok(staleLoad);
+    if (staleLoad === undefined) assert.fail("stale load context was not captured");
     const beforeStaleAction = requests.length;
     assert.ok(staleScene && staleHandler);
     await dispatchRefused(() => staleHandler?.(staleLoad));
