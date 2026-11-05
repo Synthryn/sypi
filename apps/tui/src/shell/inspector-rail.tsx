@@ -47,42 +47,48 @@ export function InspectorRail({
           {ascii ? ">>" : "»"}
         </Button>
       </Stack>
-      <Stack className="col px-1" direction="column" gap={0}>
-        <Stack className="row items-center" direction="row" gap={1}>
-          <Button
-            className="grow min-w-0"
-            commandId={INSPECTOR_COMMANDS.changes}
-            label={`${changesCollapsed ? "Expand" : "Collapse"} Changes`}
-            variant="ghost"
-            semantics={{
-              role: "button",
-              name: "Changes",
-              state: { expanded: !changesCollapsed },
-            }}
-            {...ONE_ROW_BUTTON}
-          >
-            {`${marker} Changes`}
-          </Button>
-          <Text
-            className="fg-muted"
-            text={`${changes.length} ${changes.length === 1 ? "file" : "files"}`}
-          />
-        </Stack>
-        {changesCollapsed ? null : changes.length === 0 ? (
-          <Text className="fg-muted px-1" text="No file changes yet" />
-        ) : (
-          changes.map((change) => (
-            <Stack key={change.path} className="row items-center px-1" direction="row" gap={1}>
-              <Stack className="row grow min-w-0" direction="row">
-                <Text className="truncate" text={change.path} />
+      <Stack className="col px-1" direction="column" gap={1}>
+        <Stack
+          className="col border border-border rounded-lg bg-surface px-1"
+          direction="column"
+          gap={0}
+        >
+          <Stack className="row items-center" direction="row" gap={1}>
+            <Button
+              className="grow min-w-0"
+              commandId={INSPECTOR_COMMANDS.changes}
+              label={`${changesCollapsed ? "Expand" : "Collapse"} Changes`}
+              variant="ghost"
+              semantics={{
+                role: "button",
+                name: "Changes",
+                state: { expanded: !changesCollapsed },
+              }}
+              {...ONE_ROW_BUTTON}
+            >
+              {`${marker} Changes`}
+            </Button>
+            <Text
+              className="fg-muted"
+              text={`${changes.length} ${changes.length === 1 ? "file" : "files"}`}
+            />
+          </Stack>
+          {changesCollapsed ? null : changes.length === 0 ? (
+            <Text className="fg-muted px-1" text="No file changes yet" />
+          ) : (
+            changes.map((change) => (
+              <Stack key={change.path} className="row items-center px-1" direction="row" gap={1}>
+                <Stack className="row grow min-w-0" direction="row">
+                  <Text className="truncate" text={change.path} />
+                </Stack>
+                <Text className="fg-success" text={`+${change.added}`} />
+                <Text className="fg-danger" text={`${ascii ? "-" : "−"}${change.removed}`} />
               </Stack>
-              <Text className="fg-success" text={`+${change.added}`} />
-              <Text className="fg-danger" text={`${ascii ? "-" : "−"}${change.removed}`} />
-            </Stack>
-          ))
-        )}
+            ))
+          )}
+        </Stack>
+        {children}
       </Stack>
-      {children}
     </Stack>
   );
 }

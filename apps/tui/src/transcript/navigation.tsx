@@ -25,7 +25,7 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
     if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
     return (
       <Stack direction="column" gap={0} className="col w-full overflow-clip">
-        <Stack direction="row" gap={1} className="row">
+        <Stack direction="row" gap={2} className="row items-center fg-muted">
           <Button
             label="Earlier entries"
             commandId={`transcript.earlier.${generation}`}

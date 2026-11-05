@@ -1,7 +1,6 @@
 /** @jsxImportSource @sytui/react */
 import { Button, Stack, Text, type UIActionHandler } from "@sytui/react";
-import type { UIActionBinding } from "sytui/ui";
-import { cx } from "sytui/ui";
+import { cx, type UIActionBinding } from "sytui/ui";
 import type { ReactElement } from "react";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
@@ -64,26 +63,19 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
     className: selected ? "bold rounded-none" : "rounded-none",
     style: {
       layout: ONE_ROW_BUTTON.style.layout,
-      paint: selected
-        ? { ...ink(palette.indigo, palette.raised), background: palette.raised }
-        : ink(palette.muted),
+      paint: selected ? ink(palette.indigo, palette.canvas) : ink(palette.muted),
     },
   });
   const marker = ascii ? ">" : "▸";
   const label = (text: string, selected: boolean) => (selected ? `${marker}${text}` : text);
   const bracket = (text: string) => (plan.brackets ? `[ ${text} ]` : text);
-  const profile = view.profileLabel.length > 14 ? `${view.profileLabel.slice(0, 13)}…` : view.profileLabel;
+  const profile =
+    view.profileLabel.length > 14 ? `${view.profileLabel.slice(0, 13)}…` : view.profileLabel;
   const chevron = ascii ? "v" : "▾";
   return (
     <Stack
       id={view.ids.keys}
-      className={cx(
-        "row",
-        "w-full",
-        "items-center",
-        "px-1",
-        plan.compact ? undefined : "border-b",
-      )}
+      className={cx("row", "w-full", "items-center", "px-1", plan.compact ? undefined : "border-b")}
       direction="row"
       gap={1}
       bindings={view.bindings}
@@ -116,7 +108,13 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
         </>
       ) : null}
       <Stack
-        className={cx("row", "grow", "min-w-0", "items-center", plan.compact ? undefined : "border rounded-md px-1")}
+        className={cx(
+          "row",
+          "grow",
+          "min-w-0",
+          "items-center",
+          plan.compact ? undefined : "border rounded-md px-1",
+        )}
         direction="row"
         gap={1}
         style={{ paint: { border: palette.border } }}
@@ -138,11 +136,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
         {label("Session", view.selected.session)}
       </Button>
       {plan.inspect && view.inspect ? (
-        <Button
-          label="Inspect"
-          commandId="workspace.inspect"
-          {...control(view.inspect.shown)}
-        >
+        <Button label="Inspect" commandId="workspace.inspect" {...control(view.inspect.shown)}>
           {bracket(label("Inspect", view.inspect.shown))}
         </Button>
       ) : null}

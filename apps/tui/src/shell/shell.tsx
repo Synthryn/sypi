@@ -400,7 +400,7 @@ export function createRuntimeClientShell(
     const firstPending = pending[0];
     // `Card` brings its own gap and padding, so the compact variants name theirs.
     const infoPanelClass = sidebarVisible
-      ? cx("col", "gap-1", "p-1", "rounded-lg", "bg-surface", "border-border", "shadow-md")
+      ? cx("col", "gap-0", "px-1", "py-0", "rounded-lg", "bg-surface", "border-border")
       : columns <= 40
         ? cx("col", "gap-0", "px-1", "py-0", "rounded-lg", "bg-surface", "border-border")
         : cx("col", "gap-0", "p-1", "rounded-lg", "bg-surface", "border-border", "shadow-md");
@@ -411,7 +411,7 @@ export function createRuntimeClientShell(
 
     const runtimePanel = (
       <Card
-        {...fullSurfaceStyle(palette.raised)}
+        {...fullSurfaceStyle(palette.surface)}
         className={infoPanelClass}
         label="runtime context"
       >
@@ -475,7 +475,7 @@ export function createRuntimeClientShell(
       </Dialog>
     );
     const approvalsPanel = (
-      <Card {...fullSurfaceStyle(palette.raised)} className={infoPanelClass} label="approvals">
+      <Card {...fullSurfaceStyle(palette.surface)} className={infoPanelClass} label="approvals">
         <Text {...textProps(palette.mist, "bold", undefined, "bold")} text="Approvals" />
         <Stack direction="row" gap={1} className="row items-center">
           <StatusIcon
@@ -543,7 +543,13 @@ export function createRuntimeClientShell(
               child.parent.identity.runtimeId === row.scope.identity.runtimeId,
           ),
       ) ?? [];
-    const queueHeight = current.queue
+    const queueShown =
+      current.queue !== undefined &&
+      (queueRows.length > 0 ||
+        current.queue.paused ||
+        Boolean(queueError) ||
+        current.queue.mode === "single-controller");
+    const queueHeight = queueShown
       ? Math.min(
           Math.max(rows <= 14 ? 1 : 3, Math.min(Math.floor(rows / 3), rows - 14)),
           4 + (columns >= 60 || queueExpanded ? queueRows.length * 3 : 0),
@@ -576,102 +582,103 @@ export function createRuntimeClientShell(
           )
         : 0);
     queueScroll = queueScroll.resize(queueContentRows, queueHeight);
-    const queuePanel = current.queue ? (
-      <Stack
-        direction="column"
-        gap={0}
-        style={{ layout: { height: { kind: "cells", value: queueHeight } } }}
-      >
-        <ScrollArea
-          label="queue items"
-          className="col grow min-h-0 min-w-0 w-full"
-          scrollbar={queueScroll}
-          scrollCommandId="queue.scroll"
+    const queuePanel =
+      current.queue && queueShown ? (
+        <Stack
+          direction="column"
+          gap={0}
+          style={{ layout: { height: { kind: "cells", value: queueHeight } } }}
         >
-          <Text
-            style={queueLine}
-            text={`Queue${current.queue.paused ? " PAUSED" : ""} · ${queueRows.length} items`}
-          />
-          <Text
-            style={queueLine}
-            text={`Global capacity: 1 provider turn${current.queue.mode === "single-controller" ? ` · single-controller: ${current.queue.controller}` : ""}`}
-          />
-          {current.queue.paused ? (
-            <Button
-              className="rounded-none"
+          <ScrollArea
+            label="queue items"
+            className="col grow min-h-0 min-w-0 w-full"
+            scrollbar={queueScroll}
+            scrollCommandId="queue.scroll"
+          >
+            <Text
               style={queueLine}
-              label="Resume queue"
-              commandId="queue.continue"
-              disabled={!mutateQueue || current.connection !== "connected"}
+              text={`Queue${current.queue.paused ? " PAUSED" : ""} · ${queueRows.length} items`}
             />
-          ) : null}
-          {columns < 60 ? (
-            <Button
-              className="rounded-none"
+            <Text
               style={queueLine}
-              label={queueExpanded ? "Collapse queue" : "Expand queue"}
-              commandId="queue.expand"
+              text={`Global capacity: 1 provider turn${current.queue.mode === "single-controller" ? ` · single-controller: ${current.queue.controller}` : ""}`}
             />
-          ) : null}
-          {queueError ? <Text style={queueLine} text={queueError} /> : null}
-          {queueRows.some((row) => row.state === "running") ? (
-            <Button
-              className="rounded-none"
-              style={queueLine}
-              label="Stop and continue queue"
-              commandId="workspace.stop-continue-pointer"
-              disabled={!mutateQueue || current.connection !== "connected"}
-            />
-          ) : null}
-          {columns >= 60 || queueExpanded
-            ? queueRows.map((row, index) => {
-                const key = createHash("sha256").update(JSON.stringify(row.scope)).digest("hex");
-                return (
-                  <Stack key={key} direction="column" gap={0}>
-                    <Text
-                      style={queueLine}
-                      text={`${index + 1}. ${row.state === "queued" && current.queue?.paused ? "paused" : row.state} · ${row.profileId} · ${row.text.replace(/\s+/gu, " ")}`}
-                    />
-                    {(current.queue?.children ?? [])
-                      .filter(
-                        (child) =>
-                          child.parent.submissionId === row.scope.submissionId &&
-                          child.parent.identity.sessionId === row.scope.identity.sessionId &&
-                          child.parent.identity.historyId === row.scope.identity.historyId &&
-                          child.parent.identity.runtimeId === row.scope.identity.runtimeId,
-                      )
-                      .map((child, childIndex) => (
-                        <Text
-                          key={childIndex}
+            {current.queue.paused ? (
+              <Button
+                className="rounded-none"
+                style={queueLine}
+                label="Resume queue"
+                commandId="queue.continue"
+                disabled={!mutateQueue || current.connection !== "connected"}
+              />
+            ) : null}
+            {columns < 60 ? (
+              <Button
+                className="rounded-none"
+                style={queueLine}
+                label={queueExpanded ? "Collapse queue" : "Expand queue"}
+                commandId="queue.expand"
+              />
+            ) : null}
+            {queueError ? <Text style={queueLine} text={queueError} /> : null}
+            {queueRows.some((row) => row.state === "running") ? (
+              <Button
+                className="rounded-none"
+                style={queueLine}
+                label="Stop and continue queue"
+                commandId="workspace.stop-continue-pointer"
+                disabled={!mutateQueue || current.connection !== "connected"}
+              />
+            ) : null}
+            {columns >= 60 || queueExpanded
+              ? queueRows.map((row, index) => {
+                  const key = createHash("sha256").update(JSON.stringify(row.scope)).digest("hex");
+                  return (
+                    <Stack key={key} direction="column" gap={0}>
+                      <Text
+                        style={queueLine}
+                        text={`${index + 1}. ${row.state === "queued" && current.queue?.paused ? "paused" : row.state} · ${row.profileId} · ${row.text.replace(/\s+/gu, " ")}`}
+                      />
+                      {(current.queue?.children ?? [])
+                        .filter(
+                          (child) =>
+                            child.parent.submissionId === row.scope.submissionId &&
+                            child.parent.identity.sessionId === row.scope.identity.sessionId &&
+                            child.parent.identity.historyId === row.scope.identity.historyId &&
+                            child.parent.identity.runtimeId === row.scope.identity.runtimeId,
+                        )
+                        .map((child, childIndex) => (
+                          <Text
+                            key={childIndex}
+                            style={queueLine}
+                            text={`  Child ${child.roleLabel} · ${child.lifecycle === "terminal" ? (child.outcome === "interrupted" ? "stopped" : child.outcome) : child.lifecycle}${child.retirement === "unknown" ? " · retirement unknown" : ""} · handoff ${child.handoff ?? "none"}`}
+                          />
+                        ))}
+                      {row.state === "queued" || row.state === "suspended" ? (
+                        <Button
+                          className="rounded-none"
                           style={queueLine}
-                          text={`  Child ${child.roleLabel} · ${child.lifecycle === "terminal" ? (child.outcome === "interrupted" ? "stopped" : child.outcome) : child.lifecycle}${child.retirement === "unknown" ? " · retirement unknown" : ""} · handoff ${child.handoff ?? "none"}`}
+                          label={`Remove ${index + 1}`}
+                          commandId={`queue.remove.${key}`}
+                          disabled={!mutateQueue || current.connection !== "connected"}
                         />
-                      ))}
-                    {row.state === "queued" || row.state === "suspended" ? (
-                      <Button
-                        className="rounded-none"
-                        style={queueLine}
-                        label={`Remove ${index + 1}`}
-                        commandId={`queue.remove.${key}`}
-                        disabled={!mutateQueue || current.connection !== "connected"}
-                      />
-                    ) : null}
-                    {row.state === "suspended" ? (
-                      <Button
-                        className="rounded-none"
-                        style={queueLine}
-                        label={`Resume ${index + 1}`}
-                        commandId={`queue.resume.${key}`}
-                        disabled={!mutateQueue || current.connection !== "connected"}
-                      />
-                    ) : null}
-                  </Stack>
-                );
-              })
-            : null}
-        </ScrollArea>
-      </Stack>
-    ) : null;
+                      ) : null}
+                      {row.state === "suspended" ? (
+                        <Button
+                          className="rounded-none"
+                          style={queueLine}
+                          label={`Resume ${index + 1}`}
+                          commandId={`queue.resume.${key}`}
+                          disabled={!mutateQueue || current.connection !== "connected"}
+                        />
+                      ) : null}
+                    </Stack>
+                  );
+                })
+              : null}
+          </ScrollArea>
+        </Stack>
+      ) : null;
     const compactContent = rows < 28 && (!sidebarVisible || !moduleOnRail("core.approvals"));
     const compactLineStyle = {
       layout: { height: { kind: "cells" as const, value: 1 } },
@@ -778,15 +785,12 @@ export function createRuntimeClientShell(
               </Stack>
             ) : null}
             <Panel
-              {...fullSurfaceStyle(palette.surface)}
+              {...fullSurfaceStyle(palette.canvas)}
               className={cx(
                 "col",
                 compactContent ? undefined : "gap-1",
-                // The rounded line border takes the rows the vertical padding used to.
-                compactContent ? undefined : "border",
-                "rounded-lg",
-                "bg-surface",
-                "border-border",
+                compactContent ? undefined : "px-1",
+                "bg-canvas",
                 "grow",
                 "overflow-clip",
               )}
