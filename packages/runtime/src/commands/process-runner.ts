@@ -278,7 +278,7 @@ async function groupState(pid: number): Promise<GroupState> {
     // zero is forbidden; a reused group conservatively prevents certification.
     const { stdout: groups } = await census("/bin/ps", ["-axo", "pgid="], {
       encoding: "utf8",
-      timeout: 100,
+      timeout: 500,
       maxBuffer: 4 * 1024 * 1024,
     });
     return groups.split("\n").some((line) => Number(line.trim()) === pid) ? "present" : "empty";

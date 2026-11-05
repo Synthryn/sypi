@@ -536,5 +536,10 @@ it("packed core excludes the optional plan package", () => {
     },
   });
   expect(entries).toContain("package/dist/packages/runtime/src/main.js");
-  expect(entries.filter((entry) => /(?:^|\/)plan(?:\/|\.js$)/u.test(entry))).toEqual([]);
+  // Core's provisioning plan (runtime/src/provisioning/plan.js) is unrelated to the optional package.
+  expect(
+    entries.filter(
+      (entry) => !entry.includes("/provisioning/") && /(?:^|\/)plan(?:\/|\.js$)/u.test(entry),
+    ),
+  ).toEqual([]);
 });
