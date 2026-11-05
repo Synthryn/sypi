@@ -134,6 +134,12 @@ function shortId(id: string): string {
 
 export type ComposerPreferences = Pick<MultilineComposerOptions, "height" | "submitKey">;
 
+/** Composer card extras the app owns: the model dropdown, attachment chips and `+ Context`. */
+export type ComposerFooter = Pick<
+  ReturnType<MultilineComposerOptions["getState"]>,
+  "model" | "attachments" | "context"
+>;
+
 export function createRuntimeClientShell(
   initial: RuntimeClientSnapshot,
   sendFrame: RuntimeClientPeer,
@@ -150,6 +156,7 @@ export function createRuntimeClientShell(
   ) => Promise<void>,
   interceptSubmission?: (text: string) => boolean,
   railsHost?: WorkspaceRailsHost,
+  getComposerFooter?: () => ComposerFooter,
 ) {
   const minimalModules = presentation === "minimal" ? preparedMinimalPresentation() : undefined;
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
@@ -218,6 +225,7 @@ export function createRuntimeClientShell(
       const palette = selectedPalette ?? FULL_PALETTE;
       const execution = activeExecution(snapshot.projection);
       return {
+        ...getComposerFooter?.(),
         disabled:
           sending ||
           pendingAdmission !== undefined ||

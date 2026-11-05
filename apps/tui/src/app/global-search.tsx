@@ -625,6 +625,7 @@ export function createGlobalSearch(options: {
             >
               <Stack
                 direction="column"
+                className="col bg-surface border border-border rounded-lg px-1"
                 style={{
                   layout: {
                     width: { kind: "cells", value: width },
@@ -690,7 +691,7 @@ export function createGlobalSearch(options: {
                     </Button>
                   ))}
                 </Stack>
-                <Button label="Close search" commandId="global-search.close">
+                <Button label="Close search" commandId="global-search.close" variant="ghost">
                   Close
                 </Button>
                 {scope === "sessions" && !searchCaptured && titleDisclosure

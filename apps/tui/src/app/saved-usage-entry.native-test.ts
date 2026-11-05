@@ -13,6 +13,7 @@ import {
   dispatchRefused,
   renderNodeSpied,
 } from "../../../../tests/helpers/action-spy.ts";
+import { sypiTheme } from "../presentation/theme.ts";
 import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import {
   enterNativeWorkspace,
@@ -222,6 +223,7 @@ void test(
           socketPath = runtime.socketPath;
           // The application owns disposal; the renderer only detaches its native view.
           const renderer = testRender(borrowRoot(workspace.source), {
+            theme: sypiTheme(),
             viewport: { columns: 140, rows: 48 },
             actionRegistry: workspace.source.actionRegistry,
           });

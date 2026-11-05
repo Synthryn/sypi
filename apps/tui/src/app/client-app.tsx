@@ -253,6 +253,20 @@ function guardedView(view: EmbeddableView, isFresh?: () => boolean): EmbeddableV
   return guarded;
 }
 
+/**
+ * Like `guardedView`, but each render captures the context its controls act on: `capture` runs
+ * at render and returns the check those controls keep. Controls rendered before a context change
+ * refuse for good, while the controls rendered after it act in the new context.
+ */
+function guardedViewPerRender(view: EmbeddableView, capture: () => () => boolean): void {
+  const Guarded: ReactViewComponent = (props) => (
+    <ActionFreshnessContext.Provider value={{ isFresh: capture() }}>
+      <view.Component {...props} />
+    </ActionFreshnessContext.Provider>
+  );
+  freshnessProviders.set(view, { Component: Guarded });
+}
+
 function matchesHistoryIdentity(value: unknown, expected: EventHistoryIdentity): boolean {
   return (
     record(value) &&
@@ -945,6 +959,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const grantRevocationRequests = new Map<string, number>();
   let commandRecoveryTarget: CommandRecoveryTarget | undefined;
   let refreshingMcpView = false;
+  let refreshingModelView = false;
   let refreshingCommandView = false;
   let lastCommandApprovalViewKey: string | undefined;
   let activeStop = options.initialStopTarget;
@@ -1172,6 +1187,17 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       return true;
     },
     railsHost,
+    // The runtime has no user attachments to list; the model chip names the active profile.
+    () =>
+      configuredModelPeer() === undefined
+        ? {}
+        : {
+            model: {
+              label: runtimeSnapshot.profile.label,
+              commandId: "workspace.models",
+              disabled: !globalSearchContext().connected,
+            },
+          },
   );
   let savedSidebarRead: Promise<void> | undefined;
   let savedSidebarReadOwner: string | undefined;
@@ -2522,17 +2548,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     );
     unsubscribeModelBrowser = modelBrowser.source.subscribe(invalidate);
     const browser = modelBrowser;
-    const captured = modelBrowserContext();
-    guardedView(browser.source, () => {
-      const live = modelBrowserContext();
-      return (
-        browser === modelBrowser &&
-        modelBrowserVisible() &&
-        captured.profileId === live.profileId &&
-        captured.sessionId === live.sessionId &&
-        captured.generation === live.generation &&
-        captured.connected === live.connected
-      );
+    guardedViewPerRender(browser.source, () => {
+      const captured = modelBrowserContext();
+      return () => {
+        const live = modelBrowserContext();
+        return (
+          browser === modelBrowser &&
+          modelBrowserVisible() &&
+          captured.profileId === live.profileId &&
+          captured.sessionId === live.sessionId &&
+          captured.generation === live.generation &&
+          captured.connected === live.connected
+        );
+      };
     });
     invalidate();
   }
@@ -3151,6 +3179,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         mcpSettings.invalidate();
       } finally {
         refreshingMcpView = false;
+      }
+    }
+    // Same for the model browser's embedded task controls; its own refresh re-enters here.
+    if (modelBrowser && !refreshingModelView) {
+      refreshingModelView = true;
+      try {
+        modelBrowser.refresh();
+      } finally {
+        refreshingModelView = false;
       }
     }
     reconcileAdmissionPreview();
@@ -4255,11 +4292,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           };
           if (region === "navigation") return top();
           if (region === "priority") return footer();
-          return reactElement(
-            Stack,
-            { direction: "column", className: "col w-full" },
-            top(),
-            footer(),
+          return (
+            <Stack direction="column" className="col w-full">
+              {top()}
+              {footer()}
+            </Stack>
           );
         }
         const toolbarControls = toolbarIds(`${mode}:${region ?? "all"}`);

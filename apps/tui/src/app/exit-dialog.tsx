@@ -188,18 +188,24 @@ export function ExitDialogShell({
           closeOnEscape={!pending}
           closeOnOutsideClick={false}
           closeCommandId={dialog === "quit" ? "host.quit.stop" : "host.quit.cancel"}
-          className="col gap-0 p-1 bg-surface"
+          className="col gap-1 p-1 bg-surface border border-border rounded-lg"
         >
           {dialog === "quit" ? (
             <>
-              <Text text="Quit with work running?" />
+              <Text className="bold" text="Quit with work running?" />
               <Text text="Active or queued work remains. Choose what happens when this UI closes." />
               <Button
+                variant="primary"
                 label="Keep running in background"
                 commandId="host.quit.background"
                 disabled={pending}
               />
-              <Button label="Stop and quit" commandId="host.quit.stop" disabled={pending} />
+              <Button
+                label="Stop and quit"
+                commandId="host.quit.stop"
+                variant="danger"
+                disabled={pending}
+              />
               <Checkbox
                 label="Remember my choice"
                 commandId="host.quit.remember"
@@ -230,6 +236,7 @@ export function ExitDialogShell({
             </>
           )}
           <Button
+            variant="ghost"
             label={dialog === "quit" ? "Cancel" : "Close settings"}
             commandId="host.quit.cancel"
             disabled={pending}

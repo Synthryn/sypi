@@ -160,6 +160,7 @@ export function WorkspaceContentView({
       {content.notices.map((line, index) => (
         <Text
           key={index}
+          className="px-1"
           text={line}
           {...(palette
             ? {
@@ -173,7 +174,7 @@ export function WorkspaceContentView({
                   },
                 },
               }
-            : { className: "fg-muted", tone: "muted" as const })}
+            : { className: "px-1 fg-muted", tone: "muted" as const })}
         />
       ))}
       <Stack className="col grow overflow-clip" direction="column">
