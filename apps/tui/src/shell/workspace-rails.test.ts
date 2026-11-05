@@ -4,7 +4,10 @@ import { validateSidebarLayout } from "../../../../packages/runtime/src/profiles
 import { pluginHostViewport } from "../plugins/layout-viewport.ts";
 
 const occupied = { left: true, right: true };
-const wide = { left: { width: 40, collapsed: false }, right: { width: 40, collapsed: false } };
+const wide = {
+  left: { width: 40, collapsed: false },
+  right: { width: 40, collapsed: false },
+};
 
 it("auto collapses at the narrow threshold without consuming composer space", () => {
   expect(resolveWorkspaceRails(59, 24, undefined, occupied)).toMatchObject({
@@ -22,9 +25,9 @@ it("auto collapses at the narrow threshold without consuming composer space", ()
     right: 0,
   });
   expect(resolveWorkspaceRails(68, 24, undefined, occupied, true)).toMatchObject({
-    left: 20,
+    left: 28,
     right: 0,
-    content: 48,
+    content: 40,
   });
   expect(resolveWorkspaceRails(120, 19, wide, occupied)).toMatchObject({
     left: 0,
@@ -59,16 +62,25 @@ it("clamps two maximum rails to leave forty composer and approval columns", () =
 it("restores saved widths after resizing and respects independently collapsed or empty rails", () => {
   const saved = structuredClone(wide);
   saved.left.collapsed = true;
+  // A collapsed rail keeps a three-column strip holding its expand control.
   expect(resolveWorkspaceRails(80, 24, saved, occupied)).toMatchObject({
-    left: 0,
-    right: 40,
+    left: 3,
+    right: 37,
     content: 40,
+    strip: { left: true, right: false },
   });
-  expect(resolveWorkspaceRails(59, 24, saved, occupied)).toMatchObject({ left: 0, right: 0 });
-  expect(resolveWorkspaceRails(120, 24, saved, occupied)).toMatchObject({
+  expect(resolveWorkspaceRails(59, 24, saved, occupied)).toMatchObject({
     left: 0,
+    right: 0,
+  });
+  expect(resolveWorkspaceRails(120, 24, saved, occupied)).toMatchObject({
+    left: 3,
     right: 40,
-    content: 80,
+    content: 77,
+  });
+  expect(resolveWorkspaceRails(120, 24, saved, { left: false, right: true })).toMatchObject({
+    left: 0,
+    strip: { left: false },
   });
   expect(saved).toEqual({
     left: { width: 40, collapsed: true },
@@ -78,8 +90,14 @@ it("restores saved widths after resizing and respects independently collapsed or
     left: 40,
     right: 0,
   });
-  expect(resolveWorkspaceRails(59, 24, wide, occupied)).toMatchObject({ left: 0, right: 0 });
-  expect(resolveWorkspaceRails(120, 24, wide, occupied)).toMatchObject({ left: 40, right: 40 });
+  expect(resolveWorkspaceRails(59, 24, wide, occupied)).toMatchObject({
+    left: 0,
+    right: 0,
+  });
+  expect(resolveWorkspaceRails(120, 24, wide, occupied)).toMatchObject({
+    left: 40,
+    right: 40,
+  });
 });
 
 it("keeps writes strict while normalizing legacy rail preferences on read", () => {
@@ -88,7 +106,10 @@ it("keeps writes strict while normalizing legacy rail preferences on read", () =
       validateSidebarLayout({
         version: 1,
         modules: [],
-        rails: { left: { width, collapsed: false }, right: { width: 20, collapsed: true } },
+        rails: {
+          left: { width, collapsed: false },
+          right: { width: 20, collapsed: true },
+        },
       }),
     ).toEqual({ status: "invalid", reason: "invalid-sidebar" });
   }
@@ -107,8 +128,13 @@ it("keeps writes strict while normalizing legacy rail preferences on read", () =
     ).toBe(expected);
   }
   expect(railPreferences()).toEqual({
-    left: { width: 20, collapsed: false },
-    right: { width: 20, collapsed: false },
+    left: { width: 28, collapsed: false },
+    right: { width: 30, collapsed: false },
+  });
+  expect(resolveWorkspaceRails(150, 40, undefined, occupied)).toMatchObject({
+    left: 28,
+    right: 30,
+    content: 92,
   });
 });
 

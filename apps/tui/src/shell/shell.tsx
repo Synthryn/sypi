@@ -1,16 +1,6 @@
 /** @jsxImportSource @sytui/react */
 
-import {
-  AppShell,
-  Button,
-  Card,
-  Dialog,
-  Panel,
-  ScrollArea,
-  Stack,
-  StatusBar,
-  Text,
-} from "@sytui/react";
+import { AppShell, Button, Card, Dialog, Panel, ScrollArea, Stack, Text } from "@sytui/react";
 import type { UIActionContext, UIViewport } from "sytui";
 import { createHash, randomUUID } from "node:crypto";
 import { Fragment, type ReactElement } from "react";
@@ -28,7 +18,16 @@ import type { ExecutionIdentity } from "../../../../packages/protocol/src/handsh
 import type { PrivateSavedSidebarRead } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type { PrivateRuntimeSnapshot } from "../../../../packages/runtime/src/service/application.ts";
 import { selectSidebarModules } from "./sidebar-layout.ts";
-import { resolveWorkspaceRails } from "./workspace-rails.ts";
+import { railPreferences, resolveWorkspaceRails } from "./workspace-rails.ts";
+import { effectiveRailCollapsed, type WorkspaceRailsHost } from "./rails-host.ts";
+import {
+  SESSION_RAIL_COMMANDS,
+  SESSIONS_RAIL_CHROME_ROWS,
+  SessionsRail,
+  sessionListRows,
+} from "./sessions-rail.tsx";
+import { CollapsedRailStrip, INSPECTOR_COMMANDS, InspectorRail } from "./inspector-rail.tsx";
+import { deriveFileChanges } from "./file-changes.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { StatusIcon } from "../presentation/status-icon.tsx";
@@ -64,7 +63,10 @@ export type RuntimeTranscriptEntry = (
     }
 ) & {
   readonly canonicalMessage?: true;
-  readonly original?: { readonly submissionId: string; readonly effectId: string };
+  readonly original?: {
+    readonly submissionId: string;
+    readonly effectId: string;
+  };
 };
 
 export interface RuntimeClientSnapshot {
@@ -147,6 +149,7 @@ export function createRuntimeClientShell(
     row?: NonNullable<PrivateRuntimeSnapshot["queue"]>["rows"][number],
   ) => Promise<void>,
   interceptSubmission?: (text: string) => boolean,
+  railsHost?: WorkspaceRailsHost,
 ) {
   const minimalModules = presentation === "minimal" ? preparedMinimalPresentation() : undefined;
   const draft = new TextInputController({ multiline: true, maxLength: 4_096 });
@@ -171,6 +174,12 @@ export function createRuntimeClientShell(
   let queueExpanded = false;
   let queueError = "";
   let queueScroll = createScrollBarModel({ contentSize: 0, viewportSize: 0 });
+  const sessionGroupsCollapsed = new Set<string>();
+  const railGroupsCollapsed = new Set<string>();
+  let sessionsScroll = createScrollBarModel({
+    contentSize: 0,
+    viewportSize: 0,
+  });
   const changeQueue = (
     action: "remove" | "resume" | "continue",
     row?: NonNullable<PrivateRuntimeSnapshot["queue"]>["rows"][number],
@@ -187,7 +196,11 @@ export function createRuntimeClientShell(
   let admissionObserved = false;
   let observeAdmission: ((next: RuntimeClientSnapshot) => void) | undefined;
   let pendingAdmission:
-    | { readonly sequenceId: string; readonly frame: Uint8Array; readonly text: string }
+    | {
+        readonly sequenceId: string;
+        readonly frame: Uint8Array;
+        readonly text: string;
+      }
     | undefined;
   const composerFactory =
     minimalModules?.createMinimalComposer ?? preparedFullPresentation().createMultilineComposer;
@@ -335,27 +348,39 @@ export function createRuntimeClientShell(
     const runtimeModule = modules.find(
       ({ definition }) => definition.key === "core.runtime-context",
     );
+    const savedRails = sidebarState?.status === "ready" ? sidebarState.value?.rails : undefined;
+    const railOverride = railsHost?.railCollapsed?.();
+    const preferences = railPreferences(savedRails);
     const rails = resolveWorkspaceRails(
       columns,
       rows,
-      sidebarState?.status === "ready" ? sidebarState.value?.rails : undefined,
       {
-        left: modules.some(
-          (module) => module.effectiveVisible && module.preference.side === "left",
-        ),
-        right: modules.some(
-          (module) => module.effectiveVisible && module.preference.side === "right",
-        ),
+        left: {
+          ...preferences.left,
+          collapsed: effectiveRailCollapsed(savedRails, railOverride, "left"),
+        },
+        right: {
+          ...preferences.right,
+          collapsed: effectiveRailCollapsed(savedRails, railOverride, "right"),
+        },
       },
+      // Sessions and the Inspector own both rails in the Full workspace.
+      { left: true, right: true },
       spacing === "comfortable",
     );
+    const ascii = palette.textDisplay === "ascii";
+    const sessionRows = railsHost?.sessions?.rows();
+    const sessionListHeight = Math.max(1, rows - SESSIONS_RAIL_CHROME_ROWS - 5);
+    sessionsScroll = sessionsScroll.resize(
+      sessionRows === undefined ? 0 : sessionListRows(sessionRows, sessionGroupsCollapsed),
+      sessionListHeight,
+    );
+    const fileChanges = deriveFileChanges(current.transcript);
+    // Modules live in the Inspector; a collapsed or hidden Inspector hands them back to the content column.
     const moduleOnRail = (key: string) =>
-      modules.some(
-        (module) =>
-          module.definition.key === key &&
-          module.effectiveVisible &&
-          rails[module.preference.side] > 0,
-      );
+      rails.right > 0 &&
+      !rails.strip.right &&
+      modules.some((module) => module.definition.key === key && module.effectiveVisible);
     const sidebarNotice =
       getSavedSidebar && sidebarState?.status !== "ready"
         ? `Saved sidebar unavailable${sidebarState ? ` · ${sidebarState.reason}` : " · refresh required"}`
@@ -516,7 +541,9 @@ export function createRuntimeClientShell(
           4 + (columns >= 60 || queueExpanded ? queueRows.length * 3 : 0),
         )
       : 0;
-    const queueLine = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+    const queueLine = {
+      layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 },
+    };
     const queueContentRows =
       2 +
       (current.queue?.paused ? 1 : 0) +
@@ -638,7 +665,9 @@ export function createRuntimeClientShell(
       </Stack>
     ) : null;
     const compactContent = rows < 28 && (!sidebarVisible || !moduleOnRail("core.approvals"));
-    const compactLineStyle = { layout: { height: { kind: "cells" as const, value: 1 } } };
+    const compactLineStyle = {
+      layout: { height: { kind: "cells" as const, value: 1 } },
+    };
     // Short terminals trade the redundant empty approvals summary for readable conversation space.
     const transcriptRows = compactContent
       ? Math.max(
@@ -677,82 +706,21 @@ export function createRuntimeClientShell(
         sidebarWidth={20}
         sidebarNarrowMode="drawer"
         contentLabel="runtime session content"
-        statusBar={
-          <StatusBar
-            {...(applyPalette
-              ? {
-                  style: { paint: { background: palette.surface } },
-                  partStyles: {
-                    item: {
-                      style: {
-                        paint: {
-                          foreground: appearanceTextColor(
-                            palette.muted,
-                            palette.surface,
-                            palette.contrast,
-                          ),
-                        },
-                      },
-                    },
-                    value: {
-                      style: {
-                        paint: {
-                          foreground: appearanceTextColor(
-                            palette.mist,
-                            palette.surface,
-                            palette.contrast,
-                          ),
-                        },
-                      },
-                    },
-                  },
-                }
-              : {})}
-            columns={columns}
-            label="runtime status"
-            items={[
-              {
-                id: "connection",
-                label: "runtime",
-                value: current.connection,
-                ...(!applyPalette
-                  ? { tone: current.connection === "connected" ? "success" : "danger" }
-                  : {}),
-                required: true,
-              },
-              {
-                id: "profile",
-                label: "profile",
-                value: current.profile.label,
-                ...(!applyPalette ? { tone: "accent" as const } : {}),
-              },
-              {
-                id: "run",
-                label: "run",
-                value: execution ? shortId(execution.runId) : "none",
-                ...(!applyPalette ? { tone: "muted" as const } : {}),
-              },
-            ]}
-          />
-        }
-        statusBarLabel="session status"
       >
         <Stack direction="row" className="row grow w-full h-full min-w-0 overflow-clip">
           {rails.left > 0 ? (
-            <Stack
-              direction="column"
-              style={{ layout: { width: { kind: "cells", value: rails.left } } }}
-            >
-              {modules
-                .filter((module) => module.effectiveVisible && module.preference.side === "left")
-                .map((module) => (
-                  <Fragment key={module.definition.key}>
-                    {module.definition.key === "core.runtime-context"
-                      ? contextModule
-                      : railApprovals}
-                  </Fragment>
-                ))}
-            </Stack>
+            rails.strip.left ? (
+              <CollapsedRailStrip side="left" width={rails.left} ascii={ascii} />
+            ) : (
+              <SessionsRail
+                width={rails.left}
+                rows={sessionRows}
+                collapsedGroups={sessionGroupsCollapsed}
+                scroll={sessionsScroll}
+                canCreate={railsHost?.sessions?.newSession !== undefined}
+                ascii={ascii}
+              />
+            )
           ) : null}
           <Stack
             className={cx(
@@ -763,10 +731,18 @@ export function createRuntimeClientShell(
               "overflow-clip",
             )}
             direction="column"
-            style={{ layout: { width: { kind: "fraction", weight: 1 }, minWidth: 0 } }}
+            style={{
+              layout: { width: { kind: "fraction", weight: 1 }, minWidth: 0 },
+            }}
             gap={compactContent ? 0 : gap}
           >
             {sidebarNotice ? <Text text={sidebarNotice} /> : null}
+            {current.connection === "disconnected" ? (
+              <Text
+                {...textProps(palette.coral, "fg-danger", undefined)}
+                text="Runtime disconnected"
+              />
+            ) : null}
             {compactContent ? (
               <Stack {...fullSurfaceStyle(palette.raised)} direction="column" gap={0}>
                 {!moduleOnRail("core.runtime-context") ? detailsButton : null}
@@ -840,20 +816,26 @@ export function createRuntimeClientShell(
             </Panel>
           </Stack>
           {rails.right > 0 ? (
-            <Stack
-              direction="column"
-              style={{ layout: { width: { kind: "cells", value: rails.right } } }}
-            >
-              {modules
-                .filter((module) => module.effectiveVisible && module.preference.side === "right")
-                .map((module) => (
-                  <Fragment key={module.definition.key}>
-                    {module.definition.key === "core.runtime-context"
-                      ? contextModule
-                      : railApprovals}
-                  </Fragment>
-                ))}
-            </Stack>
+            rails.strip.right ? (
+              <CollapsedRailStrip side="right" width={rails.right} ascii={ascii} />
+            ) : (
+              <InspectorRail
+                width={rails.right}
+                changes={fileChanges}
+                changesCollapsed={railGroupsCollapsed.has("changes")}
+                ascii={ascii}
+              >
+                {modules
+                  .filter((module) => module.effectiveVisible)
+                  .map((module) => (
+                    <Fragment key={module.definition.key}>
+                      {module.definition.key === "core.runtime-context"
+                        ? contextModule
+                        : railApprovals}
+                    </Fragment>
+                  ))}
+              </InspectorRail>
+            )
           ) : null}
         </Stack>
         {detailsDialog}
@@ -864,6 +846,49 @@ export function createRuntimeClientShell(
   const Minimal = minimal;
   /** The commands this shell's controls carry; each is owned while the shell is mounted. */
   function shellActions(): Record<string, (context?: UIActionContext) => void | Promise<void>> {
+    const sessions = railsHost?.sessions;
+    const toggle = (set: Set<string>, name: string) => () => {
+      if (!set.delete(name)) set.add(name);
+      source.invalidate();
+    };
+    const railActions: Record<string, (context?: UIActionContext) => void> = {
+      [SESSION_RAIL_COMMANDS.group("pinned")]: toggle(sessionGroupsCollapsed, "pinned"),
+      [SESSION_RAIL_COMMANDS.group("recent")]: toggle(sessionGroupsCollapsed, "recent"),
+      [INSPECTOR_COMMANDS.changes]: toggle(railGroupsCollapsed, "changes"),
+      [SESSION_RAIL_COMMANDS.collapse]: () => railsHost?.setRailCollapsed("left", true),
+      [INSPECTOR_COMMANDS.collapse]: () => railsHost?.setRailCollapsed("right", true),
+      "rail.expand.left": () => railsHost?.setRailCollapsed("left", false),
+      "rail.expand.right": () => railsHost?.setRailCollapsed("right", false),
+      "rail.sessions.scroll": (context?: UIActionContext) => {
+        if (!context) return;
+        const key = context.key?.toLowerCase();
+        sessionsScroll =
+          key === "home"
+            ? sessionsScroll.home()
+            : key === "end"
+              ? sessionsScroll.end()
+              : key === "pageup"
+                ? sessionsScroll.pageUp()
+                : key === "pagedown"
+                  ? sessionsScroll.pageDown()
+                  : sessionsScroll.scrollBy(
+                      context.pointer?.wheel?.direction === "up" ||
+                        key === "arrowup" ||
+                        key === "up"
+                        ? -1
+                        : 1,
+                    );
+        source.invalidate();
+      },
+    };
+    if (sessions) {
+      for (const row of sessions.rows() ?? [])
+        railActions[SESSION_RAIL_COMMANDS.open(row.key)] = () => sessions.openSession(row.key);
+      railActions[SESSION_RAIL_COMMANDS.search] = () => sessions.searchSessions();
+      railActions[SESSION_RAIL_COMMANDS.customize] = () => sessions.customizeSidebar();
+      const create = sessions.newSession;
+      if (create) railActions[SESSION_RAIL_COMMANDS.new] = () => create.call(sessions);
+    }
     const queueActions: Record<string, () => void> = {};
     for (const row of snapshot.queue?.rows ?? []) {
       const key = createHash("sha256").update(JSON.stringify(row.scope)).digest("hex");
@@ -897,6 +922,7 @@ export function createRuntimeClientShell(
                     );
         source.invalidate();
       },
+      ...railActions,
       "queue.continue": () => changeQueue("continue"),
       "queue.expand": () => {
         queueExpanded = !queueExpanded;

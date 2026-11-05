@@ -18,10 +18,15 @@ import {
   type RuntimeClientSnapshot,
   type RuntimeTranscriptEntry,
 } from "./shell.tsx";
+import type { RailCollapseOverride, SessionRailRow, WorkspaceRailsHost } from "./rails-host.ts";
 import { prepareFullPresentation } from "../presentation/select.ts";
 await prepareFullPresentation();
 
-const history = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
+const history = {
+  runtimeId: "runtime-1",
+  historyId: "history-1",
+  sessionId: "session-1",
+};
 const firstExecution: ExecutionIdentity = {
   profileId: "profile-1",
   runId: "run-1",
@@ -43,7 +48,12 @@ function projection(events: readonly LifecycleEvent[]): EventProjection {
       version: { major: 1, minor: 0 },
       identity: history,
       cursor: "0",
-      state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" },
+      state: {
+        submissions: [],
+        completedStreams: [],
+        waitingApprovals: [],
+        runtime: "unknown",
+      },
       recent: [],
     })}\n`,
   );
@@ -146,7 +156,9 @@ async function inContextDetails(
   assert.ok(renderer.screen.getByRole("dialog", { name: "Runtime context details" }));
   inspect(renderer.screen.captureText());
   const close = await renderer.user.clickTarget(
-    renderer.screen.getByRole("button", { name: "Close runtime context details" }),
+    renderer.screen.getByRole("button", {
+      name: "Close runtime context details",
+    }),
   );
   assert.equal(close.ok, true);
   await renderer.user.idle();
@@ -197,7 +209,9 @@ void test("client draft survives runtime events and disconnection", async (testC
     pending.push(wait);
     return wait.promise;
   });
-  const renderer = renderView(shell.source, { viewport: { columns: 40, rows: 32 } });
+  const renderer = renderView(shell.source, {
+    viewport: { columns: 40, rows: 32 },
+  });
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -217,9 +231,16 @@ void test("client draft survives runtime events and disconnection", async (testC
     assertVisibleContext(wideFrame, "1 pending", "approval-1");
     assertVisibleContext(wideFrame, "1 pending", "run run-1");
     assert.ok(visibleColumn(wideFrame, "Runtime-owned") < 40);
-    assert.equal(renderer.screen.queryByRole("button", { name: /approve|install|grant/iu }), null);
+    assert.equal(
+      renderer.screen.queryByRole("button", {
+        name: /approve|install|grant/iu,
+      }),
+      null,
+    );
 
-    const editor = renderer.screen.getByRole("textbox", { name: "Message input" });
+    const editor = renderer.screen.getByRole("textbox", {
+      name: "Message input",
+    });
     const editorNodeId = editor.nodeId;
     assert.ok(editorNodeId);
     const click = await renderer.user.clickTarget(editor);
@@ -364,7 +385,8 @@ void test("client draft survives runtime events and disconnection", async (testC
     assert.equal(renderer.frame.columns, 20);
     assert.equal(renderer.native.applied.columns, 20);
     const compactFrame = renderer.screen.captureText();
-    assert.match(compactFrame, /connected/u);
+    // The connected indicator moved to the app footer; only a lost connection is shown by the shell.
+    assert.doesNotMatch(compactFrame, /disconnected/u);
     assertVisibleContext(compactFrame, "1 pending", "approval-1");
     assertVisibleContext(compactFrame, "1 pending", "run run-1");
     assert.equal(
@@ -388,8 +410,12 @@ void test("client draft survives runtime events and disconnection", async (testC
     assert.equal((await renderer.user.resize({ columns: 40, rows: 32 })).ok, true);
     assert.match(renderer.screen.captureText(), /^[\s│]*draft[\s│]*$/mu);
   } catch (cause) {
-    const composer = renderer.screen.queryByRole("textbox", { name: "Message input" });
-    const transcript = renderer.screen.queryByRole("region", { name: "runtime transcript" });
+    const composer = renderer.screen.queryByRole("textbox", {
+      name: "Message input",
+    });
+    const transcript = renderer.screen.queryByRole("region", {
+      name: "runtime transcript",
+    });
     const nodeIds = [composer?.nodeId, transcript?.nodeId].filter(
       (id): id is string => id !== null && id !== undefined,
     );
@@ -403,7 +429,10 @@ void test("client draft survives runtime events and disconnection", async (testC
       JSON.stringify(
         {
           failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
-          viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+          viewport: {
+            columns: renderer.frame.columns,
+            rows: renderer.frame.rows,
+          },
           frame: renderer.screen.captureText(),
           composer: {
             nodeId: composer?.nodeId ?? null,
@@ -442,20 +471,28 @@ void test("wrapped transcript text stays beside the sidebar without losing chara
     selectionRevision: JSON.stringify(firstExecution),
     profile: { id: "profile-1", label: "Work" },
     projection: runtimeProjection(firstExecution, false),
-    transcript: [{ id: "long", kind: "assistant", status: "running", title: "assistant", content }],
+    transcript: [
+      {
+        id: "long",
+        kind: "assistant",
+        status: "running",
+        title: "assistant",
+        content,
+      },
+    ],
   };
-  for (const [columns, rows] of [
-    [120, 40],
-    [80, 24],
+  for (const [columns, rows, left, right] of [
+    [120, 40, 28, 30],
+    [80, 24, 20, 20],
   ] as const) {
     const shell = createRuntimeClientShell(initial, () => Promise.resolve());
     const renderer = renderView(shell.source, { viewport: { columns, rows } });
     try {
       const lines = renderer.screen.captureText().split(/\r?\n/u);
-      // The sidebar owns the first 20 cells; transcript text must be complete to its right.
+      // Sessions and Inspector own the outer cells; transcript text must be complete between them.
       // The conversation panel's rounded line border frames the transcript.
       const column = lines
-        .map((line) => line.slice(20))
+        .map((line) => line.slice(left, columns - right))
         .join("")
         .replace(/[\s│╭╮╰╯─]+/gu, "");
       assert.ok(
@@ -512,7 +549,12 @@ void test("workspace rails preserve composer approval and preferences across ter
       profile: { id: "profile-1", label: "Work" },
       projection: runtimeProjection(firstExecution, true),
       transcript: [
-        { id: "history", kind: "assistant", status: "running", content: "Retained conversation" },
+        {
+          id: "history",
+          kind: "assistant",
+          status: "running",
+          content: "Retained conversation",
+        },
       ],
       selectionRevision: JSON.stringify(firstExecution),
     },
@@ -523,9 +565,14 @@ void test("workspace rails preserve composer approval and preferences across ter
     undefined,
     "full",
     {},
-    () => ({ producer: { epoch: "native-rails", sequence: 1 }, state: sidebar }),
+    () => ({
+      producer: { epoch: "native-rails", sequence: 1 },
+      state: sidebar,
+    }),
   );
-  const renderer = renderView(shell.source, { viewport: { columns: 120, rows: 40 } });
+  const renderer = renderView(shell.source, {
+    viewport: { columns: 120, rows: 40 },
+  });
   try {
     for (const viewport of [
       { columns: 120, rows: 40 },
@@ -536,7 +583,9 @@ void test("workspace rails preserve composer approval and preferences across ter
       assert.ok((await renderer.user.resize(viewport)).ok);
       await renderer.user.idle();
       const detail = `${viewport.columns}x${viewport.rows}\n${renderer.screen.captureText()}`;
-      const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+      const composer = renderer.screen.getByRole("textbox", {
+        name: "Message input",
+      });
       const bounds = composer.node?.bounds;
       assert.ok(bounds && bounds.width > 0 && bounds.height > 0, detail);
       assert.ok(
@@ -554,7 +603,9 @@ void test("workspace rails preserve composer approval and preferences across ter
       }
       assert.ok((await renderer.user.fill("Retained draft")).ok, detail);
       assert.match(renderer.screen.captureText(), /approval-1/u);
-      const approval = renderer.screen.getByRole("region", { name: "approvals" }).node?.bounds;
+      const approval = renderer.screen.getByRole("region", {
+        name: "approvals",
+      }).node?.bounds;
       assert.ok(approval && approval.width > 0 && approval.height > 0, detail);
       assert.ok(
         approval.column >= 0 &&
@@ -564,12 +615,19 @@ void test("workspace rails preserve composer approval and preferences across ter
         detail,
       );
       if (viewport.columns === 120) {
-        assert.equal(
-          renderer.screen.getByRole("region", { name: "runtime context" }).node?.bounds?.width,
-          23,
+        // Sessions (23) on the left; runtime context and approvals share the 27-column Inspector.
+        const runtime = renderer.screen.getByRole("region", {
+          name: "runtime context",
+        }).node?.bounds;
+        assert.ok(runtime && runtime.column >= viewport.columns - 27, detail);
+        assert.equal(runtime.width, approval.width, detail);
+        assert.ok(approval.column >= viewport.columns - 27, detail);
+        assert.match(renderer.screen.captureText(), /Sessions/u, detail);
+        assert.match(renderer.screen.captureText(), /Inspector/u, detail);
+        assert.ok(
+          bounds.column >= 23 && bounds.column + bounds.width <= viewport.columns - 27,
           detail,
         );
-        assert.equal(approval.width, 27, detail);
       } else if (viewport.columns === 40) {
         assert.equal(
           renderer.screen.queryByRole("region", { name: "runtime context" }),
@@ -578,13 +636,22 @@ void test("workspace rails preserve composer approval and preferences across ter
         );
         assert.equal(bounds.column, 0, detail);
         assert.ok(
-          renderer.screen.getByRole("button", { name: "Runtime context details" }).node?.bounds,
+          renderer.screen.getByRole("button", {
+            name: "Runtime context details",
+          }).node?.bounds,
           detail,
         );
       } else {
+        // 60 columns keep one 20-column Sessions rail; the modules fall back to the content column.
         assert.equal(
-          renderer.screen.getByRole("region", { name: "runtime context" }).node?.bounds?.width,
-          20,
+          renderer.screen.queryByRole("region", { name: "runtime context" }),
+          null,
+          detail,
+        );
+        assert.ok(
+          renderer.screen.getByRole("button", {
+            name: "Runtime context details",
+          }).node?.bounds,
           detail,
         );
         assert.equal(bounds.column, 20, detail);
@@ -592,6 +659,128 @@ void test("workspace rails preserve composer approval and preferences across ter
       }
       assert.deepEqual(sidebar, original);
     }
+  } finally {
+    assert.equal(renderer.dispose().ok, true);
+    shell.dispose();
+  }
+});
+
+void test("Sessions and Inspector rails list real data, dispatch fresh commands and collapse", async () => {
+  const opened: string[] = [];
+  const collapsed: [string, boolean][] = [];
+  let searches = 0;
+  let rows: readonly SessionRailRow[] | undefined = [
+    { key: "a", title: "Alpha", pinned: true, selected: false },
+    { key: "b", title: "Beta", pinned: false, selected: true },
+    { key: "c", title: "Gamma", pinned: false, selected: false },
+  ];
+  let override: RailCollapseOverride = {};
+  const host: WorkspaceRailsHost = {
+    sessions: {
+      rows: () => rows,
+      openSession: (key) => void opened.push(key),
+      searchSessions: () => void searches++,
+      customizeSidebar: () => undefined,
+    },
+    railCollapsed: () => override,
+    setRailCollapsed: (side, value) => void collapsed.push([side, value]),
+  };
+  const shell = createRuntimeClientShell(
+    {
+      connection: "connected",
+      profile: { id: "profile-1", label: "Work" },
+      projection: runtimeProjection(firstExecution, false),
+      transcript: [
+        {
+          id: "e1",
+          kind: "tool",
+          status: "completed",
+          content: "src/a.ts · +3 / -1 · collapsed diff",
+        },
+        {
+          id: "e2",
+          kind: "tool",
+          status: "completed",
+          content: "src/a.ts · +1 / -0 · collapsed diff",
+        },
+      ],
+      selectionRevision: JSON.stringify(firstExecution),
+    },
+    () => Promise.resolve(),
+    false,
+    undefined,
+    "full",
+    {},
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    host,
+  );
+  const renderer = renderView(shell.source, {
+    viewport: { columns: 120, rows: 40 },
+  });
+  try {
+    const frame = renderer.screen.captureText();
+    assert.match(frame, /Sessions\s+3/u);
+    assert.match(frame, /Pinned/u);
+    assert.match(frame, /Recent/u);
+    assert.match(frame, /Alpha/u);
+    assert.match(frame, /▌.*Beta|Beta/u);
+    assert.match(frame, /Inspector/u);
+    assert.match(frame, /Changes\s+1 file/u);
+    assert.match(frame, /src\/a\.ts\s+\+4\s+−1/u);
+    assert.doesNotMatch(frame, /Tasks/u);
+
+    assert.equal(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Gamma" }))).ok,
+      true,
+    );
+    assert.deepEqual(opened, ["c"]);
+    assert.equal(
+      (
+        await renderer.user.clickTarget(
+          renderer.screen.getByRole("button", { name: "Search sessions" }),
+        )
+      ).ok,
+      true,
+    );
+    assert.equal(searches, 1);
+
+    // A row that left the catalogue has no command any more: the stale target is refused.
+    rows = [{ key: "a", title: "Alpha", pinned: true, selected: false }];
+    shell.source.invalidate();
+    await shell.source.whenIdle();
+    assert.equal(renderer.screen.queryByRole("button", { name: "Gamma" }), null);
+    assert.deepEqual(opened, ["c"]);
+
+    // Group header collapses its rows without touching the host.
+    await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Pinned sessions" }),
+    );
+    await shell.source.whenIdle();
+    assert.equal(renderer.screen.queryByRole("button", { name: "Alpha" }), null);
+
+    await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Collapse sessions" }),
+    );
+    await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Collapse inspector" }),
+    );
+    assert.deepEqual(collapsed, [
+      ["left", true],
+      ["right", true],
+    ]);
+
+    override = { left: true, right: true };
+    shell.source.invalidate();
+    await shell.source.whenIdle();
+    assert.equal(renderer.screen.queryByRole("button", { name: "Collapse sessions" }), null);
+    await renderer.user.clickTarget(
+      renderer.screen.getByRole("button", { name: "Expand sessions" }),
+    );
+    assert.deepEqual(collapsed.at(-1), ["left", false]);
   } finally {
     assert.equal(renderer.dispose().ok, true);
     shell.dispose();
