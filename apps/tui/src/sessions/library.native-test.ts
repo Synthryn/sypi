@@ -601,7 +601,8 @@ void test("user browses recorded identity pages without replay or stale publicat
       await pending;
     }
     const boundedCount = requests.length;
-    await awaited("library.previous")();
+    // An exhausted back stack leaves Previous unmounted, so nothing can read further back.
+    assert.throws(() => awaited("library.previous"), /no mounted handler/u);
     assert.equal(requests.length, boundedCount);
     await idle();
 
@@ -850,7 +851,8 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     assert.equal(previews.length, 1);
     assert.deepEqual(previews[0]?.selected, identity("first"));
     assert.match(renderer.screen.captureText(), /Reading saved assistant reply/u);
-    void awaited("library.preview")();
+    // A pending preview leaves the control unmounted, so it cannot dispatch twice.
+    assert.throws(() => awaited("library.preview"), /no mounted handler/u);
     assert.equal(previews.length, 1, "a pending preview cannot dispatch twice");
 
     await select("second");

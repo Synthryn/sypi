@@ -18,6 +18,7 @@ import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sess
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import {
   baseCommandId,
+  detached,
   dispatchRefused,
   mountedAction,
   renderNodeSpied,
@@ -171,10 +172,11 @@ function fixture(
   });
   let spied: SpiedRender;
   try {
-    spied = renderNodeSpied(createElement(workspace.Frame), {
-      viewport: { columns: 120, rows: 44 },
-      actions: workspace.actions,
-    });
+    spied = renderNodeSpied(
+      createElement(workspace.Frame),
+      { viewport: { columns: 120, rows: 44 }, actions: workspace.actions },
+      detached("library.refresh", "library.next", "library.previous", "library.preview"),
+    );
   } catch (cause) {
     workspace.dispose();
     throw cause;

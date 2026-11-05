@@ -2595,18 +2595,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     );
     unsubscribeRecordedLibrary = recordedLibrary.source.subscribe(invalidate);
     const library = recordedLibrary;
-    const libraryContext = recordedLibraryContext();
-    guardedView(library.source, () => {
-      const live = recordedLibraryContext();
-      return (
+    const libraryGeneration = recordedLibraryContext().generation;
+    // The library re-reads its own owner and connection through `updateContext`, so only its
+    // destination (instance, generation and visibility) can make its controls stale.
+    guardedView(
+      library.source,
+      () =>
         library === recordedLibrary &&
         recordedLibraryVisible() &&
-        libraryContext.connectionId === live.connectionId &&
-        libraryContext.profileId === live.profileId &&
-        libraryContext.generation === live.generation &&
-        libraryContext.connected === live.connected
-      );
-    });
+        libraryGeneration === recordedLibraryContext().generation,
+    );
     if (selection) void recordedLibrary.openSelection(selection);
     invalidate();
   }

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createElement } from "react";
 import { renderNode } from "../../../../tests/helpers/react-view.ts";
+import { detached, renderNodeSpied } from "../../../../tests/helpers/action-spy.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
@@ -91,10 +92,11 @@ void test(
           throw new Error("unexpected resync");
         },
       });
-      const view = renderNode(createElement(workspace.Frame), {
-        viewport: { columns: 120, rows: 60 },
-        actions: workspace.actions,
-      });
+      const { renderer: view } = renderNodeSpied(
+        createElement(workspace.Frame),
+        { viewport: { columns: 120, rows: 60 }, actions: workspace.actions },
+        detached("profile.instructions.preview"),
+      );
       try {
         await view.user.idle();
         assert.equal(previews, 0);

@@ -67,6 +67,24 @@ export function liveCommandIds(registry: UIActionRegistry): string[] {
 /** A registry whose dispatch resolves every mounted handler through `wrap`. */
 export class SpyActionRegistry extends WrappedActionRegistry {}
 
+/**
+ * Starts the named commands without awaiting them, as a press does not wait for the read it
+ * starts. A held read would otherwise stall the renderer's serialized dispatch queue.
+ */
+export function detached(...baseIds: readonly string[]): HandlerWrap {
+  const ids = new Set(baseIds);
+  return (commandId, handler) =>
+    ids.has(baseCommandId(commandId) ?? commandId)
+      ? (context) => {
+          // A read still held at teardown is refused by the root; anything else stays unhandled.
+          void Promise.resolve(handler(context)).catch((error: unknown) => {
+            if (!(error instanceof Error && Reflect.get(error, "code") === "react-adapter-disposed"))
+              throw error;
+          });
+        }
+      : handler;
+}
+
 export interface SpiedRender {
   readonly renderer: ComponentTestRenderer;
   /** The registry the renderer dispatches through; `getHandler` is `undefined` once unmounted. */

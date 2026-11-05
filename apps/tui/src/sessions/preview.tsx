@@ -118,7 +118,9 @@ export function createAdmissionPreview(
     source.invalidate();
   }
   const actions = {
-    "session.admission.preview": () => preview(),
+    "session.admission.preview": () => {
+      void preview();
+    },
     "session.admission.preview.close": () => {
       if (disposed) return;
       reset("Admission preview closed");
