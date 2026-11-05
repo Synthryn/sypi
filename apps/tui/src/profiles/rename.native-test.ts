@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
-import type { UIActionContext } from "sytui";
+import type { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { openPrivateProfileCatalog } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import type {
@@ -127,8 +127,6 @@ void test("profile rename stays temporary until Save", async (context) => {
   };
   editor = createProfileEditor({ id: starterResult.profile.id, label: "Starter" }, peer, () => {});
   Object.assign(actions, {
-    "profile.editor.open": (input?: UIActionContext) =>
-      editor.actions["profile.editor.open"]?.(input),
     "profile.select.open": () => editor.openProfileOptions(),
     "profile.select.close": () => editor.closeProfileOptions(),
     "profile.section.toggle": () => editor.toggleCompactSection(),
@@ -140,7 +138,7 @@ void test("profile rename stays temporary until Save", async (context) => {
 
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = testRender(editor.source, {
+    renderer = renderView(editor.source, {
       viewport: { columns: 40, rows: 20 },
       actions,
     });

@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import type { UIActionContext } from "sytui";
-import { testRender } from "@sytui/testing";
+import { mountedAction, renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { openPrivateProfileCatalog } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import type { SectionSchemas } from "../../../../packages/runtime/src/profiles/resolve.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
@@ -126,20 +126,14 @@ void test(
     peer.openProfileEditor = (...args) => observeOpen(args[0], configuredOpen(...args));
     const editor = createProfileEditor({ id: child.profile.id, label: "Child" }, peer, () => {});
     let pendingAction = Promise.resolve();
-    const actions = new Proxy(editor.actions, {
-      get(target, key) {
-        const action = Reflect.get(target, key);
-        if (typeof action !== "function") return action;
-        return (input?: UIActionContext) => {
-          pendingAction = Promise.resolve(Reflect.apply(action, target, [input]));
-          return pendingAction;
-        };
+    const { renderer } = renderViewSpied(
+      editor.source,
+      { viewport: { columns: 120, rows: 100 } },
+      (_commandId, handler) => (input) => {
+        pendingAction = Promise.resolve(handler(input));
+        return pendingAction;
       },
-    });
-    const renderer = testRender(editor.source, {
-      viewport: { columns: 120, rows: 100 },
-      actions,
-    });
+    );
     context.after(async () => {
       try {
         await skillsCompletion(Promise.all(openObservers), "observer cleanup");
@@ -367,9 +361,8 @@ void test(
         legacyPeer,
         () => {},
       );
-      const legacyRenderer = testRender(legacyEditor.source, {
+      const legacyRenderer = renderView(legacyEditor.source, {
         viewport: { columns: 120, rows: 100 },
-        actions: legacyEditor.actions,
       });
       context.after(() => {
         legacyRenderer.dispose();
@@ -481,7 +474,7 @@ void test(
       healthyPeer,
       () => {},
     );
-    const healthyRenderer = testRender(healthyEditor.source, {
+    const healthyRenderer = renderView(healthyEditor.source, {
       viewport: { columns: 120, rows: 100 },
       actions: { "profile.save": () => healthyEditor.save() },
     });
@@ -549,9 +542,8 @@ void test(
         undefined,
         () => connected,
       );
-      const renderer = testRender(editor.source, {
+      const { renderer, registry } = renderViewSpied(editor.source, {
         viewport: { columns: 120, rows: 100 },
-        actions: editor.actions,
       });
       context.after(() => {
         renderer.dispose();
@@ -588,12 +580,12 @@ void test(
         assert.equal(peer.hasUnsavedChanges(child.profile.id), true);
       };
       await fill(randomUUID());
-      await required(editor.actions["profile.skills.follow"])();
+      await mountedAction(registry, "profile.skills.follow")();
       await idle();
       assert.equal(required(peer.getSkillsSourceKind?.bind(peer))(child.profile.id), "none");
       unrelated();
       await fill(parent.profile.id);
-      await required(editor.actions["profile.skills.follow"])();
+      await mountedAction(registry, "profile.skills.follow")();
       await idle();
       assert.deepEqual(
         peer.resolveDraft(child.profile.id).sections.skills.values["selectedSkillIds"],
@@ -607,7 +599,7 @@ void test(
         required(sourcePeer.setSkillsSelection?.bind(sourcePeer))(parent.profile.id, [boundary]),
       );
       assert.equal((await sourcePeer.saveDraft(parent.profile.id)).status, "saved");
-      await required(editor.actions["profile.skills.freeze"])();
+      await mountedAction(registry, "profile.skills.freeze")();
       await idle();
       assert.match(renderer.screen.captureText(), /conflict/i);
       assert.equal(required(peer.getSkillsSourceKind?.bind(peer))(child.profile.id), "follow");
@@ -630,7 +622,7 @@ void test(
         return result;
       };
       await fill(parent.profile.id);
-      const pending = required(editor.actions["profile.skills.follow"])();
+      const pending = mountedAction(registry, "profile.skills.follow")();
       await entered;
       peer.resolveDraft = (profileId) => {
         lateReads++;

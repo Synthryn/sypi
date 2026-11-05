@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { recordedServiceFixture } from "../../../../tests/helpers/recorded-service.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
@@ -74,7 +75,7 @@ async function fixture(hold = false) {
       throw new Error("title search must not submit");
     },
   });
-  const renderer = testRender(workspace.source, {
+  const renderer = renderNode(createElement(workspace.Frame), {
     viewport: { columns: 100, rows: 40 },
     actions: workspace.actions,
   });
@@ -110,7 +111,7 @@ async function fixture(hold = false) {
       try {
         assert.ok(renderer.dispose().ok);
       } finally {
-        workspace.source.dispose();
+        workspace.dispose();
         await service.close();
       }
     },

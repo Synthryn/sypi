@@ -1654,7 +1654,7 @@ void test("session library names pins and archives recorded sessions without rep
   async function waitForRow(name: string) {
     if (!mounted) throw new Error("library not mounted");
     await waitForNativeWorkspace(
-      mounted.library,
+      mounted.library.source,
       mounted.renderer,
       () =>
         mounted !== undefined && mounted.renderer.screen.queryByRole("listitem", { name }) !== null,
@@ -1742,7 +1742,7 @@ void test("session library names pins and archives recorded sessions without rep
     });
     await click("button", "Read back details");
     await waitForNativeWorkspace(
-      mounted.library,
+      mounted.library.source,
       mounted.renderer,
       () =>
         mounted !== undefined &&
@@ -1763,7 +1763,7 @@ void test("session library names pins and archives recorded sessions without rep
     loseResponse = true;
     await click("button", "Save name");
     await waitForNativeWorkspace(
-      mounted.library,
+      mounted.library.source,
       mounted.renderer,
       () =>
         state.pending.size === 1 &&
@@ -1791,7 +1791,7 @@ void test("session library names pins and archives recorded sessions without rep
     );
     await click("button", "Read back details");
     await waitForNativeWorkspace(
-      mounted.library,
+      mounted.library.source,
       mounted.renderer,
       () => state.pending.size === 0 && state.names.size === 0,
       "exact metadata readback",
@@ -1799,7 +1799,7 @@ void test("session library names pins and archives recorded sessions without rep
     assert.equal(writes, 1);
     await click("button", "Pin session");
     await waitForNativeWorkspace(
-      mounted.library,
+      mounted.library.source,
       mounted.renderer,
       () =>
         mounted !== undefined &&
@@ -1826,7 +1826,7 @@ void test("session library names pins and archives recorded sessions without rep
     await details("Pinned · Alpha session");
     await click("button", "Archive session");
     await waitForNativeWorkspace(
-      mounted.library,
+      mounted.library.source,
       mounted.renderer,
       () =>
         mounted !== undefined &&
@@ -1835,7 +1835,7 @@ void test("session library names pins and archives recorded sessions without rep
     );
     await click("button", "Back to library");
     await waitForNativeWorkspace(
-      mounted.library,
+      mounted.library.source,
       mounted.renderer,
       () =>
         mounted !== undefined &&
@@ -1850,7 +1850,7 @@ void test("session library names pins and archives recorded sessions without rep
     await details("Pinned · Archived · Alpha session");
     await click("button", "Restore session");
     await waitForNativeWorkspace(
-      mounted.library,
+      mounted.library.source,
       mounted.renderer,
       () =>
         mounted !== undefined &&
@@ -1862,7 +1862,7 @@ void test("session library names pins and archives recorded sessions without rep
     await waitForRow("Pinned · Alpha session");
     await click("button", "Profiles: all");
     await waitForNativeWorkspace(
-      mounted.library,
+      mounted.library.source,
       mounted.renderer,
       () =>
         mounted !== undefined &&
@@ -1876,7 +1876,7 @@ void test("session library names pins and archives recorded sessions without rep
     await waitForRow("Pinned · Alpha session");
     await click("button", "State: all");
     await waitForNativeWorkspace(
-      mounted.library,
+      mounted.library.source,
       mounted.renderer,
       () =>
         mounted !== undefined &&

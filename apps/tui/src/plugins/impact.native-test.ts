@@ -3,8 +3,10 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
+import type { UIActionHandler } from "@sytui/jsx";
+import { dispatchRefused, renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import type {
   PluginManifest,
   PluginManifestIdentity,
@@ -64,6 +66,40 @@ function doNothing(): void {}
 
 function readCapturedContext(capture: { context: UIActionContext | null }): UIActionContext | null {
   return capture.context;
+}
+
+const REFRESH = "installation-impact.refresh";
+
+interface RefreshProbe {
+  /** The latest native route Refresh received. */
+  readonly captured: { context: UIActionContext | null };
+  /** Forward routes to the view's own handler. */
+  forward: boolean;
+  /** While set, routes are recorded here and not forwarded. */
+  hold: { context: UIActionContext | null } | null;
+}
+
+/** Renders `view` with Refresh intercepted so a test can record a native route and replay it later. */
+function renderWithRefreshProbe(view: EmbeddableView, viewport: { columns: number; rows: number }) {
+  const probe: RefreshProbe = { captured: { context: null }, forward: false, hold: null };
+  let real: UIActionHandler | undefined;
+  const { renderer, registry } = renderViewSpied(view, { viewport }, (commandId, handler) =>
+    commandId !== REFRESH
+      ? handler
+      : async (context) => {
+          real = handler;
+          probe.captured.context = context;
+          if (probe.hold) probe.hold.context = context;
+          else if (probe.forward) await handler(context);
+        },
+  );
+  /** The view's own Refresh handler as it is mounted now, bypassing the probe. */
+  function refreshAction(context: UIActionContext): void | Promise<void> {
+    registry.getHandler(REFRESH);
+    if (!real) throw new Error("Refresh is not mounted");
+    return real(context);
+  }
+  return { renderer, probe, refreshAction };
 }
 
 function assertMetadataDigest(details: { exact: string }, digest: string): void {
@@ -143,18 +179,12 @@ void test("user inspects declared installation impact without authorizing effect
       closes += 1;
     },
   });
-  const capturedRefresh: { context: UIActionContext | null } = { context: null };
-  let dispatchRefresh = false;
-  const renderer = testRender(view.source, {
-    viewport: { columns: 120, rows: 32 },
-    actions: {
-      ...view.actions,
-      "installation-impact.refresh": async (context: UIActionContext) => {
-        capturedRefresh.context = context;
-        if (dispatchRefresh) await view.actions["installation-impact.refresh"](context);
-      },
-    },
-  });
+  const {
+    renderer,
+    probe,
+    refreshAction: original,
+  } = renderWithRefreshProbe(view.source, { columns: 120, rows: 32 });
+  const capturedRefresh = probe.captured;
   async function refresh(): Promise<void> {
     const button = renderer.screen.getByRole("button", { name: "Refresh declared impact" });
     assert.ok(button.node?.bounds);
@@ -282,14 +312,11 @@ void test("user inspects declared installation impact without authorizing effect
     await refresh();
     const oldContext = readCapturedContext(capturedRefresh);
     assert.ok(oldContext);
-    await view.actions["installation-impact.refresh"]({
-      ...oldContext,
-      inputRoute: "programmatic",
-    } as unknown as UIActionContext);
+    await original({ ...oldContext, inputRoute: "programmatic" });
     assert.equal(calls, 0, "non-user routes cannot initiate inspection");
-    await view.actions["installation-impact.refresh"](oldContext);
+    await original(oldContext);
     assert.equal(calls, 1, "the same current native user route must initiate inspection");
-    dispatchRefresh = true;
+    probe.forward = true;
     await renderer.user.idle();
     const first = await inspectPluginInstallation(input, []);
     assert.equal(first.status, "inspection-only");
@@ -366,7 +393,7 @@ void test("user inspects declared installation impact without authorizing effect
     view.update({ ...selection, selectionRevision: "changed" });
     await renderer.user.idle();
     assert.ok(!renderer.screen.captureText().includes(first.metadataIdentity.digest));
-    await view.actions["installation-impact.refresh"](oldContext);
+    await dispatchRefused(() => original(oldContext));
     assert.equal(
       calls,
       beforeSelectionRefusal,
@@ -447,12 +474,9 @@ void test("user inspects declared installation impact without authorizing effect
     view.update({ ...selection, selectionRevision: "delayed" });
     await renderer.user.idle();
     const held: { context: UIActionContext | null } = { context: null };
-    const original = view.actions["installation-impact.refresh"];
-    view.actions["installation-impact.refresh"] = async (context) => {
-      held.context = context;
-    };
+    probe.hold = held;
     await refresh();
-    view.actions["installation-impact.refresh"] = original;
+    probe.hold = null;
     const delayedContext = readCapturedContext(held);
     assert.ok(delayedContext);
     gate = new Promise<void>((resolve) => {
@@ -466,17 +490,15 @@ void test("user inspects declared installation impact without authorizing effect
     assert.ok(renderer.screen.captureText().includes("Disconnected"));
     assert.ok(!renderer.screen.captureText().includes("Declared packages"));
     const beforeRefusal = calls;
-    await original(delayedContext);
+    await dispatchRefused(() => original(delayedContext));
     assert.equal(calls, beforeRefusal);
     gate = null;
     view.update({ ...selection, generation: 3 });
     await renderer.user.idle();
     held.context = null;
-    view.actions["installation-impact.refresh"] = async (context) => {
-      held.context = context;
-    };
+    probe.hold = held;
     await refresh();
-    view.actions["installation-impact.refresh"] = original;
+    probe.hold = null;
     const closedContext = readCapturedContext(held);
     assert.ok(closedContext);
     gate = new Promise<void>((resolve) => {
@@ -497,10 +519,10 @@ void test("user inspects declared installation impact without authorizing effect
     const closeRefusalContext = readCapturedContext(capturedRefresh);
     assert.ok(closeRefusalContext);
     const beforeCloseRefusal = calls;
-    await original(closeRefusalContext);
+    await dispatchRefused(() => original(closeRefusalContext));
     assert.equal(calls, beforeCloseRefusal);
     view.source.dispose();
-    await original(closeRefusalContext);
+    await dispatchRefused(() => original(closeRefusalContext));
     assert.equal(calls, beforeCloseRefusal);
 
     const disposalCapture: { context: UIActionContext | null } = { context: null };
@@ -517,15 +539,12 @@ void test("user inspects declared installation impact without authorizing effect
         throw new Error("Disposal is not a user Close action");
       },
     });
-    const disposalRenderer = testRender(disposalView.source, {
-      viewport: { columns: 80, rows: 24 },
-      actions: {
-        ...disposalView.actions,
-        "installation-impact.refresh": (context: UIActionContext) => {
-          disposalCapture.context = context;
-        },
-      },
-    });
+    const {
+      renderer: disposalRenderer,
+      probe: disposalProbe,
+      refreshAction: disposalRefresh,
+    } = renderWithRefreshProbe(disposalView.source, { columns: 80, rows: 24 });
+    disposalProbe.hold = disposalCapture;
     try {
       const captured = await disposalRenderer.user.clickTarget(
         disposalRenderer.screen.getByRole("button", { name: "Refresh declared impact" }),
@@ -533,11 +552,11 @@ void test("user inspects declared installation impact without authorizing effect
       assert.ok(captured.ok);
       const disposalContext = readCapturedContext(disposalCapture);
       assert.ok(disposalContext);
-      const late = disposalView.actions["installation-impact.refresh"](disposalContext);
+      const late = disposalRefresh(disposalContext);
       disposalView.source.dispose();
       release();
       await late;
-      await disposalView.actions["installation-impact.refresh"](disposalContext);
+      await dispatchRefused(() => disposalRefresh(disposalContext));
     } finally {
       release();
       assert.equal(disposalRenderer.dispose().ok, true);

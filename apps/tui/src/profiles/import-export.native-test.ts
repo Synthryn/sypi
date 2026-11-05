@@ -1,7 +1,7 @@
 import { prepareReactSurfaces } from "./react.native-helper.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { OPTIONAL_APPEARANCE_SCHEMA_FIELDS } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
 import { importedCoreProfileSections } from "../../../../packages/runtime/src/profiles/import-export.ts";
@@ -73,9 +73,8 @@ void test("sidebar portable preview discloses private layout omission", async ()
       assert.ok(guard);
       await save("layout", guard);
       const editor = createProfileEditor({ id: "layout", label: "Layout" }, peer, () => {});
-      const renderer = testRender(editor.source, {
+      const renderer = renderView(editor.source, {
         viewport,
-        actions: editor.actions,
       });
       try {
         await renderer.user.idle();
@@ -172,9 +171,8 @@ void test("unsafe export warnings precede document confirmation by keyboard and 
   assert.ok(peer.exportProfile);
   assert.equal((await peer.exportProfile("unsafe")).document.instructions.text, "");
   const editor = createProfileEditor({ id: "unsafe", label: "Unsafe" }, peer, () => {});
-  const renderer = testRender(editor.source, {
+  const renderer = renderView(editor.source, {
     viewport: { columns: 80, rows: 24 },
-    actions: editor.actions,
   });
   const click = async (name: string) => {
     const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));

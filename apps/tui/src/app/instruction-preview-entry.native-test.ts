@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
@@ -90,7 +91,7 @@ void test(
           throw new Error("unexpected resync");
         },
       });
-      const view = testRender(workspace.source, {
+      const view = renderNode(createElement(workspace.Frame), {
         viewport: { columns: 120, rows: 60 },
         actions: workspace.actions,
       });
@@ -143,7 +144,7 @@ void test(
       } finally {
         releaseDelivery();
         view.dispose();
-        workspace.source.dispose();
+        workspace.dispose();
       }
     } finally {
       await connection.close();
@@ -243,7 +244,7 @@ async function nextRunFixture() {
       if (terminalStatuses.length === 3) markThreeTerminals();
     }
   });
-  const view = testRender(workspace.source, {
+  const view = renderNode(createElement(workspace.Frame), {
     viewport: { columns: 120, rows: 60 },
     actions: workspace.actions,
     keymap: workspace.keymap,
@@ -328,7 +329,7 @@ async function nextRunFixture() {
       for (const release of releases) release();
       detach();
       assert.ok(view.dispose().ok);
-      workspace.source.dispose();
+      workspace.dispose();
       await connection.close();
       await application.close();
       rmSync(temporary, { recursive: true, force: true });

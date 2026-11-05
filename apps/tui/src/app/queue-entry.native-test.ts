@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -184,7 +185,7 @@ function fixture(
     queue = { ...next, cursor: String(Number(queue.cursor) + 1) };
     workspace.receiveNotification(encodeRpcNotification("runtime.queue.changed", queue as never));
   }
-  const renderer = testRender(workspace.source, {
+  const renderer = renderNode(createElement(workspace.Frame), {
     viewport: { columns, rows },
     actions: workspace.actions,
     keymap: workspace.keymap,
@@ -209,7 +210,7 @@ function fixture(
     },
     dispose() {
       assert.ok(renderer.dispose().ok);
-      workspace.source.dispose();
+      workspace.dispose();
     },
   };
 }
@@ -634,7 +635,7 @@ void test(
         workspaces.push(workspace);
         detach.push(connection.onFrame((frame) => workspace.receiveNotification(frame)));
         views.push(
-          testRender(workspace.source, {
+          renderNode(createElement(workspace.Frame), {
             viewport: { columns: 110, rows: 50 },
             actions: workspace.actions,
             keymap: workspace.keymap,
@@ -707,7 +708,7 @@ void test(
     } finally {
       for (const unsubscribe of detach) unsubscribe();
       for (const view of views) assert.ok(view.dispose().ok);
-      for (const workspace of workspaces) workspace.source.dispose();
+      for (const workspace of workspaces) workspace.dispose();
       for (const client of clients) await client.close();
       await application.close();
       rmSync(root, { recursive: true, force: true });

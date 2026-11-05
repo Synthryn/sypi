@@ -17,6 +17,8 @@ import {
   type SavedUsageContext,
   type SubscriptionObservation,
 } from "./receipts.tsx";
+import { renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { flowText, packedText } from "../../../../tests/helpers/screen-text.ts";
 
 const initial: SavedUsageContext = {
@@ -65,9 +67,8 @@ void test(
     const parsed = parseUsageReadback(receipt);
     assert.ok(parsed);
     const view = createSavedUsageView(initial, { getSessionUsage: async () => parsed }, () => {});
-    const renderer = testRender(view.source, {
+    const renderer = renderView(view.source, {
       viewport: { columns: 120, rows: 48 },
-      actions: view.actions,
     });
     t.after(() => {
       renderer.dispose();
@@ -177,9 +178,8 @@ void test(
         { getSessionUsage: async () => saved(), getSessionContributors: async () => parsed },
         () => {},
       );
-      const renderer = testRender(view.source, {
+      const renderer = renderView(view.source, {
         viewport: { columns: 80, rows: 24 },
-        actions: view.actions,
       });
       t.after(() => {
         renderer.dispose();
@@ -253,9 +253,8 @@ void test(
         { getSessionUsage: async () => saved(), getSessionContributors: async () => response },
         () => {},
       );
-      const renderer = testRender(view.source, {
+      const renderer = renderView(view.source, {
         viewport: { columns: 80, rows: 24 },
-        actions: view.actions,
       });
       t.after(() => {
         renderer.dispose();
@@ -314,9 +313,8 @@ void test(
           closes++;
         },
       );
-      const renderer = testRender(view.source, {
+      const renderer = renderView(view.source, {
         viewport: { columns: 120, rows: 45 },
-        actions: view.actions,
       });
       t.after(() => {
         renderer.dispose();
@@ -465,19 +463,20 @@ void test(
           closes++;
         },
       );
-      const renderer = testRender(view.source, {
-        viewport: { columns: 80, rows: 24 },
-        actions: {
-          ...view.actions,
-          "savedUsage.inspect": (input: UIActionContext) => {
-            const completion = view.actions["savedUsage.inspect"](input);
-            if (!detachInspect) return completion;
-            // Held reads must not block the next native Close event.
-            heldInspections.push({ completion, observed: Promise.allSettled([completion]) });
-            return undefined;
-          },
-        },
-      });
+      const { renderer } = renderViewSpied(
+        view.source,
+        { viewport: { columns: 80, rows: 24 } },
+        (commandId, handler) =>
+          commandId !== "savedUsage.inspect"
+            ? handler
+            : (input: UIActionContext) => {
+                const completion = Promise.resolve(handler(input));
+                if (!detachInspect) return completion;
+                // Held reads must not block the next native Close event.
+                heldInspections.push({ completion, observed: Promise.allSettled([completion]) });
+                return undefined;
+              },
+      );
       t.after(() => {
         renderer.dispose();
         view.dispose();
@@ -585,9 +584,8 @@ void test(
       },
       () => {},
     );
-    const renderer = testRender(view.source, {
+    const renderer = renderView(view.source, {
       viewport: { columns: 120, rows: 45 },
-      actions: view.actions,
     });
     t.after(() => {
       renderer.dispose();
@@ -683,19 +681,20 @@ void test(
         closes++;
       },
     );
-    const renderer = testRender(view.source, {
-      viewport: { columns: 120, rows: 45 },
-      actions: {
-        ...view.actions,
-        "savedUsage.refresh": (input: UIActionContext) => {
-          const completion = view.actions["savedUsage.refresh"](input);
-          if (!detachRefresh) return completion;
-          // Held reads must not block the next native Close event.
-          heldReads.push({ completion, observed: Promise.allSettled([completion]) });
-          return undefined;
-        },
-      },
-    });
+    const { renderer } = renderViewSpied(
+      view.source,
+      { viewport: { columns: 120, rows: 45 } },
+      (commandId, handler) =>
+        commandId !== "savedUsage.refresh"
+          ? handler
+          : (input: UIActionContext) => {
+              const completion = Promise.resolve(handler(input));
+              if (!detachRefresh) return completion;
+              // Held reads must not block the next native Close event.
+              heldReads.push({ completion, observed: Promise.allSettled([completion]) });
+              return undefined;
+            },
+    );
     t.after(() => {
       renderer.dispose();
       view.dispose();
@@ -817,19 +816,19 @@ void test(
       },
       () => {},
     );
-    const firstRenderer = testRender(first.source, {
+    const { renderer: firstRenderer, registry: firstRegistry } = renderViewSpied(
+      first.source,
+      { viewport: { columns: 120, rows: 45 } },
+      (commandId, handler) =>
+        commandId !== "savedUsage.refresh"
+          ? handler
+          : (input: UIActionContext) => {
+              captured = input;
+              return handler(input);
+            },
+    );
+    const { renderer: secondRenderer, registry: secondRegistry } = renderViewSpied(second.source, {
       viewport: { columns: 120, rows: 45 },
-      actions: {
-        ...first.actions,
-        "savedUsage.refresh": (input: UIActionContext) => {
-          captured = input;
-          return first.actions["savedUsage.refresh"](input);
-        },
-      },
-    });
-    const secondRenderer = testRender(second.source, {
-      viewport: { columns: 120, rows: 45 },
-      actions: second.actions,
     });
     t.after(() => {
       firstRenderer.dispose();
@@ -853,7 +852,7 @@ void test(
     assert.ok(firstRenderer.screen.captureText().includes("first-call"));
     assert.ok(captured);
     const oldAction = captured;
-    await second.actions["savedUsage.refresh"](oldAction);
+    await secondRegistry.getHandler("savedUsage.refresh")?.(oldAction);
     await secondRenderer.user.idle();
     assert.equal(secondReads, 0, "another instance cannot reuse an owner's native action target");
     assert.ok(!secondRenderer.screen.captureText().includes("first-call"));
@@ -869,7 +868,7 @@ void test(
     assert.ok(secondRenderer.screen.captureText().includes("first-call"));
     first.update({ ...initial, generation: "next" });
     await firstRenderer.user.idle();
-    await first.actions["savedUsage.refresh"](oldAction);
+    await firstRegistry.getHandler("savedUsage.refresh")?.(oldAction);
     await firstRenderer.user.idle();
     assert.equal(firstReads, 1, "a prior epoch's action target cannot fetch for the new selection");
     assert.ok(!firstRenderer.screen.captureText().includes("first-call"));
@@ -918,12 +917,11 @@ for (const presentation of ["Full", "Minimal"] as const) {
       undefined,
       () => Date.parse("2026-10-23T10:02:00.000Z"),
     );
-    const renderer = testRender(view.source, {
+    const renderer = renderView(view.source, {
       viewport: {
         columns: presentation === "Full" ? 110 : 80,
         rows: presentation === "Full" ? 40 : 24,
       },
-      actions: view.actions,
     });
     try {
       await renderer.user.idle();
@@ -1018,9 +1016,8 @@ for (const scenario of [
       undefined,
       () => now,
     );
-    const renderer = testRender(view.source, {
+    const renderer = renderView(view.source, {
       viewport: { columns: 120, rows: 80 },
-      actions: view.actions,
     });
     t.after(() => {
       renderer.dispose();

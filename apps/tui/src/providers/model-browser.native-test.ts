@@ -4,7 +4,12 @@ import { inspect } from "node:util";
 import { Button, RichText, Stack } from "@sytui/react";
 import { jsx } from "@sytui/react/jsx-runtime";
 import type { UIActionContext } from "sytui";
-import { renderView } from "../../../../tests/helpers/react-view.ts";
+import {
+  dispatchRefused,
+  mountedAction,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
+import { renderView, withInvoker } from "../../../../tests/helpers/react-view.ts";
 import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
@@ -20,19 +25,11 @@ import {
 const invokerId = "model-browser-opener";
 
 function withOpener(view: EmbeddableView): EmbeddableView {
-  return {
-    Component: (props) =>
-      jsx(Stack, {
-        children: [
-          jsx(
-            Button,
-            { id: invokerId, label: "Open model destinations", commandId: "test.open" },
-            "opener",
-          ),
-          jsx(view.Component, props, "view"),
-        ],
-      }),
-  };
+  return withInvoker(view, {
+    id: invokerId,
+    label: "Open model destinations",
+    commandId: "test.open",
+  });
 }
 
 function describeFocusWitness(value: unknown): string {
@@ -159,12 +156,11 @@ void test("user browses reported model identifiers without changing admitted des
   }
   let browser = makeBrowser();
   function makeRenderer() {
-    return renderView(withOpener(browser.source), {
+    return renderViewSpied(withOpener(browser.source), {
       viewport: { columns: 100, rows: 36 },
-      actions: browser.actions,
     });
   }
-  let renderer = makeRenderer();
+  let { renderer, registry } = makeRenderer();
   function dispose() {
     try {
       assert.equal(renderer.dispose().ok, true);
@@ -175,15 +171,18 @@ void test("user browses reported model identifiers without changing admitted des
   function recreate() {
     dispose();
     browser = makeBrowser();
-    renderer = makeRenderer();
+    ({ renderer, registry } = makeRenderer());
   }
   function getAction(name: string) {
-    const action = browser.actions[name];
-    assert.ok(action);
-    return action;
+    return mountedAction(registry, name);
   }
   async function invokeAction(name: string) {
-    await getAction(name)();
+    // A row is selected by its native control: an owned row action needs the activating input.
+    if (name !== "models.binding.0") return getAction(name)();
+    const row = renderer.screen.getByRole("listitem", {
+      name: "Configured account · account-a / configured-a",
+    });
+    assert.equal((await renderer.user.clickTarget(row)).ok, true);
   }
   function releasePending() {
     const continuation = pending;
@@ -230,15 +229,24 @@ void test("user browses reported model identifiers without changing admitted des
         (item) => item.semanticCommandId === commandId,
       );
       assert.ok(target);
-      return { commandId, nodeId: String(target.nodeId) };
+      return {
+        commandId,
+        nodeId: String(target.nodeId),
+        handler: mountedAction(registry, commandId),
+      };
     });
+    // Refresh and Close act on the current context; the identity-bound commands must not.
+    const identityBound = retainedOrigins.filter(({ commandId }) =>
+      ["models.use", "models.binding.0"].includes(commandId),
+    );
     // Context changes before dispatch must not send the previously highlighted account.
     const beforeSwitch = calls.length;
     live = { ...live, profileId: "profile-before-dispatch", generation: 2 };
-    assert.deepEqual(
-      browser.getActionOrigins(),
-      [],
-      "context changes expire exposed origins before the next render",
+    for (const retained of identityBound) await dispatchRefused(retained.handler);
+    assert.equal(
+      calls.length,
+      beforeSwitch,
+      "context changes expire exposed actions before the next render",
     );
     await browser.inspect();
     assert.equal(calls.length, beforeSwitch);
@@ -246,18 +254,13 @@ void test("user browses reported model identifiers without changing admitted des
     await renderer.user.idle();
     await invokeAction("models.binding.0");
     await renderer.user.idle();
-    for (const retained of retainedOrigins) {
-      assert.equal(
-        browser
-          .getActionOrigins()
-          .some(
-            (origin) =>
-              origin.commandId === retained.commandId && origin.nodeId === retained.nodeId,
-          ),
-        false,
-        "a replacement context must not register the previous context's controls",
-      );
-    }
+    const beforeRetained = calls.length;
+    for (const retained of identityBound) await dispatchRefused(retained.handler);
+    assert.equal(
+      calls.length,
+      beforeRetained,
+      "a replacement context must not register the previous context's controls",
+    );
     const beforeKeyboardUse = calls.length;
     for (let step = 0; step < 12; step++) {
       const target = renderer.screen.getByRole("button", { name: "Use destination in draft" });
@@ -285,7 +288,7 @@ void test("user browses reported model identifiers without changing admitted des
     const reopeningCalls = calls.length;
     await click("Close");
     assert.equal(live.open, false);
-    await oldBindingAction();
+    await dispatchRefused(oldBindingAction);
     assert.equal(calls.length, reopeningCalls);
     live = { ...live, open: true };
     recreate();
@@ -295,7 +298,7 @@ void test("user browses reported model identifiers without changing admitted des
       live = { ...live, open: true };
       browser.reopen();
       await renderer.user.idle();
-      await oldBindingAction();
+      await dispatchRefused(oldBindingAction);
       assert.equal(browser.canPublishDraft(live.profileId), false);
       assert.equal(calls.length, reopeningCalls);
     }
@@ -323,7 +326,7 @@ void test("user browses reported model identifiers without changing admitted des
     assert.equal(browser.canPublishDraft(live.profileId), false);
     assert.equal(draftState.unknownDrafts.has(live.profileId), true);
     assert.equal(draftState.pendingDrafts.has(live.profileId), true);
-    await disposedUse();
+    await dispatchRefused(disposedUse);
     hold = false;
     await browser.refreshBindings();
     await renderer.user.idle();
@@ -397,7 +400,6 @@ void test("user browses reported model identifiers without changing admitted des
   );
   const unsupportedRenderer = renderView(withOpener(unsupported.source), {
     viewport: { columns: 100, rows: 36 },
-    actions: unsupported.actions,
   });
   try {
     const count = calls.length;
@@ -480,7 +482,6 @@ void test("configured model destinations preserve complete long identities throu
   );
   const renderer = renderView(withOpener(browser.source), {
     viewport: { columns: 100, rows: 36 },
-    actions: browser.actions,
   });
   async function clickButton(name: string) {
     assert.equal(
@@ -647,7 +648,6 @@ void test("wide configured destinations remain selectable after inspecting repor
   );
   const renderer = renderView(withOpener(browser.source), {
     viewport: { columns: 100, rows: 36 },
-    actions: browser.actions,
   });
   async function clickButton(name: string) {
     assert.equal(
@@ -850,7 +850,6 @@ void test("configured destinations remain reachable beyond the first visible win
     );
     const renderer = renderView(withOpener(browser.source), {
       viewport: { columns: 100, rows: 36 },
-      actions: browser.actions,
     });
     async function clickButton(name: string) {
       assert.equal(
@@ -1052,27 +1051,15 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       },
       "test.back": browser.close,
     };
-    const actions = new Proxy(
-      { ...browser.actions, ...fallbackActions },
-      {
-        get(target, property, receiver) {
-          if (typeof property !== "string") return Reflect.get(target, property, receiver);
-          if (!Object.hasOwn(browser.actions, property) && !Object.hasOwn(target, property))
-            return undefined;
-          return (context?: UIActionContext) => {
-            const invoke = browser.actions[property] ?? target[property];
-            if (!invoke) return;
-            const result = invoke(context);
-            currentAction = Promise.resolve(result);
-            return result;
-          };
-        },
+    const { renderer, registry } = renderViewSpied(
+      withOpener(browser.source),
+      { viewport: { columns: 80, rows: 24 }, actions: fallbackActions },
+      (_commandId, handler) => (context) => {
+        const result = handler(context);
+        currentAction = Promise.resolve(result);
+        return result;
       },
     );
-    const renderer = renderView(withOpener(browser.source), {
-      viewport: { columns: 80, rows: 24 },
-      actions,
-    });
     function painted(name: string) {
       const target = renderer.screen.getByRole("button", { name });
       const bounds = target.node?.bounds;
@@ -1233,7 +1220,7 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       assert.equal(browser.canPublishDraft("compact"), true);
       const readsBeforePendingWrite = reads;
       hold = true;
-      const use = browser.actions["models.use"];
+      const use = mountedAction(registry, "models.use");
       assert.ok(use);
       mutation = use();
       assert.ok(draftState.pendingDrafts.has("compact"));
@@ -1242,7 +1229,7 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       await activate("Stop current task");
       assert.equal(stops, 1);
       assert.equal(painted("Use destination in draft").node?.state.disabled, true);
-      await use();
+      await dispatchRefused(use);
       await browser.recoverDraft();
       assert.equal(writes, 2);
       assert.equal(reads, readsBeforePendingWrite, "readback cannot race a pending write");
@@ -1327,7 +1314,6 @@ void test("configured model preferences bound populated disclosure at 100x24", a
   );
   const renderer = renderView(withOpener(browser.source), {
     viewport: { columns: 100, rows: 24 },
-    actions: browser.actions,
   });
   function paintedClose() {
     const close = renderer.screen.getByRole("button", { name: "Close" });
@@ -1485,9 +1471,8 @@ void test("configured destination search preserves explicit binding identity and
     },
     invokerId,
   );
-  const renderer = renderView(withOpener(browser.source), {
+  const { renderer, registry } = renderViewSpied(withOpener(browser.source), {
     viewport: { columns: 80, rows: 24 },
-    actions: browser.actions,
   });
   async function clickButton(name: string) {
     assert.equal(
@@ -1543,11 +1528,11 @@ void test("configured destination search preserves explicit binding identity and
     );
 
     await fillSearch(modelNeedle.toLocaleLowerCase());
-    const staleRow = browser.actions["models.binding.127"];
+    const staleRow = mountedAction(registry, "models.binding.127");
     assert.ok(staleRow);
     assert.equal((await renderer.user.clickTarget(renderer.screen.getByRole("listitem"))).ok, true);
     await renderer.user.idle();
-    const staleUse = browser.actions["models.use"];
+    const staleUse = mountedAction(registry, "models.use");
     assert.ok(staleUse);
     assert.equal(selections, 0, "highlighting a filtered row must not publish a selection");
     await clickButton("Inspect reported identifiers");
@@ -1561,8 +1546,8 @@ void test("configured destination search preserves explicit binding identity and
         .disabled,
       true,
     );
-    await staleRow();
-    await staleUse();
+    await dispatchRefused(staleRow);
+    await dispatchRefused(staleUse);
     assert.equal(selections, 0);
     assert.equal(calls.length, callsBeforeHiddenSearch);
 
@@ -1610,24 +1595,27 @@ void test("configured destination search preserves explicit binding identity and
     ]);
 
     await fillSearch(labelNeedle.toLocaleLowerCase());
-    const staleContextRow = browser.actions["models.binding.127"];
-    const staleContextUse = browser.actions["models.use"];
+    const staleContextRow = mountedAction(registry, "models.binding.127");
+    const staleContextUse = mountedAction(registry, "models.use");
     assert.ok(staleContextRow && staleContextUse);
     const beforeContextChange = calls.length;
     live = { ...live, profileId: "profile-replaced", sessionId: "session-replaced", generation: 2 };
     browser.refresh();
     await renderer.user.idle();
     assert.equal(renderer.screen.captureText().includes(labelNeedle.toLocaleLowerCase()), false);
-    await staleContextRow();
-    await staleContextUse();
+    await dispatchRefused(staleContextRow);
+    await dispatchRefused(staleContextUse);
     assert.equal(calls.length, beforeContextChange);
 
     await fillSearch("account-0");
-    const staleClosedRow = browser.actions["models.binding.127"];
-    assert.ok(staleClosedRow);
+    assert.equal(
+      registry.getHandler("models.binding.127"),
+      undefined,
+      "a row filtered out of the list owns no action",
+    );
     const beforeClose = calls.length;
     await clickButton("Close");
-    await staleClosedRow();
+    await dispatchRefused(staleContextRow);
     assert.equal(calls.length, beforeClose);
     live = { ...live, open: true };
     browser.reopen();
@@ -1659,7 +1647,7 @@ void test("configured destination search preserves explicit binding identity and
     );
     const narrowRenderer = renderView(withOpener(narrowBrowser.source), {
       viewport: { columns: 60, rows: 18 },
-      actions: { ...narrowBrowser.actions, "test.stop": () => {} },
+      actions: { "test.stop": () => {} },
     });
     try {
       assert.equal(
@@ -1766,7 +1754,6 @@ for (const presentation of ["Full", "Minimal"] as const) {
         columns: presentation === "Full" ? 110 : 80,
         rows: presentation === "Full" ? 40 : 24,
       },
-      actions: browser.actions,
     });
     async function click(name: string) {
       assert.equal(
@@ -1885,7 +1872,6 @@ void test(
     );
     const renderer = renderView(withOpener(browser.source), {
       viewport: { columns: 110, rows: 40 },
-      actions: browser.actions,
     });
     const choose = async (id: string) => {
       assert.ok(

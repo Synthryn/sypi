@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
+import type { UIActionHandler } from "@sytui/jsx";
+import { createElement } from "react";
+import { dispatchRefused, renderNodeSpied } from "../../../../tests/helpers/action-spy.ts";
 import {
   encodeRpcNotification,
   parseRpcEnvelope,
@@ -98,17 +100,25 @@ for (const presentationMode of ["full", "minimal"] as const) {
         });
         const captured: UIActionContext[] = [];
         let hold = true;
-        const renderer = testRender(workspace.source, {
-          viewport: { columns: 110, rows: 40 },
-          actions: {
-            ...workspace.actions,
-            "consent.activate": (context?: UIActionContext) => {
-              assert.ok(context);
-              captured.push(context);
-              if (!hold) return workspace.actions["consent.activate"]?.(context);
-            },
-          },
-        });
+        let realActivate: UIActionHandler | undefined;
+        const { renderer, registry } = renderNodeSpied(
+          createElement(workspace.Frame),
+          { viewport: { columns: 110, rows: 40 }, actions: workspace.actions },
+          (commandId, handler) =>
+            commandId !== "consent.activate"
+              ? handler
+              : (context) => {
+                  realActivate = handler;
+                  captured.push(context);
+                  if (!hold) return handler(context);
+                },
+        );
+        /** The mounted consent control's own handler, replayed with a captured native route. */
+        const activate = (context: UIActionContext) => {
+          registry.getHandler("consent.activate");
+          if (!realActivate) throw new Error("consent control is not mounted");
+          return realActivate(context);
+        };
         const settlements: unknown[] = [];
         const unsubscribe = connection.onFrame((frame) => {
           const envelope = parseRpcEnvelope(frame);
@@ -245,14 +255,14 @@ for (const presentationMode of ["full", "minimal"] as const) {
           const stale = captured.at(-1);
           assert.ok(stale);
           hold = false;
-          await workspace.actions["consent.activate"]?.(stale);
+          await activate(stale);
           await waitForNativeWorkspace(
             workspace,
             renderer,
             () => loads === 2 && Boolean(renderer.screen.queryByRole("button", { name: "Deny" })),
             "trusted plugin offer reload",
           );
-          await workspace.actions["consent.activate"]?.(stale);
+          await dispatchRefused(() => activate(stale));
           assert.equal(attempts, 1, "lost-response controls cannot replay");
           await click(label);
           const result = await effect;
@@ -270,7 +280,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
           const nextEffect = ledger.execute(action());
           const nextApproval = await nextNotice;
           await ready();
-          await workspace.actions["consent.activate"]?.(stale);
+          await dispatchRefused(() => activate(stale));
           assert.equal(effects, decision === "deny" ? 1 : 2);
           await peer.decidePluginApproval(nextApproval, "deny");
           assert.equal((await nextEffect).status, "refused");
@@ -304,7 +314,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
           detach();
           unsubscribe();
           renderer.dispose();
-          workspace.source.dispose?.();
+          workspace.dispose();
           await connection.close();
           await application.close();
           rmSync(root, { recursive: true, force: true });

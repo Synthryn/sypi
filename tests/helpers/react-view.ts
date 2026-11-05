@@ -39,7 +39,7 @@ export function withInvoker(
   return {
     Component: (props) =>
       jsx(Stack, {
-        children: [jsx(Button, invoker, "invoker"), jsx(view.Component, props, "view")],
+        children: [jsx(Button, invoker, "invoker"), jsx(view.Component, { ...props }, "view")],
       }),
   };
 }

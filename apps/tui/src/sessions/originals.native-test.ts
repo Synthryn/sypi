@@ -1,10 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createStateSource } from "../presentation/state-source.ts";
-import { Stack } from "sytui/ui";
-import { testRender } from "@sytui/testing";
+import { Fragment } from "react";
+import { Stack } from "@sytui/react";
+import { jsx } from "@sytui/react/jsx-runtime";
+import { renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import { renderView } from "../../../../tests/helpers/react-view.ts";
+import { createReactView } from "../presentation/react-bridge.tsx";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { createOriginalOutputs } from "./originals.tsx";
+
+/** The entry control above the destination view, as the toolbar places them together. */
+function withEntry(view: ReturnType<typeof createOriginalOutputs>) {
+  return createReactView({
+    initialState: null,
+    render: () =>
+      jsx(Stack, {
+        direction: "column",
+        children: [
+          jsx(Fragment, { children: view.entry() }, "entry"),
+          jsx(view.source.Component, {}, "view"),
+        ],
+      }),
+  });
+}
 
 void test("original controls show expiry honestly and pin only the displayed original", async () => {
   let reply: ControlObject = { status: "available", text: "stored bytes", truncated: false };
@@ -35,18 +53,10 @@ void test("original controls show expiry honestly and pin only the displayed ori
     },
     () => owner,
   );
-  const source = createStateSource({
-    initialState: null,
-    render: (_state, context) =>
-      Stack({
-        direction: "column",
-        children: [view.entry(), view.source.render(view.source.getSnapshot(), context)],
-      }),
-  });
+  const source = withEntry(view);
   const unsubscribe = view.source.subscribe(() => source.invalidate());
-  const renderer = testRender(source, {
+  const renderer = renderView(source, {
     viewport: { columns: 110, rows: 32 },
-    actions: view.actions,
   });
   async function click(name: string) {
     assert.equal(
@@ -133,18 +143,10 @@ void test("partial originals page one bounded byte window at a time", async () =
     },
     () => "session-a",
   );
-  const source = createStateSource({
-    initialState: null,
-    render: (_state, context) =>
-      Stack({
-        direction: "column",
-        children: [view.entry(), view.source.render(view.source.getSnapshot(), context)],
-      }),
-  });
+  const source = withEntry(view);
   const unsubscribe = view.source.subscribe(() => source.invalidate());
-  const renderer = testRender(source, {
+  const renderer = renderView(source, {
     viewport: { columns: 110, rows: 60 },
-    actions: view.actions,
   });
   const button = (name: string) => renderer.screen.getByRole("button", { name });
   async function click(name: string) {
@@ -227,25 +229,19 @@ for (const boundary of ["body", "lifetime"] as const)
         },
         () => "session-a",
       );
-      const source = createStateSource({
-        initialState: null,
-        render: (_state, context) =>
-          Stack({
-            direction: "column",
-            children: [view.entry(), view.source.render(view.source.getSnapshot(), context)],
-          }),
-      });
+      const source = withEntry(view);
       const unsubscribe = view.source.subscribe(() => source.invalidate());
       const pending = { promise: Promise.resolve() };
-      const renderer = testRender(source, {
-        viewport: { columns: 110, rows: 32 },
-        actions: {
-          ...view.actions,
-          "originals.read": (input) => {
-            pending.promise = Promise.resolve(view.actions["originals.read"]?.(input));
-          },
-        },
-      });
+      const { renderer } = renderViewSpied(
+        source,
+        { viewport: { columns: 110, rows: 32 } },
+        (commandId, handler) =>
+          commandId !== "originals.read"
+            ? handler
+            : (input) => {
+                pending.promise = Promise.resolve(handler(input));
+              },
+      );
       const click = async (name: string) => {
         assert.ok(
           (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
