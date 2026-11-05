@@ -3,8 +3,12 @@ import test from "node:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { UIActionHandler } from "@sytui/jsx";
 import { testRender } from "@sytui/testing";
-import type { AppSource, UIActionContext } from "sytui";
+import { createElement } from "react";
+import type { UIActionContext } from "sytui";
+import { dispatchRefused, renderNodeSpied } from "../../../../tests/helpers/action-spy.ts";
+import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import {
   enterNativeWorkspace,
   waitForNativeWorkspace,
@@ -103,21 +107,6 @@ async function selectSavedUsage(
     await activate("Next");
   }
   assert.fail(`Saved request not offered: ${label}`);
-}
-
-function nonOwningSource<State>(source: AppSource<State>): AppSource<State> {
-  return {
-    getSnapshot: () => source.getSnapshot(),
-    subscribe: (listener) => source.subscribe(listener),
-    render: (snapshot, context) => source.render(snapshot, context),
-    ...(source.invalidate === undefined
-      ? {}
-      : { invalidate: (change) => source.invalidate?.(change) }),
-    ...(source.whenIdle === undefined
-      ? {}
-      : { whenIdle: () => source.whenIdle?.() ?? Promise.resolve() }),
-    dispose() {},
-  };
 }
 
 void test(
@@ -227,9 +216,9 @@ void test(
           credentialPath = runtime.credentialPaths.user;
           socketPath = runtime.socketPath;
           // The application owns disposal; the renderer only detaches its native view.
-          const renderer = testRender(nonOwningSource(workspace.source), {
+          const renderer = testRender(borrowRoot(workspace.source), {
             viewport: { columns: 140, rows: 48 },
-            actions: workspace.actions,
+            actionRegistry: workspace.source.actionRegistry,
           });
           await enterNativeWorkspace(workspace, renderer);
           const capture = () => flowText(renderer.screen.captureText());
@@ -407,6 +396,16 @@ const execution = {
   generation: "generation",
   configRevision: "revision",
 };
+/** A mounted handler together with the context it was last dispatched with. */
+interface CapturedAction {
+  readonly handler: UIActionHandler;
+  readonly input: UIActionContext;
+}
+
+/** Replays a captured dispatch the way a late caller would; the owner must refuse it. */
+const replay = (action: CapturedAction, input: UIActionContext = action.input) =>
+  dispatchRefused(() => action.handler(input));
+
 const wire = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(value)}\n`);
 
 // Each outcome owns and retires its native renderer within the per-case deadline.
@@ -426,23 +425,19 @@ for (const outcome of ["failed", "cancelled"] as const) {
       assert.deepEqual(f.inspections, [{ profileId: "work", submissionId: "first" }]);
       assert.match(f.capture(), /sourceId: unknown/u);
       assert.match(f.capture(), /not content-integrity proof/u);
-      const stale = f.workspace.actions["savedUsage.inspect"];
+      const stale = f.capturedInspect;
       assert.ok(stale);
-      const staleInput = f.capturedInspect;
-      assert.ok(staleInput);
       await f.click("Close");
       const before = f.inspections.length;
-      await stale(staleInput);
+      await replay(stale);
       assert.equal(f.inspections.length, before, "old native input cannot inspect hidden evidence");
       await f.click(`Usage · ${outcome} request first`);
-      await stale(staleInput);
-      await f.workspace.actions["savedUsage.inspect"]?.(staleInput);
+      await replay(stale);
       assert.equal(f.inspections.length, before, "replaced owner cannot inspect");
       await f.click("Inspect");
       assert.equal(f.inspections.length, before + 1, "current permitted control still reads");
-      const retired = f.workspace.actions["savedUsage.inspect"];
-      const retiredInput = f.capturedInspect;
-      assert.ok(retired && retiredInput);
+      const retired = f.capturedInspect;
+      assert.ok(retired);
       f.event({
         kind: "submission.accepted",
         clientId: "usage-client",
@@ -452,7 +447,7 @@ for (const outcome of ["failed", "cancelled"] as const) {
       });
       await f.renderer.user.idle();
       const beforeRetired = f.inspections.length;
-      await retired(retiredInput);
+      await replay(retired);
       assert.equal(
         f.inspections.length,
         beforeRetired,
@@ -809,78 +804,71 @@ function fixture(
       submitted++;
     },
   });
-  let captured: UIActionContext | undefined;
-  let capturedInspect: UIActionContext | undefined;
-  let capturedUsage:
-    | { action: (typeof workspace.actions)[string]; input: UIActionContext }
-    | undefined;
-  let capturedOpen:
-    | { action: (typeof workspace.actions)[string]; input: UIActionContext }
-    | undefined;
+  let captured: CapturedAction | undefined;
+  let capturedInspect: CapturedAction | undefined;
+  let capturedUsage: CapturedAction | undefined;
+  let capturedOpen: CapturedAction | undefined;
   let holdOpen = false;
   let replayUsageOnClose = false;
   let closeReplays = 0;
   let renderer: ReturnType<typeof testRender>;
+  let registry: ReturnType<typeof renderNodeSpied>["registry"];
   try {
-    renderer = testRender(workspace.source, {
-      viewport:
-        options.minimal || options.paged ? { columns: 80, rows: 24 } : { columns: 180, rows: 45 },
-      actions: new Proxy(workspace.actions, {
-        get(target, commandId, receiver) {
-          if (
-            commandId !== "savedUsage.refresh" &&
-            commandId !== "savedUsage.inspect" &&
-            commandId !== "workspace.saved-usage" &&
-            commandId !== "savedUsage.select.close" &&
-            commandId !== "savedUsage.select.open"
-          )
-            return Reflect.get(target, commandId, receiver);
-          return (input: UIActionContext) => {
-            if (commandId === "savedUsage.inspect") capturedInspect = input;
-            else if (commandId === "savedUsage.refresh") captured = input;
-            const action = target[commandId];
-            if (commandId === "savedUsage.select.open" && action) {
-              capturedOpen = { action, input };
-              if (holdOpen) {
-                holdOpen = false;
-                return;
-              }
+    ({ renderer, registry } = renderNodeSpied(
+      createElement(workspace.Frame),
+      {
+        viewport:
+          options.minimal || options.paged ? { columns: 80, rows: 24 } : { columns: 180, rows: 45 },
+      },
+      (commandId, handler) => {
+        if (
+          commandId !== "savedUsage.refresh" &&
+          commandId !== "savedUsage.inspect" &&
+          commandId !== "workspace.saved-usage" &&
+          commandId !== "savedUsage.select.close" &&
+          commandId !== "savedUsage.select.open"
+        )
+          return handler;
+        return (input) => {
+          const action = { handler, input };
+          if (commandId === "savedUsage.inspect") capturedInspect = action;
+          else if (commandId === "savedUsage.refresh") captured = action;
+          if (commandId === "savedUsage.select.open") {
+            capturedOpen = action;
+            if (holdOpen) {
+              holdOpen = false;
+              return;
             }
-            if (commandId === "savedUsage.select.close" && replayUsageOnClose) {
-              replayUsageOnClose = false;
-              const opener = target["workspace.saved-usage"];
-              const nativeOpener = capturedUsage;
-              assert.ok(action && opener && nativeOpener);
-              const beforeRequests = catalogRequests.length;
-              const result = action(input);
-              assert.equal(
-                target["workspace.saved-usage"],
-                opener,
-                "the Close replay must precede the next native handler publication",
-              );
-              void opener(nativeOpener.input);
-              assert.equal(
-                catalogRequests.length,
-                beforeRequests,
-                "Close revokes the current native opener before render or paint",
-              );
-              closeReplays++;
-              return result;
-            }
-            if (commandId === "workspace.saved-usage" && action) capturedUsage = { action, input };
-            return action?.(input);
-          };
-        },
-      }),
-    });
+          }
+          if (commandId === "savedUsage.select.close" && replayUsageOnClose) {
+            replayUsageOnClose = false;
+            const nativeOpener = capturedUsage;
+            assert.ok(nativeOpener);
+            const beforeRequests = catalogRequests.length;
+            const result = handler(input);
+            void nativeOpener.handler(nativeOpener.input);
+            assert.equal(
+              catalogRequests.length,
+              beforeRequests,
+              "Close revokes the current native opener before render or paint",
+            );
+            closeReplays++;
+            return result;
+          }
+          if (commandId === "workspace.saved-usage") capturedUsage = action;
+          return handler(input);
+        };
+      },
+    ));
   } catch (cause) {
-    workspace.source.dispose();
+    workspace.dispose();
     throw cause;
   }
   let cursor = 0;
   return {
     workspace,
     renderer,
+    registry,
     requests,
     inspections,
     usageReads,
@@ -969,7 +957,7 @@ function fixture(
     },
     dispose() {
       renderer.dispose();
-      workspace.source.dispose();
+      workspace.dispose();
     },
   };
 }
@@ -1062,15 +1050,13 @@ void test(
     await f.click("Refresh");
     assert.ok(f.captured);
     const stale = f.captured;
-    const oldAction = f.workspace.actions["savedUsage.refresh"];
-    assert.ok(oldAction);
-    await oldAction({ ...stale, nodeId: "foreign-entry" });
+    await replay(stale, { ...stale.input, nodeId: "foreign-entry" });
     assert.equal(f.requests.length, 1, "foreign action targets cannot read saved usage");
     await f.click("Close");
-    await oldAction(stale);
+    await replay(stale);
     assert.equal(f.requests.length, 1);
     await f.click("Usage · completed request first");
-    await f.workspace.actions["savedUsage.refresh"]?.(stale);
+    await replay(stale);
     assert.equal(f.requests.length, 1);
     await f.click("Refresh");
     assert.equal(f.requests.length, 2);
@@ -1083,7 +1069,7 @@ void test(
       }).status,
       "applied",
     );
-    await oldAction(stale);
+    await replay(stale);
     assert.equal(f.requests.length, 2);
     await f.renderer.user.idle();
     assert.ok(!f.capture().includes("receipt-first"));
@@ -1094,7 +1080,7 @@ void test(
     await f.click("Refresh");
     assert.equal(f.requests.length, 3);
     f.workspace.disconnect();
-    await oldAction(stale);
+    await replay(stale);
     assert.equal(f.requests.length, 3);
     await f.renderer.user.idle();
     assert.ok(!f.capture().includes("receipt-first"));
@@ -1136,8 +1122,6 @@ void test(
       assert.equal(f.requests.length, 1);
       assert.ok(f.captured);
       const stale = f.captured;
-      const oldAction = f.workspace.actions["savedUsage.refresh"];
-      assert.ok(oldAction);
       let deliver: ((value: UsageReadback) => void) | undefined;
       let entered: (() => void) | undefined;
       const started = new Promise<void>((resolve) => {
@@ -1182,10 +1166,10 @@ void test(
       } else if (boundary === "navigation") {
         await f.workspace.actions["workspace.profiles"]?.();
       } else {
-        f.workspace.source.dispose();
+        f.workspace.dispose();
       }
       assert.ok((await f.renderer.user.idle()).ok);
-      assert.equal(f.workspace.actions["savedUsage.refresh"], undefined);
+      assert.equal(f.registry.getHandler("savedUsage.refresh"), undefined);
       if (boundary !== "disposal")
         assert.equal(f.renderer.screen.queryByRole("button", { name: "Close" }), null);
       assert.ok(held.pending, `${boundary} precedes the receipt response`);
@@ -1214,7 +1198,7 @@ void test(
         ],
       });
       await settleRead(f.renderer, held);
-      await oldAction(stale);
+      await replay(stale);
       await f.renderer.user.idle();
       assert.equal(f.requests.length, 2);
       assert.ok(!f.capture().includes("late-receipt"));
@@ -1236,8 +1220,6 @@ void test(
       assert.equal(f.requests.length, 1, "permitted usage RPC before preemption");
       assert.ok(f.captured);
       const stale = f.captured;
-      const oldAction = f.workspace.actions["savedUsage.refresh"];
-      assert.ok(oldAction);
       let deliver: ((value: UsageReadback) => void) | undefined;
       let entered: (() => void) | undefined;
       const started = new Promise<void>((resolve) => {
@@ -1298,12 +1280,12 @@ void test(
           : /Review this exact command request/u,
       );
       assert.ok(!f.capture().includes("Saved usage receipts"));
-      assert.equal(f.workspace.actions["savedUsage.refresh"], undefined);
+      assert.equal(f.registry.getHandler("savedUsage.refresh"), undefined);
       assert.ok(held.pending, `${kind} approval precedes the receipt response`);
       assert.ok(deliver);
       deliver({ identity, profileId: "work", submissionId: "first", status: "unknown", calls: [] });
       await settleRead(f.renderer, held);
-      await oldAction(stale);
+      await replay(stale);
       await f.renderer.user.idle();
       assert.equal(f.requests.length, 2, "preempted stale actions cannot issue another usage RPC");
       assert.ok(!f.capture().includes("Saved usage receipts"));
@@ -1329,8 +1311,6 @@ void test(
     assert.equal(f.requests.length, 1);
     assert.ok(f.captured);
     const stale = f.captured;
-    const oldAction = f.workspace.actions["savedUsage.refresh"];
-    assert.ok(oldAction);
     let deliver: ((value: UsageReadback) => void) | undefined;
     let entered: (() => void) | undefined;
     const started = new Promise<void>((resolve) => {
@@ -1424,7 +1404,7 @@ void test(
       ],
     });
     await settleRead(f.renderer, held);
-    await oldAction(stale);
+    await replay(stale);
     await f.renderer.user.idle();
     assert.equal(f.requests.length, 2);
     assert.ok(!f.capture().includes("late-command-navigation-receipt"));
@@ -1632,7 +1612,7 @@ void test(
       const old = f.capturedOpen;
       assert.ok(old);
       await f.click("Next");
-      await old.action(old.input);
+      await replay(old);
       assert.ok(f.renderer.screen.getByRole("button", { name: "Open request" }));
       assert.match(f.capture(), /Request 64 of 64 on this page/u);
       t.diagnostic("fences local selection changed");
@@ -1666,7 +1646,7 @@ void test(
       t.diagnostic("fences held metadata pending");
       const retiredUsage = f.capturedUsage;
       assert.ok(retiredUsage);
-      await old.action(old.input);
+      await replay(old);
       assert.ok(f.renderer.screen.getByRole("button", { name: "Open request" }));
       for (const name of ["Close", "Stop current task"]) paintedUsageButton(f.renderer, name);
       await f.click("Stop current task");
@@ -1676,7 +1656,7 @@ void test(
       assert.ok(pending.pending);
       t.diagnostic("fences selector closed");
       const beforeRetired = f.pageRequests.length;
-      await retiredUsage.action(retiredUsage.input);
+      await replay(retiredUsage);
       assert.equal(
         f.pageRequests.length,
         beforeRetired,
@@ -1806,7 +1786,7 @@ for (const boundary of ["Close", "Escape", "history"] as const) {
         assert.ok((await f.renderer.user.idle()).ok);
       }
       assert.equal(f.renderer.screen.queryByRole("button", { name: "Open request" }), null);
-      await retiredOpener.action(retiredOpener.input);
+      await replay(retiredOpener);
       assert.equal(
         f.catalogRequests.length,
         1,

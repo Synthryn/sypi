@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   replayEventProjection,
@@ -192,7 +193,7 @@ void test("native chat destination and approval keep the captured target", async
       stopSession: async () => undefined,
     },
   });
-  const renderer = testRender(workspace.source, {
+  const renderer = renderNode(createElement(workspace.Frame), {
     viewport: { columns: 120, rows: 32 },
     actions: workspace.actions,
   });
@@ -262,7 +263,7 @@ void test("native chat destination and approval keep the captured target", async
     assert.equal(workspace.getPendingApproval(), null);
   } finally {
     assert.equal(renderer.dispose().ok, true);
-    workspace.source.dispose();
+    workspace.dispose();
     await connection.close();
   }
 });

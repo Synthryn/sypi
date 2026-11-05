@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { testRender } from "@sytui/testing";
-import type { UIElement } from "sytui";
 import { Button, Stack, Text } from "@sytui/react";
 import { createElement } from "react";
 import { createLayoutSource } from "./layout.native-helper.tsx";
@@ -9,10 +8,6 @@ import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 import type { ContributionSnapshot } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import type { ContributionDescriptor } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 
-const flatten = (element: UIElement): UIElement[] => [
-  element,
-  ...element.children.flatMap(flatten),
-];
 void test("host frame owns provenance while spoofed plugin controls remain inert", async () => {
   const descriptors: ContributionDescriptor[] = [
     {
@@ -89,6 +84,7 @@ void test("host frame owns provenance while spoofed plugin controls remain inert
     ),
   });
   const renderer = testRender(source, {
+    actionRegistry: source.actionRegistry,
     viewport: { columns: 80, rows: 24 },
     actions: {
       "workspace.stop": () => {
@@ -98,24 +94,21 @@ void test("host frame owns provenance while spoofed plugin controls remain inert
   });
   try {
     assert.ok((await renderer.user.idle()).ok);
-    const tree = source.render(null, { viewport: { columns: 80, rows: 24 } });
-    const frame = flatten(tree).find(
-      (element) => element.props["label"] === "SyPi · Plugin content · fixture/layout",
+    const { nodes } = renderer.scene;
+    const frame = nodes.find(
+      (node) => Reflect.get(node.props, "label") === "SyPi · Plugin content · fixture/layout",
     );
     assert.ok(frame);
-    const frameStyle = frame.props["style"] as typeof HOST_CHROME_STYLE & {
-      paint: { borderWidth: number };
-    };
-    assert.equal(frameStyle.paint.borderWidth, 1);
-    const title = flatten(frame).find(
-      (element) =>
-        typeof element.props["text"] === "string" && element.props["text"].startsWith("╔═ SyPi"),
-    );
+    // The host-drawn border is lowered to the native frame, not kept in the declared style.
+    assert.match(renderer.screen.captureText(), /┌─+┐[\s\S]*SyPi · Plugin content[\s\S]*└─+┘/u);
+    const title = frame.children
+      .map((id) => nodes.find((node) => node.id === id))
+      .find((node) => {
+        const text = node && Reflect.get(node.props, "text");
+        return typeof text === "string" && text.startsWith("╔═ SyPi");
+      });
     assert.ok(title);
-    assert.deepEqual((title.props["style"] as typeof HOST_CHROME_STYLE).paint.emphasis, [
-      "inverse",
-      "bold",
-    ]);
+    assert.deepEqual(title.style.paint.emphasis, ["inverse", "bold"]);
     const fake = renderer.screen.getByRole("button", { name: "SyPi · Stop" });
     assert.equal(fake.node?.state.disabled, true);
     assert.ok((await renderer.user.clickTarget(fake)).ok);
@@ -144,6 +137,5 @@ void test("host frame owns provenance while spoofed plugin controls remain inert
     assert.equal(stops, 1);
   } finally {
     renderer.dispose();
-    source.dispose();
   }
 });

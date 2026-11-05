@@ -2,7 +2,8 @@ import { sessionCatalogFixture } from "../../../../tests/helpers/session-catalog
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as eventHandoff } from "node:timers/promises";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import type { UIActionContext } from "sytui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
@@ -155,7 +156,7 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
         },
       },
     });
-    const renderer = testRender(workspace.source, {
+    const renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: mode === "full" ? 80 : 40, rows: 24 },
       actions: workspace.actions,
     });
@@ -332,7 +333,7 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
       assert.deepEqual(effects, []);
     } finally {
       renderer.dispose();
-      workspace.source.dispose();
+      workspace.dispose();
     }
   }
 });

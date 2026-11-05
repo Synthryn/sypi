@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UIActionContext } from "sytui";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
@@ -139,7 +140,7 @@ void test(
         };
       },
     });
-    const renderer = testRender(workspace.source, {
+    const renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 120, rows: 100 },
       actions: rendererActions,
     });
@@ -156,7 +157,7 @@ void test(
         await joinHeldWork();
       } finally {
         renderer.dispose();
-        workspace.source.dispose();
+        workspace.dispose();
       }
     });
     async function idle() {
@@ -512,7 +513,7 @@ void test(
     );
     await click("Follow Skills source");
     assert.equal(sourceKind(), "follow");
-    workspace.source.dispose();
+    workspace.dispose();
     await workspace.actions["profile.skills.detach"]?.({
       ...followInput,
       commandId: "profile.skills.detach",

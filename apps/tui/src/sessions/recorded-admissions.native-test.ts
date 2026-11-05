@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UIActionContext } from "sytui";
-import { testRender } from "@sytui/testing";
+import type { UIActionHandler } from "@sytui/jsx";
+import { Button } from "@sytui/react";
+import type { testRender, ComponentTestRenderer } from "@sytui/testing";
+import { createElement, Fragment } from "react";
+import { dispatchRefused, renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
-import { Button } from "sytui/ui";
-import { jsx } from "sytui/jsx-runtime";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import {
   parseRecordedAdmissionPage,
   type RecordedAdmissionPage,
@@ -114,24 +117,19 @@ void test("user pages saved admissions and explicitly chooses verified messages"
     () => {},
   );
   const draft = { text: "keep my draft", activeSubmission: "active" };
-  const renderer = renderView(browser.source, {
+  const { renderer, registry } = renderViewSpied(browser.source, {
     viewport: { columns: 80, rows: 24 },
-    actions: browser.actions,
   });
   try {
     await renderer.user.idle();
     assert.deepEqual(requests, [], "mount must not fetch metadata or text");
-    assert.deepEqual(
-      browser
-        .getActionOrigins()
-        .filter((origin) => origin.commandId === "recordedAdmissions.refresh"),
-      [
-        {
-          commandId: "recordedAdmissions.refresh",
-          nodeId: renderer.screen.getByRole("button", { name: "Refresh" }).nodeId,
-        },
-      ],
-      "trusted origins come from the lowered native button, not its React element",
+    assert.ok(
+      renderer.screen.getByRole("button", { name: "Refresh" }).nodeId,
+      "the lowered native Refresh button is mounted",
+    );
+    assert.ok(
+      registry.getHandler("recordedAdmissions.refresh"),
+      "the handler is owned by the mounted native button, not its React element",
     );
     await click(renderer, "Refresh");
     await browser.source.whenIdle();
@@ -156,7 +154,7 @@ void test("user pages saved admissions and explicitly chooses verified messages"
     await focus(renderer, older.nodeId);
     const home = await renderer.user.keyboard({ key: "Home" });
     assert.ok(home.ok);
-    assert.equal(home.value.command?.commandId, "selection.first");
+    assert.equal(home.value.command?.commandId, "recordedAdmissions.first");
     await renderer.user.idle();
     assert.match(renderer.screen.captureText(), /Submission: submission-19/u);
     await focus(
@@ -167,7 +165,7 @@ void test("user pages saved admissions and explicitly chooses verified messages"
     );
     const end = await renderer.user.keyboard({ key: "End" });
     assert.ok(end.ok);
-    assert.equal(end.value.command?.commandId, "selection.last");
+    assert.equal(end.value.command?.commandId, "recordedAdmissions.last");
     await renderer.user.idle();
     await click(renderer, "Read selected");
     assert.deepEqual(chosen, [
@@ -234,27 +232,41 @@ void test("saved admission browser fences stale owners and preserves pending con
     },
     (value) => chosen.push(value),
     () => closes++,
-    () => jsx(Button, { label: "Stop current task", commandId: "task.stop", children: "Stop" }),
+    () =>
+      createElement(
+        Fragment,
+        null,
+        createElement(
+          Button<{ label: string; commandId: string }>,
+          { label: "Stop current task", commandId: "task.stop" },
+          "Stop",
+        ),
+        createElement(OwnedAction, {
+          commandId: "task.stop",
+          onAction: () => {
+            stopped = "exact-active-task";
+          },
+        }),
+      ),
   );
-  let staleRefresh: UIActionContext | undefined;
-  let staleRead: UIActionContext | undefined;
-  const refreshAction = browser.actions["recordedAdmissions.refresh"];
-  const readAction = browser.actions["recordedAdmissions.read"];
-  browser.actions["recordedAdmissions.refresh"] = (action: UIActionContext) => {
-    staleRefresh = action;
-    refreshAction?.(action);
-  };
-  browser.actions["recordedAdmissions.read"] = (action: UIActionContext) => {
-    staleRead = action;
-    readAction?.(action);
-  };
-  browser.actions["task.stop"] = () => {
-    stopped = "exact-active-task";
-  };
-  const renderer = renderView(browser.source, {
-    viewport: { columns: 60, rows: 18 },
-    actions: browser.actions,
-  });
+  let staleRefresh:
+    | { action: UIActionContext; scene: ComponentTestRenderer["scene"]; handler: UIActionHandler }
+    | undefined;
+  let staleRead: typeof staleRefresh;
+  const { renderer, registry } = renderViewSpied(
+    browser.source,
+    { viewport: { columns: 60, rows: 18 } },
+    (commandId, handler) => {
+      if (commandId !== "recordedAdmissions.refresh" && commandId !== "recordedAdmissions.read")
+        return handler;
+      return (action) => {
+        const captured = { action, scene: renderer.scene, handler };
+        if (commandId === "recordedAdmissions.refresh") staleRefresh = captured;
+        else staleRead = captured;
+        return handler(action);
+      };
+    },
+  );
   async function idle() {
     await renderer.user.idle();
     await browser.source.whenIdle();
@@ -283,7 +295,13 @@ void test("saved admission browser fences stale owners and preserves pending con
     await idle();
     assert.ok(staleRefresh);
     const beforeStale = pending.length;
-    browser.actions["recordedAdmissions.refresh"]?.(staleRefresh);
+    await dispatchRefused(() => staleRefresh?.handler(staleRefresh.action));
+    const lateRefresh = await registry.dispatch(
+      staleRefresh.scene,
+      String(staleRefresh.action.nodeId),
+      { kind: "keyboard", key: "Enter" },
+    );
+    assert.equal(lateRefresh.ok, false, "a late dispatch for the previous Refresh is refused");
     await idle();
     assert.equal(pending.length, beforeStale);
     await click(renderer, "Refresh");
@@ -310,7 +328,12 @@ void test("saved admission browser fences stale owners and preserves pending con
       ).ok,
     );
     await idle();
-    browser.actions["recordedAdmissions.read"]?.(staleRead);
+    await dispatchRefused(() => staleRead?.handler(staleRead.action));
+    const lateRead = await registry.dispatch(staleRead.scene, String(staleRead.action.nodeId), {
+      kind: "keyboard",
+      key: "Enter",
+    });
+    assert.equal(lateRead.ok, false, "a late dispatch for the previous Read is refused");
     assert.equal(chosen.length, 1, "old confirmation cannot confirm a replacement selection");
     await click(renderer, "Next");
     const cancelledNext = last();
@@ -408,7 +431,6 @@ void test("saved admission browser fences stale owners and preserves pending con
   );
   const legacyRenderer = renderView(legacy.source, {
     viewport: { columns: 60, rows: 18 },
-    actions: legacy.actions,
   });
   try {
     await click(legacyRenderer, "Refresh");

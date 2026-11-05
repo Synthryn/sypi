@@ -8,14 +8,15 @@ import {
 import { createElement, type ReactNode } from "react";
 import type { EmbeddableView } from "../../apps/tui/src/presentation/react-bridge.tsx";
 
-/** Replaces (or hides, with `undefined`) the handler a mounted view owns for `commandId`. */
-export type HandlerWrap = (
-  commandId: string,
-  handler: UIActionHandler,
-) => UIActionHandler | undefined;
+/** Replaces the handler a mounted view owns for `commandId`. */
+export type HandlerWrap = (commandId: string, handler: UIActionHandler) => UIActionHandler;
 
-/** A registry whose dispatch resolves every mounted handler through `wrap`. */
-export class SpyActionRegistry extends UIActionRegistry {
+/**
+ * A registry whose handlers are wrapped when they register. The root's real dispatch path reads
+ * its private handler table, so only a registration-time wrap sees every activation (clicks,
+ * keys and direct `getHandler` lookups alike).
+ */
+class WrappedActionRegistry extends UIActionRegistry {
   readonly #wrap: HandlerWrap;
 
   constructor(wrap: HandlerWrap) {
@@ -23,11 +24,17 @@ export class SpyActionRegistry extends UIActionRegistry {
     this.#wrap = wrap;
   }
 
-  override getHandler(commandId: string): UIActionHandler | undefined {
-    const handler = super.getHandler(commandId);
-    return handler && this.#wrap(commandId, handler);
+  override register(commandId: string, handler: UIActionHandler) {
+    return super.register(commandId, this.#wrap(commandId, handler));
+  }
+
+  override registerLease(commandId: string, handler: UIActionHandler) {
+    return super.registerLease(commandId, this.#wrap(commandId, handler));
   }
 }
+
+/** A registry whose dispatch resolves every mounted handler through `wrap`. */
+export class SpyActionRegistry extends WrappedActionRegistry {}
 
 export interface SpiedRender {
   readonly renderer: ComponentTestRenderer;
@@ -92,21 +99,7 @@ export async function dispatchRefused(call: () => void | Promise<void>): Promise
 }
 
 /** Decides what runs when `commandId` is dispatched: the registered `handler`, or a wrapper. */
-export type ActionObserver = (commandId: string, handler: UIActionHandler) => UIActionHandler;
-
-class ObservedActionRegistry extends UIActionRegistry {
-  readonly #observe: ActionObserver;
-
-  constructor(observe: ActionObserver) {
-    super();
-    this.#observe = observe;
-  }
-
-  override getHandler(commandId: string): UIActionHandler | undefined {
-    const handler = super.getHandler(commandId);
-    return handler && this.#observe(commandId, handler);
-  }
-}
+export type ActionObserver = HandlerWrap;
 
 /** A renderer together with the registry its root dispatches through. */
 export interface MountedNode {
@@ -125,7 +118,7 @@ export function mountNode(
   observe?: ActionObserver,
 ): MountedNode {
   const { actions, ...rest } = options;
-  const actionRegistry = observe ? new ObservedActionRegistry(observe) : new UIActionRegistry();
+  const actionRegistry = observe ? new WrappedActionRegistry(observe) : new UIActionRegistry();
   const root = createRoot({ ...(actions ? { actions } : {}), actionRegistry });
   root.render(element);
   return { renderer: testRender(root, { ...rest, actionRegistry }), registry: actionRegistry };

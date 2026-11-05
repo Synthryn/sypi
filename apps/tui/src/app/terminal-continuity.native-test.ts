@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { createElement } from "react";
+import { renderNode } from "../../../../tests/helpers/react-view.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
@@ -113,7 +114,7 @@ void test(
         },
       },
     });
-    const renderer = testRender(workspace.source, {
+    const renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 100, rows: 42 },
       actions: workspace.actions,
     });
@@ -178,7 +179,7 @@ void test(
     } finally {
       acknowledgeA();
       assert.equal(renderer.dispose().ok, true);
-      workspace.source.dispose();
+      workspace.dispose();
     }
   },
 );
@@ -245,7 +246,7 @@ void test(
         },
       },
     });
-    const renderer = testRender(workspace.source, {
+    const renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 100, rows: 42 },
       actions: workspace.actions,
     });
@@ -329,7 +330,7 @@ void test(
       assert.doesNotMatch(renderer.screen.captureText(), /original A result/u);
     } finally {
       assert.equal(renderer.dispose().ok, true);
-      workspace.source.dispose();
+      workspace.dispose();
     }
   },
 );
@@ -357,7 +358,7 @@ void test(
         },
       },
     });
-    const renderer = testRender(workspace.source, {
+    const renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 100, rows: 42 },
       actions: workspace.actions,
     });
@@ -416,7 +417,7 @@ void test(
       assert.deepEqual(resyncs, ["pending-file-approval-owner-unresolved"]);
     } finally {
       assert.equal(renderer.dispose().ok, true);
-      workspace.source.dispose();
+      workspace.dispose();
     }
   },
 );

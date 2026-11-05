@@ -5,7 +5,7 @@ import type { UIActionHandler } from "@sytui/jsx";
 import { Button, useRenderContext } from "@sytui/react";
 import type { ComponentTestRenderer } from "@sytui/testing";
 import { createElement, Fragment } from "react";
-import { renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import { dispatchRefused, renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { EmbeddableView } from "../presentation/react-bridge.tsx";
@@ -92,7 +92,7 @@ void test("selected admission reader verifies the expected stored owner before e
     assert.deepEqual(
       renderer.output.interaction.commandTargets
         .filter((target) => target.semanticCommandId === "recordedMessages.load")
-        .map((target) => target.nodeId),
+        .map((target) => String(target.nodeId)),
       [renderer.screen.getByRole("button", { name: "Load" }).nodeId],
       "the handler is owned by the rendered native button, not its React element",
     );
@@ -355,11 +355,11 @@ void test("saved message reader fences stale owners and keeps pending controls r
       createElement(
         Fragment,
         null,
-        createElement(Button, {
-          label: "Stop current task",
-          commandId: "task.stop",
-          children: "Stop",
-        }),
+        createElement(
+          Button<{ label: string; commandId: string }>,
+          { label: "Stop current task", commandId: "task.stop" },
+          "Stop",
+        ),
         createElement(OwnedAction, {
           commandId: "task.stop",
           onAction: () => {
@@ -418,7 +418,7 @@ void test("saved message reader fences stale owners and keeps pending controls r
     assert.ok(staleLoad);
     const beforeStaleAction = requests.length;
     assert.ok(staleScene && staleHandler);
-    await staleHandler(staleLoad);
+    await dispatchRefused(() => staleHandler?.(staleLoad));
     const late = await registry.dispatch(staleScene, String(staleLoad.nodeId), {
       kind: "keyboard",
       key: "Enter",
@@ -539,7 +539,6 @@ void test("saved message reader fences stale owners and keeps pending controls r
   const legacy = createRecordedMessagesViewer(initial, {}, () => {});
   const legacyRenderer = renderView(legacy.source, {
     viewport: { columns: 60, rows: 18 },
-    actions: legacy.actions,
   });
   try {
     const load = await legacyRenderer.user.clickTarget(

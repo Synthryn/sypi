@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import type { testRender } from "@sytui/testing";
 import { createElement } from "react";
 import { renderNode, renderView } from "../../../../tests/helpers/react-view.ts";
 import {
@@ -476,7 +476,7 @@ function createAppearanceFixture() {
       assert.equal(renderer.dispose().ok, true);
       renderer = undefined;
     }
-    workspace?.source.dispose();
+    workspace?.dispose();
     workspace = undefined;
     await connection?.close();
     connection = undefined;
