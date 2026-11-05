@@ -1,4 +1,4 @@
-/** @jsxImportSource sytui */
+/** @jsxImportSource @sytui/react */
 
 import { pluginLayoutFrame } from "../plugins/layout.tsx";
 import {
@@ -11,21 +11,19 @@ import {
   type DestinationSource,
   type WorkspaceContent,
 } from "./workspace-content.tsx";
-import { NativeSource } from "@sytui/react";
-import { createReactView, findElementById } from "../presentation/react-bridge.tsx";
+import { Button, Dialog, RichText, Stack, Text, useAction } from "@sytui/react";
+import {
+  createReactView,
+  type EmbeddableView,
+  type ReactViewComponent,
+} from "../presentation/react-bridge.tsx";
+import { ActionFreshnessContext } from "../presentation/action-freshness.ts";
 import { WorkspaceToolbar } from "./workspace-toolbar.tsx";
 import { createElement as reactElement, type ReactNode } from "react";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
-import {
-  compileKeymap,
-  type AppSource,
-  type UIActionContext,
-  type UIElement,
-  type UIViewport,
-} from "sytui";
+import { compileKeymap, type UIActionContext, type UIViewport } from "sytui";
 import { createStateSource } from "../presentation/state-source.ts";
-import { Button, Dialog, RichText, Stack, Text, createActionBinding } from "sytui/ui";
-import { collectSceneNodeIds } from "@sytui/jsx";
+import { createActionBinding } from "sytui/ui";
 import {
   createGlobalSearch,
   type GlobalSearchContext,
@@ -228,15 +226,35 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function hasDialog(element: UIElement): boolean {
-  const semantics = element.props["semantics"];
-  return (
-    (semantics !== null &&
-      typeof semantics === "object" &&
-      "role" in semantics &&
-      semantics["role"] === "dialog") ||
-    element.children.some(hasDialog)
+/** Owns one command for exactly as long as it is mounted, so a late dispatch is refused. */
+function MountedAction({
+  commandId,
+  handler,
+}: {
+  readonly commandId: string;
+  readonly handler: (context?: UIActionContext) => void | Promise<void>;
+}): null {
+  useAction(commandId, (context) => handler(context));
+  return null;
+}
+
+const freshnessProviders = new WeakMap<EmbeddableView, EmbeddableView>();
+/**
+ * The view, whose actions refuse while `isFresh` is false. Register the guard where the view is
+ * created; later calls without one return the same guarded view.
+ */
+function guardedView(view: EmbeddableView, isFresh?: () => boolean): EmbeddableView {
+  const existing = freshnessProviders.get(view);
+  if (existing || !isFresh) return existing ?? view;
+  const value = { isFresh };
+  const Guarded: ReactViewComponent = (props) => (
+    <ActionFreshnessContext.Provider value={value}>
+      <view.Component {...props} />
+    </ActionFreshnessContext.Provider>
   );
+  const guarded: EmbeddableView = { Component: Guarded };
+  freshnessProviders.set(view, guarded);
+  return guarded;
 }
 
 function matchesHistoryIdentity(value: unknown, expected: EventHistoryIdentity): boolean {
@@ -781,21 +799,6 @@ function destinationForProfile(
   return destination?.profileId === profileId ? destination : undefined;
 }
 
-function currentProfileInput(
-  instance: ReturnType<typeof createProfileEditor>,
-  commandId: string,
-  input?: UIActionContext,
-): boolean {
-  return (
-    !!input &&
-    input.commandId === commandId &&
-    (input.inputRoute === "keyboard" || input.inputRoute === "pointer") &&
-    instance
-      .getActionOrigins()
-      .some((origin) => origin.commandId === commandId && origin.nodeId === input.nodeId)
-  );
-}
-
 export function composerMaximumRows(rows = 3): number {
   if (!Number.isSafeInteger(rows) || rows < 1)
     throw new RangeError("--composer-max-rows requires a positive safe integer");
@@ -843,7 +846,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const presentation =
     options.presentation ?? selectPresentation(options.presentationMode ?? "full");
   let disposed = false;
-  let workspaceDialogOpen = false;
+  const workspaceDialogOpen = (): boolean =>
+    !!(
+      globalSearch?.isOpen() ||
+      savedUsageSelector ||
+      savedUsage?.isOpen() ||
+      modelBrowser ||
+      mcpSettingsOpen ||
+      pluginsPage ||
+      profileDialogOpen ||
+      results.isOpen() ||
+      originals?.isOpen() ||
+      contextView.isOpen()
+    );
   let transportAvailable = options.initialSnapshot.connection === "connected";
   let view: WorkspaceView =
     options.initialApproval || options.initialCommandState?.pendingApproval
@@ -1174,7 +1189,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     },
   });
   const unsubscribeContext = contextView.source.subscribe(invalidate);
-  Object.assign(actions, contextView.actions);
   const originals = options.profilePeer.getSessionOriginal
     ? createOriginalOutputs(options.profilePeer, () =>
         !disposed && view === "session" && runtimeSnapshot.connection === "connected"
@@ -1183,7 +1197,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       )
     : undefined;
   const unsubscribeOriginals = originals?.source.subscribe(invalidate);
-  if (originals) Object.assign(actions, originals.actions);
   const results = createResultView(
     options.profilePeer,
     () =>
@@ -1200,7 +1213,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   });
   if (options.copyResult) shell.setCopy(options.copyResult);
   const unsubscribeResults = results.source.subscribe(invalidate);
-  Object.assign(actions, results.actions);
   let globalSearch: ReturnType<typeof createGlobalSearch> | undefined;
   let unsubscribeGlobalSearch: (() => void) | undefined;
   let globalSearchGeneration = 0;
@@ -1208,8 +1220,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let globalSettingsAvailable = false;
   let globalSettingsLookup: { owner: GlobalSearchContext } | undefined;
   let globalSettingsFailure: Readonly<{ owner: GlobalSearchContext; message: string }> | undefined;
-  let globalSearchCommands: string[] = [];
-  let globalSearchInvokerNodes: ReadonlySet<string> = new Set();
+  let globalSearchOpenContext: GlobalSearchContext | undefined;
   let selectingSearchProfile = false;
   let recordedLibrary: RecordedSessionLibrary | undefined;
   let recordedLibraryState: RecordedLibraryState | undefined;
@@ -1218,7 +1229,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let modelBrowser: ReturnType<typeof createModelBrowser> | undefined;
   let unsubscribeModelBrowser: (() => void) | undefined;
   let modelBrowserGeneration = 0;
-  const modelBrowserActions = new Map<string, (input?: UIActionContext) => void>();
   let mcpSettings: McpSettingsEditor | undefined;
   let mcpSettingsOpen = false;
   let mcpSettingsGeneration = 0;
@@ -1232,7 +1242,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let unsubscribePlugins: (() => void) | undefined;
   let pluginsIdentity = "";
   const pluginsInvokerId = allocateNodeId();
-  const pluginsActions = new Map<string, (input?: UIActionContext) => void>();
   let contributionOwner = "";
   let contributionAttachment = "";
   let contributionGeneration = 0;
@@ -1243,7 +1252,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let contributionStatus = "";
   const portableScrollId = allocateNodeId();
   let portableOffset = 0;
-  const portableActions = new Map<string, (input?: UIActionContext) => void>();
   let paletteReplacement: PublicResult<"client.contributions.snapshot"> | undefined;
   let pluginPaletteCommands: {
     id: string;
@@ -1260,9 +1268,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     portableSubscriptions = [];
     portableViews.forEach((instance) => instance.dispose());
     portableViews = [];
-    for (const [id, action] of portableActions)
-      if (actions[id] === action) Reflect.deleteProperty(actions, id);
-    portableActions.clear();
   }
 
   function detachContributions(): void {
@@ -1324,9 +1329,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               dispatch: (action) => peer.pluginViewAction(action),
             }),
           );
-          portableSubscriptions = portableViews.map((instance) =>
-            instance.source.subscribe(invalidate),
-          );
+          portableSubscriptions = portableViews.map((instance) => {
+            guardedView(instance.source, () => portableViews.includes(instance) && portableVisible());
+            return instance.source.subscribe(invalidate);
+          });
           // Session snapshots project retained plugin content through the generic transcript.
           if (historyChanged) options.requestResync("plugin-history-changed");
           invalidate();
@@ -1351,48 +1357,25 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       });
   }
 
-  function refreshPortableActions(): void {
-    for (const [id, action] of portableActions)
-      if (actions[id] === action) Reflect.deleteProperty(actions, id);
-    portableActions.clear();
-    if (view !== "session" || globalSearch?.isOpen() || pluginsPage || approval || commandApproval)
+  function portableVisible(): boolean {
+    return view === "session" && !globalSearch?.isOpen() && !pluginsPage && !approval && !commandApproval;
+  }
+
+  function scrollPortable(input?: UIActionContext): void {
+    if (
+      !input ||
+      input.nodeId !== portableScrollId ||
+      (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+      !portableVisible() ||
+      !portableViews.length
+    )
       return;
-    for (const instance of portableViews) {
-      for (const [id, childAction] of Object.entries(instance.actions)) {
-        const action = (input?: UIActionContext) => {
-          if (
-            input &&
-            actions[id] === action &&
-            portableViews.includes(instance) &&
-            retainedWorkspaceNodeIds.has(input.nodeId) &&
-            !globalSearch?.isOpen()
-          )
-            void childAction(input);
-        };
-        actions[id] = action;
-        portableActions.set(id, action);
-      }
-    }
-    const scroll = (input?: UIActionContext) => {
-      if (
-        !input ||
-        input.nodeId !== portableScrollId ||
-        !retainedWorkspaceNodeIds.has(input.nodeId) ||
-        (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
-        globalSearch?.isOpen() ||
-        !portableViews.length
-      )
-        return;
-      const key = input.key?.toLowerCase();
-      portableOffset = Math.max(
-        0,
-        portableOffset +
-          (key === "arrowup" ? -1 : key === "pageup" ? -10 : key === "pagedown" ? 10 : 1),
-      );
-      invalidate();
-    };
-    actions["workspace.plugin-scroll"] = scroll;
-    portableActions.set("workspace.plugin-scroll", scroll);
+    const key = input.key?.toLowerCase();
+    portableOffset = Math.max(
+      0,
+      portableOffset + (key === "arrowup" ? -1 : key === "pageup" ? -10 : key === "pagedown" ? 10 : 1),
+    );
+    invalidate();
   }
 
   let layoutRestored = false;
@@ -1420,17 +1403,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     | undefined;
   let unsubscribeAdmissionPreview: (() => void) | undefined;
   let admissionPreviewGeneration = 0;
-  const admissionPreviewActions = new Map<string, (input?: UIActionContext) => void>();
-  const recordedLibraryActions = new Map<
-    string,
-    (input?: UIActionContext) => void | Promise<void>
-  >();
   let profileDialogOpen = false;
   let profileContentVisible = false;
-  let retainedWorkspaceNodeIds: ReadonlySet<string> = new Set();
   let mainActionGeneration = 0;
   let mainActionScope = "";
-  const profileActionBases = new Map<string, (context?: UIActionContext) => void | Promise<void>>();
   function workspaceMainActionScope(): string {
     return JSON.stringify([
       runtimeSnapshot.profile.id,
@@ -1454,37 +1430,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       !!commandApproval,
     ]);
   }
-  function registerProfileAction(
-    id: string,
-    action: (context?: UIActionContext) => void | Promise<void>,
-  ): void {
-    profileActionBases.set(id, action);
-    const generation = mainActionGeneration;
-    const scope = profileOwnerScope();
-    const instance = editor;
-    const guarded = (input?: UIActionContext) => {
-      if (
-        disposed ||
-        generation !== mainActionGeneration ||
-        scope !== profileOwnerScope() ||
-        actions[id] !== guarded ||
-        instance !== editor ||
-        !profileHostVisible() ||
-        !input ||
-        !retainedWorkspaceNodeIds.has(input.nodeId) ||
-        !currentProfileInput(instance, id, input)
-      )
-        return;
-      return action(input);
-    };
-    actions[id] = guarded;
-  }
   function updateProfileOwner(): void {
     const scope = profileOwnerScope();
     if (scope === mainActionScope) return;
     mainActionScope = scope;
     mainActionGeneration++;
-    for (const [id, action] of profileActionBases) registerProfileAction(id, action);
   }
   const globalSearchInvokerId = "workspace.global-search.invoker";
   const approvalView = createFileApprovalView(
@@ -1631,9 +1581,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         revision: number;
       }
     | undefined;
-  const savedUsageActions = new Map<string, (input?: UIActionContext) => void>();
   const pendingSavedUsageActions = new Set<Promise<void>>();
-  let savedUsageActionError = false;
 
   function savedUsageContextKey(submissionId?: string): string {
     return JSON.stringify([
@@ -1667,17 +1615,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   function detachSavedUsage(): void {
     savedUsageGeneration++;
     savedUsageSelector = undefined;
-    for (const [id, action] of savedUsageActions) {
-      if (actions[id] === action) Reflect.deleteProperty(actions, id);
-    }
-    savedUsageActions.clear();
     unsubscribeSavedUsage?.();
     unsubscribeSavedUsage = undefined;
     savedUsage?.dispose();
     savedUsage = undefined;
     savedUsageSelection = undefined;
     savedUsageScope = undefined;
-    savedUsageActionError = false;
   }
   function updateSavedUsageContext(): void {
     const scope = savedUsageContextKey();
@@ -1722,12 +1665,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       }));
     }
   }
-  function renderSavedUsageSelector(columns: number): UIElement | null {
+  function renderSavedUsageSelector(columns: number): ReactNode {
     const selector = savedUsageSelector;
     if (!selector) return null;
     const selected = selector.entries[selector.index];
     const style = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
     return (
+      <>
+        {selectorActions(selector)}
       <Dialog
         id={selector.dialogId}
         label="Select saved request"
@@ -1813,6 +1758,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           </Button>
         </Stack>
       </Dialog>
+      </>
     );
   }
   function showSavedUsage(input?: UIActionContext): void {
@@ -1857,7 +1803,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           : undefined,
     };
     savedUsageSelector = selector;
-    bindSavedUsageSelector(selector);
     const readPage = options.profilePeer.pageSavedSessionRequests;
     const readCatalog = options.profilePeer.getSavedSessionRequests;
     if (readPage)
@@ -1873,65 +1818,81 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       () => void pendingSavedUsageActions.delete(completion),
     );
   }
-  function bindSavedUsageSelector(selector: NonNullable<typeof savedUsageSelector>): void {
-    const revision = selector.revision;
-    for (const [commandId, nodeId] of [
-      ["savedUsage.select.previous", selector.previousId],
-      ["savedUsage.select.next", selector.nextId],
-      ["savedUsage.select.open", selector.openId],
-      ["savedUsage.select.close", selector.closeId],
-    ] as const) {
-      const action = (context?: UIActionContext) => {
-        updateSavedUsageContext();
-        if (
-          !context ||
-          context.commandId !== commandId ||
-          actions[commandId] !== action ||
-          savedUsageSelector !== selector ||
-          selector.revision !== revision ||
-          !savedUsageAvailable() ||
-          (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
-          (context.nodeId !== nodeId &&
-            !(
-              commandId === "savedUsage.select.close" &&
-              context.inputRoute === "keyboard" &&
-              context.nodeId === selector.dialogId
-            ))
-        )
+  const SELECTOR_COMMANDS = [
+    "savedUsage.select.previous",
+    "savedUsage.select.next",
+    "savedUsage.select.open",
+    "savedUsage.select.close",
+  ] as const;
+  function selectorNodeId(
+    selector: NonNullable<typeof savedUsageSelector>,
+    commandId: (typeof SELECTOR_COMMANDS)[number],
+  ): string {
+    return commandId === "savedUsage.select.previous"
+      ? selector.previousId
+      : commandId === "savedUsage.select.next"
+        ? selector.nextId
+        : commandId === "savedUsage.select.open"
+          ? selector.openId
+          : selector.closeId;
+  }
+  /** The selector's controls own these commands for as long as the selector is mounted. */
+  function selectorActions(selector: NonNullable<typeof savedUsageSelector>): ReactNode {
+    return SELECTOR_COMMANDS.map((commandId) => (
+      <MountedAction
+        key={`${selector.dialogId}:${commandId}`}
+        commandId={commandId}
+        handler={(context) => runSelectorAction(selector, commandId, context)}
+      />
+    ));
+  }
+  function runSelectorAction(
+    selector: NonNullable<typeof savedUsageSelector>,
+    commandId: (typeof SELECTOR_COMMANDS)[number],
+    context?: UIActionContext,
+  ): void {
+    updateSavedUsageContext();
+    if (
+      !context ||
+      context.commandId !== commandId ||
+      savedUsageSelector !== selector ||
+      !savedUsageAvailable() ||
+      (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
+      (context.nodeId !== selectorNodeId(selector, commandId) &&
+        !(
+          commandId === "savedUsage.select.close" &&
+          context.inputRoute === "keyboard" &&
+          context.nodeId === selector.dialogId
+        ))
+    )
+      return;
+    if (commandId === "savedUsage.select.close") detachSavedUsage();
+    else if (commandId === "savedUsage.select.open") {
+      const selected = selector.entries[selector.index];
+      if (selected && !selector.pending) openSavedUsage(selected);
+    } else if (selector.entries.length) {
+      const direction = commandId === "savedUsage.select.previous" ? -1 : 1;
+      const next = selector.index + direction;
+      if (selector.paged) {
+        if (selector.pending) return;
+        if (next >= 0 && next < selector.entries.length) selector.index = next;
+        else {
+          const cursor = direction === 1 ? selector.page?.nextCursor : selector.page?.previous.at(-1);
+          const read = options.profilePeer.pageSavedSessionRequests;
+          if (!cursor || !read) return;
+          trackSavedUsageRead(
+            loadSavedUsagePage(selector, read.bind(options.profilePeer), cursor, direction),
+          );
+          invalidate();
           return;
-        if (commandId === "savedUsage.select.close") detachSavedUsage();
-        else if (commandId === "savedUsage.select.open") {
-          const selected = selector.entries[selector.index];
-          if (selected && !selector.pending) openSavedUsage(selected);
-        } else if (selector.entries.length) {
-          const direction = commandId === "savedUsage.select.previous" ? -1 : 1;
-          const next = selector.index + direction;
-          if (selector.paged) {
-            if (selector.pending) return;
-            if (next >= 0 && next < selector.entries.length) selector.index = next;
-            else {
-              const cursor =
-                direction === 1 ? selector.page?.nextCursor : selector.page?.previous.at(-1);
-              const read = options.profilePeer.pageSavedSessionRequests;
-              if (!cursor || !read) return;
-              trackSavedUsageRead(
-                loadSavedUsagePage(selector, read.bind(options.profilePeer), cursor, direction),
-              );
-              invalidate();
-              return;
-            }
-          } else
-            selector.index =
-              (selector.index + direction + selector.entries.length) % selector.entries.length;
-          selector.revision++;
-          selector.openId = allocateNodeId();
-          bindSavedUsageSelector(selector);
         }
-        invalidate();
-      };
-      savedUsageActions.set(commandId, action);
-      actions[commandId] = action;
+      } else
+        selector.index =
+          (selector.index + direction + selector.entries.length) % selector.entries.length;
+      selector.revision++;
+      selector.openId = allocateNodeId();
     }
+    invalidate();
   }
   async function loadSavedUsagePage(
     selector: NonNullable<typeof savedUsageSelector>,
@@ -1942,7 +1903,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const revision = ++selector.revision;
     selector.pending = true;
     selector.openId = allocateNodeId();
-    bindSavedUsageSelector(selector);
     const current = () => {
       updateSavedUsageContext();
       return (
@@ -1996,7 +1956,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         selector.pending = false;
         selector.revision++;
         selector.openId = allocateNodeId();
-        bindSavedUsageSelector(selector);
         invalidate();
       }
     }
@@ -2121,48 +2080,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       selector.dialogId,
     );
     unsubscribeSavedUsage = savedUsage.source.subscribe(invalidate);
-    refreshSavedUsageActions();
-    invalidate();
-  }
-  function refreshSavedUsageActions(): void {
     const instance = savedUsage;
-    if (!instance) return;
-    for (const [id, action] of savedUsageActions) {
-      if (actions[id] === action) Reflect.deleteProperty(actions, id);
-    }
-    savedUsageActions.clear();
     const generation = savedUsageGeneration;
-    for (const [commandId, childAction] of Object.entries(instance.actions)) {
-      const action = (context?: UIActionContext) => {
-        updateSavedUsageContext();
-        if (
-          !context ||
-          context.commandId !== commandId ||
-          actions[commandId] !== action ||
-          instance !== savedUsage ||
-          generation !== savedUsageGeneration ||
-          !savedUsageAvailable()
-        )
-          return;
-        // Retain completion without holding native Close or current-task Stop behind a read.
-        const result = childAction(context);
-        if (result) {
-          const completion = result.then(
-            () => void pendingSavedUsageActions.delete(completion),
-            () => {
-              pendingSavedUsageActions.delete(completion);
-              if (instance === savedUsage && generation === savedUsageGeneration) {
-                savedUsageActionError = true;
-                invalidate();
-              }
-            },
-          );
-          pendingSavedUsageActions.add(completion);
-        }
-      };
-      savedUsageActions.set(commandId, action);
-      actions[commandId] = action;
-    }
+    guardedView(
+      instance.source,
+      () => instance === savedUsage && generation === savedUsageGeneration && savedUsageAvailable(),
+    );
+    invalidate();
   }
 
   function recordedLibraryContext(): RecordedLibraryContext {
@@ -2220,50 +2144,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const instance = mcpSettings;
     mcpSettings = undefined;
     instance?.dispose();
-    mcpSettingsOrigins = [];
-    refreshMcpSettingsActions();
   }
 
   function mcpSettingsVisible(): boolean {
     return mcpSettingsOpen && view === "session" && !disposed && !globalSearch?.isOpen();
-  }
-
-  function refreshMcpSettingsActions(): void {
-    for (const [id, action] of mcpSettingsActions) {
-      if (actions[id] === action) Reflect.deleteProperty(actions, id);
-    }
-    mcpSettingsActions.clear();
-    if (!mcpSettingsVisible()) return;
-    const instance = mcpSettings;
-    const captured = JSON.stringify(mcpSettingsContext());
-    const origins = instance?.getActionOrigins() ?? mcpSettingsOrigins;
-    const childActions = instance?.actions ?? {
-      "mcp.close": () => {
-        closeMcpSettings();
-        invalidate();
-      },
-    };
-    for (const [commandId, childAction] of Object.entries(childActions)) {
-      const action = (input?: UIActionContext) => {
-        if (
-          !input ||
-          input.commandId !== commandId ||
-          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
-          !origins.some(
-            (origin) => origin.commandId === commandId && origin.nodeId === input.nodeId,
-          ) ||
-          actions[commandId] !== action ||
-          instance !== mcpSettings ||
-          !mcpSettingsVisible() ||
-          captured !== JSON.stringify(mcpSettingsContext())
-        )
-          return;
-        // Pending preference requests must not hold modal Close or current-task Stop.
-        void childAction(input);
-      };
-      mcpSettingsActions.set(commandId, action);
-      actions[commandId] = action;
-    }
   }
 
   function renderMcpTaskControls(columns: number): UIElement {
@@ -2309,9 +2193,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const previous = mcpSettings;
     mcpSettings = undefined;
     previous?.dispose();
-    mcpSettingsOrigins = [];
     mcpUnavailableDialogId = allocateNodeId();
-    mcpUnavailableCloseId = allocateNodeId();
     const peer = options.profilePeer;
     if (peer.getMcpSettings && peer.setMcpSettings && peer.clearMcpSettings) {
       mcpSettings = createMcpSettingsEditor({
@@ -2361,6 +2243,15 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         renderTaskControls: renderMcpTaskControls,
       });
       unsubscribeMcpSettings = mcpSettings.source.subscribe(invalidate);
+      const instance = mcpSettings;
+      const captured = JSON.stringify(mcpSettingsContext());
+      guardedView(
+        instance.source,
+        () =>
+          instance === mcpSettings &&
+          mcpSettingsVisible() &&
+          captured === JSON.stringify(mcpSettingsContext()),
+      );
     }
     mcpSettingsIdentity = JSON.stringify(mcpSettingsContext());
   }
@@ -2384,10 +2275,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     unsubscribePlugins = undefined;
     pluginsPage?.dispose();
     pluginsPage = undefined;
-    for (const [id, action] of pluginsActions) {
-      if (actions[id] === action) Reflect.deleteProperty(actions, id);
-    }
-    pluginsActions.clear();
   }
 
   function showPlugins(): void {
@@ -2436,65 +2323,63 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       invokerId: pluginsInvokerId,
     });
     unsubscribePlugins = pluginsPage.source.subscribe(invalidate);
+    const page = pluginsPage;
+    guardedView(
+      page.source,
+      () =>
+        page === pluginsPage &&
+        !globalSearch?.isOpen() &&
+        globalSearchContext().connected &&
+        pluginsIdentity === JSON.stringify(modelBrowserContext()),
+    );
     void pluginsPage.refresh();
     invalidate();
   }
 
-  function refreshPluginsActions(): void {
-    for (const [id, action] of pluginsActions) {
-      if (actions[id] === action) Reflect.deleteProperty(actions, id);
-    }
-    pluginsActions.clear();
-    const instance = pluginsPage;
-    if (!instance || globalSearch?.isOpen()) return;
-    for (const [commandId, childAction] of Object.entries(instance.actions)) {
-      const action = (input?: UIActionContext) => {
-        if (
-          input &&
-          instance === pluginsPage &&
-          actions[commandId] === action &&
-          retainedWorkspaceNodeIds.has(input.nodeId) &&
-          !globalSearch?.isOpen()
-        )
-          void childAction(input);
-      };
-      actions[commandId] = action;
-      pluginsActions.set(commandId, action);
-    }
-  }
-
-  /** Only the unavailable notice is native; a settings editor renders itself as React. */
-  function renderMcpUnavailable(context: Parameters<AppSource<number>["render"]>[1]): UIElement {
-    const rendered = (
-      <Dialog
-        id={mcpUnavailableDialogId}
-        open={mcpSettingsOpen}
-        label="MCP preferences"
-        title="MCP preferences"
-        columns={context?.viewport.columns ?? 80}
-        invokerId={globalSearchInvokerId}
-        dismissible
-        closeCommandId="mcp.close"
-        closeLabel="Close"
-        closeId={mcpUnavailableCloseId}
-        style={{ layout: { padding: 0, gap: 0 } }}
-        partStyles={{
-          close: { style: { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } },
-        }}
-      >
-        <Stack direction="column">
-          {renderMcpTaskControls(context?.viewport.columns ?? 80)}
-          <Text>Unavailable · this connection does not support MCP settings methods.</Text>
-          <Text>Preferences do not grant permission, connect, or activate servers.</Text>
-        </Stack>
-      </Dialog>
+  /** Only the unavailable notice is authored here; a settings editor renders itself. */
+  function McpUnavailable({ viewport }: { readonly viewport?: UIViewport | undefined }): ReactNode {
+    const context = useRenderContext();
+    const columns = (viewport ?? context.viewport).columns;
+    return (
+      <>
+        <MountedAction
+          commandId="mcp.close"
+          handler={(input) => {
+            if (
+              !input ||
+              input.commandId !== "mcp.close" ||
+              (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
+              !mcpSettingsVisible() ||
+              mcpSettingsIdentity !== JSON.stringify(mcpSettingsContext())
+            )
+              return;
+            closeMcpSettings();
+            invalidate();
+          }}
+        />
+        <Dialog
+          id={mcpUnavailableDialogId}
+          open={mcpSettingsOpen}
+          label="MCP preferences"
+          title="MCP preferences"
+          columns={columns}
+          invokerId={globalSearchInvokerId}
+          dismissible
+          closeCommandId="mcp.close"
+          closeLabel="Close"
+          style={{ layout: { padding: 0, gap: 0 } }}
+          partStyles={{
+            close: { style: { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } },
+          }}
+        >
+          <Stack direction="column">
+            {renderMcpTaskControls(columns)}
+            <Text>Unavailable · this connection does not support MCP settings methods.</Text>
+            <Text>Preferences do not grant permission, connect, or activate servers.</Text>
+          </Stack>
+        </Dialog>
+      </>
     );
-    const close = Button({ id: mcpUnavailableCloseId, label: "Close" });
-    mcpSettingsOrigins = [
-      ...collectSceneNodeIds({ ...rendered, children: [] }),
-      ...collectSceneNodeIds(close),
-    ].map((nodeId) => ({ commandId: "mcp.close", nodeId }));
-    return rendered;
   }
 
   function closeModelBrowser(): void {
@@ -2504,47 +2389,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const instance = modelBrowser;
     modelBrowser = undefined;
     instance?.dispose();
-    refreshModelBrowserActions();
   }
 
   function modelBrowserVisible(): boolean {
     return !!modelBrowser && view === "session" && !disposed && !globalSearch?.isOpen();
-  }
-
-  function refreshModelBrowserActions(): void {
-    for (const [id, action] of modelBrowserActions) {
-      if (actions[id] === action) Reflect.deleteProperty(actions, id);
-    }
-    modelBrowserActions.clear();
-    const instance = modelBrowser;
-    if (!instance || !modelBrowserVisible()) return;
-    const captured = modelBrowserContext();
-    const origins = instance.getActionOrigins();
-    for (const [commandId, childAction] of Object.entries(instance.actions)) {
-      const action = (input?: UIActionContext) => {
-        const live = modelBrowserContext();
-        if (
-          !input ||
-          input.commandId !== commandId ||
-          !origins.some(
-            (origin) => origin.commandId === commandId && origin.nodeId === input.nodeId,
-          ) ||
-          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
-          actions[commandId] !== action ||
-          instance !== modelBrowser ||
-          !modelBrowserVisible() ||
-          captured.profileId !== live.profileId ||
-          captured.sessionId !== live.sessionId ||
-          captured.generation !== live.generation ||
-          captured.connected !== live.connected
-        )
-          return;
-        // A pending provider request must not hold Close or current-task Stop.
-        void childAction(input);
-      };
-      modelBrowserActions.set(commandId, action);
-      actions[commandId] = action;
-    }
   }
 
   function showModelBrowser(): void {
@@ -2587,6 +2435,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       ),
     );
     unsubscribeModelBrowser = modelBrowser.source.subscribe(invalidate);
+    const browser = modelBrowser;
+    const captured = modelBrowserContext();
+    guardedView(browser.source, () => {
+      const live = modelBrowserContext();
+      return (
+        browser === modelBrowser &&
+        modelBrowserVisible() &&
+        captured.profileId === live.profileId &&
+        captured.sessionId === live.sessionId &&
+        captured.generation === live.generation &&
+        captured.connected === live.connected
+      );
+    });
     invalidate();
   }
 
@@ -2653,56 +2514,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     unsubscribeAdmissionPreview = undefined;
     admissionPreview = undefined;
     current.instance.dispose();
-    refreshAdmissionPreviewActions();
-  }
-
-  function refreshAdmissionPreviewActions(): void {
-    for (const [commandId, action] of admissionPreviewActions) {
-      if (actions[commandId] === action) Reflect.deleteProperty(actions, commandId);
-    }
-    admissionPreviewActions.clear();
-    const current = admissionPreview;
-    if (!current || !admissionPreviewVisible()) return;
-    const captured = admissionPreviewContext();
-    const bindings = [
-      {
-        commandId: "session.admission.preview",
-        nodeId: current.instance.previewNodeId,
-        run: () => {
-          void current.instance.preview();
-        },
-      },
-      {
-        commandId: "session.admission.preview.close",
-        nodeId: current.instance.closeNodeId,
-        run: () => {
-          closeAdmissionPreview();
-          invalidate();
-        },
-      },
-    ] as const;
-    for (const { commandId, nodeId, run } of bindings) {
-      const action = (input?: UIActionContext) => {
-        const live = admissionPreviewContext();
-        if (
-          !input ||
-          input.commandId !== commandId ||
-          input.nodeId !== nodeId ||
-          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
-          actions[commandId] !== action ||
-          admissionPreview !== current ||
-          !admissionPreviewVisible() ||
-          current.generation !== admissionPreviewGeneration ||
-          captured.identityKey !== live.identityKey ||
-          captured.profileId !== live.profileId ||
-          captured.connected !== live.connected
-        )
-          return;
-        run();
-      };
-      admissionPreviewActions.set(commandId, action);
-      actions[commandId] = action;
-    }
   }
 
   function reconcileAdmissionPreview(): void {
@@ -2750,7 +2561,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       connection: "connected",
       submissionId: target.submissionId,
     };
-    const instance = createAdmissionPreview(selection, options.profilePeer);
+    const instance = createAdmissionPreview(selection, options.profilePeer, () => {
+      closeAdmissionPreview();
+      invalidate();
+    });
     admissionPreview = {
       instance,
       identityKey: context.identityKey,
@@ -2758,6 +2572,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       generation: ++admissionPreviewGeneration,
     };
     unsubscribeAdmissionPreview = instance.source.subscribe(invalidate);
+    const previewContext = admissionPreviewContext();
+    const previewGeneration = admissionPreview.generation;
+    guardedView(instance.source, () => {
+      const live = admissionPreviewContext();
+      return (
+        admissionPreview?.instance === instance &&
+        admissionPreviewVisible() &&
+        previewGeneration === admissionPreviewGeneration &&
+        previewContext.identityKey === live.identityKey &&
+        previewContext.profileId === live.profileId &&
+        previewContext.connected === live.connected
+      );
+    });
     invalidate();
   }
 
@@ -2768,43 +2595,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const instance = recordedLibrary;
     recordedLibrary = undefined;
     instance?.dispose();
-    refreshRecordedLibraryActions();
   }
 
   function recordedLibraryVisible(): boolean {
     return !!recordedLibrary && view === "session" && !globalSearch?.isOpen() && !disposed;
-  }
-
-  function refreshRecordedLibraryActions(): void {
-    for (const [id, action] of recordedLibraryActions) {
-      if (actions[id] === action) Reflect.deleteProperty(actions, id);
-    }
-    recordedLibraryActions.clear();
-    const instance = recordedLibrary;
-    if (!instance || !recordedLibraryVisible()) return;
-    const captured = recordedLibraryContext();
-    for (const [commandId, childAction] of Object.entries(instance.actions)) {
-      const action = (input?: UIActionContext) => {
-        const live = recordedLibraryContext();
-        if (
-          !input ||
-          input.commandId !== commandId ||
-          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
-          actions[commandId] !== action ||
-          instance !== recordedLibrary ||
-          !recordedLibraryVisible() ||
-          captured.connectionId !== live.connectionId ||
-          captured.profileId !== live.profileId ||
-          captured.generation !== live.generation ||
-          captured.connected !== live.connected
-        )
-          return;
-        // Keep Close and Stop responsive while an explicit page read is pending.
-        void childAction(input);
-      };
-      recordedLibraryActions.set(commandId, action);
-      actions[commandId] = action;
-    }
   }
 
   async function showRecordedLibrary(selection?: RecordedLibrarySelection): Promise<void> {
@@ -2835,6 +2629,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       recordedLibraryState,
     );
     unsubscribeRecordedLibrary = recordedLibrary.source.subscribe(invalidate);
+    const library = recordedLibrary;
+    const libraryContext = recordedLibraryContext();
+    guardedView(library.source, () => {
+      const live = recordedLibraryContext();
+      return (
+        library === recordedLibrary &&
+        recordedLibraryVisible() &&
+        libraryContext.connectionId === live.connectionId &&
+        libraryContext.profileId === live.profileId &&
+        libraryContext.generation === live.generation &&
+        libraryContext.connected === live.connected
+      );
+    });
     if (selection) void recordedLibrary.openSelection(selection);
     invalidate();
   }
@@ -3130,7 +2937,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       (initialQuery === undefined &&
         (!input ||
           input.commandId !== "workspace.global-search" ||
-          !globalSearchInvokerNodes.has(input.nodeId) ||
           (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer"))) ||
       !globalSearchContext().connected ||
       selectingSearchProfile
@@ -3189,35 +2995,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           }
         },
       });
-      unsubscribeGlobalSearch = globalSearch.source.subscribe(invalidate);
+      const search = globalSearch;
+      unsubscribeGlobalSearch = search.source.subscribe(invalidate);
+      guardedView(
+        search.source,
+        () =>
+          search === globalSearch &&
+          globalSearchOpenContext !== undefined &&
+          sameSearchContext(globalSearchOpenContext),
+      );
     }
+    globalSearchOpenContext = globalSearchContext();
     globalSearch.open(initialQuery, commandText, input?.nodeId ?? returnFocusId);
     invalidate();
-  }
-
-  function refreshGlobalSearchActions(): void {
-    for (const commandId of globalSearchCommands) Reflect.deleteProperty(actions, commandId);
-    globalSearchCommands = Object.keys(globalSearch?.actions ?? {}).filter(
-      (id) => id !== "input.focus" && id !== "global-search.open",
-    );
-    const instance = globalSearch;
-    const captured = globalSearchContext();
-    for (const commandId of globalSearchCommands) {
-      const childAction = instance?.actions[commandId];
-      const action = (input?: UIActionContext) => {
-        if (
-          !input ||
-          input.commandId !== commandId ||
-          (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
-          actions[commandId] !== action ||
-          instance !== globalSearch ||
-          !sameSearchContext(captured)
-        )
-          return;
-        return childAction?.(input);
-      };
-      actions[commandId] = action;
-    }
   }
 
   function profileHostVisible(): boolean {
@@ -4468,7 +4258,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         slots.push({ key: "results", source: resultsSource });
         return slots;
       },
-      savedUsageActionError: () => savedUsageActionError,
+      savedUsageActionError: () => savedUsage?.actionFailed() ?? false,
     },
     observeWorkspaceTree,
   );
