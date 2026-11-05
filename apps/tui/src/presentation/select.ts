@@ -22,6 +22,10 @@ export interface PresentationPalette {
   readonly muted: string;
   readonly coral: string;
   readonly border: string;
+  /** Minimal's `>` marker, header and rule; falls back to `indigo`. */
+  readonly roleUser?: string;
+  /** Minimal's own canvas; falls back to `canvas`. */
+  readonly canvasMinimal?: string;
   readonly contrast?: "normal" | "high";
   readonly spacing?: "compact" | "comfortable";
   readonly textDisplay?: "unicode" | "ascii";
@@ -70,7 +74,12 @@ export function displayAppearanceText(
   mode: PresentationPalette["textDisplay"],
 ): string {
   if (mode !== "ascii") return text;
-  return text.replaceAll("·", " | ").replaceAll("▸", ">").replaceAll("…", "...");
+  return text
+    .replaceAll("·", " | ")
+    .replaceAll("▸", ">")
+    .replaceAll("›", ">")
+    .replaceAll("•", "*")
+    .replaceAll("…", "...");
 }
 
 /** Greedy left-to-right row packing; an oversized item still gets its own row. */

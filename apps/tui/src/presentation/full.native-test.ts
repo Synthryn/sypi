@@ -224,7 +224,7 @@ void test(
             );
             renderer.screen.getByRole("textbox", { name: "Message input" });
             const wideHeader = captureBrandRow(renderer, 100);
-            // The brand sits on the accent gradient: its text must stay legible there.
+            // The brand sits on the canvas, with no accent bar behind it.
             const brandText = wideHeader.filter(
               ({ text: word, startColumn }) => startColumn < 12 && word.trim() !== "",
             );
@@ -240,8 +240,8 @@ void test(
               );
             }
             assert.ok(
-              brandText.some(({ style }) => style.background !== FULL_PALETTE.canvas),
-              "Full header does not render the accent bar",
+              brandText.every(({ style }) => style.background === FULL_PALETTE.canvas),
+              "Full header still paints a bar behind the brand",
             );
             const wideControls = captureControls(renderer, 100, 32);
             assertNoControlOverlap(wideControls);

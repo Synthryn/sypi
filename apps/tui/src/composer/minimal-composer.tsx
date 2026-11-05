@@ -2,6 +2,7 @@
 import { Button, Editor, Stack, Text, useSyncExternalStore } from "@sytui/react";
 import { createPresentationStore } from "../presentation/react-store.ts";
 import { createComposerState, type MultilineComposerOptions } from "./state.ts";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 export function createMinimalComposer(options: MultilineComposerOptions) {
   const model = createComposerState(options);
@@ -14,7 +15,6 @@ export function createMinimalComposer(options: MultilineComposerOptions) {
     useSyncExternalStore(store.subscribe, store.getSnapshot);
     const { state, idleSubmitHint, characterCount, largeDraft, expanded, height, submitKey } =
       model.read();
-    const colors = state.submitColors === undefined ? {} : { style: { paint: state.submitColors } };
     return (
       <Stack direction="column" gap={0} label="Message draft">
         {largeDraft && !expanded ? (
@@ -35,7 +35,7 @@ export function createMinimalComposer(options: MultilineComposerOptions) {
             controller={options.controller}
             cursor={options.controller.snapshot.cursor}
             label="Message input"
-            placeholder="Message this session"
+            placeholder="Ask a follow-up…"
             style={{ layout: { width: { kind: "percent", basisPoints: 10_000 }, minWidth: 0 } }}
             status={state.status}
             {...(state.message === undefined ? {} : { statusMessage: state.message })}
@@ -67,35 +67,42 @@ export function createMinimalComposer(options: MultilineComposerOptions) {
             Collapse draft (F4)
           </Button>
         ) : null}
-        <Button
-          commandId="message.submit"
-          label="send"
-          disabled={state.disabled}
-          {...colors}
-          {...(largeDraft && !expanded
-            ? {
-                bindings: [
-                  {
-                    commandId: "message.submit",
-                    disabled: state.disabled,
-                    keyboardRoutes: [{ keys: ["Enter"] }, { keys: ["Control+Enter"] }],
-                  },
-                ],
-              }
-            : {})}
-        >
-          send
-        </Button>
-        <Text
-          text={
-            state.message ??
-            (largeDraft && !expanded
-              ? idleSubmitHint === undefined
-                ? "Draft preserved; expand to edit"
-                : `Draft preserved; ${idleSubmitHint}`
-              : (idleSubmitHint ?? ""))
-          }
-        />
+        <Stack direction="row" gap={1} className="row">
+          <Text
+            className="grow fg-muted"
+            text={
+              state.message ??
+              (largeDraft && !expanded
+                ? idleSubmitHint === undefined
+                  ? "Draft preserved; expand to edit"
+                  : `Draft preserved; ${idleSubmitHint}`
+                : (idleSubmitHint ?? ""))
+            }
+          />
+          <Button
+            commandId="message.submit"
+            label="send"
+            variant="ghost"
+            disabled={state.disabled}
+            style={{
+              ...ONE_ROW_BUTTON.style,
+              ...(state.submitColors === undefined ? {} : { paint: state.submitColors }),
+            }}
+            {...(largeDraft && !expanded
+              ? {
+                  bindings: [
+                    {
+                      commandId: "message.submit",
+                      disabled: state.disabled,
+                      keyboardRoutes: [{ keys: ["Enter"] }, { keys: ["Control+Enter"] }],
+                    },
+                  ],
+                }
+              : {})}
+          >
+            send
+          </Button>
+        </Stack>
       </Stack>
     );
   }

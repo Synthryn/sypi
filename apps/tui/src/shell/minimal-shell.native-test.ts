@@ -15,6 +15,7 @@ import {
   selectPresentation,
 } from "../presentation/select.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
+import { presentationPalette } from "../presentation/theme.ts";
 assert.throws(
   () => createRuntimeClientShell(snapshot(), async () => {}),
   /await prepareFullPresentation/u,
@@ -350,3 +351,65 @@ void test("comfortable Minimal preserves complete Markdown paragraphs across res
     shell.dispose();
   }
 });
+
+void test(
+  "Minimal renders the reference header, rule, prompt and status in every design theme",
+  { timeout: 120_000 },
+  async () => {
+    for (const id of ["synthryn", "paper", "midnight", "mono"] as const) {
+      const palette = presentationPalette(id);
+      const shell = createRuntimeClientShell(
+        snapshot(),
+        async () => {},
+        false,
+        () => palette,
+        "minimal",
+      );
+      const renderer = renderView(shell.source, { viewport: { columns: 80, rows: 24 } });
+      try {
+        assert.equal(renderer.native.acknowledgement.accepted, true);
+        const lines = renderer.screen.captureText().split("\n");
+        const rowOf = (needle: string) => lines.findIndex((line) => line.includes(needle));
+        const header = rowOf("SyPi • Work");
+        assert.ok(header >= 0, `${id}: no header\n${lines.join("\n")}`);
+        const rule = lines.findIndex((line) => /^─{80}$/u.test(line));
+        assert.ok(rule > header, `${id}: no composer rule`);
+        const prompt = rowOf("›");
+        assert.ok(prompt > rule, `${id}: prompt is not under the rule`);
+        assert.ok(lines[prompt]?.includes("Ask a follow-up…"), `${id}: no prompt placeholder`);
+        const status = rowOf("connected");
+        assert.ok(status > prompt, `${id}: no status line`);
+        assert.ok(lines[status]?.includes("context"), `${id}: status lacks the context button`);
+        // No card, panel or composer border survives in Minimal.
+        assert.ok(
+          !lines.some((line) => /[╭╮╰╯│┌┐└┘]/u.test(line)),
+          `${id}: Minimal still draws boxes\n${lines.join("\n")}`,
+        );
+        const style = (row: number, text: string, column = 0) => {
+          const span = renderer.frame.spans.find(
+            (candidate) =>
+              candidate.row === row &&
+              candidate.startColumn <= column &&
+              column < candidate.startColumn + candidate.width,
+          );
+          const found = renderer.frame.styles.find(({ id: styleId }) => styleId === span?.styleId);
+          assert.ok(found, `${id}: no span ${text}`);
+          return found;
+        };
+        assert.equal(style(header, "SyPi").foreground, palette.roleUser);
+        assert.equal(style(header, "SyPi").background, palette.canvasMinimal);
+        assert.equal(style(rule, "─").foreground, palette.roleUser);
+        assert.equal(
+          style(prompt, "›", lines[prompt]?.indexOf("›") ?? 0).foreground,
+          palette.roleUser,
+        );
+      } finally {
+        try {
+          assert.equal(renderer.dispose().ok, true);
+        } finally {
+          shell.dispose();
+        }
+      }
+    }
+  },
+);

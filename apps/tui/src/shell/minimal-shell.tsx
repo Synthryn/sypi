@@ -1,5 +1,5 @@
 /** @jsxImportSource @sytui/react */
-import { Button, Dialog, Panel, ScrollArea, Stack, Text } from "@sytui/react";
+import { Button, Dialog, Divider, Panel, ScrollArea, Stack, Text } from "@sytui/react";
 import { createHash } from "node:crypto";
 import type { ScrollBarModel } from "sytui/ui";
 import type { ComponentType, ReactElement } from "react";
@@ -15,6 +15,7 @@ import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 export interface MinimalShellState {
   readonly snapshot: RuntimeClientSnapshot;
   readonly palette: PresentationPalette;
+  /** Minimal always paints the selected palette now; shell.tsx still sets this and can drop it. */
   readonly applyPalette: boolean;
   readonly sidebarNotice: string | undefined;
   readonly composerMessage: string | undefined;
@@ -38,38 +39,26 @@ export function createMinimalShell(
   return function MinimalShell({ viewport }: { readonly viewport: UIViewport }): ReactElement {
     const { columns, rows } = viewport;
     const state = read();
-    const { snapshot, palette, applyPalette } = state;
-    const surface = (background: string) =>
-      applyPalette
-        ? {
-            style: {
-              paint: {
-                background,
-                foreground: appearanceTextColor(palette.mist, background, palette.contrast),
-                border: palette.border,
-              },
-            },
-          }
-        : {};
-    const muted = applyPalette
-      ? {
-          style: {
-            paint: {
-              foreground: appearanceTextColor(palette.muted, palette.raised, palette.contrast),
-            },
-          },
-        }
-      : { className: "fg-muted", tone: "muted" as const };
-    const accent = applyPalette
-      ? {
-          className: "bold",
-          style: {
-            paint: {
-              foreground: appearanceTextColor(palette.coral, palette.canvas, palette.contrast),
-            },
-          },
-        }
-      : { className: "fg-accent bold", tone: "accent" as const };
+    const { snapshot, palette } = state;
+    const canvas = palette.canvasMinimal ?? palette.canvas;
+    const ink = (foreground: string) => ({
+      style: {
+        paint: { foreground: appearanceTextColor(foreground, canvas, palette.contrast) },
+      },
+    });
+    const surface = (background: string) => ({
+      style: {
+        paint: {
+          background,
+          foreground: appearanceTextColor(palette.mist, background, palette.contrast),
+          border: palette.border,
+        },
+      },
+    });
+    const muted = ink(palette.muted);
+    const roleColor = palette.roleUser ?? palette.indigo;
+    const accent = { className: "bold", ...ink(roleColor) };
+    const bullet = displayAppearanceText("•", palette.textDisplay);
     const queueRows =
       snapshot.queue?.rows.filter(
         (row) =>
@@ -123,40 +112,26 @@ export function createMinimalShell(
     const queueDisabled = !state.queueMutable || snapshot.connection !== "connected";
     return (
       <Stack
-        {...surface(palette.canvas)}
+        {...surface(canvas)}
         className="col h-full overflow-clip"
         direction="column"
         label="Minimal session"
       >
         <Stack className="row" direction="row" gap={1}>
           <Text {...accent} text="SyPi" />
-          <Text
-            {...muted}
-            className="grow fg-muted"
-            text={displayAppearanceText(
-              `· ${snapshot.profile.label} · ${snapshot.connection}${snapshot.projection.waitingApprovals.length ? ` · ${snapshot.projection.waitingApprovals.length} approvals` : ""}`,
-              palette.textDisplay,
-            )}
-          />
-          <Button
-            id={contextDetailsInvoker}
-            label="Runtime context details"
-            commandId="session.context.details"
-            {...ONE_ROW_BUTTON}
-          >
-            context
-          </Button>
+          <Text {...muted} text={bullet} />
+          <Text {...muted} className="grow" text={snapshot.profile.label} />
         </Stack>
         {state.sidebarNotice ? <Text text={state.sidebarNotice} /> : null}
-        <Panel {...surface(palette.canvas)} className="col grow overflow-clip" label="conversation">
+        <Stack className="col grow overflow-clip" direction="column" label="conversation">
           <Navigation
             columns={columns}
             rows={Math.max(
               0,
-              rows - (rows <= 18 ? 7 : 10) - queueHeight - (state.sidebarNotice ? 1 : 0),
+              rows - (rows <= 18 ? 6 : 8) - queueHeight - (state.sidebarNotice ? 1 : 0),
             )}
           />
-        </Panel>
+        </Stack>
         {showQueue && snapshot.queue ? (
           <Stack
             direction="column"
@@ -254,32 +229,42 @@ export function createMinimalShell(
             </ScrollArea>
           </Stack>
         ) : null}
-        <Text {...accent} text={"─".repeat(Math.max(0, columns))} />
-        <Panel
-          {...surface(palette.surface)}
-          className="col gap-1 rounded-md bg-surface border-border"
-          label="message composer"
-        >
-          <Composer />
-          {state.composerMessage === undefined ? null : (
+        <Divider columns={columns} label="composer rule" {...ink(roleColor)} />
+        <Stack direction="row" gap={1} className="row" label="message composer">
+          <Text {...accent} text={displayAppearanceText("›", palette.textDisplay)} />
+          <Stack direction="column" gap={0} className="col grow w-full min-w-0">
+            <Composer />
+            {state.composerMessage === undefined ? null : (
+              <Text
+                {...ink(palette.coral)}
+                text={displayAppearanceText(state.composerMessage, palette.textDisplay)}
+              />
+            )}
+          </Stack>
+        </Stack>
+        <Stack className="row" direction="row" gap={1}>
+          <Text {...muted} text="SyPi" />
+          <Text {...muted} text={bullet} />
+          <Text {...muted} text={snapshot.connection} />
+          {snapshot.projection.waitingApprovals.length > 0 ? (
             <Text
-              {...(applyPalette
-                ? {
-                    style: {
-                      paint: {
-                        foreground: appearanceTextColor(
-                          palette.coral,
-                          palette.raised,
-                          palette.contrast,
-                        ),
-                      },
-                    },
-                  }
-                : { tone: "muted" as const })}
-              text={displayAppearanceText(state.composerMessage, palette.textDisplay)}
+              {...muted}
+              text={`${bullet} ${snapshot.projection.waitingApprovals.length} approvals`}
             />
-          )}
-        </Panel>
+          ) : null}
+          <Text {...muted} text={bullet} />
+          <Button
+            id={contextDetailsInvoker}
+            label="Runtime context details"
+            commandId="session.context.details"
+            variant="ghost"
+            {...ONE_ROW_BUTTON}
+          >
+            context
+          </Button>
+          <Text {...muted} className="grow" text="" />
+          {state.runId === "none" ? null : <Text {...muted} text="esc interrupt" />}
+        </Stack>
         <Dialog
           open={state.contextDetailsOpen}
           label="Runtime context details"

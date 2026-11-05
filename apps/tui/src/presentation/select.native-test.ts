@@ -248,9 +248,10 @@ void test(
 
       const full = await renderMode("full", []);
       const minimal = await renderMode("minimal", ["--ui", "minimal"]);
-      // Full reserves space for its sidebar; Minimal gives that space to the composer.
-      assert.equal(minimal.composerBounds.column, 0);
-      assert.equal(minimal.composerBounds.width, 100);
+      // Full reserves space for its sidebar; Minimal gives that space to the composer, which
+      // starts after the two-cell `›` prompt and runs to the right edge.
+      assert.equal(minimal.composerBounds.column, 2);
+      assert.equal(minimal.composerBounds.column + minimal.composerBounds.width, 100);
       assert.ok(full.composerBounds.column > 0);
       assert.ok(full.composerBounds.width < minimal.composerBounds.width);
       assert.equal(minimal.profiles.bounds.width, full.profiles.bounds.width);

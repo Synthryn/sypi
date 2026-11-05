@@ -25,43 +25,48 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
       hasNewerHistory,
     } = model.read(columns, rows);
     if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
+    const atStart = offset === 0 && !canLoadOlder;
+    const atEnd = last >= total && !hasNewerHistory;
+    const quiet = { variant: "ghost" as const, ...ONE_ROW_BUTTON };
     return (
       <Stack direction="column" gap={0} className="col w-full overflow-clip">
-        <Stack direction="row" gap={1} className="row">
-          <Button
-            label="Earlier entries"
-            commandId={`transcript.earlier.${generation}`}
-            disabled={offset === 0 && !canLoadOlder}
-            {...ONE_ROW_BUTTON}
-          >
-            Earlier
-          </Button>
-          <Button
-            label="Later entries"
-            commandId={`transcript.later.${generation}`}
-            disabled={last >= total && !hasNewerHistory}
-            {...ONE_ROW_BUTTON}
-          >
-            Later
-          </Button>
-          <Button
-            label="Follow live tail"
-            commandId={`transcript.live.${generation}`}
-            disabled={following}
-            {...ONE_ROW_BUTTON}
-          >
-            Live
-          </Button>
-          <Button
-            label="Load older history"
-            commandId={`transcript.older.${generation}`}
-            disabled={!canLoadOlder}
-            {...ONE_ROW_BUTTON}
-          >
-            Older
-          </Button>
-        </Stack>
-        <Text tone="muted" text={message} />
+        {atStart && atEnd && following ? null : (
+          <Stack direction="row" gap={1} className="row">
+            <Button
+              label="Earlier entries"
+              commandId={`transcript.earlier.${generation}`}
+              disabled={atStart}
+              {...quiet}
+            >
+              ↑ earlier
+            </Button>
+            <Button
+              label="Later entries"
+              commandId={`transcript.later.${generation}`}
+              disabled={atEnd}
+              {...quiet}
+            >
+              ↓ later
+            </Button>
+            <Button
+              label="Follow live tail"
+              commandId={`transcript.live.${generation}`}
+              disabled={following}
+              {...quiet}
+            >
+              live
+            </Button>
+            <Button
+              label="Load older history"
+              commandId={`transcript.older.${generation}`}
+              disabled={!canLoadOlder}
+              {...quiet}
+            >
+              older
+            </Button>
+          </Stack>
+        )}
+        {message === "" ? null : <Text tone="muted" text={message} />}
         <Transcript
           columns={columns}
           {...transcriptRecords(entries, {
