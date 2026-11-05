@@ -17,42 +17,13 @@ import {
   type PrivateNativeWorkspace,
 } from "../../apps/tui/src/main.tsx";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
+import { borrowRoot } from "../helpers/react-view.ts";
 import { enterNativeWorkspace, waitForNativeWorkspace } from "../helpers/native-workspace.ts";
-
-type ActionMap = Record<string, () => void | Promise<void>>;
 
 function deferred(): { readonly promise: Promise<void>; resolve(): void } {
   let resolvePromise!: () => void;
   const promise = new Promise<void>((resolve) => (resolvePromise = resolve));
   return { promise, resolve: () => resolvePromise() };
-}
-
-function trackActions(actions: ActionMap): {
-  readonly actions: ActionMap;
-  wait(action: string): Promise<void>;
-} {
-  const completions = new Map<string, Promise<void>>();
-  const wrapped = new Proxy(actions, {
-    get(target, key, receiver) {
-      const handler = Reflect.get(target, key, receiver);
-      if (typeof handler !== "function") return handler;
-      return (...args: unknown[]) => {
-        const result = Reflect.apply(handler, target, args) as void | Promise<void>;
-        if (!result || typeof result.then !== "function") return result;
-        const completion = Promise.resolve(result);
-        completions.set(String(key), completion);
-        return completion;
-      };
-    },
-  });
-  return {
-    actions: wrapped,
-    async wait(action) {
-      const completion = completions.get(action);
-      if (!completion) throw new Error(`action ${action} returned no completion promise`);
-      await completion;
-    },
-  };
 }
 
 async function click(
@@ -124,7 +95,6 @@ async function waitForSourceRenderedText(
 async function createProfile(
   workspace: PrivateNativeWorkspace,
   renderer: ReturnType<typeof testRender>,
-  actions: ReturnType<typeof trackActions>,
   displayName: string,
 ): Promise<void> {
   await click(renderer, "button", "Profiles");
@@ -150,7 +120,12 @@ async function createProfile(
   const create = await renderer.user.clickTarget(createTarget);
   if (!create.ok) throw new Error(`${create.error.code}: profile creation interaction failed`);
   assert.equal(create.value.handled, true);
-  await actions.wait("profile.create");
+  await waitForNativeWorkspace(
+    workspace,
+    renderer,
+    () => renderer.screen.captureText().includes(`Profile: ${displayName} ID: `),
+    `creation of profile ${displayName}`,
+  );
   await renderer.user.idle();
   assert.ok(renderer.screen.captureText().includes(`Profile: ${displayName} ID: `));
 }
@@ -158,7 +133,6 @@ async function createProfile(
 async function selectProfile(
   workspace: PrivateNativeWorkspace,
   renderer: ReturnType<typeof testRender>,
-  actions: ReturnType<typeof trackActions>,
   profile: { readonly id: string; readonly label: string },
   currentProfileId: () => string | undefined,
 ): Promise<void> {
@@ -178,7 +152,12 @@ async function selectProfile(
   const commandId = selected.value.command?.commandId;
   if (!commandId?.startsWith("profile.select."))
     throw new Error("profile option did not dispatch selection");
-  await actions.wait(commandId);
+  await waitForNativeWorkspace(
+    workspace,
+    renderer,
+    () => currentProfileId() === profile.id,
+    `selection of profile ${profile.id}`,
+  );
   const idle = await renderer.user.idle();
   assert.equal(idle.ok, true, "native renderer did not settle after profile selection");
   assert.equal(currentProfileId(), profile.id);
@@ -431,10 +410,9 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
         });
         const currentObserverPeer = createRemoteProfilePeer(controlConnection);
         observerPeer = currentObserverPeer;
-        const actions = trackActions(workspace.actions);
-        const renderer = testRender(workspace.source, {
+        const renderer = testRender(borrowRoot(workspace.source), {
           viewport: { columns: 150, rows: 48 },
-          actions: actions.actions,
+          actionRegistry: workspace.source.actionRegistry,
         });
         await enterNativeWorkspace(workspace, renderer);
         const renderWaitCleanup = new AbortController();
@@ -447,14 +425,13 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
           profileA = originalProfile;
           historyA = initial.projection.identity;
 
-          await createProfile(workspace, renderer, actions, "Profile B");
+          await createProfile(workspace, renderer, "Profile B");
           const newProfile = workspace.session.snapshot?.profile;
           if (!newProfile) throw new Error("created profile B was not selected");
           assert.notEqual(newProfile.id, originalProfile.id);
           await selectProfile(
             workspace,
             renderer,
-            actions,
             originalProfile,
             () => workspace.session.snapshot?.profile.id,
           );
@@ -521,7 +498,6 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
           await selectProfile(
             workspace,
             renderer,
-            actions,
             newProfile,
             () => workspace.session.snapshot?.profile.id,
           );
@@ -550,7 +526,6 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
           await selectProfile(
             workspace,
             renderer,
-            actions,
             originalProfile,
             () => workspace.session.snapshot?.profile.id,
           );
@@ -612,7 +587,6 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
           await selectProfile(
             workspace,
             renderer,
-            actions,
             newProfile,
             () => workspace.session.snapshot?.profile.id,
           );

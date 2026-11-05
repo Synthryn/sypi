@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { testRender } from "@sytui/testing";
-import type { UIActionContext } from "sytui";
+import type { UIActionContext, UIActionHandler } from "sytui";
 import { Stack, Text } from "@sytui/react";
 import { createElement } from "react";
 import {
+  baseCommandId,
   dispatchRefused,
   mountedAction,
   mountNode,
+  keyboardContext,
+  liveCommandIds,
   type MountedNode,
 } from "../../../../tests/helpers/action-spy.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
@@ -34,6 +37,18 @@ import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/se
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 await prepareFullPresentation();
 await prepareMinimalPresentation();
+
+/** The control `commandId` names, without the `:g<n>` or `:<generation>:` a view bound it to. */
+function controlOf(commandId: string): string {
+  return (baseCommandId(commandId) ?? commandId)
+    .replace(/^(consent\.activate):\d+:/u, "$1:")
+    .replace(/^(profile\.grants\.activate:[^:]*):\d+:/u, "$1:");
+}
+
+/** The command a per-button id belongs to. */
+function commandFamily(commandId: string): string {
+  return controlOf(commandId).replace(/^(consent\.activate|profile\.grants\.activate):.*/u, "$1");
+}
 
 function fixture(
   t: TestContext,
@@ -198,6 +213,7 @@ function fixture(
   });
   const captured = new Map<string, UIActionContext>();
   const held = new Set<string>();
+  const takenBy = new Map<string, UIActionHandler>();
   let pending = Promise.resolve();
   // Set while a stale or late input is replayed, so the replay is neither recorded nor held.
   let replaying = false;
@@ -207,9 +223,13 @@ function fixture(
     ({ renderer, registry } = mountNode(
       createElement(workspace.Frame),
       { viewport: { columns: 120, rows: 60 }, actions: workspace.actions },
-      (commandId, handler) => (input) => {
+      (boundId, handler) => (input) => {
         if (replaying) return handler(input);
-        if (input) captured.set(commandId, input);
+        const commandId = commandFamily(boundId);
+        if (input) {
+          captured.set(commandId, input);
+          takenBy.set(commandId, handler);
+        }
         if (held.delete(commandId)) return;
         pending = Promise.resolve(handler(input));
         return pending;
@@ -237,14 +257,20 @@ function fixture(
       replaying = false;
     }
   }
-  /** Dispatches to whatever control owns `commandId` now; refused when none does. */
+  /** Dispatches to the control mounted now for `commandId` (and `input`'s control); refused when none is. */
   async function current(commandId: string, input?: UIActionContext): Promise<void> {
-    if (!registry.getHandler(commandId)) return;
-    await redeliver(mountedAction(registry, commandId), input);
+    const live = liveCommandIds(registry).filter((id) => commandFamily(id) === commandId);
+    const id = input
+      ? live.findLast((candidate) => controlOf(candidate) === controlOf(input.commandId))
+      : live.at(-1);
+    const handler = id === undefined ? undefined : registry.getHandler(id);
+    if (id === undefined || !handler) return;
+    await redeliver((context = keyboardContext(id)) => handler(context), input);
   }
-  /** A replayer that delivers an old input to the control mounted now and to the one mounted at this call. */
+  /** A replayer that delivers an old input to the control that took it and to the one mounted at this call. */
   function staleOf(commandId: string) {
-    const old = mountedAction(registry, commandId);
+    const old = takenBy.get(commandId);
+    assert.ok(old, `no control took ${commandId}`);
     return async (input: UIActionContext): Promise<void> => {
       await redeliver(old, input);
       await current(commandId, input);

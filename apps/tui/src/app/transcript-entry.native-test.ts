@@ -527,8 +527,12 @@ for (const route of ["keyboard", "pointer", "Older"] as const) {
       await current.idle();
     }
     try {
-      if (route === "Older") await current.click("Load older history");
-      else for (let step = 0; step < live.first - 1; step++) await earlier();
+      // The Older action's promise is the load itself, which stays held until the gate opens.
+      let opening: Promise<void> | undefined;
+      if (route === "Older") {
+        opening = current.click("Load older history");
+        await current.renderer.screen.waitForText(/Loading older history/u);
+      } else for (let step = 0; step < live.first - 1; step++) await earlier();
       assert.equal(requests.length, 1);
       assert.match(current.text(), /Loading older history/u);
       const anchor = route === "Older" ? `message-${String(live.first - 1)}` : "message-0";
@@ -538,6 +542,7 @@ for (const route of ["keyboard", "pointer", "Older"] as const) {
       assert.doesNotMatch(current.text(), /message-11/u);
       assert.ok(gate.release);
       gate.release?.();
+      await opening;
       await current.renderer.screen.waitForText(/Saved history · generic text/u);
       assert.ok(current.text().includes(anchor), "prepend retains the reading anchor");
       for (let page = 1; page < 4; page++) {

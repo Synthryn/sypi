@@ -58,6 +58,12 @@ export function liveCommandId(registry: UIActionRegistry, baseId: string): strin
   return best?.id ?? baseId;
 }
 
+/** Every id `registry` serves a handler for right now, oldest registration first. */
+export function liveCommandIds(registry: UIActionRegistry): string[] {
+  if (!(registry instanceof WrappedActionRegistry)) return [];
+  return [...registry.registeredIds].filter((id) => registry.getHandler(id));
+}
+
 /** A registry whose dispatch resolves every mounted handler through `wrap`. */
 export class SpyActionRegistry extends WrappedActionRegistry {}
 

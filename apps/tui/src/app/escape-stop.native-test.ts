@@ -255,9 +255,8 @@ function fixture(
     snapshot,
     frame,
     async click(name: string) {
-      assert.ok(
-        (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
-      );
+      const clicked = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
+      if (!clicked.ok) throw new Error(`${clicked.error.code}: ${clicked.error.received.join(", ")}`);
       await renderer.user.idle();
     },
     async focusEditor() {
@@ -534,6 +533,7 @@ void test(
       await assertCommandDisclosure();
       assert.deepEqual(current.decisions, []);
       workspace.disconnect();
+      await renderer.user.idle();
       await current.click("Session");
       await current.focusEditor();
       assert.match(renderer.screen.captureText(), /review before continuing/u);

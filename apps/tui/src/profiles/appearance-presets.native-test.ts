@@ -318,7 +318,10 @@ void test(
       const target = renderer.screen.getByRole("button", { name });
       assert.equal(target.node?.state.disabled, false, `${name} is disabled`);
       const result = await renderer.user.clickTarget(target);
-      assert.ok(result.ok, `${name} could not be activated: ${renderer.screen.captureText()}`);
+      assert.ok(
+        result.ok,
+        `${name} could not be activated: ${result.ok ? "" : `${result.error.code} ${result.error.received.join(", ")}`}\n${renderer.screen.captureText()}`,
+      );
       assert.equal(result.value.command?.commandId, commandId);
       assert.equal(result.value.pointer?.activated, true);
       assert.ok((await renderer.user.idle()).ok);

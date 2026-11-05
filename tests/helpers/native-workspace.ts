@@ -65,9 +65,17 @@ export async function enterNativeWorkspace(
     const idle = await renderer.user.idle();
     if (!idle.ok) throw new Error("Native first-run render failed");
     if (!renderer.screen.captureText().includes("Welcome to SyPi")) return;
-    const skipped = await renderer.user.clickTarget(
+    // The button's handler registers after the render that mounts it; retry until it has.
+    let skipped = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Jump right in" }),
     );
+    for (let attempt = 0; !skipped.ok && attempt < 20; attempt++) {
+      if (skipped.error.code !== "component-test-interaction-failed") break;
+      await renderer.user.idle();
+      skipped = await renderer.user.clickTarget(
+        renderer.screen.getByRole("button", { name: "Jump right in" }),
+      );
+    }
     if (!skipped.ok)
       throw new Error(`Native first-run skip failed: ${JSON.stringify(skipped.error)}`);
     await waitForNativeWorkspace(

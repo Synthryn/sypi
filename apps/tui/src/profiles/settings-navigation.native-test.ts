@@ -10,6 +10,7 @@ import { jsx } from "@sytui/react/jsx-runtime";
 import { Button, Text } from "@sytui/react";
 import { createElement } from "react";
 import {
+  baseCommandId,
   dispatchRefused,
   mountedAction,
   mountView,
@@ -373,7 +374,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
           },
         },
         (commandId, action) => (input) => {
-          if (input) observed.set(commandId, { action, input });
+          if (input) observed.set(baseCommandId(commandId) ?? commandId, { action, input });
           return action(input);
         },
       ));
@@ -499,7 +500,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       assert.ok(whileOpening);
       await whileOpening(openingInput.input);
       assert.equal(opens, opensBeforeRefusal);
-      await background.action(background.input);
+      await dispatchRefused(() => background.action(background.input));
       assert.equal(themeWrites, 1);
       holdOpen.resolve();
       await settleRequest(workspaceRequests, openingIndex);
@@ -510,7 +511,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       await whileOpen(openingInput.input);
       assert.equal(opens, opensBeforeRefusal);
       assert.equal(currentDialog(), "models");
-      await background.action(background.input);
+      await dispatchRefused(() => background.action(background.input));
       assert.equal(themeWrites, 1);
       await click("Back to settings");
       assertInvoker("Models");
@@ -640,7 +641,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       const beforeReplacement: number = mcpReads;
       const opensBeforeReplacement: number = opens;
       for (const entry of retainedNavigation) {
-        const result = entry.action(entry.input);
+        const result = dispatchRefused(() => entry.action(entry.input));
         const current = mountedAction(registry, entry.key);
         assert.ok(current);
         const currentResult = current(entry.input);
@@ -648,13 +649,13 @@ void test("profile settings navigation preserves drafts across model and MCP pre
         await result;
         await currentResult;
       }
-      await retained.action(retained.input); // Refuse even before the replacement is painted.
+      await dispatchRefused(() => retained.action(retained.input)); // Refuse even before the replacement is painted.
       assert.equal(mcpReads, beforeReplacement);
       editor.source.invalidate();
       await renderer.user.idle();
       await click("MCP preferences");
       for (const entry of retainedNavigation) {
-        await entry.action(entry.input);
+        await dispatchRefused(() => entry.action(entry.input));
         const current = mountedAction(registry, entry.key);
         assert.ok(current);
         await current(entry.input);
