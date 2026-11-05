@@ -17,6 +17,7 @@ import { parseRecordedAdmissionPage } from "../../../../packages/runtime/src/ses
 import type { RecordedReplyPreview } from "../../../../packages/runtime/src/sessions/recorded-reply.ts";
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import {
+  baseCommandId,
   dispatchRefused,
   mountedAction,
   renderNodeSpied,
@@ -197,12 +198,12 @@ function fixture(
   };
   const retain = (commandId: string) => {
     const target = renderer.output.interaction.commandTargets.find(
-      (entry) => entry.semanticCommandId === commandId,
+      (entry) => baseCommandId(entry.semanticCommandId) === commandId,
     );
     assert.ok(target);
     const action = mountedAction(spied.registry, commandId);
     const input: UIActionContext = {
-      commandId,
+      commandId: String(target.semanticCommandId),
       actionId: String(target.actionId),
       nodeId: String(target.nodeId),
       inputRoute: "pointer",
@@ -308,7 +309,7 @@ void test("workspace reads an explicitly chosen older admission in both presenta
       });
       if (mode === "full") {
         const targets = renderer.output.interaction.commandTargets.filter(
-          (entry) => entry.semanticCommandId === "workspace.stop",
+          (entry) => baseCommandId(entry.semanticCommandId) === "workspace.stop",
         );
         const stop = await renderer.user.keyboard({ key: "Escape" });
         assert.ok(stop.ok);
@@ -432,7 +433,7 @@ void test("workspace recorded identities preserve drafts and current task cancel
       await current.idle();
       if (mode === "full") {
         const stopTargets = renderer.output.interaction.commandTargets.filter(
-          (target) => target.semanticCommandId === "workspace.stop",
+          (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
         );
         assert.ok(stopTargets.length > 0);
         const escape = await renderer.user.keyboard({ key: "Escape" });
@@ -520,7 +521,8 @@ void test("workspace recorded replies open explicitly in Full and Minimal withou
       }
       const targets = renderer.output.interaction.commandTargets.filter(
         (entry) =>
-          String(entry.nodeId) === button.nodeId && entry.semanticCommandId === "library.preview",
+          String(entry.nodeId) === button.nodeId &&
+          baseCommandId(entry.semanticCommandId) === "library.preview",
       );
       assert.equal(targets.length, 1);
       const target = targets[0];
@@ -584,7 +586,7 @@ void test("workspace recorded replies open explicitly in Full and Minimal withou
       assert.match(renderer.screen.captureText(), /Reading saved assistant reply/u);
       if (mode === "full") {
         const targets = renderer.output.interaction.commandTargets.filter(
-          (entry) => entry.semanticCommandId === "workspace.stop",
+          (entry) => baseCommandId(entry.semanticCommandId) === "workspace.stop",
         );
         assert.ok(targets.length > 0);
         const stopped = await renderer.user.keyboard({ key: "Escape" });
@@ -754,7 +756,7 @@ void test("recorded message entry preserves current task controls and draft owne
       assert.equal(reads.length, 3);
       if (mode === "full") {
         const stopTargets = renderer.output.interaction.commandTargets.filter(
-          (target) => target.semanticCommandId === "workspace.stop",
+          (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
         );
         const receipt = await renderer.user.keyboard({ key: "Escape" });
         assert.ok(receipt.ok);

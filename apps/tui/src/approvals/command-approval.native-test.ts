@@ -3,8 +3,10 @@ import test from "node:test";
 
 import type { testRender } from "@sytui/testing";
 import {
+  baseCommandId,
   mountNode,
   dispatchRefused,
+  dispatchStale,
   type ActionObserver,
 } from "../../../../tests/helpers/action-spy.ts";
 import { mountTapped } from "../../../../tests/helpers/action-tap.ts";
@@ -153,7 +155,9 @@ class Tap {
   before: ((key: string, context: UIActionContext) => void) | undefined;
 
   readonly observe: ActionObserver = (commandId, handler) => (context) => {
-    const key = commandId.startsWith(`${GRANT_REVOKE}.`) ? GRANT_REVOKE : commandId;
+    const key = commandId.startsWith(`${GRANT_REVOKE}.`)
+      ? GRANT_REVOKE
+      : (baseCommandId(commandId) ?? commandId);
     this.handlers.set(key, handler);
     this.contexts.set(key, context);
     this.calls.push({ key, context });
@@ -174,6 +178,14 @@ class Tap {
     const context = this.context(key);
     assert.ok(handler);
     return () => dispatchRefused(() => handler(context));
+  }
+
+  /** Like `retain`, for a control that left the tree: the root, not the owner, must refuse it. */
+  retainStale(key: string): () => Promise<void> {
+    const handler = this.handlers.get(key);
+    const context = this.context(key);
+    assert.ok(handler);
+    return () => dispatchStale(() => handler(context));
   }
 }
 
@@ -339,12 +351,12 @@ async function scrollToTop(renderer: TestRenderer, nodeId: string): Promise<void
 }
 
 function assertKeyboardCommand(result: PressReceipt, commandId: string): void {
-  assert.equal(result.command?.commandId, commandId);
+  assert.equal(baseCommandId(result.command?.commandId), commandId);
 }
 
 function assertClickCommand(result: ClickResult, commandId: string): void {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.received.join(", ")}`);
-  assert.equal(result.value.command?.commandId, commandId);
+  assert.equal(baseCommandId(result.value.command?.commandId), commandId);
 }
 
 function registeredGrantRoute(renderer: TestRenderer, nodeId: string): string {
@@ -692,7 +704,7 @@ void test("command approval grants remain reachable and single-submit", async ()
       visibleButton(renderer, "Approve this exact command"),
     );
     assertClickCommand(capturedApproval, "command-approval.approve");
-    const replayApproval = tap.retain("command-approval.approve");
+    const replayApproval = tap.retainStale("command-approval.approve");
     current = state(null);
     view.update(current);
     await renderer.user.idle();
@@ -1068,7 +1080,7 @@ void test("command approval decisions remain reachable in a tiny allocated paren
     assert.ok(approveButton.nodeId);
     const click = await renderer.user.clickTarget(approveButton);
     assert.ok(click.ok);
-    assert.equal(click.value.command?.commandId, "command-approval.approve");
+    assert.equal(baseCommandId(click.value.command?.commandId), "command-approval.approve");
     assert.equal(click.value.pointer?.activated, true);
     await renderer.user.idle();
     assert.deepEqual(decisions, [
@@ -1091,7 +1103,7 @@ void test("command approval decisions remain reachable in a tiny allocated paren
     assert.equal(tap.calls.length, 1);
     const decisionContext = tap.context("command-approval.approve");
     assert.equal(decisionContext.inputRoute, "pointer");
-    assert.equal(decisionContext.commandId, "command-approval.approve");
+    assert.equal(baseCommandId(decisionContext.commandId), "command-approval.approve");
     assert.equal(decisionContext.nodeId, approveButton.nodeId);
   } finally {
     assert.equal(renderer.dispose().ok, true);

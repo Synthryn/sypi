@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { testRender } from "@sytui/testing";
-import { dispatchRefused, mountedAction, mountView } from "../../../../tests/helpers/action-spy.ts";
+import {
+  baseCommandId,
+  dispatchStale,
+  mountedAction,
+  mountView,
+} from "../../../../tests/helpers/action-spy.ts";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import {
   parseRecordedSessionFilterPage,
@@ -178,7 +183,7 @@ void test("saved session filters find matching owners across pages without repla
     const visibleClick = await renderer.user.clickTarget(visible.row);
     assert.ok(visibleClick.ok);
     assert.equal(
-      visibleClick.value.command?.commandId,
+      baseCommandId(visibleClick.value.command?.commandId),
       `recordedSessionFilters.row.${visible.index}`,
     );
     await idle(renderer);
@@ -191,7 +196,7 @@ void test("saved session filters find matching owners across pages without repla
     assert.equal(renderer.screen.queryFocused(), visibleId);
     const home = await renderer.user.keyboard({ key: "Home" });
     assert.ok(home.ok);
-    assert.equal(home.value.command?.commandId, "selection.first");
+    assert.equal(baseCommandId(home.value.command?.commandId), "recordedSessionFilters.first");
     await idle(renderer);
     const savedRow = renderer.screen.getByRole("listitem", { name: /session-99/u });
     assert.ok(
@@ -214,7 +219,7 @@ void test("saved session filters find matching owners across pages without repla
             bounds: savedRow.node?.bounds,
           }),
     );
-    assert.equal(rowClick.value.command?.commandId, "recordedSessionFilters.row.0");
+    assert.equal(baseCommandId(rowClick.value.command?.commandId), "recordedSessionFilters.row.0");
     assert.equal(rowClick.value.pointer?.activated, true);
     await idle(renderer);
     assert.equal(
@@ -280,7 +285,7 @@ void test("saved session filters reject stale owners and preserve compact input 
         null,
         "draft edits fence pending responses",
       );
-      await dispatchRefused(staleApply);
+      await dispatchStale(staleApply);
       await idle(renderer);
       assert.equal(requests.length, 1, "old rendered actions cannot query a new draft");
       await click(renderer, "Apply/Refresh");

@@ -924,7 +924,10 @@ export function createCommandApprovalView(
     let columnDelta = 0;
     let rowDelta = 0;
     if (context.inputRoute === "keyboard") {
-      const key = context.key?.toLowerCase().replaceAll("-", "");
+      const key = context.key
+        ?.toLowerCase()
+        .replaceAll("-", "")
+        .replace(/^arrow/u, "");
       if (key === "pageup" || key === "pagedown" || key === "home" || key === "end") {
         pendingScroll = {
           nodeId: context.nodeId,

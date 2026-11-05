@@ -105,7 +105,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
           createElement(workspace.Frame),
           { viewport: { columns: 110, rows: 40 }, actions: workspace.actions },
           (commandId, handler) =>
-            commandId !== "consent.activate"
+            !commandId.startsWith("consent.activate:")
               ? handler
               : (context) => {
                   realActivate = handler;

@@ -5,6 +5,7 @@ import { Button, RichText, Stack } from "@sytui/react";
 import { jsx } from "@sytui/react/jsx-runtime";
 import type { UIActionContext } from "sytui";
 import {
+  baseCommandId,
   dispatchRefused,
   mountedAction,
   renderViewSpied,
@@ -226,7 +227,7 @@ void test("user browses reported model identifiers without changing admitted des
       "models.binding.0",
     ].map((commandId) => {
       const target = renderer.output.interaction.commandTargets.find(
-        (item) => item.semanticCommandId === commandId,
+        (item) => baseCommandId(item.semanticCommandId) === commandId,
       );
       assert.ok(target);
       return {
@@ -1114,7 +1115,8 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
       };
       const commandTarget = renderer.output.interaction.commandTargets.find(
         (item) =>
-          String(item.nodeId) === target.nodeId && item.semanticCommandId === commands[name],
+          String(item.nodeId) === target.nodeId &&
+          baseCommandId(item.semanticCommandId) === commands[name],
       );
       assert.ok(commandTarget, `${name} has no expected command target`);
       if (route === "keyboard") {

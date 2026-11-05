@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as eventHandoff } from "node:timers/promises";
 import { createElement } from "react";
-import { renderNode } from "../../../../tests/helpers/react-view.ts";
+import {
+  baseCommandId,
+  dispatchStale,
+  mountNode,
+  mountedAction,
+} from "../../../../tests/helpers/action-spy.ts";
 import type { UIActionContext } from "sytui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
@@ -150,7 +155,7 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
         },
       },
     });
-    const renderer = renderNode(createElement(workspace.Frame), {
+    const { renderer, registry } = mountNode(createElement(workspace.Frame), {
       viewport: { columns: mode === "full" ? 80 : 40, rows: 24 },
       actions: workspace.actions,
       keymap: workspace.keymap,
@@ -226,7 +231,7 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
     }
     async function clickSavedSearch() {
       const targets = renderer.output.interaction.commandTargets.filter(
-        (entry) => entry.semanticCommandId === "recordedMessageSearch.search",
+        (entry) => baseCommandId(entry.semanticCommandId) === "recordedMessageSearch.search",
       );
       assert.equal(targets.length, 1);
       const target = targets[0];
@@ -268,13 +273,12 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
     }
     function retain(commandId: string) {
       const target = renderer.output.interaction.commandTargets.find(
-        (entry) => entry.semanticCommandId === commandId,
+        (entry) => baseCommandId(entry.semanticCommandId) === commandId,
       );
       assert.ok(target);
-      const action = workspace.actions[commandId];
-      assert.ok(action);
+      const action = mountedAction(registry, commandId);
       const input: UIActionContext = {
-        commandId,
+        commandId: String(target.semanticCommandId),
         actionId: String(target.actionId),
         nodeId: String(target.nodeId),
         inputRoute: "pointer",
@@ -334,7 +338,7 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
       assert.equal(requests.length, 1);
       if (mode === "full") {
         const targets = renderer.output.interaction.commandTargets.filter(
-          (target) => target.semanticCommandId === "workspace.stop",
+          (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
         );
         const receipt = await renderer.user.keyboard({ key: "Escape" });
         assert.ok(receipt.ok);
@@ -343,7 +347,7 @@ void test("Full and Minimal explicitly search saved messages while current Stop 
       } else await click("button", "Stop");
       assert.deepEqual(stops, [[identity, stop.submissionId, execution]]);
       await click("button", "Close");
-      await staleSearch();
+      await dispatchStale(staleSearch);
       const staleRequest = requests[0];
       assert.ok(staleRequest);
       assert.equal(staleRequest.query, "needle", witness(staleRequest.query));

@@ -39,6 +39,11 @@ const scrollBinding = createActionBinding({
 });
 const sameIdentity = (a: EventHistoryIdentity, b: EventHistoryIdentity) =>
   a.runtimeId === b.runtimeId && a.historyId === b.historyId && a.sessionId === b.sessionId;
+/** The arrow a keyboard dispatch carries, as `up` or `down` whether the host spells it `ArrowUp` or `up`. */
+function scrollKey(key: string | undefined): string | undefined {
+  return key?.toLowerCase().replace(/^arrow/u, "");
+}
+
 function contextKey(value: RecordedMessagesContext) {
   return JSON.stringify([
     value.identity.runtimeId,
@@ -158,9 +163,9 @@ export function createRecordedMessagesViewer(
       if (!trusted("scroll")) return;
       move(
         action.inputRoute === "keyboard"
-          ? action.key === "up"
+          ? scrollKey(action.key) === "up"
             ? -1
-            : action.key === "down"
+            : scrollKey(action.key) === "down"
               ? 1
               : 0
           : (action.pointer?.wheel?.deltaRow ?? action.pointer?.dy ?? 0),

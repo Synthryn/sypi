@@ -8,7 +8,12 @@ import { inspect } from "node:util";
 import { c } from "tar";
 import type { ReactRoot } from "@sytui/react";
 import type { ComponentTestRenderer } from "@sytui/testing";
-import { mountView } from "../../../../tests/helpers/action-spy.ts";
+import {
+  dispatchStale,
+  liveCommandId,
+  mountView,
+  mountedAction,
+} from "../../../../tests/helpers/action-spy.ts";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import {
   createPluginRuntime,
@@ -480,24 +485,26 @@ void test("retained approval activation cannot approve a replacement review", as
   await fixture(async (input) => {
     const { renderer, registry, management } = input;
     await reviewLocal(input);
-    const retained = registry.getHandler("plugins.approve");
-    assert.ok(retained, "the displayed review owns plugins.approve while it is rendered");
+    const retainedId = liveCommandId(registry, "plugins.approve");
+    const retained = mountedAction(registry, "plugins.approve");
     await click(renderer, "Discard review");
     assert.equal(
-      registry.getHandler("plugins.approve"),
+      registry.getHandler(liveCommandId(registry, "plugins.approve")),
       undefined,
       "a discarded review's control no longer owns plugins.approve",
     );
     await click(renderer, "Review local .tgz / update");
-    assert.ok(registry.getHandler("plugins.approve"));
-    await retained({
-      commandId: "plugins.approve",
-      nodeId: "0",
-      actionId: "0",
-      inputRoute: "pointer",
-      gesture: "activate",
-      button: "primary",
-    });
+    assert.ok(registry.getHandler(liveCommandId(registry, "plugins.approve")));
+    await dispatchStale(() =>
+      retained({
+        commandId: retainedId,
+        nodeId: "0",
+        actionId: "0",
+        inputRoute: "pointer",
+        gesture: "activate",
+        button: "primary",
+      }),
+    );
     await renderer.user.idle();
     assert.equal(management.list().packages.length, 0);
     await click(renderer, "Approve reviewed installation");

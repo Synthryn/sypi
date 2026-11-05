@@ -5,7 +5,12 @@ import type { ReactNode } from "react";
 import { Button, Dialog, Input, List, RichText, Stack, Text } from "@sytui/react";
 import { ListController, TextInputController, dispatchControllerAction } from "sytui/ui";
 import { createReactView, type TaskControls } from "../presentation/react-bridge.tsx";
-import { OwnActions, OwnedAction } from "../presentation/owned-actions.tsx";
+import {
+  OwnActions,
+  OwnedAction,
+  boundCommand,
+  resolveBound,
+} from "../presentation/owned-actions.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createProviderLogin } from "./login.tsx";
@@ -93,6 +98,13 @@ export function createModelBrowser(
   let identity = { ...getContext() };
   let revision = 0;
   let rowRevision = 0;
+  // The context, rows and destination the identity-bound controls act on; a new set changes
+  // their command ids, so a handler kept for the previous one is refused.
+  let generation = 0;
+  let ownedContext = { ...identity };
+  let ownedRevision = revision;
+  let ownedRows = rowRevision;
+  let ownedSelected: Binding | undefined;
   let disposed = false;
   let closed = false;
   let busy = false;
@@ -488,11 +500,7 @@ export function createModelBrowser(
     "selection.last",
   ];
   const own = (content: ReactNode) => (
-    <OwnActions
-      resolve={(commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined)}
-    >
-      {content}
-    </OwnActions>
+    <OwnActions resolve={resolveBound(actions, generation)}>{content}</OwnActions>
   );
   const source = createReactView({
     initialState: 0,
@@ -522,6 +530,18 @@ export function createModelBrowser(
       }
       const captured = { ...identity };
       const token = revision;
+      if (
+        ownedRevision !== revision ||
+        ownedRows !== rowRevision ||
+        ownedSelected !== selected ||
+        !sameModelBrowserContext(ownedContext, identity)
+      ) {
+        ownedContext = captured;
+        ownedRevision = revision;
+        ownedRows = rowRevision;
+        ownedSelected = selected;
+        generation++;
+      }
       const visibleBindings = matchingBindings();
       if (controlsBinding !== selected) {
         controlsBinding = selected;
@@ -562,7 +582,7 @@ export function createModelBrowser(
           update();
           refresh();
         };
-        return commandId;
+        return boundCommand(commandId, generation);
       };
       const rowToken = rowRevision;
       const compact = context.viewport.rows <= 24;
@@ -668,7 +688,7 @@ export function createModelBrowser(
         };
         return {
           id: commandId,
-          commandId,
+          commandId: boundCommand(commandId, generation),
           label: bindingLabel(binding),
           disabled: !enabled,
         };
@@ -846,14 +866,14 @@ export function createModelBrowser(
                   id={controlIds.use}
                   style={controlStyle}
                   label="Use destination in draft"
-                  commandId="models.use"
+                  commandId={boundCommand("models.use", generation)}
                   disabled={!enabled || !selected || !canPublishDraft(identity.profileId)}
                 />
                 <Button
                   id={controlIds.inspect}
                   style={controlStyle}
                   label="Inspect reported identifiers"
-                  commandId="models.inspect"
+                  commandId={boundCommand("models.inspect", generation)}
                   disabled={!enabled || !selected || !peer.listReportedModels}
                 />
               </Stack>

@@ -16,8 +16,10 @@ import type { ComponentTestRenderer } from "@sytui/testing";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { UIActionHandler, UIActionRegistry } from "@sytui/jsx";
 import {
+  baseCommandId,
   dispatchRefused,
   keyboardContext,
+  liveCommandId,
   mountedAction,
   renderViewSpied,
 } from "../../../../tests/helpers/action-spy.ts";
@@ -70,7 +72,7 @@ function renderDetached(
   const raw = new Map<string, UIActionHandler>();
   const spied = renderViewSpied(view, options, (commandId, handler) => {
     raw.set(commandId, handler);
-    return detached.has(commandId)
+    return detached.has(baseCommandId(commandId) ?? commandId)
       ? (context) => {
           void handler(context);
         }
@@ -78,9 +80,10 @@ function renderDetached(
   });
   return {
     ...spied,
-    awaited: (commandId: string) => {
+    awaited: (baseId: string) => {
+      const commandId = liveCommandId(spied.registry, baseId);
       if (!spied.registry.getHandler(commandId))
-        throw new Error(`no mounted handler for ${commandId}`);
+        throw new Error(`no mounted handler for ${baseId}`);
       const handler = raw.get(commandId);
       if (!handler) throw new Error(`no handler for ${commandId}`);
       return (context = keyboardContext(commandId)) => handler(context);
@@ -374,7 +377,7 @@ void test("Library chooses an older admission and returns without refetching met
     assert.equal(renderer.screen.queryFocused(), row.nodeId);
     const end = await renderer.user.keyboard({ key: "End" });
     assert.ok(end.ok);
-    assert.equal(end.value.command?.commandId, "recordedAdmissions.last");
+    assert.equal(baseCommandId(end.value.command?.commandId), "recordedAdmissions.last");
     await idle();
     renderer.screen.getByText("Submission: saved-7");
     await click("button", "Read selected");
@@ -452,7 +455,7 @@ void test("user browses recorded identity pages without replay or stale publicat
     const receipt = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
     assert.ok(receipt.ok);
     assert.equal(receipt.value.pointer?.activated, true);
-    assert.equal(receipt.value.command?.commandId, commandId);
+    assert.equal(baseCommandId(receipt.value.command?.commandId), commandId);
     await idle();
   }
   async function settle(index: number, result: RemoteRecordedSessionPage) {
@@ -477,7 +480,7 @@ void test("user browses recorded identity pages without replay or stale publicat
     });
     const selection = await renderer.user.clickTarget(option);
     assert.ok(selection.ok);
-    assert.equal(selection.value.command?.commandId, "library.select");
+    assert.equal(baseCommandId(selection.value.command?.commandId), "library.select");
     await idle();
     assert.match(renderer.screen.captureText(), /Selected identity:.*first/u);
     const focus = await renderer.user.clickTarget(
@@ -522,7 +525,7 @@ void test("user browses recorded identity pages without replay or stale publicat
     );
     assert.ok(firstBounded.ok);
     assert.equal(firstBounded.value.pointer?.activated, true);
-    assert.equal(firstBounded.value.command?.commandId, "library.select");
+    assert.equal(baseCommandId(firstBounded.value.command?.commandId), "library.select");
     assert.equal(
       renderer.screen.queryFocused(),
       renderer.screen.getByRole("listitem", {
@@ -531,7 +534,7 @@ void test("user browses recorded identity pages without replay or stale publicat
     );
     const end = await renderer.user.keyboard({ key: "End" });
     assert.ok(end.ok);
-    assert.equal(end.value.command?.commandId, "library.rows.last");
+    assert.equal(baseCommandId(end.value.command?.commandId), "library.rows.last");
     await idle();
     const lastBounded = renderer.screen.getByRole("listitem", {
       name: "recorded-runtime / recorded-history / bounded-31",
@@ -627,7 +630,7 @@ void test("user browses recorded identity pages without replay or stale publicat
     const beforeKeyboard = requests.length;
     const keyboard = await renderer.user.keyboard({ key: "Enter" });
     assert.ok(keyboard.ok);
-    assert.equal(keyboard.value.command?.commandId, "library.refresh");
+    assert.equal(baseCommandId(keyboard.value.command?.commandId), "library.refresh");
     assert.equal(requests.slice(beforeKeyboard).length, 1);
     await settle(requests.length - 1, page("keyboard-refreshed"));
     assert.match(renderer.screen.captureText(), /keyboard-refreshed/u);
@@ -649,7 +652,7 @@ void test("user browses recorded identity pages without replay or stale publicat
       }),
     );
     assert.ok(longSelection.ok);
-    assert.equal(longSelection.value.command?.commandId, "library.select");
+    assert.equal(baseCommandId(longSelection.value.command?.commandId), "library.select");
     await idle();
     assert.match(renderer.screen.captureText(), /Selected identity: r{40}/u);
     await click("Refresh", "library.refresh");
@@ -759,7 +762,7 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     const receipt = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
     assert.ok(receipt.ok);
     assert.equal(receipt.value.pointer?.activated, true);
-    assert.equal(receipt.value.command?.commandId, commandId);
+    assert.equal(baseCommandId(receipt.value.command?.commandId), commandId);
     await idle();
   }
   async function select(id: string) {
@@ -769,7 +772,8 @@ void test("recorded reply preview stays read-only and rejects stale selected-ses
     });
     const commandTargets = renderer.output.interaction.commandTargets.filter(
       (item) =>
-        String(item.nodeId) === target.nodeId && item.semanticCommandId === "library.select",
+        String(item.nodeId) === target.nodeId &&
+        baseCommandId(item.semanticCommandId) === "library.select",
     );
     assert.equal(commandTargets.length, 1);
     const commandTarget = commandTargets[0];
@@ -1035,7 +1039,7 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
         receipt.ok,
         `${name} must remain available at ${viewport.columns}×${viewport.rows}`,
       );
-      assert.equal(receipt.value.command?.commandId, commandId);
+      assert.equal(baseCommandId(receipt.value.command?.commandId), commandId);
       assert.equal(receipt.value.pointer?.activated, true);
       await idle();
     }
@@ -1070,7 +1074,7 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
         assert.equal(renderer.screen.queryFocused(), target.nodeId);
         const activated = await renderer.user.keyboard({ key: "Enter" });
         assert.ok(activated.ok);
-        assert.equal(activated.value.command?.commandId, "library.preview");
+        assert.equal(baseCommandId(activated.value.command?.commandId), "library.preview");
         await idle();
       } else {
         await click("Preview saved reply", "library.preview");
@@ -1159,7 +1163,7 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
       legacyRenderer.screen.getByRole("button", { name: "Preview saved reply" }),
     );
     assert.ok(preview.ok);
-    assert.equal(preview.value.command?.commandId, "library.preview");
+    assert.equal(baseCommandId(preview.value.command?.commandId), "library.preview");
     await legacyRenderer.user.idle();
     await legacy.source.whenIdle();
     assert.match(legacyRenderer.screen.captureText(), /Saved reply unavailable for this peer/u);
@@ -1172,7 +1176,7 @@ void test("recorded reply preview fits native compact layouts and legacy peers r
       legacyRenderer.screen.getByRole("button", { name: "Close" }),
     );
     assert.ok(close.ok);
-    assert.equal(close.value.command?.commandId, "library.close");
+    assert.equal(baseCommandId(close.value.command?.commandId), "library.close");
   } finally {
     try {
       assert.equal(legacyRenderer.dispose().ok, true);
@@ -1216,13 +1220,13 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
       }),
     );
     assert.ok(selection.ok);
-    assert.equal(selection.value.command?.commandId, "library.select");
+    assert.equal(baseCommandId(selection.value.command?.commandId), "library.select");
     await idle();
     const preview = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Preview saved reply" }),
     );
     assert.ok(preview.ok);
-    assert.equal(preview.value.command?.commandId, "library.preview");
+    assert.equal(baseCommandId(preview.value.command?.commandId), "library.preview");
     await idle();
   }
   try {
@@ -1234,7 +1238,7 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
       renderer.screen.getByRole("button", { name: "Close" }),
     );
     assert.ok(close.ok);
-    assert.equal(close.value.command?.commandId, "library.close");
+    assert.equal(baseCommandId(close.value.command?.commandId), "library.close");
     assert.equal(closes, 1);
     const beforeLateClose = renderer.screen.captureText();
     const lateClose = pending[0];
@@ -1284,7 +1288,7 @@ void test("recorded reply reads stop at close or disposal and reopen only by exp
       reopenedRenderer.screen.getByRole("button", { name: "Preview saved reply" }),
     );
     assert.ok(preview.ok);
-    assert.equal(preview.value.command?.commandId, "library.preview");
+    assert.equal(baseCommandId(preview.value.command?.commandId), "library.preview");
     await reopenedRenderer.user.idle();
     await reopened.source.whenIdle();
     assert.match(reopenedRenderer.screen.captureText(), /fresh explicit preview/u);
@@ -1697,7 +1701,7 @@ void test("session library names pins and archives recorded sessions without rep
     await waitForRow("recorded-runtime / recorded-history / session-299");
     assert.ok(
       mounted.renderer.output.interaction.commandTargets.filter(
-        (entry) => entry.semanticCommandId === "library.select",
+        (entry) => baseCommandId(entry.semanticCommandId) === "library.select",
       ).length <= 32,
     );
     await search("session-001", "recorded-runtime / recorded-history / session-001");

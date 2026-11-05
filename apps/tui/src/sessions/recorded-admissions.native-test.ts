@@ -5,7 +5,12 @@ import type { UIActionHandler } from "@sytui/jsx";
 import { Button } from "@sytui/react";
 import type { testRender, ComponentTestRenderer } from "@sytui/testing";
 import { createElement, Fragment } from "react";
-import { dispatchRefused, renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import {
+  baseCommandId,
+  dispatchStale,
+  mountedAction,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
 import {
@@ -128,7 +133,7 @@ void test("user pages saved admissions and explicitly chooses verified messages"
       "the lowered native Refresh button is mounted",
     );
     assert.ok(
-      registry.getHandler("recordedAdmissions.refresh"),
+      mountedAction(registry, "recordedAdmissions.refresh"),
       "the handler is owned by the mounted native button, not its React element",
     );
     await click(renderer, "Refresh");
@@ -144,7 +149,7 @@ void test("user pages saved admissions and explicitly chooses verified messages"
     const pointer = await renderer.user.clickTarget(older);
     assert.ok(pointer.ok);
     assert.equal(
-      pointer.value.command?.commandId,
+      baseCommandId(pointer.value.command?.commandId),
       "recordedAdmissions.row.1",
       "semantic row command, not raw descendant hit identity",
     );
@@ -154,7 +159,7 @@ void test("user pages saved admissions and explicitly chooses verified messages"
     await focus(renderer, older.nodeId);
     const home = await renderer.user.keyboard({ key: "Home" });
     assert.ok(home.ok);
-    assert.equal(home.value.command?.commandId, "recordedAdmissions.first");
+    assert.equal(baseCommandId(home.value.command?.commandId), "recordedAdmissions.first");
     await renderer.user.idle();
     assert.match(renderer.screen.captureText(), /Submission: submission-19/u);
     await focus(
@@ -165,7 +170,7 @@ void test("user pages saved admissions and explicitly chooses verified messages"
     );
     const end = await renderer.user.keyboard({ key: "End" });
     assert.ok(end.ok);
-    assert.equal(end.value.command?.commandId, "recordedAdmissions.last");
+    assert.equal(baseCommandId(end.value.command?.commandId), "recordedAdmissions.last");
     await renderer.user.idle();
     await click(renderer, "Read selected");
     assert.deepEqual(chosen, [
@@ -257,11 +262,12 @@ void test("saved admission browser fences stale owners and preserves pending con
     browser.source,
     { viewport: { columns: 60, rows: 18 } },
     (commandId, handler) => {
-      if (commandId !== "recordedAdmissions.refresh" && commandId !== "recordedAdmissions.read")
+      const base = baseCommandId(commandId);
+      if (base !== "recordedAdmissions.refresh" && base !== "recordedAdmissions.read")
         return handler;
       return (action) => {
         const captured = { action, scene: renderer.scene, handler };
-        if (commandId === "recordedAdmissions.refresh") staleRefresh = captured;
+        if (base === "recordedAdmissions.refresh") staleRefresh = captured;
         else staleRead = captured;
         return handler(action);
       };
@@ -295,7 +301,7 @@ void test("saved admission browser fences stale owners and preserves pending con
     await idle();
     assert.ok(staleRefresh);
     const beforeStale = pending.length;
-    await dispatchRefused(() => staleRefresh?.handler(staleRefresh.action));
+    await dispatchStale(() => staleRefresh?.handler(staleRefresh.action));
     const lateRefresh = await registry.dispatch(staleRefresh.scene, staleRefresh.action.nodeId, {
       kind: "keyboard",
       key: "Enter",
@@ -311,7 +317,7 @@ void test("saved admission browser fences stale owners and preserves pending con
     });
     const olderReceipt = await renderer.user.clickTarget(olderTarget);
     assert.ok(olderReceipt.ok);
-    assert.equal(olderReceipt.value.command?.commandId, "recordedAdmissions.row.1");
+    assert.equal(baseCommandId(olderReceipt.value.command?.commandId), "recordedAdmissions.row.1");
     assert.equal(olderReceipt.value.pointer?.activated, true);
     await idle();
     await click(renderer, "Read selected");
@@ -327,7 +333,7 @@ void test("saved admission browser fences stale owners and preserves pending con
       ).ok,
     );
     await idle();
-    await dispatchRefused(() => staleRead?.handler(staleRead.action));
+    await dispatchStale(() => staleRead?.handler(staleRead.action));
     const lateRead = await registry.dispatch(staleRead.scene, staleRead.action.nodeId, {
       kind: "keyboard",
       key: "Enter",

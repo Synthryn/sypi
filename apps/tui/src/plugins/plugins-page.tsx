@@ -6,7 +6,7 @@ import { Button, Dialog, Input, RichText, ScrollArea, Stack, Text } from "@sytui
 import type { UIActionContext } from "sytui";
 import { TextInputController, createActionBinding } from "sytui/ui";
 import { createReactView, type ReactView } from "../presentation/react-bridge.tsx";
-import { OwnActions } from "../presentation/owned-actions.tsx";
+import { OwnActions, boundCommand, resolveBound } from "../presentation/owned-actions.tsx";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
 import type {
   InstalledPlugins,
@@ -105,16 +105,18 @@ export function createPluginsPage(options: {
   let updateControlBusy = false;
   let disposed = false;
   let epoch = 0;
-  // The packages and review the controls act on; a new one re-registers every action so a
+  // The packages and review the controls act on; a new one changes every command id, so a
   // handler kept for the previous one is refused.
   let ownedTarget: readonly unknown[] = [];
   let ownedGeneration = 0;
   let offset = 0;
   const actions: Record<string, Action> = {};
   const available = () => !disposed && options.connected();
-  function bind(command: string, callback: Action): void {
+  /** `fixed` commands are authored by a binding, not per generation. */
+  function bind(command: string, callback: Action, fixed = false): void {
+    const expected = fixed ? command : boundCommand(command, ownedGeneration);
     actions[command] = (context) => {
-      if (!context || !available() || context.commandId !== command) return;
+      if (!context || !available() || context.commandId !== expected) return;
       return callback(context);
     };
   }
@@ -131,7 +133,7 @@ export function createPluginsPage(options: {
         key={identity}
         id={id(identity)}
         className="w-full"
-        commandId={command}
+        commandId={boundCommand(command, ownedGeneration)}
         label={label}
         disabled={disabled || !available()}
         style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
@@ -211,6 +213,14 @@ export function createPluginsPage(options: {
     controllers: { path, destinationId, destinationUrl, credentialReference },
     render: (_state, context) => {
       const columns = context.viewport.columns;
+      if (
+        ownedTarget[0] !== installed ||
+        ownedTarget[1] !== review ||
+        ownedTarget[2] !== selected
+      ) {
+        ownedTarget = [installed, review, selected];
+        ownedGeneration++;
+      }
       const item = browsing ? undefined : installed?.packages[selected];
       const displayedReview = review;
       const binding = review?.binding ?? item?.binding;
@@ -536,7 +546,7 @@ export function createPluginsPage(options: {
           invokerId={options.invokerId}
           dismissible
           closeId={id("plugins.close")}
-          closeCommandId="plugins.close"
+          closeCommandId={boundCommand("plugins.close", ownedGeneration)}
           closeLabel="Close"
           style={{
             layout: {
@@ -818,24 +828,16 @@ export function createPluginsPage(options: {
         [".PageDown", Math.min(10, detailRows)],
         [".Home", 0],
       ] as const) {
-        bind(`plugins.scroll${key}`, () => {
-          offset = key === ".Home" ? 0 : Math.max(0, offset + delta);
-          source.invalidate();
-        });
+        bind(
+          `plugins.scroll${key}`,
+          () => {
+            offset = key === ".Home" ? 0 : Math.max(0, offset + delta);
+            source.invalidate();
+          },
+          true,
+        );
       }
-      if (ownedTarget[0] !== installed || ownedTarget[1] !== review || ownedTarget[2] !== selected) {
-        ownedTarget = [installed, review, selected];
-        ownedGeneration++;
-      }
-      return (
-        <OwnActions
-          resolve={(commandId) =>
-            Object.hasOwn(actions, commandId) ? actions[commandId] : undefined
-          }
-        >
-          {rendered}
-        </OwnActions>
-      );
+      return <OwnActions resolve={resolveBound(actions, ownedGeneration)}>{rendered}</OwnActions>;
     },
   });
   let observedPath = path.snapshot.value;

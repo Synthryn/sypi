@@ -46,7 +46,7 @@ export function OwnedAction({
   return null;
 }
 
-const MAX_DEPTH = 6;
+const MAX_DEPTH = 64;
 
 function isPlainObject(value: object): boolean {
   const prototype: unknown = Object.getPrototypeOf(value);

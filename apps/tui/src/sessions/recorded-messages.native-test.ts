@@ -5,7 +5,11 @@ import type { UIActionHandler } from "@sytui/jsx";
 import { Button, useRenderContext } from "@sytui/react";
 import type { ComponentTestRenderer } from "@sytui/testing";
 import { createElement, Fragment } from "react";
-import { dispatchRefused, renderViewSpied } from "../../../../tests/helpers/action-spy.ts";
+import {
+  baseCommandId,
+  dispatchStale,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { EmbeddableView } from "../presentation/react-bridge.tsx";
@@ -91,7 +95,7 @@ void test("selected admission reader verifies the expected stored owner before e
     assert.equal(requests.length, 0);
     assert.deepEqual(
       renderer.output.interaction.commandTargets
-        .filter((target) => target.semanticCommandId === "recordedMessages.load")
+        .filter((target) => baseCommandId(target.semanticCommandId) === "recordedMessages.load")
         .map((target) => String(target.nodeId)),
       [renderer.screen.getByRole("button", { name: "Load" }).nodeId],
       "the handler is owned by the rendered native button, not its React element",
@@ -305,7 +309,7 @@ void test("user reads every saved message part without replay or draft changes",
     await idle();
     const keyboard = await renderer.user.keyboard({ key: "Enter" });
     assert.ok(keyboard.ok);
-    assert.equal(keyboard.value.command?.commandId, "recordedMessages.down");
+    assert.equal(baseCommandId(keyboard.value.command?.commandId), "recordedMessages.down");
     await idle();
     const region = renderer.screen.getByRole("region", { name: "Saved message text lines" });
     assert.ok(region.node?.bounds);
@@ -316,7 +320,7 @@ void test("user reads every saved message part without replay or draft changes",
       delta: -1,
     });
     assert.ok(wheel.ok);
-    assert.equal(wheel.value.command?.commandId, "recordedMessages.scroll");
+    assert.equal(baseCommandId(wheel.value.command?.commandId), "recordedMessages.scroll");
     await idle();
     assert.deepEqual(draft, { text: "keep my draft", submissionId: "active-submission" });
     assert.equal(effects, 0);
@@ -375,7 +379,7 @@ void test("saved message reader fences stale owners and keeps pending controls r
     reader.source,
     { viewport: { columns: 80, rows: 24 } },
     (commandId, handler) => {
-      if (commandId !== "recordedMessages.load") return handler;
+      if (baseCommandId(commandId) !== "recordedMessages.load") return handler;
       return (action) => {
         staleLoad = action;
         staleScene = renderer.scene;
@@ -419,7 +423,7 @@ void test("saved message reader fences stale owners and keeps pending controls r
     if (load === undefined) assert.fail("stale load context was not captured");
     const beforeStaleAction = requests.length;
     assert.ok(staleScene && staleHandler);
-    await dispatchRefused(() => staleHandler?.(load));
+    await dispatchStale(() => staleHandler?.(load));
     const late = await registry.dispatch(staleScene, load.nodeId, {
       kind: "keyboard",
       key: "Enter",

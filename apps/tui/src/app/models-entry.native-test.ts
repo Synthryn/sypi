@@ -5,7 +5,9 @@ import type { UIActionRegistry } from "@sytui/jsx";
 import { createElement } from "react";
 import type { UIActionContext } from "sytui";
 import {
+  baseCommandId,
   dispatchRefused,
+  dispatchStale,
   mountedAction,
   renderNodeSpied,
 } from "../../../../tests/helpers/action-spy.ts";
@@ -353,11 +355,11 @@ function fixture(mode: "full" | "minimal", configured = true) {
   }
   function origin(commandId: string): UIActionContext {
     const target = renderer.output.interaction.commandTargets.find(
-      (item) => item.semanticCommandId === commandId,
+      (item) => baseCommandId(item.semanticCommandId) === commandId,
     );
     assert.ok(target);
     return {
-      commandId,
+      commandId: String(target.semanticCommandId),
       actionId: String(target.actionId),
       nodeId: String(target.nodeId),
       inputRoute: "pointer",
@@ -628,6 +630,7 @@ void test("workspace model browser fences stale context and holds uncertain draf
       await changed.click("button", "Refresh configured destinations");
       await changed.click("listitem", destinationB);
       const retained = ["models.use", "models.refresh", "models.close"].map((commandId) => ({
+        commandId,
         action: mountedAction(changed.registry, commandId),
         input: changed.origin(commandId),
       }));
@@ -668,8 +671,10 @@ void test("workspace model browser fences stale context and holds uncertain draf
         await changed.enter("button", "Refresh configured destinations");
         await changed.click("listitem", destinationB);
         const beforeRetained = changed.rpc.length;
-        for (const { action, input } of retained) {
-          await dispatchRefused(() => action(input));
+        for (const { commandId, action, input } of retained) {
+          // The identity-bound Use control of the old context is gone: the root refuses it.
+          if (commandId === "models.use") await dispatchStale(() => action(input));
+          else await dispatchRefused(() => action(input));
           await changed.idle();
         }
         assert.equal(

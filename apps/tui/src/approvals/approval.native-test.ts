@@ -8,6 +8,7 @@ import type { testRender } from "@sytui/testing";
 import { createElement } from "react";
 import type { UIActionContext, UIActionHandler } from "sytui";
 import {
+  baseCommandId,
   dispatchRefused,
   mountNode,
   mountView,
@@ -29,7 +30,7 @@ type ClickResult = Awaited<ReturnType<TestRenderer["user"]["clickTarget"]>>;
 function assertAction(result: ClickResult, commandId: string): void {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.received.join(", ")}`);
   assert.equal(result.value.route, "pointer");
-  assert.equal(result.value.command?.commandId, commandId);
+  assert.equal(baseCommandId(result.value.command?.commandId), commandId);
   assert.equal(result.value.pointer?.activated, true);
 }
 
@@ -994,7 +995,7 @@ void test("file approval keeps exact disclosure and decisions in a tiny allocati
   let latestApprove: UIActionHandler | undefined;
   let captureOnly = true;
   const observe: ActionObserver = (commandId, handler) => {
-    if (commandId !== "approval.approve") return handler;
+    if (baseCommandId(commandId) !== "approval.approve") return handler;
     latestApprove = handler;
     return (context) => {
       capturedContext = context;
@@ -1225,7 +1226,7 @@ void test("file approval keeps exact disclosure and decisions in a tiny allocati
     assert.ok((await renderer.user.idle()).ok);
     const deny = visibleButton(renderer, "Deny this file replacement");
     await focus(deny.nodeId);
-    assert.equal((await press(renderer, "Enter")).commandId, "approval.deny");
+    assert.equal(baseCommandId((await press(renderer, "Enter")).commandId), "approval.deny");
     assert.deepEqual(decisions, [
       { decision: "approve", target: revised },
       { decision: "deny", target: revised },
@@ -1364,7 +1365,7 @@ void test("file approval decisions reject replaced request contexts", async () =
   let staleApprove: UIActionHandler | undefined;
   let latestDeny: UIActionHandler | undefined;
   const observe: ActionObserver = (commandId, handler) => {
-    if (commandId === "approval.approve")
+    if (baseCommandId(commandId) === "approval.approve")
       return (context) => {
         if (captureStaleContext) {
           captureStaleContext = false;
@@ -1375,7 +1376,7 @@ void test("file approval decisions reject replaced request contexts", async () =
         if (context.inputRoute === "pointer") nativeContexts.pointer = context;
         return handler(context);
       };
-    if (commandId === "approval.deny")
+    if (baseCommandId(commandId) === "approval.deny")
       return (context) => {
         latestDeny = handler;
         if (context.inputRoute === "keyboard") nativeContexts.keyboard = context;
@@ -1479,7 +1480,7 @@ void test("file approval decisions reject replaced request contexts", async () =
     }
     renderer.screen.assertFocus(denyButton.nodeId);
     const freshKeyboard = await press(renderer, "Enter");
-    assert.equal(freshKeyboard.commandId, "approval.deny");
+    assert.equal(baseCommandId(freshKeyboard.commandId), "approval.deny");
     await renderer.user.idle();
     const keyboardContext = nativeContexts.keyboard;
     assert.ok(keyboardContext);
@@ -1641,7 +1642,7 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
     view.source,
     { viewport: { columns: 32, rows: 8 } },
     (commandId, handler) =>
-      commandId !== "consent.activate"
+      !commandId.startsWith("consent.activate:")
         ? handler
         : async (context) => {
             if (hold) {
@@ -1666,7 +1667,7 @@ void test("four file choices disclose exact scope and stale narrow view cannot a
     assert.ok(heldClick.ok);
     assert.equal(heldClick.value.pointer?.activated, true);
     assert.ok(retainedContext);
-    assert.equal(retainedContext.commandId, "consent.activate");
+    assert.match(retainedContext.commandId, /^consent\.activate:/u);
     hold = false;
     state.approval = {
       ...state.approval,

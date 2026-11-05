@@ -130,6 +130,7 @@ export function createRecordedAdmissionBrowser(
     selected = result.value.snapshot.activeId ?? undefined;
     // A previously captured confirmation cannot confirm a newly selected row.
     nodes.delete("read");
+    generation++;
     invalidate();
   }
   Object.assign(
@@ -143,6 +144,7 @@ export function createRecordedAdmissionBrowser(
       () => {
         selected = selection.snapshot.activeId ?? undefined;
         nodes.delete("read");
+        generation++;
         invalidate();
       },
     ),

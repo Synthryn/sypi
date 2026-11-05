@@ -543,8 +543,9 @@ export function createFileApprovalView(
     let columnDelta = 0;
     let rowDelta = 0;
     if (context.inputRoute === "keyboard") {
-      columnDelta = context.key === "left" ? -1 : context.key === "right" ? 1 : 0;
-      rowDelta = context.key === "up" ? -1 : context.key === "down" ? 1 : 0;
+      const key = context.key?.toLowerCase().replace(/^arrow/u, "");
+      columnDelta = key === "left" ? -1 : key === "right" ? 1 : 0;
+      rowDelta = key === "up" ? -1 : key === "down" ? 1 : 0;
     } else if (context.gesture === "scroll") {
       columnDelta = context.pointer?.wheel?.deltaColumn ?? 0;
       rowDelta = context.pointer?.wheel?.deltaRow ?? context.pointer?.dy ?? 0;

@@ -317,13 +317,17 @@ void test(
         name: "Allow Once — this operation only",
       }).nodeId;
       assert.ok(allow);
-      const oldConsent = mountedAction(registry, "mcpContext.consent");
+      const allowCommand = surface.output.interaction.commandTargets.find(
+        (target) => String(target.nodeId) === allow,
+      )?.semanticCommandId;
+      assert.ok(allowCommand);
+      const oldConsent = mountedAction(registry, allowCommand);
       identity = { ...identity, profileId: "replacement-profile", generation: 2 };
       active.invalidate();
       await idle();
       await dispatchRefused(() =>
         oldConsent({
-          commandId: "mcpContext.consent",
+          commandId: allowCommand,
           actionId: "old-consent",
           nodeId: allow,
           inputRoute: "pointer",

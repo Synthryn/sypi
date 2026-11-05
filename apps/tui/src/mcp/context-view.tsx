@@ -25,6 +25,7 @@ import { wrapRows } from "../presentation/text-wrap.ts";
 import {
   OwnActions,
   OwnedAction,
+  boundCommand,
   commandSegment,
   type ViewAction,
 } from "../presentation/owned-actions.tsx";
@@ -158,7 +159,9 @@ export function createMcpContextView(options: {
     captured.connected &&
     key(options.getIdentity()) === identityKey;
   let ownedPage = page;
-  let ownedApproval = approval;
+  let ownedApproval: McpContextApproval | null = approval;
+  // The page and approval the controls act on; a new one changes every command id, so a handler
+  // kept for the previous one is refused.
   let ownedGeneration = 0;
   const busy = () => loading || reading || pending !== undefined;
   const invalidate = () => {
@@ -182,7 +185,7 @@ export function createMcpContextView(options: {
     return value;
   }
   function trusted(action: UIActionContext, commandId: string): boolean {
-    return current() && action.commandId === commandId;
+    return current() && action.commandId === boundCommand(commandId, ownedGeneration);
   }
   const selected = () => rows.find((row) => row.id === list.snapshot.selectedId)?.entry;
   function approvalDocument(): void {
@@ -499,10 +502,15 @@ export function createMcpContextView(options: {
       }
       const detailRows = Math.max(1, viewportRows - (approval ? 10 : 18));
       detailOffset = Math.max(0, Math.min(detailOffset, Math.max(0, wrapped.length - detailRows)));
+      if (ownedPage !== page || ownedApproval !== approval) {
+        ownedPage = page;
+        ownedApproval = approval;
+        ownedGeneration++;
+      }
       const button = (command: string, label: string, disabled = false) => (
         <Button
           id={node(command)}
-          commandId={`mcpContext.${command}`}
+          commandId={boundCommand(`mcpContext.${command}`, ownedGeneration)}
           label={label}
           disabled={disabled}
           style={rowStyle}
@@ -541,7 +549,10 @@ export function createMcpContextView(options: {
                 items={rows.map((row) => ({
                   id: row.id,
                   label: referenceText(row.entry),
-                  commandId: `${ROW_COMMAND}${commandSegment(row.id)}`,
+                  commandId: boundCommand(
+                    `${ROW_COMMAND}${commandSegment(row.id)}`,
+                    ownedGeneration,
+                  ),
                   disabled: busy() || !current(),
                 }))}
                 style={{
@@ -626,13 +637,6 @@ export function createMcpContextView(options: {
           {options.renderTaskControls?.(columns)}
         </Stack>
       );
-      // The page and approval the controls act on; a new one re-registers every action so a
-      // handler kept for the previous one is refused.
-      if (ownedPage !== page || ownedApproval !== approval) {
-        ownedPage = page;
-        ownedApproval = approval;
-        ownedGeneration++;
-      }
       return (
         <OwnActions resolve={resolveAction}>
           {!approval
@@ -653,7 +657,7 @@ export function createMcpContextView(options: {
             style={{ layout: { padding: 0, gap: 0 } }}
             invokerId={options.invokerId}
             dismissible
-            closeCommandId="mcpContext.close"
+            closeCommandId={boundCommand("mcpContext.close", ownedGeneration)}
             closeLabel="Back to MCP preferences"
             closeId={closeId}
           >
@@ -696,7 +700,9 @@ export function createMcpContextView(options: {
     );
   }
   /** A row owns its command only while the list still offers it. */
-  function resolveAction(commandId: string): ViewAction | undefined {
+  function resolveAction(bound: string): ViewAction | undefined {
+    const suffix = boundCommand("", ownedGeneration);
+    const commandId = bound.endsWith(suffix) ? bound.slice(0, -suffix.length) : bound;
     if (commandId.startsWith(ROW_COMMAND)) {
       const id = commandId.slice(ROW_COMMAND.length);
       return rows.some((row) => commandSegment(row.id) === id)
@@ -707,7 +713,8 @@ export function createMcpContextView(options: {
   }
   for (const command of SELECTION_COMMANDS)
     actions[command] = (context) => {
-      if (trusted(context, command) && !busy()) {
+      // The host's own list navigation ids are not authored per generation.
+      if (current() && context.commandId === command && !busy()) {
         list.dispatch({ kind: "command", commandId: command });
         invalidate();
       }

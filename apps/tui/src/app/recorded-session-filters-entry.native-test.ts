@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as eventHandoff } from "node:timers/promises";
 import { createElement } from "react";
-import { renderNode } from "../../../../tests/helpers/react-view.ts";
+import {
+  baseCommandId,
+  dispatchStale,
+  mountNode,
+  mountedAction,
+} from "../../../../tests/helpers/action-spy.ts";
 import type { UIActionContext } from "sytui";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
@@ -156,7 +161,7 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
         },
       },
     });
-    const renderer = renderNode(createElement(workspace.Frame), {
+    const { renderer, registry } = mountNode(createElement(workspace.Frame), {
       viewport: { columns: mode === "full" ? 80 : 40, rows: 24 },
       actions: workspace.actions,
     });
@@ -178,13 +183,12 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
     }
     function retain(commandId: string) {
       const target = renderer.output.interaction.commandTargets.find(
-        (commandTarget) => commandTarget.semanticCommandId === commandId,
+        (commandTarget) => baseCommandId(commandTarget.semanticCommandId) === commandId,
       );
       assert.ok(target);
-      const action = workspace.actions[commandId];
-      assert.ok(action);
+      const action = mountedAction(registry, commandId);
       const input: UIActionContext = {
-        commandId,
+        commandId: String(target.semanticCommandId),
         actionId: String(target.actionId),
         nodeId: String(target.nodeId),
         inputRoute: "pointer",
@@ -244,7 +248,7 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
       assert.deepEqual(staleRequest.filter, { profileId: "stored-profile", recovery: "pending" });
       if (mode === "full") {
         const targets = renderer.output.interaction.commandTargets.filter(
-          (target) => target.semanticCommandId === "workspace.stop",
+          (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
         );
         const receipt = await renderer.user.keyboard({ key: "Escape" });
         assert.ok(receipt.ok);
@@ -253,7 +257,7 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
       } else await click("button", "Stop");
       assert.deepEqual(stops, [[identity, stop.submissionId, execution]]);
       await click("button", "Close");
-      await staleApply();
+      await dispatchStale(staleApply);
       staleRequest.resolve(response(staleRequest.filter, "STALE"));
       await idle();
       assert.equal(requests.length, 1);
@@ -306,12 +310,12 @@ void test("Full and Minimal filter saved sessions while current Stop remains own
       assert.doesNotMatch(renderer.screen.captureText(), /DISCONNECTED/u);
       assert.equal(workspace.session.snapshot?.connection, "disconnected");
       const libraryCloseTargets = renderer.output.interaction.commandTargets.filter(
-        (target) => target.semanticCommandId === "library.close",
+        (target) => baseCommandId(target.semanticCommandId) === "library.close",
       );
       assert.equal(libraryCloseTargets.length, 1);
       assert.equal(
         renderer.output.interaction.commandTargets.some(
-          (target) => target.semanticCommandId === "recordedSessionFilters.close",
+          (target) => baseCommandId(target.semanticCommandId) === "recordedSessionFilters.close",
         ),
         false,
         "disconnect disposes the filtered child and returns to Library",

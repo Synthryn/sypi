@@ -16,7 +16,12 @@ import {
 } from "../../../../packages/runtime/src/storage/session-filter-pages.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { listNavigation } from "../presentation/list-navigation.ts";
-import { OwnActions, resolveFrom, type ViewAction } from "../presentation/owned-actions.tsx";
+import {
+  OwnActions,
+  boundCommand,
+  resolveBound,
+  type ViewAction,
+} from "../presentation/owned-actions.tsx";
 import { createRecordedMessagesViewer } from "./recorded-messages.tsx";
 
 export interface RecordedSessionFiltersContext {
@@ -56,6 +61,8 @@ export function createRecordedSessionFilters(
   let context = { ...getContext() };
   let key = contextKey(context);
   let revision = 0;
+  // The draft, rows and reader the controls act on; a new set changes every command id.
+  let generation = 0;
   let disposed = false;
   let closed = false;
   let pending = false;
@@ -95,9 +102,11 @@ export function createRecordedSessionFilters(
     reader = undefined;
     old?.dispose();
     nodes.clear();
+    generation++;
     invalidate();
   }
   function resetRows() {
+    generation++;
     selected = undefined;
     listId = allocateNodeId();
     nodes.clear();
@@ -148,6 +157,7 @@ export function createRecordedSessionFilters(
     if (!result.ok) return;
     selected = result.value.snapshot.selectedId ?? result.value.snapshot.activeId ?? undefined;
     nodes.delete("read");
+    generation++;
     invalidate();
   }
   Object.assign(
@@ -161,6 +171,7 @@ export function createRecordedSessionFilters(
       () => {
         selected = selection.snapshot.selectedId ?? selection.snapshot.activeId ?? undefined;
         nodes.delete("read");
+        generation++;
         invalidate();
       },
     ),
@@ -179,7 +190,7 @@ export function createRecordedSessionFilters(
           <Button
             id={node(command)}
             label={label}
-            commandId={`recordedSessionFilters.${command}`}
+            commandId={boundCommand(`recordedSessionFilters.${command}`, generation)}
             disabled={disabled}
             style={rowStyle}
           >
@@ -188,7 +199,7 @@ export function createRecordedSessionFilters(
         );
       };
       return (
-        <OwnActions resolve={resolveFrom(actions)}>
+        <OwnActions resolve={resolveBound(actions, generation)}>
           <Stack direction="column" gap={0} className="grow min-h-0">
             <Text text="Filter saved sessions" style={rowStyle} />
             <Text
@@ -243,7 +254,7 @@ export function createRecordedSessionFilters(
               items={(page?.sessions ?? []).map((hit, index) => ({
                 id: hit.identity.sessionId,
                 label: line(`${hit.identity.sessionId} · ${hit.recovery}`, columns),
-                commandId: `recordedSessionFilters.row.${index}`,
+                commandId: boundCommand(`recordedSessionFilters.row.${index}`, generation),
               }))}
               style={{
                 layout: { height: { kind: "fraction", weight: 1 }, minHeight: 1, padding: 0 },
@@ -296,6 +307,7 @@ export function createRecordedSessionFilters(
     const next = query.snapshot.value;
     if (next === draft) return;
     draft = next;
+    generation++;
     if (page || pending) {
       clear();
       applied = undefined;

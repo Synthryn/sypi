@@ -19,6 +19,8 @@ export type HandlerWrap = (commandId: string, handler: UIActionHandler) => UIAct
  */
 class WrappedActionRegistry extends UIActionRegistry {
   readonly #wrap: HandlerWrap;
+  /** Every id ever registered; `mountedAction` finds the live id of a base id among them. */
+  readonly registeredIds = new Set<string>();
 
   constructor(wrap: HandlerWrap) {
     super();
@@ -26,12 +28,34 @@ class WrappedActionRegistry extends UIActionRegistry {
   }
 
   override register(commandId: string, handler: UIActionHandler) {
+    this.registeredIds.add(commandId);
     return super.register(commandId, this.#wrap(commandId, handler));
   }
 
   override registerLease(commandId: string, handler: UIActionHandler) {
+    this.registeredIds.add(commandId);
     return super.registerLease(commandId, this.#wrap(commandId, handler));
   }
+}
+
+/** `commandId` without the `:g<n>` generation a view bound it to. */
+export function baseCommandId(commandId: string | null | undefined): string | undefined {
+  return commandId?.replace(/:g\d+$/u, "");
+}
+
+/** The id `registry` currently serves for `baseId`: the id itself, or its newest `:g<n>` binding. */
+export function liveCommandId(registry: UIActionRegistry, baseId: string): string {
+  if (registry.getHandler(baseId)) return baseId;
+  const ids =
+    registry instanceof WrappedActionRegistry ? registry.registeredIds : new Set<string>();
+  let best: { id: string; generation: number } | undefined;
+  for (const id of ids) {
+    const match = /^(.*):g(\d+)$/u.exec(id);
+    if (match?.[1] !== baseId || !registry.getHandler(id)) continue;
+    const generation = Number(match[2]);
+    if (!best || generation > best.generation) best = { id, generation };
+  }
+  return best?.id ?? baseId;
 }
 
 /** A registry whose dispatch resolves every mounted handler through `wrap`. */
@@ -72,13 +96,14 @@ export function keyboardContext(commandId: string): UIActionContext {
 }
 
 /**
- * The handler `registry` has for `commandId` right now, captured so it can be invoked after the
+ * The handler `registry` has for `baseId` (or its live generation-bound id) right now, captured so it can be invoked after the
  * control is gone. The default context is a direct activation of that command.
  */
 export function mountedAction(
   registry: UIActionRegistry,
-  commandId: string,
+  baseId: string,
 ): (context?: UIActionContext) => void | Promise<void> {
+  const commandId = liveCommandId(registry, baseId);
   const handler = registry.getHandler(commandId);
   if (!handler) throw new Error(`no mounted handler for ${commandId}`);
   return (context = keyboardContext(commandId)) => handler(context);
@@ -133,7 +158,7 @@ export function mountNode(
   observe?: ActionObserver,
 ): MountedNode {
   const { actions, ...rest } = options;
-  const actionRegistry = observe ? new WrappedActionRegistry(observe) : new UIActionRegistry();
+  const actionRegistry = new WrappedActionRegistry(observe ?? ((_commandId, handler) => handler));
   const root = createRoot({ ...(actions ? { actions } : {}), actionRegistry });
   root.render(element);
   return { renderer: testRender(root, { ...rest, actionRegistry }), registry: actionRegistry };
