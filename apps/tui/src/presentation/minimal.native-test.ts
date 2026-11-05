@@ -379,7 +379,7 @@ void test(
               const before = placement.scrollOffset.rows;
               const up = await renderer.user.keyboard({ key: "ArrowUp" });
               if (!up.ok) throw new Error(`${up.error.code}: ${up.error.received.join(", ")}`);
-              assert.equal(up.value.command?.commandId, "approval.scroll");
+              assert.equal(baseCommandId(up.value.command?.commandId), "approval.scroll");
               assert.equal(
                 up.value.command?.targetId === undefined || up.value.command?.targetId === null
                   ? null
@@ -478,7 +478,7 @@ void test(
               const down = await renderer.user.keyboard({ key: "ArrowDown" });
               if (!down.ok)
                 throw new Error(`${down.error.code}: ${down.error.received.join(", ")}`);
-              assert.equal(down.value.command?.commandId, "approval.scroll");
+              assert.equal(baseCommandId(down.value.command?.commandId), "approval.scroll");
               assert.equal(
                 down.value.command?.targetId === undefined || down.value.command?.targetId === null
                   ? null

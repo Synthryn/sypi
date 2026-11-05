@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 
 import { borrowRoot, renderView } from "../../../../tests/helpers/react-view.ts";
 import {
@@ -376,7 +377,7 @@ void test(
       const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
       if (!result.ok)
         throw new Error(`${result.error.code}: ${result.error.cause?.message ?? "failed"}`);
-      assert.equal(result.value.command?.commandId, commandId);
+      assert.equal(baseCommandId(result.value.command?.commandId), commandId);
       assert.equal(result.value.pointer?.activated, true);
       await renderer.user.idle();
       await editor?.source.whenIdle();
@@ -612,7 +613,7 @@ void test(
             async function clickButton(name: string, commandId: string): Promise<void> {
               const result = await view.user.clickTarget(view.screen.getByRole("button", { name }));
               assert.ok(result.ok, `${name} could not be clicked: ${view.screen.captureText()}`);
-              assert.equal(result.value.command?.commandId, commandId);
+              assert.equal(baseCommandId(result.value.command?.commandId), commandId);
               assert.equal(result.value.pointer?.activated, true);
               const idle = await view.user.idle();
               assert.ok(idle.ok, `${name} did not settle: ${view.screen.captureText()}`);

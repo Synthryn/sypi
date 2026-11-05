@@ -6,8 +6,8 @@ import {
   Input,
   List,
   Popover,
+  RichText,
   Stack,
-  Text,
   type UIActionContext,
 } from "@sytui/react";
 import {
@@ -57,7 +57,9 @@ type Scope = (typeof scopes)[number];
 
 /** The host owns cached category producers, lifecycle and trusted navigation. */
 export function createGlobalSearch(options: {
-  readonly peer: { readonly listProfiles: NonNullable<ProfileEditorPeer["listProfiles"]> };
+  readonly peer: {
+    readonly listProfiles: NonNullable<ProfileEditorPeer["listProfiles"]>;
+  };
   readonly invokerId?: string;
   readonly getNavigationCommands?: () => readonly {
     readonly id: string;
@@ -569,6 +571,12 @@ export function createGlobalSearch(options: {
             ...resultCommands,
           ]
         : [];
+      const { columns, rows } = host.viewport;
+      // The modal surface covers the viewport; its content is a bounded, centred column.
+      const width = Math.max(1, Math.min(columns - 4, 100));
+      const paragraph = (text: string) => (
+        <RichText columns={width} wrap gap={0} blocks={[{ kind: "paragraph", text }]} />
+      );
       return (
         <>
           {["global-search.open", ...mounted].map((commandId) => {
@@ -585,9 +593,14 @@ export function createGlobalSearch(options: {
           <Popover
             label="Global search"
             description="Search one category"
-            columns={host.viewport.columns}
+            columns={columns}
+            placementColumn={0}
+            placementRow={0}
             style={{
-              layout: { width: { kind: "cells", value: host.viewport.columns } },
+              layout: {
+                width: { kind: "cells", value: columns },
+                height: { kind: "cells", value: rows },
+              },
               interaction: { focusable: false },
             }}
             open={live}
@@ -598,89 +611,114 @@ export function createGlobalSearch(options: {
             dismissible
             closeCommandId="global-search.close"
           >
-            <Stack direction="column" style={{ layout: { overflow: "clip" } }}>
-              <Input
-                label="Scoped search"
-                placeholder="@profiles name or id"
-                controller={query}
-                style={{ layout: { width: { kind: "percent", basisPoints: 10_000 } } }}
-                bindings={[
-                  createActionBinding({
-                    commandId: "input.focus",
-                    keyboardRoutes: [{ keys: ["Enter"] }],
-                    pointerRoutes: [
-                      { gesture: "activate", button: "primary" },
-                      { gesture: "drag", button: "primary" },
-                    ],
-                  }),
-                  createActionBinding({
-                    commandId: "global-search.close",
-                    keyboardRoutes: [{ keys: ["Escape"] }],
-                    pointerRoutes: [],
-                  }),
-                ]}
-              />
-              {renderResults(
-                scope === "profiles"
-                  ? "No matching profiles"
-                  : scope === "commands" && options.getNavigationCommands
-                    ? "No matching available commands"
-                    : scope === "settings" && options.getSettingsFields && options.onSelectSetting
-                      ? "No matching available settings"
-                      : scope === "sessions" && searchCaptured
-                        ? "No matching captured assistant entries"
-                        : scope === "sessions" &&
-                            options.searchSessionTitles &&
-                            options.onSelectSavedSession
-                          ? "No matching saved-session titles"
-                          : `@${scope} search unavailable`,
-              )}
+            <Stack
+              direction="column"
+              style={{
+                layout: {
+                  width: { kind: "cells", value: columns },
+                  height: { kind: "cells", value: rows },
+                  justify: "center",
+                  align: "center",
+                  overflow: "clip",
+                },
+              }}
+            >
               <Stack
-                direction="row"
-                style={{ layout: { width: { kind: "cells", value: host.viewport.columns } } }}
+                direction="column"
+                style={{
+                  layout: {
+                    width: { kind: "cells", value: width },
+                    overflow: "clip",
+                  },
+                }}
               >
-                {scopes.map((category) => (
-                  <Button
-                    key={category}
-                    id={`global-search.scope.${category}`}
-                    label={`@${category}`}
-                    commandId={`global-search.scope.${category}`}
-                    style={{ layout: { width: { kind: "percent", basisPoints: 2_500 } } }}
-                  >
-                    @{category}
-                  </Button>
-                ))}
-              </Stack>
-              <Button label="Close search" commandId="global-search.close">
-                Close
-              </Button>
-              {scope === "sessions" && !searchCaptured && titleDisclosure ? (
-                <Text text={titleDisclosure} />
-              ) : null}
-              {scope === "sessions" &&
-              options.getCapturedEntries &&
-              options.onSelectCapturedEntry ? (
-                <>
-                  <Button
-                    label="Search captured assistant entries"
-                    commandId="global-search.captured"
-                  >
-                    Search captured assistant entries
-                  </Button>
-                  <Text
-                    text={
+                <Input
+                  label="Scoped search"
+                  placeholder="@profiles name or id"
+                  controller={query}
+                  style={{
+                    layout: { width: { kind: "percent", basisPoints: 10_000 } },
+                  }}
+                  bindings={[
+                    createActionBinding({
+                      commandId: "input.focus",
+                      keyboardRoutes: [{ keys: ["Enter"] }],
+                      pointerRoutes: [
+                        { gesture: "activate", button: "primary" },
+                        { gesture: "drag", button: "primary" },
+                      ],
+                    }),
+                    createActionBinding({
+                      commandId: "global-search.close",
+                      keyboardRoutes: [{ keys: ["Escape"] }],
+                      pointerRoutes: [],
+                    }),
+                  ]}
+                />
+                {renderResults(
+                  scope === "profiles"
+                    ? "No matching profiles"
+                    : scope === "commands" && options.getNavigationCommands
+                      ? "No matching available commands"
+                      : scope === "settings" && options.getSettingsFields && options.onSelectSetting
+                        ? "No matching available settings"
+                        : scope === "sessions" && searchCaptured
+                          ? "No matching captured assistant entries"
+                          : scope === "sessions" &&
+                              options.searchSessionTitles &&
+                              options.onSelectSavedSession
+                            ? "No matching saved-session titles"
+                            : `@${scope} search unavailable`,
+                )}
+                <Stack
+                  direction="row"
+                  style={{ layout: { width: { kind: "cells", value: width } } }}
+                >
+                  {scopes.map((category) => (
+                    <Button
+                      key={category}
+                      id={`global-search.scope.${category}`}
+                      label={`@${category}`}
+                      commandId={`global-search.scope.${category}`}
+                      style={{
+                        layout: {
+                          width: { kind: "percent", basisPoints: 2_500 },
+                        },
+                      }}
+                    >
+                      @{category}
+                    </Button>
+                  ))}
+                </Stack>
+                <Button label="Close search" commandId="global-search.close">
+                  Close
+                </Button>
+                {scope === "sessions" && !searchCaptured && titleDisclosure
+                  ? paragraph(titleDisclosure)
+                  : null}
+                {scope === "sessions" &&
+                options.getCapturedEntries &&
+                options.onSelectCapturedEntry ? (
+                  <>
+                    <Button
+                      label="Search captured assistant entries"
+                      commandId="global-search.captured"
+                    >
+                      Search captured assistant entries
+                    </Button>
+                    {paragraph(
                       searchCaptured
                         ? captureDisclosure
                         : options.searchSessionTitles
                           ? "Opt in separately to search current captured assistant text instead of saved titles."
-                          : "Explicitly opt in to search current captured assistant entries. Session titles and stored history are not searched."
-                    }
-                  />
-                </>
-              ) : null}
-              <Text
-                text={`Profiles: cached names and ids. ${options.getNavigationCommands ? "Commands: available workspace navigation. " : "Commands: unavailable. "}${options.getSettingsFields && options.onSelectSetting ? "Settings: field names and section navigation. " : "Settings: unavailable. "}${options.searchSessionTitles && options.onSelectSavedSession ? "Sessions: indexed saved titles; captured text requires separate opt-in." : options.getCapturedEntries && options.onSelectCapturedEntry ? "Sessions: current captured assistant entries by explicit opt-in only." : "Sessions: unavailable."}`}
-              />
+                          : "Explicitly opt in to search current captured assistant entries. Session titles and stored history are not searched.",
+                    )}
+                  </>
+                ) : null}
+                {paragraph(
+                  `Profiles: cached names and ids. ${options.getNavigationCommands ? "Commands: available workspace navigation. " : "Commands: unavailable. "}${options.getSettingsFields && options.onSelectSetting ? "Settings: field names and section navigation. " : "Settings: unavailable. "}${options.searchSessionTitles && options.onSelectSavedSession ? "Sessions: indexed saved titles; captured text requires separate opt-in." : options.getCapturedEntries && options.onSelectCapturedEntry ? "Sessions: current captured assistant entries by explicit opt-in only." : "Sessions: unavailable."}`,
+                )}
+              </Stack>
             </Stack>
           </Popover>
         </>

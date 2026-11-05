@@ -130,11 +130,13 @@ export function createResultView(
                       commandId: own("results.previous-hunk"),
                       title: "Previous hunk",
                       keyboardRoutes: [{ keys: ["["] }],
+                      pointerRoutes: [],
                     },
                     {
                       commandId: own("results.next-hunk"),
                       title: "Next hunk",
                       keyboardRoutes: [{ keys: ["]"] }],
+                      pointerRoutes: [],
                     },
                   ]}
                   previousHunkCommandId={own("results.previous-hunk")}

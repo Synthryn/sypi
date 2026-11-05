@@ -17,6 +17,7 @@ import type {
 } from "../../../../packages/runtime/src/profiles/resolve.ts";
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor } from "./editor.tsx";
+import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 await prepareReactSurfaces();
 
 const schemas: SectionSchemas = {
@@ -191,7 +192,7 @@ void test("profile rename stays temporary until Save", async (context) => {
   async function clickButton(name: string, commandId: string): Promise<void> {
     const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
     assert.ok(result.ok);
-    assert.equal(result.value.command?.commandId, commandId);
+    assert.equal(baseCommandId(result.value.command?.commandId), commandId);
     assert.equal(result.value.pointer?.activated, true);
     await renderer.user.idle();
     await editor.source.whenIdle();
@@ -207,7 +208,10 @@ void test("profile rename stays temporary until Save", async (context) => {
       renderer.screen.getByRole("option", { name: "Work" }),
     );
     assert.ok(chooseWork.ok);
-    assert.equal(chooseWork.value.command?.commandId, profileCommandIds.get(profileId));
+    assert.equal(
+      baseCommandId(chooseWork.value.command?.commandId),
+      profileCommandIds.get(profileId),
+    );
     assert.equal(chooseWork.value.pointer?.activated, true);
     await renderer.user.idle();
     await editor.source.whenIdle();
