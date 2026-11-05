@@ -899,6 +899,7 @@ void test("profile editor action origins reject replaced owner and delete prompt
       },
     );
     hostReady = true;
+    const detachSave = detached("profile.save");
     const inputs = new Map<string, UIActionContext>();
     // Set while a stale input is replayed, so the replay neither records nor pauses.
     let late = false;
@@ -925,15 +926,19 @@ void test("profile editor action origins reject replaced owner and delete prompt
       ({ renderer, registry } = mountView(
         source,
         { viewport: { columns: 80, rows: 24 } },
-        (boundId, handler) => (input) => {
-          const commandId = baseCommandId(boundId) ?? boundId;
-          if (late) return handler(input);
-          if (input) inputs.set(commandId, input);
-          // Delay delivery of genuine A confirmation input, not the producer's mutation implementation.
-          if (commandId === "profile.delete.confirm" && pauseDeleteDelivery) return;
-          if (commandId === "profile.close.save" && pauseCloseDelivery) return;
-          if (commandId === "profile.save" && pauseSaveDelivery) return;
-          return handler(input);
+        (boundId, rawHandler) => {
+          // A held save must not stall the click that starts it, as a press does not wait for it.
+          const handler = detachSave(boundId, rawHandler);
+          return (input) => {
+            const commandId = baseCommandId(boundId) ?? boundId;
+            if (late) return rawHandler(input);
+            if (input) inputs.set(commandId, input);
+            // Delay delivery of genuine A confirmation input, not the producer's mutation implementation.
+            if (commandId === "profile.delete.confirm" && pauseDeleteDelivery) return;
+            if (commandId === "profile.close.save" && pauseCloseDelivery) return;
+            if (commandId === "profile.save" && pauseSaveDelivery) return;
+            return handler(input);
+          };
         },
       ));
     } catch (error) {
@@ -996,6 +1001,9 @@ void test("profile editor action origins reject replaced owner and delete prompt
       assert.deepEqual(deletedProfiles, []);
       assert.ok(renderer.screen.queryByRole("dialog", { name: "Delete profile" }));
       await click("Keep profile");
+      // The held save disables A's controls; capture their handlers while mounted, as a late dispatch would.
+      const currentSave = mountedAction(registry, "profile.save");
+      const currentDelete = mountedAction(registry, "profile.delete.request");
       await click("Save ALL profile changes");
       await entries.entry(guardedSaves, 0, "held A guarded save entry");
       await entries.bound(saveStarted.promise, "A persistence before held acknowledgment");
@@ -1004,8 +1012,6 @@ void test("profile editor action origins reject replaced owner and delete prompt
       assert.ok(oldSave);
       const nextLoad = guardedOpens.length;
       editor.updateSelectedProfile({ id: b.profile.id, label: b.profile.displayName });
-      const currentSave = mountedAction(registry, "profile.save");
-      const currentDelete = mountedAction(registry, "profile.delete.request");
       await dispatchLate(currentSave, oldSave);
       await dispatchLate(currentDelete, oldDelete);
       await dispatchLate(reopenedConfirm, oldConfirm);

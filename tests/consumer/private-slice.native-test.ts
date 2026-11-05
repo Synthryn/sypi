@@ -1016,8 +1016,9 @@ test("private native slice saves profiles streams approved file work and reopens
           await click(renderer, "button", "Profiles");
           await click(renderer, "button", "Delete profile");
           const deleteReceipt = await click(renderer, "button", "Confirm delete");
-          assert.ok(
-            deleteReceipt.includes('"commandId":"profile.delete.confirm"'),
+          assert.match(
+            deleteReceipt,
+            /"commandId":"profile\.delete\.confirm(:g\d+)?"/u,
             `native Confirm delete did not dispatch profile.delete.confirm: ${deleteReceipt}`,
           );
           await waitForDeletedProfileProjection(
@@ -1070,7 +1071,8 @@ test("private native slice saves profiles streams approved file work and reopens
     assert.deepEqual(reopenedViews[0]?.effects, originalEffects);
     assert.equal(readFileSync(file, "utf8"), "after approved edit\n");
 
-    const quitDirectory = join(temporary, "quit-with-pending-approval");
+    // Short name: the runtime socket path must stay under the darwin 103-byte limit.
+    const quitDirectory = join(temporary, "quit-approval");
     const quitWorkspace = join(quitDirectory, "workspace");
     const quitState = join(quitDirectory, "private-state");
     const quitAllowed = join(quitWorkspace, "allowed");
@@ -1120,7 +1122,6 @@ test("private native slice saves profiles streams approved file work and reopens
           await allowFixtureRead(runtime);
         } finally {
           renderer.dispose();
-          workspace.source.dispose();
           quitProvider.releaseFirstResponse();
         }
       },
@@ -1249,7 +1250,7 @@ test("private native slice saves profiles streams approved file work and reopens
           userCredentialPath: staleRuntime.credentialPaths.user,
         },
         runUi: async (secondWorkspace) => {
-          const actions = trackActions(secondWorkspace.source);
+          trackActions(secondWorkspace.source);
           const renderer = renderWorkspace(secondWorkspace);
           await enterNativeWorkspace(secondWorkspace, renderer);
           try {

@@ -6262,9 +6262,18 @@ export function createProfileEditor(
         } = renderedSettings;
         return (input?: UIActionContext) => {
           reconcileSettings();
+          // A replaced owner allocates new control ids; an input from the old control is stale.
+          const control = (
+            {
+              "profile.settings.models": settingsControlIds.models,
+              "profile.settings.mcp": settingsControlIds.mcp,
+              "profile.settings.grants": settingsControlIds.grants,
+            } as Record<string, string | undefined>
+          )[key];
           if (
             !input ||
             input.commandId !== key ||
+            (control !== undefined && input.nodeId !== control) ||
             (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
             capturedOwner !== settingsOwner ||
             capturedProfile !== identity.id ||

@@ -101,19 +101,21 @@ function Destination({
   viewport: UIViewport;
 }): ReactElement {
   if (content.kind === "profiles") {
-    const editor = <content.source.Component viewport={viewport} />;
-    return content.notice ? (
+    // One tree shape: a notice appearing must not remount the editor and retire its owner.
+    return (
       <Stack direction="column" className="col grow overflow-clip">
-        <Text text={content.notice} />
-        <Button
-          label="Recover destination draft"
-          commandId="workspace.models"
-          disabled={content.recoverDisabled}
-        />
-        {editor}
+        {content.notice ? (
+          <>
+            <Text text={content.notice} />
+            <Button
+              label="Recover destination draft"
+              commandId="workspace.models"
+              disabled={content.recoverDisabled}
+            />
+          </>
+        ) : null}
+        <content.source.Component viewport={viewport} />
       </Stack>
-    ) : (
-      editor
     );
   }
   return (
