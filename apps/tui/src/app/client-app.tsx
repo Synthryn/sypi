@@ -253,20 +253,6 @@ function guardedView(view: EmbeddableView, isFresh?: () => boolean): EmbeddableV
   return guarded;
 }
 
-/**
- * Like `guardedView`, but each render captures the context its controls act on: `capture` runs
- * at render and returns the check those controls keep. Controls rendered before a context change
- * refuse for good, while the controls rendered after it act in the new context.
- */
-function guardedViewPerRender(view: EmbeddableView, capture: () => () => boolean): void {
-  const Guarded: ReactViewComponent = (props) => (
-    <ActionFreshnessContext.Provider value={{ isFresh: capture() }}>
-      <view.Component {...props} />
-    </ActionFreshnessContext.Provider>
-  );
-  freshnessProviders.set(view, { Component: Guarded });
-}
-
 function matchesHistoryIdentity(value: unknown, expected: EventHistoryIdentity): boolean {
   return (
     record(value) &&
@@ -2556,20 +2542,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     );
     unsubscribeModelBrowser = modelBrowser.source.subscribe(invalidate);
     const browser = modelBrowser;
-    guardedViewPerRender(browser.source, () => {
-      const captured = modelBrowserContext();
-      return () => {
-        const live = modelBrowserContext();
-        return (
-          browser === modelBrowser &&
-          modelBrowserVisible() &&
-          captured.profileId === live.profileId &&
-          captured.sessionId === live.sessionId &&
-          captured.generation === live.generation &&
-          captured.connected === live.connected
-        );
-      };
-    });
+    // Identity-bound controls carry the generation in their command id; this guard only keeps
+    // a stale browser instance or a hidden one from acting.
+    const generation = modelBrowserGeneration;
+    guardedView(
+      browser.source,
+      () =>
+        browser === modelBrowser && modelBrowserVisible() && generation === modelBrowserGeneration,
+    );
     invalidate();
   }
 

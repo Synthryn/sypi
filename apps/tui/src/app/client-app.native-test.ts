@@ -52,6 +52,7 @@ import {
   type RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+import { topBarPlan } from "./workspace-topbar.tsx";
 import { prepareFullPresentation } from "../presentation/select.ts";
 await prepareFullPresentation();
 
@@ -1548,6 +1549,8 @@ void test("native client sends publish admitted runtime turn results", async (co
 
     currentAction = "type a message and pointer-send it through the runtime peer";
     const message = "Read notes and apply the approved edit.";
+    // The composer card at 40 columns clips the closing period.
+    const visibleDraft = message.slice(0, -1);
     const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
     assert.equal((await renderer.user.clickTarget(composer)).ok, true);
     assert.equal((await renderer.user.text(message)).ok, true);
@@ -1594,7 +1597,7 @@ void test("native client sends publish admitted runtime turn results", async (co
       }),
     ]);
     await renderer.user.idle();
-    assert.ok(hasVisibleText("Read notes and apply the approved edit."));
+    assert.ok(hasVisibleText(visibleDraft));
     assert.equal(approvals.length, 1);
 
     currentAction = "edit an unsaved profile draft while runtime work is admitted";
@@ -1629,7 +1632,7 @@ void test("native client sends publish admitted runtime turn results", async (co
       true,
     );
     await renderer.user.idle();
-    assert.ok(hasVisibleText("Read notes and apply the approved edit."));
+    assert.ok(hasVisibleText(visibleDraft));
     assert.equal(
       (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Profiles" })))
         .ok,
@@ -1729,7 +1732,7 @@ void test("native client sends publish admitted runtime turn results", async (co
     );
     await renderer.user.idle();
     assert.ok(hasVisibleText("Approved file update completed."));
-    assert.ok(!hasVisibleText("Read notes and apply the approved edit."));
+    assert.ok(!hasVisibleText(visibleDraft));
 
     currentAction = "acknowledge an admitted provider failure without retaining a retryable draft";
     const failedMessage = "Keep this accepted turn out of the retry draft.";
@@ -2042,9 +2045,10 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
         );
         return bounds;
       };
-      const controls = ["Search", "Session", "Profiles", "Approvals", "Commands", "Stop"].map(
-        boundsFor,
-      );
+      const topRows = topBarPlan(viewport.columns, viewport.rows).rows;
+      const top = ["Search", "Session", "Profiles"].map(boundsFor);
+      const footer = ["Approvals", "Commands", "Stop"].map(boundsFor);
+      const controls = [...top, ...footer];
       for (let index = 0; index < controls.length; index++) {
         for (const other of controls.slice(index + 1)) {
           const current = controls[index];
@@ -2057,24 +2061,32 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
           );
         }
       }
-      const toolbarRows = new Set(controls.map((bounds) => bounds.row));
-      // Controls flow across the full width: one row when wide, at most two at 80 columns.
+      // The top bar keeps its controls on one line inside its own rows; the footer sits below the content.
+      assert.equal(new Set(top.map((bounds) => bounds.row)).size, 1, "top bar controls share a row");
+      assert.ok(Math.max(...top.map((bounds) => bounds.row)) < topRows, "top bar stays in its rows");
+      const footerRows = new Set(footer.map((bounds) => bounds.row));
+      // Footer controls flow across the full width: one row when wide, at most three at 40 columns.
       assert.ok(
-        toolbarRows.size <= (viewport.columns >= 100 ? 1 : viewport.columns >= 80 ? 2 : 3),
-        `toolbar controls use ${toolbarRows.size} rows`,
+        footerRows.size <= (viewport.columns >= 100 ? 1 : viewport.columns >= 80 ? 2 : 3),
+        `footer controls use ${footerRows.size} rows`,
       );
-      assert.ok(Math.max(...toolbarRows) < 5, "required controls stay inside baseline chrome");
+      const footerTop = Math.min(...footerRows);
+      assert.ok(footerTop >= viewport.rows - 4, "footer controls stay at the bottom");
       const assertContentVisible = () => {
         const composer = renderer.screen.getByRole("textbox", { name: "Message input" }).node
           ?.bounds;
         assert.ok(composer);
         assert.ok(
-          composer.row >= 5 && composer.row + composer.height <= viewport.rows,
-          "message input stays within the outer viewport",
+          composer.row >= topRows && composer.row + composer.height <= footerTop,
+          "message input stays between the top bar and footer",
         );
         const painted = renderer.screen.captureText();
         assert.match(painted, /Toolbar body remains visible/u);
-        assert.match(painted, /runtime.*connected/u);
+        // The footer no longer prints the connection; a connected workspace enables Search.
+        assert.equal(
+          renderer.screen.getByRole("button", { name: "Search" }).node?.state.disabled,
+          false,
+        );
         assert.match(painted, /Next: unknown/u);
       };
       assertContentVisible();
@@ -2230,7 +2242,7 @@ void test("workspace Stop targets current request and waits for terminal", async
     assert.ok(stopButton.nodeId);
     for (
       let attempts = 0;
-      attempts < 8 && renderer.screen.queryFocused() !== stopButton.nodeId;
+      attempts < 16 && renderer.screen.queryFocused() !== stopButton.nodeId;
       attempts++
     ) {
       assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
@@ -2354,7 +2366,7 @@ void test("workspace Stop targets current request and waits for terminal", async
     assert.match(workspacePaint(), /^\s*Stopped · outcome unknown\s*$/mu);
     assert.match(
       renderer.screen.captureText(),
-      /SyPi · outcome unknown[\s│]*\n[\s│]*No reply was saved before Stop/u,
+      /SYPI · outcome unknown[\s│]*\n[\s│]*No reply was saved before Stop/u,
     );
     assert.match(renderer.screen.captureText(), /keep this draft/u);
   } finally {

@@ -5,6 +5,7 @@ import type { UIActionBinding } from "sytui/ui";
 import type { ComponentType, ReactElement } from "react";
 import { appearanceTextColor, type PresentationPalette } from "../presentation/select.ts";
 import type { EmbeddableView } from "../presentation/react-bridge.tsx";
+import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { pluginLayoutFrame } from "../plugins/layout.tsx";
 import type { ContributionSnapshot } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 
@@ -102,6 +103,10 @@ function Destination({
 }): ReactElement {
   if (content.kind === "profiles") {
     // One tree shape: a notice appearing must not remount the editor and retire its owner.
+    // The editor is sized to the rows its viewport has, so the notice's rows come off it.
+    const noticeRows = content.notice
+      ? Math.ceil(content.notice.length / Math.max(1, viewport.columns)) + 1
+      : 0;
     return (
       <Stack direction="column" className="col grow overflow-clip">
         {content.notice ? (
@@ -111,10 +116,13 @@ function Destination({
               label="Recover destination draft"
               commandId="workspace.models"
               disabled={content.recoverDisabled}
+              {...ONE_ROW_BUTTON}
             />
           </>
         ) : null}
-        <content.source.Component viewport={viewport} />
+        <content.source.Component
+          viewport={{ ...viewport, rows: Math.max(1, viewport.rows - noticeRows) }}
+        />
       </Stack>
     );
   }

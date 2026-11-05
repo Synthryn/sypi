@@ -730,7 +730,7 @@ export function createModelBrowser(
             style={{ layout: { padding: 0, gap: 0 } }}
             partStyles={{ close: { style: controlStyle } }}
             dismissible
-            closeCommandId="models.close"
+            closeCommandId={boundCommand("models.close", generation)}
             closeLabel="Close"
             closeId={controlIds.close}
             invokerId={invokerId}
@@ -741,7 +741,7 @@ export function createModelBrowser(
                 <Button
                   id={controlIds.login}
                   label="Provider login"
-                  commandId="models.login"
+                  commandId={boundCommand("models.login", generation)}
                   disabled={!enabled}
                   style={controlStyle}
                 />
@@ -775,7 +775,7 @@ export function createModelBrowser(
                   id={controlIds.recover}
                   style={controlStyle}
                   label="Read back draft"
-                  commandId="models.recover"
+                  commandId={boundCommand("models.recover", generation)}
                   disabled={
                     !enabled ||
                     !unknownDrafts.has(identity.profileId) ||
@@ -786,7 +786,7 @@ export function createModelBrowser(
                   id={controlIds.refresh}
                   style={controlStyle}
                   label="Refresh configured destinations"
-                  commandId="models.refresh"
+                  commandId={boundCommand("models.refresh", generation)}
                   disabled={!enabled}
                 />
               </Stack>
@@ -882,14 +882,14 @@ export function createModelBrowser(
                     id={controlIds.destinations}
                     style={controlStyle}
                     label="Destinations"
-                    commandId="models.destinations"
+                    commandId={boundCommand("models.destinations", generation)}
                     disabled={!enabled}
                   />
                   <Button
                     id={controlIds.details}
                     style={controlStyle}
                     label="Destination details"
-                    commandId="models.details"
+                    commandId={boundCommand("models.details", generation)}
                     disabled={!enabled || !selected}
                   />
                   {section !== "destinations" ? (
@@ -897,7 +897,7 @@ export function createModelBrowser(
                       id={controlIds.page}
                       style={controlStyle}
                       label="Next detail page"
-                      commandId="models.page"
+                      commandId={boundCommand("models.page", generation)}
                       disabled={!enabled || pageCount < 2}
                     />
                   ) : null}

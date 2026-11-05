@@ -3464,8 +3464,11 @@ export function createProfileEditor(
           columns={columns}
           ascii={palette?.textDisplay === "ascii"}
           selected={shellSection}
-          navCommandId={(id) => `profile.shell.nav.${id}`}
-          navDisabled={saving || closePromptOpen || deletePromptOpen}
+          nav={SETTINGS_SECTIONS.map(({ id }) => ({
+            id,
+            commandId: `profile.shell.nav.${id}`,
+            disabled: saving || closePromptOpen || deletePromptOpen,
+          }))}
           bindings={[
             createActionBinding({
               commandId: editorCommand("profile.save"),

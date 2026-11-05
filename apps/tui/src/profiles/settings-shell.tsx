@@ -40,12 +40,18 @@ export function settingsSectionForField(
   }
 }
 
+/** One nav entry; plain data so the editor's `OwnActions` scan finds the command it offers. */
+export interface SettingsNavItem {
+  readonly id: SettingsSectionId;
+  readonly commandId: string;
+  readonly disabled: boolean;
+}
+
 export interface SettingsShellProps {
   readonly columns: number;
   readonly ascii?: boolean;
   readonly selected: SettingsSectionId;
-  readonly navCommandId: (id: SettingsSectionId) => string;
-  readonly navDisabled?: boolean;
+  readonly nav: readonly SettingsNavItem[];
   readonly actionStart: ReactNode;
   readonly actionEnd: ReactNode;
   /** Container bindings, e.g. the `Ctrl+S` save shortcut. */
@@ -60,8 +66,7 @@ export function SettingsShell({
   columns,
   ascii,
   selected,
-  navCommandId,
-  navDisabled,
+  nav,
   actionStart,
   actionEnd,
   children,
@@ -90,6 +95,8 @@ export function SettingsShell({
           style={{ layout: { width: { kind: "cells", value: NAV_WIDTH } } }}
         >
           {SETTINGS_SECTIONS.map((section) => {
+            const item = nav.find((candidate) => candidate.id === section.id);
+            if (!item) return null;
             const isSelected = section.id === selected;
             return (
               <Stack
@@ -100,8 +107,8 @@ export function SettingsShell({
                 <Text className="fg-focus" text={isSelected ? (ascii ? "|" : "▌") : " "} />
                 <Button
                   className="grow min-w-0 truncate"
-                  commandId={navCommandId(section.id)}
-                  disabled={navDisabled === true}
+                  commandId={item.commandId}
+                  disabled={item.disabled}
                   label={section.label}
                   variant="ghost"
                   semantics={{

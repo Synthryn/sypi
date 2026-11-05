@@ -326,6 +326,25 @@ function fixture(mode: "full" | "minimal", configured = true) {
     assert.equal(result.value.pointer?.activated, true);
     await idle();
   }
+  // The settings nav entry shares its name with the top bar's Profiles button; it is the one
+  // inside the nav column.
+  async function openProfilesSection() {
+    const nodes = renderer.accessibility.nodes.filter(
+      (node) => node.role === "button" && node.name === "Profiles" && (node.bounds?.column ?? 99) < 26,
+    );
+    assert.equal(nodes.length, 1, "one Profiles entry in the settings nav");
+    const node = nodes[0];
+    assert.ok(node);
+    const result = await renderer.user.clickTarget({
+      nodeId: node.id,
+      role: node.role,
+      name: node.name,
+      text: "Profiles",
+      node,
+    });
+    assert.ok(result.ok);
+    await idle();
+  }
   // A control the editor already disables must stay inert when pressed.
   async function pressUnavailable(role: "button", name: string) {
     const target = renderer.screen.getByRole(role, { name });
@@ -398,6 +417,7 @@ function fixture(mode: "full" | "minimal", configured = true) {
     idle,
     click,
     pressUnavailable,
+    openProfilesSection,
     focus,
     enter,
     open,
@@ -574,6 +594,7 @@ void test("workspace model browser fences stale context and holds uncertain draf
     const heldSelection = current.selectionRequest();
     await current.click("button", "Close");
     await current.click("button", "Profiles");
+    await current.openProfilesSection();
     assert.match(renderer.screen.captureText(), /Destination update pending/u);
     await current.pressUnavailable("button", "Save ALL profile changes");
     await current.click("textbox", "New profile name");
