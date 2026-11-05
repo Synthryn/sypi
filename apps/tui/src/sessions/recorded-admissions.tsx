@@ -12,7 +12,12 @@ import {
 } from "../../../../packages/runtime/src/sessions/recorded-admissions.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { listNavigation } from "../presentation/list-navigation.ts";
-import { OwnActions, resolveFrom, type ViewAction } from "../presentation/owned-actions.tsx";
+import {
+  OwnActions,
+  boundCommand,
+  resolveBound,
+  type ViewAction,
+} from "../presentation/owned-actions.tsx";
 
 export interface RecordedAdmissionsContext {
   readonly identity: EventHistoryIdentity;
@@ -57,6 +62,8 @@ export function createRecordedAdmissionBrowser(
   let context = capture();
   let key = contextKey(context);
   let revision = 0;
+  // The rows and context the controls act on; a new set changes every command id.
+  let generation = 0;
   let disposed = false;
   let closed = false;
   let pending = false;
@@ -86,6 +93,7 @@ export function createRecordedAdmissionBrowser(
     return id;
   }
   function resetRows() {
+    generation++;
     selected = undefined;
     listId = allocateNodeId();
     nodes.clear();
@@ -152,7 +160,7 @@ export function createRecordedAdmissionBrowser(
           <Button
             id={node(command)}
             label={label}
-            commandId={`recordedAdmissions.${command}`}
+            commandId={boundCommand(`recordedAdmissions.${command}`, generation)}
             disabled={disabled}
             style={rowStyle}
           >
@@ -166,11 +174,11 @@ export function createRecordedAdmissionBrowser(
         return {
           id: row.submissionId,
           label: `Admission ${row.admissionSequence} · ${row.completion} · ${row.profileId}`,
-          commandId,
+          commandId: boundCommand(commandId, generation),
         };
       });
       return (
-        <OwnActions resolve={resolveFrom(actions)}>
+        <OwnActions resolve={resolveBound(actions, generation)}>
           <Stack direction="column" gap={0} className="grow min-h-0">
             <Text text="Canonical saved admissions" style={rowStyle} />
             <Text text="Current markers only; not task status or resumability." style={rowStyle} />

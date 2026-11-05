@@ -157,6 +157,9 @@ export function createMcpContextView(options: {
     captured.open &&
     captured.connected &&
     key(options.getIdentity()) === identityKey;
+  let ownedPage = page;
+  let ownedApproval = approval;
+  let ownedGeneration = 0;
   const busy = () => loading || reading || pending !== undefined;
   const invalidate = () => {
     if (!disposed) source.invalidate();
@@ -623,12 +626,19 @@ export function createMcpContextView(options: {
           {options.renderTaskControls?.(columns)}
         </Stack>
       );
+      // The page and approval the controls act on; a new one re-registers every action so a
+      // handler kept for the previous one is refused.
+      if (ownedPage !== page || ownedApproval !== approval) {
+        ownedPage = page;
+        ownedApproval = approval;
+        ownedGeneration++;
+      }
       return (
         <OwnActions resolve={resolveAction}>
           {!approval
             ? SELECTION_COMMANDS.map((command) => (
                 <OwnedAction
-                  key={command}
+                  key={`${ownedGeneration}:${command}`}
                   commandId={command}
                   onAction={(action) => actions[command]?.(action)}
                 />

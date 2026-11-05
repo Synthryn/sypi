@@ -113,3 +113,23 @@ export function OwnActions({
 export function resolveFrom(actions: Readonly<Record<string, ViewAction>>): ActionResolver {
   return (commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined);
 }
+
+/**
+ * `commandId` for one generation of the target it acts on (an approval, page or context). A
+ * replacement changes the id, so the old registration is released and the registry refuses a
+ * late dispatch of the old id, instead of the still-mounted control running it on the new target.
+ */
+export function boundCommand(commandId: string, generation: string | number): string {
+  return `${commandId}:g${generation}`;
+}
+
+/** `resolveFrom` for ids made by `boundCommand(id, generation)`; other ids resolve as they are. */
+export function resolveBound(
+  actions: Readonly<Record<string, ViewAction>>,
+  generation: string | number,
+): ActionResolver {
+  const suffix = boundCommand("", generation);
+  const resolve = resolveFrom(actions);
+  return (commandId) =>
+    resolve(commandId.endsWith(suffix) ? commandId.slice(0, -suffix.length) : commandId);
+}

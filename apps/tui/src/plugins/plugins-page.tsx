@@ -105,6 +105,10 @@ export function createPluginsPage(options: {
   let updateControlBusy = false;
   let disposed = false;
   let epoch = 0;
+  // The packages and review the controls act on; a new one re-registers every action so a
+  // handler kept for the previous one is refused.
+  let ownedTarget: readonly unknown[] = [];
+  let ownedGeneration = 0;
   let offset = 0;
   const actions: Record<string, Action> = {};
   const available = () => !disposed && options.connected();
@@ -818,6 +822,10 @@ export function createPluginsPage(options: {
           offset = key === ".Home" ? 0 : Math.max(0, offset + delta);
           source.invalidate();
         });
+      }
+      if (ownedTarget[0] !== installed || ownedTarget[1] !== review || ownedTarget[2] !== selected) {
+        ownedTarget = [installed, review, selected];
+        ownedGeneration++;
       }
       return (
         <OwnActions

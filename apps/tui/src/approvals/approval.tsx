@@ -3,7 +3,7 @@
 import type { UIActionContext } from "sytui";
 import type { ReactNode } from "react";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnActions, type ViewAction } from "../presentation/owned-actions.tsx";
+import { OwnActions, boundCommand, type ViewAction } from "../presentation/owned-actions.tsx";
 import { createActionBinding, cx, type ButtonProps } from "sytui/ui";
 import {
   AppShell,
@@ -186,14 +186,17 @@ export function createFileApprovalView(
       const approveNodeId = approval ? decisionButtonIds?.approve : undefined;
       const denyNodeId = approval ? decisionButtonIds?.deny : undefined;
       decisionNodes.clear();
+      // A replaced approval changes these ids, so a late dispatch of the old ones is refused.
+      const approveCommand = boundCommand("approval.approve", approvalGeneration);
+      const denyCommand = boundCommand("approval.deny", approvalGeneration);
       if (currentDecisionTarget && currentApprovalKey && approveNodeId && denyNodeId) {
         const captured = {
           key: currentApprovalKey,
           generation: approvalGeneration,
           target: currentDecisionTarget,
         };
-        decisionNodes.set("approval.approve", () => decide("approve", captured));
-        decisionNodes.set("approval.deny", () => decide("deny", captured));
+        decisionNodes.set(approveCommand, () => decide("approve", captured));
+        decisionNodes.set(denyCommand, () => decide("deny", captured));
       }
       const header = <ApprovalHeader title="file approval" />;
       const footer = (
@@ -442,7 +445,7 @@ export function createFileApprovalView(
             <Button
               {...(approveNodeId === undefined ? {} : { id: approveNodeId })}
               label={`Approve this ${operationLabel}`}
-              commandId="approval.approve"
+              commandId={approveCommand}
               disabled={decisionPending}
               variant="primary"
               {...ONE_ROW_BUTTON}
@@ -452,7 +455,7 @@ export function createFileApprovalView(
             <Button
               {...(denyNodeId === undefined ? {} : { id: denyNodeId })}
               label={`Deny this ${operationLabel}`}
-              commandId="approval.deny"
+              commandId={denyCommand}
               disabled={decisionPending}
               variant="danger"
               {...ONE_ROW_BUTTON}

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createRoot, type ReactRoot } from "@sytui/react";
 import { UIActionRegistry, type UIActionContext, type UIActionHandler } from "@sytui/jsx";
 import {
@@ -96,6 +97,20 @@ export async function dispatchRefused(call: () => void | Promise<void>): Promise
       throw error;
     }
   }
+}
+
+/**
+ * Dispatches a handler a control registered before it was replaced. The control's registration
+ * is gone, so the root must reject the call; running the owner's closure (even to a silent
+ * no-op) is not a refusal.
+ */
+export async function dispatchStale(call: () => void | Promise<void>): Promise<void> {
+  await assert.rejects(
+    async () => call(),
+    (error: unknown) =>
+      error instanceof Error && Reflect.get(error, "code") === "react-adapter-disposed",
+    "a stale registration must be refused by the root",
+  );
 }
 
 /** Decides what runs when `commandId` is dispatched: the registered `handler`, or a wrapper. */

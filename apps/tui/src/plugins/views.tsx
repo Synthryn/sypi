@@ -118,7 +118,11 @@ export function createPortableContributionView(options: {
         >
           {label}
         </Button>
-        <OwnedAction commandId={commandId} onAction={act} />
+        <OwnedAction
+          key={`${handle?.actionId ?? ""}:${commandId}`}
+          commandId={commandId}
+          onAction={act}
+        />
       </Fragment>
     );
   }

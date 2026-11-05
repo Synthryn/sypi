@@ -2,7 +2,12 @@
 import { Button, RichText, ScrollArea, Stack, Text } from "@sytui/react";
 import type { ReactNode } from "react";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnActions, resolveFrom, type ViewAction } from "../presentation/owned-actions.tsx";
+import {
+  OwnActions,
+  boundCommand,
+  resolveBound,
+  type ViewAction,
+} from "../presentation/owned-actions.tsx";
 import { createActionBinding } from "sytui/ui";
 import { wrapRows } from "../presentation/text-wrap.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -60,6 +65,8 @@ export function createRecordedMessagesViewer(
   let context = captureContext();
   let key = contextKey(context);
   let revision = 0;
+  // The saved page and context the controls act on; a new one changes every command id.
+  let generation = 0;
   let disposed = false;
   let closed = false;
   let pending = false;
@@ -77,6 +84,7 @@ export function createRecordedMessagesViewer(
   }
   function clear() {
     revision++;
+    generation++;
     pending = false;
     result = undefined;
     previous = [];
@@ -223,7 +231,7 @@ export function createRecordedMessagesViewer(
           <Button
             id={node(action)}
             label={label}
-            commandId={`recordedMessages.${action}`}
+            commandId={boundCommand(`recordedMessages.${action}`, generation)}
             disabled={disabled}
             style={rowStyle}
           >
@@ -232,7 +240,7 @@ export function createRecordedMessagesViewer(
         );
       };
       return (
-        <OwnActions resolve={resolveFrom(actions)}>
+        <OwnActions resolve={resolveBound(actions, generation)}>
           <Stack direction="column" gap={0} className="grow min-h-0">
             <Text text="This admission's saved messages" style={rowStyle} />
             <Text text="Read-only; not full history, request cut or resume." style={rowStyle} />
@@ -338,6 +346,7 @@ export function createRecordedMessagesViewer(
         status = "Invalid saved message response; Load to retry.";
       } else {
         result = parsed;
+        generation++;
         nodes.clear();
         previous = history;
         line = 0;

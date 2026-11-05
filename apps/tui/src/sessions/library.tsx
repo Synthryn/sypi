@@ -32,7 +32,7 @@ import {
 } from "./recorded-admissions.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { listNavigation } from "../presentation/list-navigation.ts";
-import { OwnActions, resolveFrom } from "../presentation/owned-actions.tsx";
+import { OwnActions, boundCommand, resolveBound } from "../presentation/owned-actions.tsx";
 import { createBulkSessionMetadata, type BulkSessionMetadataView } from "./bulk-metadata.tsx";
 
 type RecordedSessionPeer = Pick<
@@ -416,13 +416,30 @@ export function createRecordedSessionLibrary(
       }
     }
   }
+  // The page, record and context the controls act on; a new one changes every command id, so a
+  // late dispatch of an old id is refused.
+  let ownedTarget: readonly unknown[] = [];
+  let ownedGeneration = 0;
   const own = (tree: ReactNode) => (
-    <OwnActions resolve={resolveFrom(library.actions)}>{tree}</OwnActions>
+    <OwnActions resolve={resolveBound(library.actions, ownedGeneration)}>{tree}</OwnActions>
   );
   const source = createReactView({
     initialState: null,
     controllers: { filter, selection, nameInput },
     render: (_state, renderContext) => {
+      const target = [
+        page,
+        metadataRow,
+        peer,
+        context.connectionId,
+        context.profileId,
+        context.generation,
+      ];
+      if (target.some((value, index) => value !== ownedTarget[index])) {
+        ownedTarget = target;
+        ownedGeneration++;
+      }
+      const cmd = (commandId: string) => boundCommand(commandId, ownedGeneration);
       const nested = bulk ?? sessionFilters ?? messageSearch ?? messages ?? admissions;
       if (nested) return <nested.source.Component viewport={renderContext.viewport} />;
       const columns = renderContext.viewport.columns;
@@ -481,7 +498,7 @@ export function createRecordedSessionLibrary(
               <Button
                 id={metadataControls.ids.save}
                 label="Save name"
-                commandId="library.metadata.save"
+                commandId={cmd("library.metadata.save")}
                 disabled={blocked || !draft || stale || !peer?.updateSessionMetadata}
                 style={rowStyle}
               >
@@ -490,7 +507,7 @@ export function createRecordedSessionLibrary(
               <Button
                 id={metadataControls.ids.discard}
                 label="Discard name"
-                commandId="library.metadata.discard"
+                commandId={cmd("library.metadata.discard")}
                 disabled={metadataBusy || !draft}
                 style={rowStyle}
               >
@@ -501,7 +518,7 @@ export function createRecordedSessionLibrary(
               <Button
                 id={metadataControls.ids.rebase}
                 label="Use current revision"
-                commandId="library.metadata.rebase"
+                commandId={cmd("library.metadata.rebase")}
                 disabled={blocked}
                 style={rowStyle}
               >
@@ -512,7 +529,7 @@ export function createRecordedSessionLibrary(
               <Button
                 id={metadataControls.ids.pin}
                 label={row.metadata.pinned ? "Unpin session" : "Pin session"}
-                commandId="library.metadata.pin"
+                commandId={cmd("library.metadata.pin")}
                 disabled={blocked || !peer?.updateSessionMetadata}
                 style={rowStyle}
               >
@@ -521,7 +538,7 @@ export function createRecordedSessionLibrary(
               <Button
                 id={metadataControls.ids.archive}
                 label={row.metadata.archived ? "Restore session" : "Archive session"}
-                commandId="library.metadata.archive"
+                commandId={cmd("library.metadata.archive")}
                 disabled={blocked || !peer?.updateSessionMetadata}
                 style={rowStyle}
               >
@@ -531,7 +548,7 @@ export function createRecordedSessionLibrary(
             <Button
               id={metadataControls.ids.reload}
               label="Read back details"
-              commandId="library.metadata.reload"
+              commandId={cmd("library.metadata.reload")}
               disabled={metadataBusy || !available() || !peer?.getSessionMetadata}
               style={rowStyle}
             >
@@ -545,10 +562,10 @@ export function createRecordedSessionLibrary(
             <Text text="Archive does not delete; pin does not change retention." style={rowStyle} />
             <Text text={displayLine(status, columns).text} style={rowStyle} />
             <Stack direction="row" gap={1} style={rowStyle}>
-              <Button label="Back to library" commandId="library.metadata.back" style={rowStyle}>
+              <Button label="Back to library" commandId={cmd("library.metadata.back")} style={rowStyle}>
                 Back to library
               </Button>
-              <Button label="Close" commandId="library.close" style={rowStyle}>
+              <Button label="Close" commandId={cmd("library.close")} style={rowStyle}>
                 Close
               </Button>
             </Stack>
@@ -644,14 +661,14 @@ export function createRecordedSessionLibrary(
               text="Resize to 60×18 to browse; page, filter and selection are kept."
               style={rowStyle}
             />
-            <Button label="Close" commandId="library.close" style={rowStyle}>
+            <Button label="Close" commandId={cmd("library.close")} style={rowStyle}>
               Close
             </Button>
           </Stack>,
         );
       }
       const readButton = (
-        <Button id={entryId} label="Read messages" commandId="library.messages" style={rowStyle}>
+        <Button id={entryId} label="Read messages" commandId={cmd("library.messages")} style={rowStyle}>
           Read messages
         </Button>
       );
@@ -659,7 +676,7 @@ export function createRecordedSessionLibrary(
         <Button
           id={admissionEntryId}
           label="Choose saved admission"
-          commandId="library.admissions"
+          commandId={cmd("library.admissions")}
           style={rowStyle}
         >
           {columns < 60 ? "Choose admission" : "Choose saved admission"}
@@ -669,7 +686,7 @@ export function createRecordedSessionLibrary(
         <Button
           id={searchEntryId}
           label="Search saved messages"
-          commandId="library.message-search"
+          commandId={cmd("library.message-search")}
           style={rowStyle}
           disabled={disposed || closed || !context.connected}
         >
@@ -680,7 +697,7 @@ export function createRecordedSessionLibrary(
         <Button
           id={filtersEntryId}
           label="Filter recorded sessions"
-          commandId="library.session-filters"
+          commandId={cmd("library.session-filters")}
           style={rowStyle}
           disabled={disposed || closed || !context.connected}
         >
@@ -724,7 +741,7 @@ export function createRecordedSessionLibrary(
                       ? "Profile: current"
                       : "Profile: saved"
                 }
-                commandId="library.query.profile"
+                commandId={cmd("library.query.profile")}
                 disabled={!available() || loading}
                 style={rowStyle}
               >
@@ -738,7 +755,7 @@ export function createRecordedSessionLibrary(
             const stateButton = (
               <Button
                 label={`State: ${query.recovery === null ? "all" : query.recovery === "outcome-unknown" ? "unknown" : query.recovery}`}
-                commandId="library.query.recovery"
+                commandId={cmd("library.query.recovery")}
                 disabled={!available() || loading}
                 style={rowStyle}
               >{`State: ${query.recovery === null ? "all" : query.recovery === "outcome-unknown" ? "unknown" : query.recovery}`}</Button>
@@ -746,7 +763,7 @@ export function createRecordedSessionLibrary(
             const viewButton = (
               <Button
                 label={`View: ${query.view}`}
-                commandId="library.query.view"
+                commandId={cmd("library.query.view")}
                 disabled={!available() || loading}
                 style={rowStyle}
               >{`View: ${query.view}`}</Button>
@@ -754,7 +771,7 @@ export function createRecordedSessionLibrary(
             const pinnedButton = (
               <Button
                 label={query.pinnedOnly ? "Pinned: only" : "Pinned: any"}
-                commandId="library.query.pinned"
+                commandId={cmd("library.query.pinned")}
                 disabled={!available() || loading}
                 style={rowStyle}
               >
@@ -764,7 +781,7 @@ export function createRecordedSessionLibrary(
             const orderButton = (
               <Button
                 label={`Order: ${query.order}`}
-                commandId="library.query.order"
+                commandId={cmd("library.query.order")}
                 disabled={!available() || loading}
                 style={rowStyle}
               >{`Order: ${query.order}`}</Button>
@@ -797,7 +814,7 @@ export function createRecordedSessionLibrary(
               <Stack direction="row" gap={1} style={rowStyle}>
                 <Button
                   label="Refresh"
-                  commandId="library.refresh"
+                  commandId={cmd("library.refresh")}
                   disabled={!available() || loading}
                   style={rowStyle}
                 >
@@ -806,7 +823,7 @@ export function createRecordedSessionLibrary(
                 <Button
                   style={rowStyle}
                   label="Previous"
-                  commandId="library.previous"
+                  commandId={cmd("library.previous")}
                   disabled={!available() || loading || previous.length === 0}
                 >
                   Previous
@@ -814,19 +831,19 @@ export function createRecordedSessionLibrary(
                 <Button
                   style={rowStyle}
                   label="Next"
-                  commandId="library.next"
+                  commandId={cmd("library.next")}
                   disabled={!available() || loading || !page?.nextCursor}
                 >
                   Next
                 </Button>
               </Stack>
               <Stack direction="row" gap={1} style={rowStyle}>
-                <Button label="Close" commandId="library.close" style={rowStyle}>
+                <Button label="Close" commandId={cmd("library.close")} style={rowStyle}>
                   Close
                 </Button>
                 <Button
                   label="Select sessions"
-                  commandId="library.bulk"
+                  commandId={cmd("library.bulk")}
                   disabled={
                     !available() ||
                     loading ||
@@ -844,7 +861,7 @@ export function createRecordedSessionLibrary(
             <Stack direction="row" gap={compact ? 0 : 1}>
               <Button
                 label="Refresh"
-                commandId="library.refresh"
+                commandId={cmd("library.refresh")}
                 disabled={!available() || loading}
                 style={rowStyle}
               >
@@ -853,7 +870,7 @@ export function createRecordedSessionLibrary(
               <Button
                 style={rowStyle}
                 label="Previous"
-                commandId="library.previous"
+                commandId={cmd("library.previous")}
                 disabled={!available() || loading || previous.length === 0}
               >
                 Previous
@@ -861,17 +878,17 @@ export function createRecordedSessionLibrary(
               <Button
                 style={rowStyle}
                 label="Next"
-                commandId="library.next"
+                commandId={cmd("library.next")}
                 disabled={!available() || loading || !page?.nextCursor}
               >
                 Next
               </Button>
-              <Button label="Close" commandId="library.close" style={rowStyle}>
+              <Button label="Close" commandId={cmd("library.close")} style={rowStyle}>
                 Close
               </Button>
               <Button
                 label="Select sessions"
-                commandId="library.bulk"
+                commandId={cmd("library.bulk")}
                 disabled={
                   !available() ||
                   loading ||
@@ -921,7 +938,7 @@ export function createRecordedSessionLibrary(
                 <Button
                   style={rowStyle}
                   label="Preview saved reply"
-                  commandId="library.preview"
+                  commandId={cmd("library.preview")}
                   disabled={recordedReply?.kind === "pending"}
                 >
                   Preview saved reply
@@ -930,7 +947,7 @@ export function createRecordedSessionLibrary(
                   id={detailsId}
                   style={rowStyle}
                   label="Session details"
-                  commandId="library.details"
+                  commandId={cmd("library.details")}
                   disabled={!peer?.getSessionMetadata || !peer?.updateSessionMetadata}
                 >
                   Session details
@@ -1050,7 +1067,7 @@ export function createRecordedSessionLibrary(
                 items={visible().map(({ id, row }) => ({
                   id,
                   label: titleLabel(row),
-                  commandId: "library.select",
+                  commandId: cmd("library.select"),
                 }))}
                 style={{
                   layout: { height: { kind: "cells", value: maxVisibleItems }, padding: 0 },

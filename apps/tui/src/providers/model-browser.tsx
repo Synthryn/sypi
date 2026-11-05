@@ -124,6 +124,12 @@ export function createModelBrowser(
   const configuredSearch = new TextInputController({ maxLength: 128 });
   let lastConfiguredQuery = configuredSearch.snapshot.value;
   let controlIds = allocateControlIds();
+  // Controls of replaced contexts: an activation that arrives from one is refused.
+  const retiredControlIds = new Set<string>();
+  function replaceControlIds(): void {
+    for (const id of Object.values(controlIds)) retiredControlIds.add(id);
+    controlIds = allocateControlIds();
+  }
   const selection = new ListController({
     items: [],
     activeId: null,
@@ -201,7 +207,7 @@ export function createModelBrowser(
     if (sameModelBrowserContext(identity, next)) return;
     identity = { ...next };
     // Retained input must not acquire the replacement context's authority.
-    controlIds = allocateControlIds();
+    replaceControlIds();
     revision++;
     bindings = [];
     configuredSearch.setValue("");
@@ -412,7 +418,7 @@ export function createModelBrowser(
     reconcile();
     if (!closed || !identity.open || !identity.connected) return;
     closed = false;
-    controlIds = allocateControlIds();
+    replaceControlIds();
     revision++;
     busy = false;
     bindings = [];
@@ -487,9 +493,22 @@ export function createModelBrowser(
     "selection.first",
     "selection.last",
   ];
+  // A new context or row set re-registers every action, so a handler kept for the previous one is
+  // refused; an activation from a control of a replaced context never reaches the current one.
+  const ownedGeneration = () => `${revision}.${rowRevision}`;
   const own = (content: ReactNode) => (
     <OwnActions
+<<<<<<< ours
       resolve={(commandId) => (Object.hasOwn(actions, commandId) ? actions[commandId] : undefined)}
+=======
+      resolve={(commandId) => {
+        const action = Object.hasOwn(actions, commandId) ? actions[commandId] : undefined;
+        return (
+          action &&
+          ((context) => (retiredControlIds.has(context.nodeId) ? undefined : action(context)))
+        );
+      }}
+>>>>>>> theirs
     >
       {content}
     </OwnActions>
@@ -697,9 +716,52 @@ export function createModelBrowser(
         <>
           {SELECTION_COMMANDS.map((command) => (
             <OwnedAction
+<<<<<<< ours
               key={command}
               commandId={command}
               onAction={(action) => actions[command]?.(action)}
+=======
+              key={`${ownedGeneration()}:${command}`}
+              commandId={command}
+              onAction={(action) => actions[command]?.(action)}
+            />
+          ))}
+        <Dialog
+          id={controlIds.dialog}
+          label="Model destinations"
+          title="Model destinations"
+          open={identity.open && !closed}
+          columns={columns}
+          style={{ layout: { padding: 0, gap: 0 } }}
+          partStyles={{ close: { style: controlStyle } }}
+          dismissible
+          closeCommandId="models.close"
+          closeLabel="Close"
+          closeId={controlIds.close}
+          invokerId={invokerId}
+        >
+          <Stack direction="column" gap={0}>
+            {renderTaskControls?.(columns)}
+            {login ? (
+              <Button
+                id={controlIds.login}
+                label="Provider login"
+                commandId="models.login"
+                disabled={!enabled}
+                style={controlStyle}
+              />
+            ) : null}
+            <RichText
+              columns={columns}
+              wrap
+              gap={0}
+              blocks={[
+                {
+                  kind: "paragraph",
+                  text: identity.connected ? status : "Disconnected · Refresh required",
+                },
+              ]}
+>>>>>>> theirs
             />
           ))}
           <Dialog

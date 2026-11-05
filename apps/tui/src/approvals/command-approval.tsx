@@ -3,7 +3,12 @@
 import { Fragment, type ReactNode } from "react";
 import type { UIActionContext } from "sytui";
 import { createReactView } from "../presentation/react-bridge.tsx";
-import { OwnedAction, commandSegment, type ViewAction } from "../presentation/owned-actions.tsx";
+import {
+  OwnedAction,
+  boundCommand,
+  commandSegment,
+  type ViewAction,
+} from "../presentation/owned-actions.tsx";
 import { createActionBinding, cx, type ButtonProps } from "sytui/ui";
 import {
   AppShell,
@@ -373,10 +378,13 @@ export function createCommandApprovalView(
       const denyNodeId = approval ? decisionButtonIds?.deny : undefined;
       handlers.clear();
       handlers.set("command-approval.scroll", scroll);
+      // A replaced approval changes these ids, so a late dispatch of the old ones is refused.
+      const approveCommand = boundCommand("command-approval.approve", approvalGeneration);
+      const denyCommand = boundCommand("command-approval.deny", approvalGeneration);
       if (target && currentApprovalKey && approveNodeId && denyNodeId) {
         const captured = { key: currentApprovalKey, generation: approvalGeneration, target };
-        handlers.set("command-approval.approve", () => decide("approve", captured));
-        handlers.set("command-approval.deny", () => decide("deny", captured));
+        handlers.set(approveCommand, () => decide("approve", captured));
+        handlers.set(denyCommand, () => decide("deny", captured));
       }
 
       if (modeNodeIdsGeneration !== modeGeneration) {
@@ -761,7 +769,7 @@ export function createCommandApprovalView(
             <Button
               id={approveNodeId}
               label="Approve this exact command"
-              commandId="command-approval.approve"
+              commandId={approveCommand}
               disabled={decisionPending || !action || action.truncated}
               variant="primary"
               {...ONE_ROW_BUTTON}
@@ -771,7 +779,7 @@ export function createCommandApprovalView(
             <Button
               id={denyNodeId}
               label="Deny this exact command"
-              commandId="command-approval.deny"
+              commandId={denyCommand}
               disabled={decisionPending}
               variant="danger"
               {...ONE_ROW_BUTTON}
