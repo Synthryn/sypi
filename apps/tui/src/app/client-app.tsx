@@ -22,7 +22,7 @@ import {
 } from "@sytui/react";
 import { type EmbeddableView, type ReactViewComponent } from "../presentation/react-bridge.tsx";
 import { ActionFreshnessContext } from "../presentation/action-freshness.ts";
-import { OwnedAction } from "../presentation/owned-actions.tsx";
+import { boundCommand, OwnedAction } from "../presentation/owned-actions.tsx";
 import { WorkspaceToolbar } from "./workspace-toolbar.tsx";
 import { WorkspaceTopBar, topBarPlan } from "./workspace-topbar.tsx";
 import { WorkspaceFooter, footerHeight, type WorkspaceFooterLayout } from "./workspace-footer.tsx";
@@ -62,7 +62,7 @@ import type { McpContextHistory } from "../mcp/context-view.tsx";
 import { mcpPromptCommandHold, type McpPromptMappingsState } from "../mcp/prompt-command.ts";
 import { createPluginsPage, type PluginsPage } from "../plugins/plugins-page.tsx";
 import type { HostedIndexClient } from "../../../../packages/runtime/src/plugins/index/client.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PluginContributionClient } from "../../../../packages/client/src/plugin-client.ts";
 import type { PublicResult } from "../../../../packages/protocol/src/public-session-contract.ts";
 import {
@@ -802,6 +802,11 @@ function historyKey(identity: RuntimeClientSnapshot["projection"]["identity"]): 
   return JSON.stringify([identity.runtimeId, identity.historyId, identity.sessionId]);
 }
 
+/** The rail key becomes part of a command id, which only admits a short run of plain characters. */
+function railKey(identity: RuntimeClientSnapshot["projection"]["identity"]): string {
+  return createHash("sha256").update(historyKey(identity)).digest("hex").slice(0, 32);
+}
+
 function destinationForProfile(
   destination: PrivateNextDestination | undefined,
   profileId: string,
@@ -1017,7 +1022,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         const read = await pageCatalog(DEFAULT_SESSION_CATALOG_QUERY, cursor);
         for (const row of read.sessions)
           rows.push({
-            key: historyKey(row.identity),
+            key: railKey(row.identity),
             title: row.metadata.title ?? row.identity.sessionId,
             pinned: row.metadata.pinned,
             identity: row.identity,
@@ -1051,7 +1056,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 readSessionRail();
               const current = sessionRail?.owner === sessionRailOwner() ? sessionRail : undefined;
               if (!current?.loaded) return undefined;
-              const selected = historyKey(runtimeSnapshot.projection.identity);
+              const selected = railKey(runtimeSnapshot.projection.identity);
               return current.rows.map(({ key, title, pinned }) => ({
                 key,
                 title,
@@ -1969,16 +1974,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       <OwnedAction
         key={`${selector.dialogId}:${commandId}`}
         commandId={commandId}
-        onAction={() => runSelectorAction(selector, commandId)}
+        onAction={(context) => runSelectorAction(selector, commandId, context)}
       />
     ));
   }
   function runSelectorAction(
     selector: NonNullable<typeof savedUsageSelector>,
     commandId: (typeof SELECTOR_COMMANDS)[number],
+    context: UIActionContext,
   ): void {
     if (commandId === "savedUsage.select.close") detachSavedUsage();
     else if (commandId === "savedUsage.select.open") {
+      // Moving the selection reallocates the Open control, so an activation from before is stale.
+      if (context.nodeId !== selector.openId) return;
       const selected = selector.entries[selector.index];
       if (selected && !selector.pending) openSavedUsage(selected);
     } else if (selector.entries.length) {
@@ -3894,6 +3902,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     };
     const usageEntryContext = savedUsageContextKey();
     const usageEntryGeneration = savedUsageGeneration;
+    const usageCommandId = boundCommand("workspace.saved-usage", usageEntryGeneration);
     const usageAction = (): void => {
       if (
         usageEntryGeneration === savedUsageGeneration &&
@@ -3920,12 +3929,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         : region === "navigation"
           ? { "workspace.global-search": searchAction, "workspace.inspect": inspectAction }
           : region === "priority"
-            ? { "workspace.stop": stopAction, "workspace.saved-usage": usageAction }
+            ? { "workspace.stop": stopAction, [usageCommandId]: usageAction }
             : {
                 "workspace.global-search": searchAction,
                 "workspace.inspect": inspectAction,
                 "workspace.stop": stopAction,
-                "workspace.saved-usage": usageAction,
+                [usageCommandId]: usageAction,
               };
     const stopBinding = createActionBinding({
       commandId: "workspace.stop",
@@ -4196,6 +4205,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const savedUsageControl = showToolbarUsage
       ? {
           label: savedUsageLabel,
+          commandId: usageCommandId,
           disabled:
             !savedUsageAvailable() ||
             !options.profilePeer.getSessionUsage ||

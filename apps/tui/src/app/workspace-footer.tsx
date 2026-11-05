@@ -38,7 +38,12 @@ export interface WorkspaceFooterLayout {
     readonly approvals: boolean;
     readonly next: boolean;
   };
-  readonly usage: { readonly label: string; readonly disabled: boolean } | null;
+  readonly usage: {
+    readonly label: string;
+    readonly disabled: boolean;
+    /** Bound to the saved-usage generation, so an opener from before a Close is refused. */
+    readonly commandId: string;
+  } | null;
   /** `Context 36%`, or the whole readback when the ratio is unknown; absent when hidden. */
   readonly context: string | undefined;
   /** The original-outputs control. */
@@ -137,7 +142,7 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
       <Button
         id={view.ids.savedUsage}
         label={view.usage.label}
-        commandId="workspace.saved-usage"
+        commandId={view.usage.commandId}
         disabled={view.usage.disabled}
         {...control(false)}
       >

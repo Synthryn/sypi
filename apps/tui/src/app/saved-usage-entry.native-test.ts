@@ -872,7 +872,15 @@ function fixture(
             assert.ok(nativeOpener);
             const beforeRequests = catalogRequests.length;
             const result = handler(input);
-            void nativeOpener.handler(nativeOpener.input);
+            // The root refuses the retired opener; any other failure stays unhandled.
+            void Promise.resolve(nativeOpener.handler(nativeOpener.input)).catch(
+              (error: unknown) => {
+                if (
+                  !(error instanceof Error && Reflect.get(error, "code") === "react-adapter-disposed")
+                )
+                  throw error;
+              },
+            );
             assert.equal(
               catalogRequests.length,
               beforeRequests,

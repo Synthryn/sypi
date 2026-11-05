@@ -388,7 +388,7 @@ export function createOnboarding(options: {
             </Stack>
             <Stepper steps={STEPS} current={stepNumber} />
             <Text
-              className="fg-muted caps px-1"
+              className="fg-muted px-1"
               text={`STEP ${stepNumber + 1} OF 7 · ${(STEPS[stepNumber]?.label ?? "").toUpperCase()}`}
             />
             <Text

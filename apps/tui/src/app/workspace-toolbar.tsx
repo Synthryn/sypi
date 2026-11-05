@@ -55,7 +55,12 @@ export interface WorkspaceToolbarView {
   readonly searchDisabled: boolean;
   readonly stopDisabled: boolean;
   readonly stopUnknown: boolean;
-  readonly usage: { readonly label: string; readonly disabled: boolean } | null;
+  readonly usage: {
+    readonly label: string;
+    readonly disabled: boolean;
+    /** Bound to the saved-usage generation, so an opener from before a Close is refused. */
+    readonly commandId: string;
+  } | null;
   readonly contextUsage: string;
   /** The original-outputs control. */
   readonly originals: EmbeddableView | null;
@@ -224,7 +229,7 @@ export function WorkspaceToolbar({ view }: { view: WorkspaceToolbarView }): Reac
       <Button
         id={view.ids.savedUsage}
         label={view.usage.label}
-        commandId="workspace.saved-usage"
+        commandId={view.usage.commandId}
         disabled={view.usage.disabled}
         {...buttonProps(false)}
       >
