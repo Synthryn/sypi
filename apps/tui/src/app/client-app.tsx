@@ -11,15 +11,20 @@ import {
   type DestinationSource,
   type WorkspaceContent,
 } from "./workspace-content.tsx";
-import { Button, Dialog, RichText, Stack, Text, useAction } from "@sytui/react";
 import {
-  createReactView,
-  type EmbeddableView,
-  type ReactViewComponent,
-} from "../presentation/react-bridge.tsx";
+  Button,
+  Dialog,
+  RichText,
+  Stack,
+  Text,
+  useRenderContext,
+  type UIActionHandler,
+} from "@sytui/react";
+import { type EmbeddableView, type ReactViewComponent } from "../presentation/react-bridge.tsx";
 import { ActionFreshnessContext } from "../presentation/action-freshness.ts";
+import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { WorkspaceToolbar } from "./workspace-toolbar.tsx";
-import { createElement as reactElement, type ReactNode } from "react";
+import { createElement as reactElement, useLayoutEffect, type ReactNode } from "react";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 import { compileKeymap, type UIActionContext, type UIViewport } from "sytui";
 import { createStateSource } from "../presentation/state-source.ts";
@@ -91,12 +96,7 @@ import {
   type WorkspacePresentationFrame,
   type WorkspaceView,
 } from "../presentation/select.ts";
-import { APPEARANCE_COLOR_ROLES } from "../../../../packages/runtime/src/profiles/appearance-settings.ts";
-import {
-  FULL_PALETTE,
-  NAMED_APPEARANCE_PRESETS,
-  paletteForAppearance,
-} from "../presentation/full.tsx";
+import { FULL_PALETTE, paletteForAppearance } from "../presentation/full.tsx";
 import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
@@ -224,18 +224,6 @@ export interface ClientWorkspaceOptions extends WorkspaceUiOptions {
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-/** Owns one command for exactly as long as it is mounted, so a late dispatch is refused. */
-function MountedAction({
-  commandId,
-  handler,
-}: {
-  readonly commandId: string;
-  readonly handler: (context?: UIActionContext) => void | Promise<void>;
-}): null {
-  useAction(commandId, (context) => handler(context));
-  return null;
 }
 
 const freshnessProviders = new WeakMap<EmbeddableView, EmbeddableView>();
@@ -854,7 +842,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       modelBrowser ||
       mcpSettingsOpen ||
       pluginsPage ||
-      profileDialogOpen ||
+      profileDialogOpen() ||
       results.isOpen() ||
       originals?.isOpen() ||
       contextView.isOpen()
@@ -1234,10 +1222,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let mcpSettingsGeneration = 0;
   let mcpSettingsIdentity = "";
   let unsubscribeMcpSettings: (() => void) | undefined;
-  let mcpSettingsOrigins: readonly Readonly<{ commandId: string; nodeId: string }>[] = [];
   let mcpUnavailableDialogId = "";
-  let mcpUnavailableCloseId = "";
-  const mcpSettingsActions = new Map<string, (input?: UIActionContext) => void>();
   let pluginsPage: PluginsPage | undefined;
   let unsubscribePlugins: (() => void) | undefined;
   let pluginsIdentity = "";
@@ -1330,7 +1315,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             }),
           );
           portableSubscriptions = portableViews.map((instance) => {
-            guardedView(instance.source, () => portableViews.includes(instance) && portableVisible());
+            guardedView(
+              instance.source,
+              () => portableViews.includes(instance) && portableVisible(),
+            );
             return instance.source.subscribe(invalidate);
           });
           // Session snapshots project retained plugin content through the generic transcript.
@@ -1358,25 +1346,30 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   function portableVisible(): boolean {
-    return view === "session" && !globalSearch?.isOpen() && !pluginsPage && !approval && !commandApproval;
+    return (
+      view === "session" && !globalSearch?.isOpen() && !pluginsPage && !approval && !commandApproval
+    );
   }
 
-  function scrollPortable(input?: UIActionContext): void {
-    if (
-      !input ||
-      input.nodeId !== portableScrollId ||
-      (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
-      !portableVisible() ||
-      !portableViews.length
-    )
-      return;
+  function scrollPortable(input: UIActionContext): void {
+    if (!portableVisible() || !portableViews.length) return;
     const key = input.key?.toLowerCase();
     portableOffset = Math.max(
       0,
-      portableOffset + (key === "arrowup" ? -1 : key === "pageup" ? -10 : key === "pagedown" ? 10 : 1),
+      portableOffset +
+        (key === "arrowup" ? -1 : key === "pageup" ? -10 : key === "pagedown" ? 10 : 1),
     );
     invalidate();
   }
+  /** Owns the plugin band's scroll command while the band is on screen. */
+  const portableScrollOwner = guardedView(
+    {
+      Component: () => (
+        <OwnedAction commandId="workspace.plugin-scroll" onAction={scrollPortable} />
+      ),
+    },
+    () => portableVisible() && portableViews.length > 0,
+  );
 
   let layoutRestored = false;
   /** A selected plugin layout that keeps the session in place instead of replacing it. */
@@ -1403,7 +1396,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     | undefined;
   let unsubscribeAdmissionPreview: (() => void) | undefined;
   let admissionPreviewGeneration = 0;
-  let profileDialogOpen = false;
+  function profileDialogOpen(): boolean {
+    return editorCreated && editorLive && editor.dialogOpen();
+  }
   let profileContentVisible = false;
   let mainActionGeneration = 0;
   let mainActionScope = "";
@@ -1607,7 +1602,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       !mcpSettingsOpen &&
       !admissionPreview &&
       !globalSearch?.isOpen() &&
-      !profileDialogOpen &&
+      !profileDialogOpen() &&
       !approval &&
       !commandApproval
     );
@@ -1671,103 +1666,99 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const selected = selector.entries[selector.index];
     const style = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
     return (
-      <>
+      <ActionFreshnessContext.Provider value={{ isFresh: () => selectorFresh(selector) }}>
         {selectorActions(selector)}
-      <Dialog
-        id={selector.dialogId}
-        label="Select saved request"
-        open
-        columns={columns}
-        invokerId={savedUsageInvokerId}
-        dismissible
-        closeOnEscape
-        closeOnOutsideClick={false}
-        closeCommandId="savedUsage.select.close"
-        close={null}
-        className="col gap-0 p-1 bg-surface"
-      >
-        {renderMcpTaskControls(columns - 2)}
-        <RichText
-          columns={Math.max(1, columns - 4)}
-          wrap
-          gap={0}
-          blocks={[
-            { kind: "paragraph", text: selected?.label ?? "No saved request selected." },
-            ...(selected?.saved
-              ? [
-                  {
-                    kind: "paragraph" as const,
-                    text: `Journal recovery: ${selected.saved.recovery}. Saved view: ${selected.saved.viewStatus ?? "unavailable"}. Admission sequence: ${selected.saved.admissionSequence}.`,
-                  },
-                ]
-              : []),
-            ...(selector.catalogStatus
-              ? [{ kind: "paragraph" as const, text: selector.catalogStatus }]
-              : []),
-          ]}
-        />
-        <Text
-          text={`Request ${selected ? selector.index + 1 : 0} of ${selector.entries.length}${selector.paged ? " on this page" : ""}. Opening does not read receipts.`}
-        />
-        <Stack direction="row" gap={1}>
-          <Button
-            id={selector.previousId}
-            label="Previous"
-            commandId="savedUsage.select.previous"
-            disabled={
-              selector.paged
-                ? selector.pending || (selector.index === 0 && !selector.page?.previous.length)
-                : selector.entries.length < 2
-            }
-            style={style}
-          >
-            Previous
-          </Button>
-          <Button
-            id={selector.nextId}
-            label="Next"
-            commandId="savedUsage.select.next"
-            disabled={
-              selector.paged
-                ? selector.pending ||
-                  (selector.index >= selector.entries.length - 1 && !selector.page?.nextCursor)
-                : selector.entries.length < 2
-            }
-            style={style}
-          >
-            Next
-          </Button>
-        </Stack>
-        <Stack direction="row" gap={1}>
-          <Button
-            id={selector.openId}
-            label="Open request"
-            commandId="savedUsage.select.open"
-            disabled={!selected || selector.pending}
-            style={style}
-          >
-            Open request
-          </Button>
-          <Button
-            id={selector.closeId}
-            label="Close"
-            commandId="savedUsage.select.close"
-            style={style}
-          >
-            Close
-          </Button>
-        </Stack>
-      </Dialog>
-      </>
+        <Dialog
+          id={selector.dialogId}
+          label="Select saved request"
+          open
+          columns={columns}
+          invokerId={savedUsageInvokerId}
+          dismissible
+          closeOnEscape
+          closeOnOutsideClick={false}
+          closeCommandId="savedUsage.select.close"
+          close={null}
+          className="col gap-0 p-1 bg-surface"
+        >
+          {renderMcpTaskControls(columns - 2)}
+          <RichText
+            columns={Math.max(1, columns - 4)}
+            wrap
+            gap={0}
+            blocks={[
+              { kind: "paragraph", text: selected?.label ?? "No saved request selected." },
+              ...(selected?.saved
+                ? [
+                    {
+                      kind: "paragraph" as const,
+                      text: `Journal recovery: ${selected.saved.recovery}. Saved view: ${selected.saved.viewStatus ?? "unavailable"}. Admission sequence: ${selected.saved.admissionSequence}.`,
+                    },
+                  ]
+                : []),
+              ...(selector.catalogStatus
+                ? [{ kind: "paragraph" as const, text: selector.catalogStatus }]
+                : []),
+            ]}
+          />
+          <Text
+            text={`Request ${selected ? selector.index + 1 : 0} of ${selector.entries.length}${selector.paged ? " on this page" : ""}. Opening does not read receipts.`}
+          />
+          <Stack direction="row" gap={1}>
+            <Button
+              id={selector.previousId}
+              label="Previous"
+              commandId="savedUsage.select.previous"
+              disabled={
+                selector.paged
+                  ? selector.pending || (selector.index === 0 && !selector.page?.previous.length)
+                  : selector.entries.length < 2
+              }
+              style={style}
+            >
+              Previous
+            </Button>
+            <Button
+              id={selector.nextId}
+              label="Next"
+              commandId="savedUsage.select.next"
+              disabled={
+                selector.paged
+                  ? selector.pending ||
+                    (selector.index >= selector.entries.length - 1 && !selector.page?.nextCursor)
+                  : selector.entries.length < 2
+              }
+              style={style}
+            >
+              Next
+            </Button>
+          </Stack>
+          <Stack direction="row" gap={1}>
+            <Button
+              id={selector.openId}
+              label="Open request"
+              commandId="savedUsage.select.open"
+              disabled={!selected || selector.pending}
+              style={style}
+            >
+              Open request
+            </Button>
+            <Button
+              id={selector.closeId}
+              label="Close"
+              commandId="savedUsage.select.close"
+              style={style}
+            >
+              Close
+            </Button>
+          </Stack>
+        </Dialog>
+      </ActionFreshnessContext.Provider>
     );
   }
-  function showSavedUsage(input?: UIActionContext): void {
+  function showSavedUsage(): void {
     updateSavedUsageContext();
     if (
-      !input ||
-      input.commandId !== "workspace.saved-usage" ||
-      input.nodeId !== savedUsageInvokerId ||
-      (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
       !options.profilePeer.getSessionUsage ||
       (!savedUsageEntries.length &&
         !options.profilePeer.getSavedSessionRequests &&
@@ -1824,48 +1815,24 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "savedUsage.select.open",
     "savedUsage.select.close",
   ] as const;
-  function selectorNodeId(
-    selector: NonNullable<typeof savedUsageSelector>,
-    commandId: (typeof SELECTOR_COMMANDS)[number],
-  ): string {
-    return commandId === "savedUsage.select.previous"
-      ? selector.previousId
-      : commandId === "savedUsage.select.next"
-        ? selector.nextId
-        : commandId === "savedUsage.select.open"
-          ? selector.openId
-          : selector.closeId;
+  function selectorFresh(selector: NonNullable<typeof savedUsageSelector>): boolean {
+    updateSavedUsageContext();
+    return savedUsageSelector === selector && savedUsageAvailable();
   }
   /** The selector's controls own these commands for as long as the selector is mounted. */
   function selectorActions(selector: NonNullable<typeof savedUsageSelector>): ReactNode {
     return SELECTOR_COMMANDS.map((commandId) => (
-      <MountedAction
+      <OwnedAction
         key={`${selector.dialogId}:${commandId}`}
         commandId={commandId}
-        handler={(context) => runSelectorAction(selector, commandId, context)}
+        onAction={() => runSelectorAction(selector, commandId)}
       />
     ));
   }
   function runSelectorAction(
     selector: NonNullable<typeof savedUsageSelector>,
     commandId: (typeof SELECTOR_COMMANDS)[number],
-    context?: UIActionContext,
   ): void {
-    updateSavedUsageContext();
-    if (
-      !context ||
-      context.commandId !== commandId ||
-      savedUsageSelector !== selector ||
-      !savedUsageAvailable() ||
-      (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
-      (context.nodeId !== selectorNodeId(selector, commandId) &&
-        !(
-          commandId === "savedUsage.select.close" &&
-          context.inputRoute === "keyboard" &&
-          context.nodeId === selector.dialogId
-        ))
-    )
-      return;
     if (commandId === "savedUsage.select.close") detachSavedUsage();
     else if (commandId === "savedUsage.select.open") {
       const selected = selector.entries[selector.index];
@@ -1877,7 +1844,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         if (selector.pending) return;
         if (next >= 0 && next < selector.entries.length) selector.index = next;
         else {
-          const cursor = direction === 1 ? selector.page?.nextCursor : selector.page?.previous.at(-1);
+          const cursor =
+            direction === 1 ? selector.page?.nextCursor : selector.page?.previous.at(-1);
           const read = options.profilePeer.pageSavedSessionRequests;
           if (!cursor || !read) return;
           trackSavedUsageRead(
@@ -2150,7 +2118,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     return mcpSettingsOpen && view === "session" && !disposed && !globalSearch?.isOpen();
   }
 
-  function renderMcpTaskControls(columns: number): UIElement {
+  function renderMcpTaskControls(columns: number): ReactNode {
     return (
       <Stack direction="row" gap={1}>
         <Button
@@ -2342,13 +2310,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const columns = (viewport ?? context.viewport).columns;
     return (
       <>
-        <MountedAction
+        <OwnedAction
           commandId="mcp.close"
-          handler={(input) => {
+          onAction={() => {
             if (
-              !input ||
-              input.commandId !== "mcp.close" ||
-              (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
               !mcpSettingsVisible() ||
               mcpSettingsIdentity !== JSON.stringify(mcpSettingsContext())
             )
@@ -3028,42 +2993,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     return profileHostVisible() && !profileDialogOpen && !approval && !commandApproval;
   }
 
-  function refreshSkillsActions(): void {
+  /** The editor owns its actions; the host only tells it whether its skills controls may act. */
+  function syncSkillsVisibility(): void {
     if (!editorCreated) return;
-    const instance = editor;
-    const mainGeneration = mainActionGeneration;
-    const identity = JSON.stringify([
-      runtimeSnapshot.profile.id,
-      runtimeSnapshot.projection.identity,
-    ]);
-    instance.setSkillsVisible(skillsEditorVisible(), identity);
-    const previewGeneration = instance.previewGeneration();
-    for (const [commandId, childAction] of Object.entries(instance.actions)) {
-      const action = (context?: UIActionContext) => {
-        if (
-          !context ||
-          context.commandId !== commandId ||
-          (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
-          actions[commandId] !== action ||
-          instance !== editor ||
-          mainGeneration !== mainActionGeneration ||
-          (commandId.startsWith("profile.instructions.preview") &&
-            previewGeneration !== instance.previewGeneration()) ||
-          !profileHostVisible() ||
-          !retainedWorkspaceNodeIds.has(context.nodeId) ||
-          (commandId.startsWith("profile.") &&
-            !commandId.startsWith("profile.settings.") &&
-            !commandId.startsWith("profile.grants.") &&
-            !currentProfileInput(instance, commandId, context)) ||
-          identity !==
-            JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity])
-        )
-          return;
-        // Pending child requests must not hold settings Close or current-task Stop.
-        void childAction(context);
-      };
-      actions[commandId] = action;
-    }
+    editor.setSkillsVisible(
+      skillsEditorVisible(),
+      JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity]),
+    );
   }
 
   function invalidate(): void {
@@ -3090,12 +3026,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     reconcileAdmissionPreview();
     recordedLibrary?.updateContext(recordedLibraryContext(), options.profilePeer);
     globalSearch?.updateContext();
-    // Settings wrappers are rebuilt by the render this invalidation schedules. Replacing them here would
-    // strand a keyboard dispatch resolved against the still-published scene (Close in Model destinations).
-    refreshRecordedLibraryActions();
-    refreshModelBrowserActions();
-    refreshMcpSettingsActions();
-    refreshAdmissionPreviewActions();
     if (!refreshingCommandView) refreshCommandApprovalView();
     appSource.updateState((revision) => revision + 1);
   }
@@ -3126,7 +3056,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       },
       (snapshot) => applyProfileSnapshot(snapshot),
       (snapshot) => {
-        refreshProfileActions();
         if (snapshot) applyProfileSnapshot(snapshot);
       },
       () => transportAvailable && runtimeSnapshot.connection === "connected",
@@ -3167,7 +3096,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       if (globalSearch?.isOpen()) closeGlobalSearch();
       invalidate();
     });
-    refreshProfileActions();
   }
 
   function refreshApprovalView(): void {
@@ -3433,16 +3361,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     invalidate();
   }
 
-  function refreshProfileActions(): void {
-    if (!options.profilePeer.listProfiles || !options.profilePeer.profileCommandId) return;
-    for (const profile of options.profilePeer.listProfiles()) {
-      const commandId = options.profilePeer.profileCommandId(profile.id);
-      registerProfileAction(commandId, () =>
-        disposed || !transportAvailable ? undefined : editor.selectProfile(profile.id),
-      );
-    }
-  }
-
   function showApprovalForPending(): void {
     if (view !== "approval") returnToSessionWhenSettled = true;
     view = "approval";
@@ -3580,7 +3498,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
 
   let stopControlsScope: string | undefined;
   const toolbarStopControls = new Map<string, { button: string; keys: string }>();
-  const renderedToolbarStopControls = new Set<string>();
   let stopControlsIds:
     | {
         task: string;
@@ -3601,31 +3518,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     }
     return stopControlsIds;
   }
-  function currentStopInput(input: UIActionContext): boolean {
-    if (
-      input.commandId !== "workspace.stop" ||
-      (input.inputRoute !== "keyboard" && input.inputRoute !== "pointer") ||
-      !retainedWorkspaceNodeIds.has(input.nodeId)
-    )
-      return false;
-    const ids = currentStopControls();
-    return (
-      renderedToolbarStopControls.has(input.nodeId) ||
-      input.nodeId === ids.contentKeys ||
-      [
-        Button({ id: ids.task, label: "Stop current task" }),
-        Button({ id: ids.models, label: "Stop current task" }),
-      ].some((button) => collectSceneNodeIds(button).has(input.nodeId))
-    );
-  }
-
   function requestStop(continueQueue = false): void {
     const target = activeStop;
     const peer = options.approvalPeer;
     if (
       disposed ||
       globalSearch?.isOpen() ||
-      (continueQueue && workspaceDialogOpen) ||
+      (continueQueue && workspaceDialogOpen()) ||
       !transportAvailable ||
       !target ||
       target.status !== "active" ||
@@ -3713,46 +3612,95 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       );
   }
 
-  let workspaceSurfacesResolved = false;
   // Revision state and batched publication; the frame renders the workspace, not this source.
-  const appSource = createStateSource({ initialState: 0, render: () => <></> });
-  // Native destinations render where the host resolves them, with that frame's context.
-  function destinationSource(render: AppSource<number>["render"]): AppSource<number> {
-    return {
-      getSnapshot: () => appSource.getSnapshot(),
-      subscribe: (listener) => appSource.subscribe(listener),
-      render,
-      dispose: () => undefined,
-    };
-  }
-  const profileContentSource = createReactView({
-    initialState: 0,
-    render: (_revision, context) => {
-      if (!profileContentVisible) {
-        profileContentVisible = true;
+  const appSource = createStateSource({ initialState: 0 });
+  function ProfileContent({ viewport }: { readonly viewport?: UIViewport | undefined }): ReactNode {
+    if (!profileContentVisible) {
+      profileContentVisible = true;
+      updateProfileOwner();
+    }
+    useLayoutEffect(
+      () => () => {
+        profileContentVisible = false;
         updateProfileOwner();
-      }
-      for (const [id, action] of profileActionBases) registerProfileAction(id, action);
-      editor.setSkillsVisible(
-        skillsEditorVisible(),
-        JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity]),
-      );
-      return reactElement(editor.source.Component, { viewport: context.viewport });
-    },
-  });
-  const mcpUnavailableSource = destinationSource((_revision, context) =>
-    renderMcpUnavailable(context),
-  );
+      },
+      [],
+    );
+    syncSkillsVisibility();
+    const instance = editor;
+    const generation = mainActionGeneration;
+    const identity = () =>
+      JSON.stringify([runtimeSnapshot.profile.id, runtimeSnapshot.projection.identity]);
+    const captured = identity();
+    return (
+      <ActionFreshnessContext.Provider
+        value={{
+          isFresh: () =>
+            instance === editor &&
+            generation === mainActionGeneration &&
+            profileHostVisible() &&
+            captured === identity(),
+        }}
+      >
+        <instance.source.Component {...(viewport ? { viewport } : {})} />
+      </ActionFreshnessContext.Provider>
+    );
+  }
+  const profileContentSource: DestinationSource = { Component: ProfileContent };
   const mcpSettingsSource: DestinationSource = {
-    ...mcpUnavailableSource,
-    Component: ({ viewport }) =>
-      mcpSettings
-        ? reactElement(mcpSettings.source.Component, { viewport })
-        : reactElement(NativeSource, {
-            source: mcpUnavailableSource,
-            ...(viewport ? { viewport } : {}),
-          }),
+    Component: ({ viewport }) => {
+      const settings = mcpSettings;
+      if (!settings) return <McpUnavailable {...(viewport ? { viewport } : {})} />;
+      const Settings = guardedView(settings.source).Component;
+      return <Settings {...(viewport ? { viewport } : {})} />;
+    },
   };
+  /** The approval surface the workspace shows, if any. */
+  function approvalSurface(): "command" | "mcp" | "plugin" | "file" | undefined {
+    if (view !== "approval") return undefined;
+    if (!pluginApproval && !mcpApproval && approval === null && commandApprovalViewSelected)
+      return "command";
+    if (mcpApproval && mcpApprovalView) return "mcp";
+    if (pluginApproval && pluginApprovalView) return "plugin";
+    return "file";
+  }
+  // Each approval view's actions, consent included, act only while that view is the one shown.
+  guardedView(approvalView.source, () => !disposed && approvalSurface() === "file");
+  guardedView(commandApprovalView.source, () => !disposed && approvalSurface() === "command");
+  if (mcpApprovalView)
+    guardedView(
+      mcpApprovalView.source,
+      () => !disposed && transportAvailable && approvalSurface() === "mcp",
+    );
+  if (pluginApprovalView)
+    guardedView(
+      pluginApprovalView.source,
+      () => !disposed && transportAvailable && approvalSurface() === "plugin",
+    );
+  // The transcript acts only while nothing is layered over the session.
+  const shellView = guardedView(
+    shell.source,
+    () =>
+      !disposed &&
+      view === "session" &&
+      !recordedLibrary &&
+      !savedUsage &&
+      !savedUsageSelector &&
+      !modelBrowser &&
+      !mcpSettingsOpen &&
+      !approval &&
+      !commandApproval,
+  );
+  function SessionShell({ viewport }: { readonly viewport: UIViewport }): ReactNode {
+    const Shell = shellView.Component;
+    return <Shell viewport={viewport} />;
+  }
+  function OriginalsEntry(): ReactNode {
+    return originals?.entry() ?? null;
+  }
+  const originalsEntryView: EmbeddableView | null = originals
+    ? { Component: OriginalsEntry }
+    : null;
   const portableScrollBinding = createActionBinding({
     commandId: "workspace.plugin-scroll",
     title: "Scroll plugin contributions",
@@ -3769,17 +3717,35 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const stopDisabled = currentTaskStopDisabled();
     const stopTarget = activeStop;
     const stopControls = currentStopControls();
-    renderedToolbarStopControls.clear();
     const toolbarOccurrences = new Map<string, number>();
-    actions["workspace.stop"] = (input) => {
-      if (
-        stopTarget &&
-        activeStop &&
-        sameStopTarget(stopTarget, activeStop) &&
-        (input === undefined || currentStopInput(input))
-      )
-        requestStop();
+    const stopAction = (): void => {
+      if (stopTarget && activeStop && sameStopTarget(stopTarget, activeStop)) requestStop();
     };
+    const searchEntryContext = globalSearchContext();
+    const searchAction = (input: UIActionContext): void => {
+      if (sameSearchContext(searchEntryContext)) showGlobalSearch(input);
+    };
+    const usageEntryContext = savedUsageContextKey();
+    const usageEntryGeneration = savedUsageGeneration;
+    const usageAction = (): void => {
+      if (
+        usageEntryGeneration === savedUsageGeneration &&
+        usageEntryContext === savedUsageContextKey()
+      )
+        showSavedUsage();
+    };
+    const toolbarActions = (
+      region?: "navigation" | "priority" | "menu",
+    ): Record<string, UIActionHandler> =>
+      region === "menu" || region === "navigation"
+        ? { "workspace.global-search": searchAction }
+        : region === "priority"
+          ? { "workspace.stop": stopAction, "workspace.saved-usage": usageAction }
+          : {
+              "workspace.global-search": searchAction,
+              "workspace.stop": stopAction,
+              "workspace.saved-usage": usageAction,
+            };
     const stopBinding = createActionBinding({
       commandId: "workspace.stop",
       title: "Stop current task",
@@ -3969,7 +3935,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       : undefined;
     const publicationNotice =
       view === "profiles" ? destinationPublicationNotice(runtimeSnapshot.profile.id) : undefined;
-    if (view !== "profiles") profileDialogOpen = false;
     const content: WorkspaceContent = {
       notices: [
         ...(settingsStatus ? [settingsStatus] : []),
@@ -4005,23 +3970,34 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 view === "session"
                   ? mcpSettingsOpen
                     ? mcpSettingsSource
-                    : (modelBrowser?.source ??
-                      admissionPreview?.instance.source ??
-                      recordedLibrary?.source ?? {
-                        shell: shell.Component,
-                        layout: surroundingPluginLayout(),
-                        portable: portableViews.map((instance) => instance.source),
-                        portableOffset,
-                        portableScrollId,
-                        portableScrollBinding,
-                      })
+                    : modelBrowser
+                      ? guardedView(modelBrowser.source)
+                      : admissionPreview
+                        ? guardedView(admissionPreview.instance.source)
+                        : recordedLibrary
+                          ? guardedView(recordedLibrary.source)
+                          : {
+                              shell: SessionShell,
+                              layout: surroundingPluginLayout(),
+                              portable: portableViews.length
+                                ? [
+                                    portableScrollOwner,
+                                    ...portableViews.map((instance) =>
+                                      guardedView(instance.source),
+                                    ),
+                                  ]
+                                : [],
+                              portableOffset,
+                              portableScrollId,
+                              portableScrollBinding,
+                            }
                   : commandViewSelected
-                    ? commandApprovalView.source
+                    ? guardedView(commandApprovalView.source)
                     : mcpApproval && mcpApprovalView
-                      ? mcpApprovalView.source
+                      ? guardedView(mcpApprovalView.source)
                       : pluginApproval && pluginApprovalView
-                        ? pluginApprovalView.source
-                        : approvalView.source,
+                        ? guardedView(pluginApprovalView.source)
+                        : guardedView(approvalView.source),
             },
     };
     const frame: WorkspacePresentationFrame = {
@@ -4043,11 +4019,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
           toolbarControls = { button: allocateNodeId(), keys: allocateNodeId() };
           toolbarStopControls.set(key, toolbarControls);
         }
-        if (view !== "profiles") renderedToolbarStopControls.add(toolbarControls.keys);
-        if (region !== "menu" && region !== "navigation") {
-          const button = Button({ id: toolbarControls.button, label: "Stop" });
-          for (const id of collectSceneNodeIds(button)) renderedToolbarStopControls.add(id);
-        }
         return reactElement(WorkspaceToolbar, {
           view: {
             mode,
@@ -4056,6 +4027,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             rows: toolbarLayout(mode, region),
             rowGap: toolbarRowGap,
             bindings: view === "profiles" ? [] : [stopBinding],
+            actions: toolbarActions(region),
             ids: {
               keys: toolbarControls.keys,
               stop: toolbarControls.button,
@@ -4086,7 +4058,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
                 }
               : null,
             contextUsage: contextView.usage(),
-            originals: originals?.entry() ?? null,
+            originals: originalsEntryView,
             stopStatus,
             destinationNotice,
             continuationNotice,
@@ -4111,23 +4083,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       layoutControls = { button: allocateNodeId(), keys: allocateNodeId() };
       toolbarStopControls.set("plugin-layout-host", layoutControls);
     }
-    if (layoutSelected) {
-      renderedToolbarStopControls.add(layoutControls.keys);
-      for (const id of collectSceneNodeIds(
-        Button({ id: layoutControls.button, label: "SyPi · Stop" }),
-      ))
-        renderedToolbarStopControls.add(id);
-    }
-    const invoker = Button({ id: globalSearchInvokerId, label: "Search" });
-    globalSearchInvokerNodes = collectSceneNodeIds({ ...invoker, children: [] });
-    if (layoutSelected)
-      globalSearchInvokerNodes = new Set([
-        ...globalSearchInvokerNodes,
-        ...collectSceneNodeIds(
-          Button({ id: `${layoutControls.keys}-search`, label: "SyPi · Search" }),
-        ),
-      ]);
     if (!layoutSelected) return workspace;
+    let hostShown = false;
+    const layoutContent =
+      pluginLayoutFrame(layout, viewport, () => {
+        hostShown = true;
+        return workspace;
+      }) ?? workspace;
     const hostControls = (
       <Stack
         id={layoutControls.keys}
@@ -4135,6 +4097,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         bindings={[stopBinding]}
         style={HOST_CHROME_STYLE}
       >
+        {/* The workspace toolbar owns these commands whenever the workspace is shown. */}
+        {hostShown ? null : (
+          <>
+            <OwnedAction commandId="workspace.stop" onAction={stopAction} />
+            <OwnedAction commandId="workspace.global-search" onAction={searchAction} />
+          </>
+        )}
         <Text text="SyPi · Host controls" />
         <Button label="SyPi · Restore default layout" commandId="workspace.layout.restore" />
         <Button
@@ -4151,160 +4120,87 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         />
       </Stack>
     );
-    return renderLayoutChrome(
-      hostControls,
-      pluginLayoutFrame(layout, viewport, () => workspace) ?? workspace,
-    );
+    return renderLayoutChrome(hostControls, layoutContent);
   }
 
-  /** Learns what the host actually received: the tree every retained-node guard checks against. */
-  function observeWorkspaceTree(rendered: UIElement): void {
-    if (!workspaceSurfacesResolved) return;
-    workspaceSurfacesResolved = false;
-    retainedWorkspaceNodeIds = collectSceneNodeIds(rendered);
-    workspaceDialogOpen = hasDialog(rendered);
-    // The editor's own subtree: what the host kept of it decides ownership and open dialogs.
-    // The editor is created after the first frames.
-    const profileRoot = editor ? findElementById(rendered, editor.rootId) : undefined;
-    const profileContentRetained = profileRoot !== undefined;
-    profileDialogOpen = profileRoot !== undefined && hasDialog(profileRoot);
-    if (profileContentVisible !== profileContentRetained) {
-      profileContentVisible = profileContentRetained;
-      updateProfileOwner();
-    }
-    for (const id of renderedToolbarStopControls) {
-      if (!retainedWorkspaceNodeIds.has(id)) renderedToolbarStopControls.delete(id);
-    }
-    refreshGlobalSearchActions();
-    if (!globalSearch?.isOpen()) refreshTranscriptActions();
-    refreshSkillsActions();
-    refreshRecordedLibraryActions();
-    refreshAdmissionPreviewActions();
-    refreshModelBrowserActions();
-    refreshMcpSettingsActions();
-    refreshPluginsActions();
-    refreshPortableActions();
-    refreshSavedUsageActions();
-    const entryContext = globalSearchContext();
-    const searchEntry = (input?: UIActionContext) => {
-      if (actions["workspace.global-search"] === searchEntry && sameSearchContext(entryContext))
-        showGlobalSearch(input);
-    };
-    actions["workspace.global-search"] = searchEntry;
-    const usageEntryContext = savedUsageContextKey();
-    const usageEntryGeneration = savedUsageGeneration;
-    const usageEntry = (input?: UIActionContext) => {
-      if (
-        input &&
-        actions["workspace.saved-usage"] === usageEntry &&
-        usageEntryGeneration === savedUsageGeneration &&
-        usageEntryContext === savedUsageContextKey() &&
-        retainedWorkspaceNodeIds.has(input.nodeId)
-      )
-        showSavedUsage(input);
-    };
-    actions["workspace.saved-usage"] = usageEntry;
-  }
-
-  // Surfaces that still render natively, each with the same host context as the chrome.
-  // The last surface of every frame the workspace is mounted in; the settled tree is observed after it.
-  const resultsSource: AppSource<unknown> = {
-    getSnapshot: () => results.source.getSnapshot(),
-    subscribe: (listener) => results.source.subscribe(listener),
-    render: (_state, context) => {
-      workspaceSurfacesResolved = true;
-      return results.source.render(results.source.getSnapshot(), context);
-    },
-    dispose: () => undefined,
-  };
-  const savedUsageSelectorSource: AppSource<null> = {
-    getSnapshot: () => null,
-    subscribe: () => () => undefined,
-    render: (_state, context) => renderSavedUsageSelector(context?.viewport.columns ?? 80) ?? <></>,
-    dispose: () => undefined,
-  };
-  // Search refreshes its context immediately before it renders, as it did inside the old pass.
-  const searchSources = new WeakMap<AppSource<unknown>, AppSource<unknown>>();
-  function searchSource(search: NonNullable<typeof globalSearch>): AppSource<unknown> {
-    let wrapped = searchSources.get(search.source);
+  // Search refreshes its context immediately before it renders.
+  const searchViews = new WeakMap<EmbeddableView, EmbeddableView>();
+  function searchView(search: NonNullable<typeof globalSearch>): EmbeddableView {
+    let wrapped = searchViews.get(search.source);
     if (!wrapped) {
+      const Search = guardedView(search.source).Component;
       wrapped = {
-        getSnapshot: () => search.source.getSnapshot(),
-        subscribe: (listener) => search.source.subscribe(listener),
-        render: (_state, context) => {
+        Component: (props) => {
           search.updateContext();
-          return search.source.render(search.source.getSnapshot(), context);
+          return <Search {...props} />;
         },
-        dispose: () => undefined,
       };
-      searchSources.set(search.source, wrapped);
+      searchViews.set(search.source, wrapped);
     }
     return wrapped;
   }
-  const workspaceFrame = createWorkspaceFrame(
-    {
-      subscribe: (listener) => appSource.subscribe(listener),
-      getSnapshot: () => appSource.getSnapshot(),
-      hostApproval: () => view === "approval",
-      renderChrome,
-      overlays: () => {
-        const slots: WorkspaceFrameSlot[] = [];
-        if (pluginsPage) slots.push({ key: "plugins", source: pluginsPage.source });
-        if (view === "session") slots.push({ key: "context", source: contextView.source });
-        if (globalSearch) slots.push({ key: "search", source: searchSource(globalSearch) });
-        slots.push({ key: "saved-usage-selector", source: savedUsageSelectorSource });
-        if (savedUsage) slots.push({ key: "saved-usage", source: savedUsage.source });
-        if (originals) slots.push({ key: "originals", source: originals.source });
-        slots.push({ key: "results", source: resultsSource });
-        return slots;
-      },
-      savedUsageActionError: () => savedUsage?.actionFailed() ?? false,
-    },
-    observeWorkspaceTree,
-  );
-  /** Renders the frame in a private root for hosts that still consume a native source. */
-  let frameBridge: AppSource<null> | undefined;
-
-  const source: AppSource<number> = {
-    getSnapshot: () => appSource.getSnapshot(),
+  function SavedUsageSelector({
+    viewport,
+  }: {
+    readonly viewport?: UIViewport | undefined;
+  }): ReactNode {
+    const context = useRenderContext();
+    return renderSavedUsageSelector((viewport ?? context.viewport).columns);
+  }
+  const savedUsageSelectorView: EmbeddableView = { Component: SavedUsageSelector };
+  const workspaceFrame = createWorkspaceFrame({
     subscribe: (listener) => appSource.subscribe(listener),
-    render: (_revision, context) => (frameBridge ??= workspaceFrame.bridge()).render(null, context),
-    dispose: () => {
-      if (disposed) return;
-      disposed = true;
-      detachContributions();
-      detachSavedUsage();
-      closeRecordedLibrary();
-      closeAdmissionPreview();
-      closeModelBrowser();
-      closeMcpSettings();
-      closePlugins();
-      unsubscribeGlobalSearch?.();
-      globalSearch?.dispose();
-      transientUsage = undefined;
-      unsubscribeShell();
-      unsubscribeOriginals?.();
-      unsubscribeContext();
-      contextView.dispose();
-      originals?.dispose();
-      unsubscribeResults();
-      results.dispose();
-      unsubscribeSavedSidebar?.();
-      withdrawSavedSidebar();
-      stopEditor();
-      frameBridge?.dispose();
-      appSource.dispose();
-      shell.dispose();
-      unsubscribeApproval();
-      approvalView.dispose();
-      unsubscribeMcpApproval?.();
-      mcpApprovalView?.dispose();
-      unsubscribePluginApproval?.();
-      pluginApprovalView?.dispose();
-      unsubscribeCommandApproval();
-      commandApprovalView.dispose();
+    getSnapshot: () => appSource.getSnapshot(),
+    hostApproval: () => view === "approval",
+    renderChrome,
+    overlays: () => {
+      const slots: WorkspaceFrameSlot[] = [];
+      if (pluginsPage) slots.push({ key: "plugins", source: guardedView(pluginsPage.source) });
+      if (view === "session") slots.push({ key: "context", source: contextView.source });
+      if (globalSearch) slots.push({ key: "search", source: searchView(globalSearch) });
+      slots.push({ key: "saved-usage-selector", source: savedUsageSelectorView });
+      if (savedUsage) slots.push({ key: "saved-usage", source: guardedView(savedUsage.source) });
+      if (originals) slots.push({ key: "originals", source: originals.source });
+      slots.push({ key: "results", source: results.source });
+      return slots;
     },
-  };
+    savedUsageActionError: () => savedUsage?.actionFailed() ?? false,
+  });
+
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    detachContributions();
+    detachSavedUsage();
+    closeRecordedLibrary();
+    closeAdmissionPreview();
+    closeModelBrowser();
+    closeMcpSettings();
+    closePlugins();
+    unsubscribeGlobalSearch?.();
+    globalSearch?.dispose();
+    transientUsage = undefined;
+    unsubscribeShell();
+    unsubscribeOriginals?.();
+    unsubscribeContext();
+    contextView.dispose();
+    originals?.dispose();
+    unsubscribeResults();
+    results.dispose();
+    unsubscribeSavedSidebar?.();
+    withdrawSavedSidebar();
+    stopEditor();
+    appSource.dispose();
+    shell.dispose();
+    unsubscribeApproval();
+    approvalView.dispose();
+    unsubscribeMcpApproval?.();
+    mcpApprovalView?.dispose();
+    unsubscribePluginApproval?.();
+    pluginApprovalView?.dispose();
+    unsubscribeCommandApproval();
+    commandApprovalView.dispose();
+  }
 
   function showSession(): void {
     if (disposed) return;
@@ -4382,13 +4278,12 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       layoutRestored = true;
       invalidate();
     },
-    "workspace.global-search": showGlobalSearch,
     "workspace.global-search-key": (input?: UIActionContext) => {
       if (
         !input ||
         input.inputRoute !== "keyboard" ||
         input.signal?.aborted ||
-        workspaceDialogOpen ||
+        workspaceDialogOpen() ||
         globalSearch?.isOpen() ||
         input.commandId !== "workspace.global-search-key"
       )
@@ -4396,7 +4291,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       showGlobalSearch(input, "");
     },
     "workspace.session": showSession,
-    "workspace.saved-usage": showSavedUsage,
     "workspace.admission-preview": showAdmissionPreview,
     "workspace.recorded-identities": () => showRecordedLibrary(),
     "workspace.models": showModelBrowser,
@@ -4405,249 +4299,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.profiles": showProfiles,
     "workspace.approvals": showApprovals,
     "workspace.commands": showCommands,
-    "workspace.stop": () => requestStop(),
     "workspace.stop-continue": () => requestStop(true),
     "workspace.stop-continue-pointer": () => requestStop(true),
-    "profile.close.request": () => {
-      if (!disposed) editor.requestClose();
-    },
-    "profile.close.save": () => (disposed ? undefined : editor.saveAndClose()),
-    "profile.close.discard": () => {
-      if (!disposed) editor.discardAndClose();
-    },
-    "profile.close.cancel": () => {
-      if (!disposed) editor.cancelClose();
-    },
-    "profile.close.dismiss": () => {
-      if (!disposed) editor.cancelClose();
-    },
-    "profile.delete.request": () => {
-      if (!disposed) editor.requestDelete();
-    },
-    "profile.delete.confirm": () => {
-      if (!disposed) editor.confirmDelete();
-    },
-    "profile.delete.cancel": () => {
-      if (!disposed) editor.cancelDelete();
-    },
-    "profile.delete.dismiss": () => {
-      if (!disposed) editor.cancelDelete();
-    },
-    "profile.theme.toggle": () => (disposed ? undefined : editor.toggleTheme()),
-    "profile.theme.revert": () => {
-      if (!disposed) editor.revertTheme();
-    },
-    "profile.appearance.freeze": () => {
-      if (!disposed) editor.freezeAppearance();
-    },
-    "profile.appearance.detach": () => {
-      if (!disposed) editor.detachAppearance();
-    },
-    "profile.appearance.follow": () => {
-      if (!disposed) editor.followAppearanceSource();
-    },
-    "profile.appearance.color-role.open": () => {
-      if (!disposed) editor.openAppearanceColorRoles();
-    },
-    "profile.appearance.color-role.close": () => {
-      if (!disposed) editor.closeAppearanceColorRoles();
-    },
-    "profile.appearance.optional.toggle": () => {
-      if (!disposed) editor.toggleOptionalAppearance();
-    },
-    "profile.appearance.optional.colors": () => {
-      if (!disposed) editor.setOptionalAppearanceTab("colors");
-    },
-    "profile.appearance.optional.modes": () => {
-      if (!disposed) editor.setOptionalAppearanceTab("modes");
-    },
-    "profile.appearance.color.preview": () =>
-      disposed ? undefined : editor.previewAppearanceColor(),
-    "profile.appearance.color.reset": () => (disposed ? undefined : editor.resetAppearanceColor()),
-    "profile.appearance.contrast.toggle": () =>
-      disposed ? undefined : editor.toggleAppearanceContrast(),
-    "profile.appearance.contrast.reset": () =>
-      disposed ? undefined : editor.resetAppearanceContrast(),
-    "profile.appearance.spacing.toggle": () =>
-      disposed ? undefined : editor.toggleAppearanceSpacing(),
-    "profile.appearance.spacing.reset": () =>
-      disposed ? undefined : editor.resetAppearanceSpacing(),
-    "profile.appearance.text-display.toggle": () =>
-      disposed ? undefined : editor.toggleAppearanceTextDisplay(),
-    "profile.appearance.text-display.reset": () =>
-      disposed ? undefined : editor.resetAppearanceTextDisplay(),
-    "profile.authReferences.freeze": () => {
-      if (!disposed) editor.freezeAuthReferences();
-    },
-    "profile.authReferences.detach": () => {
-      if (!disposed) editor.detachAuthReferences();
-    },
-    "profile.authReferences.follow": () => {
-      if (!disposed) editor.followAuthReferencesSource();
-    },
-    "profile.layout.apply": () => (disposed ? undefined : editor.applyPluginLayout()),
-    ...Object.fromEntries(
-      (["previous", "next"] as const).map((direction) => [
-        `profile.layout.${direction}`,
-        (input?: UIActionContext) => {
-          if (
-            !disposed &&
-            input &&
-            currentProfileInput(editor, `profile.layout.${direction}`, input)
-          )
-            editor.choosePluginLayout(direction);
-        },
-      ]),
-    ),
-    ...Object.fromEntries(
-      (["left", "right", "earlier", "later", "remove", "expand", "collapse"] as const).map(
-        (operation) => [
-          `profile.layout.${operation}`,
-          (input?: UIActionContext) => {
-            if (
-              !disposed &&
-              input &&
-              currentProfileInput(editor, `profile.layout.${operation}`, input)
-            )
-              return editor.changePluginLayout(operation);
-            return undefined;
-          },
-        ],
-      ),
-    ),
-    "profile.authReferences.binding.choose": (context?: UIActionContext) =>
-      !disposed && context ? editor.selectProviderBindingChoice(context) : undefined,
-    "profile.authReferences.binding.use": () =>
-      disposed ? undefined : editor.useSelectedProviderBinding(),
-    "profile.pluginConfiguration.freeze": () =>
-      disposed ? undefined : editor.freezePluginConfiguration(),
-    "profile.pluginConfiguration.detach": () =>
-      disposed ? undefined : editor.detachPluginConfiguration(),
-    "profile.pluginConfiguration.follow": () =>
-      disposed ? undefined : editor.followPluginConfigurationSource(),
-    "profile.pluginConfiguration.section": () => {
-      if (!disposed) editor.showPluginConfigurationControls();
-    },
-    "profile.instructions.section": () => {
-      if (!disposed) editor.showInstructionsControls();
-    },
-    "profile.instructions.freeze": () => (disposed ? undefined : editor.freezeInstructions()),
-    "profile.instructions.detach": () => (disposed ? undefined : editor.detachInstructions()),
-    "profile.instructions.follow": () => (disposed ? undefined : editor.followInstructionsSource()),
-    "profile.authReferences.detail.toggle": () => {
-      if (!disposed) editor.toggleCompactAuthReferenceDetail();
-    },
-    "profile.section.toggle": () => {
-      if (!disposed) editor.toggleCompactSection();
-    },
-    "profile.discard": () => (disposed ? undefined : editor.discard()),
-    "profile.save": () => (disposed ? undefined : editor.save()),
-    "profile.editor.open": (context?: UIActionContext) =>
-      disposed ? undefined : editor.actions["profile.editor.open"]?.(context),
-    "profile.create": () => (disposed ? undefined : editor.create()),
-    "profile.copy": () => (disposed ? undefined : editor.saveAsCopy()),
-    "profile.select.open": () => {
-      if (!disposed) editor.openProfileOptions();
-    },
-    "profile.select.close": () => {
-      if (!disposed) editor.closeProfileOptions();
-    },
-    "consent.activate": (context?: UIActionContext) => {
-      if (
-        disposed ||
-        !context ||
-        view !== "approval" ||
-        !transportAvailable ||
-        context.commandId !== "consent.activate" ||
-        (context.inputRoute !== "keyboard" && context.inputRoute !== "pointer") ||
-        !retainedWorkspaceNodeIds.has(context.nodeId)
-      )
-        return;
-      if (mcpApproval && mcpApprovalView)
-        return mcpApprovalView.actions["consent.activate"](context);
-      if (pluginApproval && pluginApprovalView)
-        return pluginApprovalView.actions["consent.activate"](context);
-      return approval === null && commandApprovalViewSelected
-        ? commandApprovalView.actions["consent.activate"]?.(context)
-        : approvalView.actions["consent.activate"]?.(context);
-    },
-    "approval.approve": (context?: UIActionContext) =>
-      !disposed && context ? approvalView.actions["approval.approve"](context) : undefined,
-    "approval.deny": (context?: UIActionContext) =>
-      !disposed && context ? approvalView.actions["approval.deny"](context) : undefined,
-    "approval.scroll": (context?: UIActionContext) =>
-      !disposed && context ? approvalView.actions["approval.scroll"](context) : undefined,
-    "command-approval.approve": (context?: UIActionContext) =>
-      !disposed && context
-        ? commandApprovalView.actions["command-approval.approve"](context)
-        : undefined,
-    "command-approval.deny": (context?: UIActionContext) =>
-      !disposed && context
-        ? commandApprovalView.actions["command-approval.deny"](context)
-        : undefined,
-    "command-approval.scroll": (context?: UIActionContext) =>
-      !disposed && context
-        ? commandApprovalView.actions["command-approval.scroll"](context)
-        : undefined,
-    "command-approval.mode.always-ask": (context?: UIActionContext) =>
-      !disposed && context
-        ? commandApprovalView.actions["command-approval.mode.always-ask"](context)
-        : undefined,
-    "command-approval.mode.auto-approve": (context?: UIActionContext) =>
-      !disposed && context
-        ? commandApprovalView.actions["command-approval.mode.auto-approve"](context)
-        : undefined,
-    "command-approval.mode.approve-all": (context?: UIActionContext) =>
-      !disposed && context
-        ? commandApprovalView.actions["command-approval.mode.approve-all"](context)
-        : undefined,
-    "command-approval.grant.revoke": (context?: UIActionContext) =>
-      !disposed && context
-        ? commandApprovalView.actions["command-approval.grant.revoke"](context)
-        : undefined,
   });
 
-  for (const preset of NAMED_APPEARANCE_PRESETS) {
-    actions[`profile.appearance.preset.${preset.id}`] = () =>
-      disposed ? undefined : editor.previewAppearancePreset(preset.name);
-  }
-
-  for (const role of APPEARANCE_COLOR_ROLES) {
-    actions[`profile.appearance.color-role.${role}`] = () =>
-      disposed ? undefined : editor.selectAppearanceColorRole(role);
-  }
-
-  for (const [id, action] of Object.entries(actions)) {
-    if (id.startsWith("profile.") && !profileActionBases.has(id)) registerProfileAction(id, action);
-  }
-
-  let transcriptCommands: string[] = [];
-  function refreshTranscriptActions(): void {
-    for (const commandId of transcriptCommands) Reflect.deleteProperty(actions, commandId);
-    const current = shell.actions;
-    transcriptCommands = Object.keys(current);
-    for (const [commandId, action] of Object.entries(current)) {
-      actions[commandId] = (context?: UIActionContext) => {
-        if (
-          !disposed &&
-          view === "session" &&
-          !recordedLibrary &&
-          !savedUsage &&
-          !savedUsageSelector &&
-          !modelBrowser &&
-          !mcpSettingsOpen &&
-          !approval &&
-          !commandApproval
-        )
-          action(context);
-      };
-    }
-  }
-  refreshTranscriptActions();
-  const unsubscribeShell = shell.source.subscribe(() => {
-    refreshTranscriptActions();
-    invalidate();
-  });
+  const unsubscribeShell = shell.source.subscribe(invalidate);
   const unsubscribeSavedSidebar =
     options.profilePeer.subscribeSavedSidebarChanges?.(refreshSavedSidebar);
   savedSidebarReady = true;
@@ -4687,13 +4343,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     actions,
     keymap,
     session,
-    source,
-    /** The workspace for the application's React root; its source must call `observeTree`. */
     Frame: workspaceFrame.Frame,
-    /** Hand to `resolveRootSource` with `observeTree`. */
-    services: workspaceFrame.services,
-    /** Reports the tree the host received so retained-node guards match what is on screen. */
-    observeTree: observeWorkspaceTree,
+    subscribe: (listener: () => void) => appSource.subscribe(listener),
+    dispose,
     /**
      * Where focus belongs when nothing else holds it: a pending decision's Deny button, else
      * the message editor.
