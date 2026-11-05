@@ -121,7 +121,7 @@ function Destination({
           </>
         ) : null}
         <content.source.Component
-          viewport={{ ...viewport, rows: Math.max(1, viewport.rows - noticeRows) }}
+          viewport={{ ...viewport, rows: Math.max(1, viewport.rows - noticeHeight) }}
         />
       </Stack>
     );

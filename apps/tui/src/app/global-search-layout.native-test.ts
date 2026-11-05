@@ -74,7 +74,7 @@ for (const [columns, rows] of [
       assert.equal(columns - (inputRect.column + inputRect.width), gutter, "content is centred");
       const lines = renderer.screen.captureText().split("\n");
       assert.ok(
-        lines.every((line) => [...line].length <= columns),
+        lines.every((line) => Array.from(line).length <= columns),
         "no line exceeds the viewport",
       );
       assert.ok(

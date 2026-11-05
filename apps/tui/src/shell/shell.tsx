@@ -922,8 +922,8 @@ export function createRuntimeClientShell(
         railActions[SESSION_RAIL_COMMANDS.open(row.key)] = () => sessions.openSession(row.key);
       railActions[SESSION_RAIL_COMMANDS.search] = () => sessions.searchSessions();
       railActions[SESSION_RAIL_COMMANDS.customize] = () => sessions.customizeSidebar();
-      const create = sessions.newSession;
-      if (create) railActions[SESSION_RAIL_COMMANDS.new] = () => create.call(sessions);
+      if (sessions.newSession)
+        railActions[SESSION_RAIL_COMMANDS.new] = () => sessions.newSession?.();
     }
     const queueActions: Record<string, () => void> = {};
     for (const row of snapshot.queue?.rows ?? []) {
