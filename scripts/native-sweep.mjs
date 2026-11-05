@@ -40,6 +40,17 @@ const HISTORY_CACHE = join(ROOT, ".cache", "native-sweep-history.json");
 const HISTORY_SEED = join(ROOT, "scripts", "native-sweep-history.json");
 const PLUGIN_ARCHIVES = ["goal", "memory", "notifications", "plan", "subagents"];
 
+/** Remove a worker directory even when tests left read-only package trees behind. */
+function removeTree(path) {
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EACCES")) throw error;
+    spawnSync("chmod", ["-R", "u+w", path]);
+    rmSync(path, { recursive: true, force: true });
+  }
+}
+
 function usage(message) {
   if (message) console.error(`native-sweep: ${message}`);
   console.error(
@@ -399,8 +410,7 @@ async function main() {
     }
   };
   const cleanup = () => {
-    for (let slot = 0; slot < options.jobs; slot++)
-      rmSync(join(scratch, `s${slot}`), { recursive: true, force: true });
+    for (let slot = 0; slot < options.jobs; slot++) removeTree(join(scratch, `s${slot}`));
     rmSync(lock, { force: true });
   };
   for (const signal of ["SIGINT", "SIGTERM"]) {
@@ -414,7 +424,7 @@ async function main() {
   async function runUnit(unit, slot, suffix = "") {
     const workDirectory = join(scratch, `s${slot}`);
     const homeDirectory = join(workDirectory, "h");
-    rmSync(workDirectory, { recursive: true, force: true });
+    removeTree(workDirectory);
     mkdirSync(homeDirectory, { recursive: true });
     const env = { ...process.env, HOME: homeDirectory, TMPDIR: workDirectory };
     delete env.NO_COLOR;
@@ -476,7 +486,7 @@ async function main() {
     } catch {
       // group already empty
     }
-    rmSync(workDirectory, { recursive: true, force: true });
+    removeTree(workDirectory);
     const summary = parseSummary(text);
     const cases = parseCases(text, unit.file);
     const ran = cases.length;
