@@ -3,7 +3,7 @@ import { Button, Stack, Text, type UIActionHandler } from "@sytui/react";
 import { cx, type UIActionBinding } from "sytui/ui";
 import { Fragment, type ReactElement } from "react";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
-import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { COMPACT_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import {
   appearanceTextColor,
   displayAppearanceText,
@@ -34,8 +34,8 @@ export interface WorkspaceFooterLayout {
   } | null;
   /** `Context 36%`, or the whole readback when the ratio is unknown; absent when hidden. */
   readonly context: string | undefined;
-  /** `Next: Responses · model`, `Next: unknown`: where the next message goes, always shown. */
-  readonly destination: string;
+  /** `Next: Responses · model`; absent until a snapshot has reported where the next message goes. */
+  readonly destination: string | undefined;
   readonly stopDisabled: boolean;
   readonly stopUnknown: boolean;
   readonly searchKeys: string;
@@ -66,7 +66,9 @@ function usageText(usage: NonNullable<WorkspaceFooterLayout["usage"]>, ascii: bo
 export function footerItems(view: WorkspaceFooterLayout): { key: FooterKey; width: number }[] {
   const ascii = view.palette.textDisplay === "ascii";
   return [
-    { key: "destination" as const, width: view.destination.length },
+    ...(view.destination === undefined
+      ? []
+      : [{ key: "destination" as const, width: view.destination.length }]),
     ...(view.context === undefined
       ? []
       : [{ key: "context" as const, width: view.context.length }]),
@@ -114,9 +116,9 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
   const control = (selected: boolean) => ({
     variant: "ghost" as const,
     semantics: { role: "button" as const, state: { selected } },
-    className: selected ? "bold rounded-none" : "rounded-none",
+    className: selected ? "bold border-0 rounded-none" : "border-0 rounded-none",
     style: {
-      layout: ONE_ROW_BUTTON.style.layout,
+      layout: COMPACT_ROW_BUTTON.style.layout,
       paint: {
         background: palette.surface,
         foreground: appearanceTextColor(
@@ -128,12 +130,13 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
     },
   });
   const nodes: Record<FooterKey, ReactElement | null> = {
-    destination: (
-      <Text
-        text={displayAppearanceText(view.destination, palette.textDisplay)}
-        style={{ paint: ink(palette.indigo) }}
-      />
-    ),
+    destination:
+      view.destination === undefined ? null : (
+        <Text
+          text={displayAppearanceText(view.destination, palette.textDisplay)}
+          style={{ paint: ink(palette.muted) }}
+        />
+      ),
     context:
       view.context === undefined ? null : (
         <Text text={view.context} style={{ paint: ink(palette.mist) }} />
@@ -207,7 +210,7 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
       {view.continuationNotice ? notice(view.continuationNotice, palette.muted) : null}
       {view.destinationNotice ? notice(view.destinationNotice, palette.indigo) : null}
       {rows.map((row, index) => (
-        <Stack key={index} className="row items-center px-1" direction="row" gap={GAP}>
+        <Stack key={index} className="row items-center px-2" direction="row" gap={GAP}>
           {row.map((item) => (
             <Fragment key={item.key}>{nodes[item.key as FooterKey]}</Fragment>
           ))}

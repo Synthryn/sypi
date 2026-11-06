@@ -1,6 +1,7 @@
 /** @jsxImportSource @sytui/react */
 
 import { Button, Editor, Stack, Text } from "@sytui/react";
+import { GlyphIcon } from "../presentation/ui/glyph-icon.tsx";
 import { Chip } from "../presentation/ui/chip.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { createReactView } from "../presentation/react-bridge.tsx";
@@ -75,7 +76,7 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
         );
       }
       return (
-        <Stack direction="column" gap={0} label="Message draft">
+        <Stack direction="column" gap={0} className="col w-full px-1" label="Message draft">
           {state.attachments === undefined || state.attachments.length === 0 ? null : (
             <Stack direction="row" gap={1} className="row w-full overflow-clip">
               {state.attachments.map((attachment) => (
@@ -126,11 +127,13 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
             </Button>
           ) : null}
           <Stack direction="row" gap={1} className="row items-center w-full">
+            <Text text=" " />
             {state.context === undefined ? null : (
               <Button
                 commandId={state.context.commandId}
                 label="Add context"
                 variant="ghost"
+                className="border-0 rounded-none fg-muted"
                 disabled={state.context.disabled === true}
                 {...footerButton("+ Context")}
               >
@@ -144,6 +147,7 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
                   commandId={state.model.commandId}
                   label={`Model ${state.model.label}`}
                   variant="ghost"
+                  className="border-0 rounded-none"
                   disabled={state.model.disabled === true}
                   {...footerButton(`${state.model.label} ▾`)}
                 >
@@ -160,15 +164,17 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
               variant="primary"
               style={{
                 layout: {
-                  width: { kind: "cells", value: 10 },
+                  width: { kind: "cells", value: 12 },
                   height: { kind: "cells", value: 1 },
                   padding: 0,
                 },
                 ...(state.submitColors === undefined ? {} : { paint: state.submitColors }),
               }}
             >
-              ➤ Send
+              <GlyphIcon name="arrow-right" ascii=">" />
+              {" Send "}
             </Button>
+            <Text text=" " />
           </Stack>
         </Stack>
       );

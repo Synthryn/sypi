@@ -937,6 +937,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       : undefined;
   };
   let nextDestination = options.nextDestination;
+  // The footer says nothing about the next destination until some snapshot has reported one.
+  let destinationReported = options.nextDestination !== undefined;
   let approval: PrivateRuntimeApproval | null = options.initialApproval ?? null;
   let commandApproval: PrivateRuntimeCommandApproval | null =
     options.initialCommandState?.pendingApproval ?? null;
@@ -3529,6 +3531,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       options.requestResync("profile-session-snapshot-rejected");
       return;
     }
+    destinationReported ||= snapshot.nextDestination !== undefined;
     nextDestination = destinationForProfile(snapshot.nextDestination, runtime.profile.id);
     if (
       !approval ||
@@ -4158,7 +4161,6 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               !options.profilePeer.pageSavedSessionRequests),
         }
       : null;
-    const contextReadback = contextView.usage();
     const contextPercent = contextView.percent();
     const searchDisabled = !globalSearchContext().connected || selectingSearchProfile;
     const searchKeys = (options.searchKey ?? "Control+P").replaceAll("Control", "Ctrl");
@@ -4180,10 +4182,13 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         viewport.rows >= 20 &&
         options.profilePeer.getContextState
           ? contextPercent === undefined
-            ? contextReadback
+            ? "Context unknown"
             : `Context ${contextPercent}%`
           : undefined,
-      destination: nextDestinationLabel(shownDestination),
+      destination:
+        shownDestination === undefined && !destinationReported && !options.nextDestinationForProfile
+          ? undefined
+          : nextDestinationLabel(shownDestination),
       stopDisabled,
       stopUnknown: stopRequest?.status === "unknown",
       searchKeys,
@@ -5087,6 +5092,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       if (!approval || (approvalTarget && nextStop && sameStopTarget(approvalTarget, nextStop)))
         activeStop = nextStop ?? (approval ? activeStop : undefined);
       else if (nextStop) stopProjectionNeedsResync = true;
+      destinationReported ||= currentDestination !== undefined;
       nextDestination = destinationForProfile(currentDestination, runtime.profile.id);
       continuationNotice = nextStop ? continuationStatus(nextStop) : undefined;
       if (!ownerChanged) refreshSavedSidebar();

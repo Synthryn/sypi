@@ -215,9 +215,9 @@ void test(
             assert.equal(renderer.native.applied.rows, 32);
             assert.equal(renderer.frame.columns, 100);
             assert.equal(renderer.frame.rows, 32);
-            // The footer packs Next, Context and Usage above Stop at 100 columns.
-            assertNativeVisibleWordOnRow(renderer, "Context", renderer.frame.rows - 2);
-            assertNativeVisibleWordOnRow(renderer, "Usage", renderer.frame.rows - 2);
+            // The footer packs Next, Context, Usage and Stop on one compact row at 100 columns.
+            assertNativeVisibleWordOnRow(renderer, "Context", renderer.frame.rows - 1);
+            assertNativeVisibleWordOnRow(renderer, "Usage", renderer.frame.rows - 1);
             let text = renderer.screen.captureText();
             assert.match(text, /◆ SyPi/u);
             assert.match(text, /▸Session/u);

@@ -1,4 +1,5 @@
 /** @jsxImportSource @sytui/react */
+import { GlyphIcon } from "../presentation/ui/glyph-icon.tsx";
 import { Button, Stack, Text, type UIActionHandler } from "@sytui/react";
 import { cx, type UIActionBinding } from "sytui/ui";
 import type { EmbeddableView } from "../presentation/react-bridge.tsx";
@@ -54,6 +55,10 @@ export interface WorkspaceTopBarView {
   readonly originals: EmbeddableView | null;
 }
 
+const side = (weight: number) => ({
+  layout: { width: { kind: "fraction" as const, weight }, minWidth: 0 },
+});
+
 /** The Full workspace's top bar: brand, profile, search field, Session, Inspect and Settings. */
 export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactElement {
   const { palette, plan } = view;
@@ -64,7 +69,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
   const control = (selected: boolean) => ({
     variant: "ghost" as const,
     semantics: { role: "button" as const, state: { selected } },
-    className: selected ? "bold rounded-none shrink-0" : "rounded-none shrink-0",
+    className: selected ? "bold border-0 rounded-none shrink-0" : "border-0 rounded-none shrink-0",
     style: {
       layout: ONE_ROW_BUTTON.style.layout,
       paint: {
@@ -77,7 +82,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
   const label = (text: string, selected: boolean, bracketed = false) => (
     <>
       {bracketed && plan.brackets ? <Text text="[ " /> : null}
-      {selected ? <Text text="▸" glyph="selection" /> : null}
+      {selected ? <Text text={ascii ? ">" : "▸"} glyph="selection" /> : null}
       <Text text={text} />
       {bracketed && plan.brackets ? <Text text=" ]" /> : null}
     </>
@@ -88,9 +93,15 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
   return (
     <Stack
       id={view.ids.keys}
-      className={cx("row", "w-full", "items-center", "px-1", plan.compact ? undefined : "border-b")}
+      className={cx(
+        "row",
+        "w-full",
+        "items-center",
+        "gap-2",
+        "px-2",
+        plan.compact ? undefined : "border-b",
+      )}
       direction="row"
-      gap={1}
       bindings={view.bindings}
       style={{
         paint: {
@@ -103,60 +114,78 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
       {Object.entries(view.actions ?? {}).map(([commandId, handler]) => (
         <OwnedAction key={commandId} commandId={commandId} onAction={handler} />
       ))}
-      <Text className="bold" text={ascii ? "*" : "◆"} style={{ paint: ink(palette.coral) }} />
-      {plan.brandName ? (
-        <Text className="bold" text="SyPi" style={{ paint: ink(palette.mist) }} />
-      ) : null}
-      {plan.profile ? (
-        <>
-          <Text text={ascii ? "|" : "│"} style={{ paint: ink(palette.border) }} />
-          <Button
-            label="Switch profile"
-            commandId="workspace.global-search"
-            disabled={view.searchDisabled}
-            {...control(false)}
-          >
-            {`${profile} ${chevron}`}
-          </Button>
-        </>
-      ) : null}
+      <Stack className="row items-center" direction="row" gap={1} style={side(5)}>
+        <Text text=" " />
+        <Text className="bold" text={ascii ? "*" : "◆"} style={{ paint: ink(palette.coral) }} />
+        {plan.brandName ? (
+          <Text className="bold" text="SyPi" style={{ paint: ink(palette.mist) }} />
+        ) : null}
+        {plan.profile ? (
+          <>
+            <Text text={ascii ? "|" : "│"} style={{ paint: ink(palette.border) }} />
+            <Button
+              label="Switch profile"
+              commandId="workspace.global-search"
+              disabled={view.searchDisabled}
+              {...control(false)}
+            >
+              {`${profile} ${chevron}`}
+            </Button>
+          </>
+        ) : null}
+      </Stack>
       <Stack
         className={cx(
           "row",
-          "grow",
           "min-w-0",
           "items-center",
+          "gap-1",
           plan.compact ? undefined : "border rounded-md px-1",
         )}
         direction="row"
-        gap={1}
-        style={{ paint: { border: palette.border } }}
+        style={{ ...side(6), paint: { border: palette.border } }}
       >
-        <Text text={ascii ? "/" : "⌕"} style={{ paint: ink(palette.muted) }} />
+        <GlyphIcon name="search" ascii="/" className="fg-muted" />
         <Button
           id={view.ids.search}
           label="Search"
           commandId="workspace.global-search"
           disabled={view.searchDisabled}
           {...control(false)}
-          className="grow min-w-0 truncate rounded-none"
+          className="grow min-w-0 truncate border-0 rounded-none"
         >
           {!plan.keycap ? "Search" : ascii ? "Search everything..." : "Search everything…"}
         </Button>
         {plan.keycap ? <Text text={view.searchKeys} style={{ paint: ink(palette.muted) }} /> : null}
       </Stack>
-      {view.originals ? <view.originals.Component /> : null}
-      <Button label="Session" commandId="workspace.session" {...control(view.selected.session)}>
-        {label("Session", view.selected.session)}
-      </Button>
-      {plan.inspect && view.inspect ? (
-        <Button label="Inspect" commandId="workspace.inspect" {...control(view.inspect.shown)}>
-          {label("Inspect", view.inspect.shown, true)}
+      <Stack className="row items-center justify-end" direction="row" gap={1} style={side(5)}>
+        {view.originals ? <view.originals.Component /> : null}
+        <Button label="Session" commandId="workspace.session" {...control(view.selected.session)}>
+          {label("Session", view.selected.session)}
         </Button>
-      ) : null}
-      <Button label="Profiles" commandId="workspace.profiles" {...control(view.selected.profiles)}>
-        {label("Settings", view.selected.profiles, true)}
-      </Button>
+        {plan.inspect && view.inspect ? (
+          <Button
+            label="Inspect"
+            commandId="workspace.inspect"
+            {...control(false)}
+            className={
+              view.inspect.shown
+                ? "bold border-0 rounded-none shrink-0"
+                : "border-0 rounded-none shrink-0"
+            }
+          >
+            {label("Inspect", false, true)}
+          </Button>
+        ) : null}
+        <Button
+          label="Profiles"
+          commandId="workspace.profiles"
+          {...control(view.selected.profiles)}
+        >
+          {label("Settings", view.selected.profiles, true)}
+        </Button>
+        <Text text=" " />
+      </Stack>
     </Stack>
   );
 }

@@ -29,16 +29,17 @@ export function InspectorRail({
   const marker = ascii ? (changesCollapsed ? ">" : "v") : changesCollapsed ? "▸" : "▾";
   return (
     <Stack
-      className="col h-full bg-canvas border-l border-border"
+      className="col h-full bg-canvas border-l border-border px-1"
       direction="column"
       gap={0}
-      style={{ layout: { width: { kind: "cells", value: width } } }}
+      style={{ layout: { width: { kind: "cells", value: width }, padding: 1 } }}
     >
       <Stack className="row items-center px-1" direction="row" gap={1}>
         <Stack className="row grow min-w-0" direction="row">
           <Text className="bold fg-focus" text="Inspector" />
         </Stack>
         <Button
+          className="border-0 rounded-none fg-muted"
           commandId={INSPECTOR_COMMANDS.collapse}
           label="Collapse inspector"
           variant="ghost"
@@ -47,7 +48,7 @@ export function InspectorRail({
           {ascii ? ">>" : "»"}
         </Button>
       </Stack>
-      <Stack className="col px-1" direction="column" gap={1}>
+      <Stack className="col pt-1" direction="column" gap={1}>
         <Stack
           className="col border border-border rounded-lg bg-surface px-1"
           direction="column"
@@ -55,7 +56,7 @@ export function InspectorRail({
         >
           <Stack className="row items-center" direction="row" gap={1}>
             <Button
-              className="grow min-w-0"
+              className="grow min-w-0 border-0 rounded-none"
               commandId={INSPECTOR_COMMANDS.changes}
               label={`${changesCollapsed ? "Expand" : "Collapse"} Changes`}
               variant="ghost"

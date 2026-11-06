@@ -2,7 +2,7 @@
 import { createReactView } from "../presentation/react-bridge.tsx";
 import { Button, Stack, Text, Transcript } from "@sytui/react";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
-import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { COMPACT_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { createTranscriptState, transcriptCopyCommandId } from "./state.ts";
 import { transcriptRecords } from "./record-view.ts";
 
@@ -22,17 +22,23 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
       notice,
       canLoadOlder,
       hasNewerHistory,
-    } = model.read(columns, rows);
+    } = model.read(columns - 2, rows);
     if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
     return (
-      <Stack direction="column" gap={0} className="col w-full overflow-clip">
+      <Stack
+        direction="column"
+        gap={0}
+        className="col w-full overflow-clip"
+        style={{ layout: { padding: 1 } }}
+      >
         <Stack direction="row" gap={2} className="row items-center fg-muted">
           <Button
             label="Earlier entries"
             commandId={`transcript.earlier.${generation}`}
             disabled={offset === 0 && !canLoadOlder}
             variant="ghost"
-            {...ONE_ROW_BUTTON}
+            className="border-0 rounded-none fg-muted"
+            {...COMPACT_ROW_BUTTON}
           >
             Earlier
           </Button>
@@ -41,7 +47,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             commandId={`transcript.later.${generation}`}
             disabled={last >= total && !hasNewerHistory}
             variant="ghost"
-            {...ONE_ROW_BUTTON}
+            className="border-0 rounded-none fg-muted"
+            {...COMPACT_ROW_BUTTON}
           >
             Later
           </Button>
@@ -50,7 +57,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             commandId={`transcript.live.${generation}`}
             disabled={following}
             variant="ghost"
-            {...ONE_ROW_BUTTON}
+            className="border-0 rounded-none fg-muted"
+            {...COMPACT_ROW_BUTTON}
           >
             Live
           </Button>
@@ -59,7 +67,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             commandId={`transcript.older.${generation}`}
             disabled={!canLoadOlder}
             variant="ghost"
-            {...ONE_ROW_BUTTON}
+            className="border-0 rounded-none fg-muted"
+            {...COMPACT_ROW_BUTTON}
           >
             Older
           </Button>
@@ -69,9 +78,9 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
           {notice === "" ? null : <Text className="truncate min-w-0" tone="muted" text={notice} />}
         </Stack>
         <Transcript
-          columns={columns}
+          columns={columns - 2}
           {...transcriptRecords(entries, {
-            columns,
+            columns: columns - 2,
             copyEnabled,
             copyCommandId: (rowId, index) => transcriptCopyCommandId(generation, rowId, index),
           })}

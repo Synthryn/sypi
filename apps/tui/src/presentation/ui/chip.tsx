@@ -18,6 +18,7 @@ export function Chip({ text, removeCommandId, removeLabel, ascii }: ChipProps) {
       <Text text={text} />
       {removeCommandId === undefined ? null : (
         <Button
+          className="border-0 rounded-none"
           commandId={removeCommandId}
           label={removeLabel ?? `Remove ${text}`}
           variant="ghost"

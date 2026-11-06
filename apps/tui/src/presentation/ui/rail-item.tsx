@@ -22,7 +22,7 @@ export function RailItem({ label, commandId, selected, trailing, id, ascii }: Ra
       <Text className="fg-focus" text={selected ? (ascii ? "|" : "▌") : " "} />
       <Button
         {...(id === undefined ? {} : { id })}
-        className="grow min-w-0 truncate"
+        className="grow min-w-0 truncate border-0 rounded-none"
         commandId={commandId}
         label={label}
         variant="ghost"

@@ -798,7 +798,9 @@ export function createRecordedSessionLibrary(
             );
             const row = (...buttons: ReactElement[]) => (
               <Stack direction="row" gap={1} style={rowStyle}>
-                {buttons.map((button) => cloneElement(button, { key: button.props.commandId }))}
+                {buttons.map((button) =>
+                  cloneElement(button, { key: (button.props as { commandId?: string }).commandId }),
+                )}
               </Stack>
             );
             if (queryRows === 1)

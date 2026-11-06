@@ -3,6 +3,7 @@ import { Button, ScrollArea, Stack, Text } from "@sytui/react";
 import type { ScrollBarModel } from "sytui/ui";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { RailItem } from "../presentation/ui/rail-item.tsx";
+import { GlyphIcon } from "../presentation/ui/glyph-icon.tsx";
 import type { SessionRailRow } from "./rails-host.ts";
 
 export const SESSION_GROUPS = ["pinned", "recent"] as const;
@@ -18,7 +19,7 @@ export const SESSION_RAIL_COMMANDS = {
 } as const;
 
 /** Rows of fixed chrome above and below the scrolling list: buttons, heading, customize. */
-export const SESSIONS_RAIL_CHROME_ROWS = 9;
+export const SESSIONS_RAIL_CHROME_ROWS = 11;
 
 export interface SessionsRailProps {
   readonly width: number;
@@ -61,44 +62,49 @@ export function SessionsRail({
   ascii,
 }: SessionsRailProps) {
   const groups = rows === undefined ? undefined : splitSessionRows(rows);
+  const outlined = "row items-center gap-1 border border-border rounded-md px-1";
   return (
     <Stack
-      className="col h-full bg-canvas border-r border-border"
+      className="col h-full bg-canvas border-r border-border px-1"
       direction="column"
-      gap={0}
-      style={{ layout: { width: { kind: "cells", value: width } } }}
+      style={{
+        layout: { width: { kind: "cells", value: width }, padding: 1 },
+      }}
     >
-      <Stack className="col" direction="column" gap={0}>
-        <Stack className="row items-center border border-border rounded-md" direction="row" gap={0}>
+      <Stack className="col" direction="column">
+        <Stack className={outlined} direction="row">
+          <GlyphIcon name="plus" ascii="+" />
           <Button
-            className="grow min-w-0"
+            className="grow min-w-0 border-0 rounded-none"
             commandId={SESSION_RAIL_COMMANDS.new}
             disabled={!canCreate}
             label="New session"
             variant="ghost"
             {...ONE_ROW_BUTTON}
           >
-            {`${ascii ? "+" : "＋"} New session`}
+            New session
           </Button>
         </Stack>
-        <Stack className="row items-center border border-border rounded-md" direction="row" gap={0}>
+        <Stack className={outlined} direction="row">
+          <GlyphIcon name="search" ascii="/" className="fg-muted" />
           <Button
-            className="grow min-w-0 fg-muted"
+            className="grow min-w-0 border-0 rounded-none fg-muted"
             commandId={SESSION_RAIL_COMMANDS.search}
             label="Search sessions"
             variant="ghost"
             {...ONE_ROW_BUTTON}
           >
-            {`${ascii ? "/" : "⌕"} Search sessions…`}
+            Search sessions…
           </Button>
         </Stack>
       </Stack>
-      <Stack className="row items-center px-1" direction="row" gap={1}>
+      <Stack className="row items-center gap-1 px-1 pt-1" direction="row">
         <Stack className="row grow min-w-0" direction="row">
-          <Text className="bold fg-focus" text="Sessions" />
+          <Text className="bold fg-heading" text="Sessions" />
         </Stack>
         {rows === undefined ? null : <Text className="fg-muted" text={String(rows.length)} />}
         <Button
+          className="border-0 rounded-none fg-muted"
           commandId={SESSION_RAIL_COMMANDS.collapse}
           label="Collapse sessions"
           variant="ghost"
@@ -132,7 +138,7 @@ export function SessionsRail({
               <Stack key={group} className="col" direction="column" gap={0}>
                 <Stack className="row items-center px-1" direction="row" gap={1}>
                   <Button
-                    className="grow min-w-0"
+                    className="grow min-w-0 border-0 rounded-none fg-muted"
                     commandId={SESSION_RAIL_COMMANDS.group(group)}
                     label={`${collapsed ? "Expand" : "Collapse"} ${title} sessions`}
                     variant="ghost"
@@ -163,15 +169,16 @@ export function SessionsRail({
           })}
         </ScrollArea>
       )}
-      <Stack className="row px-1" direction="row" gap={1}>
+      <Stack className="row items-center gap-1 px-1 pb-1" direction="row">
+        <GlyphIcon name="settings" ascii="*" className="fg-muted" />
         <Button
-          className="grow"
+          className="grow border-0 rounded-none fg-muted"
           commandId={SESSION_RAIL_COMMANDS.customize}
           label="Customize sidebar"
           variant="ghost"
           {...ONE_ROW_BUTTON}
         >
-          {`${ascii ? "*" : "⚙"} Customize sidebar`}
+          Customize sidebar
         </Button>
       </Stack>
     </Stack>

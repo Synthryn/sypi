@@ -409,8 +409,12 @@ export function createOriginalOutputs(peer: Peer, getContext: () => string | und
             label="Original outputs"
             commandId={own("open")}
             disabled={!context}
+            variant="ghost"
+            className="border-0 rounded-none fg-muted"
             {...ONE_ROW_BUTTON}
-          />
+          >
+            Originals
+          </Button>
         </>
       );
     },

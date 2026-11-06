@@ -5,3 +5,10 @@
 export const ONE_ROW_BUTTON = {
   style: { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } },
 } as const;
+
+/** The same one-row button sized to its label, for control groups that must not spread across a row. */
+export const COMPACT_ROW_BUTTON = {
+  style: {
+    layout: { ...ONE_ROW_BUTTON.style.layout, width: { kind: "auto" as const } },
+  },
+} as const;
