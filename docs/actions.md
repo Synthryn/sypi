@@ -1,7 +1,11 @@
 # Core action inventory
 
-Full and Minimal expose the same core operations. Full calls the search entry
-**Search**; Minimal draws **Menu** (its accessible name is **Search**).
+Full and Minimal expose the same core operations. Full draws a top bar with a
+**Search** button and a footer; Minimal draws only a status line, no toolbar
+and no Menu button, and opens Search with Ctrl+P. Plugins, Session, Profiles,
+Usage and Quit are reached through the command palette (Ctrl+P, then
+`@commands <name>`); Full also draws **Profiles** in its top bar, and
+**Approvals** and **Commands** in its footer only while something is pending.
 Controls are addressed below by accessible name, including when narrow layouts
 shorten their visible text. Optional package commands and views are not core
 commands: their registrations appear in Search when enabled.
@@ -11,8 +15,9 @@ commands: their registrations appear in Search when enabled.
 **K**: Tab/Shift+Tab to each named control, then Enter (Space also activates
 buttons). Focus text fields with Tab, type the value; lists use Up/Down,
 Home/End and Enter. **P**: click each named control; click fields and type;
-scroll lists/details with the wheel. `Search: X` means open Search/Menu, type
-`@commands X` in **Scoped search**, then select **X**. These routes do not need
+scroll lists/details with the wheel. `Search: X` means open Search (Full's
+**Search** button or Ctrl+P), type `@commands X` in **Scoped search**, then
+select **X**. These routes do not need
 an undocumented global shortcut. Ctrl+P also opens global Search in both modes;
 `--search-key` configures that UI-launch shortcut (see [keyboard](keyboard.md#global-search)).
 Disabled actions require their displayed prerequisite; keyboard or mouse does not
@@ -123,23 +128,23 @@ Both modes use K/P above unless a more specific route is given.
 | Set original retention                | K → Original retention days → Save retention days                                                  | P → same                            | Same             | Same            |
 | Close originals                       | Escape or K → Close originals                                                                      | P → Close originals                 | Same             | Same            |
 | Inspect current admission             | Search: Current admission metadata → Preview; Close                                                | P through same Search route         | Same             | Same            |
-| Inspect request usage                 | K → Usage → Previous / Next → Open request; Close                                                  | P → same                            | Same             | Same            |
+| Inspect request usage                 | K → Search: Usage → Previous / Next → Open request; Close                                          | P → same                            | Same             | Same            |
 
 ## Queue, stop and exit
 
-| Operation                    | Full keyboard                                                                                   | Full pointer                | Minimal keyboard | Minimal pointer |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------- | ---------------- | --------------- |
-| Stop task and pause queue    | Escape outside overlays, or K → Stop                                                            | P → Stop                    | Same             | Same            |
-| Stop and continue queue      | Shift+Escape (configurable), or K → Stop and continue queue                                     | P → Stop and continue queue | Same             | Same            |
-| Expand/collapse narrow queue | K → Expand queue / Collapse queue                                                               | P → same                    | Same             | Same            |
-| Scroll queue                 | Tab to queue items; arrows, PageUp/PageDown, Home/End                                           | Wheel over queue items      | Same             | Same            |
-| Remove queued item           | K → Remove position                                                                             | P → Remove position         | Same             | Same            |
-| Resume suspended item        | K → Resume position                                                                             | P → Resume position         | Same             | Same            |
-| Resume paused queue          | K → Resume queue                                                                                | P → Resume queue            | Same             | Same            |
-| Quit                         | Ctrl+C or K → Quit                                                                              | P → Quit                    | Same             | Same            |
-| Exit choice                  | K → Keep running in background / Stop and quit / Cancel                                         | P → same                    | Same             | Same            |
-| Remember exit choice         | Tab to Remember my choice; Space                                                                | Click Remember my choice    | Same             | Same            |
-| Configure exit preference    | K → Quit settings → Ask each time / Keep running in background / Stop and quit → Close settings | P → same                    | Same             | Same            |
+| Operation                    | Full keyboard                                                                                           | Full pointer                | Minimal keyboard | Minimal pointer |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------- | ---------------- | --------------- |
+| Stop task and pause queue    | Escape outside overlays, or K → Stop                                                                    | P → Stop                    | Same             | Same            |
+| Stop and continue queue      | Shift+Escape (configurable), or K → Stop and continue queue                                             | P → Stop and continue queue | Same             | Same            |
+| Expand/collapse narrow queue | K → Expand queue / Collapse queue                                                                       | P → same                    | Same             | Same            |
+| Scroll queue                 | Tab to queue items; arrows, PageUp/PageDown, Home/End                                                   | Wheel over queue items      | Same             | Same            |
+| Remove queued item           | K → Remove position                                                                                     | P → Remove position         | Same             | Same            |
+| Resume suspended item        | K → Resume position                                                                                     | P → Resume position         | Same             | Same            |
+| Resume paused queue          | K → Resume queue                                                                                        | P → Resume queue            | Same             | Same            |
+| Quit                         | Ctrl+C or K → Search: Quit                                                                              | P → Search: Quit            | Same             | Same            |
+| Exit choice                  | K → Keep running in background / Stop and quit / Cancel                                                 | P → same                    | Same             | Same            |
+| Remember exit choice         | Tab to Remember my choice; Space                                                                        | Click Remember my choice    | Same             | Same            |
+| Configure exit preference    | K → Search: Quit settings → Ask each time / Keep running in background / Stop and quit → Close settings | P → same                    | Same             | Same            |
 
 Escape dismisses a foreground dialog/browser before stopping work. In the quit
 dialog it means **Stop and quit**. Stop does not undo completed effects; Resume

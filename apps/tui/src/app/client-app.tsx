@@ -2845,7 +2845,8 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         label: "Usage",
         owner: "SyPi workspace",
         available: view === "session" && !!options.profilePeer.getSessionUsage,
-        navigate: () => showSavedUsage(),
+        // Search re-checks identity of `navigate` across rebuilds, so it must be a stable function.
+        navigate: showSavedUsage,
       },
       ...(options.hostCommands?.() ?? []).map((entry) => ({
         ...entry,

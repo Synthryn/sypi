@@ -417,7 +417,8 @@ for (const mode of ["full", "minimal"] as const) {
                       );
                       if (action.dismiss !== "-") {
                         for (const name of action.dismiss.split(" > "))
-                          await activate("button", name);
+                          if (NAVIGATION.includes(name)) await reach(name);
+                          else await activate("button", name);
                       }
                     } catch (cause) {
                       throw new Error(

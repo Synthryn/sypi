@@ -44,7 +44,8 @@ Ctrl+P opens the same global Search chooser in Full and Minimal without submitti
 or clearing the message draft. Use `--search-key 'Control+G'` to select a different
 SyTUI keymap shortcut for this UI launch, including when attaching to a runtime.
 It does not persist to profiles. The terminal must deliver the chosen keys;
-Search remains available by pointer and focused-button activation.
+Search remains available by pointer (Full's top-bar **Search** button; Minimal
+has no toolbar or Menu button, so Ctrl+P is its way in) and focused-button activation.
 
 Search and `--stop-continue-key` are validated together. Duplicate, malformed,
 reserved composer/navigation shortcuts and key-sequence prefixes are rejected
@@ -60,7 +61,8 @@ lists available profile fields for inspection without applying edits.
 The shared chooser is also the command palette: `@commands` finds Session,
 Recorded identities (the saved-session library), Profiles, Plugins and MCP
 preferences without browsing their panels. `@settings` opens the selected
-profile field for inspection. Navigation does not submit a model request.
+profile field for inspection. Session, Plugins, Profiles, Usage and Quit are
+palette commands too. Navigation does not submit a model request.
 Commands with the same name disclose their package owner and description;
 choose that identity explicitly rather than assuming the first result is yours.
 Escape dismisses Search before it can stop background work and restores the
@@ -72,7 +74,8 @@ This is navigation evidence, not qualification of every action inside each view.
 
 ## Quitting
 
-In Full and Minimal, Ctrl+C or **Quit** exits immediately when no work is active
+In Full and Minimal, Ctrl+C or the **Quit** palette command (Ctrl+P, `@commands
+Quit`) exits immediately when no work is active
 or queued. Otherwise the host asks: **Keep running in background**, **Stop and
 quit**, or **Cancel**. Tab/Shift+Tab moves between choices and the **Remember my
 choice** checkbox; Enter/Space activates the focused control. Pointer activation
