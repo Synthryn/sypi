@@ -3321,11 +3321,13 @@ export function createProfileEditor(
     const shellAscii = palette?.textDisplay === "ascii";
     const currentColors = optionalAppearance.colors;
     const activePresetId =
-      NAMED_APPEARANCE_PRESETS.find((preset) =>
-        APPEARANCE_COLOR_ROLES.every((role) => {
-          const wanted = preset.settings.colors?.[role];
-          return wanted === undefined || currentColors?.[role]?.toLowerCase() === wanted;
-        }),
+      NAMED_APPEARANCE_PRESETS.find(
+        (preset) =>
+          preset.theme === theme &&
+          APPEARANCE_COLOR_ROLES.every((role) => {
+            const wanted = preset.settings.colors?.[role];
+            return wanted === undefined || currentColors?.[role]?.toLowerCase() === wanted;
+          }),
       )?.id ??
       (currentColors === undefined ? (theme === "light" ? "paper" : "synthryn") : undefined);
     const shellLayout = peer.getProfileEditorState?.(identity.id);

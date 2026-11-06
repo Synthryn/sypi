@@ -916,6 +916,8 @@ void test(
           await f.refreshAfter(await f.save());
           assert.equal(firstPaintedEntry(), anchor);
           await click("Profiles");
+          // The Settings shell lands on its Profiles section; the name field lives under General.
+          if (f.renderer.screen.queryByRole("button", { name: "General" })) await click("General");
           await waitForNativeWorkspace(
             f.workspace,
             f.renderer,

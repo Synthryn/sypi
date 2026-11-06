@@ -24,6 +24,21 @@ const viewports = [
   { columns: 80, rows: 24 },
 ] as const;
 
+const SECTION_INTRO: Record<string, string> = {
+  general: "Profile name and instructions.",
+  layout: "Show or hide interface panels",
+  tools: "Plugin configuration, Skills",
+  appearance: "Choose a theme",
+};
+
+const FIELD_SECTIONS: Record<
+  string,
+  Parameters<ReturnType<typeof createProfileEditor>["showShellSection"]>[0]
+> = {
+  "Profile selected Skill IDs (JSON array)": "tools",
+  "Skills follow source ID": "tools",
+};
+
 function fixture(
   change: (peer: ProfileEditorPeer) => ProfileEditorPeer = (peer) => peer,
   viewport: (typeof viewports)[number] = viewports[0],
@@ -194,6 +209,7 @@ function fixture(
     };
   }
   async function click(name: string) {
+    if (name === "Sidebar layout") await section("layout");
     const target = renderer.screen.getByRole("button", { name });
     const bounds = target.node?.bounds;
     assert.ok(bounds && bounds.width > 0 && bounds.height > 0);
@@ -227,6 +243,7 @@ function fixture(
     return trace;
   }
   async function fill(name: string, value: string, phase = "edit profile draft") {
+    await section(FIELD_SECTIONS[name] ?? "general");
     // The editor resolves its profile asynchronously; fields stay disabled until that settles.
     await waitForEditor(
       () => renderer.screen.queryByRole("textbox", { name })?.node?.state.disabled === false,
@@ -358,6 +375,23 @@ function fixture(
       observe();
     });
   }
+  const inShell = () =>
+    renderer.screen.queryByRole("button", { name: "Models & accounts" }) !== null;
+  /** The Settings shell (wide viewports) shows one section at a time; compact views show them all. */
+  async function section(id: Parameters<typeof editor.showShellSection>[0]) {
+    if (!inShell()) return;
+    // The editor ignores navigation until its profile resolves, so retry until the section paints.
+    await waitForEditor(() => {
+      const painted = renderer.screen.captureText().includes(SECTION_INTRO[id] ?? id);
+      if (!painted) editor.showShellSection(id);
+      return painted;
+    }, `${id} section opens`);
+  }
+  /** Compact views toggle their instructions/Skills/appearance panes by button; the shell has sections. */
+  async function controls(label: string, id: Parameters<typeof editor.showShellSection>[0]) {
+    if (inShell()) await section(id);
+    else await click(label);
+  }
   return {
     catalog,
     peer,
@@ -366,6 +400,8 @@ function fixture(
     delivered,
     mounted: (commandId: string) => registry.getHandler(commandId) !== undefined,
     click,
+    section,
+    controls,
     fill,
     rowKey,
     captureDispatch,
@@ -455,8 +491,9 @@ void test("sidebar nested close preserves whole profile draft and restores focus
     try {
       await f.renderer.user.idle();
       await f.fill("Profile name", "Renamed");
-      await f.click("Show instructions controls");
+      await f.controls("Show instructions controls", "general");
       await f.fill("Profile instructions", "Draft instructions");
+      await f.section("layout");
       const sidebarInvoker = f.renderer.screen.getByRole("button", {
         name: "Sidebar layout",
       }).nodeId;
@@ -568,6 +605,7 @@ void test("sidebar whole profile actions serialize queued edits and never reopen
     });
     try {
       await f.renderer.user.idle();
+      await f.section("general");
       await f.waitForEditor(
         () =>
           f.renderer.screen.queryByRole("textbox", { name: "Profile name" })?.node?.state
@@ -652,7 +690,7 @@ void test("sidebar whole profile actions serialize queued edits and never reopen
       assert.equal(f.editor.appearancePreview()?.theme, "dark");
       assert.equal(f.editor.appearancePreview()?.settings.spacing, "compact");
       await f.click("Open profile editor");
-      await f.click("Show instructions controls");
+      await f.controls("Show instructions controls", "general");
       await f.fill(
         "Profile instructions",
         "Instructions to discard",
@@ -665,7 +703,7 @@ void test("sidebar whole profile actions serialize queued edits and never reopen
           "other",
           "compact Instructions source reachability",
         );
-        await f.click("Show Skills controls");
+        await f.controls("Show Skills controls", "tools");
         await f.fill(
           "Profile selected Skill IDs (JSON array)",
           '["compact-skill"]',
@@ -681,7 +719,7 @@ void test("sidebar whole profile actions serialize queued edits and never reopen
           f.catalog.resolve("editor", "layout").sections.skills.values["selectedSkillIds"],
           ["compact-skill"],
         );
-        await f.click("Show instructions controls");
+        await f.controls("Show instructions controls", "general");
         const instructionsFrame = f.renderer.screen.captureText();
         assert.ok(instructionsFrame.includes("Instructions to discard"), instructionsFrame);
         assert.ok(instructionsFrame.includes("other"), instructionsFrame);
@@ -689,7 +727,7 @@ void test("sidebar whole profile actions serialize queued edits and never reopen
           f.catalog.resolve("editor", "layout").sections.instructions.values["text"],
           "Instructions to discard",
         );
-        await f.click("Show Skills controls");
+        await f.controls("Show Skills controls", "tools");
         const skillsFrame = f.renderer.screen.captureText();
         assert.ok(skillsFrame.includes("compact-skill"), skillsFrame);
         assert.ok(skillsFrame.includes("other"), skillsFrame);
@@ -697,7 +735,7 @@ void test("sidebar whole profile actions serialize queued edits and never reopen
           f.catalog.resolve("editor", "layout").sections.skills.values,
           savedSkills,
         );
-        await f.click("Show instructions controls");
+        await f.controls("Show instructions controls", "general");
         assert.equal(f.catalog.getDraftName("editor", "layout"), "Original queued");
         assert.equal(f.catalog.getDraftName("observer", "layout"), "Original queued");
       }
@@ -829,6 +867,7 @@ void test("sidebar keyboard pointer and stale profile outcomes remain generation
     );
     try {
       await f.renderer.user.idle();
+      await f.section("layout");
       await f.waitForEditor(() => {
         const target = f.renderer.screen.queryByRole("button", { name: "Sidebar layout" });
         return target?.node?.state.disabled === false && f.mounted("profile.sidebar.open");
@@ -1069,6 +1108,7 @@ void test("workspace rail keyboard and pointer edits survive Save Discard and re
   };
   try {
     await f.renderer.user.idle();
+    await f.section("layout");
     await f.waitForEditor(() => f.mounted("profile.sidebar.open"), "guarded sidebar ready");
     await f.click("Sidebar layout");
     await f.click("Workspace rails");
@@ -1120,6 +1160,7 @@ void test("sidebar reset recovers saved inputs without losing original instructi
     const f = fixture(undefined, viewports[0], undefined, kind);
     try {
       await f.renderer.user.idle();
+      await f.section("layout");
       await f.waitForEditor(() => f.mounted("profile.sidebar.open"), "saved sidebar ready");
       assert.equal(
         f.peer.getProfileEditorState?.("layout")?.sidebar.status,
@@ -1134,13 +1175,13 @@ void test("sidebar reset recovers saved inputs without losing original instructi
         f.renderer.screen.getByRole("textbox", { name: "Profile name" }).node?.value,
         "Saved recovery name",
       );
-      await f.click("Show Skills controls");
+      await f.controls("Show Skills controls", "tools");
       assert.equal(
         f.renderer.screen.getByRole("textbox", { name: "Profile selected Skill IDs (JSON array)" })
           .node?.value,
         '["saved-skill"]',
       );
-      await f.click("Show appearance controls");
+      await f.controls("Show appearance controls", "appearance");
       assert.equal(
         f.renderer.screen.getByRole("switch", { name: "Dark appearance" }).node?.state.checked,
         true,
@@ -1149,7 +1190,7 @@ void test("sidebar reset recovers saved inputs without losing original instructi
         f.renderer.screen.getByRole("textbox", { name: "Appearance follow source ID" }).node?.value,
         "",
       );
-      await f.click("Show instructions controls");
+      await f.controls("Show instructions controls", "general");
       const input = f.renderer.screen.getByRole("textbox", { name: "Profile instructions" });
       assert.equal(input.node?.value, "Saved recovery instructions");
       assert.ok((await f.renderer.user.clickTarget(input)).ok);

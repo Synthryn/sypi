@@ -167,17 +167,25 @@ void test("profile rename stays temporary until Save", async (context) => {
     );
   }
 
-  function assertControls(columns: number, rows: number): void {
-    for (const [role, name] of [
-      ["textbox", "Profile name"],
-      ["textbox", "New profile name"],
-      ["button", "Saved profiles"],
-      ["button", "Save ALL profile changes"],
-      ["button", "Discard ALL profile changes"],
-      ["button", "Create profile"],
-      ["button", "Save as copy"],
-    ] as const)
+  async function assertControls(columns: number, rows: number): Promise<void> {
+    // The Settings shell spreads the controls over its General and Profiles sections.
+    const shell = renderer.screen.queryByRole("button", { name: "Models & accounts" }) !== null;
+    for (const [section, role, name] of [
+      ["profiles", "textbox", "New profile name"],
+      ["profiles", "button", "Saved profiles"],
+      ["profiles", "button", "Save ALL profile changes"],
+      ["profiles", "button", "Discard ALL profile changes"],
+      ["profiles", "button", "Create profile"],
+      ["profiles", "button", "Save as copy"],
+      ["general", "textbox", "Profile name"],
+    ] as const) {
+      if (shell) {
+        editor.showShellSection(section);
+        await renderer.user.idle();
+        await editor.source.whenIdle();
+      }
       assertReachable(role, name, columns, rows);
+    }
   }
 
   async function fill(name: string, value: string): Promise<void> {
@@ -200,7 +208,7 @@ void test("profile rename stays temporary until Save", async (context) => {
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
-    assertControls(40, 20);
+    await assertControls(40, 20);
     await renderer.screen.waitForText(/Profile: Starter/u);
 
     await clickButton("Saved profiles", "profile.select.open");
@@ -240,7 +248,7 @@ void test("profile rename stays temporary until Save", async (context) => {
     assert.ok(tallResize.ok);
     await renderer.user.idle();
     await editor.source.whenIdle();
-    assertControls(148, 41);
+    await assertControls(148, 41);
 
     await fill("Profile name", "");
     await renderer.screen.waitForText(/Profile name required/u);
