@@ -114,7 +114,15 @@ for (const mode of ["full", "minimal"] as const) {
                     const node = renderer.accessibility.nodes.find(
                       (candidate) => candidate.id === String(entry?.nodeId),
                     );
-                    return node === undefined ? null : { nodeId: node.id, node };
+                    return node === undefined
+                      ? null
+                      : {
+                          nodeId: node.id,
+                          role: node.role,
+                          name: node.name ?? null,
+                          text: "",
+                          node,
+                        };
                   };
                   await waitForNativeWorkspace(
                     workspace,

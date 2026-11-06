@@ -675,7 +675,7 @@ void test(
                 `${label} nav`,
               );
               const nav = findNav();
-              assert.ok(nav.bounds);
+              assert.ok(nav?.bounds);
               assert.ok((await view.user.click(nav.bounds.column + 1, nav.bounds.row)).ok);
               assert.ok((await view.user.idle()).ok);
             }

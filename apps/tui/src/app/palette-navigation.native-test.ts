@@ -148,7 +148,7 @@ for (const mode of ["full", "minimal"] as const) {
                   renderer,
                   () =>
                     renderer.screen.queryByRole(role, { name: destination }) !== null ||
-                    registry.registeredIds.has("profile.shell.nav.profiles"),
+                    registry.getHandler("profile.shell.nav.profiles") !== undefined,
                   "Profiles destination or section navigation",
                 );
               }
