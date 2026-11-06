@@ -59,7 +59,7 @@ export interface SettingsShellProps {
   readonly children: ReactNode;
 }
 
-const NAV_WIDTH = 26;
+export const NAV_WIDTH = 26;
 
 /** Reference Settings frame: left nav, content column and the footer action bar. */
 export function SettingsShell({

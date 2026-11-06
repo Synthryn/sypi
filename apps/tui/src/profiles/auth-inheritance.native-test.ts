@@ -99,16 +99,22 @@ function assertAction(
 }
 
 /** Joins visible rows so narrow-viewport wrapping does not split a phrase. */
+/** The Settings shell paints its 26-column section nav beside the content; only the content wraps. */
+const SHELL_NAV_COLUMNS = 26;
+
+function contentRows(frame: string): string[] {
+  const rows = frame.split("\n");
+  const shell = rows.some((row) => row.includes("Keybindings"));
+  return rows.map((row) => (shell ? row.slice(SHELL_NAV_COLUMNS) : row).trim());
+}
+
 function unwrapped(frame: string): string {
-  return frame
-    .split("\n")
-    .map((row) => row.trim())
-    .join("");
+  return contentRows(frame).join("");
 }
 
 /** A phrase split at a space (word wrap) or inside a word (character wrap) is still visible. */
 function showsPhrase(frame: string, phrase: string): boolean {
-  const rows = frame.split("\n").map((row) => row.trim());
+  const rows = contentRows(frame);
   return rows.join("").includes(phrase) || rows.join(" ").includes(phrase);
 }
 
@@ -407,6 +413,7 @@ void test("profile auth inheritance controls keep independent section sources", 
     await renderer.screen.waitFor(
       () => !/Updating whole profile draft/u.test(renderer.screen.captureText()),
     );
+    await show("models");
     frame = renderer.screen.captureText();
     assertVisibleProvenance(
       frame,
@@ -416,7 +423,12 @@ void test("profile auth inheritance controls keep independent section sources", 
       ],
     );
     assert.ok(frame.includes(`Auth references: follow ${authSourceProfile.id}`), frame);
-    assert.ok(frame.includes("Appearance: dark"), frame);
+    await show("appearance");
+    assert.equal(
+      renderer.screen.getByRole("switch", { name: "Dark appearance" }).node?.state.checked,
+      true,
+    );
+    await show("models");
 
     const appearanceBeforeFreeze = catalog.getDraft(clientId, workProfile.id)?.sections.appearance;
     const freeze = await renderer.user.clickTarget(

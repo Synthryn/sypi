@@ -122,6 +122,7 @@ import {
   LayoutCards,
   SectionHeading,
   SegmentedField,
+  NAV_WIDTH,
   SETTINGS_SECTIONS,
   SettingsShell,
   settingsSectionForField,
@@ -2139,6 +2140,8 @@ export function createProfileEditor(
     const compactAppearanceEditor = compact && optionalAppearanceOpen;
     // The reference Settings shell needs room for its 26-column nav; narrower terminals keep the stacked editor.
     const shell = !compact && columns >= SETTINGS_SHELL_COLUMNS;
+    // The shell content column loses the nav and its padding; wrapped text must fit what is left.
+    const paneColumns = shell ? columns - NAV_WIDTH - 4 : columns;
     shellLayoutRendered = shell && shellSection === "layout";
     const showAllSettings = !shell && !compact && compactSection !== "instructions";
     const showFullInstructions = !shell && !compact && compactSection === "instructions";
@@ -4514,7 +4517,7 @@ export function createProfileEditor(
                         className="fg-muted"
                         label={compactAuthReferenceLabel}
                         id={profileActionId(`profile.field.${compactAuthReferenceDetail}`)}
-                        columns={Math.max(1, columns - 4)}
+                        columns={Math.max(1, paneColumns - 4)}
                         wrap
                         gap={0}
                         blocks={authReferenceProvenanceBlocks(
@@ -4528,7 +4531,7 @@ export function createProfileEditor(
                           className="fg-muted"
                           label="Credential reference source"
                           id={profileActionId("profile.field.credentialReference")}
-                          columns={Math.max(1, columns - 4)}
+                          columns={Math.max(1, paneColumns - 4)}
                           wrap
                           gap={0}
                           blocks={authReferenceProvenanceBlocks(
@@ -4540,7 +4543,7 @@ export function createProfileEditor(
                           className="fg-muted"
                           label="Model reference source"
                           id={profileActionId("profile.field.modelReference")}
-                          columns={Math.max(1, columns - 4)}
+                          columns={Math.max(1, paneColumns - 4)}
                           wrap
                           gap={0}
                           blocks={authReferenceProvenanceBlocks(
@@ -4639,7 +4642,7 @@ export function createProfileEditor(
                     <RichText
                       className="fg-muted"
                       label="Plugin configuration provenance"
-                      columns={Math.max(1, columns - 4)}
+                      columns={Math.max(1, paneColumns - 4)}
                       wrap
                       gap={0}
                       blocks={pluginConfigurationProvenanceBlocks(resolved, columns <= 40)}
@@ -4787,7 +4790,7 @@ export function createProfileEditor(
                     />
                     <RichText
                       label="Profile Skills provenance"
-                      columns={Math.max(1, columns - 4)}
+                      columns={Math.max(1, paneColumns - 4)}
                       wrap
                       gap={0}
                       blocks={authReferenceProvenanceBlocks(
@@ -4876,7 +4879,7 @@ export function createProfileEditor(
                     <RichText
                       className="fg-muted"
                       label="Profile instructions provenance"
-                      columns={Math.max(1, columns - 4)}
+                      columns={Math.max(1, paneColumns - 4)}
                       wrap
                       gap={0}
                       blocks={authReferenceProvenanceBlocks(

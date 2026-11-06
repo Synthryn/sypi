@@ -33,6 +33,7 @@ import {
   type PresentationMode,
 } from "../presentation/select.ts";
 import { FULL_PALETTE } from "../presentation/full.tsx";
+import { sypiTheme } from "../presentation/theme.ts";
 import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 
 // Setting ink equal to the Full action fill exercises the low-contrast text fallback.
@@ -284,6 +285,8 @@ void test(
       renderer = renderNode(createElement(activeWorkspace.Frame), {
         viewport,
         actions: activeWorkspace.actions,
+        keymap: activeWorkspace.keymap,
+        ...(mode === "minimal" ? { theme: sypiTheme() } : {}),
       });
       assert.equal(renderer.native.acknowledgement.accepted, true);
     }
@@ -334,6 +337,28 @@ void test(
       await settleDraft();
     }
 
+    /** Full has Session and Profiles buttons in its top bar; Minimal reaches them through the palette. */
+    async function navigate(name: "Session" | "Profiles"): Promise<void> {
+      if (!renderer) throw new Error("workspace renderer is unavailable");
+      const commandId = name === "Session" ? "workspace.session" : "workspace.profiles";
+      if (renderer.screen.queryByRole("button", { name })) return clickButton(name, commandId);
+      assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+      assert.ok((await renderer.user.idle()).ok);
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Scoped search" }),
+          )
+        ).ok,
+      );
+      assert.ok((await renderer.user.fill(`@commands ${name}`)).ok);
+      assert.ok((await renderer.user.idle()).ok);
+      const item = renderer.screen.getByRole("listitem", { name });
+      assert.ok((await renderer.user.clickTarget(item)).ok);
+      assert.ok((await renderer.user.idle()).ok);
+      await settleDraft();
+    }
+
     async function clickSwitch(name: string, commandId: string): Promise<void> {
       if (!renderer) throw new Error("workspace renderer is unavailable");
       const target = renderer.screen.getByRole("switch", { name });
@@ -380,50 +405,10 @@ void test(
       );
     }
 
-    // Small viewports clip the settings sections and clipped controls leave the focus order,
-    // so a keyboard user Tabs to the settings viewport and pages it.
-    async function revealSetting(role: "button" | "textbox" | "switch", name: string) {
-      if (!renderer) throw new Error("workspace renderer is unavailable");
-      const view = renderer;
-      const viewportNode = view.screen.getByRole("region", { name: "Profile settings viewport" });
-      const area = viewportNode.node?.bounds;
-      assert.ok(area, "settings viewport has no bounds");
-      const visible = () => {
-        const bounds = view.screen.queryByRole(role, { name })?.node?.bounds;
-        return (
-          !!bounds && bounds.row >= area.row && bounds.row + bounds.height <= area.row + area.height
-        );
-      };
-      assert.equal(visible(), false, `${name} is already visible; nothing to reveal`);
-      for (
-        let attempt = 0;
-        attempt < 80 && view.screen.queryFocused() !== viewportNode.nodeId;
-        attempt++
-      )
-        assert.ok((await view.user.keyboard({ key: "Tab" })).ok);
-      view.screen.assertFocus(viewportNode.nodeId);
-      for (let attempt = 0; attempt < 12 && !visible(); attempt++) {
-        assert.ok((await view.user.keyboard({ key: "PageDown" })).ok);
-        assert.ok((await view.user.idle()).ok);
-      }
-      assert.ok(
-        visible(),
-        `${name} stays outside the settings viewport\n${view.screen.captureText()}`,
-      );
-    }
-
-    function toolbarGap(leftName: string, rightName: string): number {
-      if (!renderer) throw new Error("workspace renderer is unavailable");
-      const left = renderer.screen.getByRole("button", { name: leftName }).node?.bounds;
-      const right = renderer.screen.getByRole("button", { name: rightName }).node?.bounds;
-      assert.ok(left && right, "workspace toolbar buttons have no bounds");
-      return right.column - left.column - left.width;
-    }
-
     async function openProfiles(): Promise<void> {
       if (!renderer || !readiness || !initialProfileId)
         throw new Error("profile load gate is unavailable");
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Profiles");
       await readiness.waitForProfileDraft(initialProfileId);
       await settleDraft();
       assert.ok((await renderer.user.idle()).ok);
@@ -577,7 +562,7 @@ void test(
       assertReachable("textbox", "Appearance color", 100, 32);
       assertReachable("button", "Preview appearance color", 100, 32);
       assertReachable("button", "Save ALL profile changes", 100, 32);
-      assert.match(renderer.screen.captureText(), />Profiles/u);
+      assert.match(renderer.screen.captureText(), />Settings/u);
 
       step = "reject malformed color input without changing the inherited draft";
       await selectColorRole("ink");
@@ -651,9 +636,9 @@ void test(
         "the canvas input typed before the ink preview survives it",
       );
       await selectColorRole("ink");
-      await clickButton("Session", "workspace.session");
+      await navigate("Session");
       assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Profiles");
 
       step = "verify contrast mode changes painted cells through keyboard input";
       await clickButton("Optional appearance modes", "profile.appearance.optional.modes");
@@ -669,13 +654,13 @@ void test(
       );
       assert.ok(disabledContrast.value.pointer?.activated);
       assert.ok((await renderer.user.idle()).ok);
-      await clickButton("Session", "workspace.session");
+      await navigate("Session");
       assertPaintPair(renderer, FULL_PALETTE.coral, FULL_PALETTE.coral);
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Profiles");
       await pressEnterOnSwitch(renderer, "High contrast", "profile.appearance.contrast.toggle");
-      await clickButton("Session", "workspace.session");
+      await navigate("Session");
       assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Profiles");
       await clickButton("Optional appearance colors", "profile.appearance.optional.colors");
 
       step = "switch profiles without leaking the unsaved appearance preview";
@@ -713,9 +698,9 @@ void test(
       await openProfiles();
       assert.ok(peer && renderer && readiness);
       await selectProfile(childId, "Appearance child");
-      await clickButton("Session", "workspace.session");
+      await navigate("Session");
       assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Profiles");
       await clickButton("Edit optional appearance", "profile.appearance.optional.toggle");
       await selectColorRole("ink");
       assertReachable("textbox", "Appearance color", 40, 24);
@@ -725,35 +710,27 @@ void test(
         renderer.screen.getByRole("textbox", { name: "Appearance color" }).node?.value,
         CORAL_HEX,
       );
-      assert.match(renderer.screen.captureText(), />Profiles/u);
-      await clickButton("Session", "workspace.session");
+      assert.match(renderer.screen.captureText(), /Profile: Appearance child/u);
+      await navigate("Session");
       assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Profiles");
 
-      step = "verify compact spacing changes Minimal control geometry";
+      step = "verify the compact spacing switch edits the Minimal draft";
       await clickButton("Optional appearance modes", "profile.appearance.optional.modes");
       assertReachable("switch", "High contrast", 40, 24);
       assertReachable("switch", "Compact spacing", 40, 24);
-      await revealSetting("switch", "ASCII text");
       assertReachable("switch", "ASCII text", 40, 24);
-      assertReachable("button", "Stop", 40, 24);
-      assert.equal(toolbarGap("Session", "Profiles"), 0);
+      // Minimal has no toolbar rows, so spacing shows only in the switch and the draft.
+      const spacing = () => peer?.resolveDraft(childId ?? "").sections.appearance.values["spacing"];
+      const spacingSwitch = () => renderer?.screen.getByRole("switch", { name: "Compact spacing" });
+      assert.equal(spacing(), "compact");
+      assert.equal(spacingSwitch()?.node?.state.checked, true);
       await clickSwitch("Compact spacing", "profile.appearance.spacing.toggle");
-      assert.equal(toolbarGap("Session", "Profiles"), 1);
-      assertReachable("button", "Stop", 40, 24);
-      const stopBounds = renderer.screen.getByRole("button", { name: "Stop" }).node?.bounds;
-      assert.ok(stopBounds);
-      const stopRows = renderer.screen.captureText().split("\n");
-      const visibleStopText = stopRows
-        .slice(stopBounds.row, stopBounds.row + stopBounds.height)
-        .map((row) => row.slice(stopBounds.column, stopBounds.column + stopBounds.width))
-        .join("");
-      assert.ok(
-        visibleStopText.includes("Stop"),
-        `Stop label is clipped: ${renderer.screen.captureText()}`,
-      );
+      assert.equal(spacing(), "comfortable");
+      assert.equal(spacingSwitch()?.node?.state.checked, false);
       await clickSwitch("Compact spacing", "profile.appearance.spacing.toggle");
-      assert.equal(toolbarGap("Session", "Profiles"), 0);
+      assert.equal(spacing(), "compact");
+      assert.equal(spacingSwitch()?.node?.state.checked, true);
 
       step = "discard a later preview and reveal the inherited color only when reset";
       await clickButton("Optional appearance colors", "profile.appearance.optional.colors");

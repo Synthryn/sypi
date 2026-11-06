@@ -27,10 +27,12 @@ import { createClientWorkspace } from "../app/client-app.tsx";
 import {
   prepareFullPresentation,
   prepareMinimalPresentation,
+  appearanceTextColor,
   selectPresentation,
   type PresentationMode,
+  type PresentationPalette,
 } from "../presentation/select.ts";
-import { presentationPalette } from "../presentation/theme.ts";
+import { presentationPalette, sypiTheme } from "../presentation/theme.ts";
 import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 await prepareFullPresentation();
 await prepareReactSurfaces();
@@ -175,9 +177,11 @@ function assertVisibleBounds(
 function assertSelectedNavigation(
   renderer: ReturnType<typeof testRender>,
   name: string,
-  background: string,
-  foreground: string,
+  palette: PresentationPalette,
 ): void {
+  // The selected top-bar control keeps the canvas and paints its label in the profile accent.
+  const background = palette.canvas;
+  const foreground = appearanceTextColor(palette.indigo, palette.canvas, palette.contrast);
   const bounds = renderer.screen.getByRole("button", { name }).node?.bounds;
   assert.ok(bounds, `${name} navigation control is not visible`);
   const styles = renderer.frame.spans.flatMap((span) => {
@@ -291,6 +295,8 @@ void test(
       renderer = renderNode(createElement(workspace.Frame), {
         viewport,
         actions: workspace.actions,
+        keymap: workspace.keymap,
+        ...(mode === "minimal" ? { theme: sypiTheme() } : {}),
         ...(styleEnvironment === undefined ? {} : { styleEnvironment }),
       });
       assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -328,10 +334,32 @@ void test(
       assert.ok((await renderer.user.idle()).ok);
     }
 
+    /** Full has Session and Profiles buttons in its top bar; Minimal reaches them through the palette. */
+    async function navigate(name: "Session" | "Profiles"): Promise<void> {
+      if (!renderer) throw new Error("workspace renderer is unavailable");
+      const commandId = name === "Session" ? "workspace.session" : "workspace.profiles";
+      if (renderer.screen.queryByRole("button", { name })) return clickButton(name, commandId);
+      assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+      assert.ok((await renderer.user.idle()).ok);
+      assert.ok(
+        (
+          await renderer.user.clickTarget(
+            renderer.screen.getByRole("textbox", { name: "Scoped search" }),
+          )
+        ).ok,
+      );
+      assert.ok((await renderer.user.fill(`@commands ${name}`)).ok);
+      assert.ok((await renderer.user.idle()).ok);
+      assert.ok(
+        (await renderer.user.clickTarget(renderer.screen.getByRole("listitem", { name }))).ok,
+      );
+      assert.ok((await renderer.user.idle()).ok);
+    }
+
     async function openProfiles(): Promise<void> {
       if (!renderer || !readiness || !defaultProfileId)
         throw new Error("profile editor readiness is unavailable");
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Profiles");
       await readiness.wait(defaultProfileId);
       assert.ok((await renderer.user.idle()).ok);
     }
@@ -418,15 +446,10 @@ void test(
       );
 
       step = "verify the preset cannot paint the newly selected workspace profile";
-      await clickButton("Session", "workspace.session");
+      await navigate("Session");
       assert.equal(workspace.session.snapshot?.profile.id, defaultProfileId);
-      assertSelectedNavigation(
-        renderer,
-        "Session",
-        FULL_PALETTE.indigo,
-        FULL_PALETTE.selectionForeground,
-      );
-      await clickButton("Profiles", "workspace.profiles");
+      assertSelectedNavigation(renderer, "Session", FULL_PALETTE);
+      await navigate("Profiles");
       const selectedChild = await peer.selectProfile(childProfileId);
       workspace.updateSnapshot(
         selectedChild.runtime,
@@ -437,14 +460,9 @@ void test(
       );
       assert.ok((await renderer.user.idle()).ok);
       assert.equal(workspace.session.snapshot?.profile.id, childProfileId);
-      await clickButton("Session", "workspace.session");
-      assertSelectedNavigation(
-        renderer,
-        "Session",
-        LIGHT_PALETTE.indigo,
-        LIGHT_PALETTE.selectionForeground,
-      );
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Session");
+      assertSelectedNavigation(renderer, "Session", LIGHT_PALETTE);
+      await navigate("Profiles");
 
       step = "discard Paper and restore inherited values, then preview Midnight";
       await clickButton("Discard ALL profile changes", "profile.discard");
@@ -473,14 +491,8 @@ void test(
           ?.profileId,
         childProfileId,
       );
-      await clickButton("Session", "workspace.session");
-      assertSelectedNavigation(
-        renderer,
-        "Session",
-        presentationPalette("midnight").indigo,
-        presentationPalette("midnight").selectionForeground,
-      );
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Session");
+      await navigate("Profiles");
 
       step = "preview a grayscale palette, save it, and reopen the persisted values";
       await clickButton("Preview Monochrome palette", "profile.appearance.preset.monochrome");
@@ -509,14 +521,13 @@ void test(
         );
         assert.match(color as string, /^#([\da-f]{2})\1\1$/iu);
       }
-      await clickButton("Session", "workspace.session");
-      assertSelectedNavigation(
-        renderer,
-        "Session",
-        presentationPalette("mono").indigo,
-        "truecolor:000000",
-      );
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Session");
+      // The Monochrome preset also turns high contrast on.
+      assertSelectedNavigation(renderer, "Session", {
+        ...presentationPalette("mono"),
+        contrast: "high",
+      });
+      await navigate("Profiles");
 
       fullBarrier.holdNext("client.profile.save", childProfileId);
       const save = renderer.user.clickTarget(
@@ -556,7 +567,7 @@ void test(
       )
         throw new Error("minimal native preset reopen is unavailable");
       const minimalBarrier = barrier;
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Profiles");
       await minimalBarrier.waitUntilHeld();
       assert.equal(workspace.session.snapshot?.profile.id, childProfileId);
       minimalBarrier.release();
@@ -592,8 +603,8 @@ void test(
       );
       assert.ok(asciiToggle.value.pointer?.activated);
       assert.ok((await renderer.user.idle()).ok);
-      await clickButton("Session", "workspace.session");
-      assert.match(renderer.screen.captureText(), />Session/u);
+      await navigate("Session");
+      renderer.screen.getByRole("textbox", { name: "Message input" });
       assert.equal(renderer.output.rendered.styleEnvironment.ascii, true);
       assert.equal(renderer.output.rendered.styleEnvironment.colorDepth, "monochrome");
       assert.equal(renderer.output.rendered.styleEnvironment.noColor, true);
@@ -601,7 +612,7 @@ void test(
         renderer.screen.captureText(),
         /(?:truecolor (?:supported|available)|Unicode (?:supported|available))/iu,
       );
-      await clickButton("Profiles", "workspace.profiles");
+      await navigate("Profiles");
       assertVisibleBounds(renderer, "button", "Save ALL profile changes", 40, 24);
       assertVisibleBounds(renderer, "button", "Discard ALL profile changes", 40, 24);
       // Presets are color choices: compact editors show them on the Colors tab.

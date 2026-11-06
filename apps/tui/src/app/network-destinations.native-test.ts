@@ -8,7 +8,9 @@ import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { renderNode } from "../../../../tests/helpers/react-view.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { createClientWorkspace } from "./client-app.tsx";
+import { sypiTheme } from "../presentation/theme.ts";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 
 await prepareFullPresentation();
@@ -75,6 +77,8 @@ for (const presentationMode of ["full", "minimal"] as const) {
       const renderer = renderNode(createElement(workspace.Frame), {
         viewport: { columns: 120, rows: 48 },
         actions: workspace.actions,
+        keymap: workspace.keymap,
+        ...(presentationMode === "minimal" ? { theme: sypiTheme() } : {}),
       });
       const click = async (role: "button" | "textbox" | "listitem", name: string) => {
         assert.equal(
@@ -91,10 +95,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
       };
       try {
         await renderer.user.idle();
-        await click("button", "Search");
-        await click("textbox", "Scoped search");
-        assert.equal((await renderer.user.fill("@commands Plugins")).ok, true);
-        await renderer.user.idle();
+        await createNativeJourney(renderer).searchCommands("Plugins");
         await click("listitem", "Plugins");
         await click("button", "Network destinations");
         await fill("Destination id", "alerts");
