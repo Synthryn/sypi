@@ -171,6 +171,10 @@ function fixture(
         if (!peer.saveProfileEditor) throw new Error("guarded save unavailable");
         return peer.saveProfileEditor(id, guard);
       },
+      // The catalogue peer stores only the theme; a preset card sets the theme and its palette write is a no-op here.
+      async setAppearanceSettings(id) {
+        return peer.resolveDraft(id);
+      },
       ...(profileNavigation
         ? {
             listProfiles: () => profiles.filter((profile) => !deletes.includes(profile.id)),

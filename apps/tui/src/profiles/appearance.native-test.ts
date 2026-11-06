@@ -256,6 +256,8 @@ function createProfileLoadReadiness(peer: RemoteProfilePeerWithTransfer) {
   };
 }
 
+const SELECTED_MARK = "▸Settings";
+
 function assertProfilePalette(
   renderer: ReturnType<typeof testRender>,
   theme: "light" | "dark",
@@ -278,9 +280,17 @@ function assertProfilePalette(
     );
     return;
   }
-  const selectedButton = renderer.screen.getByRole("button", { name: selectedNavigation });
-  const selectedBounds = selectedButton.node?.bounds;
-  assert.ok(selectedBounds, `the selected ${selectedNavigation} navigation control is visible`);
+  // The topbar button named Profiles reads "Settings" and carries the ▸ marker while selected; the
+  // Settings nav also has a "Profiles" item, so the name cannot find it.
+  const marked = renderer.screen.captureText().split("\n");
+  const markedRow = marked.findIndex((line) => line.includes(SELECTED_MARK));
+  assert.ok(markedRow >= 0, `the selected ${selectedNavigation} navigation control is visible`);
+  const selectedBounds = {
+    row: markedRow,
+    height: 1,
+    column: marked[markedRow]?.indexOf(SELECTED_MARK) ?? 0,
+    width: SELECTED_MARK.length,
+  };
   // The selected top-bar control is bold focus-coloured text on the profile canvas.
   const styles = renderer.frame.spans.flatMap((span) => {
     if (
@@ -301,6 +311,42 @@ function assertProfilePalette(
     ),
     `the selected ${selectedNavigation} control does not use the ${theme} profile palette`,
   );
+}
+
+const THEME_CARD = { light: "Synthryn Paper", dark: "Synthryn Dark" } as const;
+
+const NAV_ORDER = ["general", "appearance", "layout", "profiles"] as const;
+
+/** Opens a Settings nav section by position: the topbar also has a "Profiles" button, so the name is ambiguous. */
+async function openSection(
+  renderer: ReturnType<typeof testRender>,
+  id: (typeof NAV_ORDER)[number],
+): Promise<void> {
+  const anchor = renderer.screen.getByRole("button", { name: "Appearance" }).node?.bounds;
+  assert.ok(anchor, "Appearance nav item has no bounds");
+  const row = anchor.row + NAV_ORDER.indexOf(id) - NAV_ORDER.indexOf("appearance");
+  const result = await renderer.user.click(anchor.column + 1, row);
+  assert.ok(result.ok, `${id} section could not be opened: ${renderer.screen.captureText()}`);
+  assert.equal(baseCommandId(result.value.command?.commandId), `profile.shell.nav.${id}`);
+  assert.ok((await renderer.user.idle()).ok);
+}
+
+/** The Settings shell shows the theme as the selected preset card of Appearance; compact views print it. */
+async function expectTheme(
+  renderer: ReturnType<typeof testRender>,
+  theme: "light" | "dark",
+): Promise<void> {
+  if (renderer.screen.queryByRole("button", { name: "Models & accounts" }) === null) {
+    await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
+    return;
+  }
+  await openSection(renderer, "appearance");
+  const card = await renderer.screen.waitFor(() => {
+    const radio = renderer.screen.queryByRole("radio", { name: THEME_CARD[theme] });
+    return radio?.node?.state.checked === true ? radio : null;
+  });
+  assert.ok(card, `${THEME_CARD[theme]} is not selected`);
+  await openSection(renderer, "profiles");
 }
 
 function createAppearanceFixture() {
@@ -432,20 +478,33 @@ function createAppearanceFixture() {
     await clickButton("Profiles", "workspace.profiles");
     await profileReadiness.waitForProfileDraft(initialProfileId);
     assert.ok((await renderer.user.idle()).ok);
-    await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
+    await expectTheme(renderer, theme);
     assertProfilePalette(renderer, theme, navigation);
   }
 
   async function toggleTheme(theme: "light" | "dark"): Promise<void> {
     if (!renderer) throw new Error("native workspace is unavailable");
-    const action = await renderer.user.clickTarget(
-      renderer.screen.getByRole("switch", { name: "Dark appearance" }),
-    );
-    assert.ok(action.ok, `appearance switch failed: ${renderer.screen.captureText()}`);
-    assert.equal(baseCommandId(action.value.command?.commandId), "profile.theme.toggle");
-    assert.ok(action.value.pointer?.activated);
-    await renderer.user.idle();
-    await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
+    const darkSwitch = renderer.screen.queryByRole("switch", { name: "Dark appearance" });
+    if (darkSwitch === null) {
+      await openSection(renderer, "appearance");
+      const card = renderer.screen.getByRole("radio", { name: THEME_CARD[theme] });
+      const action = await renderer.user.clickTarget(card);
+      assert.ok(action.ok, `theme card failed: ${renderer.screen.captureText()}`);
+      assert.equal(
+        baseCommandId(action.value.command?.commandId),
+        `profile.appearance.preset.${theme === "dark" ? "synthryn" : "paper"}`,
+      );
+      assert.ok(action.value.pointer?.activated);
+      await renderer.user.idle();
+      await openSection(renderer, "profiles");
+    } else {
+      const action = await renderer.user.clickTarget(darkSwitch);
+      assert.ok(action.ok, `appearance switch failed: ${renderer.screen.captureText()}`);
+      assert.equal(baseCommandId(action.value.command?.commandId), "profile.theme.toggle");
+      assert.ok(action.value.pointer?.activated);
+      await renderer.user.idle();
+    }
+    await expectTheme(renderer, theme);
     assertProfilePalette(renderer, theme, navigation);
   }
 
@@ -485,7 +544,7 @@ function createAppearanceFixture() {
     else await profileReadiness.activate(profileId, activate);
     await renderer.user.idle();
     await renderer.screen.waitForText(new RegExp(`Profile: ${name}`, "u"));
-    await renderer.screen.waitForText(new RegExp(`Appearance: ${theme}`, "u"));
+    await expectTheme(renderer, theme);
     assertProfilePalette(renderer, theme, navigation);
   }
 
@@ -499,7 +558,7 @@ function createAppearanceFixture() {
     assert.ok(profile, `${name} was not published to the profile list`);
     await profileReadiness.waitForProfileDraft(profile.id);
     assert.ok((await renderer.user.idle()).ok);
-    await renderer.screen.waitForText(/Appearance: light/u);
+    await expectTheme(renderer, "dark");
     return profile.id;
   }
 
@@ -652,10 +711,10 @@ void test(
       } = f;
       const defaultProfile = peer.listProfiles().find(({ label }) => label === "Default");
       assert.ok(defaultProfile);
-      await f.showProfiles("light");
-      f.setStep("save a light appearance source and follow it from Night");
+      await f.showProfiles("dark");
+      f.setStep("save a dark appearance source and follow it from Night");
       const sourceId = await createProfile("Night source");
-      await peer.setAppearanceTheme(sourceId, "light");
+      await peer.setAppearanceTheme(sourceId, "dark");
       const sourceSave = await peer.saveDraft(sourceId);
       assert.equal(sourceSave.status, "saved");
       const nightId = await createProfile("Night");
@@ -667,33 +726,33 @@ void test(
       assert.equal(peer.getAppearanceSourceKind(nightId), "follow");
       assert.equal(peer.getAppearanceFollowSourceId(nightId), sourceId);
 
-      f.setStep("preview Night's inherited light appearance as an unsaved dark override");
-      await toggleTheme("dark");
+      f.setStep("preview Night's inherited dark appearance as an unsaved light override");
+      await toggleTheme("light");
       assert.equal(peer.hasUnsavedChanges(nightId), true);
-      assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
-      assert.equal(peer.resolveDraft(sourceId).sections.appearance.values["theme"], "light");
+      assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "light");
+      assert.equal(peer.resolveDraft(sourceId).sections.appearance.values["theme"], "dark");
 
       f.setStep("switch to Default without painting Night's draft");
-      await selectProfile(defaultProfile.id, "Default", "light");
+      await selectProfile(defaultProfile.id, "Default", "dark");
       assert.equal(
         peer.resolveDraft(defaultProfile.id).sections.appearance.values["theme"],
-        "light",
+        "dark",
       );
-      assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
+      assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "light");
 
       f.setStep("create Day without sharing Night's draft");
       const dayId = await createProfile("Day");
-      assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "light");
-      f.setStep("discard Night's draft back to its saved light appearance");
-      await selectProfile(nightId, "Night", "dark");
+      assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "dark");
+      f.setStep("discard Night's draft back to its saved dark appearance");
+      await selectProfile(nightId, "Night", "light");
       await clickButton("Discard ALL profile changes", "profile.discard");
       await renderer.screen.waitForText(/Discarded ALL profile changes/u);
       assert.equal(peer.getProfileEditorState(nightId)?.guard, null);
       assert.ok((await renderer.user.idle()).ok);
-      await renderer.screen.waitForText(/Appearance: light/u);
-      assertProfilePalette(renderer, "light");
+      await expectTheme(renderer, "dark");
+      assertProfilePalette(renderer, "dark");
       assert.equal(peer.hasUnsavedChanges(nightId), false);
-      assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "light");
+      assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
       const savedNight = openPrivateProfileStore({
         stateDirectory,
         workspaceDirectory,
@@ -715,8 +774,8 @@ void test(
       assert.ok(renderer.screen.captureText().includes(sourceId));
 
       f.setStep("explicitly reenter the completed draft before permitted profile selection");
-      await selectProfile(dayId, "Day", "light");
-      assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "light");
+      await selectProfile(dayId, "Day", "dark");
+      assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "dark");
       assert.equal(peer.hasUnsavedChanges(nightId), false);
     });
   },
@@ -732,7 +791,7 @@ void test(
       let dayId: string | undefined;
       const held = await f.start("full", true, async (activePeer) => {
         const sourceId = await f.createProfileDefinition("Night source");
-        await activePeer.setAppearanceTheme(sourceId, "light");
+        await activePeer.setAppearanceTheme(sourceId, "dark");
         assert.equal((await activePeer.saveDraft(sourceId)).status, "saved");
         nightId = await f.createProfileDefinition("Night");
         assert.equal(
@@ -740,7 +799,7 @@ void test(
           "updated",
         );
         assert.equal((await activePeer.saveDraft(nightId)).status, "saved");
-        await activePeer.setAppearanceTheme(nightId, "dark");
+        await activePeer.setAppearanceTheme(nightId, "light");
         dayId = await f.createProfileDefinition("Day");
       });
       assert.ok(nightId);
@@ -750,9 +809,9 @@ void test(
       const workspace = f.workspace;
       const profileReadiness = f.readiness;
       const { selectProfile, clickButton } = f;
-      await f.showProfiles("light");
+      await f.showProfiles("dark");
       assert.match(renderer.screen.captureText(), /Profile: Default/u);
-      await selectProfile(dayId, "Day", "light");
+      await selectProfile(dayId, "Day", "dark");
       if (!held) throw new Error("held profile readiness is unavailable");
       held.holdNextOpen(nightId);
       await clickButton("Saved profiles", "profile.select.open");
@@ -793,7 +852,7 @@ void test(
           () => workspace.session.snapshot?.profile.id,
         );
         assert.equal(workspace.session.snapshot?.profile.id, nightId);
-        assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
+        assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "light");
         assert.equal(peer.hasUnsavedChanges(nightId), true);
         held.releaseOpen();
         nightOpenIsHeld = false;
@@ -804,14 +863,14 @@ void test(
           peer.profileCommandId(nightId),
         );
         await renderer.user.idle();
-        await selectProfile(dayId, "Day", "light");
+        await selectProfile(dayId, "Day", "dark");
       } finally {
         if (nightOpenIsHeld) held.releaseOpen();
       }
       assert.ok((await renderer.user.idle()).ok);
       await renderer.screen.waitForText(/Profile: Day/u);
-      await renderer.screen.waitForText(/Appearance: light/u);
-      assertProfilePalette(renderer, "light");
+      await expectTheme(renderer, "dark");
+      assertProfilePalette(renderer, "dark");
 
       f.setStep(
         "late real Night response cannot paint a standalone editor after authoritative Day replacement",
@@ -840,14 +899,13 @@ void test(
         await Promise.all([staleNightLoad, staleDayLoad]);
         await staleEditor.source.whenIdle();
         await staleRenderer.user.idle();
-        await staleRenderer.screen.waitForText(/Appearance: light/u, { attempts: 100 });
+        await expectTheme(staleRenderer, "dark");
         assert.equal(staleEditor.appearancePreview()?.profileId, dayId);
-        assert.equal(staleEditor.appearancePreview()?.theme, "light");
+        assert.equal(staleEditor.appearancePreview()?.theme, "dark");
         assert.equal(projectedProfiles.includes(nightId), false);
         assert.ok(projectedProfiles.includes(dayId));
         assert.match(staleRenderer.screen.captureText(), /Profile: Day/u);
-        assert.match(staleRenderer.screen.captureText(), /Appearance: light/u);
-        assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "dark");
+        assert.equal(peer.resolveDraft(nightId).sections.appearance.values["theme"], "light");
         assert.equal(peer.hasUnsavedChanges(nightId), true);
       } catch (cause) {
         context.diagnostic(
@@ -886,16 +944,16 @@ void test(
       let peer = f.peer;
       let renderer = f.renderer;
       const { start, stop, selectProfile, toggleTheme, clickButton } = f;
-      await f.showProfiles("light");
+      await f.showProfiles("dark");
       assert.match(renderer.screen.captureText(), /Profile: Default/u);
-      f.setStep("save Day's dark appearance and close the owning runtime");
-      await selectProfile(dayId, "Day", "light");
-      await toggleTheme("dark");
+      f.setStep("save Day's light appearance and close the owning runtime");
+      await selectProfile(dayId, "Day", "dark");
+      await toggleTheme("light");
       await clickButton("Save ALL profile changes", "profile.save");
       assert.ok((await renderer.user.idle()).ok);
       await renderer.screen.waitForText(/\bSaved\b/u);
       assert.equal(peer.getProfileEditorState(dayId)?.guard, null);
-      assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "dark");
+      assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "light");
       assert.equal(peer.hasUnsavedChanges(dayId), false);
       await stop();
 
@@ -949,18 +1007,18 @@ void test(
       assert.ok((await renderer.user.idle()).ok);
       await profileReadiness.waitForProfileDraft(initialProfileId);
       assert.ok((await renderer.user.idle()).ok);
-      await renderer.screen.waitForText(/Appearance: (light|dark)/u);
-      const initialTheme = /Appearance: (light|dark)/u.exec(renderer.screen.captureText())?.[1];
-      assert.ok(initialTheme === "light" || initialTheme === "dark");
+      await renderer.screen.waitForText(/Appearance: (dark|light)/u);
+      const initialTheme = /Appearance: (dark|light)/u.exec(renderer.screen.captureText())?.[1];
+      assert.ok(initialTheme === "dark" || initialTheme === "light");
       assertProfilePalette(renderer, initialTheme, null);
-      await selectProfile(dayId, "Day", "dark");
+      await selectProfile(dayId, "Day", "light");
       assert.equal((await renderer.user.resize({ columns: 40, rows: 24 })).ok, true);
       assert.ok((await renderer.user.idle()).ok);
-      await renderer.screen.waitForText(/Appearance: dark/u);
-      assertProfilePalette(renderer, "dark", null);
+      await renderer.screen.waitForText(/Appearance: light/u);
+      assertProfilePalette(renderer, "light", null);
 
-      f.setStep("preview light and discard back to persisted dark appearance");
-      await toggleTheme("light");
+      f.setStep("preview dark and discard back to persisted light appearance");
+      await toggleTheme("dark");
       await clickButton("Close editor", "profile.close.request");
       await renderer.screen.waitForText(/Save changes before closing\?/u);
       const expectedGuard = peer.getProfileEditorState(dayId)?.guard;
@@ -1057,8 +1115,8 @@ void test(
         null,
       );
       assert.equal(peer.getProfileEditorState(dayId)?.guard, null);
-      assertProfilePalette(renderer, "dark", null);
-      assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "dark");
+      assertProfilePalette(renderer, "light", null);
+      assert.equal(peer.resolveDraft(dayId).sections.appearance.values["theme"], "light");
       assert.equal(peer.hasUnsavedChanges(dayId), false);
     });
   },
