@@ -1069,7 +1069,7 @@ function defaultSections(
             },
           },
         }),
-    appearance: { local: { theme: "light" } },
+    appearance: { local: { theme: "dark" } },
   };
 }
 
@@ -1245,7 +1245,7 @@ function builtIn(provider: PrivateRuntimeProvider | undefined) {
             modelReference: provider.modelReference,
           }
         : {},
-      appearance: { theme: "light" },
+      appearance: { theme: "dark" },
       permissionRequests: {},
       pluginConfiguration: {},
     },

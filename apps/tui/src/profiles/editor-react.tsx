@@ -132,6 +132,7 @@ import {
   type SettingsSectionId,
 } from "./settings-shell.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { GlyphIcon } from "../presentation/ui/glyph-icon.tsx";
 import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
 import {
@@ -146,6 +147,7 @@ import {
 
 /** Narrowest viewport that hosts the reference Settings shell's 26-column nav. */
 const SETTINGS_SHELL_COLUMNS = 100;
+const SETTINGS_SHELL_ROWS = 24;
 
 const presetColor = (hex: string | undefined) => `truecolor:${(hex ?? "#000000").slice(1)}`;
 
@@ -2139,7 +2141,9 @@ export function createProfileEditor(
     } else if (fieldReveal) queueMicrotask(refresh);
     const columns = context.viewport.columns;
     const rows = context.viewport.rows;
-    const compact = columns <= 40 || rows < 42;
+    // Wide terminals get the Settings shell down to ~100x30; only shorter or narrower panes fall back.
+    const compact =
+      columns <= 40 || rows < (columns >= SETTINGS_SHELL_COLUMNS ? SETTINGS_SHELL_ROWS : 42);
     const compactHeader = columns <= 60;
     // The wide editor stacks every section; padding it would push later sections off screen.
     const dense = compact || rows < 64 || compactSection !== "instructions";
@@ -3057,7 +3061,14 @@ export function createProfileEditor(
           },
         }}
       >
-        {shell ? "⌕  Search settings…" : "Search"}
+        {shell ? (
+          <>
+            <GlyphIcon name="search" ascii="/" className="fg-muted" />
+            {" Search settings…"}
+          </>
+        ) : (
+          "Search"
+        )}
       </Button>
     );
     const closeButton = (
@@ -3082,7 +3093,14 @@ export function createProfileEditor(
             }
           : {})}
       >
-        {shell ? "✕ Close" : "Close"}
+        {shell ? (
+          <>
+            <GlyphIcon name="close" ascii="x" />
+            {" Close"}
+          </>
+        ) : (
+          "Close"
+        )}
       </Button>
     );
     const modelsButton = (
@@ -3201,7 +3219,7 @@ export function createProfileEditor(
       providerBindingSelectionError ||
       !canPublishSettingsDraft();
     const discardText = shell
-      ? "↶ Reset all"
+      ? "Reset all"
       : compact
         ? "Discard ALL"
         : "Discard ALL profile changes";
@@ -3447,10 +3465,13 @@ export function createProfileEditor(
             )}
           />
         </Stack>
-        <Text
-          className="fg-muted"
-          text={`${shellAscii ? "i" : "ⓘ"} Color never carries meaning alone. Labels, icons, and text are always used in addition to color.`}
-        />
+        <Stack className="row items-center" direction="row" gap={1}>
+          <GlyphIcon name="info" ascii="i" className="fg-muted" />
+          <Text
+            className="fg-muted"
+            text="Color never carries meaning alone. Labels, icons, and text are always used in addition to color."
+          />
+        </Stack>
       </>
     );
     const layoutShell = shellLayoutReady ? (
@@ -3469,12 +3490,14 @@ export function createProfileEditor(
       privacy: ["Privacy", "Context, usage indicators and permission grants."],
     } as const satisfies Record<SettingsSectionId, readonly [string, string]>;
     const shellHeader = (
-      <Stack className="row items-center border-border px-1" direction="row" gap={1}>
+      <Stack className="row items-center border-border" direction="row" gap={1}>
+        <Text text=" " />
         <Text className="bold" text="SyPi" />
         <Text className="fg-muted" text="/" />
         <Text className="bold grow" text="Settings" />
         {searchButton}
         {closeButton}
+        <Text text=" " />
       </Stack>
     );
     const frame = (body: ReactNode) =>
@@ -3500,7 +3523,15 @@ export function createProfileEditor(
           actionStart={
             <>
               <Text text="Save for:" />
-              <Text className="border border-border rounded-md px-1" text="This profile ▾" />
+              <Stack
+                className="row items-center border border-border rounded-md"
+                direction="row"
+                gap={0}
+              >
+                <Text text=" This profile " />
+                <GlyphIcon name="chevron-down" ascii="v" />
+                <Text text=" " />
+              </Stack>
               <Text className="fg-muted" text="Applies to your profile only." />
             </>
           }
@@ -3642,14 +3673,16 @@ export function createProfileEditor(
                 }}
               />
             ) : null}
-            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-              <Text
-                className="fg-accent bold"
-                text={`Profile: ${draftName.snapshot.value || identity.label}`}
-                tone="accent"
-              />
-              <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
-            </Stack>
+            {shell && shellSection !== "general" && shellSection !== "profiles" ? null : (
+              <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                <Text
+                  className="fg-accent bold"
+                  text={`Profile: ${draftName.snapshot.value || identity.label}`}
+                  tone="accent"
+                />
+                <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
+              </Stack>
+            )}
             {!compactAppearanceEditor && (!shell || shellSection === "general") ? (
               <Input
                 controller={draftName}
@@ -3671,7 +3704,9 @@ export function createProfileEditor(
             ) : null}
             {guardedEditor ? (
               <>
-                <Text text={wholeProfileSummary()} />
+                {shell && shellSection !== "general" && shellSection !== "profiles" ? null : (
+                  <Text text={wholeProfileSummary()} />
+                )}
                 <Stack direction="row" gap={1}>
                   {shell ? null : (
                     <Button
@@ -4049,23 +4084,27 @@ export function createProfileEditor(
                 {shell && shellSection === "keybindings" ? (
                   <Text text="Key bindings are fixed in this build; there is nothing to edit here yet." />
                 ) : null}
-                {showAppearanceControls ? (
+                {showAppearanceControls || (shell && shellSection === "privacy") ? (
                   <>
-                    <Button
-                      label={`Context usage: ${resolved?.sections.appearance.values["contextUsage"] === "hide" ? "hidden" : "shown"}`}
-                      commandId="profile.settings.context.display"
-                      id={profileActionId("profile.settings.context.display")}
-                      disabled={!canEdit || saving}
-                      {...compactButtonProps("Context usage")}
-                    />
-                    <Button
-                      label={`Subscription usage: ${resolved?.sections.appearance.values["subscriptionUsage"] === "show" ? "shown" : "hidden"}`}
-                      commandId="profile.settings.subscription.display"
-                      id={profileActionId("profile.settings.subscription.display")}
-                      disabled={!canEdit || saving}
-                      {...compactButtonProps("Subscription usage")}
-                    />
-                    {!compactAppearanceEditor ? (
+                    {shell && shellSection !== "privacy" ? null : (
+                      <>
+                        <Button
+                          label={`Context usage: ${resolved?.sections.appearance.values["contextUsage"] === "hide" ? "hidden" : "shown"}`}
+                          commandId="profile.settings.context.display"
+                          id={profileActionId("profile.settings.context.display")}
+                          disabled={!canEdit || saving}
+                          {...compactButtonProps("Context usage")}
+                        />
+                        <Button
+                          label={`Subscription usage: ${resolved?.sections.appearance.values["subscriptionUsage"] === "show" ? "shown" : "hidden"}`}
+                          commandId="profile.settings.subscription.display"
+                          id={profileActionId("profile.settings.subscription.display")}
+                          disabled={!canEdit || saving}
+                          {...compactButtonProps("Subscription usage")}
+                        />
+                      </>
+                    )}
+                    {!compactAppearanceEditor && !shell ? (
                       <>
                         <Text
                           className="fg-muted"
@@ -4223,7 +4262,9 @@ export function createProfileEditor(
                         />
                       </>
                     ) : null}
-                    {hasAppearanceSettings && (!compact || compactAppearanceEditor) ? (
+                    {showAppearanceControls &&
+                    hasAppearanceSettings &&
+                    (!compact || compactAppearanceEditor) ? (
                       <>
                         <Text
                           className="fg-accent bold"

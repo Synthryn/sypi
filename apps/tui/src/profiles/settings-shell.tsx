@@ -3,18 +3,19 @@ import { Button, Stack, Switch, Text } from "@sytui/react";
 import type { ComponentProps, ReactNode } from "react";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { ActionBar } from "../presentation/ui/action-bar.tsx";
+import { GlyphIcon } from "../presentation/ui/glyph-icon.tsx";
 import type { ProfileSettingSection } from "./setting-catalogue.ts";
 
 /** Reference nav order (`data/design.js` `settingsSections`); each id hosts existing editor sections. */
 export const SETTINGS_SECTIONS = [
-  { id: "general", label: "General", glyph: "⚙", ascii: "*" },
-  { id: "appearance", label: "Appearance", glyph: "◐", ascii: "o" },
-  { id: "layout", label: "Layout", glyph: "▦", ascii: "#" },
-  { id: "profiles", label: "Profiles", glyph: "▤", ascii: "=" },
-  { id: "models", label: "Models & accounts", glyph: "☁", ascii: "@" },
-  { id: "tools", label: "Tools & MCP", glyph: "✎", ascii: "+" },
-  { id: "keybindings", label: "Keybindings", glyph: "⌨", ascii: "k" },
-  { id: "privacy", label: "Privacy", glyph: "⛨", ascii: "!" },
+  { id: "general", label: "General", icon: "settings", ascii: "*" },
+  { id: "appearance", label: "Appearance", icon: "star", ascii: "o" },
+  { id: "layout", label: "Layout", icon: "menu", ascii: "#" },
+  { id: "profiles", label: "Profiles", icon: "user", ascii: "=" },
+  { id: "models", label: "Models & accounts", icon: "folder", ascii: "@" },
+  { id: "tools", label: "Tools & MCP", icon: "play", ascii: "+" },
+  { id: "keybindings", label: "Keybindings", icon: "file", ascii: "k" },
+  { id: "privacy", label: "Privacy", icon: "info", ascii: "!" },
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
@@ -88,11 +89,11 @@ export function SettingsShell({
         style={{ layout: { height: { kind: "fraction", weight: 1 } } }}
       >
         <Stack
-          className="col bg-canvas border-border py-1"
+          className="col bg-canvas border-border"
           direction="column"
           gap={1}
           label="settings sections"
-          style={{ layout: { width: { kind: "cells", value: NAV_WIDTH } } }}
+          style={{ layout: { width: { kind: "cells", value: NAV_WIDTH }, padding: 1 } }}
         >
           {SETTINGS_SECTIONS.map((section) => {
             const item = nav.find((candidate) => candidate.id === section.id);
@@ -105,8 +106,13 @@ export function SettingsShell({
                 direction="row"
               >
                 <Text className="fg-focus" text={isSelected ? (ascii ? "|" : "▌") : " "} />
+                <GlyphIcon
+                  name={section.icon}
+                  ascii={section.ascii}
+                  className={isSelected ? "fg-focus" : "fg-muted"}
+                />
                 <Button
-                  className="grow min-w-0 truncate"
+                  className="grow min-w-0 truncate border-0 rounded-none"
                   commandId={item.commandId}
                   disabled={item.disabled}
                   label={section.label}
@@ -118,17 +124,21 @@ export function SettingsShell({
                   }}
                   {...ONE_ROW_BUTTON}
                 >
-                  {`${ascii ? section.ascii : section.glyph}  ${section.label}`}
+                  {isSelected ? (
+                    <Text className="fg-text bold" text={section.label} />
+                  ) : (
+                    section.label
+                  )}
                 </Button>
               </Stack>
             );
           })}
         </Stack>
         <Stack
-          className="col px-2"
+          className="col"
           direction="column"
           gap={1}
-          style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
+          style={{ layout: { width: { kind: "fraction", weight: 1 }, padding: 1 } }}
         >
           {children}
         </Stack>
@@ -176,7 +186,7 @@ const paint = (foreground: string) => ({ paint: { foreground } });
 function ThemePreview({ colors, ascii }: Pick<ThemeCard, "colors"> & { readonly ascii?: boolean }) {
   return (
     <Stack
-      className="col px-1"
+      className="col"
       direction="column"
       gap={0}
       style={{ paint: { background: colors.canvas, foreground: colors.text } }}
@@ -224,13 +234,14 @@ export function ThemeCards({
       {cards.map((card) => (
         <Stack
           key={card.id}
-          className={`col rounded-md border ${card.selected ? "border-focus" : "border-border"}`}
+          className={`col border ${card.selected ? "border-focus" : "border-border"}`}
           direction="column"
           gap={0}
           style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
         >
           <Button
             id={card.controlId}
+            className="border-0 rounded-none"
             commandId={card.commandId}
             disabled={disabled}
             label={`Preview ${card.name} palette`}
@@ -242,7 +253,11 @@ export function ThemeCards({
             }}
             {...ONE_ROW_BUTTON}
           >
-            {`${card.selected ? (ascii ? "(*)" : "◉") : ascii ? "( )" : "○"} ${card.title}`}
+            {card.selected ? (
+              <Text className="fg-text bold" text={`${ascii ? "(*)" : "◉"} ${card.title}`} />
+            ) : (
+              `${ascii ? "( )" : "○"} ${card.title}`
+            )}
           </Button>
           <ThemePreview colors={card.colors} ascii={ascii === true} />
         </Stack>
@@ -369,7 +384,7 @@ const SWITCH_WIDTH = {
 function SidebarCard({ card, columns }: { readonly card: RailCard; readonly columns: number }) {
   return (
     <Stack
-      className="col rounded-md border border-border px-1"
+      className="col rounded-md border border-border"
       direction="column"
       gap={0}
       style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
@@ -421,7 +436,7 @@ function SidebarCard({ card, columns }: { readonly card: RailCard; readonly colu
 
 const side = (card: RailCard, name: string) => (
   <Stack
-    className="col rounded-md border border-border px-1"
+    className="col rounded-md border border-border"
     direction="column"
     gap={0}
     style={{ layout: { width: { kind: "cells", value: 12 } } }}
@@ -447,7 +462,7 @@ export function LayoutCards({
       <Stack className="row" direction="row" gap={0} label="layout preview">
         {side(left, "Left sidebar")}
         <Stack
-          className="col rounded-md border border-border px-1"
+          className="col rounded-md border border-border"
           direction="column"
           gap={0}
           style={{ layout: { width: { kind: "cells", value: 16 } } }}
