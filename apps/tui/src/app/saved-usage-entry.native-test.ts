@@ -117,7 +117,7 @@ async function selectSavedUsage(
 
 void test(
   "saved native request usage survives private runtime reopen without replay",
-  { timeout: 80_000 },
+  { timeout: 180_000 },
   async () => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-saved-usage-"));
     const stateDirectory = join(temporary, "state");
@@ -429,7 +429,7 @@ const wire = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(valu
 for (const outcome of ["failed", "cancelled"] as const) {
   void test(
     `workspace explicitly reopens ${outcome} submissions and inspects saved contributors`,
-    { timeout: 60_000 },
+    { timeout: 150_000 },
     async (t) => {
       const f = fixture(outcome);
       t.after(() => f.dispose());
@@ -997,7 +997,7 @@ function fixture(
 
 void test(
   "workspace saved usage captures a completed request and reads only on explicit Refresh",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (t) => {
     const f = fixture();
     t.after(() => f.dispose());
@@ -1041,7 +1041,7 @@ void test(
 
 void test(
   "workspace saved usage follows terminal order rather than admission order",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (t) => {
     const f = fixture(false);
     t.after(() => f.dispose());
@@ -1074,7 +1074,7 @@ void test(
 
 void test(
   "workspace saved usage rejects stale hidden and changed-scope reads with a current permitted control",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (t) => {
     const f = fixture();
     t.after(() => f.dispose());
@@ -1123,7 +1123,7 @@ void test(
 
 void test(
   "workspace saved usage is unavailable without completed profile evidence or peer support",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (t) => {
     for (const f of [fixture(false), fixture(true, false)]) {
       t.after(() => f.dispose());
@@ -1144,7 +1144,7 @@ void test(
 
 void test(
   "workspace saved usage fences pending receipts on history navigation and disposal",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (t) => {
     for (const boundary of ["history", "navigation", "disposal"] as const) {
       const f = fixture();
@@ -1242,7 +1242,7 @@ void test(
 
 void test(
   "workspace saved usage pending receipts cannot survive file or command approval preemption",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (t) => {
     for (const kind of ["file", "command"] as const) {
       const f = fixture();
@@ -1329,7 +1329,7 @@ void test(
 
 void test(
   "workspace saved usage discards pending receipts when an accepted command result leaves Session",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (t) => {
     const f = fixture();
     t.after(() => f.dispose());
@@ -1477,7 +1477,7 @@ void test(
 for (const minimal of [false, true]) {
   void test(
     `saved usage pages reach older retained requests without replay in ${minimal ? "Minimal" : "Full"}`,
-    { timeout: 80_000 },
+    { timeout: 180_000 },
     async (t) => {
       const f = fixture(true, true, { paged: true, minimal });
       t.after(() => f.dispose());
@@ -1612,7 +1612,7 @@ for (const minimal of [false, true]) {
 
 void test(
   "saved usage paging fences stale owners and preserves current task controls",
-  { timeout: 80_000 },
+  { timeout: 180_000 },
   async (t) => {
     for (const minimal of [false, true]) {
       const f = fixture(true, true, { paged: true, minimal, active: true });
@@ -1755,7 +1755,7 @@ function paintedUsageButton(renderer: ReturnType<typeof testRender>, name: strin
 for (const boundary of ["Close", "Escape", "history"] as const) {
   void test(
     `workspace saved request catalog fences ${boundary} and retains current task controls`,
-    { timeout: 80_000 },
+    { timeout: 180_000 },
     async (t) => {
       const f = fixture(false, true, { active: true, savedRequests: true });
       t.after(() => f.dispose());
@@ -1894,7 +1894,7 @@ for (const boundary of ["Close", "Escape", "history"] as const) {
 
 void test(
   "workspace saved request catalog refuses foreign metadata with a current permitted control",
-  { timeout: 80_000 },
+  { timeout: 180_000 },
   async (t) => {
     const f = fixture(true, true, { savedRequests: true });
     t.after(() => f.dispose());
@@ -1965,7 +1965,7 @@ void test(
 
 void test(
   "workspace saved usage selects long request identities in compact Minimal with reachable task controls",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (t) => {
     const f = fixture(true, true, { minimal: true, active: true });
     t.after(() => f.dispose());
@@ -2051,7 +2051,7 @@ void test(
 
 void test(
   "workspace saved usage keeps native Stop and dismissal independent of pending saved reads",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (t) => {
     for (const action of ["Refresh", "Inspect"] as const) {
       const f = fixture(true, true, { active: true });

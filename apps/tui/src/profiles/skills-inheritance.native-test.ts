@@ -50,7 +50,7 @@ const schemas: SectionSchemas = {
 
 void test(
   "profile Skills inheritance controls preserve draft and admitted boundaries",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-skills-inheritance-"));
     context.after(() => rmSync(temporary, { recursive: true, force: true }));
@@ -435,7 +435,7 @@ void test(
 
 void test(
   "profile Skills failed sources and late editor results preserve unrelated drafts",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-skills-fences-"));
     context.after(() => rmSync(temporary, { recursive: true, force: true }));

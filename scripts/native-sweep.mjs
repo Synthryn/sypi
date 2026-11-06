@@ -21,6 +21,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -36,6 +37,7 @@ const SOURCE_ROOTS = ["apps", "tests/consumer", "packages"];
 const TEST_PATTERN = /\.native-test\.(?:ts|tsx|mjs|js)$/u;
 const DEFAULT_TIMEOUT_SECONDS = 600;
 const LINGER_MS = 15_000;
+const MAX_SHARD_CASES = 6;
 const HISTORY_CACHE = join(ROOT, ".cache", "native-sweep-history.json");
 const HISTORY_SEED = join(ROOT, "scripts", "native-sweep-history.json");
 const PLUGIN_ARCHIVES = ["goal", "memory", "notifications", "plan", "subagents"];
@@ -312,8 +314,17 @@ function loadHistory() {
   for (const path of [HISTORY_SEED, HISTORY_CACHE]) {
     if (!existsSync(path)) continue;
     try {
-      for (const [file, cases] of Object.entries(JSON.parse(readFileSync(path, "utf8"))))
-        history.set(file, cases);
+      for (const [file, cases] of Object.entries(JSON.parse(readFileSync(path, "utf8")))) {
+        const valid =
+          Array.isArray(cases) &&
+          cases.every(
+            (entry) =>
+              typeof entry?.name === "string" &&
+              Number.isFinite(entry.duration) &&
+              entry.duration >= 0,
+          );
+        if (valid) history.set(file, cases);
+      }
     } catch {
       // A damaged history only costs scheduling quality.
     }
@@ -337,14 +348,26 @@ function planUnits(files, history, shardOver) {
       units.push({ file, label: "", pattern: null, estimate });
       continue;
     }
-    const count = Math.ceil(total / shardOver);
+    // Never more shards than cases (an empty shard's empty pattern would run unrelated cases) and
+    // never more than MAX_SHARD_CASES cases in one shard, however cheap their recorded timings.
+    const count = Math.min(
+      cases.length,
+      Math.max(Math.ceil(total / shardOver), Math.ceil(cases.length / MAX_SHARD_CASES)),
+    );
     const bins = Array.from({ length: count }, () => ({ names: [], load: 0 }));
     for (const entry of cases.toSorted((a, b) => b.duration - a.duration)) {
-      const bin = bins.reduce((best, candidate) => (candidate.load < best.load ? candidate : best));
+      const bin = bins
+        .filter((candidate) => candidate.names.length < MAX_SHARD_CASES)
+        .reduce((best, candidate) => (candidate.load < best.load ? candidate : best));
       bin.names.push(entry.name);
       bin.load += entry.duration;
     }
     const alternation = (names) => names.map(escapeRegExp).join("|");
+    // Cases with no recorded timing cannot be enumerated or split, so the remainder shard is
+    // budgeted as a typical recorded case rather than a token few seconds.
+    const typical = cases.map((entry) => entry.duration / 1000).toSorted((a, b) => a - b)[
+      Math.floor(cases.length / 2)
+    ];
     bins.forEach((bin, index) =>
       units.push({
         file,
@@ -360,7 +383,7 @@ function planUnits(files, history, shardOver) {
       // is expressed as a skip pattern over the known names rather than a negative lookahead.
       pattern: `^(?:${alternation(cases.map((entry) => entry.name))})$`,
       skip: true,
-      estimate: 5,
+      estimate: Math.max(5, typical),
     });
   }
   return units.toSorted((a, b) => b.estimate - a.estimate || a.file.localeCompare(b.file));
@@ -377,7 +400,13 @@ async function main() {
     files = files.filter((file) => options.filters.some((filter) => file.includes(filter)));
   if (files.length === 0) usage("no native test files selected");
   if (options.list) {
-    for (const file of files) console.log(file);
+    const units = planUnits(files, loadHistory(), options.shardOver);
+    for (const unit of units)
+      console.log(`${unit.estimate.toFixed(0).padStart(5)}s  ${unitName(unit)}`);
+    const sum = units.reduce((total, unit) => total + unit.estimate, 0);
+    console.log(
+      `${files.length} files, ${units.length} units, ~${sum.toFixed(0)}s of work, ~${(sum / options.jobs / 60).toFixed(1)} min on ${options.jobs} workers at recorded (loaded) timings`,
+    );
     return;
   }
   const missing = files.filter((file) => !existsSync(runnablePath(file)));
@@ -561,19 +590,25 @@ async function main() {
   cleanup();
 
   // Remember case timings for the next run's scheduling and sharding. A whole-file run replaces the
-  // file's record; a shard updates only the cases it ran.
-  const next = new Map(history);
-  for (const result of results) {
-    if (result.status === "timeout" || result.cases.length === 0) continue;
-    const file = result.unit.file;
-    const known = result.unit.pattern === null ? [] : (next.get(file) ?? []);
-    const byName = new Map(known.map((entry) => [entry.name, entry]));
-    for (const entry of result.cases)
-      byName.set(entry.name, { name: entry.name, duration: entry.duration });
-    next.set(file, [...byName.values()]);
+  // file's record; a shard updates only the cases it ran. Only passing units contribute (a failed
+  // unit's durations are partial or deadline-distorted), and an interrupted run writes nothing.
+  if (!state.stopping && results.length === queue.length) {
+    const next = new Map(history);
+    for (const result of results) {
+      if (result.status !== "pass" || result.cases.length === 0) continue;
+      const file = result.unit.file;
+      const known = result.unit.pattern === null ? [] : (next.get(file) ?? []);
+      const byName = new Map(known.map((entry) => [entry.name, entry]));
+      for (const entry of result.cases)
+        byName.set(entry.name, { name: entry.name, duration: entry.duration });
+      next.set(file, [...byName.values()]);
+    }
+    // Write beside and rename so a crash mid-write cannot leave a truncated history.
+    mkdirSync(dirname(HISTORY_CACHE), { recursive: true });
+    const temporary = `${HISTORY_CACHE}.${process.pid}.tmp`;
+    writeFileSync(temporary, JSON.stringify(Object.fromEntries(next)));
+    renameSync(temporary, HISTORY_CACHE);
   }
-  mkdirSync(dirname(HISTORY_CACHE), { recursive: true });
-  writeFileSync(HISTORY_CACHE, JSON.stringify(Object.fromEntries(next)));
 
   const wall = Date.now() - started;
   const byFile = new Map();

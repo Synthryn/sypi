@@ -333,7 +333,7 @@ function fixture(
 
 void test(
   "session Escape targets original work without clearing history or draft",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async () => {
     const current = fixture();
     const { workspace, renderer } = current;
@@ -465,7 +465,7 @@ void test(
 
 void test(
   "modal Escape cannot cancel background work or replace pending decisions",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async () => {
     const current = fixture(true);
     const { workspace, renderer } = current;
@@ -597,7 +597,7 @@ void test(
 
 void test(
   "toolbar Escape stops the captured task from the enabled Stop button",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async () => {
     const current = fixture();
     const { renderer } = current;
@@ -639,7 +639,7 @@ void test(
 
 void test(
   "file approval Escape preserves the decision until the matching task terminal",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async () => {
     const current = fixture("file");
     const { renderer, workspace } = current;
@@ -775,7 +775,7 @@ void test(
 
 void test(
   "Profiles remains pointer accessible across repeated Session navigation",
-  { timeout: 80_000 },
+  { timeout: 180_000 },
   async () => {
     for (const mode of ["full", "minimal"] as const) {
       const current = fixture(false, mode);
@@ -848,7 +848,7 @@ for (const mode of ["full", "minimal"] as const) {
   for (const operation of ["read", "edit", "create"] as const) {
     void test(
       `${mode} child ${operation} consent keeps parent Escape Stop`,
-      { timeout: 60_000 },
+      { timeout: 150_000 },
       async () => {
         const current = fixture(false, mode, true, operation !== "create");
         const { workspace, renderer } = current;

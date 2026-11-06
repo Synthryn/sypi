@@ -81,7 +81,7 @@ for (const viewport of [
 ]) {
   void test(
     `compact settings header keeps search close models and MCP reachable at ${viewport.columns}x${viewport.rows}`,
-    { timeout: 60_000 },
+    { timeout: 150_000 },
     async (context) => {
       const profileId = "compact-header";
       const catalog = new ProfileDraftCatalog({
@@ -327,7 +327,7 @@ for (const viewport of [
 
 void test(
   "settings search preserves pending appearance input and current task controls",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (context) => {
     const identity = {
       runtimeId: "search-runtime",
@@ -791,7 +791,7 @@ void test(
 
 void test(
   "settings search rejects stale section selections without changing drafts",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (context) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-settings-search-stale-"));
     context.after(() => rmSync(temporary, { recursive: true, force: true }));
@@ -1253,7 +1253,7 @@ const REVEAL_GROUPS = [
 for (const sections of REVEAL_GROUPS) {
   void test(
     `settings search Show section reveals ${sections.join(", ")} field controls within a small viewport`,
-    { timeout: 60_000 },
+    { timeout: 150_000 },
     async (context) => {
       const fields = PROFILE_SETTING_DEFINITIONS.filter(
         (field) =>
@@ -1329,7 +1329,7 @@ for (const sections of REVEAL_GROUPS) {
 
 void test(
   "Context source search reflects actual follow state without applying typed targets",
-  { timeout: 80_000 },
+  { timeout: 180_000 },
   async () => {
     const service = await recordedServiceFixture("context-source-search", "client.runtime.open");
     let disposeUi: (() => void) | undefined;

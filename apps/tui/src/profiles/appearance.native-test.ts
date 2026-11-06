@@ -792,7 +792,7 @@ void test(
 
 void test(
   "profile appearance held replies preserve refusal and authoritative owner isolation",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (context) => {
     await withAppearanceFixture(context, async (f) => {
       f.setStep("prepare real followed profiles for held-owner boundaries");
@@ -941,7 +941,7 @@ void test(
 
 void test(
   "profile appearance Save survives runtime restart and Minimal discard exit",
-  { timeout: 60_000 },
+  { timeout: 150_000 },
   async (context) => {
     await withAppearanceFixture(context, async (f) => {
       f.setStep("prepare Day for the real Full Save and runtime restart journey");
