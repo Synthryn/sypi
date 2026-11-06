@@ -2277,7 +2277,9 @@ void test("profile deletion keeps admitted settings and future defaults", async 
     assert.equal(deleteControl.node?.state.disabled, true);
     const blockedDelete = await raceRenderer.user.clickTarget(deleteControl);
     assert.ok(blockedDelete.ok);
-    assert.equal(blockedDelete.value.pointer?.activated, false);
+    assert.equal(blockedDelete.value.command, null);
+    // A disabled button is click-through: the press lands on its inert row, never on the button.
+    assert.notEqual(blockedDelete.value.pointer?.targetId?.toString(), deleteControl.nodeId);
     raceEditor.requestDelete();
     raceEditor.confirmDelete();
     assert.equal(deleteCalls.get("profile-personal"), 1);

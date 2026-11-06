@@ -259,7 +259,8 @@ void test("profile rename stays temporary until Save", async (context) => {
     const rejectedSave = await renderer.user.clickTarget(invalidSave);
     assert.ok(rejectedSave.ok);
     assert.equal(rejectedSave.value.command, null);
-    assert.notEqual(rejectedSave.value.pointer?.activated, true);
+    // A disabled button is click-through: the press lands on its inert row, never on the button.
+    assert.notEqual(rejectedSave.value.pointer?.targetId?.toString(), invalidSave.nodeId);
     assert.deepEqual(catalog.getDraftGuard(editorClient, profileId), guardBeforeRejectedSave);
     expectProfileName(catalog, profileId, "Work");
 

@@ -486,7 +486,10 @@ void test(
         });
         assert.equal(targetButton.node?.state.disabled, true);
         const refused = await renderer.user.clickTarget(targetButton);
-        if (refused.ok) assert.notEqual(refused.value.pointer?.activated, true);
+        assert.ok(refused.ok);
+        // A disabled button is click-through: the press lands on its inert row, never on the button.
+        assert.notEqual(refused.value.pointer?.targetId?.toString(), targetButton.nodeId);
+        assert.equal(refused.value.command, null);
         await renderer.user.idle();
         assert.equal(saveProfileEditorCalls, saveCallsBeforeUnknownSelection);
         assert.deepEqual(peer.getProfileEditorState(target.id)?.guard, guardBeforeRefusal);
