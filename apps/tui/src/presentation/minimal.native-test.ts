@@ -272,21 +272,21 @@ void test(
 
             const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
             assert.equal((await renderer.user.clickTarget(composer)).ok, true);
-            assert.equal((await renderer.user.text("draft survives presentation resize")).ok, true);
+            assert.equal((await renderer.user.text("draft survives resize")).ok, true);
             assert.equal((await renderer.user.idle()).ok, true);
-            assert.match(renderer.screen.captureText(), /draft survives presentation resize/u);
+            assert.match(renderer.screen.captureText(), /draft survives resize/u);
 
             await openDestination("Profiles");
             renderer.screen.getByRole("textbox", { name: "New profile name" });
             await openDestination("Approvals");
             assert.match(renderer.screen.captureText(), /No pending file approval/u);
             await openDestination("Session");
-            assert.match(renderer.screen.captureText(), /draft survives presentation resize/u);
+            assert.match(renderer.screen.captureText(), /draft survives resize/u);
             visualEvidence.push(`--- compact session with draft ---\n${assertControls(40, 24)}`);
 
             assert.equal((await renderer.user.resize({ columns: 100, rows: 32 })).ok, true);
             assert.equal((await renderer.user.idle()).ok, true);
-            assert.match(renderer.screen.captureText(), /draft survives presentation resize/u);
+            assert.match(renderer.screen.captureText(), /draft survives resize/u);
             visualEvidence.push(`--- wide session with draft ---\n${assertControls(100, 32)}`);
 
             assert.equal(

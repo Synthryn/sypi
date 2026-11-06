@@ -189,7 +189,11 @@ function assertMinimal(renderer: ReturnType<typeof testRender>, rows = 40) {
     assert.equal(renderer.screen.queryByRole("button", { name }), null, `${name} is not on screen`);
   }
   const stopBounds = renderer.screen.getByRole("button", { name: "Stop" }).node?.bounds;
-  assert.ok(stopBounds && stopBounds.row === rows - 1, "Stop sits in the status line");
+  // Minimal keeps one row of padding under the status line.
+  assert.ok(
+    stopBounds && stopBounds.row === rows - 2,
+    `Stop sits in the status line: ${JSON.stringify(stopBounds)}`,
+  );
 }
 
 void test(

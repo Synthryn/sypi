@@ -462,6 +462,7 @@ void test(
       await current.focusEditor();
       assert.ok((await renderer.user.text("review before continuing")).ok);
       await current.click("Profiles");
+      await current.click("Profiles"); // the Settings section; Settings opens on Appearance
       await current.click("Delete profile");
       assert.ok(renderer.screen.getByRole("dialog", { name: "Delete profile" }));
       const escape = await renderer.user.keyboard({ key: "Escape" });
@@ -698,6 +699,7 @@ void test(
             false,
           );
           await current.go("Profiles");
+          await current.click("Profiles"); // the Settings section; Settings opens on Appearance
           await current.click("Delete profile");
           assert.ok(renderer.screen.getByRole("dialog", { name: "Delete profile" }));
           assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
@@ -765,6 +767,7 @@ void test(
         if (mode === "minimal") {
           for (let visit = 0; visit < 3; visit++) {
             await current.palette("Profiles");
+            await current.click("Profiles"); // the Settings section; Settings opens on Appearance
             await renderer.screen.waitFor(() =>
               renderer.screen.getByRole("textbox", { name: "New profile name" }),
             );

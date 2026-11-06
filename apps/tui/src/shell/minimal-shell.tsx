@@ -261,9 +261,15 @@ export function createMinimalShell(
           </Stack>
         </Stack>
         <Stack className="row" direction="row" gap={1}>
-          <Text {...muted} text="SyPi" />
-          <Text {...muted} text={bullet} />
-          <Text {...muted} text={state.status.model ?? snapshot.profile.label} />
+          {columns < 50 ? null : (
+            <>
+              <Text {...muted} text="SyPi" />
+              <Text {...muted} text={bullet} />
+            </>
+          )}
+          <Stack className="row min-w-0 overflow-clip" direction="row">
+            <Text {...muted} text={state.status.model ?? snapshot.profile.label} />
+          </Stack>
           {snapshot.connection === "connected" ? null : (
             <Text {...muted} text={`${bullet} ${snapshot.connection}`} />
           )}
@@ -326,7 +332,7 @@ export function createMinimalShell(
               variant="ghost"
               {...STATUS_BUTTON}
             >
-              esc interrupt
+              {state.status.stop.disabled ? " " : "esc interrupt"}
             </Button>
           ) : null}
         </Stack>
