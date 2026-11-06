@@ -223,7 +223,8 @@ void test("profile auth inheritance controls keep independent section sources", 
   );
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = renderView(editor.source, { viewport: { columns: 100, rows: 48 } });
+    // 99 columns keeps the stacked editor; the 100-column Settings shell has no appearance follow controls.
+    renderer = renderView(editor.source, { viewport: { columns: 99, rows: 48 } });
   } catch (cause) {
     editor.dispose();
     throw cause;
@@ -299,12 +300,13 @@ void test("profile auth inheritance controls keep independent section sources", 
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
-    assert.equal(renderer.native.applied.columns, 100);
+    assert.equal(renderer.native.applied.columns, 99);
     assert.equal(renderer.native.applied.rows, 48);
+    await renderer.screen.waitFor(() => editor.appearancePreview() !== undefined);
+    await show("profiles");
     await renderer.screen.waitFor(() =>
       /ALL profile changes:/u.test(renderer.screen.captureText()),
     );
-    await show("profiles");
     await renderer.screen.waitFor(
       () =>
         renderer.screen.getByRole("button", { name: "Saved profiles" }).node?.state.disabled ===
@@ -556,11 +558,11 @@ void test("profile auth inheritance controls keep independent section sources", 
     );
     assertCompactAuthControls(40, 24, "Show model reference provenance");
 
-    const compactWideResize = await renderer.user.resize({ columns: 100, rows: 32 });
+    const compactWideResize = await renderer.user.resize({ columns: 99, rows: 32 });
     assert.ok(compactWideResize.ok);
     await renderer.user.idle();
     await editor.source.whenIdle();
-    assert.equal(renderer.native.applied.columns, 100);
+    assert.equal(renderer.native.applied.columns, 99);
     assert.equal(renderer.native.applied.rows, 32);
     frame = renderer.screen.captureText();
     assertVisibleProvenance(
@@ -568,7 +570,7 @@ void test("profile auth inheritance controls keep independent section sources", 
       "Credential reference source",
       profile.sections.authReferences.provenance["/credentialReference"],
     );
-    assertCompactAuthControls(100, 32, "Show model reference provenance");
+    assertCompactAuthControls(99, 32, "Show model reference provenance");
     const showModelAtShortWide = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Show model reference provenance" }),
     );
@@ -581,7 +583,7 @@ void test("profile auth inheritance controls keep independent section sources", 
       "Model reference source",
       profile.sections.authReferences.provenance["/modelReference"],
     );
-    assertCompactAuthControls(100, 32, "Show credential reference provenance");
+    assertCompactAuthControls(99, 32, "Show credential reference provenance");
 
     const showAppearance = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Show appearance controls" }),

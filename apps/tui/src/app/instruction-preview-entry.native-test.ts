@@ -20,21 +20,21 @@ await prepareFullPresentation();
 
 type View = Parameters<typeof waitForNativeWorkspace>[1];
 
-/** The Settings shell shows one section at a time; click the left-rail entry, not the top-bar "Profiles". */
+/** The Settings shell shows one section at a time; open it by command id, since the top bar also says "Profiles". */
 async function showSection(
   workspace: Parameters<typeof waitForNativeWorkspace>[0],
   view: View,
-  label: "General" | "Profiles",
+  id: "general" | "profiles",
 ): Promise<void> {
-  const findNav = () =>
-    view.accessibility.nodes.find(
-      (node) =>
-        node.role === "button" &&
-        node.name === label &&
-        !node.state.disabled &&
-        (node.bounds?.column ?? NaN) < 26,
+  const findNav = () => {
+    const entry = view.output.interaction.commandTargets.find((candidate) =>
+      candidate.semanticCommandId.includes(`profile.shell.nav.${id}`),
     );
-  await waitForNativeWorkspace(workspace, view, () => findNav() !== undefined, `${label} nav`);
+    return view.accessibility.nodes.find(
+      (node) => node.id === String(entry?.nodeId) && !node.state.disabled,
+    );
+  };
+  await waitForNativeWorkspace(workspace, view, () => findNav() !== undefined, `${id} nav`);
   const nav = findNav();
   assert.ok(nav?.bounds);
   assert.ok((await view.user.click(nav.bounds.column + 1, nav.bounds.row)).ok);
@@ -128,7 +128,7 @@ void test(
           await view.user.idle();
         };
         await click("Profiles");
-        await showSection(workspace, view, "General");
+        await showSection(workspace, view, "general");
         await waitForNativeWorkspace(
           workspace,
           view,
@@ -311,7 +311,7 @@ async function nextRunFixture() {
     // Once Settings is open, the left rail and the top bar both carry a "Profiles" button.
     if (!view.accessibility.nodes.some((node) => node.role === "button" && node.name === "General"))
       await click("Profiles");
-    await showSection(workspace, view, "General");
+    await showSection(workspace, view, "general");
     await waitForNativeWorkspace(
       workspace,
       view,
@@ -417,7 +417,7 @@ void test(
       await f.peer.setInstructionsText(nextId, "New profile guidance");
       assert.equal((await f.peer.saveDraft(nextId)).status, "saved");
       await f.click("Profiles");
-      await showSection(f.workspace, f.view, "Profiles");
+      await showSection(f.workspace, f.view, "profiles");
       await waitForNativeWorkspace(
         f.workspace,
         f.view,

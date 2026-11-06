@@ -101,8 +101,21 @@ void test(
         );
         await renderer.user.idle();
       };
+      /** The Settings shell shows one section at a time; the layout controls live in Layout. */
+      const showLayout = async () => {
+        await waitForNativeWorkspace(
+          editor.source,
+          renderer,
+          () => editor.appearancePreview() !== undefined,
+          "profile draft loaded",
+        );
+        editor.showShellSection("layout");
+        await editor.source.whenIdle();
+        await renderer.user.idle();
+      };
       const layout = () => peer.resolveDraft(profileId).sections.appearance.values["hostLayout"];
       try {
+        await showLayout();
         await waitForNativeWorkspace(
           editor.source,
           renderer,
@@ -172,6 +185,7 @@ void test(
           undefined,
         );
         editor.updateSelectedProfile({ id: profileId, label: "Work" });
+        await showLayout();
         await waitForNativeWorkspace(
           editor.source,
           renderer,

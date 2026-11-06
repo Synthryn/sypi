@@ -342,7 +342,7 @@ function createFixture(
   }
   const { renderer, registry } = spied;
   const idle = () => renderer.user.idle();
-  async function click(role: "button" | "textbox" | "listitem" | "switch", name: string) {
+  async function click(role: "button" | "textbox" | "listitem" | "switch" | "radio", name: string) {
     if (
       renderer.screen.queryByRole("dialog", { name: "MCP preferences" }) &&
       (role === "button" || role === "listitem")
@@ -403,6 +403,22 @@ function createFixture(
     assert.ok((await renderer.user.fill(`@commands ${name}`)).ok);
     await idle();
     await click("listitem", name);
+  }
+  /** Opens a Settings section by command id; the top bar also has a "Profiles" button. */
+  async function showSection(id: string) {
+    const find = () => {
+      const entry = renderer.output.interaction.commandTargets.find((candidate) =>
+        candidate.semanticCommandId.includes(`profile.shell.nav.${id}`),
+      );
+      return renderer.accessibility.nodes.find(
+        (node) => node.id === String(entry?.nodeId) && !node.state.disabled,
+      );
+    };
+    await renderer.screen.waitFor(() => find() ?? null, { attempts: 100 });
+    const nav = find();
+    assert.ok(nav?.bounds);
+    assert.ok((await renderer.user.click(nav.bounds.column + 1, nav.bounds.row)).ok);
+    await idle();
   }
   async function open(keyboard = false) {
     await openPalette(keyboard);
@@ -466,6 +482,7 @@ function createFixture(
     enter,
     open,
     navigate,
+    showSection,
     origin,
     retain,
     assertInvokerFocus,
@@ -519,9 +536,13 @@ void test("workspace MCP preferences preserve active work without activating ser
       assert.ok((await renderer.user.fill("unsent MCP draft")).ok);
       assert.ok((await renderer.user.keyboard({ key: "Home", modifiers: ["shift"] })).ok);
       await current.navigate("Profiles");
-      await current.click("switch", "Dark appearance");
+      await current.showSection("appearance");
+      // Dark is the default; the Settings shell flips it with the Paper card, the compact editor with its switch.
+      if (renderer.screen.queryByRole("radio", { name: "Synthryn Paper" }))
+        await current.click("radio", "Synthryn Paper");
+      else await current.click("switch", "Dark appearance");
       const draft = current.catalog.resolve("mcp-host", "work");
-      assert.equal(draft.sections.appearance.values["theme"], "dark");
+      assert.equal(draft.sections.appearance.values["theme"], "light");
       await current.navigate("Session");
       const beforeOpen = current.rpc.length;
       // Opening may refresh the workspace's prompt-command mappings (one background read per

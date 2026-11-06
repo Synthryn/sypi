@@ -48,7 +48,9 @@ void test("plugin order editor exposes conflicts and keeps keyboard and pointer 
     );
     await editor.source.whenIdle();
     await renderer.user.idle();
-    await click("button", "Show plugin configuration controls");
+    editor.showShellSection("tools");
+    await editor.source.whenIdle();
+    await renderer.user.idle();
     await click("button", "Review plugin execution order");
     assert.match(renderer.screen.captureText(), /No order conflicts/u);
     const order = [

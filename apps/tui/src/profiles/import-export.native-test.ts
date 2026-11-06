@@ -79,6 +79,10 @@ void test("sidebar portable preview discloses private layout omission", async ()
       try {
         await renderer.user.idle();
         await editor.source.whenIdle();
+        await renderer.screen.waitFor(() => editor.appearancePreview() !== undefined);
+        // The Settings shell shows one section at a time; export lives in Profiles.
+        editor.showShellSection("profiles");
+        await editor.source.whenIdle();
         await renderer.user.idle();
         const bounds = renderer.screen.getByRole("button", { name: "Portable export preview" }).node
           ?.bounds;

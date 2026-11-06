@@ -159,9 +159,6 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
   });
   let renderer: ReturnType<typeof testRender>;
   let lastReceipt: Parameters<typeof assertAction>[0] | undefined;
-  let initialControl:
-    | ReturnType<ReturnType<typeof testRender>["screen"]["queryByRole"]>
-    | undefined;
   try {
     renderer = renderView(editor.source, {
       viewport: { columns: 100, rows: 40 },
@@ -233,12 +230,10 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
     );
     await editor.source.whenIdle();
     await renderer.user.idle();
-    initialControl = renderer.screen.getByRole("button", {
-      name: "Show plugin configuration controls",
-    });
-    assert.equal(initialControl.node?.state.disabled, false);
-    assertReachable("button", "Show plugin configuration controls", 100, 40);
-    await clickButton("Show plugin configuration controls", "profile.pluginConfiguration.section");
+    // The Settings shell shows one section at a time; plugin configuration lives in Tools.
+    editor.showShellSection("tools");
+    await editor.source.whenIdle();
+    await renderer.user.idle();
     for (const [role, name] of [
       ["textbox", "Plugin configuration follow source ID"],
       ["button", "Follow plugin configuration"],
@@ -392,7 +387,6 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
 
     assert.equal(catalog.getDraft(clientId, targetProfile.id), undefined);
     await clickButton("Open profile editor", "profile.editor.open");
-    await clickButton("Show appearance controls", "profile.section.toggle");
     const compactResize = await renderer.user.resize({ columns: 40, rows: 20 });
     assert.ok(compactResize.ok);
     await renderer.user.idle();
@@ -416,13 +410,6 @@ void test("plugin configuration inheritance uses saved profiles and preserves dr
       {
         failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
         initialReply,
-        initialControl: initialControl
-          ? {
-              nodeId: initialControl.nodeId,
-              bounds: initialControl.node?.bounds,
-              state: initialControl.node?.state,
-            }
-          : null,
         lastReceipt,
         guard: catalog.getDraftGuard(clientId, targetProfile.id),
         frame: renderer.screen.captureText().slice(0, 6000),

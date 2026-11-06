@@ -519,6 +519,8 @@ void test(
       "none",
       "returning to the old identity cannot revive an old handler",
     );
+    // Opening Profiles lands on the Profiles section; Skills live under Tools & MCP.
+    await click("Tools & MCP");
     await click("Follow Skills source");
     assert.equal(sourceKind(), "follow");
     const detach = grab("profile.skills.detach");

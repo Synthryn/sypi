@@ -2640,9 +2640,10 @@ export function createProfileEditor(
     const searchSkills = settingsSearchOpen
       ? searchProfile?.sections.skills?.values["selectedSkillIds"]
       : undefined;
-    const layoutSnapshot = showAppearanceControls
-      ? peer.getLayoutSnapshot?.(identity.id)
-      : undefined;
+    const layoutSnapshot =
+      showAppearanceControls || shellLayoutRendered
+        ? peer.getLayoutSnapshot?.(identity.id)
+        : undefined;
     layoutRecords = (layoutSnapshot?.records ?? []).filter(
       (record) => record.state === "eligible" && record.descriptor.kind === "layout",
     );
@@ -3523,8 +3524,82 @@ export function createProfileEditor(
         </Stack>
       </>
     );
+    const registeredLayoutControls = (
+      <>
+        <Text text="Registered plugin layouts · presentation only, never installation or permission" />
+        <Stack direction="row" gap={1}>
+          <Button
+            id={profileActionId("profile.layout.previous")}
+            commandId="profile.layout.previous"
+            label="Previous registered layout"
+            disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
+          />
+          <Button
+            id={profileActionId("profile.layout.next")}
+            commandId="profile.layout.next"
+            label="Next registered layout"
+            disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
+          />
+        </Stack>
+        <Text
+          text={
+            selectedLayout
+              ? `Selected layout: ${selectedLayout.key.origin}/${selectedLayout.key.packageId}/${selectedLayout.key.contributionId}`
+              : "Select a registered layout to place or reorder it"
+          }
+        />
+        <Stack direction="row" gap={1}>
+          {(
+            [
+              ["left", "Place layout left"],
+              ["right", "Place layout right"],
+              ["earlier", "Move layout earlier"],
+              ["later", "Move layout later"],
+              ["expand", "Expand layout module"],
+              ["collapse", "Collapse layout module"],
+              ["remove", "Hide layout"],
+            ] as const
+          ).map(([action, label]) => (
+            <Button
+              key={action}
+              id={profileActionId(`profile.layout.${action}`)}
+              commandId={`profile.layout.${action}`}
+              label={label}
+              disabled={
+                !canUpdateAppearanceSettings ||
+                !selectedLayout ||
+                !layoutRecords.some(
+                  (record) =>
+                    record.registrationId === selectedLayout?.registrationId &&
+                    record.revision === selectedLayout?.revision &&
+                    record.key.generation === selectedLayout?.key.generation,
+                )
+              }
+            />
+          ))}
+        </Stack>
+        <Text
+          text={`Plugin layout (SyPi-owned): ${JSON.stringify(resolved?.sections.appearance.values["hostLayout"] ?? [])}`}
+        />
+        <Input
+          controller={layoutSelection}
+          label="Plugin layout selection JSON"
+          placeholder="[] for default layout"
+          disabled={!canUpdateAppearanceSettings}
+        />
+        <Button
+          label="Apply plugin layout"
+          commandId="profile.layout.apply"
+          id={profileActionId("profile.layout.apply")}
+          disabled={!canUpdateAppearanceSettings}
+        />
+      </>
+    );
     const layoutShell = shellLayoutReady ? (
-      <LayoutCards left={railCard("left")} right={railCard("right")} columns={columns} />
+      <>
+        <LayoutCards left={railCard("left")} right={railCard("right")} columns={columns} />
+        {registeredLayoutControls}
+      </>
     ) : (
       <Text text="Layout unavailable" />
     );
@@ -4264,73 +4339,7 @@ export function createProfileEditor(
                             Set
                           </Button>
                         </Stack>
-                        <Text text="Registered plugin layouts · presentation only, never installation or permission" />
-                        <Stack direction="row" gap={1}>
-                          <Button
-                            id={profileActionId("profile.layout.previous")}
-                            commandId="profile.layout.previous"
-                            label="Previous registered layout"
-                            disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
-                          />
-                          <Button
-                            id={profileActionId("profile.layout.next")}
-                            commandId="profile.layout.next"
-                            label="Next registered layout"
-                            disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
-                          />
-                        </Stack>
-                        <Text
-                          text={
-                            selectedLayout
-                              ? `Selected layout: ${selectedLayout.key.origin}/${selectedLayout.key.packageId}/${selectedLayout.key.contributionId}`
-                              : "Select a registered layout to place or reorder it"
-                          }
-                        />
-                        <Stack direction="row" gap={1}>
-                          {(
-                            [
-                              ["left", "Place layout left"],
-                              ["right", "Place layout right"],
-                              ["earlier", "Move layout earlier"],
-                              ["later", "Move layout later"],
-                              ["expand", "Expand layout module"],
-                              ["collapse", "Collapse layout module"],
-                              ["remove", "Hide layout"],
-                            ] as const
-                          ).map(([action, label]) => (
-                            <Button
-                              key={action}
-                              id={profileActionId(`profile.layout.${action}`)}
-                              commandId={`profile.layout.${action}`}
-                              label={label}
-                              disabled={
-                                !canUpdateAppearanceSettings ||
-                                !selectedLayout ||
-                                !layoutRecords.some(
-                                  (record) =>
-                                    record.registrationId === selectedLayout?.registrationId &&
-                                    record.revision === selectedLayout?.revision &&
-                                    record.key.generation === selectedLayout?.key.generation,
-                                )
-                              }
-                            />
-                          ))}
-                        </Stack>
-                        <Text
-                          text={`Plugin layout (SyPi-owned): ${JSON.stringify(resolved?.sections.appearance.values["hostLayout"] ?? [])}`}
-                        />
-                        <Input
-                          controller={layoutSelection}
-                          label="Plugin layout selection JSON"
-                          placeholder="[] for default layout"
-                          disabled={!canUpdateAppearanceSettings}
-                        />
-                        <Button
-                          label="Apply plugin layout"
-                          commandId="profile.layout.apply"
-                          id={profileActionId("profile.layout.apply")}
-                          disabled={!canUpdateAppearanceSettings}
-                        />
+                        {registeredLayoutControls}
                       </>
                     ) : null}
                     {showAppearanceControls &&
