@@ -34,7 +34,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, ".cache", "ci-native");
 const SOURCE_ROOTS = ["apps", "tests/consumer", "packages"];
 const TEST_PATTERN = /\.native-test\.(?:ts|tsx|mjs|js)$/u;
-const DEFAULT_TIMEOUT_SECONDS = 900;
+const DEFAULT_TIMEOUT_SECONDS = 600;
 const LINGER_MS = 15_000;
 const HISTORY_CACHE = join(ROOT, ".cache", "native-sweep-history.json");
 const HISTORY_SEED = join(ROOT, "scripts", "native-sweep-history.json");
@@ -60,15 +60,17 @@ function usage(message) {
 }
 
 /**
- * One worker per performance core on Apple silicon, otherwise per logical CPU. A case is CPU-bound
- * (the renderer commits every frame on one thread) and the machine is usually shared, so fewer
- * workers only lengthen the sweep without making the other tenants' share any smaller.
+ * Two fewer workers than performance cores on Apple silicon, otherwise one per logical CPU. A case is
+ * CPU-bound (every frame commits on a native renderer) and the runtime, journal worker and helper
+ * add to each worker's load, so a worker per performance core oversubscribes the machine: cases ran
+ * 2-3x slower than alone (SYPI-504 sweep: 189 s against 50-90 s for the same case) and the
+ * laptop throttled, which cost more than the two missing workers.
  */
 function defaultJobs() {
   if (platform() === "darwin") {
     const result = spawnSync("sysctl", ["-n", "hw.perflevel0.logicalcpu"], { encoding: "utf8" });
     const performance = Number.parseInt(result.stdout ?? "", 10);
-    if (result.status === 0 && performance > 0) return performance;
+    if (result.status === 0 && performance > 0) return Math.max(2, performance - 2);
   }
   return Math.max(1, cpus().length);
 }

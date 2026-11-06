@@ -225,8 +225,8 @@ fixture's exact route and artifact limits.
 file the way CI's native lane does and runs them in parallel on a Mac: one
 `node --test` process per file (or per shard), each with its own `HOME` and a
 short `TMPDIR` (`/tmp/s<worker>`, so private runtime sockets stay under macOS's
-103-byte limit). Workers default to one per performance core (`--jobs N`);
-`--timeout SECONDS` bounds each process; positional arguments filter by source
+103-byte limit). Workers default to two fewer than the performance cores
+(`--jobs N`); `--timeout SECONDS` (default 600) bounds each process; positional arguments filter by source
 path. Run `npm ci` and `npm run build` first; official plugin archives for the
 package-install tests are built on demand. Files whose recorded case timings
 (`scripts/native-sweep-history.json`, refreshed in `.cache/`) exceed
