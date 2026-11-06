@@ -281,6 +281,9 @@ async function groupState(pid: number): Promise<GroupState> {
       timeout: 500,
       maxBuffer: 4 * 1024 * 1024,
     });
+    // A live system always lists at least ps itself; under host load ps can exit 0 with no rows,
+    // which says nothing about the group and must not certify it empty.
+    if (groups.trim() === "") return "unknown";
     return groups.split("\n").some((line) => Number(line.trim()) === pid) ? "present" : "empty";
   } catch {
     return "unknown";
