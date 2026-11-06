@@ -182,7 +182,7 @@ for (const mode of ["full", "minimal"] as const) {
                 assert.ok(context && approvals, text());
                 // Sessions fills the saved left rail; the Inspector rail carries both modules.
                 assert.ok(editor.column >= preferences.rails.left.width, text());
-                assert.equal(context.width, preferences.rails.right.width - 1);
+                assert.equal(context.width, preferences.rails.right.width - 3);
                 assert.equal(approvals.width, context.width);
                 const geometry = [context.column, context.width, approvals.column, approvals.width];
                 if (wideRailGeometry) assert.deepEqual(geometry, wideRailGeometry);
@@ -217,7 +217,9 @@ for (const mode of ["full", "minimal"] as const) {
               );
               await wait(() => provider.requests() === 1, "narrow submission dispatch");
               await wait(
-                () => text().includes("Inspecting the approved workspace file."),
+                () =>
+                  // The 40-column transcript wraps the sentence.
+                  text().replace(/\s+/gu, " ").includes("Inspecting the approved workspace file."),
                 "live narrow stream",
               );
               assert.equal(
@@ -242,10 +244,10 @@ for (const mode of ["full", "minimal"] as const) {
               await wait(
                 () =>
                   mode === "minimal" ||
-                  // The Inspector rail owns its left border cell.
+                  // The Inspector rail owns its left border cell and one padding cell per side.
                   renderer.screen.queryByRole("region", { name: "runtime context" })?.node?.bounds
                     ?.width ===
-                    preferences.rails.right.width - 1,
+                    preferences.rails.right.width - 3,
                 "saved rail preferences",
               );
               rails();

@@ -673,7 +673,7 @@ export function createGlobalSearch(options: {
                 )}
                 <Stack
                   direction="row"
-                  style={{ layout: { width: { kind: "cells", value: width } } }}
+                  style={{ layout: { width: { kind: "percent", basisPoints: 10_000 } } }}
                 >
                   {scopes.map((category) => (
                     <Button

@@ -349,7 +349,7 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
       throw new Error("Search must not invoke a replacement navigation handler");
     };
     await replaced();
-    assert.equal(renderer.screen.queryByRole("textbox", { name: "Profile name" }), null);
+    assert.equal(renderer.screen.queryByRole("textbox", { name: "New profile name" }), null);
     workspace.actions["workspace.profiles"] = navigateProfiles;
     await current.click("button", "@commands");
     await current.query("workspace.profiles");
@@ -358,7 +358,7 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
     assert.equal((await renderer.user.keyboard({ key: "Tab" })).ok, true);
     assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
     await renderer.user.idle();
-    assert.ok(renderer.screen.getByRole("textbox", { name: "Profile name" }));
+    assert.ok(renderer.screen.getByRole("textbox", { name: "New profile name" }));
     await current.click("button", "Search");
     await current.query("@profiles work");
     const resultBeforeModal = current.retainResult();
