@@ -14,6 +14,8 @@ import {
   waitForNativeWorkspace,
 } from "../../../../tests/helpers/native-workspace.ts";
 import { runPrivateNativeApplication } from "../main.tsx";
+import { sypiTheme } from "../presentation/theme.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 
 const narrow = { columns: 40, rows: 16 };
 const wide = { columns: 120, rows: 40 };
@@ -61,10 +63,13 @@ for (const mode of ["full", "minimal"] as const) {
             const renderer = testRender(workspace.source, {
               viewport: wide,
               actionRegistry: workspace.source.actionRegistry,
+              keymap: workspace.keymap,
+              theme: sypiTheme(),
             });
             const idle = async () => {
               assert.ok((await renderer.user.idle()).ok);
             };
+            const journey = createNativeJourney(renderer);
             const text = () => renderer.screen.captureText();
             const wait = async (ready: () => boolean, description: string) => {
               await waitForNativeWorkspace(workspace, renderer, ready, description);
@@ -175,15 +180,15 @@ for (const mode of ["full", "minimal"] as const) {
                 ?.bounds;
               if (mode === "full") {
                 assert.ok(context && approvals, text());
-                assert.equal(context.width, preferences.rails.left.width);
-                assert.ok(
-                  approvals.width >= 16 && approvals.width <= preferences.rails.right.width,
-                );
+                // Sessions fills the saved left rail; the Inspector rail carries both modules.
+                assert.ok(editor.column >= preferences.rails.left.width, text());
+                assert.equal(context.width, preferences.rails.right.width - 1);
+                assert.equal(approvals.width, context.width);
                 const geometry = [context.column, context.width, approvals.column, approvals.width];
                 if (wideRailGeometry) assert.deepEqual(geometry, wideRailGeometry);
                 else wideRailGeometry = geometry;
-                assert.ok(context.column + context.width <= editor.column);
-                assert.ok(editor.column + editor.width <= approvals.column);
+                assert.equal(approvals.column, context.column);
+                assert.ok(editor.column + editor.width <= context.column);
               } else {
                 assert.equal(context, undefined, "Minimal never becomes a rail layout");
                 visible("button", "Runtime context details");
@@ -237,8 +242,10 @@ for (const mode of ["full", "minimal"] as const) {
               await wait(
                 () =>
                   mode === "minimal" ||
+                  // The Inspector rail owns its left border cell.
                   renderer.screen.queryByRole("region", { name: "runtime context" })?.node?.bounds
-                    ?.width === 23,
+                    ?.width ===
+                    preferences.rails.right.width - 1,
                 "saved rail preferences",
               );
               rails();
@@ -249,7 +256,14 @@ for (const mode of ["full", "minimal"] as const) {
               await idle();
               assert.equal(visible("textbox", "Message input").node?.value, "retained draft");
               provider.releaseFirstResponse();
-              await click("button", "Approvals");
+              // Full shows Approvals in the footer only while one is pending; Minimal opens it itself.
+              if (mode === "full") {
+                await wait(
+                  () => renderer.screen.queryByRole("button", { name: "Approvals" }) !== null,
+                  "pending approval control",
+                );
+                await click("button", "Approvals");
+              }
               await inspectApproval("read");
               await click("button", "Allow Once — this operation only");
               await inspectApproval("edit");
@@ -275,7 +289,12 @@ for (const mode of ["full", "minimal"] as const) {
                 "Escape never approves the pending edit",
               );
               await resize(wide);
-              await click("button", "Session");
+              if (mode === "full") await click("button", "Session");
+              else if (renderer.screen.queryByRole("textbox", { name: "Message input" }) === null) {
+                // Minimal has no top bar; the palette reaches Session unless the view already settled there.
+                await journey.searchCommands("Session");
+                await journey.click("listitem", "Session");
+              }
               rails();
               assert.equal(visible("textbox", "Message input").node?.value, "retained draft");
               const snapshot = workspace.session.snapshot;
@@ -292,7 +311,8 @@ for (const mode of ["full", "minimal"] as const) {
                 "resize never rewrites saved rail preferences",
               );
               await resize({ columns: 20, rows: 8 });
-              await click("button", "Quit");
+              // Quit lives in the palette now; a 20x8 terminal cannot show it, so use the host action.
+              await workspace.actions["host.quit"]?.();
               await idle();
               assert.doesNotMatch(text(), /Quit with work running/u);
             } catch (error) {

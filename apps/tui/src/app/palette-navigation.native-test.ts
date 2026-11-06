@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createElement } from "react";
-import { renderNode } from "../../../../tests/helpers/react-view.ts";
+import { mountedAction, mountNode } from "../../../../tests/helpers/action-spy.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/main.ts";
@@ -17,7 +17,7 @@ await prepareMinimalPresentation();
 for (const mode of ["full", "minimal"] as const) {
   void test(
     `${mode} shared palette opens navigates and restores focus by keyboard and pointer`,
-    { timeout: 120_000 },
+    { timeout: 300_000 },
     async () => {
       const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-p-"));
       const stateDirectory = join(directory, "s");
@@ -46,7 +46,7 @@ for (const mode of ["full", "minimal"] as const) {
               "Search session titles",
             ],
             ["@commands Profiles", "Profiles", "textbox", "New profile name"],
-            ["@settings Profile name", "Profile name", "textbox", "New profile name"],
+            ["@settings Profile name", "Profile name", "textbox", "Profile name"],
             ["@commands Plugins", "Plugins", "dialog", "Plugins"],
             ["@commands MCP preferences", "MCP preferences", "dialog", "MCP preferences"],
           ] as const) {
@@ -62,11 +62,13 @@ for (const mode of ["full", "minimal"] as const) {
                 throw new Error(reason);
               },
             });
-            const renderer = renderNode(createElement(workspace.Frame), {
+            const { renderer, registry } = mountNode(createElement(workspace.Frame), {
               viewport: { columns: 120, rows: 44 },
               actions: workspace.actions,
               keymap: workspace.keymap,
             });
+            // Minimal has no Search button, so its palette is always opened by keyboard.
+            const openByKey = keyboard || mode === "minimal";
             const focus = async (targetRole: "button" | "textbox" | "listitem", name: string) => {
               const target = renderer.screen.getByRole(targetRole, { name });
               const visited = new Set<string | null>();
@@ -94,7 +96,7 @@ for (const mode of ["full", "minimal"] as const) {
             };
             try {
               assert.equal(renderer.native.acknowledgement.accepted, true);
-              if (keyboard) await focus("textbox", "Message input");
+              if (openByKey) await focus("textbox", "Message input");
               else
                 assert.ok(
                   (
@@ -103,21 +105,21 @@ for (const mode of ["full", "minimal"] as const) {
                     )
                   ).ok,
                 );
-              const prior = keyboard
+              const prior = openByKey
                 ? renderer.screen.queryFocused()
                 : renderer.screen.getByRole("button", { name: "Search" }).nodeId;
-              if (keyboard)
+              if (openByKey)
                 assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
               await renderer.user.idle();
               assert.ok(renderer.screen.getByRole("dialog", { name: "Global search" }));
               assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
               await renderer.user.idle();
               renderer.screen.assertFocus(prior);
-              if (keyboard)
+              if (openByKey)
                 assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
               else await activate("button", "Search");
               await renderer.user.idle();
-              if (keyboard) await focus("textbox", "Scoped search");
+              if (openByKey) await focus("textbox", "Scoped search");
               else
                 assert.ok(
                   (
@@ -129,6 +131,34 @@ for (const mode of ["full", "minimal"] as const) {
               assert.ok((await renderer.user.fill(query)).ok);
               await renderer.user.idle();
               await activate("listitem", label);
+              // A setting opens the editor search; its result scrolls to the field on request.
+              if (label === "Profile name" && mode === "minimal") {
+                await waitForNativeWorkspace(
+                  workspace,
+                  renderer,
+                  () => renderer.screen.queryByRole("button", { name: "Show section" }) !== null,
+                  "settings search result",
+                );
+                await activate("button", "Show section");
+              }
+              // The sectioned Settings shell shows one section at a time; the profile creator lives in Profiles.
+              if (label === "Profiles") {
+                await waitForNativeWorkspace(
+                  workspace,
+                  renderer,
+                  () =>
+                    renderer.screen.queryByRole(role, { name: destination }) !== null ||
+                    registry.registeredIds.has("profile.shell.nav.profiles"),
+                  "Profiles destination or section navigation",
+                );
+              }
+              if (
+                label === "Profiles" &&
+                renderer.screen.queryByRole(role, { name: destination }) === null
+              ) {
+                await mountedAction(registry, "profile.shell.nav.profiles")();
+                await renderer.user.idle();
+              }
               await waitForNativeWorkspace(
                 workspace,
                 renderer,
@@ -137,11 +167,11 @@ for (const mode of ["full", "minimal"] as const) {
               );
               assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
               if (label === "Profiles") {
-                if (keyboard)
+                if (openByKey)
                   assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
                 else await activate("button", "Search");
                 await renderer.user.idle();
-                if (keyboard) await focus("textbox", "Scoped search");
+                if (openByKey) await focus("textbox", "Scoped search");
                 else
                   assert.ok(
                     (

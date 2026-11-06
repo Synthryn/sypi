@@ -453,11 +453,9 @@ void test("private command approval controls preserve exact action and Stop", as
       }),
     );
     await renderer.user.idle();
-    assert.equal(
-      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Commands" })))
-        .ok,
-      true,
-    );
+    // The footer shows Commands only while one is pending and the palette is closed behind a file
+    // approval, so the view is selected through its workspace action.
+    await workspace.actions["workspace.commands"]?.();
     await renderer.user.idle();
 
     const otherExecution: ExecutionIdentity = {

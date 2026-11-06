@@ -215,8 +215,9 @@ void test(
             assert.equal(renderer.native.applied.rows, 32);
             assert.equal(renderer.frame.columns, 100);
             assert.equal(renderer.frame.rows, 32);
-            assertNativeVisibleWordOnRow(renderer, "Context", renderer.frame.rows - 1);
-            assertNativeVisibleWordOnRow(renderer, "Usage", renderer.frame.rows - 1);
+            // The footer packs Next, Context and Usage above Stop at 100 columns.
+            assertNativeVisibleWordOnRow(renderer, "Context", renderer.frame.rows - 2);
+            assertNativeVisibleWordOnRow(renderer, "Usage", renderer.frame.rows - 2);
             let text = renderer.screen.captureText();
             assert.match(text, /◆ SyPi/u);
             assert.match(text, /▸Session/u);
@@ -463,7 +464,7 @@ void test(
             assert.equal(fallback.native.applied.rows, 24);
             let text = fallback.screen.captureText();
             assert.match(text, /◆ SyPi/u);
-            assert.match(text, /▸Settings/u);
+            assert.match(text, />Settings/u);
             const selectedProfiles = fallback.screen.getByRole("button", { name: "Profiles" });
             assert.equal(selectedProfiles.node?.state.selected, true);
             assert.equal(selectedProfiles.node?.state.disabled, false);
@@ -491,7 +492,7 @@ void test(
             assert.equal((await fallback.user.idle()).ok, true);
             text = fallback.screen.captureText();
             assert.match(text, /disconnected|Disconnected/u);
-            assert.match(text, /▸Session/u);
+            assert.match(text, />Session/u);
             assert.equal(
               fallback.screen.getByRole("textbox", { name: "Message input" }).node?.value,
               "Keep this draft",

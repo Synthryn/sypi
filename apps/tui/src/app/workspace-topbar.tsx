@@ -73,9 +73,15 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
       },
     },
   });
-  const marker = ascii ? ">" : "▸";
-  const label = (text: string, selected: boolean) => (selected ? `${marker}${text}` : text);
-  const bracket = (text: string) => (plan.brackets ? `[ ${text} ]` : text);
+  // The selection glyph degrades to ">" on ASCII terminals through the style environment.
+  const label = (text: string, selected: boolean, bracketed = false) => (
+    <>
+      {bracketed && plan.brackets ? <Text text="[ " /> : null}
+      {selected ? <Text text="▸" glyph="selection" /> : null}
+      <Text text={text} />
+      {bracketed && plan.brackets ? <Text text=" ]" /> : null}
+    </>
+  );
   const profile =
     view.profileLabel.length > 14 ? `${view.profileLabel.slice(0, 13)}…` : view.profileLabel;
   const chevron = ascii ? "v" : "▾";
@@ -145,11 +151,11 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
       </Button>
       {plan.inspect && view.inspect ? (
         <Button label="Inspect" commandId="workspace.inspect" {...control(view.inspect.shown)}>
-          {bracket(label("Inspect", view.inspect.shown))}
+          {label("Inspect", view.inspect.shown, true)}
         </Button>
       ) : null}
       <Button label="Profiles" commandId="workspace.profiles" {...control(view.selected.profiles)}>
-        {bracket(label("Settings", view.selected.profiles))}
+        {label("Settings", view.selected.profiles, true)}
       </Button>
     </Stack>
   );
