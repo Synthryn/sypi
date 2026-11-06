@@ -8,6 +8,7 @@ import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 const quiet = (text: string) => ({
   variant: "ghost" as const,
+  className: "border-0 rounded-none fg-muted",
   style: {
     layout: {
       ...ONE_ROW_BUTTON.style.layout,
@@ -39,51 +40,7 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
     const atStart = offset === 0 && !canLoadOlder;
     const atEnd = last >= total && !hasNewerHistory;
     return (
-      <Stack direction="column" gap={0} className="col w-full overflow-clip">
-        {atStart && atEnd && following ? null : (
-          <Stack direction="row" gap={2} className="row fg-muted">
-            <Button
-              label="Earlier entries"
-              commandId={`transcript.earlier.${generation}`}
-              disabled={atStart}
-              {...quiet("↑ earlier")}
-            >
-              ↑ earlier
-            </Button>
-            <Button
-              label="Later entries"
-              commandId={`transcript.later.${generation}`}
-              disabled={atEnd}
-              {...quiet("↓ later")}
-            >
-              ↓ later
-            </Button>
-            <Button
-              label="Follow live tail"
-              commandId={`transcript.live.${generation}`}
-              disabled={following}
-              {...quiet("live")}
-            >
-              live
-            </Button>
-            <Button
-              label="Load older history"
-              commandId={`transcript.older.${generation}`}
-              disabled={!canLoadOlder}
-              {...quiet("older")}
-            >
-              older
-            </Button>
-          </Stack>
-        )}
-        {message === "" ? null : (
-          <Stack direction="column" gap={0} className="col w-full overflow-clip">
-            <Text className="truncate min-w-0" tone="muted" text={message} />
-            {notice === "" ? null : (
-              <Text className="truncate min-w-0" tone="muted" text={notice} />
-            )}
-          </Stack>
-        )}
+      <Stack direction="column" gap={0} className="col w-full grow overflow-clip">
         <Transcript
           columns={columns}
           {...transcriptRecords(entries, {
@@ -96,6 +53,47 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
           label="Captured transcript"
           emptyLabel="No captured messages"
         />
+        <Text className="grow" text=" " />
+        {notice === "" ? null : <Text className="truncate min-w-0" tone="muted" text={notice} />}
+        <Stack direction="row" gap={2} className="row fg-muted">
+          <Text className="grow truncate min-w-0" tone="muted" text={message} />
+          {atStart && atEnd && following ? null : (
+            <>
+              <Button
+                label="Earlier entries"
+                commandId={`transcript.earlier.${generation}`}
+                disabled={atStart}
+                {...quiet("↑ earlier")}
+              >
+                ↑ earlier
+              </Button>
+              <Button
+                label="Later entries"
+                commandId={`transcript.later.${generation}`}
+                disabled={atEnd}
+                {...quiet("↓ later")}
+              >
+                ↓ later
+              </Button>
+              <Button
+                label="Follow live tail"
+                commandId={`transcript.live.${generation}`}
+                disabled={following}
+                {...quiet("live")}
+              >
+                live
+              </Button>
+              <Button
+                label="Load older history"
+                commandId={`transcript.older.${generation}`}
+                disabled={!canLoadOlder}
+                {...quiet("older")}
+              >
+                older
+              </Button>
+            </>
+          )}
+        </Stack>
       </Stack>
     );
   }

@@ -158,8 +158,8 @@ void test("Minimal transcript draws bare lines: > user marker, ✓ tool lines, �
     assert.match(frame, /^✓\s+edit-1\s+allowed\/notes\.txt\s+\+3 −2 · collapsed diff\s+›$/mu);
     assert.match(frame, /^✗\s+edit-2 · failed$/mu);
     assert.match(frame, /^notes\.txt\s+Copy$/mu);
-    assert.match(frame, /^− before$/mu);
-    assert.match(frame, /^\+ after approved edit$/mu);
+    assert.match(frame, /^−  before$/mu);
+    assert.match(frame, /^\+  after approved edit$/mu);
     // No cards, labels or borders.
     assert.doesNotMatch(frame, /[╭╰│]|YOU|SYPI/u);
     renderer.screen.getByRole("button", { name: "Expand result edit-1" });

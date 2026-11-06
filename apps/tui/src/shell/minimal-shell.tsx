@@ -11,7 +11,13 @@ import {
 } from "../presentation/select.ts";
 import type { MinimalStatusLine, RuntimeClientSnapshot } from "./shell.tsx";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
-import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { COMPACT_ROW_BUTTON } from "../presentation/one-row-button.ts";
+
+/** Status-line controls read as plain muted text; only focus and hover draw them as controls. */
+const STATUS_BUTTON = {
+  ...COMPACT_ROW_BUTTON,
+  className: "border-0 rounded-none fg-muted",
+} as const;
 
 export interface MinimalShellState {
   readonly snapshot: RuntimeClientSnapshot;
@@ -34,7 +40,10 @@ export interface MinimalShellState {
 export function createMinimalShell(
   read: () => MinimalShellState,
   Composer: ComponentType,
-  Navigation: ComponentType<{ readonly columns: number; readonly rows: number }>,
+  Navigation: ComponentType<{
+    readonly columns: number;
+    readonly rows: number;
+  }>,
   contextDetailsInvoker: string,
 ) {
   /** Reads the shell's state on every render; the caller re-renders it when that state changes. */
@@ -45,7 +54,9 @@ export function createMinimalShell(
     const canvas = palette.canvasMinimal ?? palette.canvas;
     const ink = (foreground: string) => ({
       style: {
-        paint: { foreground: appearanceTextColor(foreground, canvas, palette.contrast) },
+        paint: {
+          foreground: appearanceTextColor(foreground, canvas, palette.contrast),
+        },
       },
     });
     const surface = (background: string) => ({
@@ -110,7 +121,9 @@ export function createMinimalShell(
           )
         : 0);
     const queueScroll = state.resizeQueue(queueContentRows, queueHeight);
-    const queueLine = { layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 } };
+    const queueLine = {
+      layout: { height: { kind: "cells" as const, value: 1 }, padding: 0 },
+    };
     const queueDisabled = !state.queueMutable || snapshot.connection !== "connected";
     return (
       <Stack
@@ -124,13 +137,14 @@ export function createMinimalShell(
           <Text {...muted} text={bullet} />
           <Text {...muted} className="grow" text={snapshot.profile.label} />
         </Stack>
+        <Text text=" " />
         {state.sidebarNotice ? <Text text={state.sidebarNotice} /> : null}
         <Stack className="col grow overflow-clip" direction="column" label="conversation">
           <Navigation
             columns={columns}
             rows={Math.max(
               0,
-              rows - (rows <= 18 ? 6 : 8) - queueHeight - (state.sidebarNotice ? 1 : 0),
+              rows - (rows <= 18 ? 7 : 9) - queueHeight - (state.sidebarNotice ? 1 : 0),
             )}
           />
         </Stack>
@@ -138,7 +152,9 @@ export function createMinimalShell(
           <Stack
             direction="column"
             gap={0}
-            style={{ layout: { height: { kind: "cells", value: queueHeight } } }}
+            style={{
+              layout: { height: { kind: "cells", value: queueHeight } },
+            }}
           >
             <ScrollArea
               label="queue items"
@@ -257,17 +273,19 @@ export function createMinimalShell(
             label="Runtime context details"
             commandId="session.context.details"
             variant="ghost"
-            {...ONE_ROW_BUTTON}
+            {...STATUS_BUTTON}
           >
             {state.status.context ?? "context"}
           </Button>
-          <Text {...muted} className="grow" text="" />
+          <Stack className="row grow min-w-0" direction="row">
+            <Text text=" " />
+          </Stack>
           {state.status.approvals || snapshot.projection.waitingApprovals.length > 0 ? (
             <Button
               label="Approvals"
               commandId="workspace.approvals"
               variant="ghost"
-              {...ONE_ROW_BUTTON}
+              {...STATUS_BUTTON}
             >
               {`${snapshot.projection.waitingApprovals.length || ""} approvals`.trim()}
             </Button>
@@ -285,12 +303,20 @@ export function createMinimalShell(
               commandId={state.status.usage.commandId}
               disabled={state.status.usage.disabled}
               variant="ghost"
-              {...ONE_ROW_BUTTON}
+              {...STATUS_BUTTON}
             >
               {state.status.usage.label === "Usage" ? "usage" : state.status.usage.label}
             </Button>
           ) : null}
-          {state.status.originals ? <state.status.originals.Component /> : null}
+          {state.status.originals ? (
+            <Stack
+              className="row shrink-0"
+              direction="row"
+              style={{ layout: { width: { kind: "cells", value: "Originals".length } } }}
+            >
+              <state.status.originals.Component />
+            </Stack>
+          ) : null}
           {state.status.stop ? (
             <Button
               id={state.status.stop.id}
@@ -298,7 +324,7 @@ export function createMinimalShell(
               commandId="workspace.stop"
               disabled={state.status.stop.disabled}
               variant="ghost"
-              {...ONE_ROW_BUTTON}
+              {...STATUS_BUTTON}
             >
               esc interrupt
             </Button>

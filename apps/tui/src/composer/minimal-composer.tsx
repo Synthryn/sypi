@@ -2,7 +2,7 @@
 import { Button, Editor, Stack, Text, useSyncExternalStore } from "@sytui/react";
 import { createPresentationStore } from "../presentation/react-store.ts";
 import { createComposerState, type MultilineComposerOptions } from "./state.ts";
-import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { COMPACT_ROW_BUTTON } from "../presentation/one-row-button.ts";
 
 export function createMinimalComposer(options: MultilineComposerOptions) {
   const model = createComposerState(options);
@@ -15,44 +15,90 @@ export function createMinimalComposer(options: MultilineComposerOptions) {
     useSyncExternalStore(store.subscribe, store.getSnapshot);
     const { state, idleSubmitHint, characterCount, largeDraft, expanded, height, submitKey } =
       model.read();
+    const hint =
+      state.message ??
+      (largeDraft && !expanded
+        ? idleSubmitHint === undefined
+          ? "Draft preserved; expand to edit"
+          : `Draft preserved; ${idleSubmitHint}`
+        : // Enter is the default; only a changed key needs saying.
+          submitKey === "control-enter"
+          ? (idleSubmitHint ?? "")
+          : "");
+    const send = (
+      <Button
+        commandId="message.submit"
+        label="send"
+        variant="ghost"
+        className="border-0 rounded-none fg-muted"
+        disabled={state.disabled}
+        style={{
+          layout: { ...COMPACT_ROW_BUTTON.style.layout },
+          ...(state.submitColors === undefined ? {} : { paint: state.submitColors }),
+        }}
+        {...(largeDraft && !expanded
+          ? {
+              bindings: [
+                {
+                  commandId: "message.submit",
+                  disabled: state.disabled,
+                  keyboardRoutes: [{ keys: ["Enter"] }, { keys: ["Control+Enter"] }],
+                },
+              ],
+            }
+          : {})}
+      >
+        send
+      </Button>
+    );
     return (
       <Stack direction="column" gap={0} label="Message draft">
-        {largeDraft && !expanded ? (
-          <Button
-            {...(options.editorId === undefined ? {} : { id: options.editorId })}
-            commandId="message.expand"
-            label="Expand message draft"
-            bindings={[
-              {
-                commandId: "message.expand",
-                keyboardRoutes: [{ keys: ["Enter"] }, { keys: ["F4"] }],
-              },
-            ]}
-          >{`${characterCount} characters — expand draft (F4)`}</Button>
-        ) : (
-          <Editor
-            {...(options.editorId === undefined ? {} : { id: options.editorId })}
-            controller={options.controller}
-            cursor={options.controller.snapshot.cursor}
-            label="Message input"
-            placeholder="Ask a follow-up…"
-            style={{ layout: { width: { kind: "percent", basisPoints: 10_000 }, minWidth: 0 } }}
-            status={state.status}
-            {...(state.message === undefined ? {} : { statusMessage: state.message })}
-            height={height}
-            bindings={[
-              {
-                commandId: "message.submit",
-                disabled: state.disabled,
-                keyboardRoutes:
-                  submitKey === "control-enter"
-                    ? [{ keys: ["Control+Enter"] }]
-                    : [{ keys: ["Enter"] }, { keys: ["Control+Enter"] }],
-                pointerRoutes: [],
-              },
-            ]}
-          />
-        )}
+        <Stack direction="row" gap={1} className="row">
+          <Stack direction="column" gap={0} className="col grow w-full min-w-0">
+            {largeDraft && !expanded ? (
+              <Button
+                {...(options.editorId === undefined ? {} : { id: options.editorId })}
+                commandId="message.expand"
+                label="Expand message draft"
+                bindings={[
+                  {
+                    commandId: "message.expand",
+                    keyboardRoutes: [{ keys: ["Enter"] }, { keys: ["F4"] }],
+                  },
+                ]}
+              >{`${characterCount} characters — expand draft (F4)`}</Button>
+            ) : (
+              <Editor
+                {...(options.editorId === undefined ? {} : { id: options.editorId })}
+                controller={options.controller}
+                cursor={options.controller.snapshot.cursor}
+                label="Message input"
+                placeholder="Ask a follow-up…"
+                style={{
+                  layout: {
+                    width: { kind: "percent", basisPoints: 10_000 },
+                    minWidth: 0,
+                  },
+                }}
+                status={state.status}
+                {...(state.message === undefined ? {} : { statusMessage: state.message })}
+                height={height}
+                bindings={[
+                  {
+                    commandId: "message.submit",
+                    disabled: state.disabled,
+                    keyboardRoutes:
+                      submitKey === "control-enter"
+                        ? [{ keys: ["Control+Enter"] }]
+                        : [{ keys: ["Enter"] }, { keys: ["Control+Enter"] }],
+                    pointerRoutes: [],
+                  },
+                ]}
+              />
+            )}
+          </Stack>
+          {send}
+        </Stack>
         {largeDraft && expanded ? (
           <Button
             commandId="message.collapse"
@@ -67,42 +113,7 @@ export function createMinimalComposer(options: MultilineComposerOptions) {
             Collapse draft (F4)
           </Button>
         ) : null}
-        <Stack direction="row" gap={1} className="row">
-          <Text
-            className="grow fg-muted"
-            text={
-              state.message ??
-              (largeDraft && !expanded
-                ? idleSubmitHint === undefined
-                  ? "Draft preserved; expand to edit"
-                  : `Draft preserved; ${idleSubmitHint}`
-                : (idleSubmitHint ?? ""))
-            }
-          />
-          <Button
-            commandId="message.submit"
-            label="send"
-            variant="ghost"
-            disabled={state.disabled}
-            style={{
-              ...ONE_ROW_BUTTON.style,
-              ...(state.submitColors === undefined ? {} : { paint: state.submitColors }),
-            }}
-            {...(largeDraft && !expanded
-              ? {
-                  bindings: [
-                    {
-                      commandId: "message.submit",
-                      disabled: state.disabled,
-                      keyboardRoutes: [{ keys: ["Enter"] }, { keys: ["Control+Enter"] }],
-                    },
-                  ],
-                }
-              : {})}
-          >
-            send
-          </Button>
-        </Stack>
+        {hint === "" ? null : <Text className="fg-muted" text={hint} />}
       </Stack>
     );
   }

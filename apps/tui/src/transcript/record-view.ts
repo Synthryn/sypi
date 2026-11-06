@@ -72,13 +72,17 @@ function spinnerGlyph(): string {
 
 /** `Card` brings its own gap and padding, so a compact transcript card names its own. */
 /** A square one-row action sized to its label, so it sits at the end of a card's header row. */
-function cardAction(text: string) {
+function cardAction(text: string, look: TranscriptLook = "full") {
   return {
     ...ONE_ROW_BUTTON,
+    ...(look === "minimal" ? { className: "border-0 rounded-none fg-muted" } : {}),
     style: {
       layout: {
         ...ONE_ROW_BUTTON.style.layout,
-        width: { kind: "cells" as const, value: Array.from(text).length + 2 },
+        width: {
+          kind: "cells" as const,
+          value: Array.from(text).length + (look === "minimal" ? 0 : 2),
+        },
       },
     },
     children: text,
@@ -113,9 +117,22 @@ export function transcriptRecords(
       const row = typeof record.id === "string" ? byId.get(record.id) : undefined;
       return row === undefined
         ? Text({ text: record.content ?? "" })
-        : transcriptBlock(row, context.index > 0, options);
+        : transcriptBlock(
+            row,
+            context.index > 0 && !joinsToolRun(rows[context.index - 1], row, options),
+            options,
+          );
     },
   };
+}
+
+/** Minimal lists consecutive tools as one run without blank rows between them. */
+function joinsToolRun(
+  previous: TranscriptRow | undefined,
+  row: TranscriptRow,
+  options: TranscriptRenderOptions,
+): boolean {
+  return options.look === "minimal" && previous?.role === "tool" && row.role === "tool";
 }
 
 function stateIcon(state: TranscriptRowState): UIChild {
@@ -185,7 +202,12 @@ function toolLine(row: TranscriptRow, look: TranscriptLook): UIChild {
               { text: row.heading, strong: look === "full" },
               ...(row.state === "done"
                 ? []
-                : [{ text: ` · ${STATE_TEXT[row.state]}`, tone: STATE_TONE[row.state] }]),
+                : [
+                    {
+                      text: ` · ${STATE_TEXT[row.state]}`,
+                      tone: STATE_TONE[row.state],
+                    },
+                  ]),
               ...(detail ? [{ text: "  " }, ...detail] : []),
             ],
           }),
@@ -197,7 +219,7 @@ function toolLine(row: TranscriptRow, look: TranscriptLook): UIChild {
               label: expand.label,
               commandId: expand.commandId,
               variant: "ghost",
-              ...cardAction("›"),
+              ...cardAction("›", look),
             }),
           ]
         : []),
@@ -236,18 +258,30 @@ const MARKDOWN_THEME = {
 } as const;
 
 function copyButton(row: TranscriptRow, index: number, options: TranscriptRenderOptions): UIChild {
+  const look = options.look ?? "full";
   return Button({
     label: `Copy block ${index + 1} of ${row.heading}`,
     commandId: options.copyCommandId(row.id, index),
     variant: "ghost",
     disabled: !options.copyEnabled,
-    ...cardAction("Copy"),
+    ...cardAction("Copy", look),
   });
 }
 
-const DIFF_TINT = { added: "bg-diff-add-bg", removed: "bg-diff-del-bg" } as const;
-const DIFF_MARKER = { added: "+", removed: "−", context: " ", hunk: " " } as const;
-const DIFF_MARKER_CLASS = { added: "fg-success bold", removed: "fg-danger bold" } as const;
+const DIFF_TINT = {
+  added: "bg-diff-add-bg",
+  removed: "bg-diff-del-bg",
+} as const;
+const DIFF_MARKER = {
+  added: "+",
+  removed: "−",
+  context: " ",
+  hunk: " ",
+} as const;
+const DIFF_MARKER_CLASS = {
+  added: "fg-success bold",
+  removed: "fg-danger bold",
+} as const;
 
 /** One physical diff row: gutter, marker and text; Full tints the whole row, Minimal only colors the marker. */
 function diffRowView(row: DiffCardRow, gutter: number, look: TranscriptLook): UIChild {
@@ -258,10 +292,16 @@ function diffRowView(row: DiffCardRow, gutter: number, look: TranscriptLook): UI
     className: cx("row", "w-full", look === "full" && changed && DIFF_TINT[row.kind]),
     children: [
       ...(gutter > 0
-        ? [Text({ text: ` ${number.padStart(gutter)} `, className: "fg-muted", selectable: false })]
+        ? [
+            Text({
+              text: ` ${number.padStart(gutter)} `,
+              className: "fg-muted",
+              selectable: false,
+            }),
+          ]
         : []),
       Text({
-        text: `${row.number === undefined ? " " : DIFF_MARKER[row.kind]} `,
+        text: `${row.number === undefined ? " " : DIFF_MARKER[row.kind]}${look === "full" ? " " : "  "}`,
         ...(changed ? { className: DIFF_MARKER_CLASS[row.kind] } : {}),
         selectable: false,
       }),
@@ -281,7 +321,7 @@ function diffCard(
   look: TranscriptLook,
 ): UIChild {
   const full = look === "full";
-  const model = diffCardModel(segment.code, options.columns, full);
+  const model = diffCardModel(segment.code, full ? options.columns : options.columns - 1, full);
   const header = RichText({
     label: "diff file",
     selectable: false,
@@ -293,7 +333,7 @@ function diffCard(
           { text: " " },
           { text: `−${model.removed}`, tone: "danger", strong: true },
         ]
-      : [{ text: model.file, tone: "muted" }],
+      : [{ text: model.file }],
   });
   return Stack({
     direction: "column",
@@ -305,13 +345,22 @@ function diffCard(
         gap: 1,
         className: cx("row", "items-center", "w-full", full && "bg-raised px-1"),
         children: [
-          Stack({ direction: "row", className: "row grow overflow-clip", children: [header] }),
+          Stack({
+            direction: "row",
+            className: "row grow overflow-clip",
+            children: [header],
+          }),
           copyButton(row, segment.index, options),
         ],
       }),
       ...model.rows.map((diffRow) => diffRowView(diffRow, model.gutter, look)),
       ...(model.hidden > 0
-        ? [Text({ text: `… ${model.hidden} more lines`, className: "fg-muted px-1" })]
+        ? [
+            Text({
+              text: `… ${model.hidden} more lines`,
+              className: "fg-muted px-1",
+            }),
+          ]
         : []),
     ],
   });
@@ -466,7 +515,11 @@ function transcriptBlock(
                   selectable: false,
                 }),
                 ...stateText.map((text) =>
-                  Text({ text: ` · ${text}`, className: "fg-muted", selectable: false }),
+                  Text({
+                    text: ` · ${text}`,
+                    className: "fg-muted",
+                    selectable: false,
+                  }),
                 ),
               ],
             }),
@@ -512,7 +565,7 @@ export function rowHeight(
   const body = splitMarkdownBlocks(row.content).reduce((total, segment) => {
     if (segment.kind !== "code") return total + wrappedRows(segment.text, columns);
     if (isUnifiedPatch(segment.language, segment.code)) {
-      const model = diffCardModel(segment.code, columns, full);
+      const model = diffCardModel(segment.code, full ? columns : columns - 1, full);
       return total + 1 + model.rows.length + (model.hidden > 0 ? 1 : 0);
     }
     return total + 2 + wrappedRows(segment.code, columns - BLOCK_INSET);

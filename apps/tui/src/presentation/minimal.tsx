@@ -5,11 +5,14 @@ import { cx } from "sytui/ui";
 import { appearanceTextColor, type WorkspacePresentation } from "./select.ts";
 import { presentationPalette } from "./theme.ts";
 
+/** Cells of breathing room on each side of the content, beside the one cell of padding. */
+const GUTTER = 2;
 const STOCK_PALETTE = presentationPalette("synthryn");
 
 export const renderMinimalPresentation: WorkspacePresentation = (frame) => {
   const palette = frame.palette ?? STOCK_PALETTE;
-  const inset = 4;
+  const inset = 2 * (GUTTER + 1);
+  const contentRows = Math.max(1, frame.viewport.rows - (frame.toolbarRows ?? 2) - 2);
   const canvas = palette.canvasMinimal ?? palette.canvas;
   const paint = {
     paint: {
@@ -28,14 +31,30 @@ export const renderMinimalPresentation: WorkspacePresentation = (frame) => {
         {frame.renderToolbar("minimal", "priority")}
       </Stack>
       <Stack
-        className={cx("col", "grow", "overflow-clip", "px-2")}
-        direction="column"
-        style={paint}
+        className="row grow overflow-clip"
+        direction="row"
+        style={{ layout: { padding: 1 }, ...paint }}
       >
-        {frame.renderContent({
-          columns: Math.max(1, frame.viewport.columns - inset),
-          rows: Math.max(1, frame.viewport.rows - (frame.toolbarRows ?? 2)),
-        })}
+        <Stack
+          className="col"
+          direction="column"
+          style={{ layout: { width: { kind: "cells", value: GUTTER } } }}
+        />
+        <Stack
+          className="col grow overflow-clip"
+          direction="column"
+          style={{ layout: { height: { kind: "cells", value: contentRows } } }}
+        >
+          {frame.renderContent({
+            columns: Math.max(1, frame.viewport.columns - inset),
+            rows: contentRows,
+          })}
+        </Stack>
+        <Stack
+          className="col"
+          direction="column"
+          style={{ layout: { width: { kind: "cells", value: GUTTER } } }}
+        />
       </Stack>
     </Stack>
   );
