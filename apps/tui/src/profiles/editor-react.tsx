@@ -22,6 +22,7 @@ import {
   Button,
   ConfirmDialog,
   Dialog,
+  GlyphIcon,
   Input,
   List,
   Panel,
@@ -132,7 +133,6 @@ import {
   type SettingsSectionId,
 } from "./settings-shell.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
-import { GlyphIcon } from "../presentation/ui/glyph-icon.tsx";
 import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
 import {
@@ -3089,7 +3089,7 @@ export function createProfileEditor(
       >
         {shell ? (
           <>
-            <GlyphIcon name="search" ascii="/" className="fg-muted" />
+            <GlyphIcon name="search" fallback="/" label="search" />
             {" Search settings…"}
           </>
         ) : (
@@ -3121,7 +3121,7 @@ export function createProfileEditor(
       >
         {shell ? (
           <>
-            <GlyphIcon name="close" ascii="x" />
+            <GlyphIcon name="close" fallback="x" label="close" className="fg-text" />
             {" Close"}
           </>
         ) : (
@@ -3512,7 +3512,7 @@ export function createProfileEditor(
           />
         </Stack>
         <Stack className="row items-center" direction="row" gap={1}>
-          <GlyphIcon name="info" ascii="i" className="fg-muted" />
+          <GlyphIcon name="info" fallback="i" className="fg-muted" />
           <Text
             className="fg-muted"
             text="Color never carries meaning alone. Labels, icons, and text are always used in addition to color."
@@ -3575,7 +3575,7 @@ export function createProfileEditor(
                 gap={0}
               >
                 <Text text=" This profile " />
-                <GlyphIcon name="chevron-down" ascii="v" />
+                <GlyphIcon name="chevron-down" fallback="v" />
                 <Text text=" " />
               </Stack>
               <Text className="fg-muted" text="Applies to your profile only." />

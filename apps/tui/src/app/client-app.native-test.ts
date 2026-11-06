@@ -60,7 +60,11 @@ type RuntimeClientSendResult = Awaited<
   ReturnType<ReturnType<typeof createRuntimeClientPeer>["sendFrame"]>
 >;
 
-const history = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
+const history = {
+  runtimeId: "runtime-1",
+  historyId: "history-1",
+  sessionId: "session-1",
+};
 const firstExecution: ExecutionIdentity = {
   profileId: "profile-work",
   runId: "run-work",
@@ -75,7 +79,10 @@ const secondExecution: ExecutionIdentity = {
 };
 const schemas: SectionSchemas = {
   authReferences: { kind: "object", fields: {} },
-  appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+  appearance: {
+    kind: "object",
+    fields: { theme: { kind: "string", required: true } },
+  },
   permissionRequests: { kind: "object", fields: {} },
   pluginConfiguration: { kind: "namespaces" },
 };
@@ -141,7 +148,13 @@ function syntheticFunctionCall(
   name: string,
   args: string,
 ): ControlObject {
-  return { id: itemId, type: "function_call", call_id: callId, name, arguments: args };
+  return {
+    id: itemId,
+    type: "function_call",
+    call_id: callId,
+    name,
+    arguments: args,
+  };
 }
 
 function syntheticAssistantMessage(itemId: string, text: string): ControlObject {
@@ -196,7 +209,9 @@ function syntheticResponse(responseId: string, output: readonly ControlObject[])
       return `event: ${type}\ndata: ${JSON.stringify(event)}\n\n`;
     })
     .join("");
-  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  return new Response(body, {
+    headers: { "content-type": "text/event-stream" },
+  });
 }
 
 function available(
@@ -205,7 +220,10 @@ function available(
   revision: string,
   sections: ProfileDefinition["sections"],
 ): ProfileEntry {
-  return { status: "available", definition: { id, displayName, revision, sections } };
+  return {
+    status: "available",
+    definition: { id, displayName, revision, sections },
+  };
 }
 
 function createCatalog() {
@@ -356,7 +374,12 @@ void test(
         version: { major: 1, minor: 0 },
         identity,
         cursor: "0",
-        state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+        state: {
+          submissions: [],
+          completedStreams: [],
+          waitingApprovals: [],
+          runtime: "active",
+        },
         recent: [],
       });
       const replay = replayEventProjection(frame, []);
@@ -366,7 +389,10 @@ void test(
         savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
         runtime: {
           connection: "connected",
-          profile: { id: profileId, label: profileId === "profile-work" ? "Work" : "Research" },
+          profile: {
+            id: profileId,
+            label: profileId === "profile-work" ? "Work" : "Research",
+          },
           projection: replay.projection,
           transcript: [
             {
@@ -451,7 +477,9 @@ void test(
           workspace.updateSnapshot(b.runtime, b.snapshotFrame, undefined, undefined);
           await renderer.user.idle();
           await click("Session", "workspace.session");
-          const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+          const composer = renderer.screen.getByRole("textbox", {
+            name: "Message input",
+          });
           assert.equal((await renderer.user.clickTarget(composer)).ok, true);
           assert.equal((await renderer.user.text("B keeps this draft")).ok, true);
           await renderer.user.idle();
@@ -562,9 +590,18 @@ void test(
       const bFrame = wireFrame({
         kind: "snapshot",
         version: { major: 1, minor: 0 },
-        identity: { runtimeId: "runtime-B", historyId: "history-B", sessionId: "session-B" },
+        identity: {
+          runtimeId: "runtime-B",
+          historyId: "history-B",
+          sessionId: "session-B",
+        },
         cursor: "0",
-        state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+        state: {
+          submissions: [],
+          completedStreams: [],
+          waitingApprovals: [],
+          runtime: "active",
+        },
         recent: [],
       });
       const replayB = replayEventProjection(bFrame, []);
@@ -684,7 +721,9 @@ void test(
         await renderer.user.idle();
         await renderer.screen.waitForText(/Temporary preview/u);
         const initialOpens = openCalls;
-        const name = renderer.screen.getByRole("textbox", { name: "Profile name" });
+        const name = renderer.screen.getByRole("textbox", {
+          name: "Profile name",
+        });
         assert.equal((await renderer.user.clickTarget(name)).ok, true);
         typing = renderer.user.fill(desiredName);
         await completion(
@@ -708,7 +747,9 @@ void test(
         await click("Session", "workspace.session");
         workspace.updateSnapshot(b, bFrame, undefined, undefined);
         await renderer.user.idle();
-        const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+        const composer = renderer.screen.getByRole("textbox", {
+          name: "Message input",
+        });
         assert.equal((await renderer.user.clickTarget(composer)).ok, true);
         assert.equal((await renderer.user.text("Keep preparation draft")).ok, true);
         await renderer.user.idle();
@@ -909,7 +950,9 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.match(renderer.screen.captureText(), /Work is still running/u);
 
     currentAction = "type session composer draft";
-    const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    const composer = renderer.screen.getByRole("textbox", {
+      name: "Message input",
+    });
     assert.equal((await renderer.user.clickTarget(composer)).ok, true);
     assert.equal((await renderer.user.text("keep this message")).ok, true);
     await renderer.user.idle();
@@ -925,7 +968,9 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.match(renderer.screen.captureText(), /Profile: Work/u);
 
     currentAction = "type profile name and change draft theme";
-    const profileName = renderer.screen.getByRole("textbox", { name: "New profile name" });
+    const profileName = renderer.screen.getByRole("textbox", {
+      name: "New profile name",
+    });
     assert.equal((await renderer.user.clickTarget(profileName)).ok, true);
     assert.equal((await renderer.user.text("Persona draft")).ok, true);
     assert.equal(
@@ -944,11 +989,15 @@ void test("client workspace preserves drafts across runtime and profile navigati
     }).node?.bounds;
 
     currentAction = "open Search while profile draft is unsaved";
-    const searchButton = renderer.screen.getByRole("button", { name: "Search" });
+    const searchButton = renderer.screen.getByRole("button", {
+      name: "Search",
+    });
     assert.equal((await renderer.user.clickTarget(searchButton)).ok, true);
     await renderer.user.idle();
     currentAction = "edit Search query";
-    const searchQuery = renderer.screen.getByRole("textbox", { name: "Scoped search" });
+    const searchQuery = renderer.screen.getByRole("textbox", {
+      name: "Scoped search",
+    });
     assert.equal((await renderer.user.clickTarget(searchQuery)).ok, true);
     assert.equal((await renderer.user.text("profile-draft")).ok, true);
     await renderer.user.idle();
@@ -969,10 +1018,14 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
 
     currentAction = "close Search with pointer control";
-    const reopenSearch = renderer.screen.getByRole("button", { name: "Search" });
+    const reopenSearch = renderer.screen.getByRole("button", {
+      name: "Search",
+    });
     assert.equal((await renderer.user.clickTarget(reopenSearch)).ok, true);
     await renderer.user.idle();
-    const closeSearch = renderer.screen.getByRole("button", { name: "Close search" });
+    const closeSearch = renderer.screen.getByRole("button", {
+      name: "Close search",
+    });
     assert.equal((await renderer.user.clickTarget(closeSearch)).ok, true);
     await renderer.user.idle();
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
@@ -1067,7 +1120,9 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(
       (
         await renderer.user.clickTarget(
-          renderer.screen.getByRole("button", { name: "Runtime context details" }),
+          renderer.screen.getByRole("button", {
+            name: "Runtime context details",
+          }),
         )
       ).ok,
       true,
@@ -1079,7 +1134,9 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(
       (
         await renderer.user.clickTarget(
-          renderer.screen.getByRole("button", { name: "Close runtime context details" }),
+          renderer.screen.getByRole("button", {
+            name: "Close runtime context details",
+          }),
         )
       ).ok,
       true,
@@ -1092,7 +1149,9 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(sentFrames.length, 0);
 
     currentAction = "edit retained composer and submit under current identity";
-    const restoredComposer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    const restoredComposer = renderer.screen.getByRole("textbox", {
+      name: "Message input",
+    });
     assert.equal((await renderer.user.clickTarget(restoredComposer)).ok, true);
     assert.equal((await renderer.user.keyboard({ key: "End" })).ok, true);
     assert.equal((await renderer.user.text(" after Search")).ok, true);
@@ -1162,7 +1221,12 @@ void test("client workspace preserves drafts across runtime and profile navigati
       true,
     );
     await renderer.user.idle();
-    assert.equal(renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }), null);
+    assert.equal(
+      renderer.screen.queryByRole("dialog", {
+        name: "Unsaved profile changes",
+      }),
+      null,
+    );
     assert.equal(
       renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
       "Persona draft after Search",
@@ -1182,7 +1246,9 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(
       (
         await renderer.user.clickTarget(
-          renderer.screen.getByRole("button", { name: "Save ALL profile changes and close" }),
+          renderer.screen.getByRole("button", {
+            name: "Save ALL profile changes and close",
+          }),
         )
       ).ok,
       true,
@@ -1222,7 +1288,9 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(
       (
         await renderer.user.clickTarget(
-          renderer.screen.getByRole("button", { name: "Discard ALL profile changes and close" }),
+          renderer.screen.getByRole("button", {
+            name: "Discard ALL profile changes and close",
+          }),
         )
       ).ok,
       true,
@@ -1237,7 +1305,10 @@ void test("client workspace preserves drafts across runtime and profile navigati
     context.diagnostic(
       JSON.stringify(
         {
-          viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+          viewport: {
+            columns: renderer.frame.columns,
+            rows: renderer.frame.rows,
+          },
           frames: evidenceFrames,
           publicBounds: evidenceBounds,
           nativeAcknowledgement: renderer.native.acknowledgement,
@@ -1256,17 +1327,24 @@ void test("client workspace preserves drafts across runtime and profile navigati
         {
           failure: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
           action: currentAction,
-          viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+          viewport: {
+            columns: renderer.frame.columns,
+            rows: renderer.frame.rows,
+          },
           frame: renderer.screen.captureText(),
           publicBounds: {
-            composer: renderer.screen.queryByRole("textbox", { name: "Message input" })?.node
-              ?.bounds,
-            profileName: renderer.screen.queryByRole("textbox", { name: "New profile name" })?.node
-              ?.bounds,
-            closeButton: renderer.screen.queryByRole("button", { name: "Close editor" })?.node
-              ?.bounds,
-            closeDialog: renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" })
-              ?.node?.bounds,
+            composer: renderer.screen.queryByRole("textbox", {
+              name: "Message input",
+            })?.node?.bounds,
+            profileName: renderer.screen.queryByRole("textbox", {
+              name: "New profile name",
+            })?.node?.bounds,
+            closeButton: renderer.screen.queryByRole("button", {
+              name: "Close editor",
+            })?.node?.bounds,
+            closeDialog: renderer.screen.queryByRole("dialog", {
+              name: "Unsaved profile changes",
+            })?.node?.bounds,
           },
           layout: rendered.layout,
           hitRegions: rendered.hitRegions,
@@ -1365,7 +1443,13 @@ void test("native client sends publish admitted runtime turn results", async (co
     const runtime = new RuntimeFileExecutionOwner({
       workspaceRoot,
       policy: {
-        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+        grants: [
+          {
+            id: "workspace-access",
+            directory: "allowed",
+            operations: ["read", "edit"],
+          },
+        ],
       },
       owner,
       profiles: catalog,
@@ -1373,7 +1457,11 @@ void test("native client sends publish admitted runtime turn results", async (co
     });
     const submit = createClientSubmitHandler({
       runtime,
-      trusted: { identity: history, clientId: "native-workspace", execution: firstExecution },
+      trusted: {
+        identity: history,
+        clientId: "native-workspace",
+        execution: firstExecution,
+      },
     });
 
     const fileRevision = `sha256:${createHash("sha256").update("before\n").digest("hex")}`;
@@ -1549,9 +1637,11 @@ void test("native client sends publish admitted runtime turn results", async (co
 
     currentAction = "type a message and pointer-send it through the runtime peer";
     const message = "Read notes and apply the approved edit.";
-    // The composer card at 40 columns clips the closing period.
-    const visibleDraft = message.slice(0, -1);
-    const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    // The composer card at 40 columns clips the closing "it." (its `px-1` takes effect).
+    const visibleDraft = message.slice(0, -3);
+    const composer = renderer.screen.getByRole("textbox", {
+      name: "Message input",
+    });
     assert.equal((await renderer.user.clickTarget(composer)).ok, true);
     assert.equal((await renderer.user.text(message)).ok, true);
     assert.equal(
@@ -1607,7 +1697,9 @@ void test("native client sends publish admitted runtime turn results", async (co
       true,
     );
     await renderer.user.idle();
-    const profileName = renderer.screen.getByRole("textbox", { name: "New profile name" });
+    const profileName = renderer.screen.getByRole("textbox", {
+      name: "New profile name",
+    });
     assert.equal((await renderer.user.clickTarget(profileName)).ok, true);
     assert.equal((await renderer.user.text("Persona draft")).ok, true);
     assert.equal(
@@ -1736,7 +1828,9 @@ void test("native client sends publish admitted runtime turn results", async (co
 
     currentAction = "acknowledge an admitted provider failure without retaining a retryable draft";
     const failedMessage = "Keep this accepted turn out of the retry draft.";
-    const failedComposer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    const failedComposer = renderer.screen.getByRole("textbox", {
+      name: "Message input",
+    });
     assert.equal((await renderer.user.clickTarget(failedComposer)).ok, true);
     assert.equal((await renderer.user.text(failedMessage)).ok, true);
     assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
@@ -1820,7 +1914,9 @@ void test("native client sends publish admitted runtime turn results", async (co
     );
     await renderer.user.idle();
     const refusedDraft = "keep this draft after refusal";
-    const refusedComposer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    const refusedComposer = renderer.screen.getByRole("textbox", {
+      name: "Message input",
+    });
     assert.equal((await renderer.user.clickTarget(refusedComposer)).ok, true);
     assert.equal((await renderer.user.text(refusedDraft)).ok, true);
     assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
@@ -1838,7 +1934,13 @@ void test("native client sends publish admitted runtime turn results", async (co
     const uncertainRuntime = new RuntimeFileExecutionOwner({
       workspaceRoot: missingWorkspaceRoot,
       policy: {
-        grants: [{ id: "workspace-access", directory: "allowed", operations: ["read", "edit"] }],
+        grants: [
+          {
+            id: "workspace-access",
+            directory: "allowed",
+            operations: ["read", "edit"],
+          },
+        ],
       },
       owner,
       profiles: catalog,
@@ -1846,7 +1948,11 @@ void test("native client sends publish admitted runtime turn results", async (co
     });
     const uncertainSubmit = createClientSubmitHandler({
       runtime: uncertainRuntime,
-      trusted: { identity: history, clientId: "native-workspace", execution: secondExecution },
+      trusted: {
+        identity: history,
+        clientId: "native-workspace",
+        execution: secondExecution,
+      },
     });
     peer?.dispose();
     peer = peerFactory(() => {
@@ -1854,7 +1960,9 @@ void test("native client sends publish admitted runtime turn results", async (co
       return false;
     }, uncertainSubmit);
 
-    const uncertainComposer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    const uncertainComposer = renderer.screen.getByRole("textbox", {
+      name: "Message input",
+    });
     assert.equal((await renderer.user.clickTarget(uncertainComposer)).ok, true);
     assert.equal((await renderer.user.keyboard({ key: "Enter", modifiers: ["ctrl"] })).ok, true);
     assert.ok(primarySend);
@@ -1990,7 +2098,9 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
         const params = plainControlObject(call.params);
         stopCalls.push(params);
         return Promise.resolve(
-          encodeRpcResponse(call.id, { result: { status: "pending", ...params } }),
+          encodeRpcResponse(call.id, {
+            result: { status: "pending", ...params },
+          }),
         );
       },
       onFrame: () => () => {},
@@ -2035,17 +2145,23 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
     }).renderer;
     try {
       assert.equal(renderer.native.acknowledgement.accepted, true);
+      const plan = topBarPlan(viewport.columns, viewport.rows);
       const boundsFor = (name: string) => {
         const bounds = renderer.screen.getByRole("button", { name }).node?.bounds;
         assert.ok(bounds, `${name} has native bounds`);
-        assert.equal(bounds.height, 1, `${name} occupies one toolbar row`);
+        // The kit SearchField is the bordered field itself: three rows unless the bar is compact.
+        assert.equal(
+          bounds.height,
+          name === "Search" && !plan.compact ? 3 : 1,
+          `${name} occupies its toolbar rows`,
+        );
         assert.ok(
           bounds.column >= 0 && bounds.column + bounds.width <= viewport.columns,
           `${name} fits horizontally`,
         );
         return bounds;
       };
-      const topRows = topBarPlan(viewport.columns, viewport.rows).rows;
+      const topRows = plan.rows;
       const top = ["Search", "Session", "Profiles"].map(boundsFor);
       const footer = ["Stop"].map(boundsFor);
       const controls = [...top, ...footer];
@@ -2054,7 +2170,8 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
           const current = controls[index];
           assert.ok(current && other);
           assert.ok(
-            current.row !== other.row ||
+            current.row + current.height <= other.row ||
+              other.row + other.height <= current.row ||
               current.column + current.width <= other.column ||
               other.column + other.width <= current.column,
             "control hit targets do not overlap",
@@ -2062,10 +2179,18 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
         }
       }
       // The top bar keeps its controls on one line inside its own rows; the footer sits below the content.
+      const [search, ...buttons] = top;
+      assert.ok(search);
       assert.equal(
-        new Set(top.map((bounds) => bounds.row)).size,
+        new Set(buttons.map((bounds) => bounds.row)).size,
         1,
-        "top bar controls share a row",
+        "top bar buttons share a row",
+      );
+      assert.ok(
+        buttons.every(
+          (bounds) => bounds.row >= search.row && bounds.row < search.row + search.height,
+        ),
+        "top bar buttons sit within the search field's rows",
       );
       assert.ok(
         Math.max(...top.map((bounds) => bounds.row)) < topRows,
@@ -2080,8 +2205,9 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
       const footerTop = Math.min(...footerRows);
       assert.ok(footerTop >= viewport.rows - 4, "footer controls stay at the bottom");
       const assertContentVisible = () => {
-        const composer = renderer.screen.getByRole("textbox", { name: "Message input" }).node
-          ?.bounds;
+        const composer = renderer.screen.getByRole("textbox", {
+          name: "Message input",
+        }).node?.bounds;
         assert.ok(composer);
         assert.ok(
           composer.row >= topRows && composer.row + composer.height <= footerTop,
@@ -2262,7 +2388,9 @@ void test("workspace Stop targets current request and waits for terminal", async
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
     assert.equal(renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled, true);
-    const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
+    const composer = renderer.screen.getByRole("textbox", {
+      name: "Message input",
+    });
     assert.equal((await renderer.user.clickTarget(composer)).ok, true);
     assert.equal((await renderer.user.text("keep this draft")).ok, true);
     await renderer.user.idle();
@@ -2292,7 +2420,11 @@ void test("workspace Stop targets current request and waits for terminal", async
     );
     await renderer.user.idle();
     assert.deepEqual(stopCalls, [
-      { identity: history, submissionId: "submission-work", execution: firstExecution },
+      {
+        identity: history,
+        submissionId: "submission-work",
+        execution: firstExecution,
+      },
     ]);
     assert.match(renderer.screen.captureText(), /Requesting stop/u);
     assert.doesNotMatch(renderer.screen.captureText(), /Stopped · outcome unknown/u);
@@ -2308,7 +2440,10 @@ void test("workspace Stop targets current request and waits for terminal", async
           submissionId: "submission-work",
           outcome: "cancelled",
         }),
-        eventFrame("4", { kind: "stream.completed", execution: firstExecution }),
+        eventFrame("4", {
+          kind: "stream.completed",
+          execution: firstExecution,
+        }),
         eventFrame("5", {
           kind: "submission.accepted",
           clientId: "client-1",
@@ -2355,8 +2490,16 @@ void test("workspace Stop targets current request and waits for terminal", async
     assert.equal(keyboardStop.ok, true);
     await renderer.user.idle();
     assert.deepEqual(stopCalls, [
-      { identity: history, submissionId: "submission-work", execution: firstExecution },
-      { identity: history, submissionId: "submission-research", execution: secondExecution },
+      {
+        identity: history,
+        submissionId: "submission-work",
+        execution: firstExecution,
+      },
+      {
+        identity: history,
+        submissionId: "submission-research",
+        execution: secondExecution,
+      },
     ]);
     assert.match(workspacePaint(), /^\s*Stop pending\s*$/mu);
     assert.doesNotMatch(workspacePaint(), /^\s*Stopped · outcome unknown\s*$/mu);

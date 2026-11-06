@@ -1,6 +1,5 @@
 /** @jsxImportSource @sytui/react */
-import { GlyphIcon } from "../presentation/ui/glyph-icon.tsx";
-import { Button, Stack, Text, type UIActionHandler } from "@sytui/react";
+import { Button, SearchField, Stack, Text, type UIActionHandler } from "@sytui/react";
 import { cx, type UIActionBinding } from "sytui/ui";
 import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import type { ReactElement } from "react";
@@ -21,6 +20,8 @@ export interface TopBarPlan {
   readonly inspect: boolean;
   readonly keycap: boolean;
   readonly brackets: boolean;
+  /** Side padding and wide gaps; narrow terminals need every cell for controls. */
+  readonly padded: boolean;
 }
 
 export function topBarPlan(columns: number, rows: number): TopBarPlan {
@@ -34,6 +35,7 @@ export function topBarPlan(columns: number, rows: number): TopBarPlan {
     inspect: columns >= 60,
     keycap: columns >= 60,
     brackets: columns >= 100,
+    padded: columns >= 60,
   };
 }
 
@@ -97,8 +99,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
         "row",
         "w-full",
         "items-center",
-        "gap-2",
-        "px-2",
+        plan.padded ? "gap-2 px-2" : "gap-1",
         plan.compact ? undefined : "border-b",
       )}
       direction="row"
@@ -115,7 +116,6 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
         <OwnedAction key={commandId} commandId={commandId} onAction={handler} />
       ))}
       <Stack className="row items-center" direction="row" gap={1} style={side(5)}>
-        <Text text=" " />
         <Text className="bold" text={ascii ? "*" : "◆"} style={{ paint: ink(palette.coral) }} />
         {plan.brandName ? (
           <Text className="bold" text="SyPi" style={{ paint: ink(palette.mist) }} />
@@ -134,29 +134,19 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
           </>
         ) : null}
       </Stack>
-      <Stack
-        className={cx(
-          "row",
-          "min-w-0",
-          "items-center",
-          "gap-1",
-          plan.compact ? undefined : "border rounded-md px-1",
-        )}
-        direction="row"
-        style={{ ...side(6), paint: { border: palette.border } }}
-      >
-        <GlyphIcon name="search" ascii="/" className="fg-muted" />
-        <Button
+      <Stack className="row min-w-0" direction="row" style={side(6)}>
+        <SearchField
           id={view.ids.search}
           label="Search"
           commandId="workspace.global-search"
           disabled={view.searchDisabled}
-          {...control(false)}
-          className="grow min-w-0 truncate border-0 rounded-none"
-        >
-          {!plan.keycap ? "Search" : ascii ? "Search everything..." : "Search everything…"}
-        </Button>
-        {plan.keycap ? <Text text={view.searchKeys} style={{ paint: ink(palette.muted) }} /> : null}
+          placeholder={
+            !plan.keycap ? "Search" : ascii ? "Search everything..." : "Search everything…"
+          }
+          {...(plan.keycap ? { keys: view.searchKeys.split("+") } : {})}
+          className={cx("grow min-w-0", plan.compact ? "border-0 rounded-none" : undefined)}
+          {...(plan.compact ? ONE_ROW_BUTTON : {})}
+        />
       </Stack>
       <Stack className="row items-center justify-end" direction="row" gap={1} style={side(5)}>
         {view.originals ? <view.originals.Component /> : null}
@@ -184,7 +174,6 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
         >
           {label("Settings", view.selected.profiles, true)}
         </Button>
-        <Text text=" " />
       </Stack>
     </Stack>
   );

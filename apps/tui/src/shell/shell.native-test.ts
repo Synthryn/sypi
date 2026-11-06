@@ -634,7 +634,8 @@ void test("workspace rails preserve composer approval and preferences across ter
           null,
           detail,
         );
-        assert.equal(bounds.column, 0, detail);
+        // The composer column carries `px-1`, which now takes effect.
+        assert.equal(bounds.column, 1, detail);
         assert.ok(
           renderer.screen.getByRole("button", {
             name: "Runtime context details",
@@ -654,7 +655,7 @@ void test("workspace rails preserve composer approval and preferences across ter
           }).node?.bounds,
           detail,
         );
-        assert.equal(bounds.column, 20, detail);
+        assert.equal(bounds.column, 21, detail);
         assert.ok(approval.column >= 20, detail);
       }
       assert.deepEqual(sidebar, original);

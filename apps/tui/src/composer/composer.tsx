@@ -1,8 +1,6 @@
 /** @jsxImportSource @sytui/react */
 
-import { Button, Editor, Stack, Text } from "@sytui/react";
-import { GlyphIcon } from "../presentation/ui/glyph-icon.tsx";
-import { Chip } from "../presentation/ui/chip.tsx";
+import { Button, Chip, Editor, GlyphIcon, Stack, Text } from "@sytui/react";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { createReactView } from "../presentation/react-bridge.tsx";
 import { createComposerState, type MultilineComposerOptions } from "./state.ts";
@@ -82,7 +80,7 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
               {state.attachments.map((attachment) => (
                 <Chip
                   key={attachment.label}
-                  text={attachment.label}
+                  label={attachment.label}
                   {...(attachment.removeCommandId === undefined
                     ? {}
                     : { removeCommandId: attachment.removeCommandId })}
@@ -96,7 +94,12 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
             cursor={options.controller.snapshot.cursor}
             label="Message input"
             placeholder="Ask SyPi…"
-            style={{ layout: { width: { kind: "percent", basisPoints: 10_000 }, minWidth: 0 } }}
+            style={{
+              layout: {
+                width: { kind: "percent", basisPoints: 10_000 },
+                minWidth: 0,
+              },
+            }}
             status={state.status}
             {...(state.message === undefined ? {} : { statusMessage: state.message })}
             height={height}
@@ -127,7 +130,6 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
             </Button>
           ) : null}
           <Stack direction="row" gap={1} className="row items-center w-full">
-            <Text text=" " />
             {state.context === undefined ? null : (
               <Button
                 commandId={state.context.commandId}
@@ -171,10 +173,21 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
                 ...(state.submitColors === undefined ? {} : { paint: state.submitColors }),
               }}
             >
-              <GlyphIcon name="arrow-right" ascii=">" />
+              <GlyphIcon
+                name="arrow-right"
+                fallback=">"
+                label="send"
+                className="fg-text"
+                {...(state.submitColors === undefined
+                  ? {}
+                  : {
+                      style: {
+                        paint: { foreground: state.submitColors.foreground },
+                      },
+                    })}
+              />
               {" Send "}
             </Button>
-            <Text text=" " />
           </Stack>
         </Stack>
       );

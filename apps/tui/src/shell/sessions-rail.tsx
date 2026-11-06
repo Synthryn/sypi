@@ -1,9 +1,7 @@
 /** @jsxImportSource @sytui/react */
-import { Button, ScrollArea, Stack, Text } from "@sytui/react";
+import { Button, GlyphIcon, NavItem, ScrollArea, SearchField, Stack, Text } from "@sytui/react";
 import type { ScrollBarModel } from "sytui/ui";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
-import { RailItem } from "../presentation/ui/rail-item.tsx";
-import { GlyphIcon } from "../presentation/ui/glyph-icon.tsx";
 import type { SessionRailRow } from "./rails-host.ts";
 
 export const SESSION_GROUPS = ["pinned", "recent"] as const;
@@ -65,15 +63,13 @@ export function SessionsRail({
   const outlined = "row items-center gap-1 border border-border rounded-md px-1";
   return (
     <Stack
-      className="col h-full bg-canvas border-r border-border px-1"
+      className="col h-full bg-canvas border-r border-border px-1 py-1"
       direction="column"
-      style={{
-        layout: { width: { kind: "cells", value: width }, padding: 1 },
-      }}
+      style={{ layout: { width: { kind: "cells", value: width } } }}
     >
       <Stack className="col" direction="column">
         <Stack className={outlined} direction="row">
-          <GlyphIcon name="plus" ascii="+" />
+          <GlyphIcon name="plus" fallback="+" label="new" className="fg-text" />
           <Button
             className="grow min-w-0 border-0 rounded-none"
             commandId={SESSION_RAIL_COMMANDS.new}
@@ -85,18 +81,11 @@ export function SessionsRail({
             New session
           </Button>
         </Stack>
-        <Stack className={outlined} direction="row">
-          <GlyphIcon name="search" ascii="/" className="fg-muted" />
-          <Button
-            className="grow min-w-0 border-0 rounded-none fg-muted"
-            commandId={SESSION_RAIL_COMMANDS.search}
-            label="Search sessions"
-            variant="ghost"
-            {...ONE_ROW_BUTTON}
-          >
-            Search sessions…
-          </Button>
-        </Stack>
+        <SearchField
+          commandId={SESSION_RAIL_COMMANDS.search}
+          label="Search sessions"
+          placeholder="Search sessions…"
+        />
       </Stack>
       <Stack className="row items-center gap-1 px-1 pt-1" direction="row">
         <Stack className="row grow min-w-0" direction="row">
@@ -156,12 +145,11 @@ export function SessionsRail({
                 {collapsed
                   ? null
                   : members.map((row) => (
-                      <RailItem
+                      <NavItem
                         key={row.key}
                         commandId={SESSION_RAIL_COMMANDS.open(row.key)}
                         label={`${group === "pinned" ? (ascii ? "* " : "★ ") : ""}${row.title}`}
                         selected={row.selected}
-                        ascii={ascii}
                       />
                     ))}
               </Stack>
@@ -169,17 +157,16 @@ export function SessionsRail({
           })}
         </ScrollArea>
       )}
-      <Stack className="row items-center gap-1 px-1 pb-1" direction="row">
-        <GlyphIcon name="settings" ascii="*" className="fg-muted" />
-        <Button
-          className="grow border-0 rounded-none fg-muted"
+      <Stack className="col pb-1" direction="column">
+        <NavItem
           commandId={SESSION_RAIL_COMMANDS.customize}
           label="Customize sidebar"
-          variant="ghost"
-          {...ONE_ROW_BUTTON}
-        >
-          Customize sidebar
-        </Button>
+          icon="settings"
+          iconFallback="*"
+          partStyles={{
+            label: { className: "grow min-w-0 truncate text-left fg-muted" },
+          }}
+        />
       </Stack>
     </Stack>
   );
