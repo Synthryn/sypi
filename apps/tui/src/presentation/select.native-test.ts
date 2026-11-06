@@ -260,14 +260,17 @@ void test(
       const full = await renderMode("full", []);
       const minimal = await renderMode("minimal", ["--ui", "minimal"]);
       // Full reserves space for its sidebar; Minimal gives that space to the composer, which
-      // starts after the two-cell `›` prompt and runs to the right edge.
-      assert.equal(minimal.composerBounds.column, 2);
-      assert.equal(minimal.composerBounds.column + minimal.composerBounds.width, 100);
+      // starts after one cell of padding, the two-cell gutter and the two-cell `›` prompt, and
+      // runs to the mirrored gutter and padding, less the `send` button and its gap.
+      assert.equal(minimal.composerBounds.column, 5);
+      assert.equal(minimal.composerBounds.column + minimal.composerBounds.width, 100 - 3 - 5);
       assert.ok(full.composerBounds.column > 0);
       assert.ok(full.composerBounds.width < minimal.composerBounds.width);
-      // Stop is the one control both modes keep on screen: same size, different place and paint.
-      assert.equal(minimal.stop.bounds.width, full.stop.bounds.width);
-      assert.equal(minimal.stop.bounds.height, full.stop.bounds.height);
+      // Stop is the one control both modes keep on screen: Full draws a labelled button, idle
+      // Minimal reserves a one-cell blank in the status line that grows to "esc interrupt".
+      assert.ok(full.stop.bounds.width > 1 && full.stop.bounds.height >= 1);
+      assert.equal(minimal.stop.bounds.width, 1);
+      assert.equal(minimal.stop.bounds.height, 1);
       assert.notDeepEqual(minimal.stop.styles, full.stop.styles);
     } finally {
       rmSync(temporary, { recursive: true, force: true });

@@ -38,6 +38,8 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
     } = model.read(columns, rows);
     if (columns < 26 || rows < 4) return <Text text="Resize to read transcript" />;
     const atStart = offset === 0 && !canLoadOlder;
+    // The buttons take 33 cells; below this width they would truncate the reader position.
+    const narrow = columns < 60;
     const atEnd = last >= total && !hasNewerHistory;
     return (
       <Stack direction="column" gap={0} className="col w-full grow overflow-clip">
@@ -55,8 +57,9 @@ export function createMinimalTranscriptNavigation(initial: RuntimeClientSnapshot
         />
         <Text className="grow" text=" " />
         {notice === "" ? null : <Text className="truncate min-w-0" tone="muted" text={notice} />}
+        {narrow ? <Text className="truncate min-w-0" tone="muted" text={message} /> : null}
         <Stack direction="row" gap={2} className="row fg-muted">
-          <Text className="grow truncate min-w-0" tone="muted" text={message} />
+          {narrow ? null : <Text className="grow truncate min-w-0" tone="muted" text={message} />}
           {atStart && atEnd && following ? null : (
             <>
               <Button

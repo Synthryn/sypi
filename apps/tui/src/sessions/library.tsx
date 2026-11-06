@@ -715,7 +715,7 @@ export function createRecordedSessionLibrary(
         </Button>
       );
       return own(
-        <Stack direction="column" gap={0} className="grow min-h-0">
+        <Stack direction="column" gap={0} className="grow min-h-0 min-w-0 w-full">
           {columns < 60 ? (
             // Narrow terminals keep both entry buttons visible below the title.
             <>

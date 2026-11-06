@@ -1139,7 +1139,7 @@ void test("configured model preferences keep Close and Stop reachable at 80x24",
           : await renderer.user.keyboard({ key: "Enter" });
       assert.ok(result.ok, `${name} activation failed`);
       assert.notEqual(result.value.targetId, null);
-      assert.equal(String(result.value.targetId), target.nodeId);
+      assert.equal(String(result.value.targetId), target.nodeId, `${name} hit another target`);
       assert.equal(result.value.command?.commandId, commandTarget.commandId);
       await currentAction;
       await renderer.user.idle();

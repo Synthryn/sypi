@@ -71,10 +71,13 @@ for (const columns of [80, 120]) {
       // Wrapped, never clipped: the end of the long message is on screen.
       assert.match(frame, /review\s+it\s+quickly\./u);
       // Role labels: muted YOU, SYPI in the focus color; neither draws a card.
-      assert.match(frame, /^YOU$/mu);
-      assert.match(frame, /^SYPI$/mu);
+      assert.match(frame, /^\s*YOU$/mu);
+      assert.match(frame, /^\s*SYPI$/mu);
       // The tool summary is one bordered row with the details control at its end.
-      assert.match(frame, /│✓\s+edit-1\s+allowed\/notes\.txt\s+\+3 −2 · collapsed diff\s+›\s+│/u);
+      assert.match(
+        frame,
+        /│\s*✓\s+edit-1\s+allowed\/notes\.txt\s+\+3 −2 · collapsed diff\s+›\s+│/u,
+      );
       // Tool results: heading with status, path with counts, no raw outcome sentence.
       assert.match(frame, /edit-1/u);
       assert.match(frame, /allowed\/notes\.txt\s+\+3 −2 · collapsed diff/u);
@@ -86,7 +89,7 @@ for (const columns of [80, 120]) {
       assert.match(frame, /export function greet/u);
       assert.match(frame, /after approved edit/u);
       // The diff card: file header with counts, a line-number gutter, full-row tint per change.
-      assert.match(frame, /^notes\.txt\s+\+1 −1\s+Copy$/mu);
+      assert.match(frame, /^\s*notes\.txt\s+\+1 −1\s+Copy$/mu);
       assert.match(frame, /^\s+1 − before$/mu);
       assert.match(frame, /^\s+1 \+ after approved edit$/mu);
       assert.match(frame, /^\s+2 {3}same$/mu);
