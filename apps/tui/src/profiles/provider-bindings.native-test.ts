@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import type { ComponentTestRenderer, ComponentTestScreenMatch } from "@sytui/testing";
+import type {
+  ComponentTestRenderer,
+  ComponentTestResult,
+  ComponentTestScreenMatch,
+} from "@sytui/testing";
+import type { InputInteractionReceipt } from "@sytui/host-node";
 import { createElement } from "react";
 import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 import { renderNode } from "../../../../tests/helpers/react-view.ts";
@@ -485,7 +490,8 @@ void test(
           name,
         });
         assert.equal(targetButton.node?.state.disabled, true);
-        const refused = await renderer.user.clickTarget(targetButton);
+        const refused: ComponentTestResult<InputInteractionReceipt> =
+          await renderer.user.clickTarget(targetButton);
         assert.ok(refused.ok);
         // A disabled button is click-through: the press lands on its inert row, never on the button.
         assert.notEqual(refused.value.pointer?.targetId?.toString(), targetButton.nodeId);

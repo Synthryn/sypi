@@ -437,7 +437,8 @@ for (const mode of ["full", "minimal"] as const) {
                   }
                 } finally {
                   provider.releaseFirstResponse();
-                  assert.ok(renderer.dispose().ok);
+                  const disposed = renderer.dispose();
+                  assert.ok(disposed.ok, inspect(disposed));
                 }
               },
             });

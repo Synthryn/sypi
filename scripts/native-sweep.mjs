@@ -82,7 +82,7 @@ function parseArgs(argv) {
     prepare: true,
     retries: 1,
     retryJobs: 2,
-    shardOver: 180,
+    shardOver: 90,
     list: false,
     bail: false,
     logDirectory: join(ROOT, ".cache", "native-sweep"),

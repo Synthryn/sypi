@@ -684,7 +684,9 @@ it("pre-drain preserves standalone observer writes and already queued deliveries
         .mockImplementation(async function (this: ProcessPluginHost, ...args) {
           barrier.emit("entered");
           await released;
-          return observe.call(this, { ...args[0], remainingMs: 1000 }, args[1]);
+          // The held observer is released after the drain starts; the real plugin round trip then needs
+          // load headroom, since a deadline cancellation here stalls the drain until the test times out.
+          return observe.call(this, { ...args[0], remainingMs: 10000 }, args[1]);
         });
       const entered = once(barrier, "entered");
       for (const eventId of ["first-write", "queued-write"])

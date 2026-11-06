@@ -326,6 +326,17 @@ function captureChunk(chunk: Buffer, chunks: Buffer[], current: number, cap: num
   return accepted.length;
 }
 
+// A census that timed out or listed nothing under host load is transient; a definite answer
+// ("present"/"empty") is never retried here.
+async function retryUnknownGroup(pid: number, until: number): Promise<GroupState> {
+  let state = await groupState(pid);
+  while (state === "unknown" && performance.now() < until) {
+    await delay(GROUP_POLL_MS);
+    state = await groupState(pid);
+  }
+  return state;
+}
+
 async function waitForEmptyGroup(pid: number, until: number): Promise<GroupState> {
   let state = await groupState(pid);
   // POSIX group state has no close event; poll only within the reserved cleanup window.
@@ -575,7 +586,10 @@ async function runOwnedProcess(
     abortSignal?.removeEventListener("abort", onAbort);
     if (child.pid === undefined && spawnError)
       return notStartedResult("spawn_error", { error: errorMessage(spawnError) });
-    const group = child.pid === undefined ? "unknown" : await groupState(child.pid);
+    const group =
+      child.pid === undefined
+        ? "unknown"
+        : await retryUnknownGroup(child.pid, performance.now() + Math.min(cleanupBudgetMs, 1_000));
     const cleanup = cleanupResult(group, stdioClosed, signalSent);
     if (cleanup.status !== "complete")
       return result("incomplete", output(), first.value, cleanup, { cause: "exited" });

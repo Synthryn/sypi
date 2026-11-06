@@ -28,7 +28,8 @@ for (const composer of [false, true])
     composer
       ? "installed memory deletes literal composer slash arguments"
       : "installed memory model tools require native consent and host purge removes their data",
-    { timeout: 90000 },
+    // The first case alone takes ~70s (plugin install, four consent turns, reinstall); 90s left no load margin.
+    { timeout: 300000 },
     async () => {
       const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-memory-ui-")));
       const stateDirectory = join(root, "state");
