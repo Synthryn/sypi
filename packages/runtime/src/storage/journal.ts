@@ -206,7 +206,7 @@ export class JournalConflictError extends Error {
 // A healthy worker acknowledges close as soon as queued work drains; only a wedged one reaches
 // these bounds, so they are generous enough that host load never fails a live close.
 const CLOSE_ACK_TIMEOUT_MS = 5_000;
-const WORKER_EXIT_TIMEOUT_MS = 2_000;
+const WORKER_EXIT_TIMEOUT_MS = 5_000;
 const WORKER_TERMINATION_TIMEOUT_MS = 1500;
 
 function bounded<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
