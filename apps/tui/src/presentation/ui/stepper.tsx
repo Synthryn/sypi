@@ -8,17 +8,18 @@ export interface StepperProps {
   readonly ascii?: boolean;
 }
 
-/** Numbered step rail (`01 Profile  02 Model …`); done steps are checked, the current one is focus-colored. WRAP recipe; swap to the SyTUI Stepper when pinned. */
+/** Numbered pill rail (`01 Profile  02 Model …`); done steps are checked, the current one is a focus-colored raised pill. WRAP recipe; swap to the SyTUI Stepper when pinned. */
 export function Stepper({ steps, current, ascii }: StepperProps) {
   return (
-    <Stack className="row" direction="row" gap={2} label="Steps">
+    <Stack className="row" direction="row" gap={1} label="Steps">
       {steps.map((step, index) => {
         const done = index < current;
         const number = String(index + 1).padStart(2, "0");
+        const tone = index === current ? "bg-raised fg-focus bold" : done ? "fg-text" : "fg-muted";
         return (
           <Text
             key={step.id}
-            className={index === current ? "fg-focus bold" : "fg-muted"}
+            className={`${tone} rounded-sm px-1`}
             text={`${done ? (ascii ? "x" : "✓") : number} ${step.label}`}
           />
         );

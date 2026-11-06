@@ -3,7 +3,16 @@ import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { OwnActions, commandSegment, type ViewAction } from "../presentation/owned-actions.tsx";
 import type { ReactNode } from "react";
-import { Button, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
+import {
+  Button,
+  CenteredStage,
+  radioCardVariants,
+  Input,
+  RichText,
+  ScrollArea,
+  Stack,
+  Text,
+} from "@sytui/react";
 import { TextInputController, createActionBinding } from "sytui/ui";
 import {
   PrivateRuntimeRpcError,
@@ -38,12 +47,16 @@ function refusedBeforeCreation(error: unknown): error is PrivateRuntimeRpcError 
 
 /** First-run presentation uses the same profile, model and authority APIs as Settings. */
 
+/** Centered column width, like the reference's max-w card. */
+const STAGE_WIDTH = 100;
+const STARTERS = ["General", "Review", "Planning", "Blank"] as const;
+
 /** One-line starter summaries; they restate the runtime's starter instructions and grant offers. */
 const STARTER_SUMMARY = {
-  General: "Focused changes toward your goal · offers reads and src/ edits",
-  Review: "Correctness, security and missing-test findings · offers read access",
-  Planning: "Short ordered plans and open decisions · offers no file access",
-  Blank: "No instructions or offers · configure everything yourself",
+  General: "Focused changes · reads and src/ edits",
+  Review: "Correctness and security · read access",
+  Planning: "Short ordered plans · no file access",
+  Blank: "No instructions or offers · start empty",
 } as const;
 
 /** Reference step rail; "Save" is the Finish setup action and is complete once Packages shows. */
@@ -312,9 +325,16 @@ export function createOnboarding(options: {
     controllers: { path },
     render: (_state, context) => {
       handlers.clear();
-      const columns = Math.max(1, context.viewport.columns - 2);
-      const paragraph = (text: string, key = text) => (
-        <RichText key={key} columns={columns} wrap gap={0} blocks={[{ kind: "paragraph", text }]} />
+      const columns = Math.max(1, Math.min(context.viewport.columns, STAGE_WIDTH) - 2);
+      const paragraph = (text: string, key = text, className = "") => (
+        <RichText
+          key={key}
+          columns={columns}
+          wrap
+          gap={0}
+          className={className}
+          blocks={[{ kind: "paragraph", text }]}
+        />
       );
       // An open import preview owns its own growing scroll area, so it is not nested in another.
       const stepBody = (children: ReactNode) =>
@@ -330,11 +350,12 @@ export function createOnboarding(options: {
             label="Setup step"
             className="col grow min-h-0 w-full"
           >
-            {children}
+            <Stack direction="column" gap={1} className="col w-full">
+              {children}
+            </Stack>
           </ScrollArea>
         );
-      const button = (label: string, action: () => void | Promise<void>, identity = label) => {
-        const variant = BUTTON_VARIANTS[identity] ?? "secondary";
+      const register = (identity: string, action: () => void | Promise<void>) => {
         const key = `${generation}:${identity}`;
         let id = ids.get(key);
         if (!id) {
@@ -356,6 +377,10 @@ export function createOnboarding(options: {
             refresh();
           }
         });
+        return { key, id, commandId };
+      };
+      const button = (label: string, action: () => void | Promise<void>, identity = label) => {
+        const { key, id, commandId } = register(identity, action);
         return (
           <Button
             key={key}
@@ -363,10 +388,41 @@ export function createOnboarding(options: {
             commandId={commandId}
             label={label}
             disabled={pending}
-            variant={variant}
-            {...ONE_ROW_BUTTON}
+            variant={BUTTON_VARIANTS[identity] ?? "secondary"}
+            style={{
+              layout: {
+                ...ONE_ROW_BUTTON.style.layout,
+                width: { kind: "cells", value: label.length + 4 },
+                textAlign: "center",
+              },
+            }}
           >
             {label}
+          </Button>
+        );
+      };
+      const card = radioCardVariants();
+      const starterCard = (starter: (typeof STARTERS)[number], index: number) => {
+        const half = Math.floor((columns - 1) / 2);
+        const width = index % 2 === 0 ? half : columns - 1 - half;
+        const { key, id, commandId } = register(starter, () =>
+          starter === "Blank" ? choose() : choose(starter),
+        );
+        return (
+          <Button
+            key={key}
+            id={id}
+            commandId={commandId}
+            label={starter}
+            disabled={pending}
+            variant="ghost"
+            className={card.root}
+            style={{
+              layout: { direction: "column", gap: 0, width: { kind: "cells", value: width } },
+            }}
+          >
+            <Text className={card.indicator} text={`○ ${starter}`} />
+            <Text className={card.description} text={STARTER_SUMMARY[starter]} />
           </Button>
         );
       };
@@ -381,303 +437,323 @@ export function createOnboarding(options: {
       return (
         <OwnActions resolve={(commandId) => scrollActions[commandId] ?? handlers.get(commandId)}>
           <Stack direction="column" gap={0} className="col w-full h-full bg-canvas">
-            <Stack direction="row" gap={1} className="row px-1 items-center">
-              <Text className="fg-focus bold" text="◇" />
-              <Text className="bold" text="Welcome to SyPi" />
-              <Text className="fg-muted" text="guided first run · every step is optional" />
-            </Stack>
-            <Stepper steps={STEPS} current={stepNumber} />
-            <Text
-              className="fg-muted px-1"
-              text={`STEP ${stepNumber + 1} OF 7 · ${(STEPS[stepNumber]?.label ?? "").toUpperCase()}`}
-            />
-            <Text
-              className="fg-focus bold px-1"
-              text={STEP_HEADINGS[step as keyof typeof STEP_HEADINGS] ?? ""}
-            />
-            {stepBody(
-              <>
-                {step === "profile" && !importPreview ? (
+            <CenteredStage maxWidth={STAGE_WIDTH} label="Setup" className="h-full">
+              <Stack direction="column" gap={1} className="col w-full h-full bg-canvas p-1">
+                <Stack direction="row" gap={1} className="row items-center">
+                  <Text className="fg-focus bold" text="◇" />
+                  <Text className="bold" text="Welcome to SyPi" />
+                  <Text className="fg-muted" text="guided first run · every step is optional" />
+                </Stack>
+                <Stack direction="column" gap={1} className="col">
+                  <Stepper steps={STEPS} current={stepNumber} />
+                  <Stack direction="column" gap={0} className="col">
+                    <Text
+                      className="fg-focus bold"
+                      text={STEP_HEADINGS[step as keyof typeof STEP_HEADINGS] ?? ""}
+                    />
+                  </Stack>
+                </Stack>
+                {stepBody(
                   <>
-                    {paragraph(
-                      options.initial.onboarding === "profile-deleted"
-                        ? "Your last-used profile was deleted. The fallback has no credential binding. Select a profile or create a new one; no other profile's credentials are borrowed."
-                        : "Choose your first profile. Starters do not grant permissions without your confirmation. Profile configuration isolation is not OS filesystem isolation.",
-                    )}
-                    {options.initial.onboarding === "profile-deleted" || creationUnknown
-                      ? profiles.map((profile) =>
-                          button(
-                            `Use ${profile.label}${profiles.some((other) => other.id !== profile.id && other.label === profile.label) ? ` (${profile.id})` : ""}`,
-                            async () => {
-                              profileId = profile.id;
-                              await peer.selectProfile(profileId);
-                              await peer.loadDraft(profileId);
-                              advance("model");
-                            },
-                            `profile:${profile.id}`,
-                          ),
-                        )
-                      : null}
-                    {creationUnknown ? null : (
+                    {step === "profile" && !importPreview ? (
                       <>
-                        {(["General", "Review", "Planning", "Blank"] as const).map((starter) => (
-                          <Stack
-                            key={starter}
-                            direction="row"
-                            gap={2}
-                            className="row items-center px-1 bg-surface border-border rounded-lg"
-                          >
-                            <Stack
-                              direction="row"
-                              style={{ layout: { width: { kind: "cells", value: 10 } } }}
-                            >
-                              {starter === "Blank"
-                                ? button(starter, () => choose())
-                                : button(starter, () => choose(starter))}
-                            </Stack>
-                            <Text
-                              className="fg-muted"
-                              tone="muted"
-                              text={STARTER_SUMMARY[starter]}
-                            />
-                          </Stack>
-                        ))}
-                        <Text text=" " />
-                        <Text className="bold" text="Or import an existing configuration" />
-                        {paragraph("Import file path")}
-                        <Input label="Import file path" controller={path} disabled={pending} />
-                        {button("Import file", () => importFile())}
-                        {button("Preview external configuration", () => importFile(true))}
-                        {button("Discover import candidates", async () => {
-                          importCandidates = await discoverImportCandidates({
-                            home: options.importRoots?.home ?? homedir(),
-                            project: options.importRoots?.project ?? process.cwd(),
-                          });
-                          status = importCandidates.length
-                            ? "Select a source to preview. Nothing imported."
-                            : "No standard configuration files found.";
-                        })}
-                        {importCandidates?.length ? (
-                          <ScrollArea
-                            followEnd={false}
-                            id={importScrollId}
-                            offsetRow={importScrollRow}
-                            scrollCommandId="onboarding.import.scroll"
-                            bindings={[importScrollBinding]}
-                            label="Discovered import sources"
-                            style={{ layout: { height: { kind: "cells", value: 6 } } }}
-                          >
-                            {importCandidates.map((candidate) =>
-                              button(
-                                `${candidate.product} · ${candidate.shape} · ${candidate.version} · ${candidate.status} · ${candidate.path}`,
-                                () => importFile(true, candidate),
-                                `candidate:${candidate.path}`,
-                              ),
-                            )}
-                          </ScrollArea>
-                        ) : null}
                         {paragraph(
-                          "Choose an instruction text file, settings JSON or skills directory. JSON provider/model settings, permission requests, hooks and agents are inert review proposals only: configure separately. Instructions and disabled MCP definitions can be copied. Scripts/assets are unsupported; credentials require separate explicit import through Provider login.",
+                          options.initial.onboarding === "profile-deleted"
+                            ? "Your last-used profile was deleted. The fallback has no credential binding. Select a profile or create a new one; no other profile's credentials are borrowed."
+                            : "Choose your first profile. Starters do not grant permissions without your confirmation. Profile configuration isolation is not OS filesystem isolation.",
+                        )}
+                        {options.initial.onboarding === "profile-deleted" || creationUnknown
+                          ? profiles.map((profile) =>
+                              button(
+                                `Use ${profile.label}${profiles.some((other) => other.id !== profile.id && other.label === profile.label) ? ` (${profile.id})` : ""}`,
+                                async () => {
+                                  profileId = profile.id;
+                                  await peer.selectProfile(profileId);
+                                  await peer.loadDraft(profileId);
+                                  advance("model");
+                                },
+                                `profile:${profile.id}`,
+                              ),
+                            )
+                          : null}
+                        {creationUnknown ? null : (
+                          <>
+                            <Stack direction="column" gap={0} className="col w-full">
+                              <Stack direction="row" gap={1} className="row w-full">
+                                {STARTERS.slice(0, 2).map((starter, index) =>
+                                  starterCard(starter, index),
+                                )}
+                              </Stack>
+                              <Stack direction="row" gap={1} className="row w-full">
+                                {STARTERS.slice(2).map((starter, index) =>
+                                  starterCard(starter, index),
+                                )}
+                              </Stack>
+                            </Stack>
+                            <Stack direction="column" gap={0} className="col w-full">
+                              <Text className="bold" text="Or import an existing configuration" />
+                              <Input
+                                label="Import file path"
+                                placeholder="/path/to/profile.json"
+                                controller={path}
+                                disabled={pending}
+                                style={{
+                                  layout: { height: { kind: "cells", value: 3 } },
+                                }}
+                              />
+                            </Stack>
+                            <Stack direction="row" gap={1} className="row">
+                              {button("Import file", () => importFile())}
+                              {button("Preview external configuration", () => importFile(true))}
+                              {button("Discover import candidates", async () => {
+                                importCandidates = await discoverImportCandidates({
+                                  home: options.importRoots?.home ?? homedir(),
+                                  project: options.importRoots?.project ?? process.cwd(),
+                                });
+                                status = importCandidates.length
+                                  ? "Select a source to preview. Nothing imported."
+                                  : "No standard configuration files found.";
+                              })}
+                            </Stack>
+                            {importCandidates?.length ? (
+                              <ScrollArea
+                                followEnd={false}
+                                id={importScrollId}
+                                offsetRow={importScrollRow}
+                                scrollCommandId="onboarding.import.scroll"
+                                bindings={[importScrollBinding]}
+                                label="Discovered import sources"
+                                style={{
+                                  layout: { height: { kind: "cells", value: 6 } },
+                                }}
+                              >
+                                {importCandidates.map((candidate) =>
+                                  button(
+                                    `${candidate.product} · ${candidate.shape} · ${candidate.version} · ${candidate.status} · ${candidate.path}`,
+                                    () => importFile(true, candidate),
+                                    `candidate:${candidate.path}`,
+                                  ),
+                                )}
+                              </ScrollArea>
+                            ) : null}
+                            {paragraph(
+                              "Choose an instruction text file, settings JSON or skills directory. JSON provider/model settings, permission requests, hooks and agents are inert review proposals only: configure separately. Instructions and disabled MCP definitions can be copied. Scripts/assets are unsupported; credentials require separate explicit import through Provider login.",
+                              undefined,
+                              "fg-muted",
+                            )}
+                          </>
                         )}
                       </>
-                    )}
-                  </>
-                ) : null}
-                {step === "profile" && importPreview ? (
-                  <>
-                    {paragraph("Import preview · Nothing committed · Source unchanged")}
-                    <ScrollArea
-                      followEnd={false}
-                      id={importScrollId}
-                      offsetRow={importScrollRow}
-                      scrollCommandId="onboarding.import.scroll"
-                      bindings={[importScrollBinding]}
-                      label="Import mapped and unsupported fields"
-                      className="col grow min-h-0 w-full"
-                    >
-                      {importSource
-                        ? paragraph(
-                            `Source: ${importSource.product} · ${importSource.shape} · ${importSource.version} · ${importSource.path}`,
-                          )
-                        : null}
-                      {paragraph(`Mapped: ${importPreview.mapped.join("; ") || "none"}`)}
-                      {paragraph(
-                        `Appearance: ${JSON.stringify(importPreview.document.appearance)}`,
-                      )}
-                      {paragraph(`Instructions: ${importPreview.document.instructions.text}`)}
-                      {importPreview.servers.map((server) =>
-                        paragraph(`MCP: ${JSON.stringify(server)}`, server.id),
-                      )}
-                      {importPreview.document.context
-                        ? paragraph(`Context: ${JSON.stringify(importPreview.document.context)}`)
-                        : null}
-                      {paragraph(`Unsupported: ${importPreview.unsupported.join("; ") || "none"}`)}
-                      {paragraph(
-                        `Secrets not copied: ${importPreview.secretReferences.join("; ") || "none detected; review source before confirming"}`,
-                      )}
-                    </ScrollArea>
-                    {button("Confirm import", confirmImport)}
-                    {button("Cancel import", () => {
-                      importPreview = undefined;
-                      status = "Import cancelled. Source unchanged.";
-                    })}
-                  </>
-                ) : null}
-                {step === "model" ? (
-                  <>
-                    {paragraph(
-                      "Choose model to open the model browser, then Provider login to add a subscription or API-key account. Explicitly select its account/model binding after login; reported model IDs do not grant access.",
-                    )}
-                    {button("Choose model", () => {
-                      const invoker = ids.get(`${generation}:Choose model`);
-                      if (!invoker) return;
-                      browser = createModelBrowser(
-                        peer,
-                        () => ({
-                          profileId,
-                          sessionId: profileId,
-                          generation,
-                          open: !disposed && step === "model",
-                          connected: true,
-                        }),
-                        () => {
-                          closeBrowser();
-                          refresh();
-                        },
-                        invoker,
-                        modelDraftState,
-                      );
-                      unsubscribeBrowser = browser.source.subscribe(refresh);
-                      void browser.refreshBindings();
-                    })}
-                    {button("Continue to credentials", () => advance("credentials"))}
-                  </>
-                ) : null}
-                {step === "credentials" ? (
-                  <>
-                    {paragraph(
-                      "Credentials stay in the runtime, never in a profile export. Provider login in the model browser accepts masked API keys or subscription login codes and saves token sets in a private 0600 JSON file in the runtime home (file permissions only, not encryption or a keychain). Profiles hold random credential IDs. CLI --provider-key-env bindings remain memory-only. No account or billing route is silently selected.",
-                    )}
-                    {button("Review key reference", () => advance("model"))}
-                    {button("Continue to common settings", () => advance("settings"))}
-                  </>
-                ) : null}
-                {step === "settings" ? (
-                  <>
-                    {paragraph(
-                      "Common settings · Always ask is the default. Auto-approve uses an independent reviewer and falls back to human approval when unavailable. Approve all (danger) skips per-command review, not permission checks.",
-                    )}
-                    {button("Always ask", async () => {
-                      await options.commandPeer.setCommandApprovalMode("always-ask");
-                      status = "Approval mode: Always ask";
-                    })}
-                    {button("Auto-approve", async () => {
-                      await options.commandPeer.setCommandApprovalMode("auto-approve");
-                      status = "Approval mode: Auto-approve";
-                    })}
-                    {button("Approve all (danger)", async () => {
-                      await options.commandPeer.setCommandApprovalMode("approve-all");
-                      status = "Approval mode: Approve all (danger)";
-                    })}
-                    {button("Light theme", async () => {
-                      await peer.setAppearanceTheme(profileId, "light");
-                      status = "Theme: light";
-                    })}
-                    {button("Dark theme", async () => {
-                      await peer.setAppearanceTheme(profileId, "dark");
-                      status = "Theme: dark";
-                    })}
-                    {button("Continue to starter grants", () => advance("grants"))}
-                  </>
-                ) : null}
-                {step === "grants" ? (
-                  <>
-                    {offer ? (
+                    ) : null}
+                    {step === "profile" && importPreview ? (
                       <>
-                        {paragraph(`Starter ${offer.starter}`)}
-                        {paragraph(`Requested: ${JSON.stringify(offer.selectors)}`)}
-                        {paragraph(`Risk: ${offer.risk}`)}
-                        {paragraph("Effective local grants: none until explicit confirmation.")}
+                        {paragraph("Import preview · Nothing committed · Source unchanged")}
+                        <ScrollArea
+                          followEnd={false}
+                          id={importScrollId}
+                          offsetRow={importScrollRow}
+                          scrollCommandId="onboarding.import.scroll"
+                          bindings={[importScrollBinding]}
+                          label="Import mapped and unsupported fields"
+                          className="col grow min-h-0 w-full"
+                        >
+                          {importSource
+                            ? paragraph(
+                                `Source: ${importSource.product} · ${importSource.shape} · ${importSource.version} · ${importSource.path}`,
+                              )
+                            : null}
+                          {paragraph(`Mapped: ${importPreview.mapped.join("; ") || "none"}`)}
+                          {paragraph(
+                            `Appearance: ${JSON.stringify(importPreview.document.appearance)}`,
+                          )}
+                          {paragraph(`Instructions: ${importPreview.document.instructions.text}`)}
+                          {importPreview.servers.map((server) =>
+                            paragraph(`MCP: ${JSON.stringify(server)}`, server.id),
+                          )}
+                          {importPreview.document.context
+                            ? paragraph(
+                                `Context: ${JSON.stringify(importPreview.document.context)}`,
+                              )
+                            : null}
+                          {paragraph(
+                            `Unsupported: ${importPreview.unsupported.join("; ") || "none"}`,
+                          )}
+                          {paragraph(
+                            `Secrets not copied: ${importPreview.secretReferences.join("; ") || "none detected; review source before confirming"}`,
+                          )}
+                        </ScrollArea>
+                        {button("Confirm import", confirmImport)}
+                        {button("Cancel import", () => {
+                          importPreview = undefined;
+                          status = "Import cancelled. Source unchanged.";
+                        })}
                       </>
-                    ) : (
-                      paragraph(
-                        "No starter grants requested. Configure permissions later in Profiles → Permissions → Grants.",
-                      )
-                    )}
-                    {offer
-                      ? button("Confirm starter grants", async () => {
-                          const current = offer;
-                          if (current) {
-                            await peer.confirmStarter(current);
-                            offer = undefined;
-                            status =
-                              "Starter grants confirmed. Review or revoke in Permissions → Grants.";
-                          }
-                        })
-                      : null}
-                    {button("Finish setup", () => finish())}
-                  </>
-                ) : null}
-                {step === "packages" ? (
-                  <>
-                    {paragraph(
-                      "Setup saved. Optional packages · No SyPi account · Local catalog only. Nothing is installed without review and explicit approval.",
-                    )}
-                    {button("Browse optional packages", () => {
-                      const invokerId = ids.get(`${generation}:Browse optional packages`);
-                      if (!options.pluginPeer || !invokerId) return;
-                      closeBrowser();
-                      packagePage = createPluginsPage({
-                        peer: options.pluginPeer,
-                        connected: () => !disposed && step === "packages",
-                        invokerId,
-                        initialView: "browse",
-                        onClose: () => {
+                    ) : null}
+                    {step === "model" ? (
+                      <>
+                        {paragraph(
+                          "Choose model to open the model browser, then Provider login to add a subscription or API-key account. Explicitly select its account/model binding after login; reported model IDs do not grant access.",
+                        )}
+                        {button("Choose model", () => {
+                          const invoker = ids.get(`${generation}:Choose model`);
+                          if (!invoker) return;
+                          browser = createModelBrowser(
+                            peer,
+                            () => ({
+                              profileId,
+                              sessionId: profileId,
+                              generation,
+                              open: !disposed && step === "model",
+                              connected: true,
+                            }),
+                            () => {
+                              closeBrowser();
+                              refresh();
+                            },
+                            invoker,
+                            modelDraftState,
+                          );
+                          unsubscribeBrowser = browser.source.subscribe(refresh);
+                          void browser.refreshBindings();
+                        })}
+                        {button("Continue to credentials", () => advance("credentials"))}
+                      </>
+                    ) : null}
+                    {step === "credentials" ? (
+                      <>
+                        {paragraph(
+                          "Credentials stay in the runtime, never in a profile export. Provider login in the model browser accepts masked API keys or subscription login codes and saves token sets in a private 0600 JSON file in the runtime home (file permissions only, not encryption or a keychain). Profiles hold random credential IDs. CLI --provider-key-env bindings remain memory-only. No account or billing route is silently selected.",
+                        )}
+                        {button("Review key reference", () => advance("model"))}
+                        {button("Continue to common settings", () => advance("settings"))}
+                      </>
+                    ) : null}
+                    {step === "settings" ? (
+                      <>
+                        {paragraph(
+                          "Common settings · Always ask is the default. Auto-approve uses an independent reviewer and falls back to human approval when unavailable. Approve all (danger) skips per-command review, not permission checks.",
+                        )}
+                        <Stack direction="row" gap={1} className="row">
+                          {button("Always ask", async () => {
+                            await options.commandPeer.setCommandApprovalMode("always-ask");
+                            status = "Approval mode: Always ask";
+                          })}
+                          {button("Auto-approve", async () => {
+                            await options.commandPeer.setCommandApprovalMode("auto-approve");
+                            status = "Approval mode: Auto-approve";
+                          })}
+                          {button("Approve all (danger)", async () => {
+                            await options.commandPeer.setCommandApprovalMode("approve-all");
+                            status = "Approval mode: Approve all (danger)";
+                          })}
+                        </Stack>
+                        <Stack direction="row" gap={1} className="row">
+                          {button("Light theme", async () => {
+                            await peer.setAppearanceTheme(profileId, "light");
+                            status = "Theme: light";
+                          })}
+                          {button("Dark theme", async () => {
+                            await peer.setAppearanceTheme(profileId, "dark");
+                            status = "Theme: dark";
+                          })}
+                        </Stack>
+                        {button("Continue to starter grants", () => advance("grants"))}
+                      </>
+                    ) : null}
+                    {step === "grants" ? (
+                      <>
+                        {offer ? (
+                          <>
+                            {paragraph(`Starter ${offer.starter}`)}
+                            {paragraph(`Requested: ${JSON.stringify(offer.selectors)}`)}
+                            {paragraph(`Risk: ${offer.risk}`)}
+                            {paragraph("Effective local grants: none until explicit confirmation.")}
+                          </>
+                        ) : (
+                          paragraph(
+                            "No starter grants requested. Configure permissions later in Profiles → Permissions → Grants.",
+                          )
+                        )}
+                        {offer
+                          ? button("Confirm starter grants", async () => {
+                              const current = offer;
+                              if (current) {
+                                await peer.confirmStarter(current);
+                                offer = undefined;
+                                status =
+                                  "Starter grants confirmed. Review or revoke in Permissions → Grants.";
+                              }
+                            })
+                          : null}
+                        {button("Finish setup", () => finish())}
+                      </>
+                    ) : null}
+                    {step === "packages" ? (
+                      <>
+                        {paragraph(
+                          "Setup saved. Optional packages · No SyPi account · Local catalog only. Nothing is installed without review and explicit approval.",
+                        )}
+                        {button("Browse optional packages", () => {
+                          const invokerId = ids.get(`${generation}:Browse optional packages`);
+                          if (!options.pluginPeer || !invokerId) return;
                           closeBrowser();
-                          refresh();
-                        },
-                      });
-                      unsubscribePackages = packagePage.source.subscribe(refresh);
-                      void packagePage.refresh();
-                    })}
-                    {button("Continue without more packages", () => {
-                      if (!savedSnapshot) return;
-                      const snapshot = savedSnapshot;
-                      advance("done");
-                      options.onFinish(snapshot);
-                    })}
-                  </>
+                          packagePage = createPluginsPage({
+                            peer: options.pluginPeer,
+                            connected: () => !disposed && step === "packages",
+                            invokerId,
+                            initialView: "browse",
+                            onClose: () => {
+                              closeBrowser();
+                              refresh();
+                            },
+                          });
+                          unsubscribePackages = packagePage.source.subscribe(refresh);
+                          void packagePage.refresh();
+                        })}
+                        {button("Continue without more packages", () => {
+                          if (!savedSnapshot) return;
+                          const snapshot = savedSnapshot;
+                          advance("done");
+                          options.onFinish(snapshot);
+                        })}
+                      </>
+                    ) : null}
+                    {step !== "profile" && step !== "model" && step !== "packages"
+                      ? button("Review model selection", () => advance("model"))
+                      : null}
+                  </>,
+                )}
+                {status ? (
+                  <Stack direction="column" gap={0} className="col">
+                    {paragraph(status)}
+                  </Stack>
                 ) : null}
-                {step !== "profile" && step !== "model" && step !== "packages"
-                  ? button("Review model selection", () => advance("model"))
-                  : null}
-              </>,
-            )}
-            {status ? paragraph(status) : null}
-            <ActionBar
-              columns={columns}
-              end={
-                <>
-                  {button("Skip this step", async () => {
-                    if (step === "profile") advance("model");
-                    else if (step === "model") advance("credentials");
-                    else if (step === "credentials") advance("settings");
-                    else if (step === "settings") advance("grants");
-                    else if (step === "packages" && savedSnapshot) {
-                      const snapshot = savedSnapshot;
-                      advance("done");
-                      options.onFinish(snapshot);
-                    } else await finish();
-                  })}
-                  {button("Jump right in", () => finish(true))}
-                </>
-              }
-            />
-            {packagePage ? (
-              <packagePage.source.Component />
-            ) : browser ? (
-              <browser.source.Component />
-            ) : null}
+                <ActionBar
+                  columns={columns}
+                  end={
+                    <>
+                      {button("Skip this step", async () => {
+                        if (step === "profile") advance("model");
+                        else if (step === "model") advance("credentials");
+                        else if (step === "credentials") advance("settings");
+                        else if (step === "settings") advance("grants");
+                        else if (step === "packages" && savedSnapshot) {
+                          const snapshot = savedSnapshot;
+                          advance("done");
+                          options.onFinish(snapshot);
+                        } else await finish();
+                      })}
+                      {button("Jump right in", () => finish(true))}
+                    </>
+                  }
+                />
+                {packagePage ? (
+                  <packagePage.source.Component />
+                ) : browser ? (
+                  <browser.source.Component />
+                ) : null}
+              </Stack>
+            </CenteredStage>
           </Stack>
         </OwnActions>
       );
