@@ -524,6 +524,11 @@ void test("short narrow queue preserves the composer and scrolls to queued contr
         f.renderer.screen.captureText(),
       );
       assert.match(f.renderer.screen.captureText(), /Queue transcript retained/u);
+      if (/Expand queue/u.test(f.renderer.screen.captureText())) {
+        assert.doesNotMatch(f.renderer.screen.captureText(), /Remove 12/u);
+        await f.click("Expand queue");
+        await f.renderer.user.idle();
+      }
       const region = f.renderer.screen.getByRole("region", { name: "queue items" });
       for (let tabs = 0; tabs < 32 && f.renderer.screen.queryFocused() !== region.nodeId; tabs++) {
         assert.ok((await f.renderer.user.keyboard({ key: "Tab" })).ok);
@@ -636,7 +641,7 @@ void test(
         detach.push(connection.onFrame((frame) => workspace.receiveNotification(frame)));
         views.push(
           renderNode(createElement(workspace.Frame), {
-            viewport: { columns: 110, rows: 50 },
+            viewport: { columns: 160, rows: 50 },
             actions: workspace.actions,
             keymap: workspace.keymap,
           }),

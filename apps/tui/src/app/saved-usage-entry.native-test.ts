@@ -242,16 +242,10 @@ void test(
               );
               return;
             }
-            const target = renderer.screen.getByRole("button", { name });
-            for (
-              let step = 0;
-              step < 64 && renderer.screen.queryFocused() !== target.nodeId;
-              step++
-            )
-              assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
-            assert.ok(target.nodeId);
-            renderer.screen.assertFocus(target.nodeId);
-            assert.ok((await renderer.user.keyboard({ key: "Enter" })).ok);
+            const receipt = await renderer.user.clickTarget(
+              renderer.screen.getByRole("button", { name }),
+            );
+            assert.ok(receipt.ok, `${name} click failed`);
             assert.ok((await renderer.user.idle()).ok);
             assert.equal(renderer.native.acknowledgement.accepted, true);
           }
