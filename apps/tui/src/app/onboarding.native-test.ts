@@ -57,13 +57,13 @@ for (const presentation of ["full", "minimal"] as const) {
             const text = () => renderer.screen.captureText().replace(/\s+/gu, " ");
             const wait = (predicate: () => boolean, label: string) =>
               waitForNativeWorkspace(workspace, renderer, predicate, label);
-            async function click(name: string) {
+            async function click(name: string, role: "button" | "radio" = "button") {
               await wait(() => {
-                const target = renderer.screen.getByRole("button", { name }).node;
+                const target = renderer.screen.getByRole(role, { name }).node;
                 return !!target && !target.state.disabled;
               }, `${name} ready`);
               const result = await renderer.user.clickTarget(
-                renderer.screen.getByRole("button", { name }),
+                renderer.screen.getByRole(role, { name }),
               );
               assert.ok(result.ok, `Native click failed: ${name} ${inspect(result)}\n${text()}`);
               await renderer.user.idle();
@@ -71,16 +71,11 @@ for (const presentation of ["full", "minimal"] as const) {
             try {
               await renderer.user.idle();
               assert.match(text(), /Choose your first profile/u);
-              for (const label of [
-                "General",
-                "Review",
-                "Planning",
-                "Blank",
-                "Import file",
-                "Jump right in",
-              ])
+              for (const label of ["General", "Review", "Planning", "Blank"])
+                assert.ok(renderer.screen.getByRole("radio", { name: label }).node);
+              for (const label of ["Import file", "Jump right in"])
                 assert.ok(renderer.screen.getByRole("button", { name: label }).node);
-              await click("General");
+              await click("General", "radio");
               await wait(
                 () => text().includes("Choose model to open the model browser"),
                 "model step",
@@ -179,7 +174,7 @@ for (const presentation of ["full", "minimal"] as const) {
               assert.ok(
                 (
                   await renderer.user.clickTarget(
-                    renderer.screen.getByRole("button", { name: "Blank" }),
+                    renderer.screen.getByRole("radio", { name: "Blank" }),
                   )
                 ).ok,
               );
@@ -541,15 +536,15 @@ for (const presentation of ["full", "minimal"] as const) {
             const text = () => renderer.screen.captureText();
             const wait = (predicate: () => boolean, label: string) =>
               waitForNativeWorkspace(workspace, renderer, predicate, label);
-            async function click(name: string) {
+            async function click(name: string, role: "button" | "radio" = "button") {
               await wait(
                 () =>
-                  !!renderer.screen.getByRole("button", { name }).node &&
-                  !renderer.screen.getByRole("button", { name }).node?.state.disabled,
+                  !!renderer.screen.getByRole(role, { name }).node &&
+                  !renderer.screen.getByRole(role, { name }).node?.state.disabled,
                 `${name} ready`,
               );
               assert.ok(
-                (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }))).ok,
+                (await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok,
               );
               await renderer.user.idle();
             }
@@ -561,7 +556,7 @@ for (const presentation of ["full", "minimal"] as const) {
               const peer = createRemoteProfilePeer(connection);
               assert.ok(peer.listPlugins);
               await renderer.user.idle();
-              await click("Blank");
+              await click("Blank", "radio");
               await click("Continue to credentials");
               await click("Continue to common settings");
               await click("Continue to starter grants");
@@ -748,7 +743,7 @@ void test(
       const view = renderer;
       await view.user.idle();
       assert.ok(
-        (await view.user.clickTarget(view.screen.getByRole("button", { name: "General" }))).ok,
+        (await view.user.clickTarget(view.screen.getByRole("radio", { name: "General" }))).ok,
       );
       await waitForNativeWorkspace(
         onboarding.source,
@@ -757,8 +752,9 @@ void test(
         "unknown creation outcome",
       );
       assert.equal(creates, 1);
-      for (const name of ["General", "Review", "Planning", "Blank", "Import file"])
-        assert.equal(view.screen.queryByRole("button", { name }), null, name);
+      for (const name of ["General", "Review", "Planning", "Blank"])
+        assert.equal(view.screen.queryByRole("radio", { name }), null, name);
+      assert.equal(view.screen.queryByRole("button", { name: "Import file" }), null);
       assert.ok(view.screen.queryByRole("button", { name: /^Use / }));
       assert.ok(view.screen.getByRole("button", { name: "Skip this step" }));
       assert.equal(creates, 1);
@@ -843,11 +839,11 @@ void test(
       await waitForNativeWorkspace(
         onboarding.source,
         view,
-        () => !!view.screen.queryByRole("button", { name: "General" }),
+        () => !!view.screen.queryByRole("radio", { name: "General" }),
         "choices restored",
       );
-      for (const name of ["Blank", "Import file"])
-        assert.ok(view.screen.getByRole("button", { name }));
+      assert.ok(view.screen.getByRole("radio", { name: "Blank" }));
+      assert.ok(view.screen.getByRole("button", { name: "Import file" }));
       assert.equal(imports, 1);
     } finally {
       if (renderer) assert.equal(renderer.dispose().ok, true);

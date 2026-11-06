@@ -4,13 +4,15 @@ import { homedir } from "node:os";
 import { OwnActions, commandSegment, type ViewAction } from "../presentation/owned-actions.tsx";
 import type { ReactNode } from "react";
 import {
+  ActionBar,
   Button,
   CenteredStage,
-  radioCardVariants,
   Input,
+  RadioCard,
   RichText,
   ScrollArea,
   Stack,
+  Steps,
   Text,
 } from "@sytui/react";
 import { TextInputController, createActionBinding } from "sytui/ui";
@@ -33,8 +35,6 @@ import {
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
 import { createReactView } from "../presentation/react-bridge.tsx";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
-import { ActionBar } from "../presentation/ui/action-bar.tsx";
-import { Stepper } from "../presentation/ui/stepper.tsx";
 import { allocateNodeId } from "../presentation/node-id.ts";
 import { createModelBrowser } from "../providers/model-browser.tsx";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
@@ -401,7 +401,6 @@ export function createOnboarding(options: {
           </Button>
         );
       };
-      const card = radioCardVariants();
       const starterCard = (starter: (typeof STARTERS)[number], index: number) => {
         const half = Math.floor((columns - 1) / 2);
         const width = index % 2 === 0 ? half : columns - 1 - half;
@@ -409,21 +408,17 @@ export function createOnboarding(options: {
           starter === "Blank" ? choose() : choose(starter),
         );
         return (
-          <Button
+          <RadioCard
             key={key}
             id={id}
             commandId={commandId}
             label={starter}
+            description={STARTER_SUMMARY[starter]}
             disabled={pending}
-            variant="ghost"
-            className={card.root}
             style={{
               layout: { direction: "column", gap: 0, width: { kind: "cells", value: width } },
             }}
-          >
-            <Text className={card.indicator} text={`○ ${starter}`} />
-            <Text className={card.description} text={STARTER_SUMMARY[starter]} />
-          </Button>
+          />
         );
       };
       const profiles = peer.listProfiles().filter((profile) => profile.id !== profileId);
@@ -445,7 +440,7 @@ export function createOnboarding(options: {
                   <Text className="fg-muted" text="guided first run · every step is optional" />
                 </Stack>
                 <Stack direction="column" gap={1} className="col">
-                  <Stepper steps={STEPS} current={stepNumber} />
+                  <Steps steps={STEPS} current={stepNumber} />
                   <Stack direction="column" gap={0} className="col">
                     <Text
                       className="fg-focus bold"

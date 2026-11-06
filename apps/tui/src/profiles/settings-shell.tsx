@@ -1,9 +1,7 @@
 /** @jsxImportSource @sytui/react */
-import { Button, Stack, Switch, Text } from "@sytui/react";
+import { ActionBar, Button, NavList, RadioCard, Stack, Switch, Text } from "@sytui/react";
 import type { ComponentProps, ReactNode } from "react";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
-import { ActionBar } from "../presentation/ui/action-bar.tsx";
-import { GlyphIcon } from "../presentation/ui/glyph-icon.tsx";
 import type { ProfileSettingSection } from "./setting-catalogue.ts";
 
 /** Reference nav order (`data/design.js` `settingsSections`); each id hosts existing editor sections. */
@@ -50,7 +48,6 @@ export interface SettingsNavItem {
 
 export interface SettingsShellProps {
   readonly columns: number;
-  readonly ascii?: boolean;
   readonly selected: SettingsSectionId;
   readonly nav: readonly SettingsNavItem[];
   readonly actionStart: ReactNode;
@@ -65,7 +62,6 @@ export const NAV_WIDTH = 26;
 /** Reference Settings frame: left nav, content column and the footer action bar. */
 export function SettingsShell({
   columns,
-  ascii,
   selected,
   nav,
   actionStart,
@@ -89,60 +85,36 @@ export function SettingsShell({
         style={{ layout: { height: { kind: "fraction", weight: 1 } } }}
       >
         <Stack
-          className="col bg-canvas border-border"
+          className="col bg-canvas border-border p-1"
           direction="column"
           gap={1}
-          label="settings sections"
-          style={{
-            layout: { width: { kind: "cells", value: NAV_WIDTH }, padding: 1 },
-          }}
+          style={{ layout: { width: { kind: "cells", value: NAV_WIDTH } } }}
         >
-          {SETTINGS_SECTIONS.map((section) => {
-            const item = nav.find((candidate) => candidate.id === section.id);
-            if (!item) return null;
-            const isSelected = section.id === selected;
-            return (
-              <Stack
-                key={section.id}
-                className={isSelected ? "row bg-raised" : "row"}
-                direction="row"
-              >
-                <Text className="fg-focus" text={isSelected ? (ascii ? "|" : "▌") : " "} />
-                <GlyphIcon
-                  name={section.icon}
-                  ascii={section.ascii}
-                  className={isSelected ? "fg-focus" : "fg-muted"}
-                />
-                <Button
-                  className="grow min-w-0 truncate border-0 rounded-none"
-                  commandId={item.commandId}
-                  disabled={item.disabled}
-                  label={section.label}
-                  variant="ghost"
-                  semantics={{
-                    role: "button",
-                    name: section.label,
-                    state: { selected: isSelected },
-                  }}
-                  {...ONE_ROW_BUTTON}
-                >
-                  {isSelected ? (
-                    <Text className="fg-text bold" text={section.label} />
-                  ) : (
-                    section.label
-                  )}
-                </Button>
-              </Stack>
-            );
-          })}
+          <NavList
+            label="settings sections"
+            selectedId={selected}
+            items={SETTINGS_SECTIONS.flatMap((section) => {
+              const item = nav.find((candidate) => candidate.id === section.id);
+              return item
+                ? [
+                    {
+                      id: section.id,
+                      label: section.label,
+                      icon: section.icon,
+                      iconFallback: section.ascii,
+                      commandId: item.commandId,
+                      disabled: item.disabled,
+                    },
+                  ]
+                : [];
+            })}
+          />
         </Stack>
         <Stack
-          className="col"
+          className="col p-1"
           direction="column"
           gap={1}
-          style={{
-            layout: { width: { kind: "fraction", weight: 1 }, padding: 1 },
-          }}
+          style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
         >
           {children}
         </Stack>
@@ -223,7 +195,7 @@ function ThemePreview({ colors, ascii }: Pick<ThemeCard, "colors"> & { readonly 
   );
 }
 
-/** Theme radio cards: the header row is the radio, the preview is decorative. */
+/** Theme radio cards: the title is the radio, the preview is decorative. */
 export function ThemeCards({
   cards,
   disabled,
@@ -234,37 +206,20 @@ export function ThemeCards({
   readonly ascii?: boolean;
 }) {
   return (
-    <Stack className="row" direction="row" gap={1} label="theme">
+    <Stack className="row gap-1" direction="row" gap={1} label="theme">
       {cards.map((card) => (
-        <Stack
+        <RadioCard
           key={card.id}
-          className={`col border ${card.selected ? "border-focus" : "border-border"}`}
-          direction="column"
-          gap={0}
+          id={card.controlId}
+          label={card.title}
+          selected={card.selected}
+          commandId={card.commandId}
+          disabled={disabled}
+          ascii={ascii === true}
           style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
         >
-          <Button
-            id={card.controlId}
-            className="border-0 rounded-none"
-            commandId={card.commandId}
-            disabled={disabled}
-            label={`Preview ${card.name} palette`}
-            variant="ghost"
-            semantics={{
-              role: "button",
-              name: `Preview ${card.name} palette`,
-              state: { selected: card.selected },
-            }}
-            {...ONE_ROW_BUTTON}
-          >
-            {card.selected ? (
-              <Text className="fg-text bold" text={`${ascii ? "(*)" : "◉"} ${card.title}`} />
-            ) : (
-              `${ascii ? "( )" : "○"} ${card.title}`
-            )}
-          </Button>
           <ThemePreview colors={card.colors} ascii={ascii === true} />
-        </Stack>
+        </RadioCard>
       ))}
     </Stack>
   );
@@ -314,52 +269,6 @@ export function SegmentedField({
           </Button>
         ))}
         {trailing}
-      </Stack>
-    </Stack>
-  );
-}
-
-export interface AccentSwatch {
-  readonly id: string;
-  readonly label: string;
-  readonly hex: string;
-  readonly selected: boolean;
-  readonly commandId: string;
-}
-
-export function AccentSwatches({
-  swatches,
-  disabled,
-  ascii,
-}: {
-  readonly swatches: readonly AccentSwatch[];
-  readonly disabled: boolean;
-  readonly ascii?: boolean;
-}) {
-  return (
-    <Stack className="col" direction="column" gap={0} label="Accent color">
-      <Text className="fg-muted" text="Accent color" />
-      <Stack className="row" direction="row" gap={1}>
-        {swatches.map((swatch) => (
-          <Button
-            key={swatch.id}
-            commandId={swatch.commandId}
-            disabled={disabled}
-            label={swatch.label}
-            variant="ghost"
-            semantics={{
-              role: "button",
-              name: swatch.label,
-              state: { selected: swatch.selected },
-            }}
-            style={{
-              ...ONE_ROW_BUTTON.style,
-              paint: { foreground: `truecolor:${swatch.hex.slice(1)}` },
-            }}
-          >
-            {swatch.selected ? (ascii ? "(*)" : "◉") : ascii ? "( )" : "●"}
-          </Button>
-        ))}
       </Stack>
     </Stack>
   );

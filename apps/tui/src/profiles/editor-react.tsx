@@ -31,6 +31,7 @@ import {
   Select,
   Stack,
   StatusBar,
+  SwatchGroup,
   Switch,
   Text,
 } from "@sytui/react";
@@ -119,7 +120,6 @@ import {
 import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { profileTransferWarningText } from "./transfer-warnings.ts";
 import {
-  AccentSwatches,
   LayoutCards,
   SectionHeading,
   SegmentedField,
@@ -3089,7 +3089,7 @@ export function createProfileEditor(
       >
         {shell ? (
           <>
-            <GlyphIcon name="search" fallback="/" label="search" />
+            <GlyphIcon name="search" fallback="/" label="search" className="fg-muted" />
             {" Search settings…"}
           </>
         ) : (
@@ -3430,17 +3430,20 @@ export function createProfileEditor(
           ))}
         </Stack>
         <Stack className="row" direction="row" gap={3}>
-          <AccentSwatches
-            ascii={shellAscii}
-            disabled={!canUpdateAppearanceSettings}
-            swatches={ACCENT_SWATCHES.map((hex) => ({
-              id: hex,
-              label: `Accent ${hex}`,
-              hex,
-              selected: (currentColors?.coral ?? ACCENT_SWATCHES[0]).toLowerCase() === hex,
-              commandId: `profile.appearance.accent.${hex.slice(1)}`,
-            }))}
-          />
+          <Stack className="col" direction="column" gap={0} label="Accent color">
+            <Text className="fg-muted" text="Accent color" />
+            <SwatchGroup
+              ascii={shellAscii}
+              disabled={!canUpdateAppearanceSettings}
+              selectedId={(currentColors?.coral ?? ACCENT_SWATCHES[0]).toLowerCase()}
+              items={ACCENT_SWATCHES.map((hex) => ({
+                id: hex,
+                label: `Accent ${hex}`,
+                color: hex,
+                commandId: `profile.appearance.accent.${hex.slice(1)}`,
+              }))}
+            />
+          </Stack>
           <SegmentedField
             title="Contrast"
             disabled={!canUpdateAppearanceSettings}
@@ -3536,21 +3539,18 @@ export function createProfileEditor(
       privacy: ["Privacy", "Context, usage indicators and permission grants."],
     } as const satisfies Record<SettingsSectionId, readonly [string, string]>;
     const shellHeader = (
-      <Stack className="row items-center border-border" direction="row" gap={1}>
-        <Text text=" " />
+      <Stack className="row items-center border-border px-1" direction="row" gap={1}>
         <Text className="bold" text="SyPi" />
         <Text className="fg-muted" text="/" />
         <Text className="bold grow" text="Settings" />
         {searchButton}
         {closeButton}
-        <Text text=" " />
       </Stack>
     );
     const frame = (body: ReactNode) =>
       shell ? (
         <SettingsShell
           columns={columns}
-          ascii={palette?.textDisplay === "ascii"}
           selected={shellSection}
           nav={SETTINGS_SECTIONS.map(({ id }) => ({
             id,
@@ -3570,13 +3570,12 @@ export function createProfileEditor(
             <>
               <Text text="Save for:" />
               <Stack
-                className="row items-center border border-border rounded-md"
+                className="row items-center border border-border rounded-md px-1"
                 direction="row"
-                gap={0}
+                gap={1}
               >
-                <Text text=" This profile " />
+                <Text text="This profile" />
                 <GlyphIcon name="chevron-down" fallback="v" />
-                <Text text=" " />
               </Stack>
               <Text className="fg-muted" text="Applies to your profile only." />
             </>

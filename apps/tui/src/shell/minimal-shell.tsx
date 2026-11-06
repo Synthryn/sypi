@@ -1,5 +1,5 @@
 /** @jsxImportSource @sytui/react */
-import { Button, Dialog, Divider, Panel, ScrollArea, Stack, Text } from "@sytui/react";
+import { Button, Dialog, Divider, Panel, ScrollArea, Stack, StatusLine, Text } from "@sytui/react";
 import { createHash } from "node:crypto";
 import type { ScrollBarModel } from "sytui/ui";
 import type { ComponentType, ReactElement } from "react";
@@ -260,82 +260,78 @@ export function createMinimalShell(
             )}
           </Stack>
         </Stack>
-        <Stack className="row" direction="row" gap={1}>
-          {columns < 50 ? null : (
-            <>
-              <Text {...muted} text="SyPi" />
-              <Text {...muted} text={bullet} />
-            </>
-          )}
-          <Stack className="row min-w-0 overflow-clip" direction="row">
-            <Text {...muted} text={state.status.model ?? snapshot.profile.label} />
-          </Stack>
-          {snapshot.connection === "connected" ? null : (
-            <Text {...muted} text={`${bullet} ${snapshot.connection}`} />
-          )}
-          <Text {...muted} text={bullet} />
-          <Button
-            id={contextDetailsInvoker}
-            label="Runtime context details"
-            commandId="session.context.details"
-            variant="ghost"
-            {...STATUS_BUTTON}
-          >
-            {state.status.context ?? "context"}
-          </Button>
-          <Stack className="row grow min-w-0" direction="row">
-            <Text text=" " />
-          </Stack>
-          {state.status.approvals || snapshot.projection.waitingApprovals.length > 0 ? (
+        {state.status.usage ? (
+          <OwnedAction
+            commandId={state.status.usage.commandId}
+            onAction={state.status.usage.action}
+          />
+        ) : null}
+        <StatusLine
+          ascii={palette.textDisplay === "ascii"}
+          left={[
+            columns < 50 ? null : "SyPi",
+            state.status.model ?? snapshot.profile.label,
+            snapshot.connection === "connected" ? null : snapshot.connection,
             <Button
-              label="Approvals"
-              commandId="workspace.approvals"
+              key="context"
+              id={contextDetailsInvoker}
+              label="Runtime context details"
+              commandId="session.context.details"
               variant="ghost"
               {...STATUS_BUTTON}
             >
-              {`${snapshot.projection.waitingApprovals.length || ""} approvals`.trim()}
-            </Button>
-          ) : null}
-          {state.status.usage ? (
-            <OwnedAction
-              commandId={state.status.usage.commandId}
-              onAction={state.status.usage.action}
-            />
-          ) : null}
-          {state.status.usage ? (
-            <Button
-              id={state.status.usage.id}
-              label={state.status.usage.label}
-              commandId={state.status.usage.commandId}
-              disabled={state.status.usage.disabled}
-              variant="ghost"
-              {...STATUS_BUTTON}
-            >
-              {state.status.usage.label === "Usage" ? "usage" : state.status.usage.label}
-            </Button>
-          ) : null}
-          {state.status.originals ? (
-            <Stack
-              className="row shrink-0"
-              direction="row"
-              style={{ layout: { width: { kind: "cells", value: "Originals".length } } }}
-            >
-              <state.status.originals.Component />
-            </Stack>
-          ) : null}
-          {state.status.stop ? (
-            <Button
-              id={state.status.stop.id}
-              label="Stop"
-              commandId="workspace.stop"
-              disabled={state.status.stop.disabled}
-              variant="ghost"
-              {...STATUS_BUTTON}
-            >
-              {state.status.stop.disabled ? " " : "esc interrupt"}
-            </Button>
-          ) : null}
-        </Stack>
+              {state.status.context ?? "context"}
+            </Button>,
+          ]}
+          right={[
+            state.status.approvals || snapshot.projection.waitingApprovals.length > 0 ? (
+              <Button
+                key="approvals"
+                label="Approvals"
+                commandId="workspace.approvals"
+                variant="ghost"
+                {...STATUS_BUTTON}
+              >
+                {`${snapshot.projection.waitingApprovals.length || ""} approvals`.trim()}
+              </Button>
+            ) : null,
+            state.status.usage ? (
+              <Button
+                key="usage"
+                id={state.status.usage.id}
+                label={state.status.usage.label}
+                commandId={state.status.usage.commandId}
+                disabled={state.status.usage.disabled}
+                variant="ghost"
+                {...STATUS_BUTTON}
+              >
+                {state.status.usage.label === "Usage" ? "usage" : state.status.usage.label}
+              </Button>
+            ) : null,
+            state.status.originals ? (
+              <Stack
+                key="originals"
+                className="row shrink-0"
+                direction="row"
+                style={{ layout: { width: { kind: "cells", value: "Originals".length } } }}
+              >
+                <state.status.originals.Component />
+              </Stack>
+            ) : null,
+            state.status.stop && !state.status.stop.disabled ? (
+              <Button
+                key="stop"
+                id={state.status.stop.id}
+                label="Stop"
+                commandId="workspace.stop"
+                variant="ghost"
+                {...STATUS_BUTTON}
+              >
+                esc interrupt
+              </Button>
+            ) : null,
+          ]}
+        />
         <Dialog
           open={state.contextDetailsOpen}
           label="Runtime context details"

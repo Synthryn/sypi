@@ -299,7 +299,7 @@ function fixture(
       await current(commandId, input);
     };
   }
-  async function click(name: string, role: "button" | "switch" | "option" = "button") {
+  async function click(name: string, role: "button" | "option" | "radio" = "button") {
     assert.ok((await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok);
     await pending;
     await renderer.user.idle();
@@ -347,7 +347,8 @@ void test(
     await f.renderer.user.idle();
     assert.equal(f.renderer.native.acknowledgement.accepted, true);
     await f.click("Profiles");
-    await f.click("Dark appearance", "switch");
+    await f.section("appearance");
+    await f.click("Synthryn Dark", "radio");
     await f.section("profiles");
     const draftA = structuredClone(f.catalog.getDraft("settings-host", "work"));
     f.held.add("profile.save");
@@ -378,7 +379,7 @@ void test(
     assert.deepEqual(f.deletes, []);
     assert.equal(f.renderer.screen.queryByRole("dialog", { name: "Delete profile" }), null);
     await f.section("appearance");
-    await f.click("Dark appearance", "switch");
+    await f.click("Synthryn Dark", "radio");
     await f.click("Save ALL profile changes");
     assert.deepEqual(f.saves, ["other"]);
     assert.equal(f.catalog.hasUnsavedChanges("settings-host", "other"), false);
@@ -431,7 +432,8 @@ void test(
     });
     await f.renderer.user.idle();
     await f.click("Profiles");
-    await f.click("Dark appearance", "switch");
+    await f.section("appearance");
+    await f.click("Synthryn Dark", "radio");
     const draft = structuredClone(f.catalog.getDraft("settings-host", "work"));
     f.held.add("profile.save");
     await f.click("Save ALL profile changes");
