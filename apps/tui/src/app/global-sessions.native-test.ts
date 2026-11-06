@@ -50,11 +50,13 @@ async function fixture(hold = false) {
     profilePeer: {
       ...service.peer,
       async pageSessionCatalog(catalogQuery, cursor) {
+        if (!service.peer.pageSessionCatalog) throw new Error("session catalogue unavailable");
+        // The Sessions sidebar rail loads the untitled default query; only title searches are under test.
+        if (catalogQuery.title === "") return service.peer.pageSessionCatalog(catalogQuery, cursor);
         reads.push(catalogQuery);
         readsActive++;
         maximumActive = Math.max(maximumActive, readsActive);
         try {
-          if (!service.peer.pageSessionCatalog) throw new Error("session catalogue unavailable");
           const result = await service.peer.pageSessionCatalog(catalogQuery, cursor);
           if (hold) {
             hold = false;

@@ -29,7 +29,7 @@ import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
 import { enterNativeWorkspace, waitForNativeWorkspace } from "../helpers/native-workspace.ts";
 import type { UIActionHandler } from "@sytui/jsx";
 import type { ReactRoot } from "@sytui/react";
-import { baseCommandId } from "../helpers/action-spy.ts";
+import { baseCommandId, mountedAction } from "../helpers/action-spy.ts";
 import { borrowRoot } from "../helpers/react-view.ts";
 
 type PendingApproval = NonNullable<ReturnType<PrivateNativeWorkspace["getPendingApproval"]>>;
@@ -199,10 +199,14 @@ function nativeReceiptSummary(receipt: InputInteractionReceipt): string {
   });
 }
 
+/** The Settings nav item is also named Profiles, so the top bar's tab is the topmost match. */
 function activeWorkspaceTab(renderer: ReturnType<typeof testRender>): string {
   return (
     ["Session", "Profiles", "Approvals"].find(
-      (name) => renderer.screen.getByRole("button", { name }).node?.state.selected,
+      (name) =>
+        renderer.accessibility.nodes
+          .filter((node) => node.role === "button" && node.name === name)
+          .toSorted((a, b) => (a.bounds?.row ?? 0) - (b.bounds?.row ?? 0))[0]?.state.selected,
     ) ?? "unknown"
   );
 }
@@ -301,7 +305,7 @@ function waitForDeletedProfileProjection(
 
 async function click(
   renderer: ReturnType<typeof testRender>,
-  role: "button" | "option" | "switch" | "textbox",
+  role: "button" | "option" | "radio" | "switch" | "textbox",
   name: string,
   waitForActions?: () => Promise<void>,
 ): Promise<string> {
@@ -575,6 +579,8 @@ test("private native slice saves profiles streams approved file work and reopens
           assert.equal(workspace.session.snapshot?.profile.id, selectedProfileId);
 
           // New profiles do not inherit account authority from built-in defaults.
+          await mountedAction(workspace.source.actionRegistry, "profile.shell.nav.models")();
+          await renderer.user.idle();
           await click(renderer, "button", "Models");
           await waitForNativeWorkspace(
             workspace,
@@ -604,10 +610,18 @@ test("private native slice saves profiles streams approved file work and reopens
           );
           await click(renderer, "button", "Close");
 
-          const themeReceipt = await click(renderer, "switch", "Dark appearance", () =>
-            actions.wait("profile.theme.toggle"),
+          await mountedAction(workspace.source.actionRegistry, "profile.shell.nav.appearance")();
+          await renderer.user.idle();
+          // The profile defaults to dark, so choosing the light preset is the change.
+          await click(renderer, "radio", "Synthryn Paper", () => actions.wait());
+          await waitForNativeWorkspace(
+            workspace,
+            renderer,
+            () =>
+              renderer.screen.queryByRole("radio", { name: "Synthryn Paper" })?.node?.state
+                .checked === true,
+            "the light theme card is selected",
           );
-          await waitForScreenText(renderer, "Appearance: dark", themeReceipt);
           const saveReceipt = await click(renderer, "button", "Save ALL profile changes", () =>
             actions.wait("profile.save"),
           );
@@ -618,7 +632,7 @@ test("private native slice saves profiles streams approved file work and reopens
           }).loadProfile(selectedProfileId);
           assert.equal(saved?.status, "available");
           if (saved?.status !== "available") throw new Error("saved profile was not readable");
-          assert.equal(saved.definition.sections.appearance?.local?.["theme"], "dark");
+          assert.equal(saved.definition.sections.appearance?.local?.["theme"], "light");
 
           await showSessionIfNeeded(renderer);
           const composer = renderer.screen.getByRole("textbox", { name: "Message input" });

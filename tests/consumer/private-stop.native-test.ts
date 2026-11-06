@@ -105,11 +105,8 @@ void test(
               assert.equal(send.ok, true);
 
               await provider.firstRequestStarted;
-              await waitForWorkspaceText(
-                workspace,
-                renderer,
-                "Inspecting the approved workspace file.",
-              );
+              // The conversation column wraps at its padded width; the first line proves the progress rendered.
+              await waitForWorkspaceText(workspace, renderer, "Inspecting the approved workspace");
               const active = workspace.session.snapshot?.projection.submissions.find(
                 (item) => !previousIds.has(item.submissionId),
               );

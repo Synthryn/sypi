@@ -83,6 +83,8 @@ export async function recordedServiceFixture(
         await connection.sendFrame(encodeRpcRequest(method, `${name}-${++request}`, params)),
       ),
     async close() {
+      // Background reads (the Sessions rail) may still be dispatching when a test body ends.
+      await application.waitForActiveDispatches();
       await journal.close();
       for (const connection of connections) await connection.close();
       await application.close();

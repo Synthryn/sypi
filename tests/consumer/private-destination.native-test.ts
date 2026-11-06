@@ -20,7 +20,7 @@ import { prepareFullPresentation } from "../../apps/tui/src/presentation/select.
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
 import { waitForNativeWorkspace as waitFor } from "../helpers/native-workspace.ts";
 import { createNativeJourney } from "../helpers/native-journey.ts";
-import { renderNode } from "../helpers/react-view.ts";
+import { mountedAction, mountNode } from "../helpers/action-spy.ts";
 
 await prepareFullPresentation();
 
@@ -134,7 +134,7 @@ test("next message destination stays bound to its profile and preserves controls
       ...(initial.activeStop === undefined ? {} : { initialStopTarget: initial.activeStop }),
     });
     unsubscribeDisconnect = clientConnection.onDisconnect?.(() => workspace.disconnect());
-    const renderer = renderNode(createElement(workspace.Frame), {
+    const { renderer, registry } = mountNode(createElement(workspace.Frame), {
       viewport: { columns: 40, rows: 20 },
       actions: workspace.actions,
       keymap: workspace.keymap,
@@ -172,14 +172,7 @@ test("next message destination stays bound to its profile and preserves controls
       () => !renderer.screen.captureText().includes("Updating whole profile draft"),
       "settled profile draft",
     );
-    assert.equal(
-      (
-        await renderer.user.clickTarget(
-          renderer.screen.getByRole("button", { name: "Show authentication controls" }),
-        )
-      ).ok,
-      true,
-    );
+    await mountedAction(registry, "profile.shell.nav.models")();
     await renderer.user.idle();
     await waitFor(
       workspace,

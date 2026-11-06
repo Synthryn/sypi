@@ -19,6 +19,7 @@ import {
 import { createNativeJourney } from "../helpers/native-journey.ts";
 import { createPrivateProviderFixture } from "../fixtures/private-provider.ts";
 import { borrowRoot } from "../helpers/react-view.ts";
+import { mountedAction } from "../helpers/action-spy.ts";
 import { enterNativeWorkspace, waitForNativeWorkspace } from "../helpers/native-workspace.ts";
 
 function deferred(): { readonly promise: Promise<void>; resolve(): void } {
@@ -39,7 +40,7 @@ async function click(
   assert.equal(idle.ok, true, `native renderer did not become idle after ${name}`);
 }
 
-/** The palette opens Settings at Appearance; the profile editor is its Profiles section. */
+/** The profile editor is the Settings Profiles section; reach it by command id, not the ambiguous name. */
 async function openProfiles(
   workspace: PrivateNativeWorkspace,
   renderer: ReturnType<typeof testRender>,
@@ -47,27 +48,14 @@ async function openProfiles(
   const journey = createNativeJourney(renderer);
   await journey.searchCommands("Profiles");
   await journey.click("listitem", "Profiles");
-  // The top bar's Settings button is also named Profiles, so take the nav item below it.
-  const navItem = () =>
-    renderer.accessibility.nodes
-      .filter((node) => node.role === "button" && node.name === "Profiles")
-      .toSorted((a, b) => (b.bounds?.row ?? 0) - (a.bounds?.row ?? 0))[0];
+  const registry = workspace.source.actionRegistry;
   await waitForNativeWorkspace(
     workspace,
     renderer,
-    () => navItem()?.state.disabled === false,
+    () => registry.getHandler("profile.shell.nav.profiles") !== undefined,
     "settings Profiles section enabled",
   );
-  const nav = navItem();
-  assert.ok(nav, "Settings nav has a Profiles section");
-  const clicked = await renderer.user.clickTarget({
-    nodeId: nav.id,
-    role: nav.role,
-    name: nav.name,
-    text: nav.name,
-    node: nav,
-  });
-  assert.ok(clicked.ok);
+  await mountedAction(registry, "profile.shell.nav.profiles")();
   await renderer.user.idle();
 }
 

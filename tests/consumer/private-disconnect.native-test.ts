@@ -260,7 +260,11 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           assert.equal((await renderer.user.text(" Offline edit.")).ok, true);
           assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
           await renderer.user.idle();
-          assert.match(renderer.screen.captureText(), /Keep this unsent message\. Offline edit\./u);
+          // The composer wraps the trailing period onto its own row between the box borders.
+          assert.match(
+            renderer.screen.captureText(),
+            /Keep this unsent message\. Offline edit[\s│]*\./u,
+          );
           assert.equal(provider.requests(), 0);
           assert.equal(workspace.session.snapshot?.profile.id, selectedProfileId);
         } finally {
@@ -729,7 +733,7 @@ async function runTargetedControls(decide: boolean): Promise<void> {
       await renderer.user.idle();
       assert.match(
         renderer.screen.captureText(),
-        /Completed reply survives private socket[\s│]+loss\./u,
+        /Completed reply survives private[^\n]*\n[^\n]*socket loss\./u,
       );
       const composerAfterReply = renderer.screen.getByRole("textbox", {
         name: "Message input",
@@ -835,7 +839,7 @@ async function runTargetedControls(decide: boolean): Promise<void> {
       await renderer.user.idle();
       assert.match(
         renderer.screen.captureText(),
-        /Completed reply survives private socket[\s│]+loss\./u,
+        /Completed reply survives private[^\n]*\n[^\n]*socket loss\./u,
       );
       assert.match(renderer.screen.captureText(), /Keep this draft after socket loss\./u);
       assert.equal(
