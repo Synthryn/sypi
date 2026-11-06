@@ -1314,7 +1314,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         editor.showContext();
     },
   });
-  const unsubscribeContext = contextView.source.subscribe(invalidate);
+  const unsubscribeContext = contextView.source.subscribe(() => {
+    shell.source.invalidate?.();
+    invalidate();
+  });
   const originals = options.profilePeer.getSessionOriginal
     ? createOriginalOutputs(options.profilePeer, () =>
         !disposed && view === "session" && runtimeSnapshot.connection === "connected"
@@ -4202,7 +4205,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         shownDestination?.status === "configured"
           ? shownDestination.model
           : runtimeSnapshot.profile.label,
-      ...(contextPercent === undefined ? {} : { context: `context ${contextPercent}%` }),
+      ...(contextPercent === undefined || !showContextUsage
+        ? {}
+        : { context: `context ${contextPercent}%` }),
       stop: { id: stopStatusControls.button, disabled: stopDisabled },
       approvals: footerLayout.controls.approvals,
       originals: originalsControl,

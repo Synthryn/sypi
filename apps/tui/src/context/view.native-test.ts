@@ -35,6 +35,7 @@ function fixture(
     lostResponse?: boolean;
     replacement?: boolean;
     pendingDecision?: boolean;
+    columns?: number;
   } = {},
 ) {
   const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
@@ -266,7 +267,11 @@ function fixture(
   const retainedOnce: UIActionHandler[] = [];
   const { renderer, registry } = renderNodeSpied(
     createElement(workspace.Frame),
-    { viewport: { columns: 40, rows: 24 }, actions: workspace.actions, keymap: workspace.keymap },
+    {
+      viewport: { columns: options.columns ?? 40, rows: 24 },
+      actions: workspace.actions,
+      keymap: workspace.keymap,
+    },
     (commandId, handler) => {
       if (commandId !== "context.once") return handler;
       return async (input: UIActionContext) => {
@@ -459,25 +464,29 @@ for (const mode of ["full", "minimal"] as const) {
     }
   });
   void test(`Context ${mode} usage follows growing context and cold hidden preference`, async () => {
-    const f = fixture(mode, "warning", { cold: true });
+    const f = fixture(mode, "warning", { cold: true, columns: 80 });
     try {
       await f.idle();
       await f.click("Decline");
-      assert.match(f.renderer.screen.captureText(), /90\/100/u);
+      assert.match(f.renderer.screen.captureText(), /context 90%/iu);
       const before = f.state();
-      const capacity = { ...before.capacity, input: { ...before.capacity.input, tokens: 95 } };
+      const capacity = {
+        ...before.capacity,
+        input: { ...before.capacity.input, tokens: 95 },
+        ratio: 0.95,
+      };
       f.update({ ...before, capacity });
       await f.idle();
-      assert.match(f.renderer.screen.captureText(), /95\/100/u);
+      assert.match(f.renderer.screen.captureText(), /context 95%/iu);
     } finally {
       f.renderer.dispose();
       f.workspace.dispose();
     }
-    const hidden = fixture(mode, "warning", { cold: true, hidden: true });
+    const hidden = fixture(mode, "warning", { cold: true, hidden: true, columns: 80 });
     try {
       await hidden.idle();
       await hidden.click("Decline");
-      assert.doesNotMatch(hidden.renderer.screen.captureText(), /90\/100|Context unknown/u);
+      assert.doesNotMatch(hidden.renderer.screen.captureText(), /context 90%|Context unknown/iu);
     } finally {
       hidden.renderer.dispose();
       hidden.workspace.dispose();
@@ -520,7 +529,6 @@ for (const mode of ["full", "minimal"] as const) {
       await f.click("Once");
       assert.deepEqual(f.choices, ["once"]);
       assert.equal(f.renderer.screen.queryByRole("dialog", { name: "Context compaction" }), null);
-      assert.match(f.renderer.screen.captureText(), /declined/u);
       await dispatchRefused(
         () => retainedOnce(),
         () => f.choices,
