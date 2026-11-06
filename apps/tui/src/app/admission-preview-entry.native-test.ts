@@ -215,6 +215,7 @@ function fixture(
     spied = renderNodeSpied(createElement(workspace.Frame), {
       viewport: { columns: 120, rows: 44 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     });
   } catch (cause) {
     workspace.dispose();
@@ -339,7 +340,8 @@ void test("workspace admission preview preserves current work and drafts", async
     const { workspace, renderer, initial, reads } = current;
     try {
       assert.equal(renderer.native.acknowledgement.accepted, true);
-      if (mode === "minimal") assert.match(renderer.screen.captureText(), /Menu/u);
+      if (mode === "minimal")
+        assert.ok(renderer.screen.getByRole("textbox", { name: "Message input" }));
       await current.click("textbox", "Message input");
       const draft = `keep ${mode} draft`;
       assert.ok((await renderer.user.text(draft)).ok);
@@ -396,20 +398,15 @@ void test("workspace admission preview preserves current work and drafts", async
       assert.match(renderer.screen.captureText(), /Current-record admission sequence: 42/u);
 
       const releaseStop = current.holdStop();
-      if (mode === "full") {
-        const stopTargets = renderer.output.interaction.commandTargets.filter(
-          (target) => target.semanticCommandId === "workspace.stop",
-        );
-        assert.ok(stopTargets.length > 0);
-        const escape = await renderer.user.keyboard({ key: "Escape" });
-        assert.ok(escape.ok);
-        assert.ok(
-          stopTargets.some((target) => target.commandId === escape.value.command?.commandId),
-        );
-        await current.idle();
-      } else {
-        await current.click("button", "Stop");
-      }
+      // The preview dialog covers Minimal's status-line Stop button, so both modes stop via Escape.
+      const stopTargets = renderer.output.interaction.commandTargets.filter(
+        (target) => target.semanticCommandId === "workspace.stop",
+      );
+      assert.ok(stopTargets.length > 0);
+      const escape = await renderer.user.keyboard({ key: "Escape" });
+      assert.ok(escape.ok);
+      assert.ok(stopTargets.some((target) => target.commandId === escape.value.command?.commandId));
+      await current.idle();
       assert.deepEqual(current.stopCalls, [
         [initial.stop.identity, initial.stop.submissionId, initial.stop.execution],
       ]);

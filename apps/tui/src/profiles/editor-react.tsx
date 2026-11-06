@@ -2840,14 +2840,23 @@ export function createProfileEditor(
             .includes(settingsSearch.snapshot.value.trim().toLocaleLowerCase()),
         )
       : emptySearchFields;
+    const searchResultIds = matchingFields.map((field) => field.id).join("\n");
     if (
-      settingsSearchResults.snapshot.items.map((item) => item.id).join("\n") !==
-      matchingFields.map((field) => field.id).join("\n")
+      settingsSearchResults.snapshot.items.map((item) => item.id).join("\n") !== searchResultIds
     ) {
-      settingsSearchResults.setItemsAndState(
-        matchingFields.map(({ id, label }) => ({ id, label })),
-        { activeId: matchingFields[0]?.id ?? null, selectedIds: [] },
-      );
+      // The controller notifies the workspace, which React forbids while this view renders.
+      queueMicrotask(() => {
+        if (
+          disposed ||
+          settingsSearchResults.snapshot.items.map((item) => item.id).join("\n") === searchResultIds
+        )
+          return;
+        settingsSearchResults.setItemsAndState(
+          matchingFields.map(({ id, label }) => ({ id, label })),
+          { activeId: matchingFields[0]?.id ?? null, selectedIds: [] },
+        );
+        refresh();
+      });
     }
     const searchSelection = matchingFields.find((field) => field.id === settingsSearchSelection);
     const searchDialog = (

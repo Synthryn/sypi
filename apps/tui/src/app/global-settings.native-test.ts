@@ -83,6 +83,7 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
     renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 100, rows: 40 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     });
   } catch (error) {
     release.resolve();
@@ -91,8 +92,26 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
     throw error;
   }
   const journey = createNativeJourney(renderer);
+  /** Full has a Search button; Minimal opens the same palette through its Ctrl+P binding. */
+  async function openPalette() {
+    if (renderer.screen.queryByRole("button", { name: "Search" })) {
+      await journey.click("button", "Search");
+      return;
+    }
+    assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+    await journey.idle();
+  }
+  /** Full has Session and Profiles buttons in its top bar; Minimal reaches them through the palette. */
+  async function navigate(name: "Session" | "Profiles") {
+    if (mode === "full") return journey.click("button", name);
+    await openPalette();
+    await journey.click("textbox", "Scoped search");
+    assert.ok((await renderer.user.fill(`@commands ${name}`)).ok);
+    await journey.idle();
+    await journey.click("listitem", name);
+  }
   async function selectField(keyboard = false) {
-    await journey.click("button", "Search");
+    await openPalette();
     await journey.click("textbox", "Scoped search");
     assert.ok((await renderer.user.fill("@settings Context warning threshold")).ok);
     await journey.idle();
@@ -130,6 +149,7 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
     entered: entered.promise,
     release: release.resolve,
     selectField,
+    navigate,
     inspection,
     submissions: () => submissions,
     async close() {
@@ -157,7 +177,7 @@ for (const mode of ["full", "minimal"] as const) {
         await f.inspection(83);
         assert.match(f.renderer.screen.captureText(), /Source: temporary draft/u);
         await f.journey.click("button", "Close search");
-        await f.journey.click("button", "Session");
+        await f.navigate("Session");
         await waitForNativeWorkspace(
           f.workspace,
           f.renderer,
@@ -196,7 +216,7 @@ void test(
         let currentProfileId = f.profileId;
         let expectedThreshold = 83;
         if (replacement === "navigation") {
-          await f.journey.click("button", "Profiles");
+          await f.navigate("Profiles");
           await waitForNativeWorkspace(
             f.workspace,
             f.renderer,
@@ -239,7 +259,7 @@ void test(
           f.renderer.screen.queryByRole("dialog", { name: "Search profile settings" }),
           null,
         );
-        if (replacement === "navigation") await f.journey.click("button", "Session");
+        if (replacement === "navigation") await f.navigate("Session");
         await f.selectField();
         await f.inspection(expectedThreshold);
         assert.equal(f.workspace.session.snapshot?.profile.id, currentProfileId);
