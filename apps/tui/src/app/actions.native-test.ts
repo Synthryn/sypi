@@ -373,7 +373,7 @@ for (const mode of ["full", "minimal"] as const) {
                             assert.ok(
                               (
                                 await renderer.user.resize({
-                                  columns: 120,
+                                  columns: 99,
                                   rows: 40,
                                 })
                               ).ok,

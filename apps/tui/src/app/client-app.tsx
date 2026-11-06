@@ -4451,6 +4451,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     returnToSessionWhenSettled = false;
     view = "profiles";
     invalidate();
+    const instance = editor;
+    // Selecting is refused while the draft loads, so wait for it.
+    if (await instance.whenReady(runtimeSnapshot.profile.id)) instance.showShellSection("profiles");
   }
 
   async function showApprovals(): Promise<void> {

@@ -132,7 +132,7 @@ for (const mode of ["full", "minimal"] as const) {
               await renderer.user.idle();
               await activate("listitem", label);
               // A setting opens the editor search; its result scrolls to the field on request.
-              if (label === "Profile name" && mode === "minimal") {
+              if (label === "Profile name") {
                 await waitForNativeWorkspace(
                   workspace,
                   renderer,

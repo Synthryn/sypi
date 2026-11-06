@@ -255,9 +255,22 @@ function fixture(
     sent,
     snapshot,
     frame,
+    /** The topbar control by command id: once Settings is open its nav also has a "Profiles" button. */
+    topbar(commandId: string) {
+      const entry = renderer.output.interaction.commandTargets.find((candidate) =>
+        candidate.semanticCommandId.includes(commandId),
+      );
+      const node = renderer.accessibility.nodes.find(
+        (candidate) => candidate.id === String(entry?.nodeId),
+      );
+      assert.ok(node, `no control mounted for ${commandId}`);
+      return { nodeId: node.id, role: node.role, name: node.name ?? null, text: "", node };
+    },
     async click(name: string) {
       const clicked = await renderer.user.clickTarget(
-        renderer.screen.getByRole("button", { name }),
+        name === "Profiles"
+          ? this.topbar("workspace.profiles")
+          : renderer.screen.getByRole("button", { name }),
       );
       if (!clicked.ok)
         throw new Error(`${clicked.error.code}: ${clicked.error.received.join(", ")}`);
@@ -461,8 +474,10 @@ void test(
       await current.click("Session");
       await current.focusEditor();
       assert.ok((await renderer.user.text("review before continuing")).ok);
-      await current.click("Profiles");
-      await current.click("Profiles"); // the Settings section; Settings opens on Appearance
+      await current.click("Profiles"); // opens the Profiles section of Settings
+      await renderer.screen.waitFor(() =>
+        renderer.screen.getByRole("button", { name: "Delete profile" }),
+      );
       await current.click("Delete profile");
       assert.ok(renderer.screen.getByRole("dialog", { name: "Delete profile" }));
       const escape = await renderer.user.keyboard({ key: "Escape" });
@@ -699,7 +714,9 @@ void test(
             false,
           );
           await current.go("Profiles");
-          await current.click("Profiles"); // the Settings section; Settings opens on Appearance
+          await renderer.screen.waitFor(() =>
+            renderer.screen.getByRole("button", { name: "Delete profile" }),
+          );
           await current.click("Delete profile");
           assert.ok(renderer.screen.getByRole("dialog", { name: "Delete profile" }));
           assert.ok((await renderer.user.keyboard({ key: "Escape" })).ok);
@@ -767,7 +784,6 @@ void test(
         if (mode === "minimal") {
           for (let visit = 0; visit < 3; visit++) {
             await current.palette("Profiles");
-            await current.click("Profiles"); // the Settings section; Settings opens on Appearance
             await renderer.screen.waitFor(() =>
               renderer.screen.getByRole("textbox", { name: "New profile name" }),
             );
@@ -783,14 +799,17 @@ void test(
         }
         const assertSelection = (selected: "Profiles" | "Session") => {
           for (const name of ["Profiles", "Session"] as const) {
-            const button = renderer.screen.getByRole("button", { name });
+            const button =
+              name === "Profiles"
+                ? current.topbar("workspace.profiles")
+                : renderer.screen.getByRole("button", { name });
             assert.equal(button.node?.state.selected, name === selected);
             assert.equal(button.node?.state.disabled, false);
           }
         };
         assertSelection("Session");
         for (let visit = 0; visit < 3; visit++) {
-          const profiles = renderer.screen.getByRole("button", { name: "Profiles" });
+          const profiles = current.topbar("workspace.profiles");
           assert.equal(profiles.node?.state.disabled, false);
           const opened = await renderer.user.clickTarget(profiles);
           assert.ok(opened.ok);
@@ -801,9 +820,7 @@ void test(
             renderer.screen.getByRole("textbox", { name: "New profile name" }),
           );
           assertSelection("Profiles");
-          const reselected = await renderer.user.clickTarget(
-            renderer.screen.getByRole("button", { name: "Profiles" }),
-          );
+          const reselected = await renderer.user.clickTarget(current.topbar("workspace.profiles"));
           assert.ok(reselected.ok);
           assert.equal(reselected.value.route, "pointer");
           assert.equal(reselected.value.pointer?.activated, true);
