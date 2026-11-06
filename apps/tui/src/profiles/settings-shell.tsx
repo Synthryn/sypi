@@ -281,7 +281,11 @@ export function SegmentedField({
             className={`rounded-md border ${option.selected ? "border-focus bg-raised" : "border-border"}`}
             disabled={disabled}
             label={option.label}
-            semantics={{ role: "button", name: option.label, state: { selected: option.selected } }}
+            semantics={{
+              role: "button",
+              name: option.label,
+              state: { selected: option.selected },
+            }}
             {...(option.selected ? {} : { commandId: option.commandId, id: option.controlId })}
           >
             {option.text}
@@ -354,10 +358,13 @@ export interface RailCard {
   readonly widerDisabled: boolean;
   readonly configureLabel: string;
   readonly configureId?: string;
+  readonly configureCommandId: string;
   readonly disabled: boolean;
 }
 
-const SWITCH_WIDTH = { layout: { width: { kind: "cells", value: 24 } } } as const;
+const SWITCH_WIDTH = {
+  layout: { width: { kind: "cells", value: 24 } },
+} as const;
 
 function SidebarCard({ card, columns }: { readonly card: RailCard; readonly columns: number }) {
   return (
@@ -401,7 +408,7 @@ function SidebarCard({ card, columns }: { readonly card: RailCard; readonly colu
       </Stack>
       <Button
         {...(card.configureId === undefined ? {} : { id: card.configureId })}
-        commandId="profile.sidebar.open"
+        commandId={card.configureCommandId}
         disabled={card.disabled}
         label={card.configureLabel}
         {...ONE_ROW_BUTTON}

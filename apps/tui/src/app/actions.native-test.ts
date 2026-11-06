@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { inspect } from "node:util";
 import { testRender } from "@sytui/testing";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -15,6 +16,7 @@ import { assessContextCapacity } from "../../../../packages/runtime/src/context/
 import type { ContextReadback } from "../../../../packages/runtime/src/context/compaction.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
+import { sypiTheme } from "../presentation/theme.ts";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
 import { createClientWorkspace } from "./client-app.tsx";
 import { runPrivateNativeApplication } from "../main.tsx";
@@ -50,18 +52,28 @@ for (const mode of ["full", "minimal"] as const) {
           mkdirSync(workspaceDirectory, { mode: 0o700 });
           mkdirSync(join(workspaceDirectory, "allowed"));
           writeFileSync(join(workspaceDirectory, "allowed/notes.txt"), "before\n");
-          const provider = createPrivateProviderFixture({ holdFirstResponse: start === 46 });
+          const provider = createPrivateProviderFixture({
+            holdFirstResponse: start === 46,
+          });
           try {
             await runPrivateNativeApplication({
               stateDirectory,
               workspaceDirectory,
               presentation: mode,
               provider,
-              grants: [{ id: "action-files", directory: "allowed", operations: ["read", "edit"] }],
+              grants: [
+                {
+                  id: "action-files",
+                  directory: "allowed",
+                  operations: ["read", "edit"],
+                },
+              ],
               runUi: async (workspace, runtime) => {
                 const renderer = testRender(borrowRoot(workspace.source), {
                   viewport: { columns: 120, rows: 50 },
                   actionRegistry: workspace.source.actionRegistry,
+                  keymap: workspace.keymap,
+                  theme: sypiTheme(),
                 });
                 const idle = async () => {
                   assert.ok((await renderer.user.idle()).ok);
@@ -91,18 +103,30 @@ for (const mode of ["full", "minimal"] as const) {
                 const activate = async (
                   role: "button" | "textbox" | "listitem",
                   name: string | RegExp,
+                  commandId?: string,
                 ) => {
+                  // A command id disambiguates controls that share a name (the topbar and Settings nav both say "Profiles").
+                  const find = () => {
+                    if (commandId === undefined) return renderer.screen.queryByRole(role, { name });
+                    const entry = renderer.output.interaction.commandTargets.find((candidate) =>
+                      candidate.semanticCommandId.includes(commandId),
+                    );
+                    const node = renderer.accessibility.nodes.find(
+                      (candidate) => candidate.id === String(entry?.nodeId),
+                    );
+                    return node === undefined ? null : { nodeId: node.id, node };
+                  };
                   await waitForNativeWorkspace(
                     workspace,
                     renderer,
                     () => {
-                      const candidate = renderer.screen.queryByRole(role, { name });
+                      const candidate = find();
                       return candidate !== null && candidate.node?.state.disabled !== true;
                     },
                     `${name} becomes available`,
                   );
-                  const target = renderer.screen.getByRole(role, { name });
-                  assert.ok(target.nodeId, `${name} has a native target`);
+                  const target = find();
+                  assert.ok(target?.nodeId, `${name} has a native target`);
                   assert.notEqual(target.node?.state.disabled, true, `${name} is enabled`);
                   if (route === "pointer") {
                     const bounds = target.node?.bounds;
@@ -127,8 +151,10 @@ for (const mode of ["full", "minimal"] as const) {
                       `${name} is Tab reachable`,
                     );
                     if (role !== "textbox") {
-                      const result = await renderer.user.keyboard({ key: "Enter" });
-                      assert.ok(result.ok);
+                      const result = await renderer.user.keyboard({
+                        key: "Enter",
+                      });
+                      assert.ok(result.ok, `${name}: ${result.ok ? "" : inspect(result)}`);
                       assert.ok(result.value.command, `${name} dispatches a keyboard action`);
                     }
                   }
@@ -140,12 +166,54 @@ for (const mode of ["full", "minimal"] as const) {
                       `${name} retains focus`,
                     );
                 };
+                // Full draws a Search field; Minimal has no toolbar, so Ctrl+P opens the same search.
+                const openSearch = async () => {
+                  if (mode === "full") return activate("button", "Search");
+                  assert.ok(
+                    (
+                      await renderer.user.keyboard({
+                        key: "p",
+                        modifiers: ["ctrl"],
+                      })
+                    ).ok,
+                  );
+                  await idle();
+                };
                 const search = async (command: string) => {
-                  await activate("button", "Search");
+                  await openSearch();
                   await activate("textbox", "Scoped search");
                   assert.ok((await renderer.user.fill(`@commands ${command}`)).ok);
                   await idle();
                   await activate("listitem", command);
+                };
+                // Workspace navigation: a top-bar or footer button when Full draws one, otherwise a palette command.
+                const NAVIGATION = [
+                  "Session",
+                  "Search",
+                  "Profiles",
+                  "Plugins",
+                  "Approvals",
+                  "Commands",
+                  "Usage",
+                  "Quit",
+                  "Quit settings",
+                ];
+                const reach = async (name: string) => {
+                  if (name === "Search") return openSearch();
+                  if (name === "Session") return toSession();
+                  if (mode === "full" && renderer.screen.queryByRole("button", { name }) !== null)
+                    return activate("button", name);
+                  return search(name);
+                };
+                // Every row starts from the Session view: Full's top bar names it, Minimal reaches it through search.
+                const toSession = async () => {
+                  if (mode === "full") return activate("button", "Session");
+                  if (
+                    renderer.screen.queryByRole("textbox", {
+                      name: "Message input",
+                    }) === null
+                  )
+                    await search("Session");
                 };
                 try {
                   await idle();
@@ -161,7 +229,7 @@ for (const mode of ["full", "minimal"] as const) {
                   for (const action of inventory.slice(start, end)) {
                     try {
                       // Every row starts from Session so navigation cannot accidentally depend on the previous row.
-                      await activate("button", "Session");
+                      await toSession();
                       assert.ok((await renderer.user.resize({ columns: 120, rows: 50 })).ok);
                       await idle();
                       const fill = async (name: string, value: string) => {
@@ -194,7 +262,7 @@ for (const mode of ["full", "minimal"] as const) {
                           "Inspect allowed/notes.txt and request the edit.",
                         );
                         await activate("button", "send");
-                        await activate("button", "Approvals");
+                        await reach("Approvals");
                         await text("Operation: file read");
                         await activate("button", "Allow Once — this operation only");
                         await text("Operation: file edit");
@@ -202,7 +270,7 @@ for (const mode of ["full", "minimal"] as const) {
                           workspace.session.snapshot?.projection.submissions.at(-1)?.submissionId;
                         assert.ok(submissionId);
                         await activate("button", "Allow Once — this operation only");
-                        await activate("button", "Session");
+                        await toSession();
                         await text("The approved file change is complete.");
                         assert.equal(
                           readFileSync(join(workspaceDirectory, "allowed/notes.txt"), "utf8"),
@@ -222,12 +290,13 @@ for (const mode of ["full", "minimal"] as const) {
                           workspace,
                           renderer,
                           () =>
-                            renderer.screen.queryByRole("button", { name: "Unpin original" }) !==
-                            null,
+                            renderer.screen.queryByRole("button", {
+                              name: "Unpin original",
+                            }) !== null,
                           "original is pinned",
                         );
                         await activate("button", "Close originals");
-                        await activate("button", "Usage");
+                        await reach("Usage");
                         await activate("button", "Open request");
                         await activate("button", "Refresh");
                         await text("Provider-reported native-request");
@@ -266,7 +335,7 @@ for (const mode of ["full", "minimal"] as const) {
                           renderer.screen.captureText(),
                           /private runtime returned an invalid queue/u,
                         );
-                        await activate("button", "Quit");
+                        await reach("Quit");
                         await text("Quit with work running");
                         await activate("button", "Cancel");
                         assert.equal(provider.firstResponseEnded(), false);
@@ -276,8 +345,9 @@ for (const mode of ["full", "minimal"] as const) {
                           workspace,
                           renderer,
                           () =>
-                            renderer.screen.getByRole("button", { name: "Stop" }).node?.state
-                              .disabled === true,
+                            renderer.screen.getByRole("button", {
+                              name: "Stop",
+                            }).node?.state.disabled === true,
                           "active task stops",
                         );
                         await activate("button", "Resume queue");
@@ -292,7 +362,14 @@ for (const mode of ["full", "minimal"] as const) {
                         for (const step of action.setup.split(" > ")) {
                           if (step.startsWith("Search: ")) await search(step.slice(8));
                           else if (step === "Compact") {
-                            assert.ok((await renderer.user.resize({ columns: 120, rows: 40 })).ok);
+                            assert.ok(
+                              (
+                                await renderer.user.resize({
+                                  columns: 120,
+                                  rows: 40,
+                                })
+                              ).ok,
+                            );
                             await idle();
                           } else if (step.startsWith("Fill: ")) {
                             const [name, value] = step.slice(6).split(" = ");
@@ -303,10 +380,15 @@ for (const mode of ["full", "minimal"] as const) {
                                 .ok,
                             );
                             await idle();
-                          } else await activate("button", step);
+                          } else if (step.startsWith("Section: ")) {
+                            const id = step.slice(9);
+                            await activate("button", id, `profile.shell.nav.${id}`);
+                          } else if (NAVIGATION.includes(step)) await reach(step);
+                          else await activate("button", step);
                         }
                       }
-                      await activate("button", action.control);
+                      if (NAVIGATION.includes(action.control)) await reach(action.control);
+                      else await activate("button", action.control);
                       await waitForNativeWorkspace(
                         workspace,
                         renderer,
@@ -363,8 +445,17 @@ for (const mode of ["full", "minimal"] as const) {
 for (const mode of ["full", "minimal"] as const) {
   for (const route of ["keyboard", "pointer"] as const) {
     void test(`${mode} context consent family via ${route}`, { timeout: 60_000 }, async () => {
-      const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
-      const execution = { profileId: "work", runId: "run", generation: "1", configRevision: "1" };
+      const identity = {
+        runtimeId: "runtime",
+        historyId: "history",
+        sessionId: "session",
+      };
+      const execution = {
+        profileId: "work",
+        runId: "run",
+        generation: "1",
+        configRevision: "1",
+      };
       const frame = new TextEncoder().encode(
         `${JSON.stringify({
           kind: "snapshot",
@@ -420,7 +511,12 @@ for (const mode of ["full", "minimal"] as const) {
             id: "plan",
             requestId: "request",
             sourceSequence: "1",
-            scope: { identity, clientId: "client", submissionId: "submission", profileId: "work" },
+            scope: {
+              identity,
+              clientId: "client",
+              submissionId: "submission",
+              profileId: "work",
+            },
             parentId: null,
             providerId: "provider",
             accountBindingId: "account",
@@ -441,7 +537,12 @@ for (const mode of ["full", "minimal"] as const) {
             "work",
             {
               status: "available",
-              definition: { id: "work", displayName: "Work", revision: "1", sections: {} },
+              definition: {
+                id: "work",
+                displayName: "Work",
+                revision: "1",
+                sections: {},
+              },
             },
           ],
         ]),
@@ -498,7 +599,9 @@ for (const mode of ["full", "minimal"] as const) {
           () => renderer.screen.queryByRole("button", { name: "Decline" }) !== null,
           "context consent is routed into the workspace",
         );
-        const target = renderer.screen.getByRole("button", { name: "Decline" });
+        const target = renderer.screen.getByRole("button", {
+          name: "Decline",
+        });
         if (route === "pointer") {
           const result = await renderer.user.clickTarget(target);
           assert.ok(result.ok);
@@ -514,7 +617,10 @@ for (const mode of ["full", "minimal"] as const) {
         await waitForNativeWorkspace(
           workspace,
           renderer,
-          () => renderer.screen.queryByRole("dialog", { name: "Context compaction" }) === null,
+          () =>
+            renderer.screen.queryByRole("dialog", {
+              name: "Context compaction",
+            }) === null,
           "declined offer is dismissed",
         );
         assert.deepEqual(choices, [

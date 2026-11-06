@@ -17,7 +17,11 @@ await prepareMinimalPresentation();
 
 for (const presentationMode of ["full", "minimal"] as const) {
   void test(`${presentationMode} slash arguments invoke exact commands and ambiguous picker identities`, async () => {
-    const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+    const identity = {
+      runtimeId: "runtime",
+      historyId: "history",
+      sessionId: "session",
+    };
     const frame = new TextEncoder().encode(
       `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" }, recent: [] })}\n`,
     );
@@ -29,7 +33,12 @@ for (const presentationMode of ["full", "minimal"] as const) {
           "work",
           {
             status: "available",
-            definition: { id: "work", displayName: "Work", revision: "1", sections: {} },
+            definition: {
+              id: "work",
+              displayName: "Work",
+              revision: "1",
+              sections: {},
+            },
           },
         ],
       ]),
@@ -59,7 +68,12 @@ for (const presentationMode of ["full", "minimal"] as const) {
         registryRevision: "registry",
         configRevision: "config",
         records: ["first", "second", "goal"].map((packageId) => ({
-          key: { origin: "fixture", packageId, contributionId: "review", generation: "generation" },
+          key: {
+            origin: "fixture",
+            packageId,
+            contributionId: "review",
+            generation: "generation",
+          },
           package: {
             origin: "fixture",
             id: packageId,
@@ -75,7 +89,11 @@ for (const presentationMode of ["full", "minimal"] as const) {
             name: packageId === "goal" ? "goal" : "review",
             description: `${packageId} package review`,
             placement: { surface: "command-palette", position: 0 },
-            handler: { id: "review", inputContract: "json-v1", outputContract: "json-v1" },
+            handler: {
+              id: "review",
+              inputContract: "json-v1",
+              outputContract: "json-v1",
+            },
           },
         })),
         deliveries: [],
@@ -90,7 +108,11 @@ for (const presentationMode of ["full", "minimal"] as const) {
       },
       invokePluginCommand: async (params) => {
         invoked.push(params);
-        return { status: "admitted", operationId: "operation", invocationId: "invocation" };
+        return {
+          status: "admitted",
+          operationId: "operation",
+          invocationId: "invocation",
+        };
       },
       pluginViewAction: async () => {
         throw new Error("no view");
@@ -140,6 +162,12 @@ for (const presentationMode of ["full", "minimal"] as const) {
       );
       await renderer.user.idle();
     };
+    // Minimal mode has no toolbar; the palette shortcut opens search there.
+    const openSearch = async (): Promise<void> => {
+      if (presentationMode === "full") return click("button", "Search");
+      assert.equal((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok, true);
+      await renderer.user.idle();
+    };
     try {
       await renderer.user.idle();
       await click("textbox", "Message input");
@@ -160,10 +188,15 @@ for (const presentationMode of ["full", "minimal"] as const) {
       await click("listitem", "review · fixture/second");
       assert.deepEqual(
         invoked.map((entry) => entry.command),
-        [{ registrationId: "second-registration", expectedRevision: "second-revision" }],
+        [
+          {
+            registrationId: "second-registration",
+            expectedRevision: "second-revision",
+          },
+        ],
       );
       assert.deepEqual(invoked[0]?.arguments, { text: ambiguousText });
-      await click("button", "Search");
+      await openSearch();
       await click("textbox", "Scoped search");
       assert.equal((await renderer.user.text("/review")).ok, true);
       await renderer.user.idle();
@@ -203,7 +236,7 @@ for (const presentationMode of ["full", "minimal"] as const) {
       assert.equal(invoked.length, 3);
       assert.equal(invoked.at(-1)?.command.registrationId, "goal-registration");
       assert.deepEqual(invoked.at(-1)?.arguments, { text: "build x" });
-      await click("button", "Search");
+      await openSearch();
       await click("textbox", "Scoped search");
       assert.equal((await renderer.user.text("/review")).ok, true);
       await renderer.user.idle();
@@ -223,7 +256,10 @@ for (const presentationMode of ["full", "minimal"] as const) {
           button: "primary",
         });
       assert.ok(publish);
-      publish({ ...replacement, snapshot: { ...replacement.snapshot, records: [] } });
+      publish({
+        ...replacement,
+        snapshot: { ...replacement.snapshot, records: [] },
+      });
       await renderer.user.idle();
       await dispatchRefused(stale, () => [invoked.length, modelSubmissions]);
       assert.equal(invoked.length, 3);

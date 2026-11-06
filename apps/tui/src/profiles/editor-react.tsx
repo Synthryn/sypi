@@ -3273,6 +3273,7 @@ export function createProfileEditor(
         widerCommandId: `profile.sidebar.rail.${side}.wider`,
         widerDisabled: rail.width >= RAIL_MAX_WIDTH,
         configureLabel: side === "left" ? "Sidebar layout" : "Configure right sidebar modules",
+        configureCommandId: "profile.sidebar.open",
         ...(side === "left" ? { configureId: profileActionId("profile.sidebar.open") } : {}),
         disabled: !shellLayoutReady || !canWrite || saving || closePromptOpen || deletePromptOpen,
       };

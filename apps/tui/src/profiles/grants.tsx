@@ -1,6 +1,7 @@
 /** @jsxImportSource @sytui/react */
 import { createReactView, type ReactView } from "../presentation/react-bridge.tsx";
-import { OwnActions, commandSegment, type ViewAction } from "../presentation/owned-actions.tsx";
+import { createHash } from "node:crypto";
+import { OwnActions, type ViewAction } from "../presentation/owned-actions.tsx";
 import { Button, Dialog, Input, RichText, ScrollArea, Stack, Text } from "@sytui/react";
 import type { ReactNode } from "react";
 import { TextInputController } from "sytui/ui";
@@ -41,7 +42,8 @@ export function createProfileGrantsView(options: {
       const handlers = new Map<string, ViewAction>();
       const button = (label: string, action: () => void | Promise<void>, disabled = false) => {
         const captured = generation;
-        const commandId = `profile.grants.activate:${commandSegment(options.profileId)}:${generation}:${commandSegment(label)}`;
+        // Fixed width: the host appends `@node.action` and a command id is bounded at 128 characters.
+        const commandId = `profile.grants.activate:${generation}:${createHash("sha256").update(`${options.profileId}\0${label}`).digest("hex").slice(0, 16)}`;
         handlers.set(commandId, async () => {
           if (!pending && !disposed && captured === generation && !disabled) await action();
         });
