@@ -5,6 +5,7 @@ import { createRoot } from "@sytui/react";
 import { createElement } from "react";
 import { testRender } from "@sytui/testing";
 import type { UIActionContext } from "sytui";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { dispatchStale } from "../../../../tests/helpers/action-spy.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type {
@@ -61,13 +62,19 @@ function offers(approvalId: string, selector: GrantSelector): ApprovalOffers {
 }
 // Load the JavaScript plugin fixture outside the native TypeScript emission tree.
 const fixturePath = new URL(`file://${process.cwd()}/tests/fixtures/plugins/layout.mjs`).href;
-const { components } = (await import(fixturePath)) as { components: ContributionDescriptor[] };
+const { components } = (await import(fixturePath)) as {
+  components: ContributionDescriptor[];
+};
 await prepareFullPresentation();
 
 void test("portable command and view detach while draft session and narrow actions survive", async () => {
   await prepareMinimalPresentation();
   for (const presentationMode of ["full", "minimal"] as const) {
-    const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
+    const identity = {
+      runtimeId: "runtime",
+      historyId: "history",
+      sessionId: "session",
+    };
     const execution = {
       profileId: "work",
       runId: "run",
@@ -166,7 +173,11 @@ void test("portable command and view detach while draft session and narrow actio
               name: "Portable status",
               description: "Show status",
               placement: { surface: "command-palette", position: 0 },
-              handler: { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
+              handler: {
+                id: "status",
+                inputContract: "json-v1",
+                outputContract: "json-v1",
+              },
             },
           },
         ],
@@ -191,7 +202,11 @@ void test("portable command and view detach while draft session and narrow actio
                 },
                 requiredInteractions: ["button"],
                 fallback: { kind: "text", text: "Portable panel" },
-                root: { kind: "button", nodeId: "apply", label: "Portable action" },
+                root: {
+                  kind: "button",
+                  nodeId: "apply",
+                  label: "Portable action",
+                },
               },
             },
           },
@@ -205,7 +220,12 @@ void test("portable command and view detach while draft session and narrow actio
       target: delivery.view.target,
       execution: delivery.view.execution,
       scope: delivery.view.scope,
-      actions: [{ nodeId: "apply", handle: { actionId: "action", actionNonce: "nonce" } }],
+      actions: [
+        {
+          nodeId: "apply",
+          handle: { actionId: "action", actionNonce: "nonce" },
+        },
+      ],
     });
     const pluginClient: PluginContributionClient = {
       subscribeContributions: async (_params, listener) => {
@@ -218,7 +238,11 @@ void test("portable command and view detach while draft session and narrow actio
       },
       invokePluginCommand: async (params) => {
         invoked.push(params);
-        return { status: "admitted", operationId: "operation", invocationId: "invocation" };
+        return {
+          status: "admitted",
+          operationId: "operation",
+          invocationId: "invocation",
+        };
       },
       pluginViewAction: async (params) => {
         viewActions.push(params);
@@ -245,7 +269,12 @@ void test("portable command and view detach while draft session and narrow actio
         ],
       },
       presentationMode,
-      initialStopTarget: { identity, submissionId: "submission", execution, status: "active" },
+      initialStopTarget: {
+        identity,
+        submissionId: "submission",
+        execution,
+        status: "active",
+      },
       approvalPeer: {
         decideApproval: async (_target, decision) => {
           decisions.push(decision);
@@ -298,6 +327,7 @@ void test("portable command and view detach while draft session and narrow actio
     const renderer = testRender(uiRoot, {
       viewport: { columns: 80, rows: 36 },
       actionRegistry: uiRoot.actionRegistry,
+      keymap: workspace.keymap,
     });
     const click = async (role: "button" | "textbox" | "listitem", name: string) => {
       assert.ok((await renderer.user.clickTarget(renderer.screen.getByRole(role, { name }))).ok);
@@ -313,6 +343,25 @@ void test("portable command and view detach while draft session and narrow actio
       if (role !== "textbox") assert.ok((await renderer.user.keyboard("Enter")).ok);
       await renderer.user.idle();
     };
+    const { searchCommands } = createNativeJourney(renderer);
+    // Minimal has no Session button; its command is reached through the palette. Returning is a
+    // no-op while the session view's layout content is already shown.
+    const showSession = async () => {
+      if (/main-replacement fixture content/u.test(renderer.screen.captureText())) return;
+      if (renderer.screen.queryByRole("button", { name: "Session" })) return activate("Session");
+      await searchCommands("Session");
+      await click("listitem", "Session");
+    };
+    // Minimal has no Search button; the palette keybinding reaches the same Search dialog.
+    const openSearch = async (keyboardOnly = false) => {
+      if (renderer.screen.queryByRole("button", { name: "Search" })) {
+        if (keyboardOnly) await activate("Search");
+        else await click("button", "Search");
+      } else {
+        assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+        await renderer.user.idle();
+      }
+    };
     try {
       await renderer.user.idle();
       assert.equal(subscriptions, 1);
@@ -321,7 +370,7 @@ void test("portable command and view detach while draft session and narrow actio
       assert.ok(draft);
       await click("textbox", "Message input");
       assert.ok((await renderer.user.text("Preserved composer draft")).ok);
-      await click("button", "Search");
+      await openSearch();
       await click("textbox", "Scoped search");
       assert.ok((await renderer.user.text("@commands Portable status")).ok);
       await renderer.user.idle();
@@ -329,7 +378,7 @@ void test("portable command and view detach while draft session and narrow actio
       assert.equal(invoked.length, 1);
       assert.equal(invoked[0]?.expectedConfigRevision, "runtime-owned-config");
       assert.equal(invoked[0]?.command.expectedRevision, "command-revision");
-      await activate("Search");
+      await openSearch(true);
       await activate("Scoped search", "textbox");
       assert.ok((await renderer.user.fill("@commands Portable status")).ok);
       await renderer.user.idle();
@@ -402,7 +451,13 @@ void test("portable command and view detach while draft session and narrow actio
             layout: [
               {
                 slot,
-                contents: [{ origin: "fixture", packageId: "layout", contributionId: slot }],
+                contents: [
+                  {
+                    origin: "fixture",
+                    packageId: "layout",
+                    contributionId: slot,
+                  },
+                ],
                 collapsed: false,
               },
             ],
@@ -413,12 +468,19 @@ void test("portable command and view detach while draft session and narrow actio
         assert.match(renderer.screen.captureText(), new RegExp(`${slot} fixture content`, "u"));
         assert.ok(renderer.screen.captureText().includes("SyPi · Plugin content"));
         assert.ok(renderer.screen.captureText().includes("fixture/layout"));
-        assert.equal(renderer.screen.queryByRole("button", { name: "Approve fake request" }), null);
-        assert.ok(
-          renderer.screen.getByRole("button", {
-            name: slot === "main-replacement" ? "SyPi · Approvals" : "Approvals",
+        assert.equal(
+          renderer.screen.queryByRole("button", {
+            name: "Approve fake request",
           }),
+          null,
         );
+        // Host-owned chrome stays: Approvals joins the footer only while one is pending, and
+        // Minimal has no toolbar, so its composer is the retained host control.
+        if (slot === "main-replacement")
+          assert.ok(renderer.screen.getByRole("button", { name: "SyPi · Approvals" }));
+        else if (presentationMode === "full")
+          assert.ok(renderer.screen.getByRole("button", { name: "Profiles" }));
+        else assert.ok(renderer.screen.getByRole("textbox", { name: "Message input" }));
         if (slot === "main-replacement") {
           assert.equal(renderer.screen.queryByRole("button", { name: "Profiles" }), null);
           assert.equal(renderer.screen.queryByRole("textbox", { name: "Message input" }), null);
@@ -427,7 +489,7 @@ void test("portable command and view detach while draft session and narrow actio
           assert.ok((await renderer.user.keyboard("Escape")).ok);
           await renderer.user.idle();
           await activate("SyPi · Approvals");
-          await activate("Session");
+          await showSession();
           assert.match(renderer.screen.captureText(), /main-replacement fixture content/u);
         }
       }
@@ -524,7 +586,7 @@ void test("portable command and view detach while draft session and narrow actio
           },
         ],
       ] as const) {
-        if (renderer.screen.queryByRole("button", { name: "Session" })) await activate("Session");
+        await showSession();
         assert.match(renderer.screen.captureText(), /main-replacement fixture content/u);
         workspace.receiveNotification(
           encodeRpcNotification(
@@ -534,13 +596,15 @@ void test("portable command and view detach while draft session and narrow actio
         );
         await renderer.user.idle();
         assert.ok(
-          renderer.screen.queryByRole("button", { name: "Allow Once — this operation only" }),
+          renderer.screen.queryByRole("button", {
+            name: "Allow Once — this operation only",
+          }),
           `${family}: ${renderer.screen.captureText()}`,
         );
         await activate("Allow Once — this operation only");
         assert.equal(decisions.at(-1), `${family}:allow-once`);
       }
-      if (renderer.screen.queryByRole("button", { name: "Session" })) await activate("Session");
+      await showSession();
       await activate("SyPi · Stop");
       assert.deepEqual(stops, [[identity, "submission", execution]]);
       for (const failure of ["crash", "timeout", "remove"] as const) {
@@ -559,7 +623,11 @@ void test("portable command and view detach while draft session and narrow actio
             version: { major: 1, minor: 0, patch: 0 },
           },
         };
-        const handler = { id: "echo", inputContract: "json-v1", outputContract: "json-v1" };
+        const handler = {
+          id: "echo",
+          inputContract: "json-v1",
+          outputContract: "json-v1",
+        };
         const generations = await activatePluginFixture(root, instance, components, [handler]);
         const registry = new ContributionRegistry("layout", portableContributionMode);
         const owner = {
@@ -571,7 +639,10 @@ void test("portable command and view detach while draft session and narrow actio
           registry.describe(owner, components, {
             instanceId: owner.instanceId,
             expectedRegistryRevision: registry.revision,
-            mutations: components.map((descriptor) => ({ kind: "add", descriptor })),
+            mutations: components.map((descriptor) => ({
+              kind: "add",
+              descriptor,
+            })),
           }).status,
           "described",
         );
@@ -594,7 +665,11 @@ void test("portable command and view detach while draft session and narrow actio
                 {
                   slot: "main-replacement",
                   contents: [
-                    { origin: "fixture", packageId: "layout", contributionId: "main-replacement" },
+                    {
+                      origin: "fixture",
+                      packageId: "layout",
+                      contributionId: "main-replacement",
+                    },
                   ],
                   collapsed: false,
                 },
@@ -620,7 +695,12 @@ void test("portable command and view detach while draft session and narrow actio
               currentAuthority: true,
               registrationValidators: true,
             },
-            handlers: [{ handler, validators: { input: () => true, output: () => true } }],
+            handlers: [
+              {
+                handler,
+                validators: { input: () => true, output: () => true },
+              },
+            ],
             ledger: new PluginHostReservationModel(),
             generations,
             contributions: {
@@ -704,7 +784,11 @@ void test("portable command and view detach while draft session and narrow actio
             {
               slot: "main-replacement",
               contents: [
-                { origin: "fixture", packageId: "layout", contributionId: "main-replacement" },
+                {
+                  origin: "fixture",
+                  packageId: "layout",
+                  contributionId: "main-replacement",
+                },
               ],
               collapsed: false,
             },
@@ -726,7 +810,11 @@ void test("portable command and view detach while draft session and narrow actio
             {
               slot: "main-replacement",
               contents: [
-                { origin: "fixture", packageId: "layout", contributionId: "main-replacement" },
+                {
+                  origin: "fixture",
+                  packageId: "layout",
+                  contributionId: "main-replacement",
+                },
               ],
               collapsed: false,
             },
@@ -741,7 +829,7 @@ void test("portable command and view detach while draft session and narrow actio
       );
       publish?.(replacement);
       await renderer.user.idle();
-      await click("button", "Search");
+      await openSearch();
       await click("textbox", "Scoped search");
       assert.ok((await renderer.user.text("@commands Portable status")).ok);
       await renderer.user.idle();
@@ -775,7 +863,7 @@ void test("portable command and view detach while draft session and narrow actio
         );
         assert.match(renderer.screen.captureText(), /Retained session answer/u);
         assert.equal(catalog.getDraft("portable-workspace", "work"), draft);
-        await click("button", "Search");
+        await openSearch();
         await click("textbox", "Scoped search");
         assert.ok((await renderer.user.fill("@commands Portable status")).ok);
         await renderer.user.idle();

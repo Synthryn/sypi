@@ -28,7 +28,12 @@ const execution = {
   generation: "1",
   configRevision: "work-revision",
 };
-const stop = { identity, execution, submissionId: "admitted-work", status: "active" as const };
+const stop = {
+  identity,
+  execution,
+  submissionId: "admitted-work",
+  status: "active" as const,
+};
 
 function capture(profileId = "work") {
   const frame = new TextEncoder().encode(
@@ -59,7 +64,10 @@ function capture(profileId = "work") {
   if (result.status !== "applied") throw new Error("invalid search workspace snapshot");
   const snapshot: RuntimeClientSnapshot = {
     connection: "connected",
-    profile: { id: profileId, label: profileId === "work" ? "Work" : "Personal" },
+    profile: {
+      id: profileId,
+      label: profileId === "work" ? "Work" : "Personal",
+    },
     projection: result.projection,
     transcript: Array.from(
       { length: 8 },
@@ -75,7 +83,11 @@ function capture(profileId = "work") {
   return { snapshot, frame };
 }
 
-function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcutOptions = {}) {
+function fixture(
+  mode: "full" | "minimal" = "full",
+  shortcuts: WorkspaceShortcutOptions = {},
+  rows = 44,
+) {
   const initial = capture();
   const catalog = new ProfileDraftCatalog({
     profiles: new Map(
@@ -94,7 +106,10 @@ function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcut
     ),
     schemas: {
       authReferences: { kind: "object", fields: {} },
-      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      appearance: {
+        kind: "object",
+        fields: { theme: { kind: "string", required: true } },
+      },
       permissionRequests: { kind: "object", fields: {} },
       pluginConfiguration: { kind: "namespaces" },
     },
@@ -148,7 +163,10 @@ function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcut
         const selected = capture(id);
         return {
           snapshotFrame: selected.frame,
-          savedSidebar: { status: "unavailable", reason: "producer-unavailable" },
+          savedSidebar: {
+            status: "unavailable",
+            reason: "producer-unavailable",
+          },
           runtime: selected.snapshot,
           profiles,
           providerLabel: "Synthetic provider",
@@ -180,12 +198,15 @@ function fixture(mode: "full" | "minimal" = "full", shortcuts: WorkspaceShortcut
     },
   });
   const registry = new UIActionRegistry();
-  const root = createRoot({ actions: workspace.actions, actionRegistry: registry });
+  const root = createRoot({
+    actions: workspace.actions,
+    actionRegistry: registry,
+  });
   root.render(createElement(workspace.Frame));
   let renderer: ReturnType<typeof testRender>;
   try {
     renderer = testRender(root, {
-      viewport: { columns: 120, rows: 44 },
+      viewport: { columns: 120, rows },
       actionRegistry: registry,
       keymap: workspace.keymap,
     });
@@ -280,7 +301,9 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       "keep this admitted draft",
     );
-    const profilesTarget = renderer.screen.getByRole("button", { name: "Profiles" });
+    const profilesTarget = renderer.screen.getByRole("button", {
+      name: "Profiles",
+    });
     assert.equal(profilesTarget.node?.state.disabled, false);
     const focused = renderer.screen.queryFocused();
     assert.ok(
@@ -295,7 +318,9 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
     assert.equal((await renderer.user.keyboard({ key: "Escape" })).ok, true);
     await renderer.user.idle();
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
-    const searchTarget = renderer.screen.getByRole("button", { name: "Search" });
+    const searchTarget = renderer.screen.getByRole("button", {
+      name: "Search",
+    });
     assert.equal(searchTarget.node?.state.disabled, false);
     assert.equal(renderer.screen.queryFocused(), searchTarget.node?.id);
     assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
@@ -406,11 +431,15 @@ void test("workspace search Escape dismisses before stopping work", async () => 
 function position(text: string, mode: "Live" | "Reading") {
   const match = new RegExp(`${mode} (\\d+)–(\\d+)/(\\d+)`, "u").exec(text);
   assert.ok(match, `missing ${mode} position:\n${text}`);
-  return { first: Number(match[1]), last: Number(match[2]), total: Number(match[3]) };
+  return {
+    first: Number(match[1]),
+    last: Number(match[2]),
+    total: Number(match[3]),
+  };
 }
 
 void test("workspace captured search selects originals without starting work", async () => {
-  const current = fixture();
+  const current = fixture("full", {}, 24);
   const { renderer, workspace } = current;
   const findCaptured = async () => {
     await current.click("button", "Search");
@@ -440,7 +469,9 @@ void test("workspace captured search selects originals without starting work", a
     const replaced = current.retainResult();
     const next = {
       ...current.initial.snapshot,
-      transcript: current.initial.snapshot.transcript.map((entry) => ({ ...entry })),
+      transcript: current.initial.snapshot.transcript.map((entry) => ({
+        ...entry,
+      })),
     };
     workspace.updateSnapshot(next, current.initial.frame, undefined, stop);
     await renderer.user.idle();
@@ -507,7 +538,12 @@ void test(
           assert.equal((await f.renderer.user.text("retained search draft")).ok, true);
           await f.renderer.user.idle();
           assert.equal(
-            (await f.renderer.user.keyboard({ key: custom ? "g" : "p", modifiers: ["ctrl"] })).ok,
+            (
+              await f.renderer.user.keyboard({
+                key: custom ? "g" : "p",
+                modifiers: ["ctrl"],
+              })
+            ).ok,
             true,
           );
           await f.renderer.user.idle();
@@ -516,7 +552,12 @@ void test(
           await f.click("textbox", "Scoped search");
           assert.equal((await f.renderer.user.text("Work")).ok, true);
           assert.equal(
-            (await f.renderer.user.keyboard({ key: custom ? "g" : "p", modifiers: ["ctrl"] })).ok,
+            (
+              await f.renderer.user.keyboard({
+                key: custom ? "g" : "p",
+                modifiers: ["ctrl"],
+              })
+            ).ok,
             true,
           );
           await f.renderer.user.idle();
@@ -533,15 +574,38 @@ void test(
           if (custom) {
             await f.click("textbox", "Message input");
             assert.equal(
-              (await f.renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok,
+              (
+                await f.renderer.user.keyboard({
+                  key: "p",
+                  modifiers: ["ctrl"],
+                })
+              ).ok,
               true,
             );
             await f.renderer.user.idle();
-            assert.equal(f.renderer.screen.queryByRole("textbox", { name: "Scoped search" }), null);
+            assert.equal(
+              f.renderer.screen.queryByRole("textbox", {
+                name: "Scoped search",
+              }),
+              null,
+            );
             assert.deepEqual(f.continuations, [[stop.identity, stop.submissionId, stop.execution]]);
           } else assert.deepEqual(f.continuations, []);
           assert.deepEqual(f.stops, []);
-          await f.click("button", "Search");
+          // Minimal has no Search button; its keyboard route is the owner.
+          if (mode === "full") await f.click("button", "Search");
+          else {
+            assert.equal(
+              (
+                await f.renderer.user.keyboard({
+                  key: custom ? "g" : "p",
+                  modifiers: ["ctrl"],
+                })
+              ).ok,
+              true,
+            );
+            await f.renderer.user.idle();
+          }
           assert.ok(f.renderer.screen.getByRole("textbox", { name: "Scoped search" }));
           await f.click("button", "Close search");
           assert.equal(

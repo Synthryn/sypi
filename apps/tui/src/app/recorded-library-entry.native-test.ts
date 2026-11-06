@@ -81,7 +81,12 @@ function capture(profileId = "work") {
     profile: { id: profileId, label: profileId },
     projection: replay.projection,
     transcript: [
-      { id: "received", kind: "assistant", status: "completed", content: "Retained transcript" },
+      {
+        id: "received",
+        kind: "assistant",
+        status: "completed",
+        content: "Retained transcript",
+      },
     ],
   };
   return { frame, snapshot, stop };
@@ -107,7 +112,10 @@ function fixture(
     ),
     schemas: {
       authReferences: { kind: "object", fields: {} },
-      appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+      appearance: {
+        kind: "object",
+        fields: { theme: { kind: "string", required: true } },
+      },
       permissionRequests: { kind: "object", fields: {} },
       pluginConfiguration: { kind: "namespaces" },
     },
@@ -141,8 +149,16 @@ function fixture(
       ...(paging
         ? {
             pageSessionCatalog: (_query: SessionCatalogQuery, cursor?: string) =>
+              // The Full session rail pages the catalog on mount and after the library closes;
+              // only the library's own reads belong to the test's request queue.
               new Promise<RemoteRecordedSessionPage>((resolve) =>
-                requests.push({ cursor, resolve }),
+                new Error().stack?.includes("readSessionRail")
+                  ? resolve({
+                      sessions: [],
+                      nextCursor: null,
+                      truncated: false,
+                    })
+                  : requests.push({ cursor, resolve }),
               ).then(sessionCatalogFixture),
           }
         : {}),
@@ -174,7 +190,11 @@ function fixture(
   try {
     spied = renderNodeSpied(
       createElement(workspace.Frame),
-      { viewport: { columns: 120, rows: 44 }, actions: workspace.actions },
+      {
+        viewport: { columns: 120, rows: 44 },
+        actions: workspace.actions,
+        keymap: workspace.keymap,
+      },
       detached("library.refresh", "library.next", "library.previous", "library.preview"),
     );
   } catch (cause) {
@@ -192,7 +212,13 @@ function fixture(
     const request = requests[index];
     assert.ok(request);
     request.resolve({
-      sessions: [{ runtimeId: "stored-runtime", historyId: "stored-history", sessionId: name }],
+      sessions: [
+        {
+          runtimeId: "stored-runtime",
+          historyId: "stored-history",
+          sessionId: name,
+        },
+      ],
       nextCursor,
       truncated: false,
     });
@@ -214,6 +240,17 @@ function fixture(
     };
     return () => action(input);
   };
+  // Minimal draws Stop only in its session status line, so elsewhere Escape is the owner.
+  const stopWithEscape = async (presentation: "full" | "minimal") => {
+    const targets = renderer.output.interaction.commandTargets.filter(
+      (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
+    );
+    const receipt = await renderer.user.keyboard({ key: "Escape" });
+    assert.ok(receipt.ok);
+    if (presentation === "full")
+      assert.ok(targets.some((target) => target.commandId === receipt.value.command?.commandId));
+    await idle();
+  };
   return {
     workspace,
     renderer,
@@ -226,6 +263,7 @@ function fixture(
     open,
     settle,
     retain,
+    stopWithEscape,
     dispose() {
       try {
         assert.equal(renderer.dispose().ok, true);
@@ -309,15 +347,7 @@ void test("workspace reads an explicitly chosen older admission in both presenta
         historyId: "stored-history",
         sessionId: "admissions",
       });
-      if (mode === "full") {
-        const targets = renderer.output.interaction.commandTargets.filter(
-          (entry) => baseCommandId(entry.semanticCommandId) === "workspace.stop",
-        );
-        const stop = await renderer.user.keyboard({ key: "Escape" });
-        assert.ok(stop.ok);
-        assert.ok(targets.some((target) => target.commandId === stop.value.command?.commandId));
-        await current.idle();
-      } else await current.click("button", "Stop");
+      await current.stopWithEscape(mode);
       assert.deepEqual(current.stops, [
         [
           current.initial.stop.identity,
@@ -396,7 +426,9 @@ void test("workspace recorded identities preserve drafts and current task cancel
       assert.ok((await renderer.user.fill("absent")).ok);
       await current.idle();
       assert.equal(
-        renderer.screen.queryByRole("listitem", { name: /stored-runtime.*first/u }),
+        renderer.screen.queryByRole("listitem", {
+          name: /stored-runtime.*first/u,
+        }),
         null,
       );
       assert.equal(requests.length, 3);
@@ -433,20 +465,7 @@ void test("workspace recorded identities preserve drafts and current task cancel
       await current.click("textbox", "Search session titles");
       assert.ok((await renderer.user.fill("current")).ok);
       await current.idle();
-      if (mode === "full") {
-        const stopTargets = renderer.output.interaction.commandTargets.filter(
-          (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
-        );
-        assert.ok(stopTargets.length > 0);
-        const escape = await renderer.user.keyboard({ key: "Escape" });
-        assert.ok(escape.ok);
-        assert.ok(
-          stopTargets.some((target) => target.commandId === escape.value.command?.commandId),
-        );
-        await current.idle();
-      } else {
-        await current.click("button", "Stop");
-      }
+      await current.stopWithEscape(mode);
       assert.deepEqual(current.stops, [
         [replaced.stop.identity, replaced.stop.submissionId, replaced.stop.execution],
       ]);
@@ -513,7 +532,9 @@ void test("workspace recorded replies open explicitly in Full and Minimal withou
     );
     const { renderer } = current;
     async function preview() {
-      const button = renderer.screen.getByRole("button", { name: "Preview saved reply" });
+      const button = renderer.screen.getByRole("button", {
+        name: "Preview saved reply",
+      });
       if (mode === "full") {
         for (let tabs = 0; tabs < 20 && renderer.screen.queryFocused() !== button.nodeId; tabs++) {
           assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
@@ -544,7 +565,11 @@ void test("workspace recorded replies open explicitly in Full and Minimal withou
     async function settleReply(index: number, sessionId: string, text: string) {
       const request = reads[index];
       assert.ok(request);
-      const identity = { runtimeId: "stored-runtime", historyId: "stored-history", sessionId };
+      const identity = {
+        runtimeId: "stored-runtime",
+        historyId: "stored-history",
+        sessionId,
+      };
       assert.deepEqual(request.identity, identity);
       request.resolve({
         identity,
@@ -586,18 +611,7 @@ void test("workspace recorded replies open explicitly in Full and Minimal withou
       await preview();
       assert.equal(reads.length, 2);
       assert.match(renderer.screen.captureText(), /Reading saved assistant reply/u);
-      if (mode === "full") {
-        const targets = renderer.output.interaction.commandTargets.filter(
-          (entry) => baseCommandId(entry.semanticCommandId) === "workspace.stop",
-        );
-        assert.ok(targets.length > 0);
-        const stopped = await renderer.user.keyboard({ key: "Escape" });
-        assert.ok(stopped.ok);
-        assert.ok(targets.some((target) => target.commandId === stopped.value.command?.commandId));
-        await current.idle();
-      } else {
-        await current.click("button", "Stop");
-      }
+      await current.stopWithEscape(mode);
       assert.deepEqual(current.stops, [
         [
           current.initial.stop.identity,
@@ -676,7 +690,9 @@ void test("recorded message entry preserves current task controls and draft owne
         await current.click("button", "Read messages");
         return;
       }
-      const target = renderer.screen.getByRole("button", { name: "Read messages" });
+      const target = renderer.screen.getByRole("button", {
+        name: "Read messages",
+      });
       for (let tabs = 0; tabs < 20 && renderer.screen.queryFocused() !== target.nodeId; tabs++) {
         assert.ok((await renderer.user.keyboard({ key: "Tab" })).ok);
         await current.idle();
@@ -703,7 +719,15 @@ void test("recorded message entry preserves current task controls and draft owne
         admissionSequence: "17",
         cursor,
         nextCursor,
-        messages: [{ sequence: "18", kind: "assistant-message", offset: 0, text, final: true }],
+        messages: [
+          {
+            sequence: "18",
+            kind: "assistant-message",
+            offset: 0,
+            text,
+            final: true,
+          },
+        ],
       });
       await current.idle();
     }
@@ -756,17 +780,7 @@ void test("recorded message entry preserves current task controls and draft owne
       const staleLoad = current.retain("recordedMessages.load");
       await current.click("button", "Load");
       assert.equal(reads.length, 3);
-      if (mode === "full") {
-        const stopTargets = renderer.output.interaction.commandTargets.filter(
-          (target) => baseCommandId(target.semanticCommandId) === "workspace.stop",
-        );
-        const receipt = await renderer.user.keyboard({ key: "Escape" });
-        assert.ok(receipt.ok);
-        assert.ok(
-          stopTargets.some((target) => target.commandId === receipt.value.command?.commandId),
-        );
-        await current.idle();
-      } else await current.click("button", "Stop");
+      await current.stopWithEscape(mode);
       assert.deepEqual(current.stops, [
         [
           current.initial.stop.identity,
