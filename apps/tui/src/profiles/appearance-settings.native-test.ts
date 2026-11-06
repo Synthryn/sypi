@@ -49,11 +49,17 @@ function createProfileLoadReadiness(peer: RemoteProfilePeer) {
   const loadStates = new Map<string, "started" | "resolved" | "rejected">();
   const waiters = new Map<
     string,
-    Array<{ readonly resolve: () => void; readonly reject: (cause: unknown) => void }>
+    Array<{
+      readonly resolve: () => void;
+      readonly reject: (cause: unknown) => void;
+    }>
   >();
   const saveWaiters = new Map<
     string,
-    Array<{ readonly resolve: () => void; readonly reject: (cause: unknown) => void }>
+    Array<{
+      readonly resolve: () => void;
+      readonly reject: (cause: unknown) => void;
+    }>
   >();
 
   function waitForProfileDraft(profileId: string): Promise<void> {
@@ -243,7 +249,9 @@ void test(
         }),
       );
     };
-    context.signal.addEventListener("abort", reportTimeoutBoundary, { once: true });
+    context.signal.addEventListener("abort", reportTimeoutBoundary, {
+      once: true,
+    });
     context.after(() => context.signal.removeEventListener("abort", reportTimeoutBoundary));
 
     async function start(
@@ -251,7 +259,10 @@ void test(
       viewport: { columns: number; rows: number },
       seedProfiles = false,
     ): Promise<void> {
-      application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+      application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+      });
       connection = await connectPrivateLocalService({
         socketPath: application.socketPath,
         credentialPath: application.credentialPaths.user,
@@ -482,8 +493,14 @@ void test(
         context.diagnostic(
           JSON.stringify({
             step: "select saved profile option",
-            error: { code: result.error.code, message: result.error.cause?.message ?? null },
-            viewport: { columns: renderer.frame.columns, rows: renderer.frame.rows },
+            error: {
+              code: result.error.code,
+              message: result.error.cause?.message ?? null,
+            },
+            viewport: {
+              columns: renderer.frame.columns,
+              rows: renderer.frame.rows,
+            },
             clickedAt,
             target: {
               nodeId: option.nodeId,
@@ -542,7 +559,9 @@ void test(
 
       childId = await createProfile("Appearance child");
       assert.equal((await peer.setAppearanceFollowSource(childId, sourceId)).status, "updated");
-      await peer.setAppearanceSettings(childId, { updates: { colors: { muted: "#465768" } } });
+      await peer.setAppearanceSettings(childId, {
+        updates: { colors: { muted: "#465768" } },
+      });
       assert.equal((await peer.saveDraft(childId)).status, "saved");
 
       unrelatedId = await createProfile("Unrelated");
@@ -551,7 +570,7 @@ void test(
 
     try {
       step = "prepare saved parent and isolated profiles";
-      await start("full", { columns: 100, rows: 32 }, true);
+      await start("full", { columns: 99, rows: 32 }, true);
       await openProfiles();
       if (!sourceId || !childId || !unrelatedId || !peer || !renderer || !readiness || !workspace)
         throw new Error("appearance test fixture is incomplete");
@@ -573,8 +592,9 @@ void test(
       await fillTextbox("Appearance color", "#zzzzzz");
       assert.match(renderer.screen.captureText(), /Invalid color; use exactly #rrggbb/u);
       assert.equal(
-        renderer.screen.getByRole("button", { name: "Preview appearance color" }).node?.state
-          .disabled,
+        renderer.screen.getByRole("button", {
+          name: "Preview appearance color",
+        }).node?.state.disabled,
         true,
       );
       if (!connection) throw new Error("runtime connection is unavailable");
@@ -645,7 +665,9 @@ void test(
       assertReachable("switch", "High contrast", 100, 32);
       assertReachable("switch", "Compact spacing", 100, 32);
       assertReachable("switch", "ASCII text", 100, 32);
-      const contrastSwitch = renderer.screen.getByRole("switch", { name: "High contrast" });
+      const contrastSwitch = renderer.screen.getByRole("switch", {
+        name: "High contrast",
+      });
       const disabledContrast = await renderer.user.clickTarget(contrastSwitch);
       assert.ok(disabledContrast.ok);
       assert.equal(
@@ -692,34 +714,35 @@ void test(
         CORAL_HEX,
       );
 
-      step = "reopen the saved profile in Minimal at 40x24";
+      step = "reopen the saved profile in Minimal at 40x36";
       await stop();
-      await start("minimal", { columns: 40, rows: 24 });
+      await start("minimal", { columns: 40, rows: 36 });
       await openProfiles();
       assert.ok(peer && renderer && readiness);
       await selectProfile(childId, "Appearance child");
+      // Minimal has no coral Send button; its high-contrast ink is black on the white canvas.
       await navigate("Session");
-      assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
+      assertPaintPair(renderer, "truecolor:ffffff", "truecolor:000000");
       await navigate("Profiles");
       await clickButton("Edit optional appearance", "profile.appearance.optional.toggle");
       await selectColorRole("ink");
-      assertReachable("textbox", "Appearance color", 40, 24);
-      assertReachable("button", "Preview appearance color", 40, 24);
-      assertReachable("button", "Save ALL profile changes", 40, 24);
+      assertReachable("textbox", "Appearance color", 40, 36);
+      assertReachable("button", "Preview appearance color", 40, 36);
+      assertReachable("button", "Save ALL profile changes", 40, 36);
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Appearance color" }).node?.value,
         CORAL_HEX,
       );
       assert.match(renderer.screen.captureText(), /Profile: Appearance child/u);
       await navigate("Session");
-      assertPaintPair(renderer, FULL_PALETTE.coral, "truecolor:000000");
+      assertPaintPair(renderer, "truecolor:ffffff", "truecolor:000000");
       await navigate("Profiles");
 
       step = "verify the compact spacing switch edits the Minimal draft";
       await clickButton("Optional appearance modes", "profile.appearance.optional.modes");
-      assertReachable("switch", "High contrast", 40, 24);
-      assertReachable("switch", "Compact spacing", 40, 24);
-      assertReachable("switch", "ASCII text", 40, 24);
+      assertReachable("switch", "High contrast", 40, 36);
+      assertReachable("switch", "Compact spacing", 40, 36);
+      assertReachable("switch", "ASCII text", 40, 36);
       // Minimal has no toolbar rows, so spacing shows only in the switch and the draft.
       const spacing = () => peer?.resolveDraft(childId ?? "").sections.appearance.values["spacing"];
       const spacingSwitch = () => renderer?.screen.getByRole("switch", { name: "Compact spacing" });

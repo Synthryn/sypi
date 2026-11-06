@@ -520,7 +520,12 @@ type MeasuredPlacement = MeasuredGeometry["placements"][number];
 function scrollPlacement(
   context: RenderContext | undefined,
   nodeId: string,
-): { readonly placement: MeasuredPlacement; readonly geometry: MeasuredGeometry } | undefined {
+):
+  | {
+      readonly placement: MeasuredPlacement;
+      readonly geometry: MeasuredGeometry;
+    }
+  | undefined {
   const geometry = context?.measuredScrollFor?.(nodeId)?.commit.geometry;
   const placement = geometry?.placements.find((candidate) => candidate.node === nodeId);
   return geometry && placement ? { placement, geometry } : undefined;
@@ -565,7 +570,10 @@ export function createProfileEditor(
   onProfilesChanged?: (snapshot?: RemoteWorkspaceSnapshot) => void,
   isConnected: () => boolean = () => true,
   getPalette?: () => PresentationPalette | undefined,
-  modelDraftState: ModelDraftState = { unknownDrafts: new Set(), pendingDrafts: new Set() },
+  modelDraftState: ModelDraftState = {
+    unknownDrafts: new Set(),
+    pendingDrafts: new Set(),
+  },
   renderTaskControls?: (columns: number) => TaskControls,
   getSettingsOwner?: () => string,
   deletionLifetime?: {
@@ -803,7 +811,10 @@ export function createProfileEditor(
   let settingsSearchQueryRevision = 0;
   let settingsSearchSelection: string | undefined;
   const settingsSearch = new TextInputController({ maxLength: 128 });
-  const settingsSearchResults = new ListController({ items: [], controlled: true });
+  const settingsSearchResults = new ListController({
+    items: [],
+    controlled: true,
+  });
   type SearchField = ProfileSettingDefinition & {
     readonly value: string;
     readonly source: string;
@@ -839,7 +850,10 @@ export function createProfileEditor(
   const instructionsText = new TextInputController({ multiline: true });
   const appearanceSourceId = new TextInputController();
   const contextThreshold = new TextInputController({ maxLength: 5 });
-  const contextPrompt = new TextInputController({ multiline: true, maxLength: 16384 });
+  const contextPrompt = new TextInputController({
+    multiline: true,
+    maxLength: 16384,
+  });
   const contextSource = new TextInputController({ maxLength: 256 });
   const layoutSelection = new TextInputController();
   let selectedLayout: ContributionRecord | undefined;
@@ -863,7 +877,11 @@ export function createProfileEditor(
     | undefined;
   const pluginOrderInput = new TextInputController({ maxLength: 32768 });
   let pluginOrderPreview:
-    | { profileId: string; order: readonly PluginOrderEntry[]; conflicts: readonly string[] }
+    | {
+        profileId: string;
+        order: readonly PluginOrderEntry[];
+        conflicts: readonly string[];
+      }
     | undefined;
   let skillsUpdates = Promise.resolve();
   let skillsError: string | undefined;
@@ -1620,7 +1638,12 @@ export function createProfileEditor(
       const guard = peer.getProfileEditorState?.(profileId)?.guard;
       if (!guard) throw new Error("Package settings draft guard unavailable");
       resolved = peer.resolveDraft(profileId);
-      pluginSettingsPreview = { profileId, selectionRevision: revision, guard, settings: result };
+      pluginSettingsPreview = {
+        profileId,
+        selectionRevision: revision,
+        guard,
+        settings: result,
+      };
       pluginSettingsInput.setValue(JSON.stringify(result));
       status = apply
         ? "Package settings updated in draft · Save to publish"
@@ -1856,7 +1879,10 @@ export function createProfileEditor(
       const result = await request();
       if (!stillSelected()) return;
       if (result.status === "created" || result.status === "copied") {
-        const next = { id: result.profile.id, label: result.profile.displayName };
+        const next = {
+          id: result.profile.id,
+          label: result.profile.displayName,
+        };
         onProfilesChanged?.();
         let snapshot: RemoteWorkspaceSnapshot | undefined;
         let selectionFailed = false;
@@ -3156,7 +3182,11 @@ export function createProfileEditor(
         <Stack
           direction="row"
           gap={1}
-          style={{ layout: { width: { kind: "cells", value: compactHeader ? 30 : 56 } } }}
+          style={{
+            layout: {
+              width: { kind: "cells", value: compactHeader ? 30 : 56 },
+            },
+          }}
         >
           {previewButton}
           {searchButton}
@@ -3255,6 +3285,22 @@ export function createProfileEditor(
         disabled={saveDisabled}
         {...(shell ? { variant: "primary" as const } : { className: "bg-accent fg-text" })}
         {...compactButtonProps(saveText, true)}
+        {...(shell && palette
+          ? {
+              style: {
+                ...compactButtonProps(saveText, true).style,
+                paint: {
+                  background: palette.coral,
+                  border: palette.coral,
+                  foreground: appearanceTextColor(
+                    palette.actionForeground,
+                    palette.coral,
+                    palette.contrast,
+                  ),
+                },
+              },
+            }
+          : {})}
       >
         {saveText}
       </Button>
@@ -3657,7 +3703,14 @@ export function createProfileEditor(
                 selectCommandId="profile.select"
                 className="bg-raised"
                 style={{
-                  ...(dense ? { layout: { height: { kind: "cells", value: 1 }, padding: 0 } } : {}),
+                  ...(dense
+                    ? {
+                        layout: {
+                          height: { kind: "cells", value: 1 },
+                          padding: 0,
+                        },
+                      }
+                    : {}),
                   ...(palette
                     ? {
                         paint: {
@@ -3730,25 +3783,35 @@ export function createProfileEditor(
                       {compact ? "Export preview" : "Portable export preview"}
                     </Button>
                   ) : null}
-                  {editorCompleted || editorReadbackRequired ? (
-                    <Button
-                      id={profileActionId("profile.editor.open")}
-                      commandId="profile.editor.open"
-                      label="Open profile editor"
-                      disabled={saving || pendingDraftMutations > 0 || !isConnected()}
-                    />
-                  ) : null}
-                  {editorReadbackRequired &&
-                  editorState?.guard &&
-                  editorState.profileId === identity.id ? (
-                    <Button
-                      id={profileActionId("profile.editor.readback")}
-                      commandId="profile.editor.readback"
-                      label="Read back draft"
-                      disabled={saving || pendingDraftMutations > 0 || !isConnected()}
-                    />
-                  ) : null}
                 </Stack>
+                {editorCompleted || editorReadbackRequired ? (
+                  <Stack direction="row" gap={1}>
+                    {editorCompleted || editorReadbackRequired ? (
+                      <Button
+                        id={profileActionId("profile.editor.open")}
+                        commandId="profile.editor.open"
+                        label="Open profile editor"
+                        disabled={saving || pendingDraftMutations > 0 || !isConnected()}
+                        {...compactButtonProps(compact ? "Open editor" : "Open profile editor")}
+                      >
+                        {compact ? "Open editor" : "Open profile editor"}
+                      </Button>
+                    ) : null}
+                    {editorReadbackRequired &&
+                    editorState?.guard &&
+                    editorState.profileId === identity.id ? (
+                      <Button
+                        id={profileActionId("profile.editor.readback")}
+                        commandId="profile.editor.readback"
+                        label="Read back draft"
+                        disabled={saving || pendingDraftMutations > 0 || !isConnected()}
+                        {...compactButtonProps(compact ? "Read back" : "Read back draft")}
+                      >
+                        {compact ? "Read back" : "Read back draft"}
+                      </Button>
+                    ) : null}
+                  </Stack>
+                ) : null}
               </>
             ) : null}
             {shell ? null : (
@@ -3916,7 +3979,11 @@ export function createProfileEditor(
                 offsetRow={contextScrollRow}
                 scrollCommandId="profile.settings.context.scroll"
                 bindings={[contextScrollBinding]}
-                style={{ layout: { height: { kind: "cells", value: Math.max(5, rows - 16) } } }}
+                style={{
+                  layout: {
+                    height: { kind: "cells", value: Math.max(5, rows - 16) },
+                  },
+                }}
               >
                 <Stack direction="column" gap={0}>
                   <Text text="Context · changes are drafts used by this client's next message; Save ALL shares them" />
@@ -4173,7 +4240,10 @@ export function createProfileEditor(
                             placeholder="Saved profile ID"
                             style={{
                               layout: {
-                                width: { kind: "cells", value: appearanceSourceInputWidth },
+                                width: {
+                                  kind: "cells",
+                                  value: appearanceSourceInputWidth,
+                                },
                                 ...compactInputStyle?.layout,
                               },
                             }}
@@ -4188,7 +4258,9 @@ export function createProfileEditor(
                             id={profileActionId("profile.appearance.follow")}
                             disabled={!canChooseAppearanceSource}
                             className="bg-raised"
-                            style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                            style={{
+                              layout: { width: { kind: "cells", value: 8 } },
+                            }}
                           >
                             Set
                           </Button>
@@ -4267,9 +4339,9 @@ export function createProfileEditor(
                     (!compact || compactAppearanceEditor) ? (
                       <>
                         <Text
-                          className="fg-accent bold"
-                          text={shell ? "Custom accent color" : "Optional appearance"}
-                          tone="accent"
+                          className={shell ? "fg-muted bold" : "fg-accent bold"}
+                          text={shell ? "Advanced · custom color override" : "Optional appearance"}
+                          tone={shell ? "muted" : "accent"}
                         />
                         {/* Presets are color choices, so the compact Modes tab keeps its switches on screen. */}
                         {!shell && (!compactAppearanceEditor || optionalAppearanceTab === "colors")
@@ -4541,7 +4613,10 @@ export function createProfileEditor(
                         placeholder="Saved profile ID"
                         style={{
                           layout: {
-                            width: { kind: "cells", value: appearanceSourceInputWidth },
+                            width: {
+                              kind: "cells",
+                              value: appearanceSourceInputWidth,
+                            },
                             ...compactInputStyle?.layout,
                           },
                         }}
@@ -4746,7 +4821,10 @@ export function createProfileEditor(
                         placeholder="Saved profile ID"
                         style={{
                           layout: {
-                            width: { kind: "cells", value: appearanceSourceInputWidth },
+                            width: {
+                              kind: "cells",
+                              value: appearanceSourceInputWidth,
+                            },
                             ...compactInputStyle?.layout,
                           },
                         }}
@@ -4761,7 +4839,9 @@ export function createProfileEditor(
                         id={profileActionId("profile.pluginConfiguration.follow")}
                         disabled={!canChoosePluginConfigurationSource}
                         className="bg-raised"
-                        style={{ layout: { width: { kind: "cells", value: 8 } } }}
+                        style={{
+                          layout: { width: { kind: "cells", value: 8 } },
+                        }}
                       >
                         Set
                       </Button>
@@ -4992,7 +5072,13 @@ export function createProfileEditor(
                       direction="row"
                       gap={1}
                       {...(compact
-                        ? { style: { layout: { height: { kind: "cells" as const, value: 1 } } } }
+                        ? {
+                            style: {
+                              layout: {
+                                height: { kind: "cells" as const, value: 1 },
+                              },
+                            },
+                          }
                         : {})}
                     >
                       <Text className="fg-muted" text="Follow ID:" tone="muted" />
@@ -5004,7 +5090,10 @@ export function createProfileEditor(
                         placeholder="Saved profile ID"
                         style={{
                           layout: {
-                            width: { kind: "cells", value: appearanceSourceInputWidth },
+                            width: {
+                              kind: "cells",
+                              value: appearanceSourceInputWidth,
+                            },
                             ...compactInputStyle?.layout,
                           },
                         }}
@@ -5152,7 +5241,9 @@ export function createProfileEditor(
                     createActionBinding({
                       commandId: "profile.sidebar.navigate",
                       title: `Select ${row.definition.title}`,
-                      keyboardRoutes: ["ArrowUp", "ArrowDown"].map((key) => ({ keys: [key] })),
+                      keyboardRoutes: ["ArrowUp", "ArrowDown"].map((key) => ({
+                        keys: [key],
+                      })),
                       pointerRoutes: [{ gesture: "activate", button: "primary" }],
                     }),
                     createActionBinding({
@@ -5361,7 +5452,12 @@ export function createProfileEditor(
                   columns={Math.max(1, columns - 4)}
                   wrap
                   gap={0}
-                  blocks={[{ kind: "paragraph", text: profileTransferWarningText(warning) }]}
+                  blocks={[
+                    {
+                      kind: "paragraph",
+                      text: profileTransferWarningText(warning),
+                    },
+                  ]}
                 />
               ))}
               <Button
@@ -5794,7 +5890,9 @@ export function createProfileEditor(
           id={settingsControlIds.back}
           label="Back to settings"
           commandId={backCommandId}
-          style={{ layout: { height: { kind: "cells", value: 1 }, padding: 0 } }}
+          style={{
+            layout: { height: { kind: "cells", value: 1 }, padding: 0 },
+          }}
         >
           Back to settings
         </Button>
@@ -6262,11 +6360,17 @@ export function createProfileEditor(
                       : {
                           updates:
                             action === "threshold"
-                              ? { warningThreshold: Number(contextThreshold.snapshot.value) }
+                              ? {
+                                  warningThreshold: Number(contextThreshold.snapshot.value),
+                                }
                               : action === "prompt"
-                                ? { summaryPrompt: contextPrompt.snapshot.value }
+                                ? {
+                                    summaryPrompt: contextPrompt.snapshot.value,
+                                  }
                                 : action === "compaction"
-                                  ? { compaction: current.compaction === "auto" ? "ask" : "auto" }
+                                  ? {
+                                      compaction: current.compaction === "auto" ? "ask" : "auto",
+                                    }
                                   : action === "boundary"
                                     ? {
                                         boundary:
@@ -6479,7 +6583,9 @@ export function createProfileEditor(
     "profile.search.close": closeSettingsSearch,
     "profile.search.navigate": (context) => {
       if (!context || !settingsSearchOpen) return;
-      dispatchControllerAction(settingsSearchResults, context, { commandId: "selection.scroll" });
+      dispatchControllerAction(settingsSearchResults, context, {
+        commandId: "selection.scroll",
+      });
       refresh();
     },
     "profile.search.show": () => {
@@ -7494,7 +7600,11 @@ export function createProfileEditor(
     async toggleAppearanceSpacing(): Promise<void> {
       const current = optionalAppearanceSettings(resolved).spacing ?? "comfortable";
       await updateOptionalAppearance(
-        { updates: { spacing: current === "compact" ? "comfortable" : "compact" } },
+        {
+          updates: {
+            spacing: current === "compact" ? "comfortable" : "compact",
+          },
+        },
         "Temporary preview · Save to publish",
       );
     },

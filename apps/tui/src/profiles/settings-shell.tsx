@@ -93,7 +93,9 @@ export function SettingsShell({
           direction="column"
           gap={1}
           label="settings sections"
-          style={{ layout: { width: { kind: "cells", value: NAV_WIDTH }, padding: 1 } }}
+          style={{
+            layout: { width: { kind: "cells", value: NAV_WIDTH }, padding: 1 },
+          }}
         >
           {SETTINGS_SECTIONS.map((section) => {
             const item = nav.find((candidate) => candidate.id === section.id);
@@ -138,7 +140,9 @@ export function SettingsShell({
           className="col"
           direction="column"
           gap={1}
-          style={{ layout: { width: { kind: "fraction", weight: 1 }, padding: 1 } }}
+          style={{
+            layout: { width: { kind: "fraction", weight: 1 }, padding: 1 },
+          }}
         >
           {children}
         </Stack>
@@ -294,6 +298,9 @@ export function SegmentedField({
           <Button
             key={option.text}
             className={`rounded-md border ${option.selected ? "border-focus bg-raised" : "border-border"}`}
+            style={{
+              layout: { height: { kind: "cells", value: 3 }, padding: 0 },
+            }}
             disabled={disabled}
             label={option.label}
             semantics={{

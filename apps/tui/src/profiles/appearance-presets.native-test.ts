@@ -103,7 +103,10 @@ function createProfileLoadReadiness(peer: RemoteProfilePeerWithTransfer) {
   const failures = new Map<string, unknown>();
   const waiters = new Map<
     string,
-    Array<{ readonly resolve: () => void; readonly reject: (cause: unknown) => void }>
+    Array<{
+      readonly resolve: () => void;
+      readonly reject: (cause: unknown) => void;
+    }>
   >();
 
   function markLoaded(profileId: string): void {
@@ -236,7 +239,10 @@ void test(
       },
       holdInitialProfileOpen = false,
     ): Promise<void> {
-      application = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+      application = await startPrivateRuntimeApplication({
+        stateDirectory,
+        workspaceDirectory,
+      });
       const rawConnection = await connectPrivateLocalService({
         socketPath: application.socketPath,
         credentialPath: application.credentialPaths.user,
@@ -255,7 +261,9 @@ void test(
         sourceProfileId = source.profile.id;
         await peer.setAppearanceTheme(sourceProfileId, "dark");
         await peer.setAppearanceSettings(sourceProfileId, {
-          updates: { colors: { canvas: "#111111", surface: "#222222", muted: "#b8b8b8" } },
+          updates: {
+            colors: { canvas: "#111111", surface: "#222222", muted: "#b8b8b8" },
+          },
         });
         assert.equal((await peer.saveDraft(sourceProfileId)).status, "saved");
 
@@ -387,7 +395,7 @@ void test(
 
     try {
       step = "open Full and select a child inheriting a saved dark palette";
-      await start("full", { columns: 100, rows: 32 });
+      await start("full", { columns: 99, rows: 32 });
       if (
         !renderer ||
         !peer ||
@@ -411,7 +419,9 @@ void test(
 
       step = "hold a real preset settings response while the workspace switches profiles";
       fullBarrier.holdNext("client.profile.appearance.settings.set", childProfileId);
-      const paperButton = renderer.screen.getByRole("button", { name: "Preview Paper palette" });
+      const paperButton = renderer.screen.getByRole("button", {
+        name: "Preview Paper palette",
+      });
       const paperPreview = renderer.user.clickTarget(paperButton);
       await fullBarrier.waitUntilHeld();
       const switched = await peer.selectProfile(defaultProfileId);
@@ -531,7 +541,9 @@ void test(
 
       fullBarrier.holdNext("client.profile.save", childProfileId);
       const save = renderer.user.clickTarget(
-        renderer.screen.getByRole("button", { name: "Save ALL profile changes" }),
+        renderer.screen.getByRole("button", {
+          name: "Save ALL profile changes",
+        }),
       );
       await fullBarrier.waitUntilHeld();
       fullBarrier.release();
@@ -594,7 +606,9 @@ void test(
 
       await clickButton("Edit optional appearance", "profile.appearance.optional.toggle");
       await clickButton("Optional appearance modes", "profile.appearance.optional.modes");
-      const asciiSwitch = renderer.screen.getByRole("switch", { name: "ASCII text" });
+      const asciiSwitch = renderer.screen.getByRole("switch", {
+        name: "ASCII text",
+      });
       const asciiToggle = await renderer.user.clickTarget(asciiSwitch);
       assert.ok(asciiToggle.ok);
       assert.equal(

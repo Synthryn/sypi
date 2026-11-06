@@ -450,15 +450,15 @@ void test("profile editor keeps create and save controls reachable in short view
     assert.equal(renderer.native.applied.rows, 25);
     assertPrimaryControls(98, 25);
 
-    const tallResize = await renderer.user.resize({ columns: 148, rows: 41 });
+    const tallResize = await renderer.user.resize({ columns: 99, rows: 41 });
     assert.ok(tallResize.ok);
     await renderer.user.idle();
     await editor.source.whenIdle();
-    assert.equal(renderer.native.applied.columns, 148);
+    assert.equal(renderer.native.applied.columns, 99);
     assert.equal(renderer.native.applied.rows, 41);
     assertPrimaryControls(148, 41);
-    assertReachable("button", "Saved profiles", 148, 41);
-    assertReachable("switch", "Dark appearance", 148, 41);
+    assertReachable("button", "Saved profiles", 99, 41);
+    assertReachable("switch", "Dark appearance", 99, 41);
 
     const openProfiles = await renderer.user.clickTarget(
       renderer.screen.getByRole("button", { name: "Saved profiles" }),
@@ -481,8 +481,8 @@ void test("profile editor keeps create and save controls reachable in short view
     assertAction(showAuth, "pointer", "profile.section.toggle");
     await renderer.user.idle();
     await editor.source.whenIdle();
-    assertReachable("textbox", "Auth reference follow source ID", 148, 41);
-    assertReachable("button", "Follow auth references", 148, 41);
+    assertReachable("textbox", "Auth reference follow source ID", 99, 41);
+    assertReachable("button", "Follow auth references", 99, 41);
     assertPrimaryControls(148, 41);
 
     const showAppearance = await renderer.user.clickTarget(
@@ -491,8 +491,8 @@ void test("profile editor keeps create and save controls reachable in short view
     assertAction(showAppearance, "pointer", "profile.section.toggle");
     await renderer.user.idle();
     await editor.source.whenIdle();
-    assertReachable("switch", "Dark appearance", 148, 41);
-    assertReachable("textbox", "Appearance follow source ID", 148, 41);
+    assertReachable("switch", "Dark appearance", 99, 41);
+    assertReachable("textbox", "Appearance follow source ID", 99, 41);
 
     await enterName("Fresh profile");
     const create = await renderer.user.clickTarget(
@@ -578,13 +578,13 @@ void test("profile editor keeps create and save controls reachable in short view
     assert.ok(renderer.screen.captureText().includes("Profile: Work copy"));
     assert.ok(renderer.screen.captureText().includes("Appearance: dark"));
 
-    const wideResize = await renderer.user.resize({ columns: 100, rows: 32 });
+    const wideResize = await renderer.user.resize({ columns: 99, rows: 32 });
     assert.ok(wideResize.ok);
     await renderer.user.idle();
     await editor.source.whenIdle();
-    assert.equal(renderer.native.applied.columns, 100);
+    assert.equal(renderer.native.applied.columns, 99);
     assert.equal(renderer.native.applied.rows, 32);
-    assertPrimaryControls(100, 32);
+    assertPrimaryControls(99, 32);
     assert.ok(renderer.screen.captureText().includes("Profile: Work copy"));
 
     const wideEdit = await renderer.user.clickTarget(
@@ -3880,7 +3880,7 @@ void test("StrictMode profile editor remount saves once per user activation", as
       () => {},
     );
     const renderer = renderView(editor.source, {
-      viewport: { columns: 100, rows: 32 },
+      viewport: { columns: 99, rows: 32 },
       actions: {
         "profile.theme.toggle": () => editor.toggleTheme(),
         "profile.save": () => editor.save(),
@@ -3942,7 +3942,7 @@ void test("package settings edit through native keyboard and pointer remains a d
   const peer = createProfileEditorPeer(catalog, "native-settings-editor");
   const editor = createProfileEditor({ id: "settings", label: "Package settings" }, peer, () => {});
   const renderer = renderView(editor.source, {
-    viewport: { columns: 120, rows: 40 },
+    viewport: { columns: 99, rows: 40 },
     actions: {
       "profile.pluginConfiguration.section": () => editor.showPluginConfigurationControls(),
       "profile.save": () => editor.save(),

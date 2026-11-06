@@ -42,7 +42,9 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
   const service = await recordedServiceFixture(`global-settings-${mode}`, "client.runtime.open");
   const initial = await service.peer.openWorkspace();
   const profileId = initial.runtime.profile.id;
-  await service.peer.setContextSettings(profileId, { updates: { warningThreshold: 83 } });
+  await service.peer.setContextSettings(profileId, {
+    updates: { warningThreshold: 83 },
+  });
   await service.peer.openProfileEditor(profileId);
   const before = JSON.stringify(service.peer.resolveDraft(profileId));
   const savedRevision = service.peer.getProfileEditorState(profileId)?.savedRevision;
@@ -103,7 +105,10 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
   }
   /** Full has Session and Profiles buttons in its top bar; Minimal reaches them through the palette. */
   async function navigate(name: "Session" | "Profiles") {
-    if (mode === "full") return journey.click("button", name);
+    if (mode === "full") {
+      await journey.click("button", name);
+      return;
+    }
     await openPalette();
     await journey.click("textbox", "Scoped search");
     assert.ok((await renderer.user.fill(`@commands ${name}`)).ok);
@@ -115,7 +120,9 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
     await journey.click("textbox", "Scoped search");
     assert.ok((await renderer.user.fill("@settings Context warning threshold")).ok);
     await journey.idle();
-    const field = renderer.screen.getByRole("listitem", { name: "Context warning threshold" });
+    const field = renderer.screen.getByRole("listitem", {
+      name: "Context warning threshold",
+    });
     if (keyboard) {
       assert.ok(field.nodeId);
       for (let step = 0; step < 20 && renderer.screen.queryFocused() !== field.nodeId; step++) {
@@ -132,8 +139,9 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
       workspace,
       renderer,
       () =>
-        !!renderer.screen.queryByRole("dialog", { name: "Search profile settings" }) &&
-        renderer.screen.captureText().includes(`Context warning threshold: ${value}`),
+        !!renderer.screen.queryByRole("dialog", {
+          name: "Search profile settings",
+        }) && renderer.screen.captureText().includes(`Context warning threshold: ${value}`),
       "owned current-profile field inspection",
     );
     assert.match(renderer.screen.captureText(), /Show section scrolls to the field/u);
@@ -221,7 +229,9 @@ void test(
             f.workspace,
             f.renderer,
             () =>
-              !!f.renderer.screen.queryByRole("textbox", { name: "Profile name" })?.node?.bounds,
+              !!f.renderer.screen.queryByRole("textbox", {
+                name: "Profile name",
+              })?.node?.bounds,
             "explicit profile navigation while lookup waits",
           );
         } else {
@@ -256,7 +266,9 @@ void test(
         if (activated.status === "failed") throw activated.reason;
         await f.journey.idle();
         assert.equal(
-          f.renderer.screen.queryByRole("dialog", { name: "Search profile settings" }),
+          f.renderer.screen.queryByRole("dialog", {
+            name: "Search profile settings",
+          }),
           null,
         );
         if (replacement === "navigation") await f.navigate("Session");
