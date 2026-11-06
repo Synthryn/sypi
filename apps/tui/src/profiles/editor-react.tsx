@@ -2023,10 +2023,16 @@ export function createProfileEditor(
       canSearchSettings()
     ) {
       // Consume a user navigation only after the host has adopted this presentation.
-      settingsSearchGeneration++;
-      settingsSearch.setValue(inspection.field.label);
+      const generation = ++settingsSearchGeneration;
       settingsSearchSelection = inspection.field.id;
       settingsSearchOpen = true;
+      // The controller notifies the workspace, which React forbids while this view renders.
+      queueMicrotask(() => {
+        if (disposed || !settingsSearchOpen || settingsSearchGeneration !== generation) return;
+        settingsSearch.setValue(inspection.field.label);
+        settingsSearchSelection = inspection.field.id;
+        refresh();
+      });
     }
     reconcileProfileOrigins();
     settingsColumns = context.viewport.columns;

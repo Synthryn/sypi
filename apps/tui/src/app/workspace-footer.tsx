@@ -96,6 +96,14 @@ export function footerHeight(view: WorkspaceFooterLayout): number {
   return 1 + notices + footerRows(view).length;
 }
 
+// The selection glyph degrades to ">" on ASCII terminals through the style environment.
+const label = (text: string, selected: boolean) => (
+  <>
+    {selected ? <Text text="▸" glyph="selection" /> : null}
+    <Text text={text} />
+  </>
+);
+
 /** The Full workspace's status footer: Context, Usage, secondary destinations, Stop and notices. */
 export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactElement {
   const { palette } = view;
@@ -119,8 +127,6 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
       },
     },
   });
-  const marker = ascii ? ">" : "▸";
-  const label = (text: string, selected: boolean) => (selected ? `${marker}${text}` : text);
   const nodes: Record<FooterKey, ReactElement | null> = {
     destination: (
       <Text

@@ -22,6 +22,7 @@ import {
   dispatchRefused,
   mountedAction,
   renderNodeSpied,
+  type HandlerWrap,
   type SpiedRender,
 } from "../../../../tests/helpers/action-spy.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
@@ -136,6 +137,24 @@ function fixture(
   }[] = [];
   const stops: unknown[][] = [];
   const effects: string[] = [];
+  const emptyRailListing = { sessions: [], nextCursor: null, truncated: false };
+  let inLibraryRead = false;
+  const libraryReads = new Set(["library.refresh", "library.next", "library.previous"]);
+  const detach = detached("library.refresh", "library.next", "library.previous", "library.preview");
+  const wrap: HandlerWrap = (commandId, handler) =>
+    detach(
+      commandId,
+      libraryReads.has(baseCommandId(commandId) ?? commandId)
+        ? (context) => {
+            inLibraryRead = true;
+            try {
+              return handler(context);
+            } finally {
+              inLibraryRead = false;
+            }
+          }
+        : handler,
+    );
   const workspace = createClientWorkspace({
     initialSnapshot: initial.snapshot,
     initialSnapshotFrame: initial.frame,
@@ -149,16 +168,14 @@ function fixture(
       ...(paging
         ? {
             pageSessionCatalog: (_query: SessionCatalogQuery, cursor?: string) =>
-              // The Full session rail pages the catalog on mount and after the library closes;
-              // only the library's own reads belong to the test's request queue.
-              new Promise<RemoteRecordedSessionPage>((resolve) =>
-                new Error().stack?.includes("readSessionRail")
-                  ? resolve({
-                      sessions: [],
-                      nextCursor: null,
-                      truncated: false,
-                    })
-                  : requests.push({ cursor, resolve }),
+              // The session rail and the library send the same default query, so the dispatching
+              // command is the distinction: reads made by Refresh, Next or Previous are the test's
+              // request queue; the rail's own reads (mount, after a close) get an empty catalogue.
+              (inLibraryRead
+                ? new Promise<RemoteRecordedSessionPage>((resolve) =>
+                    requests.push({ cursor, resolve }),
+                  )
+                : Promise.resolve<RemoteRecordedSessionPage>(emptyRailListing)
               ).then(sessionCatalogFixture),
           }
         : {}),
@@ -195,7 +212,7 @@ function fixture(
         actions: workspace.actions,
         keymap: workspace.keymap,
       },
-      detached("library.refresh", "library.next", "library.previous", "library.preview"),
+      wrap,
     );
   } catch (cause) {
     workspace.dispose();

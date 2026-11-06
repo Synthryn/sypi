@@ -1,5 +1,5 @@
 /** @jsxImportSource @sytui/react */
-import type { ReactNode } from "react";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { Button, Input, List, RichText, Stack, Text } from "@sytui/react";
 import { createReactView, type ReactView } from "../presentation/react-bridge.tsx";
 import type { UIActionContext } from "sytui";
@@ -796,9 +796,9 @@ export function createRecordedSessionLibrary(
                 style={rowStyle}
               >{`Order: ${query.order}`}</Button>
             );
-            const row = (...buttons: ReactNode[]) => (
+            const row = (...buttons: ReactElement[]) => (
               <Stack direction="row" gap={1} style={rowStyle}>
-                {buttons}
+                {buttons.map((button) => cloneElement(button, { key: button.props.commandId }))}
               </Stack>
             );
             if (queryRows === 1)

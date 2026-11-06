@@ -332,6 +332,7 @@ function createFixture(
       {
         viewport: { columns: 140, rows: 56 },
         actions: workspace.actions,
+        keymap: workspace.keymap,
       },
       wrap,
     );
@@ -383,10 +384,28 @@ function createFixture(
     )
       assertCompactControls(renderer);
   }
+  /** Full has a Search button; Minimal opens the same palette through its Ctrl+P binding. */
+  async function openPalette(keyboard: boolean) {
+    if (mode === "full") {
+      assert.match(renderer.screen.captureText(), /\bSearch\b/u);
+      if (keyboard) await enter("button", "Search");
+      else await click("button", "Search");
+    } else {
+      assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+      await idle();
+    }
+  }
+  /** Full has Session and Profiles buttons in its top bar; Minimal reaches them through the palette. */
+  async function navigate(name: "Session" | "Profiles") {
+    if (mode === "full") return click("button", name);
+    await openPalette(false);
+    await click("textbox", "Scoped search");
+    assert.ok((await renderer.user.fill(`@commands ${name}`)).ok);
+    await idle();
+    await click("listitem", name);
+  }
   async function open(keyboard = false) {
-    assert.match(renderer.screen.captureText(), mode === "minimal" ? /\bMenu\b/u : /\bSearch\b/u);
-    if (keyboard) await enter("button", "Search");
-    else await click("button", "Search");
+    await openPalette(keyboard);
     if (keyboard) await focus("textbox", "Scoped search");
     else await click("textbox", "Scoped search");
     assert.ok((await renderer.user.fill("@commands MCP preferences")).ok);
@@ -421,6 +440,11 @@ function createFixture(
     return () => action(input);
   }
   function assertInvokerFocus(): void {
+    if (mode === "minimal") {
+      // Minimal has no Search button to return to: the palette's keybinding has no opener node.
+      assert.equal(renderer.screen.queryByRole("textbox", { name: "Scoped search" }), null);
+      return;
+    }
     const invoker = renderer.screen.getByRole("button", { name: "Search" });
     assert.ok(invoker.nodeId);
     renderer.screen.assertFocus(invoker.nodeId);
@@ -441,6 +465,7 @@ function createFixture(
     focus,
     enter,
     open,
+    navigate,
     origin,
     retain,
     assertInvokerFocus,
@@ -493,11 +518,11 @@ void test("workspace MCP preferences preserve active work without activating ser
       await current.click("textbox", "Message input");
       assert.ok((await renderer.user.fill("unsent MCP draft")).ok);
       assert.ok((await renderer.user.keyboard({ key: "Home", modifiers: ["shift"] })).ok);
-      await current.click("button", "Profiles");
+      await current.navigate("Profiles");
       await current.click("switch", "Dark appearance");
       const draft = current.catalog.resolve("mcp-host", "work");
       assert.equal(draft.sections.appearance.values["theme"], "dark");
-      await current.click("button", "Session");
+      await current.navigate("Session");
       const beforeOpen = current.rpc.length;
       // Opening may refresh the workspace's prompt-command mappings (one background read per
       // reset) but never loads the editor, writes, connects or activates a server.
@@ -594,9 +619,14 @@ void test("workspace MCP preferences preserve active work without activating ser
         "the original composer selection must survive modal and profile views",
       );
       assert.match(renderer.screen.captureText(), /Admitted MCP task continued/u);
-      await current.click("button", "Earlier entries");
+      // Minimal fits the whole short transcript, so its paging buttons are disabled.
+      const page = async (name: string) => {
+        if (!renderer.screen.getByRole("button", { name }).node?.state.disabled)
+          await current.click("button", name);
+      };
+      await page("Earlier entries");
       assert.match(renderer.screen.captureText(), /Retained MCP transcript/u);
-      await current.click("button", "Follow live tail");
+      await page("Follow live tail");
       assert.match(renderer.screen.captureText(), /Admitted MCP task continued/u);
       assert.equal(
         renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
