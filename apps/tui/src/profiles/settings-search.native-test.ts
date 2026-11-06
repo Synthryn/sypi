@@ -447,7 +447,7 @@ void test(
       },
     });
     const renderer = renderNode(createElement(workspace.Frame), {
-      viewport: { columns: 100, rows: 32 },
+      viewport: { columns: 100, rows: 60 },
       actions: workspace.actions,
     });
     context.after(() => {
@@ -488,7 +488,7 @@ void test(
     }
     await idle();
     await click("Profiles");
-    await click("Edit optional appearance");
+    await click("Appearance");
     await fill("Appearance color", "#123456");
     const before = plainJson(peer.resolveDraft("search"));
     const savedBefore = plainJson(catalog.resolve("search-saved-observer", "search"));

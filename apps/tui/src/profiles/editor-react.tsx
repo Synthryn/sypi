@@ -3646,11 +3646,26 @@ export function createProfileEditor(
     );
     const layoutShell = shellLayoutReady ? (
       <>
-        <LayoutCards left={railCard("left")} right={railCard("right")} columns={columns} />
+        <LayoutCards
+          left={railCard("left")}
+          right={railCard("right")}
+          columns={columns}
+          inert={railsOpen && sidebarOpen}
+        />
         {registeredLayoutControls}
       </>
     ) : (
-      <Text text="Layout unavailable" />
+      <>
+        <Text text="Layout unavailable" />
+        {shellLayout?.profileId === identity.id ? (
+          <Button
+            id={profileActionId("profile.sidebar.open")}
+            commandId="profile.sidebar.open"
+            label="Sidebar layout"
+            disabled={!canWrite || saving || closePromptOpen || deletePromptOpen}
+          />
+        ) : null}
+      </>
     );
     const shellIntro = {
       general: ["General", "Profile name and instructions."],

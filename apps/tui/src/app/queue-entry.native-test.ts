@@ -524,19 +524,28 @@ void test("short narrow queue preserves the composer and scrolls to queued contr
         f.renderer.screen.captureText(),
       );
       assert.match(f.renderer.screen.captureText(), /Queue transcript retained/u);
-      if (/Expand queue/u.test(f.renderer.screen.captureText())) {
+      const focusRegion = async () => {
+        const region = f.renderer.screen.getByRole("region", { name: "queue items" });
+        for (
+          let tabs = 0;
+          tabs < 32 && f.renderer.screen.queryFocused() !== region.nodeId;
+          tabs++
+        ) {
+          assert.ok((await f.renderer.user.keyboard({ key: "Tab" })).ok);
+          await f.renderer.user.idle();
+        }
+        assert.equal(f.renderer.screen.queryFocused(), region.nodeId);
+        assert.ok((await f.renderer.user.keyboard({ key: "End" })).ok);
+        await f.renderer.user.idle();
+      };
+      await focusRegion();
+      // A collapsed queue shows its Expand control only once scrolled into view.
+      if (f.renderer.screen.queryByRole("button", { name: "Expand queue" })) {
         assert.doesNotMatch(f.renderer.screen.captureText(), /Remove 12/u);
         await f.click("Expand queue");
         await f.renderer.user.idle();
+        await focusRegion();
       }
-      const region = f.renderer.screen.getByRole("region", { name: "queue items" });
-      for (let tabs = 0; tabs < 32 && f.renderer.screen.queryFocused() !== region.nodeId; tabs++) {
-        assert.ok((await f.renderer.user.keyboard({ key: "Tab" })).ok);
-        await f.renderer.user.idle();
-      }
-      assert.equal(f.renderer.screen.queryFocused(), region.nodeId);
-      assert.ok((await f.renderer.user.keyboard({ key: "End" })).ok);
-      await f.renderer.user.idle();
       assert.match(f.renderer.screen.captureText(), /Remove 12/u);
       await f.click("Remove 12");
       await f.renderer.user.idle();

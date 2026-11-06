@@ -134,11 +134,14 @@ async function collectFailure(failures: unknown[], cleanup: () => unknown): Prom
 function paintedControl(
   renderer: ReturnType<typeof testRender>,
   name: string,
+  // Compact controls paint a shorter label than their accessible name.
   paintedText = name === "MCP preferences"
     ? "MCP"
     : name === "Save ALL profile changes"
       ? "Save ALL"
-      : name,
+      : name === "Open profile editor"
+        ? "Open editor"
+        : name,
 ): void {
   const bounds = renderer.screen.getByRole("button", { name }).node?.bounds;
   const frame = renderer.frame;
@@ -1162,5 +1165,9 @@ void test("profile editor action origins reject replaced owner and delete prompt
     await collectFailure(failures, () => application?.close());
     await collectFailure(failures, () => rmSync(root, { recursive: true, force: true }));
   }
-  if (failures.length) throw new AggregateError(failures, "Profile origins and cleanup failures");
+  if (failures.length)
+    throw new AggregateError(
+      failures,
+      `Profile origins and cleanup failures: ${failures.map(String).join("; ")}`,
+    );
 });

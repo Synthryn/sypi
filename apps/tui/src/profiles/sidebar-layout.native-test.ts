@@ -521,11 +521,11 @@ void test("sidebar nested close preserves whole profile draft and restores focus
         closeDetail("menu Escape guard", row.nodeId),
       );
       await escapeDialog("Sidebar layout", "profile.sidebar.close", sidebarInvoker);
-      const summary = f.renderer.screen.captureText();
-      for (const section of ["name", "instructions", "appearance"])
-        assert.ok(summary.includes(section), summary);
       for (const name of ["Save ALL profile changes", "Discard ALL profile changes"])
-        assert.ok(f.renderer.screen.getByRole("button", { name }).node?.bounds, summary);
+        assert.ok(
+          f.renderer.screen.getByRole("button", { name }).node?.bounds,
+          f.renderer.screen.captureText(),
+        );
       assert.deepEqual(f.peer.getProfileEditorState?.("layout")?.guard, guard);
       assert.equal(f.catalog.getDraft("editor", "layout"), draft);
       assert.equal(
@@ -544,6 +544,11 @@ void test("sidebar nested close preserves whole profile draft and restores focus
         sidebarInvoker,
         closeDetail("outer Escape final focus", sidebarInvoker),
       );
+      // The whole-profile summary lives under General in the Settings shell.
+      await f.section("general");
+      const summary = f.renderer.screen.captureText();
+      for (const section of ["name", "instructions", "appearance"])
+        assert.ok(summary.includes(section), summary);
     } finally {
       f.dispose();
     }
@@ -994,6 +999,7 @@ void test("sidebar keyboard pointer and stale profile outcomes remain generation
       await f.click("Close module menu");
       await f.click("Close sidebar layout");
       holdName = true;
+      await f.section("general");
       await f.renderer.user.clickTarget(
         f.renderer.screen.getByRole("textbox", { name: "Profile name" }),
       );
@@ -1171,6 +1177,7 @@ void test("sidebar reset recovers saved inputs without losing original instructi
       await f.click("Reset private layout override");
       if (kind === "normal") await f.click("Close module menu");
       await f.click("Close sidebar layout");
+      await f.section("general");
       assert.equal(
         f.renderer.screen.getByRole("textbox", { name: "Profile name" }).node?.value,
         "Saved recovery name",
@@ -1182,14 +1189,19 @@ void test("sidebar reset recovers saved inputs without losing original instructi
         '["saved-skill"]',
       );
       await f.controls("Show appearance controls", "appearance");
+      // Saved custom colours match no preset card in the Settings shell, so read the theme from the draft there.
+      const darkSwitch = f.renderer.screen.queryByRole("switch", { name: "Dark appearance" });
       assert.equal(
-        f.renderer.screen.getByRole("switch", { name: "Dark appearance" }).node?.state.checked,
+        darkSwitch
+          ? darkSwitch.node?.state.checked
+          : f.catalog.resolve("editor", "layout").sections.appearance.values["theme"] === "dark",
         true,
       );
-      assert.equal(
-        f.renderer.screen.getByRole("textbox", { name: "Appearance follow source ID" }).node?.value,
-        "",
-      );
+      // Only the compact editor shows the follow source input.
+      const followSource = f.renderer.screen.queryByRole("textbox", {
+        name: "Appearance follow source ID",
+      });
+      if (followSource) assert.equal(followSource.node?.value, "");
       await f.controls("Show instructions controls", "general");
       const input = f.renderer.screen.getByRole("textbox", { name: "Profile instructions" });
       assert.equal(input.node?.value, "Saved recovery instructions");

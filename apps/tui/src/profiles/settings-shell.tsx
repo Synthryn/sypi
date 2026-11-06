@@ -297,7 +297,30 @@ const SWITCH_WIDTH = {
   layout: { width: { kind: "cells", value: 24 } },
 } as const;
 
-function SidebarCard({ card, columns }: { readonly card: RailCard; readonly columns: number }) {
+function SidebarCard({
+  card,
+  columns,
+  inert,
+}: {
+  readonly card: RailCard;
+  readonly columns: number;
+  readonly inert: boolean;
+}) {
+  if (inert) {
+    // A modal dialog owns the controls; the card behind it keeps only its read-only summary.
+    return (
+      <Stack
+        className="col rounded-md border border-border"
+        direction="column"
+        gap={0}
+        style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
+      >
+        <Text className="fg-focus bold" text={card.title} />
+        <Text className="fg-muted" text={card.description} />
+        <Text text={`Width (cols)  ${card.width}`} />
+      </Stack>
+    );
+  }
   return (
     <Stack
       className="col rounded-md border border-border"
@@ -367,14 +390,16 @@ export function LayoutCards({
   left,
   right,
   columns,
+  inert = false,
 }: {
   readonly left: RailCard;
   readonly right: RailCard;
   readonly columns: number;
+  readonly inert?: boolean;
 }) {
   return (
     <Stack className="row" direction="row" gap={1} label="layout">
-      <SidebarCard card={left} columns={columns} />
+      <SidebarCard card={left} columns={columns} inert={inert} />
       <Stack className="row" direction="row" gap={0} label="layout preview">
         {side(left, "Left sidebar")}
         <Stack
@@ -388,7 +413,7 @@ export function LayoutCards({
         </Stack>
         {side(right, "Right sidebar")}
       </Stack>
-      <SidebarCard card={right} columns={columns} />
+      <SidebarCard card={right} columns={columns} inert={inert} />
     </Stack>
   );
 }
