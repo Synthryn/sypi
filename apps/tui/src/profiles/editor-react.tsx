@@ -323,6 +323,16 @@ function themeValue(profile: ResolvedProfile | null): string {
   return typeof value === "string" ? value : "unavailable";
 }
 
+function presetColorsMatch(
+  colors: OptionalAppearanceSettings["colors"],
+  preset: (typeof NAMED_APPEARANCE_PRESETS)[number],
+): boolean {
+  return APPEARANCE_COLOR_ROLES.every((role) => {
+    const wanted = preset.settings.colors?.[role];
+    return wanted === undefined || colors?.[role]?.toLowerCase() === wanted;
+  });
+}
+
 function optionalAppearanceSettings(profile: ResolvedProfile | null): OptionalAppearanceSettings {
   if (!profile) return {};
   const values = profile.sections.appearance.values;
@@ -3322,12 +3332,7 @@ export function createProfileEditor(
     const currentColors = optionalAppearance.colors;
     const activePresetId =
       NAMED_APPEARANCE_PRESETS.find(
-        (preset) =>
-          preset.theme === theme &&
-          APPEARANCE_COLOR_ROLES.every((role) => {
-            const wanted = preset.settings.colors?.[role];
-            return wanted === undefined || currentColors?.[role]?.toLowerCase() === wanted;
-          }),
+        (preset) => preset.theme === theme && presetColorsMatch(currentColors, preset),
       )?.id ??
       (currentColors === undefined ? (theme === "light" ? "paper" : "synthryn") : undefined);
     const shellLayout = peer.getProfileEditorState?.(identity.id);
@@ -3516,6 +3521,48 @@ export function createProfileEditor(
               "/textDisplay",
             )}
           />
+        </Stack>
+        <Stack className="row" direction="row" gap={1}>
+          <Button
+            label={appearanceFreezeLabel}
+            commandId="profile.appearance.freeze"
+            id={profileActionId("profile.appearance.freeze")}
+            disabled={!canFreezeAppearance}
+            {...ONE_ROW_BUTTON}
+          >
+            {appearanceFreezeText}
+          </Button>
+          <Button
+            label={appearanceDetachLabel}
+            commandId="profile.appearance.detach"
+            id={profileActionId("profile.appearance.detach")}
+            disabled={!canDetachAppearance}
+            {...ONE_ROW_BUTTON}
+          >
+            {appearanceDetachText}
+          </Button>
+        </Stack>
+        <Stack className="row items-center" direction="row" gap={1}>
+          <Text className="fg-muted" text="Follow ID:" tone="muted" />
+          <Input
+            controller={appearanceSourceId}
+            disabled={!canChooseAppearanceSource}
+            label="Appearance follow source ID"
+            id={profileActionId("profile.field.appearance.source")}
+            placeholder="Saved profile ID"
+            style={{
+              layout: { width: { kind: "cells", value: appearanceSourceInputWidth } },
+            }}
+          />
+          <Button
+            label={hasAppearanceFollow ? "Follow appearance source" : "Source choice unsupported"}
+            commandId="profile.appearance.follow"
+            id={profileActionId("profile.appearance.follow")}
+            disabled={!canChooseAppearanceSource}
+            {...ONE_ROW_BUTTON}
+          >
+            Set
+          </Button>
         </Stack>
         <Stack className="row items-center" direction="row" gap={1}>
           <GlyphIcon name="info" fallback="i" className="fg-muted" />
@@ -8185,6 +8232,17 @@ export function createProfileEditor(
       const profileId = identity.id;
       const revision = selectionRevision;
       const nextTheme = themeValue(resolved) === "dark" ? "light" : "dark";
+      // A named palette keeps painting after a bare theme flip, so switch to the other theme's default palette as the cards do.
+      const staleColors = optionalAppearanceSettings(resolved).colors;
+      if (
+        peer.setAppearanceSettings &&
+        staleColors !== undefined &&
+        NAMED_APPEARANCE_PRESETS.some(
+          (preset) => preset.theme !== nextTheme && presetColorsMatch(staleColors, preset),
+        )
+      ) {
+        return updateAppearancePreset(nextTheme === "dark" ? "Synthryn Dark" : "Paper");
+      }
       saving = true;
       status = "Updating appearance preview";
       refresh();

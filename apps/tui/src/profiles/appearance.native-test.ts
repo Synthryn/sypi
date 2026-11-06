@@ -492,7 +492,7 @@ function createAppearanceFixture() {
     assertProfilePalette(renderer, theme, navigation);
   }
 
-  async function toggleTheme(theme: "light" | "dark", paintsPalette = true): Promise<void> {
+  async function toggleTheme(theme: "light" | "dark"): Promise<void> {
     if (!renderer) throw new Error("native workspace is unavailable");
     const darkSwitch = renderer.screen.queryByRole("switch", { name: "Dark appearance" });
     if (darkSwitch === null) {
@@ -515,8 +515,7 @@ function createAppearanceFixture() {
       await renderer.user.idle();
     }
     await expectTheme(renderer, theme);
-    // The compact switch only flips the theme; colours set by an earlier preset card keep painting.
-    if (paintsPalette) assertProfilePalette(renderer, theme, navigation);
+    assertProfilePalette(renderer, theme, navigation);
   }
 
   async function selectProfile(profileId: string, name: string, theme: "light" | "dark") {
@@ -1028,7 +1027,7 @@ void test(
       assertProfilePalette(renderer, "light", null);
 
       f.setStep("preview dark and discard back to persisted light appearance");
-      await toggleTheme("dark", false);
+      await toggleTheme("dark");
       await clickButton("Close editor", "profile.close.request");
       await renderer.screen.waitForText(/Save changes before closing\?/u);
       const expectedGuard = peer.getProfileEditorState(dayId)?.guard;

@@ -223,8 +223,7 @@ void test("profile auth inheritance controls keep independent section sources", 
   );
   let renderer: ReturnType<typeof testRender>;
   try {
-    // 99 columns keeps the stacked editor; the 100-column Settings shell has no appearance follow controls.
-    renderer = renderView(editor.source, { viewport: { columns: 99, rows: 48 } });
+    renderer = renderView(editor.source, { viewport: { columns: 100, rows: 48 } });
   } catch (cause) {
     editor.dispose();
     throw cause;
@@ -300,7 +299,7 @@ void test("profile auth inheritance controls keep independent section sources", 
 
   try {
     assert.equal(renderer.native.acknowledgement.accepted, true);
-    assert.equal(renderer.native.applied.columns, 99);
+    assert.equal(renderer.native.applied.columns, 100);
     assert.equal(renderer.native.applied.rows, 48);
     await renderer.screen.waitFor(() => editor.appearancePreview() !== undefined);
     await show("profiles");
@@ -427,7 +426,7 @@ void test("profile auth inheritance controls keep independent section sources", 
     assert.ok(frame.includes(`Auth references: follow ${authSourceProfile.id}`), frame);
     await show("appearance");
     assert.equal(
-      renderer.screen.getByRole("switch", { name: "Dark appearance" }).node?.state.checked,
+      renderer.screen.getByRole("radio", { name: "Synthryn Dark" }).node?.state.checked,
       true,
     );
     await show("models");
@@ -558,6 +557,7 @@ void test("profile auth inheritance controls keep independent section sources", 
     );
     assertCompactAuthControls(40, 24, "Show model reference provenance");
 
+    // 99 columns is the widest stacked editor; 100 columns and up show the Settings shell.
     const compactWideResize = await renderer.user.resize({ columns: 99, rows: 32 });
     assert.ok(compactWideResize.ok);
     await renderer.user.idle();

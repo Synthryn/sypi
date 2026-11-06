@@ -187,7 +187,8 @@ export function createGlobalSearch(options: {
       ] as const
     ).map(([movement, keys]) => {
       const commandId = `global-search.navigation.${selectedEpoch}.${movement}`;
-      resultCommands.push(commandId);
+      // prepareResults reruns within an epoch; a repeated id would mount duplicate keyed actions.
+      if (!resultCommands.includes(commandId)) resultCommands.push(commandId);
       actions[commandId] = (input) => {
         if (
           input.commandId !== commandId ||
