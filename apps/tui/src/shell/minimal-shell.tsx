@@ -87,6 +87,11 @@ export function createMinimalShell(
           ),
       ) ?? [];
     const expanded = columns >= 60 || state.queueExpanded;
+    const approvalsText = `${snapshot.projection.waitingApprovals.length || ""} approvals`.trim();
+    const usageText =
+      state.status.usage?.label === "Usage" ? "usage" : (state.status.usage?.label ?? "");
+    // The stop control sits beside the status line and takes its cells (bullet, gap, "esc interrupt").
+    const stopWidth = state.status.stop ? (state.status.stop.disabled ? 1 : 16) : 0;
     // An idle, empty queue is noise in Minimal; it appears once there is anything to act on.
     const showQueue =
       snapshot.queue !== undefined &&
@@ -269,57 +274,83 @@ export function createMinimalShell(
         <Stack className="row" direction="row" gap={state.status.stop?.disabled === false ? 1 : 0}>
           <Stack className="row grow min-w-0" direction="row">
             <StatusLine
+              columns={columns - stopWidth}
               ascii={palette.textDisplay === "ascii"}
               left={[
                 columns < 50 ? null : "SyPi",
                 state.status.model ?? snapshot.profile.label,
                 snapshot.connection === "connected" ? null : snapshot.connection,
-                <Button
-                  key="context"
-                  id={contextDetailsInvoker}
-                  label="Runtime context details"
-                  commandId="session.context.details"
-                  variant="ghost"
-                  {...STATUS_BUTTON}
-                >
-                  {state.status.context ?? "context"}
-                </Button>,
+                {
+                  // A node cannot be measured, so the width is the label's; the percentage outranks every other segment.
+                  content: (
+                    <Button
+                      key="context"
+                      id={contextDetailsInvoker}
+                      label="Runtime context details"
+                      commandId="session.context.details"
+                      variant="ghost"
+                      {...STATUS_BUTTON}
+                    >
+                      {state.status.context ?? "context"}
+                    </Button>
+                  ),
+                  priority: 10,
+                  width: (state.status.context ?? "context").length,
+                  minWidth: 11,
+                },
               ]}
               right={[
-                state.status.approvals || snapshot.projection.waitingApprovals.length > 0 ? (
-                  <Button
-                    key="approvals"
-                    label="Approvals"
-                    commandId="workspace.approvals"
-                    variant="ghost"
-                    {...STATUS_BUTTON}
-                  >
-                    {`${snapshot.projection.waitingApprovals.length || ""} approvals`.trim()}
-                  </Button>
-                ) : null,
-                state.status.usage ? (
-                  <Button
-                    key="usage"
-                    id={state.status.usage.id}
-                    label={state.status.usage.label}
-                    commandId={state.status.usage.commandId}
-                    disabled={state.status.usage.disabled}
-                    variant="ghost"
-                    {...STATUS_BUTTON}
-                  >
-                    {state.status.usage.label === "Usage" ? "usage" : state.status.usage.label}
-                  </Button>
-                ) : null,
-                state.status.originals ? (
-                  <Stack
-                    key="originals"
-                    className="row shrink-0"
-                    direction="row"
-                    style={{ layout: { width: { kind: "cells", value: "Originals".length } } }}
-                  >
-                    <state.status.originals.Component />
-                  </Stack>
-                ) : null,
+                state.status.approvals || snapshot.projection.waitingApprovals.length > 0
+                  ? {
+                      content: (
+                        <Button
+                          key="approvals"
+                          label="Approvals"
+                          commandId="workspace.approvals"
+                          variant="ghost"
+                          {...STATUS_BUTTON}
+                        >
+                          {approvalsText}
+                        </Button>
+                      ),
+                      width: approvalsText.length,
+                    }
+                  : null,
+                state.status.usage
+                  ? {
+                      content: (
+                        <Button
+                          key="usage"
+                          id={state.status.usage.id}
+                          label={state.status.usage.label}
+                          commandId={state.status.usage.commandId}
+                          disabled={state.status.usage.disabled}
+                          variant="ghost"
+                          {...STATUS_BUTTON}
+                        >
+                          {usageText}
+                        </Button>
+                      ),
+                      width: usageText.length,
+                    }
+                  : null,
+                state.status.originals
+                  ? {
+                      content: (
+                        <Stack
+                          key="originals"
+                          className="row shrink-0"
+                          direction="row"
+                          style={{
+                            layout: { width: { kind: "cells", value: "Originals".length } },
+                          }}
+                        >
+                          <state.status.originals.Component />
+                        </Stack>
+                      ),
+                      width: "Originals".length,
+                    }
+                  : null,
               ]}
             />
           </Stack>

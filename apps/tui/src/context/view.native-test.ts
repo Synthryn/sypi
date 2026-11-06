@@ -464,7 +464,7 @@ for (const mode of ["full", "minimal"] as const) {
     }
   });
   void test(`Context ${mode} usage follows growing context and cold hidden preference`, async () => {
-    const f = fixture(mode, "warning", { cold: true, columns: 100 });
+    const f = fixture(mode, "warning", { cold: true, columns: 80 });
     try {
       await f.idle();
       await f.click("Decline");
@@ -482,7 +482,7 @@ for (const mode of ["full", "minimal"] as const) {
       f.renderer.dispose();
       f.workspace.dispose();
     }
-    const hidden = fixture(mode, "warning", { cold: true, hidden: true, columns: 100 });
+    const hidden = fixture(mode, "warning", { cold: true, hidden: true, columns: 80 });
     try {
       await hidden.idle();
       await hidden.click("Decline");
