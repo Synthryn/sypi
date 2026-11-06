@@ -223,12 +223,20 @@ void test("profile auth inheritance controls keep independent section sources", 
     throw cause;
   }
 
+  /** The Settings shell shows one section at a time; harmless where the compact editor is shown. */
+  async function show(id: "profiles" | "models" | "appearance"): Promise<void> {
+    editor.showShellSection(id);
+    await editor.source.whenIdle();
+    await renderer.user.idle();
+  }
+
   async function chooseSource(
     label: string,
     sourceProfileId: string,
     buttonName: string,
     commandId: string,
   ): Promise<void> {
+    await show(label.startsWith("Auth") ? "models" : "appearance");
     const input = renderer.screen.getByRole("textbox", { name: label });
     const focused = await renderer.user.clickTarget(input);
     if (!focused.ok) throw new Error(focused.error.code);
@@ -287,6 +295,10 @@ void test("profile auth inheritance controls keep independent section sources", 
     assert.equal(renderer.native.acknowledgement.accepted, true);
     assert.equal(renderer.native.applied.columns, 100);
     assert.equal(renderer.native.applied.rows, 48);
+    await renderer.screen.waitFor(() =>
+      /ALL profile changes:/u.test(renderer.screen.captureText()),
+    );
+    await show("profiles");
     await renderer.screen.waitFor(
       () =>
         renderer.screen.getByRole("button", { name: "Saved profiles" }).node?.state.disabled ===
@@ -309,6 +321,7 @@ void test("profile auth inheritance controls keep independent section sources", 
     await editor.source.whenIdle();
     assert.ok(renderer.screen.captureText().includes("Profile: Work"));
 
+    await show("models");
     const initial = renderer.screen.captureText();
     assert.ok(initial.includes("Auth references: local / configured"), initial);
     const initialProfile = catalog.resolve(clientId, workProfile.id);

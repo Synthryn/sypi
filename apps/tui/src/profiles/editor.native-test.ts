@@ -9,6 +9,7 @@ import test, { type TestContext } from "node:test";
 import { createRoot, type ReactRoot } from "@sytui/react";
 import { ComponentTestRendererException, testRender } from "@sytui/testing";
 import { createElement } from "react";
+import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import type { RemoteWorkspaceSnapshot } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
@@ -266,7 +267,7 @@ function assertAction(
       `${result.error.code}: ${result.error.cause?.message ?? "interaction failed"}; ${JSON.stringify(result.error, ["code", "operation", "expected", "received", "cause", "name", "message"]).slice(0, 4096)}`,
     );
   assert.equal(result.value.route, route);
-  assert.equal(result.value.command?.commandId, commandId);
+  assert.equal(baseCommandId(result.value.command?.commandId), commandId);
   assert.equal(
     route === "pointer" ? result.value.pointer?.activated : result.value.keyboard?.handled,
     true,

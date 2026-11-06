@@ -115,6 +115,10 @@ void test(
         () => editor?.appearancePreview() !== undefined,
         "profile draft loaded",
       );
+      // The Settings shell shows one section at a time; the preview button lives in General.
+      editor.showShellSection("general");
+      await editor.source.whenIdle();
+      await view.user.idle();
       async function click(name: string) {
         if (!view) throw new Error("view unavailable");
         const target = view.screen.getByRole("button", { name });

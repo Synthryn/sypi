@@ -4,9 +4,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { baseCommandId } from "../../../../tests/helpers/action-spy.ts";
+import {
+  baseCommandId,
+  mountedAction,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
 
-import { borrowRoot, renderView } from "../../../../tests/helpers/react-view.ts";
+import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import {
   enterNativeWorkspace,
   waitForNativeWorkspace,
@@ -28,6 +32,13 @@ import { createProfileEditor } from "./editor.tsx";
 import { runPrivateNativeApplication } from "../main.tsx";
 await prepareReactSurfaces();
 
+/** The Settings shell (100+ columns) shows one section at a time; the section owning control `name`. */
+function sectionOf(name: string): string | undefined {
+  if (/^(New profile name|Create profile|Save as copy)$/u.test(name)) return "profiles";
+  if (/instructions/iu.test(name) || name === "Open profile editor") return "general";
+  return undefined;
+}
+
 void test(
   "profile instructions edit inherit save and reopen",
   // Covers native editing across a full runtime restart as well as compact layout.
@@ -43,6 +54,7 @@ void test(
     let peer: RemoteProfilePeer | undefined;
     let editor: ReturnType<typeof createProfileEditor> | undefined;
     let renderer: ReturnType<typeof testRender> | undefined;
+    let registry: ReturnType<typeof renderViewSpied>["registry"] | undefined;
     let loadedProfileDrafts = new Set<string>();
     let failedProfileDraftLoads = new Map<string, unknown>();
     let profileDraftWaiters = new Map<
@@ -282,7 +294,9 @@ void test(
         },
       };
       editor = createProfileEditor(profile, editorPeer, () => {});
-      renderer = renderView(editor.source, { viewport: { columns: 100, rows: 50 } });
+      ({ renderer, registry } = renderViewSpied(editor.source, {
+        viewport: { columns: 100, rows: 50 },
+      }));
       assert.equal(renderer.native.acknowledgement.accepted, true);
       const idle = await renderer.user.idle();
       if (!idle.ok)
@@ -291,6 +305,7 @@ void test(
       assert.equal(runtimePeer.resolveDraft(profile.id).profileId, profile.id);
       await editor.source.whenIdle();
       await settleDraft();
+      await showSectionOf("New profile name");
       const nameInput = renderer.screen.getByRole("textbox", { name: "New profile name" });
       const nameEvidence = nativeInputEvidence("New profile name");
       const nameNode = nameInput.node;
@@ -309,8 +324,18 @@ void test(
         assertReachable("button", name, 100, 50);
     }
 
+    async function showSectionOf(name: string): Promise<void> {
+      if (!renderer || !registry || renderer.frame.columns < 100) return;
+      const id = sectionOf(name);
+      if (!id) return;
+      await mountedAction(registry, `profile.shell.nav.${id}`)();
+      await renderer.user.idle();
+      await editor?.source.whenIdle();
+    }
+
     async function fillTextbox(name: string, value: string): Promise<void> {
       if (!renderer) throw new Error("native profile editor is not rendered");
+      await showSectionOf(name);
       const target = renderer.screen.getByRole("textbox", { name });
       const node = target.node;
       if (!node || node.state.disabled || !node.bounds)
@@ -374,6 +399,13 @@ void test(
 
     async function clickButton(name: string, commandId: string): Promise<void> {
       if (!renderer) throw new Error("native profile editor is not rendered");
+      await showSectionOf(name);
+      // The Settings shell has no compact section toggles: General already shows instructions.
+      if (
+        renderer.frame.columns >= 100 &&
+        /^profile\.(instructions\.section|section\.toggle)$/u.test(commandId)
+      )
+        return;
       const result = await renderer.user.clickTarget(renderer.screen.getByRole("button", { name }));
       if (!result.ok)
         throw new Error(`${result.error.code}: ${result.error.cause?.message ?? "failed"}`);
@@ -437,6 +469,7 @@ void test(
       await waitForProfileDraft(child.id);
       await editor?.source.whenIdle();
       if (!renderer) throw new Error("native profile editor is not rendered");
+      await showSectionOf("Instructions follow source ID");
       const sourceInputReady = await renderer.screen.waitFor(() => {
         const input = renderer?.screen.queryByRole("textbox", {
           name: "Instructions follow source ID",
@@ -611,6 +644,7 @@ void test(
             renderer = view;
 
             async function clickButton(name: string, commandId: string): Promise<void> {
+              await showSectionOf(name);
               const result = await view.user.clickTarget(view.screen.getByRole("button", { name }));
               assert.ok(result.ok, `${name} could not be clicked: ${view.screen.captureText()}`);
               assert.equal(baseCommandId(result.value.command?.commandId), commandId);
@@ -619,19 +653,58 @@ void test(
               assert.ok(idle.ok, `${name} did not settle: ${view.screen.captureText()}`);
             }
 
+            async function showSectionOf(name: string): Promise<void> {
+              const id = sectionOf(name);
+              // Minimal keeps the compact editor at any width: no Settings shell, no nav.
+              if (!id || view.frame.columns < 100 || presentation === "minimal") return;
+              // The nav buttons are named by section label.
+              const label = id === "profiles" ? "Profiles" : "General";
+              // The topbar also carries a "Profiles" button; the nav is the enabled one in the left rail.
+              const findNav = () =>
+                view.accessibility.nodes.find(
+                  (node) =>
+                    node.role === "button" &&
+                    node.name === label &&
+                    !node.state.disabled &&
+                    (node.bounds?.column ?? NaN) < 26,
+                );
+              await waitForNativeWorkspace(
+                workspace,
+                view,
+                () => findNav() !== undefined,
+                `${label} nav`,
+              );
+              const nav = findNav();
+              assert.ok(nav.bounds);
+              assert.ok((await view.user.click(nav.bounds.column + 1, nav.bounds.row)).ok);
+              assert.ok((await view.user.idle()).ok);
+            }
+
+            async function showInstructions(): Promise<void> {
+              if (presentation === "minimal")
+                await clickButton("Show instructions controls", "profile.instructions.section");
+              else await showSectionOf("Profile instructions");
+            }
+
+            async function openProfiles(): Promise<void> {
+              await mountedAction(workspace.source.actionRegistry, "workspace.profiles")();
+              assert.ok((await view.user.idle()).ok);
+              await showSectionOf("New profile name");
+            }
+
             async function untilDraftOpen(): Promise<void> {
               await waitForNativeWorkspace(
                 workspace,
                 view,
                 () =>
-                  view.screen.queryByRole("textbox", { name: "New profile name" })?.node?.state
-                    .disabled === false &&
+                  /ALL profile changes:/u.test(view.screen.captureText()) &&
                   !/Updating whole profile draft/u.test(view.screen.captureText()),
                 "whole-profile editor opening",
               );
             }
 
             async function fillTextbox(name: string, value: string): Promise<void> {
+              await showSectionOf(name);
               const input = await view.screen.waitFor(() => {
                 const candidate = view.screen.queryByRole("textbox", { name });
                 return candidate?.node?.state.disabled === false && candidate.node.bounds
@@ -648,7 +721,7 @@ void test(
               await untilDraftOpen();
             }
 
-            function assertTargets(columns: number, rows: number): void {
+            async function assertTargets(columns: number, rows: number): Promise<void> {
               const targets = [
                 ["textbox", "New profile name"],
                 ["textbox", "Profile instructions"],
@@ -662,6 +735,7 @@ void test(
                 ["button", "Instructions detached"],
               ] as const;
               for (const [role, name] of targets) {
+                await showSectionOf(name);
                 const target = view.screen.getByRole(role, { name });
                 const bounds = target.node?.bounds;
                 assert.ok(bounds, `${name} has no native bounds: ${view.screen.captureText()}`);
@@ -738,7 +812,7 @@ void test(
               assert.equal(view.native.applied.rows, 50);
 
               step = `${presentation}: navigate to Profiles`;
-              await clickButton("Profiles", "workspace.profiles");
+              await openProfiles();
               await untilDraftOpen();
               const nameInput = await view.screen.waitFor(() => {
                 const input = view.screen.queryByRole("textbox", { name: "New profile name" });
@@ -751,8 +825,8 @@ void test(
               await clickButton("Create profile", "profile.create");
               await view.screen.waitForText(profileName, { exact: false });
               await untilDraftOpen();
-              await clickButton("Show instructions controls", "profile.instructions.section");
-              assertTargets(100, 50);
+              await showInstructions();
+              await assertTargets(100, 50);
 
               step = `${presentation}: save instructions`;
               await fillTextbox("Profile instructions", instructionText);
@@ -784,27 +858,30 @@ void test(
                 view.screen.queryByRole("textbox", { name: "Message input" }),
               );
               assert.ok(sessionInput, `Editor did not close: ${view.screen.captureText()}`);
-              await clickButton("Profiles", "workspace.profiles");
+              await openProfiles();
               await untilDraftOpen();
-              await clickButton("Show instructions controls", "profile.instructions.section");
+              await showInstructions();
               step = `${presentation}: wait for actual profile reload into the editor`;
               await waitForLoadedInstructions(instructionText);
               assert.equal(
                 view.screen.getByRole("textbox", { name: "Profile instructions" }).node?.value,
                 instructionText,
               );
-              assertTargets(100, 50);
+              await assertTargets(100, 50);
 
               step = `${presentation}: resize instructions editor to compact viewport`;
               assert.equal((await view.user.resize({ columns: 40, rows: 24 })).ok, true);
               assert.ok((await view.user.idle()).ok);
               assert.equal(view.native.applied.columns, 40);
               assert.equal(view.native.applied.rows, 24);
+              // Below 100 columns the compact editor opens on Appearance; the shell's General is its Instructions section.
+              if (presentation === "full")
+                await clickButton("Show instructions controls", "profile.instructions.section");
               assert.equal(
                 view.screen.getByRole("textbox", { name: "Profile instructions" }).node?.value,
                 instructionText,
               );
-              assertTargets(40, 24);
+              await assertTargets(40, 24);
             } catch (cause) {
               context.diagnostic(
                 JSON.stringify(

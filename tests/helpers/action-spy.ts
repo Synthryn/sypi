@@ -39,9 +39,9 @@ class WrappedActionRegistry extends UIActionRegistry {
   }
 }
 
-/** `commandId` without the `:g<n>` generation a view bound it to. */
+/** `commandId` without the `:g<n>` generation a view bound it to and the `@<node>.<action>` scope a dispatch adds. */
 export function baseCommandId(commandId: string | null | undefined): string | undefined {
-  return commandId?.replace(/:g\d+$/u, "");
+  return commandId?.replace(/:g\d+(?:@.*)?$|@.*$/u, "");
 }
 
 /** The id `registry` currently serves for `baseId`: the id itself, or its newest `:g<n>` binding. */

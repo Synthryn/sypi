@@ -130,7 +130,7 @@ void test(
     peer.openProfileEditor = (...args) => observeOpen(args[0], configuredOpen(...args));
     const editor = createProfileEditor({ id: child.profile.id, label: "Child" }, peer, () => {});
     let pendingAction = Promise.resolve();
-    const { renderer } = renderViewSpied(
+    const { renderer, registry } = renderViewSpied(
       editor.source,
       { viewport: { columns: 120, rows: 100 } },
       (_commandId, handler) => (input) => {
@@ -180,7 +180,14 @@ void test(
       await owner.source.whenIdle();
       await surface.user.idle();
     }
+    /** The Settings shell shows one section at a time: Skills live in Tools, the name in General. */
+    async function show(name: string) {
+      const id = /skill/i.test(name) ? "tools" : "general";
+      await mountedAction(registry, `profile.shell.nav.${id}`)();
+      await idle();
+    }
     async function fill(name: string, value: string) {
+      await show(name);
       assert.ok(
         (await renderer.user.clickTarget(renderer.screen.getByRole("textbox", { name }))).ok,
       );
@@ -189,6 +196,7 @@ void test(
     }
     async function click(name: string) {
       pendingAction = Promise.resolve();
+      await show(name);
       const commands: Record<string, string> = {
         "Open profile editor": "profile.editor.open",
         "Follow Skills source": "profile.skills.follow",
@@ -211,6 +219,7 @@ void test(
         catalog.getDraft(clientId, child.profile.id)?.sections.skills?.local?.["selectedSkillIds"],
         undefined,
       );
+      await show("Skills");
       assert.ok(
         (
           await renderer.user.clickTarget(
@@ -365,14 +374,18 @@ void test(
         legacyPeer,
         () => {},
       );
-      const legacyRenderer = renderView(legacyEditor.source, {
-        viewport: { columns: 120, rows: 100 },
-      });
+      const { renderer: legacyRenderer, registry: legacyRegistry } = renderViewSpied(
+        legacyEditor.source,
+        { viewport: { columns: 120, rows: 100 } },
+      );
       context.after(() => {
         legacyRenderer.dispose();
         legacyEditor.dispose();
       });
       await opened(legacy.profile.id, 0, legacyEditor, legacyRenderer);
+      await legacyEditor.source.whenIdle();
+      await legacyRenderer.user.idle();
+      await mountedAction(legacyRegistry, "profile.shell.nav.tools")();
       await legacyEditor.source.whenIdle();
       await legacyRenderer.user.idle();
       assert.match(
@@ -384,6 +397,8 @@ void test(
           name: "Profile selected Skill IDs (JSON array)",
         }),
       );
+      await mountedAction(legacyRegistry, "profile.shell.nav.general")();
+      await legacyRenderer.user.idle();
       assert.ok(
         (
           await legacyRenderer.user.clickTarget(
@@ -558,6 +573,8 @@ void test(
         await renderer.user.idle();
       }
       async function fill(value: string) {
+        await mountedAction(registry, "profile.shell.nav.tools")();
+        await idle();
         assert.ok(
           (
             await renderer.user.clickTarget(
