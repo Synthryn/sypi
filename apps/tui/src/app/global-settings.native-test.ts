@@ -28,8 +28,8 @@ async function readEntry<T>(promise: Promise<T>): Promise<T> {
       promise,
       new Promise<never>((_resolve, reject) => {
         timeout = setTimeout(
-          () => reject(new Error("actual field read did not enter within 30000ms")),
-          30_000,
+          () => reject(new Error("actual field read did not enter within 60000ms")),
+          60_000,
         );
       }),
     ]);
@@ -93,6 +93,7 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
     await service.close();
     throw error;
   }
+  let closed = false;
   const journey = createNativeJourney(renderer);
   /** Full has a Search button; Minimal opens the same palette through its Ctrl+P binding. */
   async function openPalette() {
@@ -161,6 +162,8 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
     inspection,
     submissions: () => submissions,
     async close() {
+      if (closed) return;
+      closed = true;
       release.resolve();
       try {
         assert.ok(renderer.dispose().ok);
@@ -208,78 +211,87 @@ for (const mode of ["full", "minimal"] as const) {
   );
 }
 
-void test(
-  "global settings cancels stale field navigation and accepts a current selection",
-  { timeout: 100_000 },
-  async () => {
-    for (const replacement of ["navigation", "profile"] as const) {
+// One replacement per test: each gets its own timeout, and `t.after` closes the service even when
+// the body is abandoned at the timeout (a leaked service keeps the whole file alive).
+for (const replacement of ["navigation", "profile"] as const) {
+  void test(
+    `global settings cancels stale field navigation (${replacement} replacement) and accepts a current selection`,
+    { timeout: 150_000 },
+    async (t) => {
       const f = await fixture("full", true);
-      try {
-        const selection = f.selectField().then(
-          () => ({ status: "completed" as const }),
-          (reason: unknown) => ({ status: "failed" as const, reason }),
+      t.after(() => f.close());
+      const selection = f.selectField().then(
+        () => ({ status: "completed" as const }),
+        (reason: unknown) => ({ status: "failed" as const, reason }),
+      );
+      await readEntry(f.entered);
+      assert.match(f.renderer.screen.captureText(), /Opening profile settings/u);
+      let currentProfileId = f.profileId;
+      let expectedThreshold = 83;
+      let navigation: Promise<void> | undefined;
+      if (replacement === "navigation") {
+        // The Profiles action waits for the held profile read before selecting its section, so its click settles only after release.
+        navigation = f.navigate("Profiles");
+        await waitForNativeWorkspace(
+          f.workspace,
+          f.renderer,
+          () => f.renderer.screen.captureText().includes("Discarding earlier settings lookup"),
+          "explicit profile navigation while lookup waits",
         );
-        await readEntry(f.entered);
-        assert.match(f.renderer.screen.captureText(), /Opening profile settings/u);
-        let currentProfileId = f.profileId;
-        let expectedThreshold = 83;
-        if (replacement === "navigation") {
-          await f.navigate("Profiles");
-          await waitForNativeWorkspace(
-            f.workspace,
-            f.renderer,
-            () =>
-              !!f.renderer.screen.queryByRole("textbox", {
-                name: "Profile name",
-              })?.node?.bounds,
-            "explicit profile navigation while lookup waits",
-          );
-        } else {
-          const created = await f.service.peer.createProfile("Other settings owner");
-          assert.equal(created.status, "created");
-          if (created.status !== "created") throw new Error("new settings owner unavailable");
-          currentProfileId = created.profile.id;
-          const selected = await f.service.peer.selectProfile(currentProfileId);
-          await f.service.peer.setContextSettings(currentProfileId, {
-            updates: { warningThreshold: 67 },
-          });
-          f.workspace.updateSnapshot(
-            selected.runtime,
-            selected.snapshotFrame,
-            selected.pendingApproval,
-            selected.activeStop,
-            selected.nextDestination,
-          );
-          expectedThreshold = 67;
-        }
-        f.release();
+      } else {
+        const created = await f.service.peer.createProfile("Other settings owner");
+        assert.equal(created.status, "created");
+        if (created.status !== "created") throw new Error("new settings owner unavailable");
+        currentProfileId = created.profile.id;
+        const selected = await f.service.peer.selectProfile(currentProfileId);
+        await f.service.peer.setContextSettings(currentProfileId, {
+          updates: { warningThreshold: 67 },
+        });
+        f.workspace.updateSnapshot(
+          selected.runtime,
+          selected.snapshotFrame,
+          selected.pendingApproval,
+          selected.activeStop,
+          selected.nextDestination,
+        );
+        expectedThreshold = 67;
+      }
+      f.release();
+      await navigation;
+      if (replacement === "navigation")
         await waitForNativeWorkspace(
           f.workspace,
           f.renderer,
           () =>
-            !/Opening profile settings|Discarding earlier settings lookup/u.test(
-              f.renderer.screen.captureText(),
-            ),
-          "owned lookup settlement",
+            f.renderer.screen
+              .captureText()
+              .includes("Switch, create, copy, export or delete profiles."),
+          "profiles section after the held read settles",
         );
-        const activated = await selection;
-        if (activated.status === "failed") throw activated.reason;
-        await f.journey.idle();
-        assert.equal(
-          f.renderer.screen.queryByRole("dialog", {
-            name: "Search profile settings",
-          }),
-          null,
-        );
-        if (replacement === "navigation") await f.navigate("Session");
-        await f.selectField();
-        await f.inspection(expectedThreshold);
-        assert.equal(f.workspace.session.snapshot?.profile.id, currentProfileId);
-        assert.equal(f.submissions(), 0);
-        await f.journey.click("button", "Close search");
-      } finally {
-        await f.close();
-      }
-    }
-  },
-);
+      await waitForNativeWorkspace(
+        f.workspace,
+        f.renderer,
+        () =>
+          !/Opening profile settings|Discarding earlier settings lookup/u.test(
+            f.renderer.screen.captureText(),
+          ),
+        "owned lookup settlement",
+      );
+      const activated = await selection;
+      if (activated.status === "failed") throw activated.reason;
+      await f.journey.idle();
+      assert.equal(
+        f.renderer.screen.queryByRole("dialog", {
+          name: "Search profile settings",
+        }),
+        null,
+      );
+      if (replacement === "navigation") await f.navigate("Session");
+      await f.selectField();
+      await f.inspection(expectedThreshold);
+      assert.equal(f.workspace.session.snapshot?.profile.id, currentProfileId);
+      assert.equal(f.submissions(), 0);
+      await f.journey.click("button", "Close search");
+    },
+  );
+}

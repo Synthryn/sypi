@@ -123,11 +123,19 @@ for (const presentationMode of ["full", "minimal"] as const) {
         assert.ok(renderer.screen.captureText().includes("No destinations"));
         await click("button", "Close");
       } finally {
-        assert.equal(renderer.dispose().ok, true);
-        workspace.dispose();
-        await connection.close();
-        await app.close();
-        rmSync(root, { recursive: true, force: true });
+        // A failed renderer teardown must not skip closing the runtime: its sockets keep the process alive.
+        const disposed = renderer.dispose();
+        try {
+          workspace.dispose();
+          try {
+            await connection.close();
+          } finally {
+            await app.close();
+          }
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+        assert.equal(disposed.ok, true);
       }
     },
   );
