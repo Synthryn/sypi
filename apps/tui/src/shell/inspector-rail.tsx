@@ -56,7 +56,7 @@ export function InspectorRail({
         >
           <Stack className="row items-center" direction="row" gap={1}>
             <Button
-              className="grow min-w-0 border-0 rounded-none"
+              className="grow min-w-0 border-0 rounded-none justify-start"
               commandId={INSPECTOR_COMMANDS.changes}
               label={`${changesCollapsed ? "Expand" : "Collapse"} Changes`}
               variant="ghost"

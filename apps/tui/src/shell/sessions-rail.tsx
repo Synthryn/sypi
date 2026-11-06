@@ -71,7 +71,7 @@ export function SessionsRail({
         <Stack className={outlined} direction="row">
           <GlyphIcon name="plus" fallback="+" label="new" className="fg-text" />
           <Button
-            className="grow min-w-0 border-0 rounded-none"
+            className="grow min-w-0 border-0 rounded-none justify-start"
             commandId={SESSION_RAIL_COMMANDS.new}
             disabled={!canCreate}
             label="New session"
@@ -127,7 +127,7 @@ export function SessionsRail({
               <Stack key={group} className="col" direction="column" gap={0}>
                 <Stack className="row items-center px-1" direction="row" gap={1}>
                   <Button
-                    className="grow min-w-0 border-0 rounded-none fg-muted"
+                    className="grow min-w-0 border-0 rounded-none justify-start fg-muted"
                     commandId={SESSION_RAIL_COMMANDS.group(group)}
                     label={`${collapsed ? "Expand" : "Collapse"} ${title} sessions`}
                     variant="ghost"

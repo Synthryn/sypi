@@ -143,7 +143,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
           placeholder={
             !plan.keycap ? "Search" : ascii ? "Search everything..." : "Search everything…"
           }
-          {...(plan.keycap ? { keys: view.searchKeys.split("+") } : {})}
+          {...(plan.keycap ? { keys: [view.searchKeys] } : {})}
           className={cx("grow min-w-0", plan.compact ? "border-0 rounded-none" : undefined)}
           {...(plan.compact ? ONE_ROW_BUTTON : {})}
         />

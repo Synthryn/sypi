@@ -813,7 +813,7 @@ export function createRuntimeClientShell(
               className={cx(
                 "col",
                 compactContent ? undefined : "gap-1",
-                compactContent ? undefined : "px-1",
+                compactContent ? undefined : "px-2",
                 "bg-canvas",
                 "grow",
                 "overflow-clip",
@@ -823,7 +823,7 @@ export function createRuntimeClientShell(
               {/* Markdown wraps at the resolved viewport, not its container: resolve it at the column width. */}
               <transcript.source.Component
                 viewport={{
-                  columns: compactContent ? contentColumns : Math.max(1, contentColumns - 2),
+                  columns: compactContent ? contentColumns : Math.max(1, contentColumns - 4),
                   rows: Math.max(1, transcriptRows),
                 }}
               />

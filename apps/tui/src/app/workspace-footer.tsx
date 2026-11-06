@@ -66,20 +66,33 @@ function usageText(usage: NonNullable<WorkspaceFooterLayout["usage"]>, ascii: bo
 export function footerItems(view: WorkspaceFooterLayout): { key: FooterKey; width: number }[] {
   const ascii = view.palette.textDisplay === "ascii";
   return [
-    ...(view.destination === undefined
-      ? []
-      : [{ key: "destination" as const, width: view.destination.length }]),
     ...(view.context === undefined
       ? []
       : [{ key: "context" as const, width: view.context.length }]),
     ...(view.usage ? [{ key: "usage" as const, width: usageText(view.usage, ascii).length }] : []),
     ...(view.controls.approvals
-      ? [{ key: "approvals" as const, width: "Approvals".length + Number(view.selected.approvals) }]
+      ? [
+          {
+            key: "approvals" as const,
+            width: "Approvals".length + Number(view.selected.approvals),
+          },
+        ]
       : []),
     ...(view.controls.commands
-      ? [{ key: "commands" as const, width: "Commands".length + Number(view.selected.commands) }]
+      ? [
+          {
+            key: "commands" as const,
+            width: "Commands".length + Number(view.selected.commands),
+          },
+        ]
       : []),
-    { key: "stop" as const, width: (ascii ? "esc stop" : "esc interrupt").length },
+    {
+      key: "stop" as const,
+      width: (ascii ? "esc stop" : "esc interrupt").length,
+    },
+    ...(view.destination === undefined
+      ? []
+      : [{ key: "destination" as const, width: view.destination.length }]),
   ];
 }
 
@@ -210,7 +223,7 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
       {view.continuationNotice ? notice(view.continuationNotice, palette.muted) : null}
       {view.destinationNotice ? notice(view.destinationNotice, palette.indigo) : null}
       {rows.map((row, index) => (
-        <Stack key={index} className="row items-center px-2" direction="row" gap={GAP}>
+        <Stack key={index} className="row items-center px-1" direction="row" gap={GAP}>
           {row.map((item) => (
             <Fragment key={item.key}>{nodes[item.key as FooterKey]}</Fragment>
           ))}
