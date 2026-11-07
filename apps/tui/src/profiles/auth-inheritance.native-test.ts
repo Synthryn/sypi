@@ -32,7 +32,10 @@ const schemas: SectionSchemas = {
       modelReference: { kind: "string", binding: "model" },
     },
   },
-  appearance: { kind: "object", fields: { theme: { kind: "string", required: true } } },
+  appearance: {
+    kind: "object",
+    fields: { theme: { kind: "string", required: true } },
+  },
   permissionRequests: { kind: "object", fields: {} },
   pluginConfiguration: { kind: "namespaces" },
 };
@@ -223,7 +226,9 @@ void test("profile auth inheritance controls keep independent section sources", 
   );
   let renderer: ReturnType<typeof testRender>;
   try {
-    renderer = renderView(editor.source, { viewport: { columns: 100, rows: 48 } });
+    renderer = renderView(editor.source, {
+      viewport: { columns: 100, rows: 48 },
+    });
   } catch (cause) {
     editor.dispose();
     throw cause;
@@ -243,6 +248,16 @@ void test("profile auth inheritance controls keep independent section sources", 
     commandId: string,
   ): Promise<void> {
     await show(label.startsWith("Auth") ? "models" : "appearance");
+    if (!label.startsWith("Auth")) {
+      // The follow source lives in the collapsed Advanced group.
+      const advanced = renderer.screen.queryByRole("button", {
+        name: /^Advanced appearance$/u,
+      });
+      if (advanced) {
+        assert.ok((await renderer.user.clickTarget(advanced)).ok);
+        await renderer.user.idle();
+      }
+    }
     const input = renderer.screen.getByRole("textbox", { name: label });
     const focused = await renderer.user.clickTarget(input);
     if (!focused.ok) throw new Error(focused.error.code);
@@ -409,7 +424,10 @@ void test("profile auth inheritance controls keep independent section sources", 
       .provenance["/credentialReference"]?.revision;
     assert.notEqual(currentSourceRevision, initialAuthSourceRevision);
     assert.equal(currentSourceRevision, authSourceProfile.revision);
-    editor.updateSelectedProfile({ id: workProfile.id, label: workProfile.displayName });
+    editor.updateSelectedProfile({
+      id: workProfile.id,
+      label: workProfile.displayName,
+    });
     await editor.source.whenIdle();
     await renderer.screen.waitFor(
       () => !/Updating whole profile draft/u.test(renderer.screen.captureText()),
@@ -490,7 +508,9 @@ void test("profile auth inheritance controls keep independent section sources", 
     assert.ok(frame.includes("Appearance: dark"), frame);
 
     const openAuth = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Show authentication controls" }),
+      renderer.screen.getByRole("button", {
+        name: "Show authentication controls",
+      }),
     );
     assertAction(openAuth, "profile.section.toggle");
     await renderer.user.idle();
@@ -513,7 +533,9 @@ void test("profile auth inheritance controls keep independent section sources", 
     assertReachable("textbox", "New profile name", 40, 24);
 
     const showModelDetail = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Show model reference provenance" }),
+      renderer.screen.getByRole("button", {
+        name: "Show model reference provenance",
+      }),
     );
     assertAction(showModelDetail, "profile.authReferences.detail.toggle");
     await renderer.user.idle();
@@ -544,7 +566,9 @@ void test("profile auth inheritance controls keep independent section sources", 
     );
     assert.equal(profile.sections.appearance.values["theme"], "dark");
     const showCredentialDetail = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Show credential reference provenance" }),
+      renderer.screen.getByRole("button", {
+        name: "Show credential reference provenance",
+      }),
     );
     assertAction(showCredentialDetail, "profile.authReferences.detail.toggle");
     await renderer.user.idle();
@@ -558,7 +582,10 @@ void test("profile auth inheritance controls keep independent section sources", 
     assertCompactAuthControls(40, 24, "Show model reference provenance");
 
     // 99 columns is the widest stacked editor; 100 columns and up show the Settings shell.
-    const compactWideResize = await renderer.user.resize({ columns: 99, rows: 32 });
+    const compactWideResize = await renderer.user.resize({
+      columns: 99,
+      rows: 32,
+    });
     assert.ok(compactWideResize.ok);
     await renderer.user.idle();
     await editor.source.whenIdle();
@@ -572,7 +599,9 @@ void test("profile auth inheritance controls keep independent section sources", 
     );
     assertCompactAuthControls(99, 32, "Show model reference provenance");
     const showModelAtShortWide = await renderer.user.clickTarget(
-      renderer.screen.getByRole("button", { name: "Show model reference provenance" }),
+      renderer.screen.getByRole("button", {
+        name: "Show model reference provenance",
+      }),
     );
     assertAction(showModelAtShortWide, "profile.authReferences.detail.toggle");
     await renderer.user.idle();

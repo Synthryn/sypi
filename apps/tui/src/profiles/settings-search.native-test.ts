@@ -489,6 +489,7 @@ void test(
     await idle();
     await click("Profiles");
     await click("Appearance");
+    await click("Advanced appearance");
     await fill("Appearance color", "#123456");
     const before = plainJson(peer.resolveDraft("search"));
     const savedBefore = plainJson(catalog.resolve("search-saved-observer", "search"));

@@ -1,8 +1,69 @@
 /** @jsxImportSource @sytui/react */
-import { ActionBar, Button, NavList, radioCardVariants, Stack, Switch, Text } from "@sytui/react";
-import type { ComponentProps, ReactNode } from "react";
+import { ActionBar, Button, NavItem, radioCardVariants, Stack, Switch, Text } from "@sytui/react";
+import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { appearanceTextColor, type PresentationPalette } from "../presentation/select.ts";
 import type { ProfileSettingSection } from "./setting-catalogue.ts";
+
+const PaletteContext = createContext<PresentationPalette | undefined>(undefined);
+
+/** The active palette the shell paints with; undefined keeps the kit's own tokens. */
+export const useShellPalette = () => useContext(PaletteContext);
+
+type Ink = "text" | "muted" | "focus" | "accent";
+type Fill = "canvas" | "surface" | "raised";
+
+/** Foreground ink from the active palette, readable on `on`; spread into `style`. */
+export function ink(palette: PresentationPalette | undefined, role: Ink, on: Fill = "canvas") {
+  if (!palette) return {};
+  const color = {
+    text: palette.mist,
+    muted: palette.muted,
+    focus: palette.indigo,
+    accent: palette.coral,
+  }[role];
+  return {
+    paint: {
+      foreground: appearanceTextColor(color, palette[on], palette.contrast),
+    },
+  };
+}
+
+/** Surface fill (and optional border) from the active palette; spread into `style`. */
+export function fill(
+  palette: PresentationPalette | undefined,
+  background: Fill,
+  border?: "line" | "focus",
+  text?: Ink,
+) {
+  if (!palette) return {};
+  return {
+    paint: {
+      background: palette[background],
+      ...(border ? { border: border === "focus" ? palette.indigo : palette.border } : {}),
+      ...(text ? ink(palette, text, background).paint : {}),
+    },
+  };
+}
+
+/** Palette-inked text; the kit's `fg-*` classes would paint the dark tokens in every theme. */
+export function ShellText({
+  text,
+  role = "text",
+  on = "canvas",
+  bold = false,
+  grow = false,
+}: {
+  readonly text: string;
+  readonly role?: Ink;
+  readonly on?: Fill;
+  readonly bold?: boolean;
+  readonly grow?: boolean;
+}) {
+  const palette = useShellPalette();
+  const className = [bold ? "bold" : "", grow ? "grow" : ""].filter(Boolean).join(" ");
+  return <Text {...(className ? { className } : {})} text={text} style={ink(palette, role, on)} />;
+}
 
 /** Reference nav order (`data/design.js` `settingsSections`); each id hosts existing editor sections. */
 export const SETTINGS_SECTIONS = [
@@ -52,6 +113,8 @@ export interface SettingsShellProps {
   readonly nav: readonly SettingsNavItem[];
   readonly actionStart: ReactNode;
   readonly actionEnd: ReactNode;
+  /** Active palette; every surface and ink of the shell comes from it. */
+  readonly palette?: PresentationPalette | undefined;
   /** Container bindings, e.g. the `Ctrl+S` save shortcut. */
   readonly bindings?: ComponentProps<typeof Stack>["bindings"];
   readonly children: ReactNode;
@@ -66,61 +129,92 @@ export function SettingsShell({
   nav,
   actionStart,
   actionEnd,
+  palette,
   children,
   bindings,
 }: SettingsShellProps) {
   return (
-    <Stack
-      className="col bg-canvas"
-      direction="column"
-      gap={0}
-      label="profile settings"
-      {...(bindings === undefined ? {} : { bindings })}
-      style={{ layout: { height: { kind: "fraction", weight: 1 } } }}
-    >
+    <PaletteContext.Provider value={palette}>
       <Stack
-        className="row"
-        direction="row"
+        className="col bg-canvas"
+        direction="column"
         gap={0}
-        style={{ layout: { height: { kind: "fraction", weight: 1 } } }}
+        label="profile settings"
+        {...(bindings === undefined ? {} : { bindings })}
+        style={{
+          layout: { height: { kind: "fraction", weight: 1 } },
+          ...fill(palette, "canvas", undefined, "text"),
+        }}
       >
         <Stack
-          className="col bg-canvas border-border p-1"
-          direction="column"
-          gap={1}
-          style={{ layout: { width: { kind: "cells", value: NAV_WIDTH } } }}
+          className="row"
+          direction="row"
+          gap={0}
+          style={{ layout: { height: { kind: "fraction", weight: 1 } } }}
         >
-          <NavList
-            label="settings sections"
-            selectedId={selected}
-            items={SETTINGS_SECTIONS.flatMap((section) => {
-              const item = nav.find((candidate) => candidate.id === section.id);
-              return item
-                ? [
-                    {
-                      id: section.id,
-                      label: section.label,
-                      icon: section.icon,
-                      iconFallback: section.ascii,
-                      commandId: item.commandId,
-                      disabled: item.disabled,
-                    },
-                  ]
-                : [];
-            })}
-          />
+          <Stack
+            className="col border-r p-1"
+            direction="column"
+            gap={1}
+            style={{
+              layout: { width: { kind: "cells", value: NAV_WIDTH } },
+              ...fill(palette, "canvas", "line"),
+            }}
+          >
+            <Stack className="col gap-0" direction="column" gap={0} label="settings sections">
+              {SETTINGS_SECTIONS.flatMap((section) => {
+                const item = nav.find((candidate) => candidate.id === section.id);
+                if (!item) return [];
+                const on = section.id === selected;
+                const text = on ? "text" : "muted";
+                return [
+                  <NavItem
+                    key={section.id}
+                    label={section.label}
+                    icon={section.icon}
+                    iconFallback={section.ascii}
+                    commandId={item.commandId}
+                    disabled={item.disabled}
+                    selected={on}
+                    {...(palette
+                      ? {
+                          style: fill(palette, on ? "raised" : "canvas"),
+                          partStyles: {
+                            marker: {
+                              style: ink(palette, "focus", on ? "raised" : "canvas"),
+                            },
+                            icon: {
+                              style: ink(palette, on ? "focus" : "muted", on ? "raised" : "canvas"),
+                            },
+                            label: {
+                              style: ink(palette, text, on ? "raised" : "canvas"),
+                            },
+                          },
+                        }
+                      : {})}
+                  />,
+                ];
+              })}
+            </Stack>
+          </Stack>
+          <Stack
+            className="col p-1"
+            direction="column"
+            gap={1}
+            style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
+          >
+            {children}
+          </Stack>
         </Stack>
-        <Stack
-          className="col p-1"
-          direction="column"
-          gap={1}
-          style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
-        >
-          {children}
-        </Stack>
+        <ActionBar
+          columns={columns}
+          start={actionStart}
+          end={actionEnd}
+          style={fill(palette, "canvas")}
+          partStyles={{ rule: { style: ink(palette, "muted") } }}
+        />
       </Stack>
-      <ActionBar columns={columns} start={actionStart} end={actionEnd} />
-    </Stack>
+    </PaletteContext.Provider>
   );
 }
 
@@ -133,8 +227,8 @@ export function SectionHeading({
 }) {
   return (
     <Stack className="col" direction="column" gap={0}>
-      <Text className="fg-focus bold" text={title} />
-      <Text className="fg-muted" text={description} />
+      <ShellText role="focus" bold text={title} />
+      <ShellText role="muted" text={description} />
     </Stack>
   );
 }
@@ -205,6 +299,7 @@ export function ThemeCards({
   readonly disabled: boolean;
   readonly ascii?: boolean;
 }) {
+  const palette = useShellPalette();
   return (
     <Stack className="row gap-1" direction="row" gap={1} label="theme">
       {cards.map((card) => {
@@ -224,13 +319,16 @@ export function ThemeCards({
               state: { checked: card.selected, selected: card.selected },
             }}
             className={`${variants.root} items-start justify-start`}
-            style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
+            style={{
+              layout: { width: { kind: "fraction", weight: 1 } },
+              ...fill(palette, "surface", card.selected ? "focus" : "line", "text"),
+            }}
           >
             {/* One column child: the Button lays its direct children out in a row. */}
             <Stack className="col gap-1 grow min-w-0" direction="column" gap={1}>
               <Stack className="row gap-1" direction="row" gap={1}>
-                <Text className={variants.indicator} text={indicator} />
-                <Text className={variants.title} text={card.title} />
+                <ShellText role={card.selected ? "focus" : "muted"} on="surface" text={indicator} />
+                <ShellText bold={card.selected} on="surface" text={card.title} />
               </Stack>
               <ThemePreview colors={card.colors} ascii={ascii === true} />
             </Stack>
@@ -261,19 +359,27 @@ export function SegmentedField({
   readonly disabled: boolean;
   readonly trailing?: ReactNode;
 }) {
+  const palette = useShellPalette();
   return (
-    <Stack className="col" direction="column" gap={0} label={title}>
+    <ShellCard label={title}>
       <Stack className="row items-center" direction="row" gap={1}>
-        <Text className="fg-muted" text={title} />
+        <ShellText role="muted" on="surface" text={title} />
         {trailing}
       </Stack>
       <Stack className="row" direction="row" gap={0}>
         {options.map((option) => (
           <Button
             key={option.text}
-            className={`rounded-md border ${option.selected ? "border-focus bg-raised" : "border-border"}`}
+            variant="ghost"
+            className="rounded-md border"
             style={{
               layout: { height: { kind: "cells", value: 3 }, padding: 0 },
+              ...fill(
+                palette,
+                option.selected ? "raised" : "canvas",
+                option.selected ? "focus" : "line",
+                option.selected ? "text" : "muted",
+              ),
             }}
             disabled={disabled}
             label={option.label}
@@ -288,7 +394,7 @@ export function SegmentedField({
           </Button>
         ))}
       </Stack>
-    </Stack>
+    </ShellCard>
   );
 }
 
@@ -315,6 +421,47 @@ const SWITCH_WIDTH = {
   layout: { width: { kind: "cells", value: 24 } },
 } as const;
 
+/** One-row button props painted from the palette; `auto` sizes it to its label. */
+export function rowButton(palette: PresentationPalette | undefined, auto = false) {
+  return {
+    variant: "ghost" as const,
+    style: {
+      layout: {
+        ...ONE_ROW_BUTTON.style.layout,
+        ...(auto ? { width: { kind: "auto" as const } } : {}),
+      },
+      ...fill(palette, "raised", "line", "text"),
+    },
+  };
+}
+
+/** A bordered surface card; the reference groups every control cluster in one. */
+export function ShellCard({
+  children,
+  label,
+  grow = false,
+}: {
+  readonly children: ReactNode;
+  readonly label?: string;
+  readonly grow?: boolean;
+}) {
+  const palette = useShellPalette();
+  return (
+    <Stack
+      className="col rounded-md border"
+      direction="column"
+      gap={0}
+      {...(label === undefined ? {} : { label })}
+      style={{
+        ...(grow ? { layout: { width: { kind: "fraction", weight: 1 } } } : {}),
+        ...fill(palette, "surface", "line", "text"),
+      }}
+    >
+      {children}
+    </Stack>
+  );
+}
+
 function SidebarCard({
   card,
   columns,
@@ -324,56 +471,47 @@ function SidebarCard({
   readonly columns: number;
   readonly inert: boolean;
 }) {
+  const palette = useShellPalette();
   if (inert) {
     // A modal dialog owns the controls; the card behind it keeps only its read-only summary.
     return (
-      <Stack
-        className="col rounded-md border border-border"
-        direction="column"
-        gap={0}
-        style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
-      >
-        <Text className="fg-focus bold" text={card.title} />
-        <Text className="fg-muted" text={card.description} />
-        <Text text={`Width (cols)  ${card.width}`} />
-      </Stack>
+      <ShellCard grow>
+        <ShellText role="focus" on="surface" bold text={card.title} />
+        <ShellText role="muted" on="surface" text={card.description} />
+        <ShellText on="surface" text={`Width (cols)  ${card.width}`} />
+      </ShellCard>
     );
   }
   return (
-    <Stack
-      className="col rounded-md border border-border"
-      direction="column"
-      gap={0}
-      style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
-    >
+    <ShellCard grow>
       <Stack className="row" direction="row" gap={1}>
-        <Text className="fg-focus bold grow" text={card.title} />
+        <ShellText role="focus" on="surface" bold grow text={card.title} />
         <Switch
           columns={columns}
           label={card.shownLabel}
           checked={card.shown}
           commandId={card.toggleCommandId}
           disabled={card.disabled}
-          style={SWITCH_WIDTH}
+          style={{ ...SWITCH_WIDTH, ...ink(palette, "text", "surface") }}
         />
       </Stack>
-      <Text className="fg-muted" text={card.description} />
+      <ShellText role="muted" on="surface" text={card.description} />
       <Stack className="row" direction="row" gap={1}>
-        <Text className="grow" text="Width (cols)" />
+        <ShellText on="surface" grow text="Width (cols)" />
         <Button
           commandId={card.narrowerCommandId}
           disabled={card.disabled || card.narrowerDisabled}
           label={card.narrowerLabel}
-          {...ONE_ROW_BUTTON}
+          {...rowButton(palette)}
         >
           -
         </Button>
-        <Text className="bold" text={String(card.width)} />
+        <ShellText on="surface" bold text={String(card.width)} />
         <Button
           commandId={card.widerCommandId}
           disabled={card.disabled || card.widerDisabled}
           label={card.widerLabel}
-          {...ONE_ROW_BUTTON}
+          {...rowButton(palette)}
         >
           +
         </Button>
@@ -383,25 +521,31 @@ function SidebarCard({
         commandId={card.configureCommandId}
         disabled={card.disabled}
         label={card.configureLabel}
-        {...ONE_ROW_BUTTON}
+        {...rowButton(palette)}
       >
         Configure modules…
       </Button>
-    </Stack>
+    </ShellCard>
   );
 }
 
-const side = (card: RailCard, name: string) => (
-  <Stack
-    className="col rounded-md border border-border"
-    direction="column"
-    gap={0}
-    style={{ layout: { width: { kind: "cells", value: 10 } } }}
-  >
-    <Text className="fg-muted" text={name} />
-    <Text className="fg-muted" text={card.shown ? `${card.width} cols` : "hidden"} />
-  </Stack>
-);
+function Side({ card, name }: { readonly card: RailCard; readonly name: string }) {
+  const palette = useShellPalette();
+  return (
+    <Stack
+      className="col rounded-md border"
+      direction="column"
+      gap={0}
+      style={{
+        layout: { width: { kind: "cells", value: 10 } },
+        ...fill(palette, "surface", "line", "muted"),
+      }}
+    >
+      <ShellText role="muted" on="surface" text={name} />
+      <ShellText role="muted" on="surface" text={card.shown ? `${card.width} cols` : "hidden"} />
+    </Stack>
+  );
+}
 
 /** Left/right sidebar cards around the schematic of the workspace they size. */
 export function LayoutCards({
@@ -415,6 +559,7 @@ export function LayoutCards({
   readonly columns: number;
   readonly inert?: boolean;
 }) {
+  const palette = useShellPalette();
   // The schematic is decorative; narrow terminals give its width to the cards that hold the controls.
   const preview = columns >= 130;
   return (
@@ -422,17 +567,20 @@ export function LayoutCards({
       <SidebarCard card={left} columns={columns} inert={inert} />
       {preview ? (
         <Stack className="row" direction="row" gap={0} label="layout preview">
-          {side(left, "Left")}
+          <Side card={left} name="Left" />
           <Stack
-            className="col rounded-md border border-border"
+            className="col rounded-md border"
             direction="column"
             gap={0}
-            style={{ layout: { width: { kind: "cells", value: 14 } } }}
+            style={{
+              layout: { width: { kind: "cells", value: 14 } },
+              ...fill(palette, "surface", "line", "muted"),
+            }}
           >
-            <Text className="fg-muted" text="Conversation" />
-            <Text className="fg-muted" text="Ask SyPi…" />
+            <ShellText role="muted" on="surface" text="Conversation" />
+            <ShellText role="muted" on="surface" text="Ask SyPi…" />
           </Stack>
-          {side(right, "Right")}
+          <Side card={right} name="Right" />
         </Stack>
       ) : null}
       <SidebarCard card={right} columns={columns} inert={inert} />

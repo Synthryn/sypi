@@ -120,13 +120,18 @@ import {
 import type { ProfileTransferPreview } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import { profileTransferWarningText } from "./transfer-warnings.ts";
 import {
+  fill,
+  ink,
   LayoutCards,
+  rowButton,
   SectionHeading,
   SegmentedField,
   NAV_WIDTH,
   SETTINGS_SECTIONS,
   SettingsShell,
   settingsSectionForField,
+  ShellCard,
+  ShellText,
   ThemeCards,
   type RailCard,
   type SegmentOption,
@@ -808,6 +813,8 @@ export function createProfileEditor(
   /** Whether the last render showed the Layout page, whose cards edit the rails without the dialog. */
   let shellLayoutRendered = false;
   let optionalAppearanceOpen = false;
+  /** Whether the Appearance page shows its Advanced group (follow source, custom colour override). */
+  let advancedAppearanceOpen = false;
   let settingsSearchOpen = false;
   let pendingSettingInspection:
     | Readonly<{
@@ -3096,11 +3103,17 @@ export function createProfileEditor(
             height: { kind: "cells", value: 1 },
             padding: 0,
           },
+          ...(shell ? fill(palette, "raised", undefined, "muted") : {}),
         }}
       >
         {shell ? (
           <>
-            <GlyphIcon name="search" fallback="/" label="search" className="fg-muted" />
+            <GlyphIcon
+              name="search"
+              fallback="/"
+              label="search"
+              style={ink(palette, "muted", "raised")}
+            />
             {" Search settings…"}
           </>
         ) : (
@@ -3129,10 +3142,16 @@ export function createProfileEditor(
               },
             }
           : {})}
+        {...(shell ? rowButton(palette, true) : {})}
       >
         {shell ? (
           <>
-            <GlyphIcon name="close" fallback="x" label="close" className="fg-text" />
+            <GlyphIcon
+              name="close"
+              fallback="x"
+              label="close"
+              style={ink(palette, "text", "raised")}
+            />
             {" Close"}
           </>
         ) : (
@@ -3374,8 +3393,8 @@ export function createProfileEditor(
         disabled={
           !canUpdateAppearanceSettings || !hasLocalAppearanceOverride(identity, resolved, path)
         }
-        variant="ghost"
-        {...COMPACT_ROW_BUTTON}
+        {...(shell ? rowButton(palette, true) : { variant: "ghost" as const })}
+        {...(shell ? {} : COMPACT_ROW_BUTTON)}
       >
         Reset
       </Button>
@@ -3393,7 +3412,7 @@ export function createProfileEditor(
       controlId: profileActionId(command),
     });
     const appearanceShell = (
-      <>
+      <Stack className="col" direction="column" gap={rows >= 40 && !advancedAppearanceOpen ? 1 : 0}>
         <ThemeCards
           ascii={shellAscii}
           disabled={!canUpdateAppearanceSettings}
@@ -3415,8 +3434,8 @@ export function createProfileEditor(
             },
           }))}
         />
-        <Stack className="row" direction="row" gap={1}>
-          <Text className="fg-muted" text="More palettes:" />
+        <Stack className="row items-center" direction="row" gap={1}>
+          <ShellText role="muted" text="More palettes:" />
           {NAMED_APPEARANCE_PRESETS.slice(4).map(({ id, name }) => (
             <Button
               key={id}
@@ -3424,21 +3443,20 @@ export function createProfileEditor(
               commandId={`profile.appearance.preset.${id}`}
               id={profileActionId(`profile.appearance.preset.${id}`)}
               disabled={!canUpdateAppearanceSettings}
-              variant="ghost"
               semantics={{
                 role: "button",
                 name: `Preview ${name} palette`,
                 state: { selected: id === activePresetId },
               }}
-              {...COMPACT_ROW_BUTTON}
+              {...rowButton(palette, true)}
             >
               {name}
             </Button>
           ))}
         </Stack>
-        <Stack className="row" direction="row" gap={3}>
-          <Stack className="col" direction="column" gap={0} label="Accent color">
-            <Text className="fg-muted" text="Accent color" />
+        <Stack className="row" direction="row" gap={1}>
+          <ShellCard label="Accent color">
+            <ShellText role="muted" on="surface" text="Accent color" />
             <SwatchGroup
               ascii={shellAscii}
               disabled={!canUpdateAppearanceSettings}
@@ -3450,7 +3468,7 @@ export function createProfileEditor(
                 commandId: `profile.appearance.accent.${hex.slice(1)}`,
               }))}
             />
-          </Stack>
+          </ShellCard>
           <SegmentedField
             title="Contrast"
             disabled={!canUpdateAppearanceSettings}
@@ -3521,56 +3539,80 @@ export function createProfileEditor(
             )}
           />
         </Stack>
-        <Stack className="row" direction="row" gap={1}>
-          <Button
-            label={appearanceFreezeLabel}
-            commandId="profile.appearance.freeze"
-            id={profileActionId("profile.appearance.freeze")}
-            disabled={!canFreezeAppearance}
-            {...COMPACT_ROW_BUTTON}
-          >
-            {appearanceFreezeText}
-          </Button>
-          <Button
-            label={appearanceDetachLabel}
-            commandId="profile.appearance.detach"
-            id={profileActionId("profile.appearance.detach")}
-            disabled={!canDetachAppearance}
-            {...COMPACT_ROW_BUTTON}
-          >
-            {appearanceDetachText}
-          </Button>
-        </Stack>
         <Stack className="row items-center" direction="row" gap={1}>
-          <Text className="fg-muted" text="Follow ID:" tone="muted" />
-          <Input
-            controller={appearanceSourceId}
-            disabled={!canChooseAppearanceSource}
-            label="Appearance follow source ID"
-            id={profileActionId("profile.field.appearance.source")}
-            placeholder="Saved profile ID"
-            style={{
-              layout: { width: { kind: "cells", value: appearanceSourceInputWidth } },
-            }}
-          />
-          <Button
-            label={hasAppearanceFollow ? "Follow appearance source" : "Source choice unsupported"}
-            commandId="profile.appearance.follow"
-            id={profileActionId("profile.appearance.follow")}
-            disabled={!canChooseAppearanceSource}
-            {...COMPACT_ROW_BUTTON}
-          >
-            Set
-          </Button>
-        </Stack>
-        <Stack className="row items-center" direction="row" gap={1}>
-          <GlyphIcon name="info" fallback="i" className="fg-muted" />
-          <Text
-            className="fg-muted"
+          <GlyphIcon name="info" fallback="i" style={ink(palette, "muted")} />
+          <ShellText
+            role="muted"
             text="Color never carries meaning alone. Labels, icons, and text are always used in addition to color."
           />
         </Stack>
-      </>
+        <Stack className="row" direction="row" gap={1}>
+          <Button
+            label={`Advanced appearance ${advancedAppearanceOpen ? "expanded" : "collapsed"}`}
+            commandId="profile.appearance.advanced.toggle"
+            id={profileActionId("profile.appearance.advanced.toggle")}
+            semantics={{
+              role: "button",
+              name: "Advanced appearance",
+              state: { expanded: advancedAppearanceOpen },
+            }}
+            {...rowButton(palette, true)}
+          >
+            {`${advancedAppearanceOpen ? (shellAscii ? "v" : "▾") : shellAscii ? ">" : "▸"} Advanced`}
+          </Button>
+        </Stack>
+        {advancedAppearanceOpen ? (
+          <>
+            <Stack className="row" direction="row" gap={1}>
+              <Button
+                label={appearanceFreezeLabel}
+                commandId="profile.appearance.freeze"
+                id={profileActionId("profile.appearance.freeze")}
+                disabled={!canFreezeAppearance}
+                {...rowButton(palette, true)}
+              >
+                {appearanceFreezeText}
+              </Button>
+              <Button
+                label={appearanceDetachLabel}
+                commandId="profile.appearance.detach"
+                id={profileActionId("profile.appearance.detach")}
+                disabled={!canDetachAppearance}
+                {...rowButton(palette, true)}
+              >
+                {appearanceDetachText}
+              </Button>
+            </Stack>
+            <Stack className="row items-center" direction="row" gap={1}>
+              <ShellText role="muted" text="Follow ID:" />
+              <Input
+                controller={appearanceSourceId}
+                disabled={!canChooseAppearanceSource}
+                label="Appearance follow source ID"
+                id={profileActionId("profile.field.appearance.source")}
+                placeholder="Saved profile ID"
+                style={{
+                  layout: {
+                    width: { kind: "cells", value: appearanceSourceInputWidth },
+                  },
+                  ...fill(palette, "surface", "line", "text"),
+                }}
+              />
+              <Button
+                label={
+                  hasAppearanceFollow ? "Follow appearance source" : "Source choice unsupported"
+                }
+                commandId="profile.appearance.follow"
+                id={profileActionId("profile.appearance.follow")}
+                disabled={!canChooseAppearanceSource}
+                {...rowButton(palette, true)}
+              >
+                Set
+              </Button>
+            </Stack>
+          </>
+        ) : null}
+      </Stack>
     );
     const registeredLayoutControls = (
       <>
@@ -3689,10 +3731,15 @@ export function createProfileEditor(
       privacy: ["Privacy", "Context, usage indicators and permission grants."],
     } as const satisfies Record<SettingsSectionId, readonly [string, string]>;
     const shellHeader = (
-      <Stack className="row items-center border-border px-1" direction="row" gap={1}>
-        <Text className="bold" text="SyPi" />
-        <Text className="fg-muted" text="/" />
-        <Text className="bold grow" text="Settings" />
+      <Stack
+        className="row items-center px-1"
+        direction="row"
+        gap={1}
+        style={fill(palette, "surface", undefined, "text")}
+      >
+        <Text className="bold" text="SyPi" style={ink(palette, "text", "surface")} />
+        <Text text="/" style={ink(palette, "muted", "surface")} />
+        <Text className="bold grow" text="Settings" style={ink(palette, "text", "surface")} />
         {searchButton}
         {closeButton}
       </Stack>
@@ -3701,6 +3748,7 @@ export function createProfileEditor(
       shell ? (
         <SettingsShell
           columns={columns}
+          palette={palette}
           selected={shellSection}
           nav={SETTINGS_SECTIONS.map(({ id }) => ({
             id,
@@ -3718,16 +3766,21 @@ export function createProfileEditor(
           ]}
           actionStart={
             <>
-              <Text text="Save for:" />
+              <ShellText text="Save for:" />
               <Stack
-                className="row items-center border border-border rounded-md px-1"
+                className="row items-center border rounded-md px-1"
                 direction="row"
                 gap={1}
+                style={fill(palette, "surface", "line", "text")}
               >
-                <Text text="This profile" />
-                <GlyphIcon name="chevron-down" fallback="v" />
+                <ShellText on="surface" text="This profile" />
+                <GlyphIcon
+                  name="chevron-down"
+                  fallback="v"
+                  style={ink(palette, "muted", "surface")}
+                />
               </Stack>
-              <Text className="fg-muted" text="Applies to your profile only." />
+              <ShellText role="muted" text="Applies to your profile only." />
             </>
           }
           actionEnd={
@@ -4421,13 +4474,18 @@ export function createProfileEditor(
                     ) : null}
                     {showAppearanceControls &&
                     hasAppearanceSettings &&
+                    (!shell || advancedAppearanceOpen) &&
                     (!compact || compactAppearanceEditor) ? (
                       <>
-                        <Text
-                          className={shell ? "fg-muted bold" : "fg-accent bold"}
-                          text={shell ? "Advanced · custom color override" : "Optional appearance"}
-                          tone={shell ? "muted" : "accent"}
-                        />
+                        {shell ? (
+                          <ShellText role="muted" bold text="Custom color override" />
+                        ) : (
+                          <Text
+                            className="fg-accent bold"
+                            text="Optional appearance"
+                            tone="accent"
+                          />
+                        )}
                         {/* Presets are color choices, so the compact Modes tab keeps its switches on screen. */}
                         {!shell && (!compactAppearanceEditor || optionalAppearanceTab === "colors")
                           ? (compactAppearanceEditor ? [0] : [0, 4]).map((start) => (
@@ -4492,69 +4550,110 @@ export function createProfileEditor(
                                 palette?.textDisplay,
                               )}
                               tone="muted"
+                              {...(shell ? { style: ink(palette, "muted") } : {})}
                             />
-                            <Select
-                              label="Appearance color role"
-                              id={profileActionId("profile.appearance.color-role")}
-                              items={APPEARANCE_COLOR_ROLES.map((role) => ({
-                                id: role,
-                                label: role,
-                                commandId: `profile.appearance.color-role.${role}`,
-                              }))}
-                              selectedId={selectedAppearanceColorRole}
-                              disabled={!canUpdateAppearanceSettings}
-                              open={appearanceColorRoleOpen}
-                              openCommandId="profile.appearance.color-role.open"
-                              closeCommandId="profile.appearance.color-role.close"
-                              typeahead
-                              className="bg-raised"
-                              {...compactButtonProps(selectedAppearanceColorRole)}
-                            />
-                            <Input
-                              controller={appearanceColorInput}
-                              disabled={!canUpdateAppearanceSettings}
-                              label="Appearance color"
-                              id={profileActionId("profile.field.color")}
-                              placeholder="#rrggbb"
-                              style={{
-                                layout: {
-                                  width: {
-                                    kind: "cells",
-                                    value: Math.min(24, Math.max(10, columns - 12)),
+                            <Stack
+                              className={shell ? "row items-center" : "col"}
+                              direction={shell ? "row" : "column"}
+                              gap={shell ? 1 : 0}
+                            >
+                              <Select
+                                label="Appearance color role"
+                                id={profileActionId("profile.appearance.color-role")}
+                                items={APPEARANCE_COLOR_ROLES.map((role) => ({
+                                  id: role,
+                                  label: role,
+                                  commandId: `profile.appearance.color-role.${role}`,
+                                }))}
+                                selectedId={selectedAppearanceColorRole}
+                                disabled={!canUpdateAppearanceSettings}
+                                open={appearanceColorRoleOpen}
+                                openCommandId="profile.appearance.color-role.open"
+                                closeCommandId="profile.appearance.color-role.close"
+                                typeahead
+                                className="bg-raised"
+                                {...compactButtonProps(selectedAppearanceColorRole)}
+                                {...(shell
+                                  ? {
+                                      style: {
+                                        layout: {
+                                          width: {
+                                            kind: "cells" as const,
+                                            value: 18,
+                                          },
+                                          height: {
+                                            kind: "cells" as const,
+                                            value: 1,
+                                          },
+                                          padding: 0,
+                                        },
+                                        ...fill(palette, "raised", undefined, "text"),
+                                      },
+                                    }
+                                  : {})}
+                              />
+                              <Input
+                                controller={appearanceColorInput}
+                                disabled={!canUpdateAppearanceSettings}
+                                label="Appearance color"
+                                id={profileActionId("profile.field.color")}
+                                placeholder="#rrggbb"
+                                style={{
+                                  layout: {
+                                    width: {
+                                      kind: "cells",
+                                      value: Math.min(24, Math.max(10, columns - 12)),
+                                    },
+                                    ...(shell
+                                      ? {
+                                          height: {
+                                            kind: "cells" as const,
+                                            value: 1,
+                                          },
+                                          padding: 0,
+                                        }
+                                      : compactInputStyle?.layout),
                                   },
-                                  ...compactInputStyle?.layout,
-                                },
-                              }}
-                            />
-                            <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
-                              <Button
-                                label="Preview appearance color"
-                                commandId="profile.appearance.color.preview"
-                                id={profileActionId("profile.appearance.color.preview")}
-                                disabled={!canUpdateAppearanceSettings || !colorIsValid}
-                                className="bg-raised"
-                                {...compactButtonProps("Preview color", true)}
-                              >
-                                {compact ? "Preview" : "Preview color"}
-                              </Button>
-                              <Button
-                                label="Reset appearance color override"
-                                commandId="profile.appearance.color.reset"
-                                id={profileActionId("profile.appearance.color.reset")}
-                                disabled={
-                                  !canUpdateAppearanceSettings ||
-                                  !hasLocalAppearanceOverride(identity, resolved, selectedColorPath)
-                                }
-                                className="bg-raised"
-                                {...compactButtonProps("Reset color")}
-                              >
-                                Reset color
-                              </Button>
+                                  ...(shell ? fill(palette, "surface", undefined, "text") : {}),
+                                }}
+                              />
+                              <Stack className={cx("row", "gap-1")} direction="row" gap={1}>
+                                <Button
+                                  label="Preview appearance color"
+                                  commandId="profile.appearance.color.preview"
+                                  id={profileActionId("profile.appearance.color.preview")}
+                                  disabled={!canUpdateAppearanceSettings || !colorIsValid}
+                                  className="bg-raised"
+                                  {...compactButtonProps("Preview color", true)}
+                                >
+                                  {compact ? "Preview" : "Preview color"}
+                                </Button>
+                                <Button
+                                  label="Reset appearance color override"
+                                  commandId="profile.appearance.color.reset"
+                                  id={profileActionId("profile.appearance.color.reset")}
+                                  disabled={
+                                    !canUpdateAppearanceSettings ||
+                                    !hasLocalAppearanceOverride(
+                                      identity,
+                                      resolved,
+                                      selectedColorPath,
+                                    )
+                                  }
+                                  className="bg-raised"
+                                  {...compactButtonProps("Reset color")}
+                                >
+                                  Reset color
+                                </Button>
+                              </Stack>
                             </Stack>
                             <Text
                               className={colorWarning || !colorIsValid ? "fg-danger" : "fg-muted"}
                               text={displayAppearanceText(colorFeedback, palette?.textDisplay)}
                               tone={colorWarning || !colorIsValid ? "danger" : "muted"}
+                              {...(shell && !colorWarning && colorIsValid
+                                ? { style: ink(palette, "muted") }
+                                : {})}
                             />
                           </>
                         ) : null}
@@ -6684,6 +6783,8 @@ export function createProfileEditor(
       if (!settingsSearchOpen || !field) return;
       compactSection = field.section;
       shellSection = settingsSectionForField(field.section, field.id);
+      // Search can land on the follow source or a colour role, which live in the collapsed Advanced group.
+      if (shellSection === "appearance") advancedAppearanceOpen = true;
       compactAuthReferenceDetail =
         field.id === "modelReference" || field.id.startsWith("modelControls.")
           ? "modelReference"
@@ -6797,6 +6898,7 @@ export function createProfileEditor(
     "profile.instructions.detach": () => editor.detachInstructions(),
     "profile.instructions.follow": () => editor.followInstructionsSource(),
     "profile.section.toggle": () => editor.toggleCompactSection(),
+    "profile.appearance.advanced.toggle": () => editor.toggleAdvancedAppearance(),
     ...Object.fromEntries(
       SETTINGS_SECTIONS.map(({ id }) => [
         `profile.shell.nav.${id}`,
@@ -7708,6 +7810,11 @@ export function createProfileEditor(
         { clear: ["textDisplay"] },
         "Text display reset · Save to publish",
       );
+    },
+    toggleAdvancedAppearance(): void {
+      if (disposed || closed || closePromptOpen || deletePromptOpen) return;
+      advancedAppearanceOpen = !advancedAppearanceOpen;
+      refresh();
     },
     toggleCompactSection(): void {
       if (editorMutationBlocked()) return;
