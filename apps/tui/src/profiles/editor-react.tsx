@@ -132,7 +132,7 @@ import {
   type SegmentOption,
   type SettingsSectionId,
 } from "./settings-shell.tsx";
-import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { COMPACT_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { createProfileGrantsView, type ProfileGrantsView } from "./grants.tsx";
 import type { Starter, StarterOffer } from "../../../../packages/runtime/src/service/grants.ts";
 import {
@@ -3349,9 +3349,7 @@ export function createProfileEditor(
       return {
         title: `${name} sidebar`,
         description:
-          side === "left"
-            ? "Show session list, tools, and navigation."
-            : "Show context, files, and inspector.",
+          side === "left" ? "Session list, tools, navigation." : "Context, files, inspector.",
         shown: !rail.collapsed,
         shownLabel: `${name} sidebar shown`,
         toggleCommandId: `profile.sidebar.rail.${side}.toggle`,
@@ -3377,7 +3375,7 @@ export function createProfileEditor(
           !canUpdateAppearanceSettings || !hasLocalAppearanceOverride(identity, resolved, path)
         }
         variant="ghost"
-        {...ONE_ROW_BUTTON}
+        {...COMPACT_ROW_BUTTON}
       >
         Reset
       </Button>
@@ -3409,7 +3407,8 @@ export function createProfileEditor(
             colors: {
               canvas: presetColor(preset.settings.colors?.canvas),
               raised: presetColor(preset.settings.colors?.raised),
-              text: presetColor(preset.settings.colors?.mist),
+              // The `mist` setting is the selection foreground, not body text: pick ink by theme.
+              text: presetColor(preset.theme === "light" ? "#1b1b20" : "#ecebf2"),
               muted: presetColor(preset.settings.colors?.muted),
               focus: presetColor(preset.settings.colors?.indigo),
               accent: presetColor(preset.settings.colors?.coral),
@@ -3431,7 +3430,7 @@ export function createProfileEditor(
                 name: `Preview ${name} palette`,
                 state: { selected: id === activePresetId },
               }}
-              {...ONE_ROW_BUTTON}
+              {...COMPACT_ROW_BUTTON}
             >
               {name}
             </Button>
@@ -3528,7 +3527,7 @@ export function createProfileEditor(
             commandId="profile.appearance.freeze"
             id={profileActionId("profile.appearance.freeze")}
             disabled={!canFreezeAppearance}
-            {...ONE_ROW_BUTTON}
+            {...COMPACT_ROW_BUTTON}
           >
             {appearanceFreezeText}
           </Button>
@@ -3537,7 +3536,7 @@ export function createProfileEditor(
             commandId="profile.appearance.detach"
             id={profileActionId("profile.appearance.detach")}
             disabled={!canDetachAppearance}
-            {...ONE_ROW_BUTTON}
+            {...COMPACT_ROW_BUTTON}
           >
             {appearanceDetachText}
           </Button>
@@ -3559,7 +3558,7 @@ export function createProfileEditor(
             commandId="profile.appearance.follow"
             id={profileActionId("profile.appearance.follow")}
             disabled={!canChooseAppearanceSource}
-            {...ONE_ROW_BUTTON}
+            {...COMPACT_ROW_BUTTON}
           >
             Set
           </Button>
@@ -3582,13 +3581,19 @@ export function createProfileEditor(
             commandId="profile.layout.previous"
             label="Previous registered layout"
             disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
-          />
+            {...COMPACT_ROW_BUTTON}
+          >
+            Previous
+          </Button>
           <Button
             id={profileActionId("profile.layout.next")}
             commandId="profile.layout.next"
             label="Next registered layout"
             disabled={!canUpdateAppearanceSettings || !layoutRecords.length}
-          />
+            {...COMPACT_ROW_BUTTON}
+          >
+            Next
+          </Button>
         </Stack>
         <Text
           text={
@@ -3600,15 +3605,15 @@ export function createProfileEditor(
         <Stack direction="row" gap={1}>
           {(
             [
-              ["left", "Place layout left"],
-              ["right", "Place layout right"],
-              ["earlier", "Move layout earlier"],
-              ["later", "Move layout later"],
-              ["expand", "Expand layout module"],
-              ["collapse", "Collapse layout module"],
-              ["remove", "Hide layout"],
+              ["left", "Place layout left", "Left"],
+              ["right", "Place layout right", "Right"],
+              ["earlier", "Move layout earlier", "Earlier"],
+              ["later", "Move layout later", "Later"],
+              ["expand", "Expand layout module", "Expand"],
+              ["collapse", "Collapse layout module", "Collapse"],
+              ["remove", "Hide layout", "Hide"],
             ] as const
-          ).map(([action, label]) => (
+          ).map(([action, label, text]) => (
             <Button
               key={action}
               id={profileActionId(`profile.layout.${action}`)}
@@ -3624,7 +3629,10 @@ export function createProfileEditor(
                     record.key.generation === selectedLayout?.key.generation,
                 )
               }
-            />
+              {...COMPACT_ROW_BUTTON}
+            >
+              {text}
+            </Button>
           ))}
         </Stack>
         <Text
@@ -3641,7 +3649,10 @@ export function createProfileEditor(
           commandId="profile.layout.apply"
           id={profileActionId("profile.layout.apply")}
           disabled={!canUpdateAppearanceSettings}
-        />
+          {...COMPACT_ROW_BUTTON}
+        >
+          Apply
+        </Button>
       </>
     );
     const layoutShell = shellLayoutReady ? (
@@ -3724,6 +3735,8 @@ export function createProfileEditor(
               {discardButton}
               <Button
                 label="Cancel"
+                className="bg-raised"
+                {...compactButtonProps("Cancel")}
                 commandId={editorCommand("profile.close.request")}
                 disabled={
                   !(canWrite || (editorCompleted && isConnected())) ||

@@ -17,7 +17,7 @@ export const SESSION_RAIL_COMMANDS = {
 } as const;
 
 /** Rows of fixed chrome above and below the scrolling list: buttons, heading, customize. */
-export const SESSIONS_RAIL_CHROME_ROWS = 11;
+export const SESSIONS_RAIL_CHROME_ROWS = 12;
 
 export interface SessionsRailProps {
   readonly width: number;
@@ -67,7 +67,7 @@ export function SessionsRail({
       direction="column"
       style={{ layout: { width: { kind: "cells", value: width } } }}
     >
-      <Stack className="col" direction="column">
+      <Stack className="col" direction="column" gap={1}>
         <Stack className={outlined} direction="row">
           <GlyphIcon name="plus" fallback="+" label="new" className="fg-text" />
           <Button

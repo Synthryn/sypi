@@ -73,7 +73,7 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             Older
           </Button>
         </Stack>
-        <Stack direction="column" gap={0} className="col w-full overflow-clip">
+        <Stack direction="column" gap={0} className="col w-full overflow-clip pb-1">
           <Text className="truncate min-w-0" tone="muted" text={message} />
           {notice === "" ? null : <Text className="truncate min-w-0" tone="muted" text={notice} />}
         </Stack>

@@ -51,8 +51,8 @@ function transcriptRow(entry: RuntimeTranscriptEntry, generation: number): Trans
   };
 }
 
-/** Earlier/Later/Live/Older controls, the position message and the reader's one-cell padding. */
-const TRANSCRIPT_CONTROL_ROWS = 5;
+/** Earlier/Later/Live/Older controls, the position message, its spacer row and the reader's one-cell padding. */
+const TRANSCRIPT_CONTROL_ROWS = 6;
 /** Upper bound on materialized entries, independent of terminal height. */
 const MAX_TRANSCRIPT_WINDOW = 48;
 

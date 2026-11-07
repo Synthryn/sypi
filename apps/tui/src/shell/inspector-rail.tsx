@@ -78,10 +78,8 @@ export function InspectorRail({
             <Text className="fg-muted px-1" text="No file changes yet" />
           ) : (
             changes.map((change) => (
-              <Stack key={change.path} className="row items-center px-1" direction="row" gap={1}>
-                <Stack className="row grow min-w-0" direction="row">
-                  <Text className="truncate" text={change.path} />
-                </Stack>
+              <Stack key={change.path} className="row items-center" direction="row" gap={1}>
+                <Text className="grow min-w-0 truncate" text={change.path} />
                 <Text className="fg-success" text={`+${change.added}`} />
                 <Text className="fg-danger" text={`${ascii ? "-" : "−"}${change.removed}`} />
               </Stack>

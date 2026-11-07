@@ -1,5 +1,5 @@
 /** @jsxImportSource @sytui/react */
-import { ActionBar, Button, NavList, RadioCard, Stack, Switch, Text } from "@sytui/react";
+import { ActionBar, Button, NavList, radioCardVariants, Stack, Switch, Text } from "@sytui/react";
 import type { ComponentProps, ReactNode } from "react";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import type { ProfileSettingSection } from "./setting-catalogue.ts";
@@ -207,20 +207,36 @@ export function ThemeCards({
 }) {
   return (
     <Stack className="row gap-1" direction="row" gap={1} label="theme">
-      {cards.map((card) => (
-        <RadioCard
-          key={card.id}
-          id={card.controlId}
-          label={card.title}
-          selected={card.selected}
-          commandId={card.commandId}
-          disabled={disabled}
-          ascii={ascii === true}
-          style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
-        >
-          <ThemePreview colors={card.colors} ascii={ascii === true} />
-        </RadioCard>
-      ))}
+      {cards.map((card) => {
+        const variants = radioCardVariants({ selected: card.selected });
+        const indicator = card.selected ? (ascii ? "(*)" : "◉") : ascii ? "( )" : "○";
+        return (
+          <Button
+            key={card.id}
+            id={card.controlId}
+            label={card.title}
+            role="radio"
+            variant="ghost"
+            commandId={card.commandId}
+            disabled={disabled}
+            semantics={{
+              role: "radio",
+              state: { checked: card.selected, selected: card.selected },
+            }}
+            className={`${variants.root} items-start justify-start`}
+            style={{ layout: { width: { kind: "fraction", weight: 1 } } }}
+          >
+            {/* One column child: the Button lays its direct children out in a row. */}
+            <Stack className="col gap-1 grow min-w-0" direction="column" gap={1}>
+              <Stack className="row gap-1" direction="row" gap={1}>
+                <Text className={variants.indicator} text={indicator} />
+                <Text className={variants.title} text={card.title} />
+              </Stack>
+              <ThemePreview colors={card.colors} ascii={ascii === true} />
+            </Stack>
+          </Button>
+        );
+      })}
     </Stack>
   );
 }
@@ -247,7 +263,10 @@ export function SegmentedField({
 }) {
   return (
     <Stack className="col" direction="column" gap={0} label={title}>
-      <Text className="fg-muted" text={title} />
+      <Stack className="row items-center" direction="row" gap={1}>
+        <Text className="fg-muted" text={title} />
+        {trailing}
+      </Stack>
       <Stack className="row" direction="row" gap={0}>
         {options.map((option) => (
           <Button
@@ -268,7 +287,6 @@ export function SegmentedField({
             {option.text}
           </Button>
         ))}
-        {trailing}
       </Stack>
     </Stack>
   );
@@ -378,7 +396,7 @@ const side = (card: RailCard, name: string) => (
     className="col rounded-md border border-border"
     direction="column"
     gap={0}
-    style={{ layout: { width: { kind: "cells", value: 12 } } }}
+    style={{ layout: { width: { kind: "cells", value: 10 } } }}
   >
     <Text className="fg-muted" text={name} />
     <Text className="fg-muted" text={card.shown ? `${card.width} cols` : "hidden"} />
@@ -397,22 +415,26 @@ export function LayoutCards({
   readonly columns: number;
   readonly inert?: boolean;
 }) {
+  // The schematic is decorative; narrow terminals give its width to the cards that hold the controls.
+  const preview = columns >= 130;
   return (
     <Stack className="row" direction="row" gap={1} label="layout">
       <SidebarCard card={left} columns={columns} inert={inert} />
-      <Stack className="row" direction="row" gap={0} label="layout preview">
-        {side(left, "Left sidebar")}
-        <Stack
-          className="col rounded-md border border-border"
-          direction="column"
-          gap={0}
-          style={{ layout: { width: { kind: "cells", value: 16 } } }}
-        >
-          <Text className="fg-muted" text="Conversation" />
-          <Text className="fg-muted" text="Ask SyPi…" />
+      {preview ? (
+        <Stack className="row" direction="row" gap={0} label="layout preview">
+          {side(left, "Left")}
+          <Stack
+            className="col rounded-md border border-border"
+            direction="column"
+            gap={0}
+            style={{ layout: { width: { kind: "cells", value: 14 } } }}
+          >
+            <Text className="fg-muted" text="Conversation" />
+            <Text className="fg-muted" text="Ask SyPi…" />
+          </Stack>
+          {side(right, "Right")}
         </Stack>
-        {side(right, "Right sidebar")}
-      </Stack>
+      ) : null}
       <SidebarCard card={right} columns={columns} inert={inert} />
     </Stack>
   );
