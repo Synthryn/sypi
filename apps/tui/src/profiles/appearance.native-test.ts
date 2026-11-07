@@ -1197,3 +1197,125 @@ void test(
     });
   },
 );
+
+void test(
+  "a palette-painted profile Select still selects a profile and applies its theme",
+  { timeout: 100_000 },
+  async (context) => {
+    await withAppearanceFixture(context, async (f) => {
+      await f.start("full");
+      const defaultProfile = f.peer.listProfiles().find(({ label }) => label === "Default");
+      assert.ok(defaultProfile);
+      await f.showProfiles("dark");
+      const dayId = await f.createProfile("Day");
+      await f.toggleTheme("light");
+      // The Select's option rows are painted by palette-kit; picking one must still reach the owner.
+      await f.selectProfile(defaultProfile.id, "Default", "dark");
+      assert.equal(f.workspace.session.snapshot?.profile.id, defaultProfile.id);
+      await f.selectProfile(dayId, "Day", "light");
+      assert.equal(f.workspace.session.snapshot?.profile.id, dayId);
+      assert.equal(f.peer.resolveDraft(dayId).sections.appearance.values["theme"], "light");
+    });
+  },
+);
+
+const DISCONNECTS = [
+  [
+    "session.setConnection('disconnected')",
+    (workspace: ReturnType<typeof createClientWorkspace>) =>
+      workspace.session.setConnection("disconnected"),
+  ],
+  [
+    "workspace.disconnect()",
+    (workspace: ReturnType<typeof createClientWorkspace>) => workspace.disconnect(),
+  ],
+] as const;
+
+for (const [label, disconnect] of DISCONNECTS) {
+  void test(
+    `handlers retained from before ${label} leave the Settings draft unchanged`,
+    { timeout: 100_000 },
+    async (context) => {
+      await withAppearanceFixture(context, async (f) => {
+        await f.start("full");
+        const { renderer, peer } = f;
+        await f.showProfiles("dark");
+
+        const theme = (target: string) =>
+          peer.resolveDraft(target).sections.appearance.values["theme"];
+        const act = async (commandId: string) => {
+          await mountedAction(f.registry, commandId)();
+          assert.ok((await renderer.user.idle()).ok);
+        };
+        const fillName = async (value: string) => {
+          const input = renderer.screen.getByRole("textbox", { name: "New profile name" });
+          assert.ok((await renderer.user.clickTarget(input)).ok);
+          assert.ok((await renderer.user.fill(value)).ok);
+          assert.ok((await renderer.user.idle()).ok);
+        };
+
+        // Positive controls: while connected each retained handler does change something. A completed
+        // Save or Discard blocks further edits of that draft, so each runs on a profile of its own.
+        const discarded = await f.createProfile("Discarded");
+        const saved = await f.createProfile("Saved");
+        let id = await f.createProfile("Probe");
+        await f.selectProfile(discarded, "Discarded", "dark");
+        await f.toggleTheme("light");
+        await act("profile.discard");
+        assert.equal(peer.hasUnsavedChanges(discarded), false);
+        await f.selectProfile(saved, "Saved", "dark");
+        await f.toggleTheme("light");
+        await act("profile.save");
+        assert.equal(peer.hasUnsavedChanges(saved), false);
+        await f.selectProfile(id, "Probe", "dark");
+        await f.toggleTheme("light");
+        await act("profile.delete.request");
+        assert.ok(renderer.screen.getByRole("dialog", { name: "Delete profile" }));
+        await f.clickButton("Keep profile", "profile.delete.cancel");
+        const profilesBefore = peer.listProfiles().length;
+        await fillName("Created by control");
+        await act("profile.create");
+        assert.equal(peer.listProfiles().length, profilesBefore + 1);
+        id = f.workspace.session.snapshot?.profile.id ?? id;
+        await f.toggleTheme("light");
+        await fillName("Created while disconnected");
+        // The full Settings shell has no "Dark appearance" switch; the compact view (99 columns) owns profile.theme.toggle.
+        assert.ok((await renderer.user.resize({ columns: 99, rows: 60 })).ok);
+        assert.ok((await renderer.user.idle()).ok);
+        assert.equal(
+          renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
+          "Created while disconnected",
+        );
+        await act("profile.theme.toggle");
+        assert.equal(theme(id), "dark");
+        await act("profile.theme.toggle");
+        assert.equal(theme(id), "light");
+
+        const retained = Object.fromEntries(
+          [
+            "profile.save",
+            "profile.discard",
+            "profile.create",
+            "profile.delete.request",
+            "profile.theme.toggle",
+          ].map((commandId) => [commandId, mountedAction(f.registry, commandId)]),
+        );
+        const effect = () => [
+          peer.hasUnsavedChanges(id),
+          theme(id),
+          peer.listProfiles().map((profile) => profile.id),
+          renderer.screen.queryByRole("dialog") !== null,
+        ];
+        const draft = JSON.stringify(effect());
+        assert.equal(peer.hasUnsavedChanges(id), true);
+
+        disconnect(f.workspace);
+        assert.ok((await renderer.user.idle()).ok);
+        for (const [commandId, handler] of Object.entries(retained)) {
+          await dispatchRefused(async () => handler(), effect);
+          assert.equal(JSON.stringify(effect()), draft, `${commandId} changed the draft`);
+        }
+      });
+    },
+  );
+}

@@ -606,6 +606,94 @@ void test("Ctrl+S does not save behind the open global Search", { timeout: 80_00
   assert.deepEqual(f.saves, []);
 });
 
+const SAVE_KEY = "workspace.profile-save-key";
+
+/** A Settings host with one unsaved theme change, and a Ctrl+S dispatcher that must save or be refused. */
+async function dirtySettings(f: ReturnType<typeof fixture>) {
+  await f.renderer.user.idle();
+  await f.click("Profiles");
+  await f.section("appearance");
+  await f.click("Synthryn Dark", "radio");
+  assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
+  const save = f.workspace.actions[SAVE_KEY];
+  assert.ok(save);
+  return {
+    save,
+    refused: (input: UIActionContext) => f.redeliver(save, input),
+    saved: async (input: UIActionContext = keyboardContext(SAVE_KEY)) => {
+      await save(input);
+      await f.renderer.user.idle();
+      assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), false);
+    },
+  };
+}
+
+void test(
+  "Ctrl+S is refused for an aborted, pointer or foreign command and then saves a fresh keyboard one",
+  { timeout: 80_000 },
+  async (t) => {
+    const f = fixture(t, settingsOnly);
+    const key = await dirtySettings(f);
+    await key.refused({ ...keyboardContext(SAVE_KEY), signal: AbortSignal.abort() });
+    await key.refused({ ...keyboardContext(SAVE_KEY), inputRoute: "pointer" });
+    await key.refused(keyboardContext("workspace.global-search-key"));
+    assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
+    assert.deepEqual(f.saves, []);
+    await key.saved();
+    assert.equal(f.saves.length, 1);
+  },
+);
+
+void test(
+  "Ctrl+S is refused outside the Settings view and saves once Settings is back",
+  { timeout: 80_000 },
+  async (t) => {
+    const f = fixture(t, settingsOnly);
+    const key = await dirtySettings(f);
+    await f.workspace.actions["workspace.session"]?.();
+    await f.renderer.user.idle();
+    assert.ok(f.renderer.screen.getByRole("textbox", { name: "Message input" }));
+    await key.refused(keyboardContext(SAVE_KEY));
+    assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
+    assert.deepEqual(f.saves, []);
+    await f.click("Profiles");
+    await key.saved();
+  },
+);
+
+void test(
+  "Ctrl+S is refused behind the editor's own close prompt and saves once it is dismissed",
+  { timeout: 80_000 },
+  async (t) => {
+    const f = fixture(t, settingsOnly);
+    const key = await dirtySettings(f);
+    await f.click("Close editor");
+    assert.ok(f.renderer.screen.getByRole("dialog", { name: "Unsaved profile changes" }));
+    await key.refused(keyboardContext(SAVE_KEY));
+    assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
+    assert.deepEqual(f.saves, []);
+    await f.activate("profile.close.cancel");
+    await f.renderer.user.idle();
+    assert.equal(
+      f.renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }),
+      null,
+    );
+    await key.saved();
+  },
+);
+
+void test("Ctrl+S is refused by a disconnected editor", { timeout: 80_000 }, async (t) => {
+  const f = fixture(t, settingsOnly);
+  const key = await dirtySettings(f);
+  // Control: the same dirty draft and input save while connected (the aborted/pointer/foreign test above).
+  const savesBefore = f.saves.length;
+  f.workspace.disconnect();
+  await f.renderer.user.idle();
+  await key.refused(keyboardContext(SAVE_KEY));
+  assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
+  assert.equal(f.saves.length, savesBefore);
+});
+
 void test(
   "supplied split toolbar preserves unique native Stop controls",
   { timeout: 80_000 },

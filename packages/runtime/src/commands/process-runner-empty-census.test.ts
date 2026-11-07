@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
 import { runOwnedCommand } from "./process-runner.ts";
 
-const census = vi.hoisted(() => ({ empty: false }));
+const census = vi.hoisted(() => ({ empty: 0 }));
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof ChildProcesses>();
   const { promisify } = await vi.importActual<typeof Util>("node:util");
@@ -17,8 +17,8 @@ vi.mock("node:child_process", async (importOriginal) => {
       {
         // Under host load ps was observed to exit successfully with no rows at all.
         [promisify.custom]: (...args: Parameters<typeof real>) =>
-          census.empty && args[0] === "/bin/ps"
-            ? Promise.resolve({ stdout: "", stderr: "" })
+          census.empty > 0 && args[0] === "/bin/ps"
+            ? (census.empty--, Promise.resolve({ stdout: "", stderr: "" }))
             : real(...args),
       },
     ),
@@ -45,11 +45,11 @@ it("an empty census listing cannot certify a live group empty or skip the final 
     onStdout: () => {
       if (ready) return;
       ready = true;
-      census.empty = true;
+      census.empty = Number.POSITIVE_INFINITY;
       controller.abort();
     },
   });
-  census.empty = false;
+  census.empty = 0;
   expect(ready).toBe(true);
   expect(result.status).toBe("incomplete");
   expect(result.signal).toBe("SIGKILL");
@@ -58,4 +58,26 @@ it("an empty census listing cannot certify a live group empty or skip the final 
     groupEmpty: null,
     signalSent: "SIGKILL",
   });
+}, 8_000);
+
+it("a census that lists nothing at first is retried and a later real listing certifies the group empty", async () => {
+  census.empty = 2;
+  const result = await runOwnedCommand({
+    executable: realpathSync(process.execPath),
+    argv: ["-e", 'process.stdout.write("done\\n")'],
+    cwd: realpathSync(tmpdir()),
+    env: {},
+    signal: new AbortController().signal,
+    deadlineMs: 4_000,
+    cleanupBudgetMs: 1_000,
+    terminationGraceMs: 100,
+    maxStdoutBytes: 256,
+    maxStderrBytes: 256,
+  });
+  const unconsumed = census.empty;
+  census.empty = 0;
+  // Both empty listings were consumed by the census, then the retry saw the real group.
+  expect(unconsumed).toBe(0);
+  expect(result.status).toBe("exited");
+  expect(result.cleanup).toMatchObject({ status: "complete", groupEmpty: true });
 }, 8_000);
