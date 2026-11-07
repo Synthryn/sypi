@@ -311,7 +311,7 @@ Review approval mode (Always ask by default) and light/dark theme, then the
 starter's requested grants and risk. Grants require **Confirm starter grants**;
 skipping creates none. Theme/model edits are saved when you finish. Approval
 mode and explicitly confirmed grants apply immediately. Detailed profile editing
-remains available under Profiles.
+remains available in Settings.
 
 Every step offers **Skip this step** and **Jump right in**. Skipping account/model
 setup does not authorize a request or invent a credential. The runtime remembers
@@ -625,7 +625,7 @@ replayed, and revocation does not persist across a runtime restart. It is a
 private operator RPC, not a CLI command or a public SDK promise, and does not
 protect against other software running as the same account.
 
-In the native client, open **Profiles**, then **Preview composed instructions**.
+In the native client, open **Settings** (palette: `Profiles`), then **Preview composed instructions**.
 The read-only view shows the current
 draft/configuration snapshot and returned source/revision metadata, not an
 admitted task, whole prompt, or guaranteed next request. Preview does not save

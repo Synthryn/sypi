@@ -283,9 +283,6 @@ export function captureContributionIdentity(input: unknown): ContributionIdentit
   const value = captureContributionData(input);
   return identity(value) ? value : undefined;
 }
-export function isContributionIdentity(input: unknown): input is ContributionIdentity {
-  return captureContributionIdentity(input) !== undefined;
-}
 export function captureContributionCursor(input: unknown): ContributionCursor | undefined {
   const value = captureContributionData(input);
   return cursor(value) ? value : undefined;

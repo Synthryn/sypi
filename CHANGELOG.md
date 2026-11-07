@@ -1,0 +1,25 @@
+# Changelog
+
+## Unreleased
+
+### SYPI-504: React presentation and the SyTUI kit
+
+- Full and Minimal render every workspace destination as a React view on one
+  application root, built from the `@sytui/react` kit
+  (Chip, NavItem, SearchField, Steps, ActionBar, RadioCard, StatusLine).
+- Core actions are owned by the React views that draw them; stale or foreign
+  action ids are refused with the same effect probes as before. Command ids and
+  key bindings are unchanged.
+- Settings opens as a navigation shell (General, Appearance, Layout, Profiles,
+  Models & accounts, Tools & MCP, Keybindings, Privacy) at 100 columns or wider,
+  with theme cards, a temporary theme preview and Ctrl+S to save. Narrower
+  terminals keep the stacked editor.
+- Search doubles as the command palette (Ctrl+P, `@commands`, `@settings`); Full
+  also draws a top-bar Search field, Settings, Session and Inspect.
+- Minimal draws a single status line (context, queue, Stop) without a toolbar.
+- Removed unused helpers left by the migration: `isContributionIdentity`,
+  `serializeFileToolResult`, `isCommandReviewFailure`, `reviewFailureReason`,
+  `contextCapacityText`, `prependCheckpoint`, `CommandUserApprovalResponse` and
+  `McpContextViewAction`.
+- Documentation (`README.md`, `docs/actions.md`, `docs/keyboard.md`) describes the
+  Settings shell, palette navigation, Minimal status line and kit components.

@@ -1079,12 +1079,6 @@ async function effectCancelled(
   }
 }
 
-export function serializeFileToolResult(toolResult: ManagedFileToolResult): string {
-  const output = JSON.stringify(toolResult);
-  if (output === undefined) throw new TypeError("file tool result is not JSON-compatible");
-  return output;
-}
-
 export function freezeFileTurnValue<T>(value: T): T {
   if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
   for (const child of Object.values(value)) freezeFileTurnValue(child);

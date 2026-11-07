@@ -62,10 +62,6 @@ export interface CommandUserApprovalRequest {
   readonly bindings: CommandReviewBindings;
 }
 
-export type CommandUserApprovalResponse =
-  | { readonly status: "approved"; readonly binding: string }
-  | { readonly status: "denied"; readonly binding: string };
-
 export interface CommandDecisionReceipt {
   readonly mode: CommandApprovalMode;
   readonly source: "mode" | "user" | "review";

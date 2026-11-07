@@ -50,7 +50,6 @@ export interface McpContextHistoryEntry {
   message: string;
 }
 export type McpContextHistory = Map<string, McpContextHistoryEntry>;
-export type McpContextViewAction = ViewAction;
 export interface McpContextView {
   readonly source: ReactView<null>;
   invokePromptCommand(

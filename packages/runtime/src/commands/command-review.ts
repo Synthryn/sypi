@@ -1073,10 +1073,6 @@ export function reviewerTimeoutSignal(signal?: AbortSignal): {
   };
 }
 
-export function isCommandReviewFailure(value: unknown): value is CommandReviewFailure {
-  return value instanceof CommandReviewFailure;
-}
-
 export function approvalDisplayAction(action: CommandAction): Readonly<Record<string, unknown>> {
   const displayed = reviewAction(action);
   return Object.freeze({
@@ -1105,14 +1101,4 @@ export function sanitizeCommandOutput(value: string): {
     transformed: displayed.value !== value,
     truncated: displayed.truncated,
   });
-}
-
-export function reviewFailureReason(
-  value: unknown,
-  signal: AbortSignal,
-  timeout: AbortSignal,
-): Extract<CommandReviewResult, { status: "unavailable" }>["reason"] {
-  if (signal.aborted) return "aborted";
-  if (timeout.aborted) return "timeout";
-  return value instanceof CommandReviewFailure ? value.reason : "transport";
 }

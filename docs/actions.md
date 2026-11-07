@@ -4,7 +4,7 @@ Full and Minimal expose the same core operations. Full draws a top bar with a
 **Search** button and a footer; Minimal draws only a status line, no toolbar
 and no Menu button, and opens Search with Ctrl+P. Plugins, Session, Profiles,
 Usage and Quit are reached through the command palette (Ctrl+P, then
-`@commands <name>`); Full also draws **Profiles** in its top bar, and
+`@commands <name>`); Full also draws **Settings** (the `Profiles` command) in its top bar, and
 **Approvals** and **Commands** in its footer only while something is pending.
 Controls are addressed below by accessible name, including when narrow layouts
 shorten their visible text. Optional package commands and views are not core

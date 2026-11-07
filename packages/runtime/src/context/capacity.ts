@@ -138,14 +138,3 @@ export function assessContextCapacity(input: {
     ...(input.conversation ? { conversation: Object.freeze({ ...input.conversation }) } : {}),
   });
 }
-export function contextCapacityText(capacity: ContextCapacity): string {
-  const count =
-    capacity.input.tokens === null
-      ? "usage unknown"
-      : `${capacity.input.status === "estimated" ? "estimated " : ""}${capacity.input.tokens} tokens`;
-  const limit =
-    capacity.inputAllowance === null
-      ? "model limit unknown"
-      : `${capacity.inputAllowance} input allowance`;
-  return `Context ${count} / ${limit} · output reserve ${capacity.outputReserve}${capacity.trigger === "known-overflow" ? " · blocked" : capacity.trigger === "estimated-overflow" ? " · paused (estimated overflow)" : ""}`;
-}

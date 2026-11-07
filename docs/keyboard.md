@@ -172,21 +172,31 @@ runtime restart/profile selection changes and after the runtime's bounded
 The shared React profile editor loads on first navigation; programmatic callers
 must await `prepareProfileEditor()` before its synchronous factory. Opening it
 does not save a draft. Retained callbacks cannot edit a replacement profile or
-session. Model and MCP preferences render React content inside native Dialog
-shells; settings search also retains a native Dialog shell while SYTUI-3131
-prevents React Dialogs from restoring the invoker's focus reliably.
+session. Model and MCP preferences, grants and settings search are React Dialogs
+drawn by the editor itself.
 Programmatic Minimal workspace callers must await
 `prepareMinimalPresentation()` before calling the synchronous presentation or
 shell factories; unprepared Minimal construction throws.
 
-Native workspace destinations remain outside React ownership through an isolated
-presentation compatibility boundary; this does not change runtime admission,
-permissions or persistence.
+Every workspace destination (Session, Settings, Search, Plugins, Usage, the
+saved-session library and the rest) is a React view embedded in the application's
+single React root; this does not change runtime admission, permissions or
+persistence.
 
-## Profile settings navigation
+## Settings
 
-At 60 columns or fewer, the profile settings header uses two rows: Preview,
-Search and Close above Models, MCP and Grants. These controls remain available
+At 100 columns or wider the profile editor opens as the **Settings** shell: a
+26-column navigation list (General, Appearance, Layout, Profiles, Models &
+accounts, Tools & MCP, Keybindings, Privacy) beside the selected page, with
+**Search** and **Close** in the header. Appearance shows each theme as a card with
+a swatch preview; selecting one previews it immediately but only
+**Save changes** (Ctrl+S, gated exactly like the button) publishes it, and
+**Reset all** restores the saved profile. Tab/Shift+Tab or the pointer reach
+every control.
+
+Narrower terminals, and compact heights, keep the stacked profile editor with the
+same controls. At 60 columns or fewer its header uses two rows: Preview, Search
+and Close above Models, MCP and Grants. These controls remain available
 by pointer or Tab followed by Enter without publishing or discarding the draft.
 
 Profile edits are drafts for the client that made them. That client's next

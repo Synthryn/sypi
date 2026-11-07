@@ -97,13 +97,6 @@ export function derivedContextItem(provider: string, text: string): ControlObjec
     return { role: "assistant", content: [{ type: "text", text: content }] };
   return { role: "assistant", content };
 }
-export function prependCheckpoint(
-  provider: string,
-  history: readonly ControlValue[],
-  checkpoint: CompactionCheckpoint | undefined,
-): readonly ControlValue[] {
-  return checkpoint ? [derivedContextItem(provider, checkpoint.text), ...history] : history;
-}
 export class ContextBlockedError extends Error {
   readonly interruptedRequestId: string | undefined;
   constructor(message: string, interruptedRequestId?: string) {
