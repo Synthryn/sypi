@@ -4483,19 +4483,24 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     const navigation = ++profilesNavigation;
     const profileId = runtimeSnapshot.profile.id;
     const runtimeId = runtimeSnapshot.projection.identity.runtimeId;
-    void instance.whenReady(profileId).then((ready) => {
-      if (
-        ready &&
-        !disposed &&
-        navigation === profilesNavigation &&
-        view === "profiles" &&
-        editorLive &&
-        instance === editor &&
-        profileId === runtimeSnapshot.profile.id &&
-        runtimeId === runtimeSnapshot.projection.identity.runtimeId
-      )
-        select(instance);
-    });
+    // Section selection is best effort: a failed or stale load leaves Settings on its default section.
+    void instance.whenReady(profileId).then(
+      (ready) => {
+        if (
+          ready &&
+          !disposed &&
+          navigation === profilesNavigation &&
+          view === "profiles" &&
+          editorLive &&
+          instance === editor &&
+          profileId === runtimeSnapshot.profile.id &&
+          runtimeId === runtimeSnapshot.projection.identity.runtimeId
+        )
+          select(instance);
+        return undefined;
+      },
+      () => undefined,
+    );
   }
 
   async function showApprovals(): Promise<void> {
