@@ -33,6 +33,7 @@ import { createProfileEditor } from "./editor.tsx";
 import {
   baseCommandId,
   dispatchRefused,
+  mountedAction,
   liveCommandId,
   mountNode,
   type MountedNode,
@@ -1156,8 +1157,27 @@ void test(
       );
       await f.toggleTheme("light");
       assert.equal(f.peer.hasUnsavedChanges(profileId), true);
+      // An unsaved-changes prompt open at disconnect must not trap the user in Settings.
+      await f.clickButton("Close editor", "profile.close.request");
+      assert.ok(
+        await renderer.screen.waitFor(() =>
+          renderer.screen.getByRole("dialog", { name: "Unsaved profile changes" }),
+        ),
+      );
+      const discardBeforeDisconnect = mountedAction(f.registry, "profile.close.discard");
       workspace.session.setConnection("disconnected");
       assert.ok((await renderer.user.idle()).ok);
+      assert.equal(
+        renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }),
+        null,
+      );
+      // The prompt's answer, retained from before the disconnect, must not discard the draft.
+      const draftEffect = () => [
+        f.peer.hasUnsavedChanges(profileId),
+        f.peer.resolveDraft(profileId).sections.appearance.values["theme"],
+      ];
+      await dispatchRefused(async () => discardBeforeDisconnect(), draftEffect);
+      assert.deepEqual(draftEffect(), [true, "light"]);
       assert.equal(
         renderer.screen.getByRole("button", { name: "Close editor" }).node?.state.disabled,
         false,

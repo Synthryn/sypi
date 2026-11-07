@@ -6054,6 +6054,13 @@ export function createProfileEditor(
 
   function reconcileSettings(): void {
     reconcileInstructionPreview();
+    // A lost connection voids open prompts: none of their answers can run, and leaving
+    // Settings (which needs no connection) must not be blocked behind them.
+    if (!isConnected() && (closePromptOpen || deletePromptOpen)) {
+      closePromptOpen = false;
+      deletePromptOpen = false;
+      deletePromptProfileId = null;
+    }
     // The host key tracks runtime/history/session/execution and connection, not the editable profile.
     const owner = getSettingsOwner?.() ?? JSON.stringify([selectionRevision, isConnected()]);
     if (
@@ -8043,6 +8050,11 @@ export function createProfileEditor(
         closePresentation();
         return;
       }
+      // Disconnected: nothing can be read back, checked or published; leave Settings, the draft stays.
+      if (!isConnected()) {
+        if (!disposed && !closed) closePresentation();
+        return;
+      }
       if (editorReadbackRequired) {
         status = "Profile outcome unresolved · read back draft before closing";
         refresh();
@@ -8054,11 +8066,6 @@ export function createProfileEditor(
       }
       if (settingsDialog || settingsOpening) {
         closeSettings();
-        return;
-      }
-      // Disconnected: nothing can be checked or published; leave Settings, the draft stays.
-      if (!isConnected()) {
-        if (!disposed && !closed) closePresentation();
         return;
       }
       if (!canPublishSettingsDraft()) {
