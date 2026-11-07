@@ -629,7 +629,7 @@ void test(
       const settled = renderer.screen.captureText();
       assert.match(settled, /^\s*Stopped\s*$/mu);
       assert.doesNotMatch(settled, /outcome unknown/u);
-      assert.match(settled, /SYPI · stopped[\s│]*\n[\s│]*Partial answer before stop/u);
+      assert.match(settled, /SYPI\s+· stopped[\s│]*\n[\s│]*Partial answer before stop/u);
       assert.match(settled, /retain toolbar draft/u);
     } finally {
       current.dispose();

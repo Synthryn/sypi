@@ -474,16 +474,18 @@ export function createRuntimeClientShell(
       </Card>
     );
     const detailsButton = (
-      <Button
-        id={contextDetailsInvoker}
-        label="Runtime context details"
-        commandId="session.context.details"
-        variant="ghost"
-        className="border-0 rounded-md bg-raised fg-heading hover:fg-accent"
-        {...SEGMENT_ROW_BUTTON}
-      >
-        Details
-      </Button>
+      <Stack direction="row" gap={0} className="row w-full">
+        <Button
+          id={contextDetailsInvoker}
+          label="Runtime context details"
+          commandId="session.context.details"
+          variant="ghost"
+          className="border-0 rounded-md bg-raised fg-heading hover:fg-accent"
+          {...SEGMENT_ROW_BUTTON}
+        >
+          Details
+        </Button>
+      </Stack>
     );
     const runtimePanel = (
       <Card

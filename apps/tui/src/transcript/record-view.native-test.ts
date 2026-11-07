@@ -71,9 +71,9 @@ for (const columns of [80, 120]) {
 
       // Wrapped, never clipped: the end of the long message is on screen.
       assert.match(frame, /review\s+it\s+quickly\./u);
-      // Role labels: muted YOU, SYPI in the focus color; neither draws a card.
-      assert.match(frame, /^\s*YOU$/mu);
-      assert.match(frame, /^\s*SYPI$/mu);
+      // Role chips: YOU heads a bordered message card, SYPI heads the reply; each on its own fill.
+      assert.match(frame, /^[\s│]*YOU[\s│]*$/mu);
+      assert.match(frame, /^[\s│]*SYPI[\s│]*$/mu);
       // The tool summary is one bordered row with the details control at its end.
       assert.match(
         frame,
@@ -113,6 +113,11 @@ for (const columns of [80, 120]) {
       assert.notDeepEqual([...added], [...context]);
       assert.notDeepEqual([...removed], [...context]);
       assert.match(frame, /Bye\./u);
+      const you = rowBackgrounds(/YOU/u);
+      const sypi = rowBackgrounds(/SYPI/u);
+      assert.ok(you.size >= 2, "the YOU chip is filled inside the card");
+      assert.ok(sypi.size >= 1 && [...sypi].every((fill) => fill !== undefined));
+      assert.notDeepEqual([...you].toSorted(), [...sypi].toSorted(), "each role has its own fill");
       // The running turn shows its own indicator.
       assert.match(frame, /writing…/u);
 

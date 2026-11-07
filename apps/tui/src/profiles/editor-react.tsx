@@ -3730,7 +3730,10 @@ export function createProfileEditor(
         className="row items-center px-1"
         direction="row"
         gap={1}
-        style={fill(palette, "surface", undefined, "text")}
+        style={{
+          layout: { paddingLeft: 1, paddingRight: 1 },
+          ...fill(palette, "surface", undefined, "text"),
+        }}
       >
         <Text className="bold" text="SyPi" style={ink(palette, "text", "surface")} />
         <Text text="/" style={ink(palette, "muted", "surface")} />
@@ -4171,8 +4174,10 @@ export function createProfileEditor(
                   commandId="profile.settings.context.open"
                   id={profileActionId("profile.settings.context.open")}
                   disabled={!canEdit || saving}
-                  {...compactButtonProps("Context")}
-                />
+                  {...compactButtonProps("Context settings")}
+                >
+                  Context settings
+                </Button>
               ) : null}
               {(shell ? shellSection === "privacy" : compactSection === "context") ? (
                 <ScrollArea
@@ -4208,7 +4213,9 @@ export function createProfileEditor(
                       id={profileActionId("profile.settings.context.threshold")}
                       disabled={!canEdit || saving}
                       {...compactButtonProps("Apply threshold")}
-                    />
+                    >
+                      Apply threshold
+                    </Button>
                     {(["compaction", "boundary", "method"] as const).map((field) => (
                       <Button
                         key={field}
@@ -4219,7 +4226,9 @@ export function createProfileEditor(
                         {...compactButtonProps(
                           `${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`,
                         )}
-                      />
+                      >
+                        {`${field}: ${contextSettings(resolved?.sections.context?.values ?? {})[field]}`}
+                      </Button>
                     ))}
                     <Input
                       label="Custom summary prompt"
@@ -4233,7 +4242,9 @@ export function createProfileEditor(
                       id={profileActionId("profile.settings.context.prompt")}
                       disabled={!canEdit || saving}
                       {...compactButtonProps("Apply prompt")}
-                    />
+                    >
+                      Apply prompt
+                    </Button>
                     <Input
                       label="Context follow source ID"
                       id={profileActionId("profile.field.context.source")}
@@ -4249,7 +4260,9 @@ export function createProfileEditor(
                           id={profileActionId(`profile.settings.context.${action}`)}
                           disabled={!canEdit || saving}
                           {...compactButtonProps(action)}
-                        />
+                        >
+                          {action}
+                        </Button>
                       ))}
                     </Stack>
                   </Stack>
@@ -4366,15 +4379,23 @@ export function createProfileEditor(
                             commandId="profile.settings.context.display"
                             id={profileActionId("profile.settings.context.display")}
                             disabled={!canEdit || saving}
-                            {...compactButtonProps("Context usage")}
-                          />
+                            {...compactButtonProps(
+                              `Context usage: ${resolved?.sections.appearance.values["contextUsage"] === "hide" ? "hidden" : "shown"}`,
+                            )}
+                          >
+                            {`Context usage: ${resolved?.sections.appearance.values["contextUsage"] === "hide" ? "hidden" : "shown"}`}
+                          </Button>
                           <Button
                             label={`Subscription usage: ${resolved?.sections.appearance.values["subscriptionUsage"] === "show" ? "shown" : "hidden"}`}
                             commandId="profile.settings.subscription.display"
                             id={profileActionId("profile.settings.subscription.display")}
                             disabled={!canEdit || saving}
-                            {...compactButtonProps("Subscription usage")}
-                          />
+                            {...compactButtonProps(
+                              `Subscription usage: ${resolved?.sections.appearance.values["subscriptionUsage"] === "show" ? "shown" : "hidden"}`,
+                            )}
+                          >
+                            {`Subscription usage: ${resolved?.sections.appearance.values["subscriptionUsage"] === "show" ? "shown" : "hidden"}`}
+                          </Button>
                         </>
                       )}
                       {!compactAppearanceEditor && !shell ? (

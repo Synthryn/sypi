@@ -154,6 +154,13 @@ export function SessionsRail({
                         commandId={SESSION_RAIL_COMMANDS.open(row.key)}
                         label={`${group === "pinned" ? (ascii ? "* " : "★ ") : ""}${row.title}`}
                         selected={row.selected}
+                        {...(row.selected
+                          ? {
+                              className: "bg-selection",
+                              // ui-surface avoids the ghost recipe's selected inversion, which paints the row white.
+                              style: { recipe: "ui-surface" as const },
+                            }
+                          : {})}
                       />
                     ))}
               </Stack>

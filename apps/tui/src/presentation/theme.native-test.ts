@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createThemeProvider } from "sytui";
-import { presentationPalette, sypiTheme } from "./theme.ts";
+import { DESIGN_THEMES, presentationPalette, sypiTheme } from "./theme.ts";
 
 // §3 of the SyPi design spec, which matches `src/data/design.js` in the design reference.
 const TOKENS = {
@@ -160,4 +160,34 @@ void test("presentation palettes agree with the theme tokens", () => {
   assert.equal(palette.roleUser, "truecolor:7dc7ff");
   assert.equal(palette.canvasMinimal, "truecolor:10131a");
   assert.equal(presentationPalette("paper").canvasMinimal, "truecolor:f5f2ec");
+});
+
+const luminance = (token: string | undefined): number => {
+  const hex = (token ?? "").replace("truecolor:", "");
+  const [r = 0, g = 0, b = 0] = [0, 2, 4].map((offset) => {
+    const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string | undefined, b: string | undefined): number => {
+  const [high = 0, low = 0] = [luminance(a), luminance(b)].toSorted((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+};
+
+void test("every palette gives a selected segment its own fill that keeps text legible", () => {
+  for (const id of Object.keys(DESIGN_THEMES) as (keyof typeof DESIGN_THEMES)[]) {
+    const { tokens } = sypiTheme(id);
+    assert.notEqual(tokens["selection"], tokens["raised"], `${id} selection differs from raised`);
+    assert.ok(
+      contrast(tokens["selection"], tokens["raised"]) >= 1.2,
+      `${id} selection stands out on a raised track`,
+    );
+    for (const text of ["heading", "text"]) {
+      assert.ok(
+        contrast(tokens["selection"], tokens[text]) >= 4.5,
+        `${id} ${text} on selection keeps AA contrast`,
+      );
+    }
+  }
 });

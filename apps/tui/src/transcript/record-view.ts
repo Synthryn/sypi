@@ -94,6 +94,8 @@ const CARD_CLASS = ["col", "gap-0", "px-1", "py-0", "border-border"] as const;
 const BLOCK_INSET = 2;
 /** The `> ` marker column of a Minimal user message. */
 const MARKER_INSET = 2;
+/** A Full user card: two border cells and one padding cell each side. */
+const USER_CARD_INSET = 4;
 
 /** Records carry identity and body; the renderer recovers the role from the same window. */
 export function transcriptRecords(
@@ -422,7 +424,27 @@ function assistantBody(row: TranscriptRow, options: TranscriptRenderOptions): UI
   );
 }
 
-/** The user's words: Full is a `YOU` label over plain text; Minimal a cyan `>` with a hanging indent. */
+/** A role chip: the speaker on a filled tag, one cell of side padding inside the fill. */
+function roleChip(row: TranscriptRow, className: string, extra: readonly string[] = []): UIChild {
+  return Stack({
+    direction: "row",
+    gap: 0,
+    className: "row items-center",
+    label: `${row.heading} heading`,
+    children: [
+      Text({
+        text: ` ${row.heading.toUpperCase()} `,
+        className: `${className} bold`,
+        selectable: false,
+      }),
+      ...extra.map((text) =>
+        Text({ text: ` · ${text}`, className: "fg-muted", selectable: false }),
+      ),
+    ],
+  });
+}
+
+/** The user's words: Full is a card under a `YOU` chip; Minimal a cyan `>` with a hanging indent. */
 function userBlock(
   row: TranscriptRow,
   separator: UIChild[],
@@ -432,7 +454,7 @@ function userBlock(
   const lines = row.content.split("\n");
   const message = RichText({
     label: `${row.heading} message text`,
-    columns: Math.max(8, look === "full" ? options.columns : options.columns - MARKER_INSET),
+    columns: Math.max(8, options.columns - (look === "full" ? USER_CARD_INSET : MARKER_INSET)),
     gap: 0,
     // One paragraph per line keeps blank lines and indentation; each wraps at the column.
     blocks: lines.map((line, index) => ({
@@ -452,13 +474,13 @@ function userBlock(
       ...separator,
       ...(look === "full"
         ? [
-            Text({
-              text: row.heading.toUpperCase(),
-              className: "fg-muted bold",
-              label: `${row.heading} heading`,
-              selectable: false,
+            Card({
+              elevation: "none",
+              radius: "md",
+              className: cx(...CARD_CLASS, "bg-surface"),
+              label: `${row.heading} message`,
+              children: [roleChip(row, "bg-role-user fg-canvas"), message],
             }),
-            message,
           ]
         : [
             Stack({
@@ -501,28 +523,15 @@ function transcriptBlock(
       ...separator,
       ...(look === "full"
         ? [
-            Stack({
-              direction: "row",
-              className: "row",
-              label: `${row.heading} heading`,
-              children: [
-                Text({
-                  text: row.heading.toUpperCase(),
-                  className:
-                    row.quiet === true || !(row.state === "done" || running)
-                      ? "fg-muted bold"
-                      : "fg-focus bold",
-                  selectable: false,
-                }),
-                ...stateText.map((text) =>
-                  Text({
-                    text: ` · ${text}`,
-                    className: "fg-muted",
-                    selectable: false,
-                  }),
-                ),
-              ],
-            }),
+            roleChip(
+              row,
+              row.state === "failed"
+                ? "bg-role-error fg-canvas"
+                : row.quiet === true || !(row.state === "done" || running)
+                  ? "bg-raised fg-muted"
+                  : "bg-role-assistant fg-canvas",
+              stateText,
+            ),
           ]
         : []),
       ...assistantBody(row, options),
@@ -560,7 +569,9 @@ export function rowHeight(
   if (row.role === "tool") return separator + (full ? 3 : 1);
   if (row.role === "user")
     return (
-      separator + (full ? 1 : 0) + wrappedRows(row.content, full ? columns : columns - MARKER_INSET)
+      separator +
+      (full ? 3 : 0) +
+      wrappedRows(row.content, columns - (full ? USER_CARD_INSET : MARKER_INSET))
     );
   const body = splitMarkdownBlocks(row.content).reduce((total, segment) => {
     if (segment.kind !== "code") return total + wrappedRows(segment.text, columns);

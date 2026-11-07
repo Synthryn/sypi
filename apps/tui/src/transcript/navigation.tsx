@@ -35,52 +35,55 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
         className="col w-full overflow-clip"
         style={{ layout: { padding: 1 } }}
       >
-        <Stack
-          direction="row"
-          gap={0}
-          className="row items-center rounded-md bg-raised"
-          style={{ layout: { width: { kind: "auto" } } }}
-        >
-          <Button
-            label="Earlier entries"
-            commandId={`transcript.earlier.${generation}`}
-            disabled={offset === 0 && !canLoadOlder}
-            variant="ghost"
-            className={SEGMENT}
-            {...SEGMENT_ROW_BUTTON}
+        {/* The track sits in a row so it hugs its segments instead of stretching across the column. */}
+        <Stack direction="row" gap={0} className="row w-full">
+          <Stack
+            direction="row"
+            gap={0}
+            className="row items-center rounded-md bg-raised"
+            style={{ layout: { width: { kind: "auto" } } }}
           >
-            Earlier
-          </Button>
-          <Button
-            label="Later entries"
-            commandId={`transcript.later.${generation}`}
-            disabled={last >= total && !hasNewerHistory}
-            variant="ghost"
-            className={SEGMENT}
-            {...SEGMENT_ROW_BUTTON}
-          >
-            Later
-          </Button>
-          <Button
-            label="Follow live tail"
-            commandId={`transcript.live.${generation}`}
-            disabled={following}
-            variant="ghost"
-            className={following ? SEGMENT_ON : SEGMENT}
-            {...SEGMENT_ROW_BUTTON}
-          >
-            Live
-          </Button>
-          <Button
-            label="Load older history"
-            commandId={`transcript.older.${generation}`}
-            disabled={!canLoadOlder}
-            variant="ghost"
-            className={SEGMENT}
-            {...SEGMENT_ROW_BUTTON}
-          >
-            Older
-          </Button>
+            <Button
+              label="Earlier entries"
+              commandId={`transcript.earlier.${generation}`}
+              disabled={offset === 0 && !canLoadOlder}
+              variant="ghost"
+              className={SEGMENT}
+              {...SEGMENT_ROW_BUTTON}
+            >
+              Earlier
+            </Button>
+            <Button
+              label="Later entries"
+              commandId={`transcript.later.${generation}`}
+              disabled={last >= total && !hasNewerHistory}
+              variant="ghost"
+              className={SEGMENT}
+              {...SEGMENT_ROW_BUTTON}
+            >
+              Later
+            </Button>
+            <Button
+              label="Follow live tail"
+              commandId={`transcript.live.${generation}`}
+              disabled={following}
+              variant="ghost"
+              className={following ? SEGMENT_ON : SEGMENT}
+              {...SEGMENT_ROW_BUTTON}
+            >
+              Live
+            </Button>
+            <Button
+              label="Load older history"
+              commandId={`transcript.older.${generation}`}
+              disabled={!canLoadOlder}
+              variant="ghost"
+              className={SEGMENT}
+              {...SEGMENT_ROW_BUTTON}
+            >
+              Older
+            </Button>
+          </Stack>
         </Stack>
         <Stack direction="column" gap={0} className="col w-full overflow-clip pb-1">
           <Text className="truncate min-w-0" tone="muted" text={message} />

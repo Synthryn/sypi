@@ -845,6 +845,10 @@ export function workspaceKeymap(options: WorkspaceShortcutOptions = {}) {
   return bindings;
 }
 
+/** The live transcript's length and last status; a change means the catalogue may have a new row. */
+const transcriptShape = (snapshot: RuntimeClientSnapshot): string =>
+  `${snapshot.transcript.length}:${snapshot.transcript.at(-1)?.status}`;
+
 /** Owns one runtime session and its persistent session/profile presentations. */
 export function createClientWorkspace(options: ClientWorkspaceOptions) {
   const keymap = workspaceKeymap(options);
@@ -1279,6 +1283,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         runtimeSnapshot.projection.identity.runtimeId !== snapshot.projection.identity.runtimeId;
       if (ownerChanged) withdrawSavedSidebar();
       const connectionChanged = runtimeSnapshot.connection !== snapshot.connection;
+      // The live session is recorded in the catalogue as it runs; the rail re-reads when an entry
+      // is added or settles (not on every streamed delta).
+      if (transcriptShape(runtimeSnapshot) !== transcriptShape(snapshot)) sessionRailStale = true;
       runtimeSnapshot = snapshot;
       // The editor's control ids follow the connection; re-render so a person's click stays current.
       if (connectionChanged && editorLive && !editorClosed) editor.connectionChanged();

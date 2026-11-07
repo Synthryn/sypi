@@ -202,3 +202,46 @@ void test(
     }
   },
 );
+
+void test(
+  "the Sessions rail lists the live session once its first entries are recorded",
+  { timeout: 60000 },
+  async () => {
+    const f = await fixture();
+    try {
+      await waitForNativeWorkspace(
+        f.workspace,
+        f.renderer,
+        () => f.renderer.screen.captureText().includes("Alpha saved work"),
+        "rail lists saved sessions",
+      );
+      assert.doesNotMatch(f.renderer.screen.captureText(), /live-session/u);
+      await f.service.journal.admit({
+        scope: {
+          identity: { ...f.service.identity, sessionId: "live-session" },
+          clientId: "saved-client",
+          submissionId: "saved-live",
+        },
+        payload: { text: "Recorded as the live session runs" },
+      });
+      // The rail only re-reads when the transcript gains an entry, never per render.
+      f.workspace.updateSnapshot(
+        {
+          ...f.initial.runtime,
+          transcript: [{ id: "user-1", kind: "user", status: "completed", content: "Hello" }],
+        },
+        f.initial.snapshotFrame,
+        undefined,
+        undefined,
+      );
+      await waitForNativeWorkspace(
+        f.workspace,
+        f.renderer,
+        () => f.renderer.screen.captureText().includes("live-session"),
+        "rail lists the recorded live session",
+      );
+    } finally {
+      await f.close();
+    }
+  },
+);

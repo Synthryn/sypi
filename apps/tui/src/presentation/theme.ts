@@ -184,7 +184,8 @@ export function sypiTheme(
         brand: color(palette.accent),
         onbrand: color("171717"),
         focus: color(palette.focus),
-        selection: color(palette.hover),
+        // A focus-tinted fill, distinct from `raised` (hover) so a selected segment reads on a raised track.
+        selection: color(blend(palette.focus, palette.surface, light ? 0.35 : 0.32)),
         border: color(high ? "777777" : palette.line),
         success: color(palette.positive),
         warning: color(light ? "8a5a00" : "e5b567"),

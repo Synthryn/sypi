@@ -490,17 +490,16 @@ function SidebarCard({
   }
   return (
     <ShellCard grow>
-      <Stack className="row" direction="row" gap={1}>
-        <ShellText role="focus" on="surface" bold grow text={card.title} />
-        <Switch
-          columns={columns}
-          label={card.shownLabel}
-          checked={card.shown}
-          commandId={card.toggleCommandId}
-          disabled={card.disabled}
-          style={{ ...SWITCH_WIDTH, ...ink(palette, "text", "surface") }}
-        />
-      </Stack>
+      <ShellText role="focus" on="surface" bold text={card.title} />
+      {/* Below the title: a 24-cell switch beside it overpaints the title in narrower cards. */}
+      <Switch
+        columns={columns}
+        label={card.shownLabel}
+        checked={card.shown}
+        commandId={card.toggleCommandId}
+        disabled={card.disabled}
+        style={{ ...SWITCH_WIDTH, ...ink(palette, "text", "surface") }}
+      />
       <ShellText role="muted" on="surface" text={card.description} />
       <Stack className="row" direction="row" gap={1}>
         <ShellText on="surface" grow text="Width (cols)" />
