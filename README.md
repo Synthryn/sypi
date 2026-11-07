@@ -140,7 +140,13 @@ Install the locked dependencies, compile, and create the private package archive
 npm run setup -- --sytui-bundle /path/to/qualified-sytui-bundle
 npm ci
 npm run build
+npm run start -- --fixture-provider
 ```
+
+`npm run start` launches the built TUI in the directory you ran it from, keeping state in
+`$XDG_STATE_HOME/sypi` (default `~/.local/state/sypi`, created private). Options after `--`
+pass through to the TUI; an explicit `--state-directory`, `--workspace` or `--socket-path`
+replaces the defaults.
 
 `setup` verifies the bundle and copies only the pinned runtime and consumer-test
 archives into ignored `.cache/`; it does not install or build anything. Setup
