@@ -10,6 +10,7 @@ import {
   PrivateFileBusyError,
   type PrivateFileLease,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
+import { parseArguments } from "./arguments.ts";
 
 const UI_FLAGS = [
   "--ui",
@@ -21,7 +22,13 @@ const UI_FLAGS = [
 
 const DEFAULT_RUNTIME_ENTRY = new URL("../../../../packages/runtime/src/main.js", import.meta.url);
 type RuntimeEndpoint = { readonly socketPath: string; readonly userCredentialPath: string };
-let earlyLaunch: { readonly key: string; readonly endpoint: Promise<RuntimeEndpoint> } | undefined;
+interface EarlyLaunch {
+  readonly key: string;
+  readonly endpoint: Promise<RuntimeEndpoint>;
+  readonly child: ChildProcess;
+  readonly lease: PrivateFileLease;
+}
+let earlyLaunch: EarlyLaunch | undefined;
 
 function launchKey(stateDirectory: string, workspaceDirectory: string, args: readonly string[]) {
   return JSON.stringify([stateDirectory, workspaceDirectory, args]);
@@ -29,30 +36,26 @@ function launchKey(stateDirectory: string, workspaceDirectory: string, args: rea
 
 /**
  * Starts the runtime for a private-state launch before the client's modules finish loading, so
- * the two overlap. Only the location is read here; the client still validates every argument
- * and claims the result with `takeEarlyLaunch`, and the runtime validates its own arguments.
+ * the two overlap. The arguments go through the client's own parser first, so nothing starts for
+ * a command line the client would reject. Only the shortcut-conflict check is left to the client:
+ * it needs the native keymap, whose load would cost more than the overlap saves; the client then
+ * cancels the launch. Otherwise the client claims the result with `takeEarlyLaunch`.
  */
 export function beginEarlyLaunch(
   args: readonly string[],
   runtimeEntry = DEFAULT_RUNTIME_ENTRY,
 ): void {
-  let stateDirectory: string | undefined;
-  let workspaceDirectory = process.cwd();
-  for (let index = 0; index < args.length; index++) {
-    const value = args[index + 1];
-    switch (args[index]) {
-      case "--socket-path":
-      case "--user-credential":
-        return;
-      case "--state-directory":
-        if (value) stateDirectory = resolve(value);
-        break;
-      case "--workspace":
-        if (value) workspaceDirectory = resolve(value);
-        break;
-    }
+  if (args[0] === "import-history") return;
+  let stateDirectory: string;
+  let workspaceDirectory: string;
+  try {
+    const { runtime } = parseArguments(args, () => {});
+    if ("socketPath" in runtime) return;
+    ({ stateDirectory, workspaceDirectory } = runtime);
+  } catch {
+    // The client reports the rejection.
+    return;
   }
-  if (!stateDirectory) return;
   // Module loading keeps the event loop from running I/O callbacks, so everything up to the
   // fork is synchronous. Only the plain cold start qualifies: any existing socket (live or
   // stale) goes through the full liveness check in attachOrStartRuntime instead.
@@ -71,7 +74,14 @@ export function beginEarlyLaunch(
     return;
   }
   const held = lease;
-  const ready = awaitRuntimeReady(forkRuntime(args, runtimeEntry))
+  let child: ChildProcess;
+  try {
+    child = forkRuntime(args, runtimeEntry);
+  } catch (error) {
+    held.release();
+    throw error;
+  }
+  const ready = awaitRuntimeReady(child)
     .then(() => ({
       socketPath,
       userCredentialPath: resolve(stateDirectory, "runtime-user.token"),
@@ -79,7 +89,25 @@ export function beginEarlyLaunch(
     .finally(() => held.release());
   // A failure is reported where the client claims the launch, not as an unhandled rejection.
   ready.catch(() => {});
-  earlyLaunch = { key: launchKey(stateDirectory, workspaceDirectory, args), endpoint: ready };
+  earlyLaunch = {
+    key: launchKey(stateDirectory, workspaceDirectory, args),
+    endpoint: ready,
+    child,
+    lease: held,
+  };
+}
+
+/** Stops an early launch nobody claimed, so a rejected command line leaves no runtime behind. */
+export function cancelEarlyLaunch(): void {
+  const unclaimed = earlyLaunch;
+  earlyLaunch = undefined;
+  if (!unclaimed) return;
+  unclaimed.child.kill("SIGTERM");
+  try {
+    unclaimed.lease.release();
+  } catch {
+    // The lock file is already gone or unreadable; the dead owner is reclaimed on next launch.
+  }
 }
 
 /** The early launch for exactly these parameters, if one was started. */

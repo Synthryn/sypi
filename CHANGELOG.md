@@ -11,7 +11,11 @@
   declaration without importing the runtime implementation.
 - The `sypi` command starts through `dist/apps/tui/src/bin.js`, which starts the runtime
   while the client's modules load (about 0.5 s sooner to the first frame). The client
-  still validates every argument and claims that runtime launch.
+  parses the arguments first with the client's own parser (never for `import-history`,
+  attach mode or rejected arguments), claims that runtime launch, and stops it if the client
+  then rejects the command line (such as a conflicting shortcut).
+- `npm run start` ignores an empty or relative `XDG_STATE_HOME` and reports a deleted
+  starting directory instead of failing with a stack trace.
 
 ### Unit test reliability
 

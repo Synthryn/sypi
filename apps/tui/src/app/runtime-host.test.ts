@@ -1,17 +1,30 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { fork, spawn, type ChildProcess } from "node:child_process";
+import type * as ChildProcessModule from "node:child_process";
 import { once } from "node:events";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   recordRuntimeWorkspace,
   runtimeWorkspace,
 } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
-import { attachOrStartRuntime, beginEarlyLaunch, takeEarlyLaunch } from "./runtime-host.ts";
+import { acquirePrivateFileLock } from "../../../../packages/runtime/src/storage/private-files.ts";
+import {
+  attachOrStartRuntime,
+  beginEarlyLaunch,
+  cancelEarlyLaunch,
+  takeEarlyLaunch,
+} from "./runtime-host.ts";
+
+// Real forks, observed: the early-launch tests assert whether a runtime was started at all.
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof ChildProcessModule>();
+  return { ...actual, fork: vi.fn<typeof actual.fork>(actual.fork) };
+});
 
 const RUNTIME = new URL("../../../../packages/runtime/src/main.ts", import.meta.url);
 let root: string;
@@ -21,6 +34,7 @@ let second: string;
 let live: Server | undefined;
 
 beforeEach(() => {
+  vi.mocked(fork).mockClear();
   root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-runtime-host-")));
   state = join(root, "state");
   first = join(root, "first");
@@ -29,6 +43,9 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  cancelEarlyLaunch();
+  for (const result of vi.mocked(fork).mock.results)
+    if (result.type === "return") (result.value as ChildProcess).kill("SIGTERM");
   await new Promise<void>((done) => (live ? live.close(() => done()) : done()));
   live = undefined;
   // A runtime started by a test leaves on its idle timeout; wait for it to release its home.
@@ -155,8 +172,9 @@ it("a launcher that loses the lease to another workspace's runtime reports that 
 });
 
 it("an early launch is claimed once, by exactly its own parameters, and shares the runtime with another launcher", async () => {
-  const args = ["--state-directory", state, "--workspace", first, "--idle-timeout-ms", "1000"];
+  const args = ["--state-directory", state, "--workspace", first];
   beginEarlyLaunch(args, RUNTIME);
+  expect(fork).toHaveBeenCalledOnce();
   // A concurrent launcher waits for the early launcher's lease and attaches to its runtime.
   const other = attachOrStartRuntime(state, first, args, RUNTIME);
   expect(takeEarlyLaunch(state, second, args)).toBeUndefined();
@@ -170,14 +188,86 @@ it("an early launch is claimed once, by exactly its own parameters, and shares t
   expect(takeEarlyLaunch(state, first, args)).toBeUndefined();
 });
 
-it("an early launch leaves attach mode and an existing runtime socket to the normal path", async () => {
-  beginEarlyLaunch(
-    ["--socket-path", join(state, "runtime.sock"), "--user-credential", "x"],
-    RUNTIME,
-  );
-  expect(takeEarlyLaunch(state, first, [])).toBeUndefined();
-  await listen();
-  const args = ["--state-directory", state, "--workspace", first];
-  beginEarlyLaunch(args, RUNTIME);
-  expect(takeEarlyLaunch(state, first, args)).toBeUndefined();
+describe("an early launch", () => {
+  const lock = () => join(state, "runtime-launch.lock");
+  const launchLock = () => join(state, "runtime-launch");
+  const plain = () => ["--state-directory", state, "--workspace", first];
+
+  it("is never started for arguments the client would reject", () => {
+    const rejected = [
+      [...plain(), "--ui", "bogus"],
+      [...plain(), "--submit-key", "tab"],
+      // Runtime-only options the client parser does not accept.
+      [...plain(), "--idle-timeout-ms", "2147483647"],
+      [...plain(), "--skill", "x"],
+    ];
+    for (const args of rejected) {
+      beginEarlyLaunch(args, RUNTIME);
+      expect(takeEarlyLaunch(state, first, args)).toBeUndefined();
+    }
+    expect(fork).not.toHaveBeenCalled();
+    expect(existsSync(lock())).toBe(false);
+  });
+
+  it("is not started for import-history or attach mode", () => {
+    for (const args of [
+      ["import-history", ...plain()],
+      ["--socket-path", join(state, "runtime.sock"), "--user-credential", join(state, "t")],
+    ]) {
+      beginEarlyLaunch(args, RUNTIME);
+      expect(takeEarlyLaunch(state, first, args)).toBeUndefined();
+    }
+    expect(fork).not.toHaveBeenCalled();
+    expect(existsSync(lock())).toBe(false);
+  });
+
+  it("leaves an existing runtime socket to the normal path", async () => {
+    await listen();
+    const args = plain();
+    beginEarlyLaunch(args, RUNTIME);
+    expect(takeEarlyLaunch(state, first, args)).toBeUndefined();
+    expect(fork).not.toHaveBeenCalled();
+    expect(existsSync(lock())).toBe(false);
+  });
+
+  it("leaves a busy lease to the launcher holding it", () => {
+    const held = acquirePrivateFileLock(launchLock());
+    try {
+      const args = plain();
+      beginEarlyLaunch(args, RUNTIME);
+      expect(takeEarlyLaunch(state, first, args)).toBeUndefined();
+      expect(fork).not.toHaveBeenCalled();
+      expect(existsSync(lock())).toBe(true);
+    } finally {
+      held.release();
+    }
+  });
+
+  it("releases the lease when the fork throws", () => {
+    vi.mocked(fork).mockImplementationOnce(() => {
+      throw new Error("spawn failed");
+    });
+    const args = plain();
+    expect(() => beginEarlyLaunch(args, RUNTIME)).toThrowError("spawn failed");
+    expect(existsSync(lock())).toBe(false);
+    expect(takeEarlyLaunch(state, first, args)).toBeUndefined();
+  });
+
+  it("is cancelled with its runtime and lease when the client rejects after it started", async () => {
+    // Only the client can tell that Escape conflicts with a composer shortcut.
+    const args = [...plain(), "--search-key", "Escape"];
+    beginEarlyLaunch(args, RUNTIME);
+    expect(fork).toHaveBeenCalledOnce();
+    expect(existsSync(lock())).toBe(true);
+    const child = vi.mocked(fork).mock.results[0]?.value as ChildProcess;
+    const exited = once(child, "exit");
+    cancelEarlyLaunch();
+    expect(existsSync(lock())).toBe(false);
+    expect(takeEarlyLaunch(state, first, args)).toBeUndefined();
+    await exited;
+    expect(child.killed).toBe(true);
+    // Nothing was left serving: the next launcher starts its own runtime.
+    expect(existsSync(join(state, "runtime.sock"))).toBe(false);
+    cancelEarlyLaunch();
+  });
 });

@@ -33,6 +33,7 @@ import {
 } from "../shell/rails-host.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../../packages/protocol/src/session-catalog.ts";
 import { createElement as reactElement, useLayoutEffect, type ReactNode } from "react";
+import { composerMaximumRows } from "./arguments.ts";
 import { HOST_CHROME_STYLE } from "../presentation/host-chrome.ts";
 import { compileKeymap, type UIActionContext, type UIViewport } from "sytui";
 import { createStateSource } from "../presentation/state-source.ts";
@@ -802,12 +803,6 @@ function destinationForProfile(
   profileId: string,
 ): PrivateNextDestination | undefined {
   return destination?.profileId === profileId ? destination : undefined;
-}
-
-export function composerMaximumRows(rows = 3): number {
-  if (!Number.isSafeInteger(rows) || rows < 1)
-    throw new RangeError("--composer-max-rows requires a positive safe integer");
-  return rows;
 }
 
 export function workspaceKeymap(options: WorkspaceShortcutOptions = {}) {
