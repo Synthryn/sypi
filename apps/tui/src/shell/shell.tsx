@@ -100,6 +100,10 @@ export type RuntimeClientPeer = (frame: Uint8Array) => Promise<
     }
 >;
 
+// The Inspector rail stacks Changes, Runtime context and Approvals; below this height the full
+// runtime card would push the Approvals card off the bottom, so it shows its details button.
+const RAIL_FULL_CONTEXT_ROWS = 32;
+
 function sameExecution(left: ExecutionIdentity | null, right: ExecutionIdentity | null): boolean {
   return left === null
     ? right === null
@@ -478,7 +482,7 @@ export function createRuntimeClientShell(
       />
     );
     const contextModule = runtimeModule?.effectiveVisible ? (
-      runtimeModule.preference.expanded && !contextDetailsOpen ? (
+      runtimeModule.preference.expanded && !contextDetailsOpen && rows >= RAIL_FULL_CONTEXT_ROWS ? (
         runtimePanel
       ) : (
         <Panel label="Runtime context">{detailsButton}</Panel>

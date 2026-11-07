@@ -10,6 +10,9 @@ const PaletteContext = createContext<PresentationPalette | undefined>(undefined)
 /** The active palette the shell paints with; undefined keeps the kit's own tokens. */
 export const useShellPalette = () => useContext(PaletteContext);
 
+/** Hands the active palette to every palette-aware control below it. */
+export const PaletteProvider = PaletteContext.Provider;
+
 type Ink = "text" | "muted" | "focus" | "accent";
 type Fill = "canvas" | "surface" | "raised";
 
@@ -172,9 +175,16 @@ export function SettingsShell({
                     commandId={item.commandId}
                     disabled={item.disabled}
                     selected={on}
+                    // The kit's button recipe inverts focus into a filled block; the surface
+                    // recipe has no focus cue of its own, so focus is a quiet underline.
+                    className="focus:underline"
                     {...(palette
                       ? {
-                          style: fill(palette, on ? "raised" : "canvas"),
+                          style: {
+                            recipe: "ui-surface" as const,
+                            layout: { padding: 0 },
+                            ...fill(palette, on ? "raised" : "canvas"),
+                          },
                           partStyles: {
                             marker: {
                               style: ink(palette, "focus", on ? "raised" : "canvas"),
@@ -187,7 +197,7 @@ export function SettingsShell({
                             },
                           },
                         }
-                      : {})}
+                      : { style: { recipe: "ui-surface" as const, layout: { padding: 0 } } })}
                   />,
                 ];
               })}

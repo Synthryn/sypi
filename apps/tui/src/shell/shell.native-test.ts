@@ -578,6 +578,7 @@ void test("workspace rails preserve composer approval and preferences across ter
       { columns: 120, rows: 40 },
       { columns: 40, rows: 16 },
       { columns: 60, rows: 24 },
+      { columns: 80, rows: 24 },
       { columns: 120, rows: 40 },
     ]) {
       assert.ok((await renderer.user.resize(viewport)).ok);
@@ -642,6 +643,18 @@ void test("workspace rails preserve composer approval and preferences across ter
           }).node?.bounds,
           detail,
         );
+      } else if (viewport.columns === 80) {
+        // 80x24 keeps both rails; the full runtime card would push Approvals off the Inspector.
+        assert.equal(
+          renderer.screen.queryByRole("region", { name: "runtime context" }),
+          null,
+          detail,
+        );
+        assert.ok(
+          renderer.screen.getByRole("button", { name: "Runtime context details" }).node?.bounds,
+          detail,
+        );
+        assert.ok(approval.column > viewport.columns / 2, detail);
       } else {
         // 60 columns keep one 20-column Sessions rail; the modules fall back to the content column.
         assert.equal(

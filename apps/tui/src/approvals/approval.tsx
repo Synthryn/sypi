@@ -236,7 +236,7 @@ export function createFileApprovalView(
           // disclosure change starts a new one at the top.
           key={approvalGeneration}
           id="approval-details"
-          className={cx("col", "bg-surface", "grow", "min-h-0", "min-w-0", "w-full")}
+          className={cx("col", "bg-surface", "min-h-0", "min-w-0", "w-full")}
           label="approval details"
           offsetColumn={scrollColumn}
           offsetRow={scrollRow}
@@ -245,7 +245,8 @@ export function createFileApprovalView(
           style={{
             layout: {
               width: { kind: "percent", basisPoints: 10000 },
-              height: { kind: "fraction", weight: 1 },
+              height: { kind: "auto" },
+              flexShrink: 1,
               minWidth: 0,
               minHeight: 0,
             },
@@ -514,10 +515,17 @@ export function createFileApprovalView(
               "border",
               "border-border",
               "shadow-md",
-              "grow",
               "min-h-0",
             )}
-            style={{ layout: { width: { kind: "percent", basisPoints: 10000 }, minWidth: 0 } }}
+            style={{
+              layout: {
+                width: { kind: "percent", basisPoints: 10000 },
+                height: { kind: "auto" },
+                flexShrink: 1,
+                minWidth: 0,
+                minHeight: 0,
+              },
+            }}
             label="requested file change"
           >
             {details}
