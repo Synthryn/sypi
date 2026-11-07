@@ -58,3 +58,22 @@ void test("a unit that also fails on retry exits non-zero even with --allow-flak
   assert.equal(result.status, 1, result.output);
   assert.match(result.output, /Failed units/u);
 });
+
+void test("discovery lists bench tests but not the environment-driven performance harness", () => {
+  const root = mkdtempSync(join(tmpdir(), "sweep-test-"));
+  try {
+    mkdirSync(join(root, "bench"), { recursive: true });
+    for (const name of ["performance", "streaming-ui"])
+      writeFileSync(join(root, "bench", `${name}.native-test.ts`), "");
+    const { NODE_TEST_CONTEXT: _context, ...env } = process.env;
+    const result = spawnSync(process.execPath, [sweep, "--no-prepare", "--list"], {
+      encoding: "utf8",
+      env: { ...env, SYPI_NATIVE_SWEEP_ROOT: root },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /bench\/streaming-ui\.native-test\.ts/u);
+    assert.doesNotMatch(result.stdout, /performance/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

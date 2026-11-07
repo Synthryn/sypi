@@ -38,6 +38,8 @@ const ROOT =
 const OUT = join(ROOT, ".cache", "ci-native");
 const SOURCE_ROOTS = ["apps", "bench", "packages", "plugins/notifications", "tests/consumer"];
 const TEST_PATTERN = /\.native-test\.(?:ts|tsx|mjs|js)$/u;
+// Benchmark harnesses need caller-supplied environment (bench/README.md) and run only on request.
+const HARNESSES = new Set(["bench/performance.native-test.ts"]);
 const DEFAULT_TIMEOUT_SECONDS = 600;
 const LINGER_MS = 15_000;
 const MAX_SHARD_CASES = 6;
@@ -261,7 +263,8 @@ function walk(directory, found) {
     if (entry.name === "node_modules") continue;
     const path = join(directory, entry.name);
     if (entry.isDirectory()) walk(path, found);
-    else if (TEST_PATTERN.test(entry.name)) found.push(relative(ROOT, path));
+    else if (TEST_PATTERN.test(entry.name) && !HARNESSES.has(relative(ROOT, path)))
+      found.push(relative(ROOT, path));
   }
 }
 

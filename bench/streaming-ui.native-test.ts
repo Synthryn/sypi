@@ -109,6 +109,8 @@ async function runTrace(presentation: Presentation, run: number) {
     await settledFrame(shell, renderer);
 
     let response = "Answer";
+    // The transcript pane wraps long lines, so each streamed piece is observed on its own.
+    const pieces = ["Answer"];
     let draft = "";
     const eventOrder = ["focus"];
     const samples: Array<{
@@ -120,12 +122,13 @@ async function runTrace(presentation: Presentation, run: number) {
     for (const step of trace.steps) {
       if (step.kind === "stream") {
         response += step.delta;
+        pieces.push(step.delta.trim());
         const next = snapshot(response);
         const started = performance.now();
         shell.updateSnapshot(next);
         const frame = await settledFrame(shell, renderer);
         const elapsedMs = performance.now() - started;
-        assert.ok(frame.includes(response), frame);
+        for (const piece of pieces) assert.ok(frame.includes(piece), frame);
         assert.equal(
           renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
           draft,

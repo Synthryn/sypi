@@ -222,7 +222,8 @@ fixture's exact route and artifact limits.
 ### Local native sweep
 
 `npm run test:native` (`scripts/native-sweep.mjs`) emits every `*.native-test.*`
-file (apps, packages, `bench`, `plugins/notifications`, `tests/consumer`) the way CI's native lane does and runs them in parallel on a Mac: one
+file (apps, packages, `bench`, `plugins/notifications`, `tests/consumer`; not the `bench/performance` harness, which needs
+`SYPI_PERF_*` input and runs only as `bench/README.md` describes) the way CI's native lane does and runs them in parallel on a Mac: one
 `node --test` process per file (or per shard), each with its own `HOME` and a
 short `TMPDIR` (`/tmp/s<worker>`, so private runtime sockets stay under macOS's
 103-byte limit). Workers default to two fewer than the performance cores

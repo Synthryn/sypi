@@ -1525,6 +1525,22 @@
     {
       "name": "profile appearance Save survives runtime restart and Minimal discard exit",
       "duration": 43316
+    },
+    {
+      "name": "Settings opens before a slow profile read and a disconnected Settings exits keeping its draft",
+      "duration": 20654
+    },
+    {
+      "name": "a palette-painted profile Select still selects a profile and applies its theme",
+      "duration": 35563
+    },
+    {
+      "name": "handlers retained from before session.setConnection('disconnected') leave the Settings draft unchanged",
+      "duration": 46126
+    },
+    {
+      "name": "handlers retained from before workspace.disconnect() leave the Settings draft unchanged",
+      "duration": 72574
     }
   ],
   "apps/tui/src/profiles/auth-inheritance.native-test.ts": [

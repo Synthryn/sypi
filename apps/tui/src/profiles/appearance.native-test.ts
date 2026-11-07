@@ -1234,7 +1234,8 @@ const DISCONNECTS = [
 for (const [label, disconnect] of DISCONNECTS) {
   void test(
     `handlers retained from before ${label} leave the Settings draft unchanged`,
-    { timeout: 100_000 },
+    // Solo runs take 46-72 s (real runtime, a dozen Settings journeys); a loaded sweep needs more.
+    { timeout: 200_000 },
     async (context) => {
       await withAppearanceFixture(context, async (f) => {
         await f.start("full");

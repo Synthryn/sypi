@@ -3,6 +3,7 @@
 `performance.native-test.ts` is a bounded, offline workload for maintainers. Emit it
 with the same TypeScript/native setup as the other `*.native-test.ts` consumers,
 then run the emitted file with Node 22's direct `--test --test-concurrency=1` runner.
+`npm run test:native` skips this file (it is a harness, not a test).
 No provider credentials or external network are used. Use a disposable, pre-created
 absolute directory in `SYPI_PERF_STATE`, never an existing user state directory.
 The workload writes a workspace file and persistent profiles/sessions there.
