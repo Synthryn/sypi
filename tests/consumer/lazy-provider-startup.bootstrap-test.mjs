@@ -322,7 +322,7 @@ async function submitObservedTurn({ client, rpc, workspace, submissionId, reques
   }
 }
 
-test(CASE_NAME, { timeout: 20_000 }, async () => {
+void test(CASE_NAME, { timeout: 20_000 }, async () => {
   assert.equal(process.version, "v22.23.2", "use the prepared Node 22.23.2 runtime");
   assert.ok(existsSync(join(DIST, "packages/runtime/src/main.js")), "build the candidate first");
 

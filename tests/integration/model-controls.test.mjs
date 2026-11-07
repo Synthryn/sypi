@@ -7,7 +7,7 @@ import { startPrivateRuntimeApplication } from "../../packages/runtime/src/servi
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 
-test("profile model controls reject unsupported values before dispatch and save independent visibility", async () => {
+void test("profile model controls reject unsupported values before dispatch and save independent visibility", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-model-controls-"));
   const stateDirectory = join(root, "state"),
     workspaceDirectory = join(root, "workspace");

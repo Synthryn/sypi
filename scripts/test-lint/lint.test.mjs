@@ -37,7 +37,7 @@ function count(output, rule) {
   return output.split("\n").filter((line) => line.includes(`test-quality(${rule}) `)).length;
 }
 
-test("reports real AST findings without failing under a parent warning policy", (t) => {
+void test("reports real AST findings without failing under a parent warning policy", (t) => {
   const file = fixture(t, "positive");
   const result = run([file, "--deny-warnings"]);
   assert.equal(result.status, 0, result.stderr);
@@ -66,7 +66,7 @@ test("reports real AST findings without failing under a parent warning policy", 
   assert.equal(JSON.parse(required.stdout).number_of_files, 1);
 });
 
-test("preserves near misses, established observations, and justified contracts", (t) => {
+void test("preserves near misses, established observations, and justified contracts", (t) => {
   for (const suffix of [".test.mjs", ".native-test.ts", ".native-test.mjs"]) {
     const result = run([fixture(t, "negative", suffix)]);
     assert.equal(result.status, 0, result.stderr);
@@ -82,7 +82,7 @@ test("preserves near misses, established observations, and justified contracts",
   }
 });
 
-test("respects assertion aliases, test scopes, and configured helper semantics", (t) => {
+void test("respects assertion aliases, test scopes, and configured helper semantics", (t) => {
   const file = fixture(t, "scope");
   const config = JSON.parse(readFileSync(join(directory, "config.json"), "utf8"));
   config.jsPlugins = [join(directory, "plugin.mjs")];
@@ -122,7 +122,7 @@ test("respects assertion aliases, test scopes, and configured helper semantics",
   );
 });
 
-test("syntax and missing-input failures remain blocking and visible", (t) => {
+void test("syntax and missing-input failures remain blocking and visible", (t) => {
   const result = run([fixture(t, "syntax-error", ".test.mjs")]);
   assert.notEqual(result.status, 0);
   assert.match(result.stdout + result.stderr, /Expected.*(?:token|identifier|expression)/i);
@@ -274,7 +274,7 @@ const reviewCases = [
   ["generated source", 'expect(readFileSync("./generated/a.ts")).toContain("name")'],
 ];
 for (const [label, code, rule] of reviewCases) {
-  test(`review regression: ${label}`, (t) => {
+  void test(`review regression: ${label}`, (t) => {
     const temporary = mkdtempSync(join(tmpdir(), "sypi-test-lint-"));
     t.after(() => rmSync(temporary, { recursive: true, force: true }));
     const fixtureDirectory = join(temporary, "packages/sample/src");
@@ -294,7 +294,7 @@ ${code}; });`,
   });
 }
 
-test("invalid rule options and throwing plugins stay blocking through the wrapper", (t) => {
+void test("invalid rule options and throwing plugins stay blocking through the wrapper", (t) => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-test-lint-"));
   t.after(() => rmSync(temporary, { recursive: true, force: true }));
   const directoryCopy = join(temporary, "scripts/test-lint");
@@ -332,7 +332,7 @@ test("invalid rule options and throwing plugins stay blocking through the wrappe
   assert.match(thrown.stdout + thrown.stderr, /SyPi fixture plugin exploded/);
 });
 
-test("default discovery respects Git ignores and skips dot directories", (t) => {
+void test("default discovery respects Git ignores and skips dot directories", (t) => {
   const temporary = mkdtempSync(join(tmpdir(), "sypi-test-lint-discovery-"));
   t.after(() => rmSync(temporary, { recursive: true, force: true }));
   const tooling = join(temporary, "scripts/test-lint");

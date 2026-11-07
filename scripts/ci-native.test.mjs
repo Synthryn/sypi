@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { verifyElf } from "./ci-native.mjs";
 
-test("accepts the Linux x86_64 ELF format and rejects Mach-O and other machines", () => {
+void test("accepts the Linux x86_64 ELF format and rejects Mach-O and other machines", () => {
   const header = Buffer.alloc(64);
   header.write("7f454c46", 0, "hex");
   header[4] = 2;

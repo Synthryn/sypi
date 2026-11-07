@@ -529,7 +529,7 @@ async function selectProfile(
   }
 }
 
-test("private native slice saves profiles streams approved file work and reopens", async () => {
+void test("private native slice saves profiles streams approved file work and reopens", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-native-slice-"));
   const workspaceDirectory = join(temporary, "workspace");
   const stateDirectory = join(temporary, "private-state");

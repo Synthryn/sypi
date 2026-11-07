@@ -257,7 +257,7 @@ async function bounded(promise, failure = "Provider synchronization") {
   }
 }
 
-test(
+void test(
   "known stopped Responses text permits explicit continuation without replay",
   { timeout: 80000 },
   async (t) => {
@@ -342,7 +342,7 @@ test(
   },
 );
 
-test(
+void test(
   "unknown stopped Responses keeps its receipt and continues without replay",
   { timeout: 80000 },
   async (t) => {
@@ -443,7 +443,7 @@ test(
   },
 );
 
-test(
+void test(
   "stopped display projection reads only original owned records",
   { timeout: 80000 },
   async (t) => {

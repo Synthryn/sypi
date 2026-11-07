@@ -7,7 +7,7 @@ import test from "node:test";
 
 const guard = new URL("./ci-test-summary.mjs", import.meta.url);
 
-test("CI TAP guard counts executed cases rather than successful module loads", async () => {
+void test("CI TAP guard counts executed cases rather than successful module loads", async () => {
   const directory = await mkdtemp(join(tmpdir(), "sypi-ci-summary-"));
   const file = join(directory, "selection.test.mjs");
   const env = { ...process.env };

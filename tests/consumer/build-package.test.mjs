@@ -173,97 +173,101 @@ function responsesStreamEvent(type, fields) {
   return `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 }
 
-test("PTY owner reaps a child that refuses graceful shutdown", { timeout: 24_000 }, async () => {
-  const childSource = `
+void test(
+  "PTY owner reaps a child that refuses graceful shutdown",
+  { timeout: 24_000 },
+  async () => {
+    const childSource = `
     process.on("SIGINT", () => {});
     process.on("SIGTERM", () => {});
     process.stdout.write("SYPI_CHILD_READY\\n");
     setInterval(() => {}, 1_000);
   `;
-  const owner = spawn("python3", ["-c", ptySupervisor, process.execPath, "-e", childSource], {
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  const lines = createInterface({ input: owner.stderr });
-  let startup;
-  let reaped;
-  let output = "";
-  let diagnostic = "";
-  let closed;
-  let ownerKilled = false;
-  let resolveReady;
-  let rejectReady;
-  const deadline = Date.now() + 22_000;
-  const ready = new Promise((resolveReadiness, reject) => {
-    resolveReady = resolveReadiness;
-    rejectReady = reject;
-  });
-  const exited = new Promise((resolveExit) => {
-    owner.once("error", rejectReady);
-    owner.once("close", (code, signal) => {
-      closed = { code, signal };
-      rejectReady(new Error(`PTY owner closed before readiness: ${diagnostic}`));
-      resolveExit(closed);
+    const owner = spawn("python3", ["-c", ptySupervisor, process.execPath, "-e", childSource], {
+      stdio: ["pipe", "pipe", "pipe"],
     });
-  });
-  lines.on("line", (line) => {
-    if (line.startsWith("SYPI_PTY_START "))
-      startup = JSON.parse(line.slice("SYPI_PTY_START ".length));
-    else if (line.startsWith("SYPI_PTY_REAPED "))
-      reaped = JSON.parse(line.slice("SYPI_PTY_REAPED ".length));
-    else diagnostic = (diagnostic + line + "\n").slice(-8_192);
-  });
-  owner.stdout.setEncoding("utf8");
-  owner.stdout.on("data", (chunk) => {
-    output = (output + chunk).slice(-8_192);
-    if (output.includes("SYPI_CHILD_READY")) resolveReady();
-  });
-  async function within(promise, milliseconds, message) {
-    let timer;
+    const lines = createInterface({ input: owner.stderr });
+    let startup;
+    let reaped;
+    let output = "";
+    let diagnostic = "";
+    let closed;
+    let ownerKilled = false;
+    let resolveReady;
+    let rejectReady;
+    const deadline = Date.now() + 22_000;
+    const ready = new Promise((resolveReadiness, reject) => {
+      resolveReady = resolveReadiness;
+      rejectReady = reject;
+    });
+    const exited = new Promise((resolveExit) => {
+      owner.once("error", rejectReady);
+      owner.once("close", (code, signal) => {
+        closed = { code, signal };
+        rejectReady(new Error(`PTY owner closed before readiness: ${diagnostic}`));
+        resolveExit(closed);
+      });
+    });
+    lines.on("line", (line) => {
+      if (line.startsWith("SYPI_PTY_START "))
+        startup = JSON.parse(line.slice("SYPI_PTY_START ".length));
+      else if (line.startsWith("SYPI_PTY_REAPED "))
+        reaped = JSON.parse(line.slice("SYPI_PTY_REAPED ".length));
+      else diagnostic = (diagnostic + line + "\n").slice(-8_192);
+    });
+    owner.stdout.setEncoding("utf8");
+    owner.stdout.on("data", (chunk) => {
+      output = (output + chunk).slice(-8_192);
+      if (output.includes("SYPI_CHILD_READY")) resolveReady();
+    });
+    async function within(promise, milliseconds, message) {
+      let timer;
+      try {
+        return await Promise.race([
+          promise,
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(message)),
+              Math.max(0, Math.min(milliseconds, deadline - Date.now())),
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     try {
-      return await Promise.race([
-        promise,
-        new Promise((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error(message)),
-            Math.max(0, Math.min(milliseconds, deadline - Date.now())),
-          );
-        }),
-      ]);
+      await within(ready, 2_000, "controlled child did not become ready");
+      owner.stdin.end();
+      const result = await within(exited, 9_000, "PTY owner did not reap resistant child");
+      assert.ok(startup, "PTY startup ownership missing");
+      assert.deepEqual(reaped, {
+        clientPid: startup.clientPid,
+        status: -9,
+        forced: true,
+        terminalRestored: true,
+      });
+      assert.deepEqual(result, { code: 1, signal: null }, diagnostic);
     } finally {
-      clearTimeout(timer);
+      if (!closed) {
+        if (!owner.stdin.destroyed && !owner.stdin.writableEnded) owner.stdin.end();
+        await within(exited, 9_000, "PTY owner cleanup incomplete").catch(() => undefined);
+      }
+      if (!closed) {
+        ownerKilled = true;
+        owner.kill("SIGKILL");
+        await within(exited, 1_000, "PTY owner remains after kill").catch(() => undefined);
+      }
+      lines.close();
+      assert.ok(
+        closed && reaped && !ownerKilled,
+        "child cleanup unknown; retain process reservation",
+      );
     }
-  }
-  try {
-    await within(ready, 2_000, "controlled child did not become ready");
-    owner.stdin.end();
-    const result = await within(exited, 9_000, "PTY owner did not reap resistant child");
-    assert.ok(startup, "PTY startup ownership missing");
-    assert.deepEqual(reaped, {
-      clientPid: startup.clientPid,
-      status: -9,
-      forced: true,
-      terminalRestored: true,
-    });
-    assert.deepEqual(result, { code: 1, signal: null }, diagnostic);
-  } finally {
-    if (!closed) {
-      if (!owner.stdin.destroyed && !owner.stdin.writableEnded) owner.stdin.end();
-      await within(exited, 9_000, "PTY owner cleanup incomplete").catch(() => undefined);
-    }
-    if (!closed) {
-      ownerKilled = true;
-      owner.kill("SIGKILL");
-      await within(exited, 1_000, "PTY owner remains after kill").catch(() => undefined);
-    }
-    lines.close();
-    assert.ok(
-      closed && reaped && !ownerKilled,
-      "child cleanup unknown; retain process reservation",
-    );
-  }
-});
+  },
+);
 
-test("private pack imports the client and admits a profile from its runtime closure", async () => {
+void test("private pack imports the client and admits a profile from its runtime closure", async () => {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
   assert.ok(archive, "SYPI_PACKED_PACKAGE must name the prepared npm pack archive");
   const packedArchive = resolve(ROOT, archive);
@@ -414,7 +418,7 @@ test("private pack imports the client and admits a profile from its runtime clos
   }
 });
 
-test("private pack retrieves retained file reads without reopening the producer", async () => {
+void test("private pack retrieves retained file reads without reopening the producer", async () => {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
   assert.ok(archive, "SYPI_PACKED_PACKAGE must name the prepared npm pack archive");
   const packedArchive = resolve(ROOT, archive);
@@ -785,7 +789,7 @@ test("private pack retrieves retained file reads without reopening the producer"
     throw new AggregateError(cleanupErrors, "packed retained-file-read cleanup failed");
 });
 
-test("private package discovers declared skill metadata with its runtime YAML closure", async () => {
+void test("private package discovers declared skill metadata with its runtime YAML closure", async () => {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
   assert.ok(archive, "SYPI_PACKED_PACKAGE must name the prepared npm pack archive");
   const packedArchive = resolve(ROOT, archive);
@@ -1780,7 +1784,7 @@ const TERMINAL_MODE_SEQUENCE = new RegExp(String.raw`\x1b\[\?(25|1006)([hl])`, "
 const JUMP_RIGHT_IN_KEYS = "\x1b[Z\x1b[Z\x1b[Z\r";
 
 for (const presentation of ["full", "minimal"]) {
-  test(`private package ${presentation} first use and turn approval stop quit parity`, async (t) => {
+  void test(`private package ${presentation} first use and turn approval stop quit parity`, async (t) => {
     await qualifyInstalledPresentation(t, presentation);
   });
 }

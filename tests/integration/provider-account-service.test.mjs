@@ -11,7 +11,7 @@ import { CredentialStore } from "../../packages/runtime/src/providers/credential
 
 import { createServer } from "node:http";
 
-test("socket disconnect interrupts a pending login exchange before credential publication", async () => {
+void test("socket disconnect interrupts a pending login exchange before credential publication", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-disconnect-"));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
@@ -29,15 +29,16 @@ test("socket disconnect interrupts a pending login exchange before credential pu
   const gate = new Promise((resolve) => {
     release = resolve;
   });
-  const server = createServer(async (_request, response) => {
+  const server = createServer((_request, response) => {
     entered();
-    await gate;
-    response.end(
-      JSON.stringify({
-        access_token: secret,
-        refresh_token: "refresh-disconnect-private",
-        expires_in: 3600,
-      }),
+    void gate.then(() =>
+      response.end(
+        JSON.stringify({
+          access_token: secret,
+          refresh_token: "refresh-disconnect-private",
+          expires_in: 3600,
+        }),
+      ),
     );
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -102,7 +103,7 @@ test("socket disconnect interrupts a pending login exchange before credential pu
   }
 });
 const secret = "sentinel-profile-journal-secret-987654321";
-test("private user login persists opaque profile bindings without exporting or journaling secrets", async () => {
+void test("private user login persists opaque profile bindings without exporting or journaling secrets", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-service-"));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
@@ -215,7 +216,7 @@ test("private user login persists opaque profile bindings without exporting or j
 });
 
 for (const reflected of ["access-private-socket-7654321", "refresh-private-socket-1234567"]) {
-  test(`assembled ${reflected.startsWith("access") ? "access" : "refresh"} token never reaches socket transcript or journal`, async () => {
+  void test(`assembled ${reflected.startsWith("access") ? "access" : "refresh"} token never reaches socket transcript or journal`, async () => {
     const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-projection-"));
     const stateDirectory = join(root, "state");
     const workspaceDirectory = join(root, "workspace");

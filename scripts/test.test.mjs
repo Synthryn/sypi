@@ -1670,7 +1670,7 @@ void test(
         if (connection === socket) connection = undefined;
       });
       socket.on("data", (chunk) => {
-        message += chunk;
+        message += String(chunk);
         if (!"entered\n".startsWith(message)) {
           handshakeError = "invalid entered message";
           socket.destroy();

@@ -115,7 +115,7 @@ function cleanup(repo) {
   rmSync(repo.tempDirectory, { recursive: true, force: true });
 }
 
-test("new range rejects merge parents while preserving historical merges", () => {
+void test("new range rejects merge parents while preserving historical merges", () => {
   const repo = fixture();
   try {
     const oldMergeParents = git(repo, ["show", "-s", "--format=%P", repo.base]).split(/\s+/u);
@@ -161,7 +161,7 @@ test("new range rejects merge parents while preserving historical merges", () =>
   }
 });
 
-test("linear-policy-uses-actual-commit-objects", () => {
+void test("linear-policy-uses-actual-commit-objects", () => {
   const repo = fixture();
   try {
     git(repo, ["checkout", "--quiet", "-b", "merge-ticket", repo.base]);
@@ -206,7 +206,7 @@ test("linear-policy-uses-actual-commit-objects", () => {
   }
 });
 
-test("safe rebase refuses dirty work and leaves unrelated refs unchanged", () => {
+void test("safe rebase refuses dirty work and leaves unrelated refs unchanged", () => {
   const repo = fixture();
   try {
     git(repo, ["checkout", "--quiet", "-b", "ticket", repo.base]);
@@ -243,7 +243,7 @@ test("safe rebase refuses dirty work and leaves unrelated refs unchanged", () =>
   }
 });
 
-test("conflict abort restores ticket tip and leaves accepted history unchanged", () => {
+void test("conflict abort restores ticket tip and leaves accepted history unchanged", () => {
   const repo = fixture();
   try {
     git(repo, ["checkout", "--quiet", "-b", "ticket", repo.base]);
@@ -266,7 +266,7 @@ test("conflict abort restores ticket tip and leaves accepted history unchanged",
   }
 });
 
-test("stale fast forward refuses without modifying either ticket or accepted history", () => {
+void test("stale fast forward refuses without modifying either ticket or accepted history", () => {
   const repo = fixture();
   try {
     git(repo, ["checkout", "--quiet", "-b", "ticket", repo.base]);
@@ -298,7 +298,7 @@ test("stale fast forward refuses without modifying either ticket or accepted his
   }
 });
 
-test("rejects an alternate common directory without changing either repository", () => {
+void test("rejects an alternate common directory without changing either repository", () => {
   const repo = fixture();
   try {
     git(repo, ["checkout", "--quiet", "-b", "ticket", repo.base]);

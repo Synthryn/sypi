@@ -117,7 +117,7 @@ try {
     "staged whitespace check failed",
   );
 } catch (error) {
-  console.error(`pre-commit: ${error instanceof Error ? error.message : error}`);
+  console.error(`pre-commit: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
 } finally {
   if (snapshot) {

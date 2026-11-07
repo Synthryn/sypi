@@ -43,7 +43,7 @@ function storage() {
 }
 async function fixture(handler) {
   const requests = [];
-  const server = createServer(async (request, response) => {
+  const handle = async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
     const captured = { path: request.url, headers: request.headers, body };
@@ -53,6 +53,9 @@ async function fixture(handler) {
     } catch {
       response.writeHead(500).end("fixture failure");
     }
+  };
+  const server = createServer((request, response) => {
+    void handle(request, response);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -85,7 +88,7 @@ const tokenSet = (accessToken = SENTINEL, expiresAt = Date.now() + 3600_000) => 
 const jwt = `header.${Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "chatgpt-fixture-account" } })).toString("base64url")}.signature`;
 
 for (const provider of ["anthropic", "openai-codex"]) {
-  test(`${provider} exchanges PKCE and persists private tokens without publishing them`, async () => {
+  void test(`${provider} exchanges PKCE and persists private tokens without publishing them`, async () => {
     const files = storage();
     let challenge;
     const server = await fixture((request, response) => {
@@ -160,7 +163,7 @@ for (const provider of ["anthropic", "openai-codex"]) {
   });
 }
 
-test("refresh on expiry is single-flight, rotation persists, and logout fences late refresh", async () => {
+void test("refresh on expiry is single-flight, rotation persists, and logout fences late refresh", async () => {
   const files = storage();
   let release;
   let entered;
@@ -221,7 +224,7 @@ test("refresh on expiry is single-flight, rotation persists, and logout fences l
 });
 
 for (const provider of ["anthropic", "openai-codex", "responses", "generate-content"]) {
-  test(`${provider} adapter uses only its credential and refreshes a rejected subscription once`, async () => {
+  void test(`${provider} adapter uses only its credential and refreshes a rejected subscription once`, async () => {
     const files = storage();
     let sends = 0;
     const server = await fixture((request, response) => {
@@ -336,7 +339,7 @@ for (const provider of ["anthropic", "openai-codex", "responses", "generate-cont
   });
 }
 
-test("credential file rejects public permissions and transport refuses split secret reflection", async () => {
+void test("credential file rejects public permissions and transport refuses split secret reflection", async () => {
   const files = storage();
   const accounts = new ProviderAccounts(
     files.state,
@@ -379,7 +382,7 @@ test("credential file rejects public permissions and transport refuses split sec
   }
 });
 
-test("Codex callback validates state and owner cancellation fences token publication", async () => {
+void test("Codex callback validates state and owner cancellation fences token publication", async () => {
   const files = storage();
   const reservation = await fixture((_request, response) => response.end());
   const redirect = `${reservation.origin}/auth/callback`;
@@ -423,7 +426,7 @@ test("Codex callback validates state and owner cancellation fences token publica
       let data = "";
       socket.on("error", reject);
       socket.on("data", (chunk) => {
-        data += chunk;
+        data += String(chunk);
       });
       socket.on("end", () => resolve(data));
       socket.on("connect", () =>
@@ -455,7 +458,7 @@ test("Codex callback validates state and owner cancellation fences token publica
   }
 });
 
-test("subscription system adaptation preserves string instructions and rejects malformed blocks", () => {
+void test("subscription system adaptation preserves string instructions and rejects malformed blocks", () => {
   assert.deepEqual(JSON.parse(anthropicSubscriptionBody('{"system":"user instruction"}')).system, [
     { type: "text", text: anthropicSubscription.preamble },
     { type: "text", text: "user instruction" },
@@ -472,7 +475,7 @@ const vendorLiterals = (value) =>
     typeof entry === "string" ? [entry] : vendorLiterals(entry),
   );
 
-test("provider definitions retain updateable protocol shape and own vendor literals", () => {
+void test("provider definitions retain updateable protocol shape and own vendor literals", () => {
   for (const definition of [anthropicSubscription, openaiSubscription]) {
     assert.deepEqual(Object.keys(definition.oauth).toSorted(), [
       "authorize",
@@ -531,7 +534,7 @@ test("provider definitions retain updateable protocol shape and own vendor liter
   }
 });
 
-test("account provider refuses a conflicting chat service and retains matching routing", () => {
+void test("account provider refuses a conflicting chat service and retains matching routing", () => {
   const files = storage();
   const accounts = new ProviderAccounts(files.state, files.workspace);
   try {
@@ -561,7 +564,7 @@ test("account provider refuses a conflicting chat service and retains matching r
   }
 });
 
-test("subscription transport separates adapter source from alternate inference destination", async () => {
+void test("subscription transport separates adapter source from alternate inference destination", async () => {
   const files = storage();
   const original = anthropicSubscription.inference;
   const destination = "https://alternate.fixture.invalid/subscription/messages";
@@ -594,7 +597,7 @@ test("subscription transport separates adapter source from alternate inference d
 
 for (const secretKind of ["accessToken", "refreshToken"]) {
   for (const encoding of ["fragmented", "escaped", "tool"]) {
-    test(`real Messages adapter withholds ${encoding} ${secretKind} at decoded projections`, async () => {
+    void test(`real Messages adapter withholds ${encoding} ${secretKind} at decoded projections`, async () => {
       const files = storage();
       const tokens = tokenSet();
       const secret = tokens[secretKind];

@@ -571,7 +571,9 @@ it("private application forwards admission-bound MCP tools", async () => {
           expect(context.scope.clientId).toBe("mcp-client");
           expect(context.execution.profileId).toBe(viewExecution["profileId"]);
         }
-        // test-lint-allow vacuous-universal: modes that never invoke the selected tool record no authority inputs.
+        // Every completed invocation is authorized once its result is projected.
+        expect(authorityInputs.length > 0 || expected.outcome !== "completed").toBe(true);
+        // test-lint-allow vacuous-universal: non-empty is asserted above for completed invocations; the other modes never reach authorization.
         for (const input of authorityInputs) {
           expect(input.execution).toEqual(selected?.execution);
           expect(input.scope).toEqual(selected?.scope);

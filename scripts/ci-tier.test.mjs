@@ -126,3 +126,40 @@ void test("every cross-layer integration journey is selected by a workflow test 
     [],
   );
 });
+
+void test("every named native CI case exists in its source file and the regex escape matches it literally", () => {
+  const step = workflow.jobs.package.steps.find(
+    (s) => s.name === "run emitted plugin and grants native cases",
+  );
+  assert.ok(step?.run);
+  const body = /<<'CASES'\n([\s\S]*?)\n\s*CASES/u.exec(step.run)?.[1];
+  assert.ok(body);
+  const cases = body.split("\n").map((line) => line.trim().split("|"));
+  assert.ok(cases.length > 0);
+  const seen = new Set();
+  for (const [file, name] of cases) {
+    assert.ok(file && name, `malformed case line ${file}`);
+    assert.ok(!seen.has(`${file}|${name}`), `duplicate case ${file}|${name}`);
+    seen.add(`${file}|${name}`);
+    const source = readFileSync(
+      new URL(`../${file.replace(/\.js$/u, ".ts")}`, import.meta.url),
+      "utf8",
+    );
+    // Literal test names, or template names whose ${...} parts match any text.
+    const declared = [...source.matchAll(/\btest\(\s*(["`])((?:\\.|(?!\1).)*)\1/gu)].map(
+      (match) =>
+        new RegExp(
+          `^${match[2]
+            .split(/\$\{[^}]*\}/u)
+            .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+            .join(".*")}$`,
+          "u",
+        ),
+    );
+    assert.ok(
+      source.includes(name) || declared.some((pattern) => pattern.test(name)),
+      `no test named "${name}" in ${file}`,
+    );
+  }
+  assert.match(step.run, /sed 's\/\[\]\[\\\\\.\*\+\?\^\$\{\}\(\)\|\]\/\\\\&\/g'/u);
+});

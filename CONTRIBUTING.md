@@ -222,7 +222,7 @@ fixture's exact route and artifact limits.
 ### Local native sweep
 
 `npm run test:native` (`scripts/native-sweep.mjs`) emits every `*.native-test.*`
-file the way CI's native lane does and runs them in parallel on a Mac: one
+file (apps, packages, `bench`, `plugins/notifications`, `tests/consumer`) the way CI's native lane does and runs them in parallel on a Mac: one
 `node --test` process per file (or per shard), each with its own `HOME` and a
 short `TMPDIR` (`/tmp/s<worker>`, so private runtime sockets stay under macOS's
 103-byte limit). Workers default to two fewer than the performance cores
@@ -232,7 +232,8 @@ package-install tests are built on demand. Files whose recorded case timings
 (`scripts/native-sweep-history.json`, refreshed in `.cache/`) exceed
 `--shard-over` seconds are split into exact-case shards plus one catch-all
 shard. A unit that fails is rerun once on two workers (`--retries`,
-`--retry-jobs`); passing only on retry is reported as flaky, not hidden. Logs
+`--retry-jobs`); passing only on retry is reported as flaky and still fails the run unless
+`--allow-flaky` is given. Logs
 land in `.cache/native-sweep/`. Only one sweep runs per machine at a time. The
 sweep is local evidence; CI keeps its single-case shards.
 

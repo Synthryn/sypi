@@ -186,7 +186,7 @@ function directoryBytes(directory) {
   );
 }
 
-test(CASE_NAME, { timeout: 120_000 }, async () => {
+void test(CASE_NAME, { timeout: 120_000 }, async () => {
   assert.equal(process.version, "v22.23.2", "run with the prepared Node 22.23.2 executable");
   const baselineArchive = requiredArchive("SYPI_BASELINE_ARCHIVE", "SYPI_BASELINE_ARCHIVE_SHA256");
   const currentArchive = requiredArchive("SYPI_CURRENT_ARCHIVE", "SYPI_CURRENT_ARCHIVE_SHA256");
@@ -233,10 +233,8 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     const baseline = await loadCandidate(baselineRoot);
     const current = await loadCandidate(currentRoot);
     const artifactFormats = [];
-    for (const [candidate, name] of [
-      [baseline, "baseline"],
-      [current, "current"],
-    ]) {
+    for (const name of ["baseline", "current"]) {
+      const candidate = name === "baseline" ? baseline : current;
       const path = join(temporary, `${name}-format.sqlite`);
       const journal = await candidate.journal.openJournal(path);
       await journal.close();

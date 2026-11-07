@@ -5,14 +5,15 @@
 // kept short because runtime sockets must fit macOS's 103-byte path limit), so the temporary
 // state, sockets and sqlite files that a file creates never collide with another worker. A file
 // that fails under full parallelism is rerun once on fewer workers (--retries); passing only on
-// retry is reported as flaky, not hidden. Test semantics are unchanged: one process per file,
+// retry is reported as flaky and fails the run unless --allow-flaky is given. Test semantics are unchanged: one process per file,
 // --test-concurrency=1 inside it, the same emitted code CI's native lane runs.
 //
 //   node scripts/native-sweep.mjs [--jobs N] [--timeout SECONDS] [--retries N] [--retry-jobs N]
-//                                 [--no-prepare] [--list] [--bail] [--log-dir DIR] [FILTER...]
+//                                 [--allow-flaky] [--no-prepare] [--list] [--bail] [--log-dir DIR] [FILTER...]
 //
 // FILTER is a substring of the source path (e.g. `escape-stop` or `apps/tui/src/app/`).
-// Exit status is 0 only when every selected file passes with at least one test.
+// Exit status is 0 only when every selected file passes with at least one test on its first attempt
+// (or on a retry, with --allow-flaky).
 import { spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -31,9 +32,11 @@ import { cpus, platform } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// SYPI_NATIVE_SWEEP_ROOT lets scripts/native-sweep.test.mjs sweep a throwaway tree.
+const ROOT =
+  process.env["SYPI_NATIVE_SWEEP_ROOT"] ?? resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, ".cache", "ci-native");
-const SOURCE_ROOTS = ["apps", "tests/consumer", "packages"];
+const SOURCE_ROOTS = ["apps", "bench", "packages", "plugins/notifications", "tests/consumer"];
 const TEST_PATTERN = /\.native-test\.(?:ts|tsx|mjs|js)$/u;
 const DEFAULT_TIMEOUT_SECONDS = 600;
 const LINGER_MS = 15_000;
@@ -53,10 +56,20 @@ function removeTree(path) {
   }
 }
 
+/** Signals a child's whole process group; a group that is already gone is not an error. */
+function killGroup(child, signal) {
+  if (child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    // already gone
+  }
+}
+
 function usage(message) {
   if (message) console.error(`native-sweep: ${message}`);
   console.error(
-    "usage: native-sweep.mjs [--jobs N] [--timeout SECONDS] [--retries N] [--retry-jobs N] [--shard-over SECONDS] [--no-prepare] [--list] [--bail] [--log-dir DIR] [FILTER...]",
+    "usage: native-sweep.mjs [--jobs N] [--timeout SECONDS] [--retries N] [--retry-jobs N] [--shard-over SECONDS] [--allow-flaky] [--no-prepare] [--list] [--bail] [--log-dir DIR] [FILTER...]",
   );
   process.exit(2);
 }
@@ -87,6 +100,7 @@ function parseArgs(argv) {
     shardOver: 90,
     list: false,
     bail: false,
+    allowFlaky: false,
     logDirectory: join(ROOT, ".cache", "native-sweep"),
     filters: [],
   };
@@ -104,6 +118,7 @@ function parseArgs(argv) {
       options.retries = Number(raw);
     } else if (arg === "--retry-jobs") options.retryJobs = positive(arg, argv[++i]);
     else if (arg === "--shard-over") options.shardOver = positive(arg, argv[++i]);
+    else if (arg === "--allow-flaky") options.allowFlaky = true;
     else if (arg === "--no-prepare") options.prepare = false;
     else if (arg === "--list") options.list = true;
     else if (arg === "--bail") options.bail = true;
@@ -432,13 +447,7 @@ async function main() {
 
   const stopAll = (signal) => {
     state.stopping = true;
-    for (const child of children) {
-      try {
-        process.kill(-child.pid, signal);
-      } catch {
-        // already gone
-      }
-    }
+    for (const child of children) killGroup(child, signal);
   };
   const cleanup = () => {
     for (let slot = 0; slot < options.jobs; slot++) removeTree(join(scratch, `s${slot}`));
@@ -489,11 +498,7 @@ async function main() {
       if (lingering === undefined && /^# duration_ms [\d.]+$/mu.test(text)) {
         lingering = setTimeout(() => {
           reaped = true;
-          try {
-            process.kill(-child.pid, "SIGKILL");
-          } catch {
-            // already gone
-          }
+          killGroup(child, "SIGKILL");
         }, LINGER_MS);
       }
     };
@@ -501,22 +506,14 @@ async function main() {
     child.stderr.setEncoding("utf8").on("data", collect);
     const timer = setTimeout(() => {
       timedOut = true;
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // already gone
-      }
+      killGroup(child, "SIGKILL");
     }, options.timeout * 1000);
     const [code, signal] = await once(child, "close");
     clearTimeout(timer);
     clearTimeout(lingering);
     children.delete(child);
     // Reap anything the file leaked (helper processes in its process group).
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch {
-      // group already empty
-    }
+    killGroup(child, "SIGKILL");
     removeTree(workDirectory);
     const summary = parseSummary(text);
     const cases = parseCases(text, unit.file);
@@ -644,7 +641,12 @@ async function main() {
   console.log(
     `\nnative-sweep: ${passedFiles}/${files.length} files passed (${flaky.length} units only on retry); ${results.reduce((sum, r) => sum + r.ran, 0)} cases run in the final attempts; wall ${formatSeconds(wall)}, first pass ${formatSeconds(firstPassWall)} (sum of final attempts ${formatSeconds(results.reduce((sum, r) => sum + r.duration, 0))})`,
   );
-  process.exit(failed.length > 0 || results.length < queue.length ? 1 : 0);
+  const flakyFailure = flaky.length > 0 && !options.allowFlaky;
+  if (flakyFailure)
+    console.error(
+      `native-sweep: ${flaky.length} units passed only on retry; failing the run (pass --allow-flaky to accept)`,
+    );
+  process.exit(failed.length > 0 || flakyFailure || results.length < queue.length ? 1 : 0);
 }
 
 await main();

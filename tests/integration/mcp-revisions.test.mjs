@@ -72,7 +72,7 @@ async function stdioFixture(version) {
 
 for (const version of versions) {
   for (const kind of ["stdio", "http"]) {
-    test(`MCP ${version} ${kind}: negotiate, call, disable`, { timeout: 10000 }, async () => {
+    void test(`MCP ${version} ${kind}: negotiate, call, disable`, { timeout: 10000 }, async () => {
       const fixture =
         kind === "stdio" ? await stdioFixture(version) : await httpRevisionFixture(version);
       const controller = new AbortController();
@@ -135,7 +135,7 @@ for (const version of versions) {
       }
     });
   }
-  test(`MCP ${version}: cancel in-flight call`, { timeout: 10000 }, async () => {
+  void test(`MCP ${version}: cancel in-flight call`, { timeout: 10000 }, async () => {
     const fixture = await stdioFixture(version);
     const catalogue = new CurrentMcpCatalogue("tools");
     try {
@@ -173,7 +173,7 @@ for (const version of versions) {
       await fixture.closed;
     }
   });
-  test(`MCP ${version}: refuse version mismatch`, { timeout: 10000 }, async () => {
+  void test(`MCP ${version}: refuse version mismatch`, { timeout: 10000 }, async () => {
     const fixture = await stdioFixture(version);
     try {
       await assert.rejects(
@@ -187,7 +187,7 @@ for (const version of versions) {
       await fixture.closed;
     }
   });
-  test(
+  void test(
     `MCP ${version}: refuse unadvertised elicitation and pre-June structured output`,
     { timeout: 10000 },
     async () => {
@@ -237,7 +237,7 @@ for (const version of versions) {
   );
 }
 
-test("legacy SSE refuses endpoint origin changes and authenticated endpoints", async () => {
+void test("legacy SSE refuses endpoint origin changes and authenticated endpoints", async () => {
   for (const [response, refusal] of [
     [
       new Response("event: endpoint\ndata: http://127.0.0.2/messages\n\n", {
@@ -262,7 +262,7 @@ test("legacy SSE refuses endpoint origin changes and authenticated endpoints", a
   }
 });
 
-test(
+void test(
   "legacy SSE disable interrupts a non-cooperating fetch and cancels its late body",
   { timeout: 1000 },
   async () => {

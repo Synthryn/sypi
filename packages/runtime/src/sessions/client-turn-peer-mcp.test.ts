@@ -516,7 +516,9 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
       expect(authorizationHeaders).toEqual(
         Array.from({ length: expected.requests }, () => `Bearer ${selection.apiKey}`),
       );
-      // test-lint-allow vacuous-universal: modes that never invoke the selected tool record no authority inputs.
+      // A permitted or credential-reflecting result is authorized before it is projected.
+      expect(authorityInputs.length > 0 || (mode !== "permit" && mode !== "reflection")).toBe(true);
+      // test-lint-allow vacuous-universal: non-empty is asserted above for modes that complete an invocation; denied and refused modes record none.
       for (const value of authorityInputs) {
         expect(value.execution).toEqual(selectedContext?.execution);
         expect(value.scope).toEqual(scope);

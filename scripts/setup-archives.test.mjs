@@ -44,7 +44,7 @@ async function withArchive(run) {
   }
 }
 
-test("materialization refuses source bytes changed after entry verification", async () => {
+void test("materialization refuses source bytes changed after entry verification", async () => {
   await withArchive(({ root, source, bytes, prepare }) => {
     const changed = Buffer.from(bytes);
     changed[0] ^= 1;
@@ -58,7 +58,7 @@ test("materialization refuses source bytes changed after entry verification", as
   });
 });
 
-test("materialization publishes exact verified bytes and source mode through a regular symlink", async () => {
+void test("materialization publishes exact verified bytes and source mode through a regular symlink", async () => {
   await withArchive(({ source, bytes, prepare }) => {
     const original = `${source}.original`;
     writeFileSync(original, bytes);
@@ -71,7 +71,7 @@ test("materialization publishes exact verified bytes and source mode through a r
   });
 });
 
-test("materialization preserves matching prepared bytes and mode", async () => {
+void test("materialization preserves matching prepared bytes and mode", async () => {
   await withArchive(({ bytes, prepare }) => {
     const destination = join(prepare(), "sytui-test.tgz");
     chmodSync(destination, 0o600);
@@ -83,7 +83,7 @@ test("materialization preserves matching prepared bytes and mode", async () => {
   });
 });
 
-test("materialization refuses to overwrite conflicting prepared bytes", async () => {
+void test("materialization refuses to overwrite conflicting prepared bytes", async () => {
   await withArchive(({ prepare }) => {
     const destination = join(prepare(), "sytui-test.tgz");
     const conflicting = Buffer.from("different prepared archive");
@@ -94,7 +94,7 @@ test("materialization refuses to overwrite conflicting prepared bytes", async ()
 });
 
 for (const operation of ["writeFileSync", "fchmodSync"]) {
-  test(`materialization cleans staging after ${operation} failure and permits retry`, async () => {
+  void test(`materialization cleans staging after ${operation} failure and permits retry`, async () => {
     await withArchive(({ root, bytes, prepare }) => {
       const original = fs[operation];
       let failed = false;
@@ -123,7 +123,7 @@ for (const operation of ["writeFileSync", "fchmodSync"]) {
   });
 }
 
-test("materialization leaves a concurrently published destination untouched", async () => {
+void test("materialization leaves a concurrently published destination untouched", async () => {
   await withArchive(({ root, prepare }) => {
     const original = fs.linkSync;
     const concurrent = Buffer.from("concurrent prepared archive");

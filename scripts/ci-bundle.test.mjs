@@ -64,7 +64,7 @@ function findRun(workflow, job, command) {
   return workflow.jobs[job].steps.find((step) => step.run === command);
 }
 
-test("refuses untrusted SDK locations before transmitting credentials", async () => {
+void test("refuses untrusted SDK locations before transmitting credentials", async () => {
   for (const url of [
     "https://example.com/",
     "http://git.jarodschupp.com/",
@@ -81,7 +81,7 @@ test("refuses untrusted SDK locations before transmitting credentials", async ()
   }
 });
 
-test("refuses a changed Forgejo manifest and disables authenticated redirects", async () => {
+void test("refuses a changed Forgejo manifest and disables authenticated redirects", async () => {
   let calls = 0;
   await assert.rejects(
     downloadBundle(
@@ -105,7 +105,7 @@ test("refuses a changed Forgejo manifest and disables authenticated redirects", 
 });
 
 // Workflow hygiene: exercise parsed configuration, not YAML spelling.
-test("Forgejo retains bounded Linux checks and GitHub has no active workflow", () => {
+void test("Forgejo retains bounded Linux checks and GitHub has no active workflow", () => {
   const parse = createRequire(import.meta.url)("yaml").parse;
   const forgejo = parse(
     readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
@@ -167,7 +167,7 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /REQUESTED_TIER/u);
   assert.equal(
     findNamed(forgejo, "check", "verify fixed branch tier routing").run,
-    "timeout --signal=TERM 240s node --test --test-concurrency=1 scripts/ci-tier.test.mjs scripts/install-git-hooks.test.mjs scripts/affected-tests.test.mjs scripts/ci-profiles.test.mjs scripts/ci-test-summary.test.mjs",
+    "timeout --signal=TERM 240s node --test --test-concurrency=1 scripts/ci-tier.test.mjs scripts/install-git-hooks.test.mjs scripts/affected-tests.test.mjs scripts/ci-profiles.test.mjs scripts/ci-test-summary.test.mjs scripts/native-sweep.test.mjs",
   );
   assert.ok(findNamed(forgejo, "check", "prepare the pinned private SDK bundle").run);
   assert.equal(findRun(forgejo, "check", "npm run check").run, "npm run check");
@@ -209,7 +209,7 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   );
 });
 
-test("prepared ordinary closure excludes bundled dependencies and native artifacts", async () => {
+void test("prepared ordinary closure excludes bundled dependencies and native artifacts", async () => {
   const workflow = createRequire(import.meta.url)("yaml").parse(
     readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
   );
@@ -359,7 +359,7 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
   }
 });
 
-test("native shard checker requires one passing case and rejects empty or skipped selection", () => {
+void test("native shard checker requires one passing case and rejects empty or skipped selection", () => {
   const workflow = createRequire(import.meta.url)("yaml").parse(
     readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
   );
@@ -410,7 +410,7 @@ test("native shard checker requires one passing case and rejects empty or skippe
   }
 });
 
-test("Forgejo PR concurrency groups do not collide after a cross-base retarget", () => {
+void test("Forgejo PR concurrency groups do not collide after a cross-base retarget", () => {
   const parse = createRequire(import.meta.url)("yaml").parse;
   const forgejo = parse(
     readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
@@ -424,7 +424,7 @@ test("Forgejo PR concurrency groups do not collide after a cross-base retarget",
   assert.notEqual(group.replace(baseRef, "staging"), group.replace(baseRef, "dev"));
 });
 
-test("downloads an authenticated pinned Forgejo bundle into a new directory", async () => {
+void test("downloads an authenticated pinned Forgejo bundle into a new directory", async () => {
   const bundle = makeBundleFixture();
   const directory = await mkdtemp(join(tmpdir(), "sypi-ci-bundle-"));
   const paths = [];
@@ -482,7 +482,7 @@ test("downloads an authenticated pinned Forgejo bundle into a new directory", as
   }
 });
 
-test("downloads private GitHub release assets without forwarding API credentials", async () => {
+void test("downloads private GitHub release assets without forwarding API credentials", async () => {
   const bundle = makeBundleFixture();
   const tag = "sytui-2026.10.14";
   const releaseUrl = "https://api.github.com/repos/Synthryn/sytui/releases/tags/" + tag;
@@ -552,7 +552,7 @@ test("downloads private GitHub release assets without forwarding API credentials
   }
 });
 
-test("rejects untrusted GitHub asset redirects before making a second request", async () => {
+void test("rejects untrusted GitHub asset redirects before making a second request", async () => {
   const bundle = makeBundleFixture();
   const tag = "sytui-2026.10.14";
   const releaseUrl = "https://api.github.com/repos/Synthryn/sytui/releases/tags/" + tag;

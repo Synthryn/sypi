@@ -75,7 +75,7 @@ for (const entry of entries) {
         statSync(join(cwd, file)).isDirectory()
           ? readdirSync(join(cwd, file), { recursive: true })
               .filter((child) => statSync(join(cwd, file, child)).isFile())
-              .map((child) => `${file}/${child}`)
+              .map((child) => `${file}/${String(child)}`)
           : [file],
       ),
     ]),

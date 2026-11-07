@@ -109,7 +109,7 @@ function runDamagedApplication(script, args, { cwd, env }) {
   });
 }
 
-test(CASE_NAME, { timeout: 120_000 }, async () => {
+void test(CASE_NAME, { timeout: 120_000 }, async () => {
   assert.equal(process.version, "v22.23.2", "run with the prepared Node 22.23.2 executable");
   const archive = requiredArchive();
   const temporary = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-missing-native-")));

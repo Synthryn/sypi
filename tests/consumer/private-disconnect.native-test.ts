@@ -85,7 +85,7 @@ function captureMounted(
     });
 }
 
-test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }, async () => {
+void test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }, async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-disconnect-"));
   const workspaceDirectory = join(temporary, "workspace");
   const stateDirectory = join(temporary, "private-state");
@@ -878,12 +878,14 @@ async function runTargetedControls(decide: boolean): Promise<void> {
   }
 }
 
-test(
+void test(
   "socket loss with a consent decision in flight reports an unknown outcome",
   { timeout: 60_000 },
   () => runTargetedControls(true),
 );
 
-test("socket loss with no consent decision reports approval unavailable", { timeout: 60_000 }, () =>
-  runTargetedControls(false),
+void test(
+  "socket loss with no consent decision reports approval unavailable",
+  { timeout: 60_000 },
+  () => runTargetedControls(false),
 );

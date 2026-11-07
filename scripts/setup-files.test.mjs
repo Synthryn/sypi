@@ -9,7 +9,7 @@ import { readSetupInput } from "./setup.mjs";
 
 const SETUP = fileURLToPath(new URL("./setup.mjs", import.meta.url));
 
-test("setup reads regular-file bytes and follows symlinks to regular files", () => {
+void test("setup reads regular-file bytes and follows symlinks to regular files", () => {
   const directory = mkdtempSync(join(tmpdir(), "sypi-setup-files-"));
   try {
     const regular = join(directory, "regular");
@@ -26,7 +26,7 @@ test("setup reads regular-file bytes and follows symlinks to regular files", () 
   }
 });
 
-test("setup CLI rejects invalid arguments through both real and symlink paths", () => {
+void test("setup CLI rejects invalid arguments through both real and symlink paths", () => {
   const directory = mkdtempSync(join(tmpdir(), "sypi-setup-fifo-"));
   try {
     const symlink = join(directory, "setup.mjs");
@@ -53,7 +53,7 @@ test("setup CLI rejects invalid arguments through both real and symlink paths", 
   }
 });
 
-test("readSetupInput rejects a FIFO without blocking", () => {
+void test("readSetupInput rejects a FIFO without blocking", () => {
   const directory = mkdtempSync(join(tmpdir(), "sypi-setup-fifo-"));
   try {
     const fifo = join(directory, "input");
@@ -94,6 +94,6 @@ test("readSetupInput rejects a FIFO without blocking", () => {
   }
 });
 
-test("importing setup does not run its CLI checks", () => {
+void test("importing setup does not run its CLI checks", () => {
   assert.equal(process.exitCode, undefined);
 });

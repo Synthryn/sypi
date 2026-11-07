@@ -18,7 +18,7 @@ const corpus = fileURLToPath(
 );
 
 // Explicit node:test cell: Rust is not a prerequisite for the default Vitest/CI selections.
-test(
+void test(
   "Rust peer preserves the shared corpus and registers invokes cancels and fails through ProcessPluginHost",
   { timeout: 20000 },
   async () => {

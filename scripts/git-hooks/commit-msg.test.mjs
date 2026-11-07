@@ -66,17 +66,17 @@ function preCommit(cwd, env = process.env) {
   return spawnSync("sh", [PRE_COMMIT], { cwd, encoding: "utf8", env, timeout: 35_000 });
 }
 
-test("commit-msg accepts a real project ticket and checks only its subject", () => {
+void test("commit-msg accepts a real project ticket and checks only its subject", () => {
   const result = runCommitMessage("SYPI-1: Establish TS workspace\n\nBody may describe context.\n");
   assert.equal(result.status, 0, result.stderr);
 });
 
-test("commit-msg accepts a 72-character subject", () => {
+void test("commit-msg accepts a 72-character subject", () => {
   const result = runCommitMessage(`SYPI-1: ${"x".repeat(64)}\n`);
   assert.equal(result.status, 0, result.stderr);
 });
 
-test("commit-msg rejects missing, draft, empty, generated and overlong subjects", () => {
+void test("commit-msg rejects missing, draft, empty, generated and overlong subjects", () => {
   const invalid = [
     "feat: add a workspace",
     "D00-01: add a workspace",
@@ -94,7 +94,7 @@ test("commit-msg rejects missing, draft, empty, generated and overlong subjects"
   }
 });
 
-test("pre-commit checks staged content without rewriting unstaged work", () => {
+void test("pre-commit checks staged content without rewriting unstaged work", () => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-pre-commit-"));
   try {
     initHookRepo(dir);
@@ -122,7 +122,7 @@ test("pre-commit checks staged content without rewriting unstaged work", () => {
   }
 });
 
-test("pre-commit refuses local agent guides", () => {
+void test("pre-commit refuses local agent guides", () => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-private-guide-"));
   try {
     git(dir, ["init", "-q"]);
@@ -140,7 +140,7 @@ test("pre-commit refuses local agent guides", () => {
   }
 });
 
-test("pre-commit fails and reports a residual snapshot when cleanup times out", () => {
+void test("pre-commit fails and reports a residual snapshot when cleanup times out", () => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-cleanup-timeout-"));
   let residual;
   try {

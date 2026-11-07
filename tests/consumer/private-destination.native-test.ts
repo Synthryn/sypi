@@ -43,7 +43,7 @@ function assertButtonReachable(
   );
 }
 
-test("next message destination stays bound to its profile and preserves controls", async () => {
+void test("next message destination stays bound to its profile and preserves controls", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-destination-native-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");

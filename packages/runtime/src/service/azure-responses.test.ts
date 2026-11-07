@@ -313,7 +313,8 @@ it("configured azure file turn preserves target authority and history", async ()
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("runtime profile id was unavailable");
     const peer = createRemoteProfilePeer(client);
-    // test-lint-allow vacuous-universal: bindings is a fixed literal list; slice(1) skips the initial binding.
+    expect(bindings.length).toBeGreaterThan(1);
+    // test-lint-allow vacuous-universal: bindings.length > 1 is asserted above, so slice(1) is non-empty.
     for (const changedBinding of bindings.slice(1)) {
       await peer.selectProviderBinding(
         profileId,
