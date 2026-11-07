@@ -1,5 +1,5 @@
-import { fork } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { fork, type ChildProcess } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { resolve } from "node:path";
@@ -19,12 +19,87 @@ const UI_FLAGS = [
   "--composer-max-rows",
 ];
 
+const DEFAULT_RUNTIME_ENTRY = new URL("../../../../packages/runtime/src/main.js", import.meta.url);
+type RuntimeEndpoint = { readonly socketPath: string; readonly userCredentialPath: string };
+let earlyLaunch: { readonly key: string; readonly endpoint: Promise<RuntimeEndpoint> } | undefined;
+
+function launchKey(stateDirectory: string, workspaceDirectory: string, args: readonly string[]) {
+  return JSON.stringify([stateDirectory, workspaceDirectory, args]);
+}
+
+/**
+ * Starts the runtime for a private-state launch before the client's modules finish loading, so
+ * the two overlap. Only the location is read here; the client still validates every argument
+ * and claims the result with `takeEarlyLaunch`, and the runtime validates its own arguments.
+ */
+export function beginEarlyLaunch(
+  args: readonly string[],
+  runtimeEntry = DEFAULT_RUNTIME_ENTRY,
+): void {
+  let stateDirectory: string | undefined;
+  let workspaceDirectory = process.cwd();
+  for (let index = 0; index < args.length; index++) {
+    const value = args[index + 1];
+    switch (args[index]) {
+      case "--socket-path":
+      case "--user-credential":
+        return;
+      case "--state-directory":
+        if (value) stateDirectory = resolve(value);
+        break;
+      case "--workspace":
+        if (value) workspaceDirectory = resolve(value);
+        break;
+    }
+  }
+  if (!stateDirectory) return;
+  // Module loading keeps the event loop from running I/O callbacks, so everything up to the
+  // fork is synchronous. Only the plain cold start qualifies: any existing socket (live or
+  // stale) goes through the full liveness check in attachOrStartRuntime instead.
+  const socketPath = resolve(stateDirectory, "runtime.sock");
+  let lease: PrivateFileLease | undefined;
+  try {
+    if (existsSync(socketPath)) return;
+    lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
+    // A launcher that held the lease before us may have finished meanwhile.
+    if (existsSync(socketPath)) {
+      lease.release();
+      return;
+    }
+  } catch {
+    // Busy lease or unusable state directory: attachOrStartRuntime waits or reports it.
+    return;
+  }
+  const held = lease;
+  const ready = awaitRuntimeReady(forkRuntime(args, runtimeEntry))
+    .then(() => ({
+      socketPath,
+      userCredentialPath: resolve(stateDirectory, "runtime-user.token"),
+    }))
+    .finally(() => held.release());
+  // A failure is reported where the client claims the launch, not as an unhandled rejection.
+  ready.catch(() => {});
+  earlyLaunch = { key: launchKey(stateDirectory, workspaceDirectory, args), endpoint: ready };
+}
+
+/** The early launch for exactly these parameters, if one was started. */
+export function takeEarlyLaunch(
+  stateDirectory: string,
+  workspaceDirectory: string,
+  args: readonly string[],
+): Promise<RuntimeEndpoint> | undefined {
+  if (earlyLaunch?.key !== launchKey(stateDirectory, workspaceDirectory, args)) return undefined;
+  const { endpoint } = earlyLaunch;
+  earlyLaunch = undefined;
+  return endpoint;
+}
+
 /** The CLI's runtime owns a separate session, so closing a terminal cannot kill admitted work. */
 export async function attachOrStartRuntime(
   stateDirectory: string,
   workspaceDirectory: string,
   args: readonly string[],
-  runtimeEntry = new URL("../../../../packages/runtime/src/main.js", import.meta.url),
+  runtimeEntry = DEFAULT_RUNTIME_ENTRY,
 ) {
   const socketPath = resolve(stateDirectory, "runtime.sock");
   const userCredentialPath = resolve(stateDirectory, "runtime-user.token");
@@ -82,15 +157,22 @@ export async function attachOrStartRuntime(
 // Longer than the 10 s runtime startup bound of the launcher holding the lease.
 const LAUNCH_WAIT_MS = 12_000;
 
-async function startRuntime(args: readonly string[], runtimeEntry: URL): Promise<void> {
+function forkRuntime(args: readonly string[], runtimeEntry: URL): ChildProcess {
   const runtimeArgs = args.filter((_arg, index) => {
     return !UI_FLAGS.includes(args[index] ?? "") && !UI_FLAGS.includes(args[index - 1] ?? "");
   });
-  const child = fork(runtimeEntry, runtimeArgs, {
+  return fork(runtimeEntry, runtimeArgs, {
     detached: true,
     stdio: ["ignore", "ignore", "ignore", "ipc"],
     execArgv: [],
   });
+}
+
+async function startRuntime(args: readonly string[], runtimeEntry: URL): Promise<void> {
+  await awaitRuntimeReady(forkRuntime(args, runtimeEntry));
+}
+
+async function awaitRuntimeReady(child: ChildProcess): Promise<void> {
   try {
     await new Promise<void>((accept, reject) => {
       const timer = setTimeout(() => {

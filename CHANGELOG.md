@@ -9,6 +9,9 @@
 - Interactive clients no longer load the headless runtime and history migration
   modules before attaching; plugin contribution negotiation shares its protocol
   declaration without importing the runtime implementation.
+- The `sypi` command starts through `dist/apps/tui/src/bin.js`, which starts the runtime
+  while the client's modules load (about 0.5 s sooner to the first frame). The client
+  still validates every argument and claims that runtime launch.
 
 ### Unit test reliability
 

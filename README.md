@@ -379,7 +379,7 @@ composer is unavailable.
 Choose either launch mode. For a single-process native TUI launch:
 
 ```sh
-node dist/apps/tui/src/main.js \
+node dist/apps/tui/src/bin.js \
   --state-directory "$demo_root/state" \
   --workspace "$demo_root/workspace" \
   --allow-files allowed \
@@ -399,7 +399,7 @@ node dist/packages/runtime/src/main.js \
 ```
 
 ```sh
-node dist/apps/tui/src/main.js \
+node dist/apps/tui/src/bin.js \
   --socket-path "$demo_root/state/runtime.sock" \
   --user-credential "$demo_root/state/runtime-user.token"
 ```

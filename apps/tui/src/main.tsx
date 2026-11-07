@@ -5,7 +5,7 @@ import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/
 import { createDefaultHostedIndexClient } from "../../../packages/runtime/src/plugins/index/client.ts";
 import { run, type RenderContext, type SytuiClipboard, type SytuiHandle } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
-import { attachOrStartRuntime } from "./app/runtime-host.ts";
+import { attachOrStartRuntime, takeEarlyLaunch } from "./app/runtime-host.ts";
 import {
   createRoot,
   useClipboard,
@@ -1287,11 +1287,17 @@ async function main(): Promise<void> {
     );
     return;
   }
-  const attach = await attachOrStartRuntime(
+  const runtimeArgs = process.argv.slice(2);
+  const attach = await (takeEarlyLaunch(
     parsed.runtime.stateDirectory,
     parsed.runtime.workspaceDirectory,
-    process.argv.slice(2),
-  );
+    runtimeArgs,
+  ) ??
+    attachOrStartRuntime(
+      parsed.runtime.stateDirectory,
+      parsed.runtime.workspaceDirectory,
+      runtimeArgs,
+    ));
   reportRunReceipt(
     await runPrivateNativeApplication({
       attach,
@@ -1314,10 +1320,13 @@ function isMainModule(): boolean {
   }
 }
 
-if (isMainModule()) {
+/** The command-line entry shared by `bin.ts` and direct execution of this module. */
+export function runCommandLine(): void {
   silenceSqliteExperimentalWarning();
   void main().catch((error: unknown) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   });
 }
+
+if (isMainModule()) runCommandLine();

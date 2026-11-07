@@ -988,7 +988,7 @@ async function qualifyInstalledPresentation(t, presentation) {
     assert.equal(packageManifest.name, "sypi");
     assert.equal(packageManifest.private, true);
     assert.deepEqual(packageManifest.bin, {
-      sypi: "./dist/apps/tui/src/main.js",
+      sypi: "./dist/apps/tui/src/bin.js",
       "sypi-runtime": "./dist/packages/runtime/src/main.js",
     });
     assert.equal(lstatSync(packageRoot).isSymbolicLink(), false);
@@ -1008,7 +1008,7 @@ async function qualifyInstalledPresentation(t, presentation) {
     assert.equal(existsSync(join(packageRoot, "node_modules/typescript")), false);
 
     const commandPaths = {
-      sypi: join(packageRoot, "dist/apps/tui/src/main.js"),
+      sypi: join(packageRoot, "dist/apps/tui/src/bin.js"),
       "sypi-runtime": join(packageRoot, "dist/packages/runtime/src/main.js"),
     };
     for (const [name, targetPath] of Object.entries(commandPaths)) {

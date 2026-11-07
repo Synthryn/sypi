@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const entry = join(root, "dist", "apps", "tui", "src", "main.js");
+const entry = join(root, "dist", "apps", "tui", "src", "bin.js");
 if (!existsSync(entry)) {
   console.error("sypi start: dist is missing; run npm run build first");
   process.exit(1);

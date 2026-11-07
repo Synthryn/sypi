@@ -11,7 +11,7 @@ import {
   recordRuntimeWorkspace,
   runtimeWorkspace,
 } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
-import { attachOrStartRuntime } from "./runtime-host.ts";
+import { attachOrStartRuntime, beginEarlyLaunch, takeEarlyLaunch } from "./runtime-host.ts";
 
 const RUNTIME = new URL("../../../../packages/runtime/src/main.ts", import.meta.url);
 let root: string;
@@ -152,4 +152,32 @@ it("a launcher that loses the lease to another workspace's runtime reports that 
   expect(String((rejected as PromiseRejectedResult).reason)).toMatch(
     /serves .+; quit that session/u,
   );
+});
+
+it("an early launch is claimed once, by exactly its own parameters, and shares the runtime with another launcher", async () => {
+  const args = ["--state-directory", state, "--workspace", first, "--idle-timeout-ms", "1000"];
+  beginEarlyLaunch(args, RUNTIME);
+  // A concurrent launcher waits for the early launcher's lease and attaches to its runtime.
+  const other = attachOrStartRuntime(state, first, args, RUNTIME);
+  expect(takeEarlyLaunch(state, second, args)).toBeUndefined();
+  const early = await takeEarlyLaunch(state, first, args);
+  expect(early).toEqual({
+    socketPath: join(state, "runtime.sock"),
+    userCredentialPath: join(state, "runtime-user.token"),
+  });
+  await expect(other).resolves.toEqual(early);
+  expect(runtimeWorkspace(state)).toBe(first);
+  expect(takeEarlyLaunch(state, first, args)).toBeUndefined();
+});
+
+it("an early launch leaves attach mode and an existing runtime socket to the normal path", async () => {
+  beginEarlyLaunch(
+    ["--socket-path", join(state, "runtime.sock"), "--user-credential", "x"],
+    RUNTIME,
+  );
+  expect(takeEarlyLaunch(state, first, [])).toBeUndefined();
+  await listen();
+  const args = ["--state-directory", state, "--workspace", first];
+  beginEarlyLaunch(args, RUNTIME);
+  expect(takeEarlyLaunch(state, first, args)).toBeUndefined();
 });
