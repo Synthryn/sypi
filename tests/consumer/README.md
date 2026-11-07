@@ -12,12 +12,12 @@ disposal.
 ## Reproduction prerequisites
 
 - Use the offline package closure pinned to SyTUI source revision
-  `597e8043ae262df119a5a57a5db039a158a41dfe` and manifest SHA-256
-  `b33b59145abcebf26fd7e7f0d0d58f1c156965a6336846b261e443c827edf9ba`, not
+  `25a3a950a30e02777f7b4aa5b4548da1696372ff` and manifest SHA-256
+  `eaaed33ede937c93474f2c34bfd499c16b331a1cd0d6d2b81f48078ba9113f60`, not
   workspace source aliases.
 - Use Node 22.23.2 with the matching darwin-arm64 Node-API 4 artifact
-  (`01e88260e5ea95ca2588972dc26129d0613aaf69dc6350a9aabbec84e532d508`) and
-  attestation (`d6c701444c6eae2dfb11fdb6f5b07d1a8fc44ed4f7b3d074cd4b903cdfe9d98c`)
+  (`ec2b210f15c0353c3ea708cd72fc9228cd0d53cc61f4c31f3223087c324f6eb7`) and
+  attestation (`ddbab39b7bfdbc3660c90410a59d0e3df5ec8a93c05212a01a5b66bdc4c39c92`)
   from that same artifact set. The React SDK uses React `19.3.0`,
   react-reconciler `0.34.0`, scheduler `0.28.0`, @types/react `19.3.0` and
   csstype `3.2.3`. Runtime React packages are bundled in the SyPi archive;

@@ -126,12 +126,12 @@ separate contracts.
 
 Use Node.js 22.23.2 or newer in the Node 22 line, with SQLite 3.51.3. Prepare
 the SyTUI bundle pinned to source revision
-`597e8043ae262df119a5a57a5db039a158a41dfe`, with manifest SHA-256
-`b33b59145abcebf26fd7e7f0d0d58f1c156965a6336846b261e443c827edf9ba`. Its
+`25a3a950a30e02777f7b4aa5b4548da1696372ff`, with manifest SHA-256
+`eaaed33ede937c93474f2c34bfd499c16b331a1cd0d6d2b81f48078ba9113f60`. Its
 darwin-arm64 native artifact SHA-256 is
-`01e88260e5ea95ca2588972dc26129d0613aaf69dc6350a9aabbec84e532d508`, with
+`ec2b210f15c0353c3ea708cd72fc9228cd0d53cc61f4c31f3223087c324f6eb7`, with
 attestation SHA-256
-`d6c701444c6eae2dfb11fdb6f5b07d1a8fc44ed4f7b3d074cd4b903cdfe9d98c`.
+`ddbab39b7bfdbc3660c90410a59d0e3df5ec8a93c05212a01a5b66bdc4c39c92`.
 This immutable React SDK tuple is the macOS development input. It does not
 establish Linux qualification or qualification for another native artifact.
 Install the locked dependencies, compile, and create the private package archive:
