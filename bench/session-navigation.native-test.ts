@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 import type { testRender } from "@sytui/testing";
+import { baseCommandId } from "../tests/helpers/action-spy.ts";
 import { renderView } from "../tests/helpers/react-view.ts";
 import {
   SESSION_CATALOG_PAGE_SIZE,
@@ -105,7 +106,7 @@ void test("user navigates three hundred saved sessions through native Library pa
       const receipt = await view.user.clickTarget(button);
       assert.ok(receipt.ok, `${name} click`);
       assert.equal(receipt.value.pointer?.activated, true, `${name} pointer activation`);
-      assert.equal(receipt.value.command?.commandId, commandId);
+      assert.equal(baseCommandId(receipt.value.command?.commandId), commandId);
       await idle();
       navigationMs.push(performance.now() - started);
     };
@@ -137,7 +138,7 @@ void test("user navigates three hundred saved sessions through native Library pa
     const press = async (key: "End" | "Home", commandId: string, sessionId: string) => {
       const move = await view.user.keyboard({ key });
       assert.ok(move.ok);
-      assert.equal(move.value.command?.commandId, commandId);
+      assert.equal(baseCommandId(move.value.command?.commandId), commandId);
       await idle();
       // The List publishes its active row as its semantic value.
       assert.equal(
@@ -166,27 +167,27 @@ void test("user navigates three hundred saved sessions through native Library pa
       const clicked = current[1] ?? first;
       const pointer = await view.user.clickTarget(visibleRow(clicked));
       assert.ok(pointer.ok);
-      assert.match(pointer.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
+      assert.equal(baseCommandId(pointer.value.command?.commandId ?? ""), "library.select");
       await idle();
       assert.match(selectedLine() ?? "", new RegExp(`${clicked} `, "u"));
       // Full pages exceed the native List window, so only key movement can render the tail.
       const windowed = !rendered(last);
       assert.equal(windowed, current.length === SESSION_CATALOG_PAGE_SIZE);
-      await press("End", "selection.last", last);
+      await press("End", "library.rows.last", last);
       visibleRow(last);
       if (windowed) assert.equal(rendered(first), false, "End scrolls the head out of the window");
       // Focus follows the active row across the window move, so Enter selects it.
       const selectTail = await view.user.keyboard({ key: "Enter" });
       assert.ok(selectTail.ok);
-      assert.match(selectTail.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
+      assert.equal(baseCommandId(selectTail.value.command?.commandId ?? ""), "library.select");
       await idle();
       assert.match(selectedLine() ?? "", new RegExp(`${last} `, "u"));
-      await press("Home", "selection.first", first);
+      await press("Home", "library.rows.first", first);
       visibleRow(first);
       if (windowed) assert.equal(rendered(last), false, "Home scrolls the tail out of the window");
       const selectHead = await view.user.keyboard({ key: "Enter" });
       assert.ok(selectHead.ok);
-      assert.match(selectHead.value.command?.commandId ?? "", /^library\.select(?:@|$)/u);
+      assert.equal(baseCommandId(selectHead.value.command?.commandId ?? ""), "library.select");
       await idle();
       assert.match(selectedLine() ?? "", new RegExp(`${first} `, "u"));
 

@@ -229,6 +229,9 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
       "minipass",
       "minizlib",
       "yallist",
+      "@sytui/controllers",
+      "@sytui/core",
+      "@sytui/spec",
     ]) {
       await file(`node_modules/${name}/index.js`);
       await file(`node_modules/${name}/package.json`, "{}");

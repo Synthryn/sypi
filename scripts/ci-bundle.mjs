@@ -85,7 +85,7 @@ async function resolveGithubAssets(location, token, request) {
     release?.tag_name !== location.tag ||
     release.draft !== false ||
     !Array.isArray(release.assets) ||
-    release.assets.length !== 13
+    release.assets.length !== 12
   ) {
     throw new Error("GitHub SDK release metadata does not match the pinned bundle");
   }
