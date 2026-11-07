@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Launch
+
+- `npm run start` runs the built TUI in the current directory with a private
+  per-user state directory; options after `--` pass through.
+
 ### Unit test reliability
 
 - Synchronize language-server readiness and plugin fixture registration before
