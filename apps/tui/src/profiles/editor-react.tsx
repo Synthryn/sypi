@@ -3127,8 +3127,7 @@ export function createProfileEditor(
         label="Close editor"
         commandId={editorCommand("profile.close.request")}
         disabled={
-          isConnected() &&
-          (!(canWrite || editorCompleted) || saving || profileState === "pending")
+          isConnected() && (!(canWrite || editorCompleted) || saving || profileState === "pending")
         }
         className="bg-surface"
         {...closeButtonProps}

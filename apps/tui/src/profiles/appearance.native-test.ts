@@ -1110,7 +1110,8 @@ void test(
       if (!held) throw new Error("held profile readiness is unavailable");
       const { renderer, workspace } = f;
       const profileId = f.initialProfileId;
-      const sectionOpen = () => renderer.screen.queryByRole("textbox", { name: "New profile name" });
+      const sectionOpen = () =>
+        renderer.screen.queryByRole("textbox", { name: "New profile name" });
 
       f.setStep("navigate while the draft read is held");
       held.holdNextOpen(profileId);
@@ -1122,7 +1123,9 @@ void test(
       held.releaseOpen();
       await f.readiness.waitForProfileDraft(profileId);
       assert.ok(
-        await renderer.screen.waitFor(() => renderer.screen.getByRole("textbox", { name: "New profile name" })),
+        await renderer.screen.waitFor(() =>
+          renderer.screen.getByRole("textbox", { name: "New profile name" }),
+        ),
         "Profiles section selected when ready",
       );
 
@@ -1147,7 +1150,9 @@ void test(
       f.setStep("a disconnected Settings can be left and keeps its draft");
       await f.clickButton("Profiles", "workspace.profiles");
       assert.ok(
-        await renderer.screen.waitFor(() => renderer.screen.getByRole("textbox", { name: "New profile name" })),
+        await renderer.screen.waitFor(() =>
+          renderer.screen.getByRole("textbox", { name: "New profile name" }),
+        ),
       );
       await f.toggleTheme("light");
       assert.equal(f.peer.hasUnsavedChanges(profileId), true);
@@ -1163,7 +1168,10 @@ void test(
           renderer.screen.getByRole("textbox", { name: "Message input" }),
         ),
       );
-      assert.equal(renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }), null);
+      assert.equal(
+        renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }),
+        null,
+      );
       assert.equal(f.peer.hasUnsavedChanges(profileId), true);
       assert.equal(f.peer.resolveDraft(profileId).sections.appearance.values["theme"], "light");
     });
