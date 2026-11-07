@@ -17,6 +17,9 @@ npm ci --ignore-scripts --no-audit --no-fund
 `npm run check` runs the root TypeScript, lint, and format checks. The root
 typecheck can lack the public SyTUI SDK/JSX prerequisites used by TUI sources;
 an unavailable prerequisite is not a pass or an application qualification.
+`npm run lint` also covers `plugins`; `plugins/tsconfig.json` resolves `sypi/sdk/*`
+to `packages/plugin-sdk/src`, so a fresh checkout needs no build or plugin
+install for lint.
 `npm run check:fast -- --staged` scopes lint/format to staged files and runs the
 tests Vitest relates to them. Use `npm run check:fast -- --base <revision>`
 instead to scope to a revision range, and add `--plan` to print the

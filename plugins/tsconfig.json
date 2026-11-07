@@ -1,0 +1,7 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": { "sypi/sdk/*": ["../packages/plugin-sdk/src/*.ts"] }
+  },
+  "include": ["*/src/**/*.ts", "*/host/**/*.ts", "*/test/**/*.ts"]
+}
