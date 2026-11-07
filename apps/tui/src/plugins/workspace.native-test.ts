@@ -18,7 +18,10 @@ import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/d
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";
-import type { ContributionDescriptor } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
+import {
+  portableContributionMode,
+  type ContributionDescriptor,
+} from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { GrantSelector } from "../../../../packages/runtime/src/permissions/grants.ts";
 import type { ApprovalOffers } from "../../../../packages/runtime/src/service/grants.ts";
@@ -32,7 +35,6 @@ import {
   makePluginFixtureWritable,
 } from "../../../../tests/helpers/plugin-activation.ts";
 import { ContributionRegistry } from "../../../../packages/runtime/src/plugins/contribution-registry.ts";
-import { portableContributionMode } from "../../../../packages/runtime/src/plugins/runtime.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 import { PluginHostReservationModel } from "../../../../packages/runtime/src/plugins/host-state.ts";
 import { PluginRemovalController } from "../../../../packages/runtime/src/plugins/removal.ts";

@@ -7,13 +7,13 @@ import {
   activatePluginFixture,
   makePluginFixtureWritable,
 } from "../../../../tests/helpers/plugin-activation.ts";
-import type {
-  ContributionDescriptor,
-  ContributionMode,
+import {
+  portableContributionMode as baseMode,
+  type ContributionDescriptor,
+  type ContributionMode,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { PluginGenerationRegistry } from "./generations.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
-import { portableContributionMode as baseMode } from "./runtime.ts";
 import { ProcessPluginHost } from "./process-host.ts";
 import { PluginHostReservationModel } from "./host-state.ts";
 import { PluginEffectLedger } from "./effects.ts";

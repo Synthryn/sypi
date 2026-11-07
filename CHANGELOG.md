@@ -6,6 +6,9 @@
 
 - `npm run start` runs the built TUI in the current directory with a private
   per-user state directory; options after `--` pass through.
+- Interactive clients no longer load the headless runtime and history migration
+  modules before attaching; plugin contribution negotiation shares its protocol
+  declaration without importing the runtime implementation.
 
 ### Unit test reliability
 

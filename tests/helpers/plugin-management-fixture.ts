@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { c } from "tar";
 import assert from "node:assert/strict";
 import type { PluginManifest } from "../../packages/protocol/src/schemas/plugin-manifest.ts";
-import type { ContributionDescriptor } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import {
-  createPluginRuntime,
   portableContributionMode,
-} from "../../packages/runtime/src/plugins/runtime.ts";
+  type ContributionDescriptor,
+} from "../../packages/protocol/src/plugin-contribution-contract.ts";
+import { createPluginRuntime } from "../../packages/runtime/src/plugins/runtime.ts";
 import { PrivatePluginManagement } from "../../packages/runtime/src/service/plugin-management.ts";
 import type {
   PluginCommandDispatcher,

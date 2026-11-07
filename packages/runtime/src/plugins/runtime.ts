@@ -13,7 +13,7 @@ import {
   type ConsentOffer,
   type ConsentReceipt,
 } from "../permissions/grants.ts";
-import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
+import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import type {
   PluginHostInstance,
   PluginHostJson,
@@ -90,19 +90,6 @@ const effectCapabilities: readonly EffectCapability[] = [
   "child.cancel",
   "child.handoff",
 ];
-export const portableContributionMode: ContributionMode = {
-  protocol: { major: 1, minor: 1 },
-  features: [
-    "contribution.registry.v1",
-    "contribution.portable.v1",
-    "contribution.ui-composition.v1",
-    "contribution.observers.v1",
-    "contribution.hooks.v1",
-    "contribution.metadata.v1",
-  ],
-  interactions: ["text", "group", "choice", "input", "button"],
-  limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
-};
 const packageKey = (origin: string, id: string) => JSON.stringify([origin, id]);
 
 const selector = (

@@ -10,9 +10,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type {
-  ContributionDescriptor,
-  ContributionMode,
+import {
+  portableContributionMode,
+  type ContributionDescriptor,
+  type ContributionMode,
 } from "../../packages/protocol/src/plugin-contribution-contract.ts";
 import { ContributionRegistry } from "../../packages/runtime/src/plugins/contribution-registry.ts";
 import { PluginGenerationRegistry } from "../../packages/runtime/src/plugins/generations.ts";
@@ -24,10 +25,7 @@ import { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-ho
 import { activatePluginFixture, makePluginFixtureWritable } from "./plugin-activation.ts";
 import { c } from "tar";
 import { createHash } from "node:crypto";
-import {
-  createPluginRuntime,
-  portableContributionMode,
-} from "../../packages/runtime/src/plugins/runtime.ts";
+import { createPluginRuntime } from "../../packages/runtime/src/plugins/runtime.ts";
 import { activateLocalGraph } from "../../packages/runtime/src/plugins/activation.ts";
 import { InstallReceiptStore } from "../../packages/runtime/src/plugins/install-receipts.ts";
 import { openJournal } from "../../packages/runtime/src/storage/journal.ts";

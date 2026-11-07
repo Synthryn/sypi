@@ -2,15 +2,15 @@ import {
   managedFixture,
   commandBarrier,
 } from "../../../../tests/helpers/plugin-management-fixture.ts";
-import { portableContributionMode } from "../plugins/runtime.ts";
 import { mkdtempSync, realpathSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
-import type {
-  ContributionMode,
-  ContributionDescriptor,
+import {
+  portableContributionMode,
+  type ContributionMode,
+  type ContributionDescriptor,
 } from "../../../protocol/src/plugin-contribution-contract.ts";
 import {
   encodePublicResult,

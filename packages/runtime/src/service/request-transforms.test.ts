@@ -21,7 +21,7 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-en
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { ProcessPluginHost } from "../plugins/process-host.ts";
-import { portableContributionMode } from "../plugins/runtime.ts";
+import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { openPrivateProfileStore } from "../profiles/private-store.ts";
 import { openJournal } from "../storage/journal.ts";
 import { startPrivateRuntimeApplication } from "./application.ts";

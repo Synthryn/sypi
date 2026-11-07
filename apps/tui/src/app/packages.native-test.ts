@@ -10,7 +10,7 @@ import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
-import { portableContributionMode } from "../../../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { withDeadline } from "../../../../tests/helpers/deadline.ts";
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";
 import { createClientWorkspace } from "./client-app.tsx";

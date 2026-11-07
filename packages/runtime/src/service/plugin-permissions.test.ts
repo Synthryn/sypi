@@ -8,7 +8,7 @@ import {
   createRemoteProfilePeer,
 } from "../../../client/src/remote-profile-peer.ts";
 import { createHash } from "node:crypto";
-import { portableContributionMode } from "../plugins/runtime.ts";
+import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { PrivatePluginManagement } from "./plugin-management.ts";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";

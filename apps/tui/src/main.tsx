@@ -2,7 +2,6 @@
 /** @jsxImportSource @sytui/react */
 
 import { silenceSqliteExperimentalWarning } from "../../../packages/runtime/src/sqlite-warning.ts";
-import { runHistoryImportCommand } from "../../../packages/runtime/src/migration/history/cli.ts";
 import { createDefaultHostedIndexClient } from "../../../packages/runtime/src/plugins/index/client.ts";
 import { run, type RenderContext, type SytuiClipboard, type SytuiHandle } from "sytui";
 import { clipboardWriteStatus } from "./transcript/result-clipboard.ts";
@@ -37,12 +36,11 @@ import {
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
 import type { PluginManagementPeer } from "../../../packages/client/src/plugins.ts";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
-import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-  type PrivateRuntimeProvider,
-  type RuntimeCommandPolicy,
+import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
+import type {
+  PrivateRuntimeApplication,
+  PrivateRuntimeProvider,
+  RuntimeCommandPolicy,
 } from "../../../packages/runtime/src/main.ts";
 import type { CommandApprovalMode } from "../../../packages/runtime/src/commands/command-approval.ts";
 import type {
@@ -737,6 +735,9 @@ export async function runPrivateNativeApplication(
   } else {
     if (!options.stateDirectory || !options.workspaceDirectory)
       throw new Error("private native app needs a state directory and workspace");
+    // Attached clients must not load a second copy of the headless runtime.
+    const { startPrivateRuntimeApplication } =
+      await import("../../../packages/runtime/src/main.ts");
     runtime = await startPrivateRuntimeApplication({
       stateDirectory: options.stateDirectory,
       workspaceDirectory: options.workspaceDirectory,
@@ -1262,6 +1263,9 @@ function reportRunReceipt(receipt: unknown): void {
 
 async function main(): Promise<void> {
   if (process.argv[2] === "import-history") {
+    // History migration is not part of interactive startup.
+    const { runHistoryImportCommand } =
+      await import("../../../packages/runtime/src/migration/history/cli.ts");
     process.exitCode = await runHistoryImportCommand(process.argv.slice(3), (line) =>
       process.stdout.write(`${line}\n`),
     );

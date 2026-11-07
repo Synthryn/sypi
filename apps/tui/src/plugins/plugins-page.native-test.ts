@@ -15,10 +15,8 @@ import {
   mountedAction,
 } from "../../../../tests/helpers/action-spy.ts";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
-import {
-  createPluginRuntime,
-  portableContributionMode,
-} from "../../../../packages/runtime/src/plugins/runtime.ts";
+import { createPluginRuntime } from "../../../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import type { PluginGenerationRegistry } from "../../../../packages/runtime/src/plugins/generations.ts";
 import { PrivatePluginManagement } from "../../../../packages/runtime/src/service/plugin-management.ts";
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";

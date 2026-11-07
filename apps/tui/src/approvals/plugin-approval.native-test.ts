@@ -28,7 +28,7 @@ import {
 import { ContributionRegistry } from "../../../../packages/runtime/src/plugins/contribution-registry.ts";
 import { PluginGenerationRegistry } from "../../../../packages/runtime/src/plugins/generations.ts";
 import { PluginEventPublisher } from "../../../../packages/runtime/src/plugins/hooks.ts";
-import { portableContributionMode } from "../../../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { createClientWorkspace } from "../app/client-app.tsx";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
 import { prepareFullPresentation, prepareMinimalPresentation } from "../presentation/select.ts";

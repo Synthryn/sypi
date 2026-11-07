@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { createPluginClient } from "./plugin-client.ts";
 import { pluginManagementMethods } from "./plugins.ts";
-import { portableContributionMode } from "../../runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../protocol/src/plugin-contribution-contract.ts";
 import { encodeRpcResponse, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
 import {
   encodePublicNotification,

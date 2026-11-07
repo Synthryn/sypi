@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { registerHooks } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -834,4 +835,38 @@ void test(CASE_NAME, { timeout: 20_000 }, async () => {
       "lazy provider bootstrap cleanup failed",
     );
   }
+});
+
+void test("interactive client import does not load headless startup or history migration", () => {
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import { registerHooks } from "node:module";
+    import { pathToFileURL } from "node:url";
+    const forbidden = [
+      "/packages/runtime/src/main.js",
+      "/packages/runtime/src/service/application.js",
+      "/packages/runtime/src/plugins/runtime.js",
+      "/packages/runtime/src/migration/history/cli.js",
+    ];
+    registerHooks({
+      load(url, context, next) {
+        if (forbidden.some((suffix) => url.endsWith(suffix)))
+          throw new Error("interactive import loaded headless-only module: " + url);
+        return next(url, context);
+      },
+    });
+    const entry = process.argv[1];
+    process.argv.splice(1);
+    const client = await import(pathToFileURL(entry).href);
+    if (typeof client.runPrivateNativeApplication !== "function")
+      throw new Error("interactive client entry is unavailable");
+  `,
+      join(DIST, "apps/tui/src/main.js"),
+    ],
+    { cwd: ROOT, timeout: 15_000, stdio: "pipe" },
+  );
 });

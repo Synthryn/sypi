@@ -6,7 +6,7 @@ import {
   makePluginFixtureWritable,
 } from "../../../../tests/helpers/plugin-activation.ts";
 import { ContributionRegistry } from "./contribution-registry.ts";
-import { portableContributionMode } from "./runtime.ts";
+import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { expect, it } from "vitest";
 import { PluginGenerationRegistry, type GenerationPurpose } from "./generations.ts";
 

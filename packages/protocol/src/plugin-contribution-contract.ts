@@ -53,6 +53,19 @@ export interface ContributionMode {
   readonly interactions: readonly ContributionInteraction[];
   readonly limits: ContributionLimits;
 }
+export const portableContributionMode: ContributionMode = {
+  protocol: { major: 1, minor: 1 },
+  features: [
+    "contribution.registry.v1",
+    "contribution.portable.v1",
+    "contribution.ui-composition.v1",
+    "contribution.observers.v1",
+    "contribution.hooks.v1",
+    "contribution.metadata.v1",
+  ],
+  interactions: ["text", "group", "choice", "input", "button"],
+  limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
+};
 export interface ContributionHandshake {
   readonly protocols: readonly { readonly major: number; readonly minor: number }[];
   readonly requiredFeatures: readonly ContributionFeature[];

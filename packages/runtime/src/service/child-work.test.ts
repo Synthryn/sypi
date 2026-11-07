@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { c } from "tar";
-import { portableContributionMode } from "../plugins/runtime.ts";
+import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { expect, it, vi } from "vitest";
 import { pluginToolFixture, toolSelector } from "../../../../tests/helpers/plugin-tools.ts";
 import { makePluginFixtureWritable } from "../../../../tests/helpers/plugin-activation.ts";

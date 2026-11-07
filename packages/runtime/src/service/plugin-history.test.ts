@@ -5,12 +5,14 @@ import { expect, it, vi } from "vitest";
 import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
-import type { ContributionDescriptor } from "../../../protocol/src/plugin-contribution-contract.ts";
+import {
+  portableContributionMode,
+  type ContributionDescriptor,
+} from "../../../protocol/src/plugin-contribution-contract.ts";
 import { ContributionRegistry } from "../plugins/contribution-registry.ts";
 import { PluginCommandDispatcher, PluginPresentationBackend } from "../plugins/dispatch.ts";
 import { PluginGenerationRegistry } from "../plugins/generations.ts";
 import { PluginEventPublisher } from "../plugins/hooks.ts";
-import { portableContributionMode } from "../plugins/runtime.ts";
 import { openSessionViewStore } from "../storage/session-views.ts";
 import { startPrivateRuntimeApplication, type PrivateRuntimeSnapshot } from "./application.ts";
 
