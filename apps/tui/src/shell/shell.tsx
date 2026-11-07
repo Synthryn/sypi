@@ -1,6 +1,6 @@
 /** @jsxImportSource @sytui/react */
 
-import { AppShell, Button, Card, Chip, Dialog, Panel, ScrollArea, Stack, Text } from "@sytui/react";
+import { AppShell, Button, Card, Dialog, Panel, ScrollArea, Stack, Text } from "@sytui/react";
 import type { UIActionContext, UIViewport } from "sytui";
 import { createHash, randomUUID } from "node:crypto";
 import { Fragment, type ReactElement } from "react";
@@ -29,7 +29,7 @@ import {
 import { CollapsedRailStrip, INSPECTOR_COMMANDS, InspectorRail } from "./inspector-rail.tsx";
 import { deriveFileChanges } from "./file-changes.ts";
 import { allocateNodeId } from "../presentation/node-id.ts";
-import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { SEGMENT_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { StatusIcon } from "../presentation/status-icon.tsx";
 import { createReactView, type EmbeddableView } from "../presentation/react-bridge.tsx";
 import { OwnedAction, type ViewAction } from "../presentation/owned-actions.tsx";
@@ -478,7 +478,9 @@ export function createRuntimeClientShell(
         id={contextDetailsInvoker}
         label="Runtime context details"
         commandId="session.context.details"
-        {...ONE_ROW_BUTTON}
+        variant="ghost"
+        className="border-0 rounded-md bg-raised fg-heading hover:fg-accent"
+        {...SEGMENT_ROW_BUTTON}
       >
         Details
       </Button>
@@ -490,7 +492,13 @@ export function createRuntimeClientShell(
         label="runtime context"
       >
         <Text {...textProps(palette.mist, "bold", undefined, "bold")} text="Runtime context" />
-        <Chip label={current.profile.label} tone="accent" size="sm" />
+        <Stack direction="row" gap={1} className="row items-center">
+          <StatusIcon kind="profile" className="fg-accent" />
+          <Text
+            {...textProps(palette.indigo, "fg-accent bold", "accent", "bold")}
+            text={current.profile.label}
+          />
+        </Stack>
         <Text
           {...textProps(palette.muted, "fg-muted", "muted")}
           text={execution ? "active run · Available" : "No active run"}

@@ -2,9 +2,13 @@
 import { createReactView } from "../presentation/react-bridge.tsx";
 import { Button, Stack, Text, Transcript } from "@sytui/react";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
-import { COMPACT_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { SEGMENT_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { createTranscriptState, transcriptCopyCommandId } from "./state.ts";
 import { transcriptRecords } from "./record-view.ts";
+
+/** Borderless one-row segments inside a raised track; Live reads as the selected segment while following. */
+const SEGMENT = "border-0 rounded-md fg-muted hover:fg-heading";
+const SEGMENT_ON = "border-0 rounded-md bg-selection fg-heading bold";
 
 export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
   const model = createTranscriptState(initial, () => source.invalidate());
@@ -31,14 +35,19 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
         className="col w-full overflow-clip"
         style={{ layout: { padding: 1 } }}
       >
-        <Stack direction="row" gap={2} className="row items-center fg-muted">
+        <Stack
+          direction="row"
+          gap={0}
+          className="row items-center rounded-md bg-raised"
+          style={{ layout: { width: { kind: "auto" } } }}
+        >
           <Button
             label="Earlier entries"
             commandId={`transcript.earlier.${generation}`}
             disabled={offset === 0 && !canLoadOlder}
-            variant="secondary"
-            className="rounded-md fg-muted"
-            {...COMPACT_ROW_BUTTON}
+            variant="ghost"
+            className={SEGMENT}
+            {...SEGMENT_ROW_BUTTON}
           >
             Earlier
           </Button>
@@ -46,9 +55,9 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Later entries"
             commandId={`transcript.later.${generation}`}
             disabled={last >= total && !hasNewerHistory}
-            variant="secondary"
-            className="rounded-md fg-muted"
-            {...COMPACT_ROW_BUTTON}
+            variant="ghost"
+            className={SEGMENT}
+            {...SEGMENT_ROW_BUTTON}
           >
             Later
           </Button>
@@ -56,9 +65,9 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Follow live tail"
             commandId={`transcript.live.${generation}`}
             disabled={following}
-            variant="secondary"
-            className="rounded-md fg-muted"
-            {...COMPACT_ROW_BUTTON}
+            variant="ghost"
+            className={following ? SEGMENT_ON : SEGMENT}
+            {...SEGMENT_ROW_BUTTON}
           >
             Live
           </Button>
@@ -66,9 +75,9 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Load older history"
             commandId={`transcript.older.${generation}`}
             disabled={!canLoadOlder}
-            variant="secondary"
-            className="rounded-md fg-muted"
-            {...COMPACT_ROW_BUTTON}
+            variant="ghost"
+            className={SEGMENT}
+            {...SEGMENT_ROW_BUTTON}
           >
             Older
           </Button>

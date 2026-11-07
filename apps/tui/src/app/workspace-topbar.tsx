@@ -4,7 +4,7 @@ import { cx, type UIActionBinding } from "sytui/ui";
 import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import type { ReactElement } from "react";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
-import { COMPACT_ROW_BUTTON, ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { ONE_ROW_BUTTON, SEGMENT_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { appearanceTextColor, type PresentationPalette } from "../presentation/select.ts";
 
 /** Rows under which the bar drops its bordered search field for a single line. */
@@ -62,25 +62,26 @@ const side = (weight: number) => ({
   layout: { width: { kind: "fraction" as const, weight }, minWidth: 0 },
 });
 
+// Borderless padded segments: the track (or chip) behind them carries the fill, the selected one is highlighted.
+const control = (selected: boolean, className?: string) => ({
+  variant: "ghost" as const,
+  semantics: { role: "button" as const, state: { selected } },
+  className: cx(
+    "shrink-0 border-0 rounded-md",
+    selected ? "bg-selection fg-heading bold" : "fg-muted hover:fg-heading",
+    className,
+  ),
+  // ui-surface avoids the button recipe's selected inversion, which hides the label.
+  style: selected
+    ? { ...SEGMENT_ROW_BUTTON.style, recipe: "ui-surface" as const }
+    : SEGMENT_ROW_BUTTON.style,
+});
 /** The Full workspace's top bar: brand, profile, search field, Session, Inspect and Settings. */
 export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactElement {
   const { palette, plan } = view;
   const ascii = palette.textDisplay === "ascii";
   const ink = (color: string, background: string = palette.canvas) => ({
     foreground: appearanceTextColor(color, background, palette.contrast),
-  });
-  const control = (selected: boolean) => ({
-    variant: "secondary" as const,
-    semantics: { role: "button" as const, state: { selected } },
-    className: selected ? "bold shrink-0" : "shrink-0",
-    style: {
-      ...(selected ? { recipe: "ui-surface" as const } : {}),
-      layout: COMPACT_ROW_BUTTON.style.layout,
-      paint: {
-        background: palette.canvas,
-        foreground: ink(selected ? palette.indigo : palette.muted, palette.canvas).foreground,
-      },
-    },
   });
   const profile =
     view.profileLabel.length > 14 ? `${view.profileLabel.slice(0, 13)}…` : view.profileLabel;
@@ -120,7 +121,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
               label="Switch profile"
               commandId="workspace.global-search"
               disabled={view.searchDisabled}
-              {...control(false)}
+              {...control(false, "bg-raised")}
             >
               {`${profile} ${chevron}`}
             </Button>
@@ -148,25 +149,27 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
         style={side(plan.wide ? 5 : 7)}
       >
         {view.originals ? <view.originals.Component /> : null}
-        <NavItem
-          label="Session"
-          commandId="workspace.session"
-          selected={view.selected.session}
-          className="w-auto shrink-0"
-          style={{ recipe: "ui-surface", layout: COMPACT_ROW_BUTTON.style.layout }}
-        />
-        {plan.inspect && view.inspect ? (
-          <Button label="Inspect" commandId="workspace.inspect" {...control(view.inspect.shown)}>
-            Inspect
+        <Stack className="row items-center rounded-md bg-raised" direction="row" gap={0}>
+          <NavItem
+            label="Session"
+            commandId="workspace.session"
+            selected={view.selected.session}
+            className="w-auto shrink-0 border-0 rounded-md"
+            style={{ recipe: "ui-surface", layout: SEGMENT_ROW_BUTTON.style.layout }}
+          />
+          {plan.inspect && view.inspect ? (
+            <Button label="Inspect" commandId="workspace.inspect" {...control(view.inspect.shown)}>
+              Inspect
+            </Button>
+          ) : null}
+          <Button
+            label="Profiles"
+            commandId="workspace.profiles"
+            {...control(view.selected.profiles)}
+          >
+            Settings
           </Button>
-        ) : null}
-        <Button
-          label="Profiles"
-          commandId="workspace.profiles"
-          {...control(view.selected.profiles)}
-        >
-          Settings
-        </Button>
+        </Stack>
       </Stack>
     </Stack>
   );

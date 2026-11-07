@@ -12,3 +12,16 @@ export const COMPACT_ROW_BUTTON = {
     layout: { ...ONE_ROW_BUTTON.style.layout, width: { kind: "auto" as const } },
   },
 } as const;
+
+/** A one-row button with one cell of side padding, for borderless segments in a shared track. */
+export const SEGMENT_ROW_BUTTON = {
+  style: {
+    layout: {
+      height: ONE_ROW_BUTTON.style.layout.height,
+      width: { kind: "auto" as const },
+      padding: 0,
+      paddingLeft: 1,
+      paddingRight: 1,
+    },
+  },
+} as const;
