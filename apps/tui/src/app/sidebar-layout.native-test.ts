@@ -27,7 +27,6 @@ await prepareMinimalPresentation();
 
 const viewports = [
   { columns: 120, rows: 40 },
-  // Below 32 shell rows (RAIL_FULL_CONTEXT_ROWS, after the top bar and footer) the rail shows a details button, not the card.
   { columns: 80, rows: 40 },
 ];
 const layout = (visible: boolean, side: "left" | "right", expanded = true): SidebarLayoutV1 => ({
@@ -881,11 +880,20 @@ void test(
   "saved sidebar and workspace navigation preserve the transcript reading anchor",
   { timeout: 60_000 },
   async () => {
-    for (const viewport of viewports) {
+    for (const viewport of [...viewports, { columns: 80, rows: 24 }]) {
       await withFixture(
         "full",
         viewport,
         async (f) => {
+          const assertCompactContext = () => {
+            if (viewport.rows !== 24) return;
+            assert.equal(f.hasPaintedActiveRun(), false);
+            assert.ok(
+              f.renderer.screen.getByRole("button", { name: "Runtime context details" }).node
+                ?.bounds,
+            );
+          };
+          assertCompactContext();
           const click = async (name: string) => {
             const result = await f.renderer.user.clickTarget(
               f.renderer.screen.getByRole("button", { name }),
@@ -916,6 +924,7 @@ void test(
           await f.edit(layout(true, "right"));
           await f.refreshAfter(await f.save());
           assert.equal(firstPaintedEntry(), anchor);
+          assertCompactContext();
           await click("Profiles");
           // Navigation is immediate; the Profiles section lands once the draft has loaded.
           await waitForNativeWorkspace(
@@ -936,6 +945,7 @@ void test(
               f.renderer.screen.captureText().includes(anchor),
             "retained transcript reading page",
           );
+          assertCompactContext();
           await f.edit(layout(false, "left"));
           await f.refreshAfter(await f.save());
           assert.equal(firstPaintedEntry(), anchor);

@@ -84,6 +84,21 @@ async function settledFrame(shell: Shell, renderer: Renderer): Promise<string> {
   return renderer.screen.captureText();
 }
 
+function assertRenderedAnswer(renderer: Renderer, frame: string, response: string): void {
+  const bounds = renderer.screen.getByRole("document", { name: "SyPi content" }).node?.bounds;
+  assert.ok(bounds && bounds.width > 0 && bounds.height > 0, frame);
+  const rendered = frame
+    .split("\n")
+    .slice(bounds.row, bounds.row + bounds.height)
+    .map((line) =>
+      Array.from(line)
+        .slice(bounds.column, bounds.column + bounds.width)
+        .join(""),
+    )
+    .join(" ");
+  assert.equal(rendered.replace(/\s+/gu, " ").trim(), response.replace(/\s+/gu, " ").trim(), frame);
+}
+
 async function runTrace(presentation: Presentation, run: number) {
   const submissions: Uint8Array[] = [];
   const shell = createRuntimeClientShell(
@@ -109,8 +124,6 @@ async function runTrace(presentation: Presentation, run: number) {
     await settledFrame(shell, renderer);
 
     let response = "Answer";
-    // The transcript pane wraps long lines, so each streamed piece is observed on its own.
-    const pieces = ["Answer"];
     let draft = "";
     const eventOrder = ["focus"];
     const samples: Array<{
@@ -122,13 +135,12 @@ async function runTrace(presentation: Presentation, run: number) {
     for (const step of trace.steps) {
       if (step.kind === "stream") {
         response += step.delta;
-        pieces.push(step.delta.trim());
         const next = snapshot(response);
         const started = performance.now();
         shell.updateSnapshot(next);
         const frame = await settledFrame(shell, renderer);
         const elapsedMs = performance.now() - started;
-        for (const piece of pieces) assert.ok(frame.includes(piece), frame);
+        assertRenderedAnswer(renderer, frame, response);
         assert.equal(
           renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
           draft,

@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+const serialFiles = [
+  "packages/runtime/src/service/plugin-update.test.ts",
+  "packages/runtime/src/service/plugin-permissions.test.ts",
+];
+
+function run(args = [], exits = [0, 0]) {
+  const root = mkdtempSync(join(tmpdir(), "sypi-unit-lanes-"));
+  try {
+    for (const path of ["scripts", "catalog", "node_modules/vitest"])
+      mkdirSync(join(root, path), { recursive: true });
+    copyFileSync(new URL("./test-unit.mjs", import.meta.url), join(root, "scripts/test-unit.mjs"));
+    writeFileSync(join(root, "catalog/packages.json"), JSON.stringify({ packages: [] }));
+    // Stand in only for Vitest: exercise the real runner's process dispatch and exit handling.
+    writeFileSync(
+      join(root, "node_modules/vitest/vitest.mjs"),
+      `import { appendFileSync, existsSync, readFileSync } from "node:fs";
+const log = ${JSON.stringify(join(root, "calls.jsonl"))};
+const prior = existsSync(log) ? readFileSync(log, "utf8").trim().split("\\n").length : 0;
+appendFileSync(log, JSON.stringify(process.argv.slice(2)) + "\\n");
+process.exit(${JSON.stringify(exits)}[prior] ?? 0);
+`,
+    );
+    const result = spawnSync(process.execPath, [join(root, "scripts/test-unit.mjs"), ...args], {
+      encoding: "utf8",
+      timeout: 10000,
+      env: { ...process.env, SYPI_UNIT_WORKERS: "3" },
+    });
+    assert.ifError(result.error);
+    const calls = readFileSync(join(root, "calls.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    return { status: result.status, calls, output: result.stdout + result.stderr };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+void test("full unit run excludes lease-heavy suites from the pool and runs them once serially", () => {
+  const result = run();
+  assert.equal(result.status, 0, result.output);
+  assert.equal(result.calls.length, 2);
+  const [parallel, serial] = result.calls;
+  assert.equal(parallel[parallel.indexOf("--maxWorkers") + 1], "3");
+  assert.equal(serial[serial.indexOf("--maxWorkers") + 1], "1");
+  assert.deepEqual(parallel.slice(-6), ["packages", "apps", "test", "tests", "plugins", "bench"]);
+  assert.deepEqual(serial.slice(-2), serialFiles);
+  for (const file of serialFiles) {
+    assert.equal(parallel.filter((arg) => arg === file).length, 1);
+    assert.equal(parallel[parallel.indexOf(file) - 1], "--exclude");
+  }
+});
+
+void test("either lane failure remains a failure while both lanes execute", () => {
+  for (const exits of [
+    [7, 0],
+    [0, 8],
+  ]) {
+    const result = run([], exits);
+    assert.equal(result.calls.length, 2);
+    assert.equal(
+      result.status,
+      exits.find((status) => status !== 0),
+      result.output,
+    );
+  }
+});
+
+void test("explicit Vitest selectors retain one invocation without adding unrelated suites", () => {
+  const args = [serialFiles[0], "--testNamePattern", "managed replacement"];
+  const result = run(args);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(result.calls.length, 1);
+  assert.deepEqual(result.calls[0].slice(-args.length), args);
+  assert.equal(result.calls[0].includes(serialFiles[1]), false);
+});

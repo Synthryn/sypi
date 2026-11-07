@@ -40,41 +40,66 @@ if (unpacked.length > 0) {
   process.exit(2);
 }
 
-const result = spawnSync(
-  process.execPath,
-  [
-    join(root, "node_modules/vitest/vitest.mjs"),
-    "run",
-    "--config",
-    "vitest.base.ts",
-    "--exclude",
-    "**/node_modules/**",
-    "--exclude",
-    ".cache/**",
-    "--exclude",
-    "dist/**",
-    // node:test files share the `.test.` name; they run through their own lanes.
-    "--exclude",
-    "**/*.mjs",
-    // Process-heavy cases (runtime, plugin hosts) need more than the 5 s default when a dozen of
-    // them share a busy machine; a hang still fails, only later.
-    "--testTimeout",
-    "30000",
-    "--hookTimeout",
-    "30000",
-    "--maxWorkers",
-    // Process-heavy cases flake when the host is also busy; SYPI_UNIT_WORKERS lowers the fan-out.
-    process.env["SYPI_UNIT_WORKERS"] ?? "6",
-    ...process.argv.slice(2),
-    ...(process.argv.length > 2 ? [] : ["packages", "apps", "test", "tests", "plugins", "bench"]),
-  ],
-  {
-    cwd: root,
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      ...(process.platform === "win32" ? {} : { TMPDIR: realpathSync("/tmp") }),
+// These update suites retain real process/effect leases for up to 10 s. Competing transforms
+// and plugin spawns can exhaust those leases before the draining assertions observe the run.
+// Keep the real timing contract and isolate the suites instead of extending their deadlines.
+const serialFiles = [
+  "packages/runtime/src/service/plugin-update.test.ts",
+  "packages/runtime/src/service/plugin-permissions.test.ts",
+];
+const args = process.argv.slice(2);
+const lanes = args.length
+  ? [{ workers: process.env["SYPI_UNIT_WORKERS"] ?? "6", selection: args }]
+  : [
+      {
+        workers: process.env["SYPI_UNIT_WORKERS"] ?? "6",
+        selection: [
+          ...serialFiles.flatMap((path) => ["--exclude", path]),
+          "packages",
+          "apps",
+          "test",
+          "tests",
+          "plugins",
+          "bench",
+        ],
+      },
+      { workers: "1", selection: serialFiles },
+    ];
+let status = 0;
+for (const lane of lanes) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(root, "node_modules/vitest/vitest.mjs"),
+      "run",
+      "--config",
+      "vitest.base.ts",
+      "--exclude",
+      "**/node_modules/**",
+      "--exclude",
+      ".cache/**",
+      "--exclude",
+      "dist/**",
+      // node:test files share the `.test.` name; they run through their own lanes.
+      "--exclude",
+      "**/*.mjs",
+      "--testTimeout",
+      "30000",
+      "--hookTimeout",
+      "30000",
+      "--maxWorkers",
+      lane.workers,
+      ...lane.selection,
+    ],
+    {
+      cwd: root,
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        ...(process.platform === "win32" ? {} : { TMPDIR: realpathSync("/tmp") }),
+      },
     },
-  },
-);
-process.exit(result.status ?? 1);
+  );
+  if (result.status !== 0) status = result.status ?? 1;
+}
+process.exit(status);

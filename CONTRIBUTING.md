@@ -57,6 +57,13 @@ writers), `plugin-presentation.test.ts` (views and lifecycle publications), and
 Select each file separately to stay below the supervisor deadline; their shared
 managed fixture is maintained in `tests/helpers/plugin-management-fixture.ts`.
 
+The unfiltered `npm run test:unit` runs `plugin-update.test.ts` and
+`plugin-permissions.test.ts` afterward in a separate one-worker lane. Their real
+plugin processes hold expiring effect leases while replacements drain; sharing
+the parallel pool can consume those leases before assertions observe the held
+run. The remaining files use `SYPI_UNIT_WORKERS` (default six). Explicit Vitest
+arguments retain the single-invocation selection behavior.
+
 The MCP revision transport matrix uses Node's built-in test runner with real
 local stdio and HTTP fixtures, rather than the Vitest lane. CI checks the TAP
 summary for at least 22 executed passing cases, no failures or incomplete cases,
