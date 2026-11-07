@@ -234,7 +234,11 @@ void test(
             assertNativeVisibleWordOnRow(renderer, "Usage", renderer.frame.rows - 1);
             let text = renderer.screen.captureText();
             assert.match(text, /◆ SyPi/u);
-            assert.match(text, /▸Session/u);
+            assert.match(text, /▸ Session/u);
+            // The right rail is shown; at this height its Runtime context panel offers Details, and the top bar names the profile.
+            assert.match(text, /Inspector/u);
+            assert.match(text, /Default ▾/u);
+            renderer.screen.getByRole("button", { name: "Runtime context details" });
             renderer.screen.getByRole("button", { name: "Session" });
             assert.equal(
               renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled,
@@ -279,7 +283,8 @@ void test(
             );
             assert.ok(selectedMarker, "selected Full navigation marker has no style evidence");
             assert.equal(selectedMarker.style.foreground, FULL_PALETTE.indigo);
-            assert.equal(selectedMarker.style.background, FULL_PALETTE.canvas);
+            // The top-bar segment cluster is a raised surface, not the canvas.
+            assert.equal(selectedMarker.style.background, FULL_PALETTE.raised);
             const markerRatio = colorContrastRatio(
               selectedMarker.style.foreground,
               selectedMarker.style.background,
@@ -505,7 +510,7 @@ void test(
             assert.equal((await fallback.user.idle()).ok, true);
             text = fallback.screen.captureText();
             assert.match(text, /disconnected|Disconnected/u);
-            assert.match(text, />Session/u);
+            assert.match(text, /> Session/u);
             assert.equal(
               fallback.screen.getByRole("textbox", { name: "Message input" }).node?.value,
               "Keep this draft",

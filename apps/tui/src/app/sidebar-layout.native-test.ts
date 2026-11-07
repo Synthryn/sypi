@@ -346,26 +346,34 @@ async function fixture(
             ?.bounds ?? null,
       });
     }
-    function hasPaintedActiveRun(): boolean {
+    // The rail's "Runtime context" card: title row, profile row (icon + label), run-state row.
+    // Rows are read from painted spans inside the region, not from adjacent transcript text.
+    function hasPaintedRuntimeCard(): boolean {
       const bounds = activeRenderer.screen.queryByRole("region", { name: "runtime context" })?.node
         ?.bounds;
       if (!bounds) return false;
-      // Match the sidebar row, not adjacent transcript or queue text on the same terminal row.
-      return Array.from({ length: bounds.height }, (_, index) => bounds.row + index).some(
-        (row) =>
-          activeRenderer.frame.spans
-            .filter(
-              (span) =>
-                span.row === row &&
-                span.startColumn >= bounds.column &&
-                span.startColumn + span.width <= bounds.column + bounds.width,
-            )
-            .toSorted((a, b) => a.startColumn - b.startColumn)
-            .map((span) => span.text)
-            .join("")
-            // The runtime card draws its own box border inside the region.
-            .replace(/[│╭╮╰╯─]/gu, "")
-            .trim() === "active run",
+      const rows = Array.from({ length: bounds.height }, (_, index) =>
+        activeRenderer.frame.spans
+          .filter(
+            (span) =>
+              span.row === bounds.row + index &&
+              span.startColumn >= bounds.column &&
+              span.startColumn + span.width <= bounds.column + bounds.width,
+          )
+          .toSorted((a, b) => a.startColumn - b.startColumn)
+          .map((span) => span.text)
+          .join("")
+          // The runtime card draws its own box border inside the region.
+          .replace(/[│╭╮╰╯─]/gu, "")
+          .trim(),
+      );
+      const label = activeWorkspace.session.snapshot?.profile.label;
+      return (
+        label !== undefined &&
+        rows.includes("Runtime context") &&
+        rows.some((row) => row.endsWith(label)) &&
+        // The 19-column rail clips "active run · Available" to its first cells.
+        rows.some((row) => row.startsWith("active run ·"))
       );
     }
     assert.equal(
@@ -495,7 +503,7 @@ async function fixture(
       refreshEntered,
       refreshAfter,
       sidebarDiagnostic,
-      hasPaintedActiveRun,
+      hasPaintedRuntimeCard,
       edit,
       save,
       holdNextRead() {
@@ -595,7 +603,7 @@ void test(
           f.sidebarDiagnostic("Full initial identity"),
         );
         assert.equal(
-          f.hasPaintedActiveRun(),
+          f.hasPaintedRuntimeCard(),
           true,
           f.sidebarDiagnostic("Full initial semantic paint"),
         );
@@ -611,7 +619,7 @@ void test(
         );
         await f.refreshAfter(await f.save());
         assert.equal(
-          f.hasPaintedActiveRun(),
+          f.hasPaintedRuntimeCard(),
           true,
           f.sidebarDiagnostic("Full moved semantic paint"),
         );
@@ -628,7 +636,7 @@ void test(
         );
         await f.edit(layout(true, "right", false));
         await f.refreshAfter(await f.save());
-        assert.equal(f.hasPaintedActiveRun(), false);
+        assert.equal(f.hasPaintedRuntimeCard(), false);
         assert.ok(f.renderer.screen.getByRole("button", { name: "Runtime context details" }));
         f.renderer.screen.assertFocus(composer.nodeId);
         assert.equal((await f.renderer.user.text("!")).ok, true);
@@ -638,7 +646,7 @@ void test(
         );
         await f.edit(layout(false, "left"));
         await f.refreshAfter(await f.save());
-        assert.equal(f.hasPaintedActiveRun(), false);
+        assert.equal(f.hasPaintedRuntimeCard(), false);
         assert.equal(
           f.renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
           composer.nodeId,
@@ -735,7 +743,7 @@ void test(
         f.workspace.disconnect();
         await f.renderer.user.idle();
         assert.match(f.renderer.screen.captureText(), /Saved sidebar unavailable/u);
-        assert.equal(f.hasPaintedActiveRun(), false);
+        assert.equal(f.hasPaintedRuntimeCard(), false);
         await f.dispose();
         const readsAtDispose = f.reads.length;
         const refresh = f.peer.refreshSavedSidebar?.bind(f.peer);
@@ -888,7 +896,7 @@ void test(
         async (f) => {
           const assertCompactContext = () => {
             if (viewport.rows !== 24) return;
-            assert.equal(f.hasPaintedActiveRun(), false);
+            assert.equal(f.hasPaintedRuntimeCard(), false);
             assert.ok(
               f.renderer.screen.getByRole("button", { name: "Runtime context details" }).node
                 ?.bounds,
