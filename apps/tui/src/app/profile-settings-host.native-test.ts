@@ -597,7 +597,10 @@ void test("Ctrl+S does not save behind the open global Search", { timeout: 80_00
   assert.ok((await f.renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
   await f.renderer.user.idle();
   assert.ok(f.renderer.screen.getByRole("textbox", { name: "Scoped search" }));
-  assert.ok((await f.renderer.user.keyboard({ key: "s", modifiers: ["ctrl"] })).ok);
+  // Dispatched directly: a real key may be swallowed by the focused textbox before the keymap.
+  await f.workspace.actions["workspace.profile-save-key"]?.(
+    keyboardContext("workspace.profile-save-key"),
+  );
   await f.renderer.user.idle();
   assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
   assert.deepEqual(f.saves, []);

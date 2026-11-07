@@ -677,11 +677,17 @@ export class ProcessPluginHost {
       if (occurrence) occurrence.event = structuredClone(params.event);
       const capturedId = occurrenceId;
       const invoke = () => this.callback("plugin.observe", { ...params, occurrenceId: capturedId });
-      if (params.event.context.kind !== "operation") return await invoke();
-      const runId = params.event.context.scope.runId;
-      if (params.event.phase === "run.settled" || params.event.phase === "run.stopped")
-        this.callbackGuard.settle(runId);
-      return await this.callbackGuard.observer(runId, invoke);
+      let result: PluginHostMethodMap["plugin.observe"]["result"];
+      if (params.event.context.kind !== "operation") result = await invoke();
+      else {
+        const runId = params.event.context.scope.runId;
+        if (params.event.phase === "run.settled" || params.event.phase === "run.stopped")
+          this.callbackGuard.settle(runId);
+        result = await this.callbackGuard.observer(runId, invoke);
+      }
+      // The plugin has replied: holding the occurrence's lease to its deadline would stall a generation drain.
+      this.closeOccurrence(params.observationId);
+      return result;
     } catch (error) {
       if (occurrenceId) this.input.effects.close(occurrenceId);
       this.closeOccurrence(params.observationId);

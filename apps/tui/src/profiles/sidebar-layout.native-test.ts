@@ -1274,19 +1274,31 @@ void test("a rail command retained from profile A is refused after retargeting t
     const stale = f.delivered.get(key);
     assert.ok(stale);
 
-    await f.editor.selectProfile("other");
+    await f.editor.updateSelectedProfile({ id: "other", label: "Other" });
+    assert.equal(f.editor.profileId, "other");
     await f.renderer.user.idle();
     // The Layout page stays selected for the retargeted profile.
     await f.waitForEditor(
       () => f.mounted("profile.sidebar.rail.left.wider"),
       "Layout page rail controls ready for the new profile",
     );
-    const other = rails("other");
+    const before = [rails("layout"), rails("other")];
     await dispatchRefused(
       () => stale.action(stale.input),
-      () => [rails("other"), f.catalog.hasUnsavedChanges("editor", "other")],
+      () => [rails("layout"), rails("other"), f.catalog.hasUnsavedChanges("editor", "other")],
     );
-    assert.deepEqual(rails("other"), other);
+    assert.deepEqual([rails("layout"), rails("other")], before);
+    // Positive control: the freshly mounted control still edits the new profile.
+    assert.ok(
+      (
+        await f.renderer.user.clickTarget(
+          f.renderer.screen.getByRole("button", { name: "Wider left rail" }),
+        )
+      ).ok,
+    );
+    await f.renderer.user.idle();
+    assert.notDeepEqual(rails("other"), before[1]);
+    assert.deepEqual(rails("layout"), before[0]);
   } finally {
     f.dispose();
   }

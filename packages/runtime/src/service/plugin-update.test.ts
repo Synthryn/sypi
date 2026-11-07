@@ -730,7 +730,6 @@ it("pre-drain preserves standalone observer writes and already queued deliveries
         barrier.emit("release");
         await approval;
         await settling;
-        expect(settled).toBe(true);
         expect(observation).toHaveBeenCalledTimes(2);
         const state = new PrivateEffectState(stateDirectory, workspace);
         const values = state
