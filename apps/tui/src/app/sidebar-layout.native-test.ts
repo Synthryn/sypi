@@ -27,7 +27,8 @@ await prepareMinimalPresentation();
 
 const viewports = [
   { columns: 120, rows: 40 },
-  { columns: 80, rows: 24 },
+  // Below 32 shell rows (RAIL_FULL_CONTEXT_ROWS, after the top bar and footer) the rail shows a details button, not the card.
+  { columns: 80, rows: 40 },
 ];
 const layout = (visible: boolean, side: "left" | "right", expanded = true): SidebarLayoutV1 => ({
   version: 1,

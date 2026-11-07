@@ -330,7 +330,16 @@ void test(
               true,
             );
             assert.equal((await renderer.user.idle()).ok, true);
-            renderer.screen.getByRole("textbox", { name: "New profile name" });
+            // The draft opens over the runtime transport; the Profiles section is selected once it loads.
+            const sectionDeadline = Date.now() + 5_000;
+            while (!renderer.screen.queryByRole("textbox", { name: "New profile name" })) {
+              assert.ok(
+                Date.now() < sectionDeadline,
+                "Profiles section did not open within 5000ms",
+              );
+              await new Promise<void>((resolve) => setImmediate(resolve));
+              assert.equal((await renderer.user.idle()).ok, true);
+            }
             await journey.leaveSettings();
             assert.equal((await renderer.user.idle()).ok, true);
             assert.equal(

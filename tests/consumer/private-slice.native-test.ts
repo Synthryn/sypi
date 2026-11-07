@@ -408,11 +408,10 @@ async function waitForSourceRenderedText(
   await waitForScreenText(renderer, text, nativeReceipt, false);
 }
 
-async function createProfile(
+/** Opens Settings on the Profiles section, which is selected once the whole-profile draft loads. */
+async function openProfiles(
   workspace: PrivateNativeWorkspace,
   renderer: ReturnType<typeof testRender>,
-  name: string,
-  actions: ReturnType<typeof trackActions>,
 ): Promise<void> {
   await click(renderer, "button", "Profiles");
   await waitForNativeWorkspace(
@@ -423,6 +422,15 @@ async function createProfile(
         false && !/Updating whole profile draft/u.test(renderer.screen.captureText()),
     "whole-profile editor opening before native input targeting",
   );
+}
+
+async function createProfile(
+  workspace: PrivateNativeWorkspace,
+  renderer: ReturnType<typeof testRender>,
+  name: string,
+  actions: ReturnType<typeof trackActions>,
+): Promise<void> {
+  await openProfiles(workspace, renderer);
   const input = renderer.screen.getByRole("textbox", { name: "New profile name" });
   assert.ok(input.nodeId, "profile name input must have a native node identity");
   const focused = await renderer.user.clickTarget(input);
@@ -949,7 +957,7 @@ void test("private native slice saves profiles streams approved file work and re
         const renderer = renderWorkspace(workspace);
         await enterNativeWorkspace(workspace, renderer);
         try {
-          await click(renderer, "button", "Profiles");
+          await openProfiles(workspace, renderer);
           const reopenedProfile = workspace.session.snapshot?.profile;
           assert.ok(reopenedProfile);
           assert.ok(
@@ -1046,7 +1054,7 @@ void test("private native slice saves profiles streams approved file work and re
               renderer.screen.getByRole("button", { name: "Stop" }).node?.state.disabled === true,
             "completed request Stop target clearing",
           );
-          await click(renderer, "button", "Profiles");
+          await openProfiles(workspace, renderer);
           await click(renderer, "button", "Delete profile");
           const deleteReceipt = await click(renderer, "button", "Confirm delete");
           assert.match(

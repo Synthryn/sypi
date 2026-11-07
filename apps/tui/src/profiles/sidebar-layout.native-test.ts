@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ComponentTestRendererOptions } from "@sytui/testing";
 import type { UIActionContext, UIActionHandler } from "@sytui/jsx";
+import { sypiTheme } from "../presentation/theme.ts";
 import { baseCommandId, dispatchRefused } from "../../../../tests/helpers/action-spy.ts";
 import { mountTapped } from "../../../../tests/helpers/action-tap.ts";
 import { createElement } from "react";
@@ -129,7 +130,7 @@ function fixture(
   const registered = new Set<string>();
   const { renderer, registry } = mountTapped(
     createElement(editor.source.Component, {}),
-    { viewport, ...(onText ? { onText } : {}) },
+    { viewport, theme: sypiTheme(), ...(onText ? { onText } : {}) },
     (commandId, action) => {
       registered.add(commandId);
       return (input) => {
