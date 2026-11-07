@@ -88,33 +88,35 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
               ))}
             </Stack>
           )}
-          <Editor
-            {...(options.editorId === undefined ? {} : { id: options.editorId })}
-            controller={options.controller}
-            cursor={options.controller.snapshot.cursor}
-            label="Message input"
-            placeholder="Ask SyPi…"
-            style={{
-              layout: {
-                width: { kind: "percent", basisPoints: 10_000 },
-                minWidth: 0,
-              },
-            }}
-            status={state.status}
-            {...(state.message === undefined ? {} : { statusMessage: state.message })}
-            height={height}
-            bindings={[
-              {
-                commandId: "message.submit",
-                disabled: state.disabled,
-                keyboardRoutes:
-                  submitKey === "control-enter"
-                    ? [{ keys: ["Control+Enter"] }]
-                    : [{ keys: ["Enter"] }, { keys: ["Control+Enter"] }],
-                pointerRoutes: [],
-              },
-            ]}
-          />
+          <Stack direction="row" gap={0} className="row w-full py-1">
+            <Editor
+              {...(options.editorId === undefined ? {} : { id: options.editorId })}
+              controller={options.controller}
+              cursor={options.controller.snapshot.cursor}
+              label="Message input"
+              placeholder="Ask SyPi…"
+              style={{
+                layout: {
+                  width: { kind: "percent", basisPoints: 10_000 },
+                  minWidth: 0,
+                },
+              }}
+              status={state.status}
+              {...(state.message === undefined ? {} : { statusMessage: state.message })}
+              height={height}
+              bindings={[
+                {
+                  commandId: "message.submit",
+                  disabled: state.disabled,
+                  keyboardRoutes:
+                    submitKey === "control-enter"
+                      ? [{ keys: ["Control+Enter"] }]
+                      : [{ keys: ["Enter"] }, { keys: ["Control+Enter"] }],
+                  pointerRoutes: [],
+                },
+              ]}
+            />
+          </Stack>
           {largeDraft ? (
             <Button
               commandId="message.collapse"
@@ -144,7 +146,7 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
             )}
             {state.model === undefined ? null : (
               <>
-                <Text className="fg-muted" text="│" />
+                {state.context === undefined ? null : <Text className="fg-muted" text="│" />}
                 <Button
                   commandId={state.model.commandId}
                   label={`Model ${state.model.label}`}
@@ -157,7 +159,11 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
                 </Button>
               </>
             )}
-            <Text className="grow fg-muted truncate" text={state.message ?? idleSubmitHint ?? ""} />
+            <Text
+              className="min-w-0 truncate fg-muted text-right"
+              style={{ layout: { width: { kind: "fraction", weight: 1 }, minWidth: 0 } }}
+              text={state.message ?? idleSubmitHint ?? ""}
+            />
             <Button
               commandId="message.submit"
               label="send"

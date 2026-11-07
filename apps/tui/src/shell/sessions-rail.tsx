@@ -60,10 +60,14 @@ export function SessionsRail({
   ascii,
 }: SessionsRailProps) {
   const groups = rows === undefined ? undefined : splitSessionRows(rows);
-  const outlined = "row items-center gap-1 border border-border rounded-md px-1";
+  // Below this width the rail drops its horizontal padding so labels are not clipped.
+  const narrow = width < 26;
+  const outlined = narrow
+    ? "row items-center border border-border rounded-md"
+    : "row items-center gap-1 border border-border rounded-md px-1";
   return (
     <Stack
-      className="col h-full bg-canvas border-r border-border px-1 py-1"
+      className={`col h-full bg-canvas border-r border-border py-1${narrow ? "" : " px-1"}`}
       direction="column"
       style={{ layout: { width: { kind: "cells", value: width } } }}
     >
@@ -84,7 +88,7 @@ export function SessionsRail({
         <SearchField
           commandId={SESSION_RAIL_COMMANDS.search}
           label="Search sessions"
-          placeholder="Search sessions…"
+          placeholder={narrow ? "Search…" : "Search sessions…"}
         />
       </Stack>
       <Stack className="row items-center gap-1 px-1 pt-1" direction="row">
@@ -160,7 +164,7 @@ export function SessionsRail({
       <Stack className="col pb-1" direction="column">
         <NavItem
           commandId={SESSION_RAIL_COMMANDS.customize}
-          label="Customize sidebar"
+          label={narrow ? "Customize" : "Customize sidebar"}
           icon="settings"
           iconFallback="*"
           partStyles={{

@@ -22,6 +22,16 @@ export interface ConsentControlsOptions<T> {
   decide(target: T, decision: GrantDecision, choice: DisplayedGrantChoice): Promise<void>;
   invalidate(): void;
 }
+/** A one-row pill two cells wider than its label on each side. */
+const pill = (text: string) => ({
+  style: {
+    layout: {
+      ...ONE_ROW_BUTTON.style.layout,
+      width: { kind: "cells" as const, value: Array.from(text).length + 4 },
+    },
+  },
+});
+
 export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
   const commandId = options.commandId;
   let identity = "";
@@ -47,6 +57,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
     cancel: "ghost",
     "exact-scope": "ghost",
   };
+  const DECISION_KEYS = new Set(["Deny", "once", "workspace", "all", "confirm", "cancel"]);
   function controlId(key: string): string {
     const controlKey = `${generation}:${key}`;
     let id = ids.get(controlKey);
@@ -70,6 +81,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
     text = label,
   ) {
     const id = controlId(key);
+    const inline = !DECISION_KEYS.has(key);
     const captured = generation;
     const command = `${commandId}:${commandSegment(identity)}:${generation}:${commandSegment(key)}`;
     handlers.set(command, async () => {
@@ -83,8 +95,10 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
         label={label}
         commandId={command}
         disabled={disabled || pending}
-        variant={VARIANTS[key] ?? "secondary"}
-        {...ONE_ROW_BUTTON}
+        variant={VARIANTS[key] ?? (inline ? "ghost" : "secondary")}
+        // Decisions are label-sized pills; scope rows are quiet left-aligned lines.
+        {...(inline ? { className: "border-0 rounded-none justify-start" } : {})}
+        {...(inline ? ONE_ROW_BUTTON : pill(text))}
       >
         {text}
       </Button>
@@ -167,7 +181,7 @@ export function createConsentControls<T>(options: ConsentControlsOptions<T>) {
             gap={0}
             style={{ layout: { height: { kind: "cells", value: confirmation ? 4 : 1 } } }}
           >
-            <Stack direction="row" gap={1} style={compact}>
+            <Stack className="row justify-end" direction="row" gap={1} style={compact}>
               {exact ? button("Deny", () => submit("deny", exact, false), disabled) : null}
               {exact
                 ? button(

@@ -26,13 +26,15 @@ export function InspectorRail({
   ascii,
   children,
 }: InspectorRailProps) {
+  // Below this width the rail drops its horizontal padding so labels are not clipped.
+  const narrow = width < 26;
   const marker = ascii ? (changesCollapsed ? ">" : "v") : changesCollapsed ? "▸" : "▾";
   return (
     <Stack
-      className="col h-full bg-canvas border-l border-border px-1"
+      className={`col h-full bg-canvas border-l border-border${narrow ? "" : " px-1"}`}
       direction="column"
       gap={0}
-      style={{ layout: { width: { kind: "cells", value: width }, padding: 1 } }}
+      style={{ layout: { width: { kind: "cells", value: width }, padding: narrow ? 0 : 1 } }}
     >
       <Stack className="row items-center px-1" direction="row" gap={1}>
         <Stack className="row grow min-w-0" direction="row">
@@ -50,7 +52,7 @@ export function InspectorRail({
       </Stack>
       <Stack className="col pt-1" direction="column" gap={1}>
         <Stack
-          className="col border border-border rounded-lg bg-surface px-1"
+          className={`col border border-border rounded-lg bg-surface${narrow ? "" : " px-1"}`}
           direction="column"
           gap={0}
         >

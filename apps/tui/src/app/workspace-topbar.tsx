@@ -4,7 +4,7 @@ import { cx, type UIActionBinding } from "sytui/ui";
 import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import type { ReactElement } from "react";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
-import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
+import { COMPACT_ROW_BUTTON, ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { appearanceTextColor, type PresentationPalette } from "../presentation/select.ts";
 
 /** Rows under which the bar drops its bordered search field for a single line. */
@@ -33,7 +33,7 @@ export function topBarPlan(columns: number, rows: number): TopBarPlan {
     brandName: columns >= 40,
     profile: columns >= 60,
     inspect: columns >= 60,
-    keycap: columns >= 60,
+    keycap: columns >= 100,
     brackets: columns >= 100,
     padded: columns >= 60,
   };
@@ -57,6 +57,7 @@ export interface WorkspaceTopBarView {
   readonly originals: EmbeddableView | null;
 }
 
+/** Wide bars share 5:6:5; narrow ones give the controls on the right the room the search field sheds. */
 const side = (weight: number) => ({
   layout: { width: { kind: "fraction" as const, weight }, minWidth: 0 },
 });
@@ -68,12 +69,14 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
   const ink = (color: string, background: string = palette.canvas) => ({
     foreground: appearanceTextColor(color, background, palette.contrast),
   });
+  // The kit's button recipe inverts a selected button into a filled block; the selected control
+  // takes the quiet surface recipe so selection reads as accent ink with a marker.
   const control = (selected: boolean) => ({
     variant: "ghost" as const,
     semantics: { role: "button" as const, state: { selected } },
     className: selected ? "bold border-0 rounded-none shrink-0" : "border-0 rounded-none shrink-0",
     style: {
-      layout: ONE_ROW_BUTTON.style.layout,
+      layout: COMPACT_ROW_BUTTON.style.layout,
       paint: {
         background: palette.canvas,
         foreground: ink(selected ? palette.indigo : palette.muted, palette.canvas).foreground,
@@ -115,7 +118,12 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
       {Object.entries(view.actions ?? {}).map(([commandId, handler]) => (
         <OwnedAction key={commandId} commandId={commandId} onAction={handler} />
       ))}
-      <Stack className="row items-center" direction="row" gap={1} style={side(5)}>
+      <Stack
+        className="row items-center"
+        direction="row"
+        gap={1}
+        style={side(plan.brackets ? 5 : 4)}
+      >
         <Text className="bold" text={ascii ? "*" : "◆"} style={{ paint: ink(palette.coral) }} />
         {plan.brandName ? (
           <Text className="bold" text="SyPi" style={{ paint: ink(palette.mist) }} />
@@ -134,7 +142,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
           </>
         ) : null}
       </Stack>
-      <Stack className="row min-w-0" direction="row" style={side(6)}>
+      <Stack className="row min-w-0" direction="row" style={side(plan.brackets ? 6 : 5)}>
         <SearchField
           id={view.ids.search}
           label="Search"
@@ -148,7 +156,12 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
           {...(plan.compact ? ONE_ROW_BUTTON : {})}
         />
       </Stack>
-      <Stack className="row items-center justify-end" direction="row" gap={1} style={side(5)}>
+      <Stack
+        className="row items-center justify-end"
+        direction="row"
+        gap={1}
+        style={side(plan.brackets ? 5 : 7)}
+      >
         {view.originals ? <view.originals.Component /> : null}
         <Button label="Session" commandId="workspace.session" {...control(view.selected.session)}>
           {label("Session", view.selected.session)}

@@ -717,7 +717,7 @@ export function createRuntimeClientShell(
             (rows <= 18 ? 5 : 8) -
             queueHeight,
         )
-      : Math.max(0, rows - (sidebarVisible ? 10 : 20) - queueHeight);
+      : Math.max(0, rows - (sidebarVisible ? 13 : 23) - queueHeight);
 
     return (
       <AppShell
@@ -836,6 +836,7 @@ export function createRuntimeClientShell(
                 compactContent ? undefined : "gap-1",
                 compactContent ? undefined : "border",
                 "rounded-lg",
+                "shrink-0",
                 "bg-surface",
                 "border-border",
                 "shadow-lg",

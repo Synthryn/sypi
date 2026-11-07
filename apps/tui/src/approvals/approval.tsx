@@ -236,7 +236,7 @@ export function createFileApprovalView(
           // disclosure change starts a new one at the top.
           key={approvalGeneration}
           id="approval-details"
-          className={cx("col", "grow", "min-h-0", "min-w-0", "w-full")}
+          className={cx("col", "bg-surface", "grow", "min-h-0", "min-w-0", "w-full")}
           label="approval details"
           offsetColumn={scrollColumn}
           offsetRow={scrollRow}
