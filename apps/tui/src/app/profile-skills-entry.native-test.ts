@@ -8,6 +8,7 @@ import {
   liveCommandId,
   mountNode,
 } from "../../../../tests/helpers/action-spy.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
@@ -135,7 +136,11 @@ void test(
     let observeHeldClick: (() => Promise<void>) | undefined;
     const { renderer, registry } = mountNode(
       createElement(workspace.Frame),
-      { viewport: { columns: 120, rows: 100 }, actions: workspace.actions },
+      {
+        viewport: { columns: 120, rows: 100 },
+        actions: workspace.actions,
+        keymap: workspace.keymap,
+      },
       (commandId, action) => (input) => {
         trustedInput = input;
         pendingAction = Promise.resolve(action(input));
@@ -168,6 +173,11 @@ void test(
     async function idle() {
       await renderer.user.idle();
     }
+    // Settings hides the top bar, so Session and Search go through the Ctrl+P palette.
+    const journey = createNativeJourney(renderer, async () => {
+      await pendingAction;
+      await idle();
+    });
     let lastClickResult: unknown;
     async function click(name: string) {
       pendingAction = Promise.resolve();
@@ -265,7 +275,7 @@ void test(
       sourceKind,
     );
     assert.equal(sourceKind(), "none", "missing or wrong command context cannot mutate");
-    await click("Session");
+    await journey.showSession();
     await dispatchRefused(() => stale(followInput), sourceKind);
     assert.equal(sourceKind(), "none", "hidden editor cannot mutate");
     await click("Profiles");
@@ -279,7 +289,7 @@ void test(
     await click("Detach Skills source");
     await fill("Skills follow source ID", "parent");
     const beforeOverlay = grab("profile.skills.follow");
-    await click("Search");
+    await journey.openSearch();
     assert.ok(renderer.screen.getByRole("dialog", { name: "Global search" }));
     await dispatchRefused(() => beforeOverlay(followInput), sourceKind);
     assert.equal(sourceKind(), "none", "overlay hides the editor");

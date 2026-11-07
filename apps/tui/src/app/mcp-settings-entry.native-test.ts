@@ -29,6 +29,7 @@ import {
   type HandlerWrap,
   type SpiedRender,
 } from "../../../../tests/helpers/action-spy.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot } from "../shell/shell.tsx";
 import { createClientWorkspace } from "./client-app.tsx";
@@ -385,6 +386,7 @@ function createFixture(
       assertCompactControls(renderer);
   }
   /** Full has a Search button; Minimal opens the same palette through its Ctrl+P binding. */
+  const journey = createNativeJourney(renderer);
   async function openPalette(keyboard: boolean) {
     if (mode === "full") {
       assert.match(renderer.screen.captureText(), /\bSearch\b/u);
@@ -395,13 +397,10 @@ function createFixture(
       await idle();
     }
   }
-  /** Full has Session and Profiles buttons in its top bar; Minimal reaches them through the palette. */
+  /** Uses the top-bar button when drawn (Full, outside Settings); otherwise the palette command. */
   async function navigate(name: "Session" | "Profiles") {
-    if (mode === "full") return click("button", name);
-    await openPalette(false);
-    await click("textbox", "Scoped search");
-    assert.ok((await renderer.user.fill(`@commands ${name}`)).ok);
-    await idle();
+    if (renderer.screen.queryByRole("button", { name })) return click("button", name);
+    await journey.searchCommands(name);
     await click("listitem", name);
   }
   /** Opens a Settings section by command id; the top bar also has a "Profiles" button. */

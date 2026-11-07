@@ -19,17 +19,40 @@ export function createNativeJourney(
     return receipt.value;
   }
 
-  async function searchCommands(name: string) {
-    // Minimal has no Search button; the palette keybinding needs `keymap: workspace.keymap`.
+  // Settings hides the workspace top bar and Minimal never draws it: fall back to the Ctrl+P palette
+  // (needs `keymap: workspace.keymap` on the renderer).
+  async function openSearch() {
     if (renderer.screen.queryByRole("button", { name: "Search" })) await click("button", "Search");
     else {
       assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
       await idle();
     }
+  }
+
+  async function searchCommands(name: string) {
+    await openSearch();
     await click("textbox", "Scoped search");
     assert.ok((await renderer.user.fill(`@commands ${name}`)).ok);
     await idle();
   }
 
-  return { idle, click, searchCommands };
+  async function showSession() {
+    if (renderer.screen.queryByRole("button", { name: "Session" })) {
+      await click("button", "Session");
+      return;
+    }
+    await searchCommands("Session");
+    await click("listitem", "Session");
+  }
+
+  /** Leaves Settings through its own Close editor control, else through the palette Session route. */
+  async function leaveSettings() {
+    if (renderer.screen.queryByRole("button", { name: "Close editor" })) {
+      await click("button", "Close editor");
+      return;
+    }
+    await showSession();
+  }
+
+  return { idle, click, searchCommands, openSearch, showSession, leaveSettings };
 }

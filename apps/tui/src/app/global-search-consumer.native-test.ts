@@ -9,6 +9,7 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-c
 import { dispatchRefused } from "../../../../tests/helpers/action-spy.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { createProfileEditorPeer } from "../profiles/catalog-peer.ts";
 import type { RuntimeClientSnapshot, RuntimeTranscriptEntry } from "../shell/shell.tsx";
 import { createClientWorkspace, type WorkspaceShortcutOptions } from "./client-app.tsx";
@@ -221,6 +222,7 @@ function fixture(
     );
     await renderer.user.idle();
   };
+  const journey = createNativeJourney(renderer);
   const query = async (value: string) => {
     await click("textbox", "Scoped search");
     assert.equal((await renderer.user.text(value)).ok, true);
@@ -265,6 +267,8 @@ function fixture(
     decisions,
     sent,
     click,
+    openSearch: journey.openSearch,
+    showSession: journey.showSession,
     query,
     retainResult,
     dispose() {
@@ -359,7 +363,7 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
     assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
     await renderer.user.idle();
     assert.ok(renderer.screen.getByRole("textbox", { name: "New profile name" }));
-    await current.click("button", "Search");
+    await current.openSearch();
     await current.query("@profiles work");
     const resultBeforeModal = current.retainResult();
     // Profile controls are fenced while Search is open, so dismiss it before the modal.
@@ -376,13 +380,13 @@ void test("workspace scoped search preserves drafts and profile ownership", asyn
     assert.ok(renderer.screen.getByRole("dialog", { name: "Delete profile" }));
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
     await current.click("button", "Keep profile");
-    await current.click("button", "Search");
+    await current.openSearch();
     await current.query("@profiles work");
     await current.click("listitem", "Work");
     assert.deepEqual(current.selectedProfiles, ["personal", "work"]);
     assert.deepEqual(current.draftOperations, []);
     assert.equal(workspace.session.snapshot?.profile.id, "work");
-    await current.click("button", "Session");
+    await current.showSession();
     assert.equal(
       renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
       "keep this admitted draft",

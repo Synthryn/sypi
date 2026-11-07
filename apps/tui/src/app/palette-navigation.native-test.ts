@@ -167,7 +167,8 @@ for (const mode of ["full", "minimal"] as const) {
               );
               assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
               if (label === "Profiles") {
-                if (openByKey)
+                // Settings hides the top-bar Search button, so its palette is opened by keybinding.
+                if (openByKey || renderer.screen.queryByRole("button", { name: "Search" }) === null)
                   assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
                 else await activate("button", "Search");
                 await renderer.user.idle();

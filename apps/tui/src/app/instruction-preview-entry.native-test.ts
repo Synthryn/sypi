@@ -10,6 +10,7 @@ import { connectPrivateLocalService } from "../../../../packages/client/src/loca
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { waitForNativeWorkspace } from "../../../../tests/helpers/native-workspace.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
@@ -291,6 +292,7 @@ async function nextRunFixture() {
     assert.equal(result.value.pointer?.activated, true, `${name} must be enabled and reachable`);
     await view.user.idle();
   }
+  const journey = createNativeJourney(view);
   async function submit(text: string) {
     const opened = await peer.openWorkspace();
     assert.ok(opened.runtime.selectionRevision);
@@ -343,6 +345,7 @@ async function nextRunFixture() {
     threeTerminals,
     terminalStatuses,
     click,
+    showSession: journey.showSession,
     submit,
     preview,
     refresh,
@@ -484,7 +487,7 @@ void test(
       assert.equal(f.requests[0]?.["instructions"], "Original run guidance");
       await f.peer.setInstructionsText(f.profileId, "After cancellation guidance");
       await f.preview("After cancellation guidance");
-      await f.click("Session");
+      await f.showSession();
       assert.ok((await f.view.user.keyboard({ key: "Escape" })).ok);
       await waitForNativeWorkspace(
         f.workspace,
