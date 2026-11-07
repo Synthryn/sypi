@@ -880,6 +880,7 @@ void test(
   "saved sidebar and workspace navigation preserve the transcript reading anchor",
   { timeout: 60_000 },
   async () => {
+    // test-lint-allow vacuous-universal: the literal always adds the 80x24 viewport.
     for (const viewport of [...viewports, { columns: 80, rows: 24 }]) {
       await withFixture(
         "full",
