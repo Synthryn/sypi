@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // A real stdio LSP peer that records the version each document was opened at, holds a rename
@@ -17,9 +17,11 @@ const edit = () => [
 const rename = (request) => {
   const uri = request.params.textDocument.uri;
   writeFileSync(
-    join(control, "received.json"),
+    join(control, "received.json.tmp"),
     JSON.stringify({ pid: process.pid, version: opened.get(uri) }),
   );
+  // Publish readiness only after the complete payload is visible to the other process.
+  renameSync(join(control, "received.json.tmp"), join(control, "received.json"));
   const answer = () => {
     const plan = JSON.parse(readFileSync(join(control, "plan.json"), "utf8"));
     const documentChanges = [

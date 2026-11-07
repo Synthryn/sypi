@@ -10,8 +10,11 @@ import { createRemoteProfilePeer } from "../../../packages/client/src/remote-pro
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
 import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
-import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
-import { notification } from "../../../tests/helpers/service-provider-rpc.ts";
+import {
+  encodeRpcRequest,
+  parseRpcEnvelope,
+  type RpcEnvelope,
+} from "../../../packages/protocol/src/rpc-envelope.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import { tools } from "../host/consumer.ts";
@@ -183,13 +186,25 @@ it("installed memory tools traverse application consent, isolate profiles and re
     round = 0;
     bodies.length = 0;
     const opened = await rpc("client.runtime.open", {});
-    const terminal = notification(client, "runtime.session.terminal");
-    await rpc("client.session.submit", {
-      sequenceId: `turn-${++serial}`,
-      selectionRevision: opened["selectionRevision"],
-      payload: { text: "Use the requested memory tool" },
+    // The test deadline bounds the turn; a separate 4 s wall-clock race measures host load.
+    const { promise: terminal, resolve: resolveTerminal } =
+      Promise.withResolvers<Extract<RpcEnvelope, { kind: "notification" }>>();
+    const unsubscribe = client.onFrame((frame) => {
+      const parsed = parseRpcEnvelope(frame);
+      if (parsed.kind === "notification" && parsed.method === "runtime.session.terminal")
+        resolveTerminal(parsed);
     });
-    const settled = await terminal;
+    let settled: Extract<RpcEnvelope, { kind: "notification" }>;
+    try {
+      await rpc("client.session.submit", {
+        sequenceId: `turn-${++serial}`,
+        selectionRevision: opened["selectionRevision"],
+        payload: { text: "Use the requested memory tool" },
+      });
+      settled = await terminal;
+    } finally {
+      unsubscribe();
+    }
     expect(
       settled,
       JSON.stringify({ name, serial, settled }, (key, value) =>

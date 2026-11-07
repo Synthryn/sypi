@@ -704,8 +704,8 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
           resolveReady();
       };
       const controller = new AbortController();
-      const startedAt = performance.now();
-      // Hold the logical clock at the exact exit/deadline boundary, not an OS scheduling guess.
+      // Integer clock values keep the exact boundary independent of floating-point rounding.
+      const startedAt = Math.floor(performance.now());
       const clock =
         ordering === "exit-before-deadline" || ordering === "exit-at-deadline"
           ? vi.spyOn(performance, "now").mockReturnValue(startedAt)

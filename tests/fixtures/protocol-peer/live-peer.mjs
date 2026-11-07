@@ -108,9 +108,8 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
   const closed = [];
   let serial = 0;
   let instanceId;
-  let registered = false;
   let registrations;
-  const barriers = [];
+  const { promise: registration, resolve: resolveRegistration } = Promise.withResolvers();
   const request = (method, params) =>
     new Promise((resolve, reject) => {
       const id = `p:route-${++serial}`;
@@ -226,8 +225,7 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
             remainingMs: 30000,
           });
         }
-        registered = true;
-        for (const barrier of barriers) completed(barrier);
+        resolveRegistration();
       } else if (!frame.method && pending.has(frame.id)) {
         const waiter = pending.get(frame.id);
         pending.delete(frame.id);
@@ -238,10 +236,8 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
           heldResults.set(frame.params.invocationId, frame);
           return;
         }
-        if (!registered) {
-          barriers.push(frame);
-          return;
-        }
+        // Registration acknowledgement and invocation may arrive in the same input batch.
+        await registration;
         const transform = declarations.find(
           (descriptor) =>
             descriptor.kind === "transforming-hook" &&

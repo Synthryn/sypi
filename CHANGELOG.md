@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Unit test reliability
+
+- Synchronize language-server readiness and plugin fixture registration before
+  consuming their results; test process exits against the actual logical deadline.
+- Memory lifecycle tests await terminal events within the test's overall deadline
+  rather than imposing a separate four-second host-scheduling deadline.
+
 ### SYPI-504: React presentation and the SyTUI kit
 
 - Full and Minimal render every workspace destination as a React view on one
