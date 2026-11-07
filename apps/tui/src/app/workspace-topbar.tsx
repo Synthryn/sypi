@@ -70,12 +70,14 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
     foreground: appearanceTextColor(color, background, palette.contrast),
   });
   // The kit's button recipe inverts a selected button into a filled block; the selected control
-  // takes the quiet surface recipe so selection reads as accent ink with a marker.
+  // takes the surface recipe so selection reads as accent ink with a marker. The recipe resolves
+  // only under sypiTheme(), so test renderers must mount with it.
   const control = (selected: boolean) => ({
     variant: "ghost" as const,
     semantics: { role: "button" as const, state: { selected } },
     className: selected ? "bold border-0 rounded-none shrink-0" : "border-0 rounded-none shrink-0",
     style: {
+      ...(selected ? { recipe: "ui-surface" as const } : {}),
       layout: COMPACT_ROW_BUTTON.style.layout,
       paint: {
         background: palette.canvas,

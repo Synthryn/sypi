@@ -9,6 +9,7 @@ import { ComponentTestRendererException, testRender } from "@sytui/testing";
 import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import { runPrivateNativeApplication } from "../main.tsx";
 import { FULL_PALETTE } from "./full.tsx";
+import { sypiTheme } from "./theme.ts";
 import { colorContrastRatio } from "./select.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
 
@@ -203,7 +204,9 @@ void test(
         presentation: "full",
         runUi: async (workspace) => {
           uiStarts++;
+          // The application mounts with its own theme; the kit recipes the top bar names resolve only there.
           const renderer = testRender(borrowRoot(workspace.source), {
+            theme: sypiTheme(),
             viewport: { columns: 100, rows: 32 },
             actionRegistry: workspace.source.actionRegistry,
           });
@@ -421,6 +424,7 @@ void test(
           let fallback: ReturnType<typeof testRender>;
           try {
             fallback = testRender(borrowRoot(workspace.source), {
+              theme: sypiTheme(),
               viewport: fallbackViewport,
               actionRegistry: workspace.source.actionRegistry,
               styleEnvironment: fallbackStyleEnvironment,

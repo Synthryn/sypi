@@ -126,11 +126,14 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
   const ink = (color: string) => ({
     foreground: appearanceTextColor(color, palette.surface, palette.contrast),
   });
+  // The kit's button recipe inverts a selected button into a filled block; the surface recipe
+  // leaves selection to the accent ink and marker.
   const control = (selected: boolean) => ({
     variant: "ghost" as const,
     semantics: { role: "button" as const, state: { selected } },
     className: selected ? "bold border-0 rounded-none" : "border-0 rounded-none",
     style: {
+      ...(selected ? { recipe: "ui-surface" as const } : {}),
       layout: COMPACT_ROW_BUTTON.style.layout,
       paint: {
         background: palette.surface,
