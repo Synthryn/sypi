@@ -1,6 +1,6 @@
 /** @jsxImportSource @sytui/react */
 
-import { AppShell, Button, Card, Dialog, Panel, ScrollArea, Stack, Text } from "@sytui/react";
+import { AppShell, Button, Card, Chip, Dialog, Panel, ScrollArea, Stack, Text } from "@sytui/react";
 import type { UIActionContext, UIViewport } from "sytui";
 import { createHash, randomUUID } from "node:crypto";
 import { Fragment, type ReactElement } from "react";
@@ -437,7 +437,7 @@ export function createRuntimeClientShell(
     const displayedComposerMessage =
       message === undefined ? undefined : displayAppearanceText(message, palette.textDisplay);
 
-    const runtimePanel = (
+    const detailsPanel = (
       <Card
         {...fullSurfaceStyle(palette.surface)}
         className={infoPanelClass}
@@ -479,7 +479,24 @@ export function createRuntimeClientShell(
         label="Runtime context details"
         commandId="session.context.details"
         {...ONE_ROW_BUTTON}
-      />
+      >
+        Details
+      </Button>
+    );
+    const runtimePanel = (
+      <Card
+        {...fullSurfaceStyle(palette.surface)}
+        className={infoPanelClass}
+        label="runtime context"
+      >
+        <Text {...textProps(palette.mist, "bold", undefined, "bold")} text="Runtime context" />
+        <Chip label={current.profile.label} tone="accent" size="sm" />
+        <Text
+          {...textProps(palette.muted, "fg-muted", "muted")}
+          text={execution ? "active run · Available" : "No active run"}
+        />
+        {detailsButton}
+      </Card>
     );
     const contextModule = runtimeModule?.effectiveVisible ? (
       runtimeModule.preference.expanded && !contextDetailsOpen && rows >= RAIL_FULL_CONTEXT_ROWS ? (
@@ -498,7 +515,7 @@ export function createRuntimeClientShell(
         closeCommandId="session.context.close"
         closeOnEscape={true}
       >
-        {runtimePanel}
+        {detailsPanel}
         <Button label="Close runtime context details" commandId="session.context.close" />
       </Dialog>
     );

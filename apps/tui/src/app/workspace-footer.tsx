@@ -1,7 +1,7 @@
 /** @jsxImportSource @sytui/react */
-import { Button, Stack, Text, type UIActionHandler } from "@sytui/react";
+import { Button, Stack, StatusLine, Text, type UIActionHandler } from "@sytui/react";
 import { cx, type UIActionBinding } from "sytui/ui";
-import { Fragment, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { OwnedAction } from "../presentation/owned-actions.tsx";
 import { COMPACT_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import {
@@ -226,24 +226,28 @@ export function WorkspaceFooter({ view }: { view: WorkspaceFooterView }): ReactE
       {view.continuationNotice ? notice(view.continuationNotice, palette.muted) : null}
       {view.destinationNotice ? notice(view.destinationNotice, palette.indigo) : null}
       {rows.map((row, index) => (
-        <Stack key={index} className="row items-center px-1" direction="row" gap={GAP}>
-          {row.map((item) => (
-            <Fragment key={item.key}>{nodes[item.key as FooterKey]}</Fragment>
-          ))}
-          {index === 0 && view.columns >= HINT_COLUMNS ? (
-            <>
-              <Stack className="grow" direction="row" />
-              <Button
-                label="Command palette"
-                commandId="workspace.global-search"
-                disabled={view.searchDisabled}
-                {...control(false)}
-              >
-                {`${view.searchKeys} Commands`}
-              </Button>
-            </>
-          ) : null}
-        </Stack>
+        <StatusLine
+          key={index}
+          className="px-1"
+          separator=""
+          ascii={ascii}
+          left={row.map((item) => nodes[item.key as FooterKey])}
+          right={
+            index === 0 && view.columns >= HINT_COLUMNS
+              ? [
+                  <Button
+                    key="palette"
+                    label="Command palette"
+                    commandId="workspace.global-search"
+                    disabled={view.searchDisabled}
+                    {...control(false)}
+                  >
+                    {`${view.searchKeys} Commands`}
+                  </Button>,
+                ]
+              : []
+          }
+        />
       ))}
     </Stack>
   );

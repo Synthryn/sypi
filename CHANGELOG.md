@@ -31,6 +31,8 @@
   terminals keep the stacked editor.
 - Search doubles as the command palette (Ctrl+P, `@commands`, `@settings`); Full
   also draws a top-bar Search field, Settings, Session and Inspect.
+- Full uses kit navigation, rounded pager controls and a status line; the Inspector
+  shows the profile and run state, with identity ids available through details.
 - Minimal draws a single status line (context, queue, Stop) without a toolbar.
 - Removed unused helpers left by the migration: `isContributionIdentity`,
   `serializeFileToolResult`, `isCommandReviewFailure`, `reviewFailureReason`,

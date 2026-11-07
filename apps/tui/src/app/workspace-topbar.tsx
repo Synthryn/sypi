@@ -1,5 +1,5 @@
 /** @jsxImportSource @sytui/react */
-import { Button, SearchField, Stack, Text, type UIActionHandler } from "@sytui/react";
+import { Button, NavItem, SearchField, Stack, Text, type UIActionHandler } from "@sytui/react";
 import { cx, type UIActionBinding } from "sytui/ui";
 import type { EmbeddableView } from "../presentation/react-bridge.tsx";
 import type { ReactElement } from "react";
@@ -19,7 +19,7 @@ export interface TopBarPlan {
   readonly profile: boolean;
   readonly inspect: boolean;
   readonly keycap: boolean;
-  readonly brackets: boolean;
+  readonly wide: boolean;
   /** Side padding and wide gaps; narrow terminals need every cell for controls. */
   readonly padded: boolean;
 }
@@ -34,7 +34,7 @@ export function topBarPlan(columns: number, rows: number): TopBarPlan {
     profile: columns >= 60,
     inspect: columns >= 60,
     keycap: columns >= 100,
-    brackets: columns >= 100,
+    wide: columns >= 100,
     padded: columns >= 60,
   };
 }
@@ -69,13 +69,10 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
   const ink = (color: string, background: string = palette.canvas) => ({
     foreground: appearanceTextColor(color, background, palette.contrast),
   });
-  // The kit's button recipe inverts a selected button into a filled block; the selected control
-  // takes the surface recipe so selection reads as accent ink with a marker. The recipe resolves
-  // only under sypiTheme(), so test renderers must mount with it.
   const control = (selected: boolean) => ({
-    variant: "ghost" as const,
+    variant: "secondary" as const,
     semantics: { role: "button" as const, state: { selected } },
-    className: selected ? "bold border-0 rounded-none shrink-0" : "border-0 rounded-none shrink-0",
+    className: selected ? "bold shrink-0" : "shrink-0",
     style: {
       ...(selected ? { recipe: "ui-surface" as const } : {}),
       layout: COMPACT_ROW_BUTTON.style.layout,
@@ -85,15 +82,6 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
       },
     },
   });
-  // The selection glyph degrades to ">" on ASCII terminals through the style environment.
-  const label = (text: string, selected: boolean, bracketed = false) => (
-    <>
-      {bracketed && plan.brackets ? <Text text="[ " /> : null}
-      {selected ? <Text text={ascii ? ">" : "▸"} glyph="selection" /> : null}
-      <Text text={text} />
-      {bracketed && plan.brackets ? <Text text=" ]" /> : null}
-    </>
-  );
   const profile =
     view.profileLabel.length > 14 ? `${view.profileLabel.slice(0, 13)}…` : view.profileLabel;
   const chevron = ascii ? "v" : "▾";
@@ -120,12 +108,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
       {Object.entries(view.actions ?? {}).map(([commandId, handler]) => (
         <OwnedAction key={commandId} commandId={commandId} onAction={handler} />
       ))}
-      <Stack
-        className="row items-center"
-        direction="row"
-        gap={1}
-        style={side(plan.brackets ? 5 : 4)}
-      >
+      <Stack className="row items-center" direction="row" gap={1} style={side(plan.wide ? 5 : 4)}>
         <Text className="bold" text={ascii ? "*" : "◆"} style={{ paint: ink(palette.coral) }} />
         {plan.brandName ? (
           <Text className="bold" text="SyPi" style={{ paint: ink(palette.mist) }} />
@@ -144,7 +127,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
           </>
         ) : null}
       </Stack>
-      <Stack className="row min-w-0" direction="row" style={side(plan.brackets ? 6 : 5)}>
+      <Stack className="row min-w-0" direction="row" style={side(plan.wide ? 6 : 5)}>
         <SearchField
           id={view.ids.search}
           label="Search"
@@ -162,24 +145,19 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
         className="row items-center justify-end"
         direction="row"
         gap={1}
-        style={side(plan.brackets ? 5 : 7)}
+        style={side(plan.wide ? 5 : 7)}
       >
         {view.originals ? <view.originals.Component /> : null}
-        <Button label="Session" commandId="workspace.session" {...control(view.selected.session)}>
-          {label("Session", view.selected.session)}
-        </Button>
+        <NavItem
+          label="Session"
+          commandId="workspace.session"
+          selected={view.selected.session}
+          className="w-auto shrink-0"
+          style={{ recipe: "ui-surface", layout: COMPACT_ROW_BUTTON.style.layout }}
+        />
         {plan.inspect && view.inspect ? (
-          <Button
-            label="Inspect"
-            commandId="workspace.inspect"
-            {...control(false)}
-            className={
-              view.inspect.shown
-                ? "bold border-0 rounded-none shrink-0"
-                : "border-0 rounded-none shrink-0"
-            }
-          >
-            {label("Inspect", false, true)}
+          <Button label="Inspect" commandId="workspace.inspect" {...control(view.inspect.shown)}>
+            Inspect
           </Button>
         ) : null}
         <Button
@@ -187,7 +165,7 @@ export function WorkspaceTopBar({ view }: { view: WorkspaceTopBarView }): ReactE
           commandId="workspace.profiles"
           {...control(view.selected.profiles)}
         >
-          {label("Settings", view.selected.profiles, true)}
+          Settings
         </Button>
       </Stack>
     </Stack>

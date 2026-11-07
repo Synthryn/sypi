@@ -36,8 +36,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Earlier entries"
             commandId={`transcript.earlier.${generation}`}
             disabled={offset === 0 && !canLoadOlder}
-            variant="ghost"
-            className="border-0 rounded-none fg-muted"
+            variant="secondary"
+            className="rounded-md fg-muted"
             {...COMPACT_ROW_BUTTON}
           >
             Earlier
@@ -46,8 +46,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Later entries"
             commandId={`transcript.later.${generation}`}
             disabled={last >= total && !hasNewerHistory}
-            variant="ghost"
-            className="border-0 rounded-none fg-muted"
+            variant="secondary"
+            className="rounded-md fg-muted"
             {...COMPACT_ROW_BUTTON}
           >
             Later
@@ -56,8 +56,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Follow live tail"
             commandId={`transcript.live.${generation}`}
             disabled={following}
-            variant="ghost"
-            className="border-0 rounded-none fg-muted"
+            variant="secondary"
+            className="rounded-md fg-muted"
             {...COMPACT_ROW_BUTTON}
           >
             Live
@@ -66,8 +66,8 @@ export function createTranscriptNavigation(initial: RuntimeClientSnapshot) {
             label="Load older history"
             commandId={`transcript.older.${generation}`}
             disabled={!canLoadOlder}
-            variant="ghost"
-            className="border-0 rounded-none fg-muted"
+            variant="secondary"
+            className="rounded-md fg-muted"
             {...COMPACT_ROW_BUTTON}
           >
             Older
