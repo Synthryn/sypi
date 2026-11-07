@@ -91,6 +91,7 @@ it("canonical message pages preserve scope and a stable text cut", async () => {
     await expect(
       journal.pageConversationText({ ...scope, profileId: "foreign-profile" }),
     ).rejects.toThrow("conversation admission profile does not match");
+    expect(parts.length).toBeGreaterThan(0);
     expect(parts.every((part) => Buffer.byteLength(part.text) <= 4096)).toBe(true);
     for (const foreign of foreignScopes) {
       expect((await journal.pageConversationText(foreign))?.messages[0]?.text).toBe("foreign text");

@@ -360,6 +360,7 @@ test("child queue and total bounds are disclosed and parent Stop cancels its fam
     f.children.stop(f.parent.execution.runId);
     await f.children.join(f.parent.execution.runId);
     const results = await f.journal.children.read(f.parent.execution.runId);
+    expect(results).toHaveLength(2);
     expect(results.every((child) => child.lifecycle === "terminal")).toBe(true);
     expect(results.map((child) => child.outcome)).toEqual(["interrupted", "interrupted"]);
     expect(f.requests).toHaveLength(1);

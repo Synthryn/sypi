@@ -862,6 +862,7 @@ it("saved sidebar projection bounds preserve useful workspace and original bytes
     if (!("producer" in bounded.savedSidebar) || bounded.savedSidebar.state.status !== "ready")
       throw new Error("field missing");
     let remaining = 16_384 - Buffer.byteLength(JSON.stringify(bounded.savedSidebar), "utf8");
+    expect(bounded.savedSidebar.state.basis.revisions.length).toBeGreaterThan(0);
     for (const revision of bounded.savedSidebar.state.basis.revisions) {
       if (revision.profileId === "p01" || revision.status !== "available" || remaining === 0)
         continue;

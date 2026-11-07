@@ -523,6 +523,7 @@ void test(
         "raised",
         "surface",
       ]);
+      assert.equal(Object.entries(monochromeColors).length, 9, "nine monochrome roles");
       for (const [role, color] of Object.entries(monochromeColors)) {
         assert.equal(
           monochrome.sections.appearance.provenance[`/colors/${role}`]?.profileId,

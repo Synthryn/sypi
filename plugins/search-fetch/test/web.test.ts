@@ -447,6 +447,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
       "/large",
       "/search?q=large&format=json",
     ]);
+    expect(receivedHeaders.length).toBeGreaterThan(0);
     for (const headers of receivedHeaders) {
       expect(headers["authorization"]).toBeUndefined();
       expect(headers["x-api-key"]).toBeUndefined();

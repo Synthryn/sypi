@@ -510,11 +510,13 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
       expect(results[0]?.status).toBe(expected.status);
       expect(requests[0]?.includes("selected_lookup") ?? false).toBe(expected.advertised);
       expect(requests.at(1)?.includes("known lookup result") ?? false).toBe(mode === "permit");
+      // test-lint-allow vacuous-universal: requests is empty for modes that never reach the provider (expected.requests === 0).
       expect(requests.every((body) => !body.includes(selection.apiKey))).toBe(true);
       expect(JSON.stringify([...results, ...progress, ...usage])).not.toContain(selection.apiKey);
       expect(authorizationHeaders).toEqual(
         Array.from({ length: expected.requests }, () => `Bearer ${selection.apiKey}`),
       );
+      // test-lint-allow vacuous-universal: modes that never invoke the selected tool record no authority inputs.
       for (const value of authorityInputs) {
         expect(value.execution).toEqual(selectedContext?.execution);
         expect(value.scope).toEqual(scope);

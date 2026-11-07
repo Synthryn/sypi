@@ -659,6 +659,7 @@ void test("workspace MCP preferences preserve active work without activating ser
       );
       assert.deepEqual(current.publications, []);
       assert.deepEqual(current.sends, []);
+      assert.ok(current.rpc.length > 0, "MCP settings RPC calls were observed");
       assert.ok(
         current.rpc.every((call) =>
           [

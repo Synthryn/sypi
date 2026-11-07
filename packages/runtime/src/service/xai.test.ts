@@ -337,6 +337,7 @@ it("private xAI runtime preserves selection streaming receipts and replay", asyn
     const tools = requests[0]?.body["tools"];
     expect(Array.isArray(tools)).toBe(true);
     if (!Array.isArray(tools)) throw new Error("private xAI request omitted local tools");
+    expect(tools.length).toBeGreaterThan(0);
     expect(tools.every((tool) => object(tool)["type"] === "function")).toBe(true);
     expect(tools.every((tool) => !Object.hasOwn(object(tool), "strict"))).toBe(true);
 

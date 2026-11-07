@@ -60,7 +60,10 @@ it("every official package is independently installable and absent from the core
     // No package depends on another: any subset of the families installs on its own.
     expect(manifest.dependencies).toEqual([]);
     const sources = sourceFiles(resolve("plugins", entry.id));
-    for (const other of ids.filter((id) => id !== entry.id))
+    const others = ids.filter((id) => id !== entry.id);
+    expect(others.length).toBeGreaterThan(0);
+    expect(sources.length).toBeGreaterThan(0);
+    for (const other of others)
       for (const path of sources)
         expect(readFileSync(path, "utf8"), path).not.toMatch(
           new RegExp(`plugins/${other}/|sypi-${other}\\b`, "u"),
@@ -185,6 +188,7 @@ it("one selected capability remains independently removable", async () => {
       "memory",
       "subagents",
     ]);
+    expect(rest.packages.length).toBeGreaterThan(0);
     expect(rest.packages.every(({ state }) => state === "active")).toBe(true);
     // Only the removed family's commands disappear; unrelated families keep working.
     expect(await commandNames()).toEqual(

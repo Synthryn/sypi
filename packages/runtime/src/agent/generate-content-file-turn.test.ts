@@ -534,6 +534,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
         ],
       },
     ]);
+    // test-lint-allow vacuous-universal: iterates a fixed literal list of three request ids.
     for (const [index, requestId] of [1, 2, 3].entries()) {
       const intent = providerIntents.find(
         (candidate) =>
@@ -1471,6 +1472,7 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
               },
             ],
       );
+      // test-lint-allow vacuous-universal: requests.length equals expected.requests, which is 0 for modes that never reach the provider.
       for (const [index, request] of requests.entries()) {
         const requestDeclarations = (request["tools"] as ControlObject[]).flatMap(
           (group) => group["functionDeclarations"] as ControlObject[],

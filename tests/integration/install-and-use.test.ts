@@ -40,6 +40,8 @@ it("core metadata names optional packages but ships none of their implementation
       (JSON.parse(readFileSync(`plugins/${id}/package.json`, "utf8")) as { name: string }).name,
   );
   expect(names.length).toBe(catalog.packages.length);
+  expect(names.length).toBeGreaterThan(0);
+  expect(catalog.packages.length).toBeGreaterThan(0);
   for (const name of names) expect(Object.keys(root.dependencies)).not.toContain(name);
   for (const entry of catalog.packages) {
     expect(Object.keys(entry).toSorted()).toEqual([
@@ -181,6 +183,7 @@ it("a pinned catalog package installs live without network, refuses changed byte
     expect(providerCalls).toBe(0);
 
     // Every official archive the catalog pins must be reviewable by the host, not only goal.
+    expect(readBundledPackageCatalog().packages.length).toBeGreaterThan(0);
     for (const pinned of readBundledPackageCatalog().packages) {
       const archive = resolve(".cache", "catalog", `sypi-${pinned.id}-${pinned.version}.tgz`);
       const reviewed = await plugins.reviewPlugin(archive, pinned.artifactSha256);

@@ -195,6 +195,7 @@ it("keeps both core modules on one rail until the user explicitly separates thei
   const moved = selectSidebarModules([
     { key: "core.runtime-context", visible: true, side: "right", expanded: true, position: 0 },
   ]);
+  expect(moved).toHaveLength(2);
   expect(moved.every(({ preference }) => preference.side === "right")).toBe(true);
   const split = selectSidebarModules([
     { key: "core.runtime-context", visible: true, side: "left", expanded: true, position: 0 },

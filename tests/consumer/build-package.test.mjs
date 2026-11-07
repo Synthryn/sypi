@@ -303,6 +303,7 @@ test("private pack imports the client and admits a profile from its runtime clos
     );
     const catalog = readBundledPackageCatalog();
     assert.ok(catalog.packages.some((entry) => entry.id === "goal"));
+    assert.ok(catalog.packages.length > 0, "the catalog lists bundled packages");
     for (const entry of catalog.packages) {
       assert.equal(existsSync(join(packageRoot, "plugins", entry.id)), false);
       assert.equal(existsSync(join(packageRoot, "dist/plugins", entry.id)), false);

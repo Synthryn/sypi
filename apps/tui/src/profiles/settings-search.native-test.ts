@@ -1279,6 +1279,7 @@ for (const sections of REVEAL_GROUPS) {
       // Credential and model references are read-only summaries: they are revealed, not focused.
       const readOnly = new Set(["credentialReference", "modelReference"]);
       const unlisted: string[] = [];
+      assert.ok(fields.length > 0, "the search fixture lists fields");
       for (const field of fields) {
         await click("Search profile settings");
         assert.ok(

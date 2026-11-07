@@ -522,6 +522,7 @@ it.each(["responses", "messages", "generate-content"] as const)(
         expect(requests).toHaveLength(2);
         detachApprovals();
         expect(approvals.length).toBeGreaterThan(0);
+        // test-lint-allow vacuous-universal: approvals.length is asserted to be positive above.
         for (const approval of await Promise.all(approvals))
           expect(approval).toMatchObject({ decision: "allow-once" });
         await close(client, application);

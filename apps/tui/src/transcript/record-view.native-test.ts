@@ -65,6 +65,7 @@ for (const columns of [80, 120]) {
     try {
       assert.equal(renderer.native.acknowledgement.accepted, true);
       const frame = renderer.screen.captureText();
+      assert.ok(frame.split("\n").length > 1, "the view rendered rows");
       for (const line of frame.split("\n"))
         assert.ok(line.length <= columns, `line wider than ${columns}: ${line}`);
 

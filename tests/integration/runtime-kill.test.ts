@@ -222,6 +222,7 @@ it.each(["admission", "approval", "result"])(
         const recovered = createRemoteProfilePeer(await connect(restarted));
         const snapshot = await recovered.openWorkspace();
         assert.deepEqual(snapshot.runtime.projection.identity, opened.runtime.projection.identity);
+        assert.ok(earlier.runtime.transcript.length > 0);
         for (const entry of earlier.runtime.transcript)
           assert.ok(
             snapshot.runtime.transcript.some(

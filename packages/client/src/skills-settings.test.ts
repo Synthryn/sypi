@@ -400,6 +400,7 @@ test("profile Skills RPC reports missing sources and conflicts without publishin
       "Keep draft instructions",
     );
   }
+  assert.ok(f.requests.length > 0, "follow requests were sent");
   assert.ok(f.requests.every((request) => request.method === "client.profile.skills.follow"));
   f.respond({ ...profileView(), result: { status: "conflict", changedProfileIds: "source-a" } });
   await assert.rejects(

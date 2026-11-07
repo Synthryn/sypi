@@ -317,6 +317,7 @@ it("installed language tools require separate consent, propose managed edits, an
     expect(Array.isArray(proposals)).toBe(true);
     expect(proposals.length).toBeGreaterThan(0);
     let transformed = text;
+    // test-lint-allow vacuous-universal: proposals.length is asserted to be positive above.
     for (const edit of proposals.toSorted((a, b) => b.start - a.start)) {
       expect(edit.file).toBe(join(workspace, "main.ts"));
       expect(Number.isInteger(edit.start) && edit.start >= 0).toBe(true);

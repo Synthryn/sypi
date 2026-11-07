@@ -55,6 +55,7 @@ void test(
         assert.equal(attempt.turn.responses.length, 2);
         assert.equal(attempt.usage.length, 2);
         assert.equal(attempt.privateBytesAfter, fixture.before);
+        assert.ok(attempt.usageObservations.length > 0, "usage observations were recorded");
         for (const observation of attempt.usageObservations) {
           assert.deepEqual(observation.scope, attempt.receipt.scope);
           const effect = attempt.receipt.effects.find(
@@ -63,10 +64,13 @@ void test(
           assert.ok(effect);
           assert.equal(effect.resultSequence, observation.resultSequence);
         }
+        assert.ok(attempt.receipt.effects.length > 0, "receipt effects were recorded");
         assert.ok(attempt.receipt.effects.every((effect) => effect.outcome !== null));
         assert.ok(BigInt(attempt.loopNs) > 0n);
       }
+      assert.equal(report.attempts[0].usage.length, 2);
       assert.ok(report.attempts[0].usage.every((usage) => usage.inputTokens === null));
+      assert.equal(report.attempts[1].usage.length, 2);
       assert.ok(report.attempts[1].usage.every((usage) => usage.inputTokens === 11));
     } catch (error) {
       failures.push(error);

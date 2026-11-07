@@ -399,6 +399,7 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
       ]);
       await current.update(replacement);
       const before = current.text();
+      assert.equal(stale.length, 4, "all four transcript actions were retained");
       for (const [id, action] of stale) {
         assert.equal(current.registry.getHandler(id), undefined);
         await dispatchRefused(action, () => current.text());
@@ -422,6 +423,7 @@ void test("workspace refreshes transcript actions and refuses stale profile hist
     current.workspace.session.setConnection("connected");
     await current.idle();
     const before = current.text();
+    assert.equal(stale.length, 4, "all four transcript actions were retained");
     for (const [id, action] of stale) {
       assert.equal(current.registry.getHandler(id), undefined);
       await dispatchRefused(action, () => current.text());

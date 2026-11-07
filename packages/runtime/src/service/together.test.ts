@@ -283,6 +283,7 @@ it("together service preserves selected identity and bounded tool output", async
       `Bearer ${apiKey}`,
     ]);
     expect(requests.map(({ body }) => body["model"])).toEqual([selectedModel, selectedModel]);
+    expect(requests).toHaveLength(2);
     expect(requests.every(({ body }) => !Object.hasOwn(body, "stream_options"))).toBe(true);
     expect(requests.every(({ body }) => !JSON.stringify(body).includes(apiKey))).toBe(true);
     expect(readFileSync(file, "utf8")).toBe(initialText);

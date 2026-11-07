@@ -2166,7 +2166,9 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
       const top = ["Search", "Session", "Profiles"].map(boundsFor);
       const footer = ["Stop"].map(boundsFor);
       const controls = [...top, ...footer];
+      assert.equal(controls.length, 4, "every control is measured");
       for (let index = 0; index < controls.length; index++) {
+        // test-lint-allow vacuous-universal: the last control has no later controls to pair with; controls.length is asserted above.
         for (const other of controls.slice(index + 1)) {
           const current = controls[index];
           assert.ok(current && other);
@@ -2187,6 +2189,7 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
         1,
         "top bar buttons share a row",
       );
+      assert.equal(buttons.length, 2, "top bar has both buttons");
       assert.ok(
         buttons.every(
           (bounds) => bounds.row >= search.row && bounds.row < search.row + search.height,

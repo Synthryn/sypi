@@ -624,6 +624,7 @@ void test(
     const workspaces: ReturnType<typeof createClientWorkspace>[] = [];
     const detach: (() => void)[] = [];
     try {
+      // test-lint-allow vacuous-universal: iterates a fixed two-mode literal.
       for (const [index, mode] of (["full", "minimal"] as const).entries()) {
         const connection = await connectPrivateLocalService({
           socketPath: application.socketPath,
@@ -683,6 +684,8 @@ void test(
       await entered;
       await submit(0, "From first");
       await submit(1, "From second");
+      assert.equal(views.length, 2, "both clients rendered");
+      // test-lint-allow vacuous-universal: views.length is asserted to be 2 above.
       for (const [index, view] of views.entries()) {
         const workspace = workspaces[index];
         assert.ok(workspace);
@@ -705,6 +708,7 @@ void test(
       assert.ok(
         (await second.user.clickTarget(second.screen.getByRole("button", { name: "Remove 2" }))).ok,
       );
+      // test-lint-allow vacuous-universal: views.length is asserted to be 2 above.
       for (const [index, view] of views.entries()) {
         const workspace = workspaces[index];
         assert.ok(workspace);
@@ -721,6 +725,7 @@ void test(
       }
     } finally {
       for (const unsubscribe of detach) unsubscribe();
+      // test-lint-allow vacuous-universal: cleanup in finally; views is legitimately empty when setup failed early.
       for (const view of views) assert.ok(view.dispose().ok);
       for (const workspace of workspaces) workspace.dispose();
       for (const client of clients) await client.close();

@@ -596,6 +596,7 @@ it("built-in contributor identities preserve old observations and reject custom 
         requests: [{ effectId: "current", intentSequence: "2", status: "available", contributors }],
       }),
     ).toBeDefined();
+    expect(readdirSync(directory).length).toBeGreaterThan(0);
     for (const file of readdirSync(directory)) {
       const bytes = readFileSync(join(directory, file), "utf8");
       expect(bytes).not.toContain("synthetic-secret");
@@ -926,6 +927,7 @@ it("selected private profile instruction captures preserve immutable redacted ob
     store = openContributorReceiptStore({ stateDirectory, workspaceDirectory });
     expect(store.read(old)).toEqual({ status: "available", contributors: old.contributors });
     expect(store.read(current)).toEqual({ status: "available", contributors });
+    expect(readdirSync(directory).length).toBeGreaterThan(0);
     for (const file of readdirSync(directory)) {
       const bytes = readFileSync(join(directory, file), "utf8");
       for (const secret of [

@@ -92,6 +92,7 @@ it("indexes bounded metadata from the declaring origin and round-trips through t
   });
   expect(parseHostedIndex(JSON.parse(JSON.stringify(index)))).toEqual(index);
   // No account, cookie or credential material in any crawler request.
+  expect(network.requests.length).toBeGreaterThan(0);
   for (const request of network.requests)
     expect(Object.keys(request.headers).toSorted()).toEqual([
       "accept",
@@ -126,6 +127,7 @@ it("rejects a manifest claiming an origin that did not serve it (owner spoofing)
     },
   });
   expect(stolen.report.rejected.map((item) => item.reason)).toEqual(["manifest-outside-origin"]);
+  expect(network.requests.length).toBeGreaterThan(0);
   expect(network.requests.every((request) => request.url.host === "forge.example")).toBe(true);
 });
 

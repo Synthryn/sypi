@@ -112,6 +112,8 @@ it("instruction preview uses actual permitted sources without admitting work", a
     );
     expect(otherPreview["instructions"]).not.toBe(ready["instructions"]);
     expect(result(await rpc(user, "client.runtime.open", {}))["frame"]).toBe(before);
+    expect(clients.length).toBeGreaterThan(0);
+    // test-lint-allow vacuous-universal: clients.length is asserted to be positive above; slice(1, 3) skips the first client.
     for (const client of clients.slice(1, 3))
       expect(await rpc(client, "client.profile.instructions.preview", { profileId })).toMatchObject(
         { error: { code: -32001 } },

@@ -16,6 +16,7 @@ test("bundled catalog pins the exact shipped source manifests without approving 
     catalog.packages.map((entry) => entry.id).toSorted(),
     readdirSync(new URL("../../../../plugins/", import.meta.url)).toSorted(),
   );
+  assert.ok(catalog.packages.length > 0, "the catalog lists bundled packages");
   for (const entry of catalog.packages) {
     const manifest = JSON.parse(
       readFileSync(

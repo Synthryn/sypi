@@ -23,6 +23,7 @@ it("validates history response identity, cursor, bounds and correlation", async 
     method: "client.session.history.page",
     params: { ...identity, profileId: "profile", cursor: "current", limit: 2 },
   });
+  // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid pages.
   for (const invalid of [
     ...["runtimeId", "historyId", "sessionId"].map((key) => ({
       ...page,

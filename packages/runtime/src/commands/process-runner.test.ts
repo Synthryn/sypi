@@ -771,6 +771,7 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
         });
         controller.abort();
         controller.abort();
+        // test-lint-allow vacuous-universal: the awaited array always holds the two session.stop() outcomes.
         for (const outcome of await Promise.all([...stopping, session.stop(), session.stop()]))
           expect(outcome).toBe(result);
         expect(await session.completed).toBe(result);

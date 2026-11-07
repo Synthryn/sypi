@@ -540,6 +540,7 @@ it.each([
         omitted: true,
       };
       expect(checkpointEvidence).toEqual(compact ? expectedCheckpoint : undefined);
+      expect(invokes.mock.calls.length).toBeGreaterThan(0);
       for (const call of invokes.mock.calls) expect(JSON.stringify(call)).not.toContain(credential);
       expect(invokes.mock.calls.some((call) => call[2].id === "normalize-prepare")).toBe(adapter);
       expect(invokes.mock.calls.some((call) => call[2].id === "normalize-complete")).toBe(adapter);

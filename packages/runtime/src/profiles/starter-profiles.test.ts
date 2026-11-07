@@ -47,6 +47,7 @@ it("starter profile documents import as independent authority-free copies", asyn
     const initialProfileId = initial.runtime.profile.id;
     const imported: Array<{ id: string; instructions: string }> = [];
 
+    expect(sources.length).toBeGreaterThan(0);
     for (const source of sources) {
       const idsBeforePreview = peer.listProfiles().map(({ id }) => id);
       const preview = await peer.previewProfileImport(source.document);
@@ -95,6 +96,7 @@ it("starter profile documents import as independent authority-free copies", asyn
     expect((await peer.loadDraft(edited.id)).sections.instructions.values["text"]).toBe(
       "A local edit for this copy only.",
     );
+    expect(siblings.length).toBeGreaterThan(0);
     for (const sibling of siblings)
       expect((await peer.loadDraft(sibling.id)).sections.instructions.values["text"]).toBe(
         sibling.instructions,
@@ -139,7 +141,9 @@ it("starter review distinguishes requested permissions from confirmed local gran
       expect((await peer.listProfileGrants(profileId)).grants).toEqual([]);
       const confirmed = await peer.confirmStarter(offer);
       expect(confirmed.grants.length).toBe(offer.selectors.length);
+      // test-lint-allow vacuous-universal: a starter without selectors confirms no grants (offer.selectors.length is asserted above).
       expect(confirmed.grants.every((grant) => grant.source === "starter")).toBe(true);
+      // test-lint-allow vacuous-universal: a starter without selectors confirms no grants (offer.selectors.length is asserted above).
       for (const grant of confirmed.grants) {
         const displayed = await peer.listProfileGrants(profileId);
         const revoked = await peer.revokeProfileGrant(displayed, grant);

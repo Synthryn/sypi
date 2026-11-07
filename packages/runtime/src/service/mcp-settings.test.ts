@@ -227,6 +227,9 @@ it("trusted MCP settings and credentials preserve authority persistence and expl
       remote.closeAllConnections();
       await new Promise<void>((resolve) => remote.close(() => resolve()));
     }
+    expect(
+      readdirSync(options.stateDirectory, { recursive: true, encoding: "utf8" }).length,
+    ).toBeGreaterThan(0);
     for (const path of readdirSync(options.stateDirectory, { recursive: true, encoding: "utf8" })) {
       const file = join(options.stateDirectory, path);
       if (!statSync(file).isFile() || file.endsWith(join("mcp", "auth", "auth.json"))) continue;

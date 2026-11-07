@@ -149,6 +149,7 @@ describe("cloud credentials through the provider transport", () => {
       "Bearer cloud-token-1",
       "Bearer cloud-token-2",
     ]);
+    expect(box.seen.length).toBeGreaterThan(0);
     expect(box.seen.every((entry) => !entry.headers.has("x-goog-api-key"))).toBe(true);
   });
 

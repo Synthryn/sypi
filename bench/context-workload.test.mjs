@@ -320,6 +320,7 @@ for (const [name, fixture] of [
         }
         report.samples.push(await sample(index, root, temporary, fixture));
       }
+      assert.ok(report.samples.length > 0, "samples were collected");
       for (const entry of report.samples) {
         assert.deepEqual(entry.failures, [], `sample ${entry.index} parent failures`);
         const measured = entry.report;
@@ -333,6 +334,8 @@ for (const [name, fixture] of [
         assert.deepEqual(measured.events, expectedEvents(fixture));
         assert.equal(measured.priorTurns.length, fixture.prior ? 3 : 0);
         assert.equal(measured.requests.length, fixture.prior ? 5 : 2);
+        assert.ok(measured.requests.length > 0, "requests were captured");
+        // test-lint-allow vacuous-universal: requests.length is asserted to be positive above.
         for (const [requestIndex, request] of measured.requests.entries()) {
           assert.equal(request.utf8Bytes, Buffer.byteLength(request.raw, "utf8"));
           assert.equal(request.sha256, hash(request.raw));

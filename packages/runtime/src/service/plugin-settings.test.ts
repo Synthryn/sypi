@@ -66,6 +66,7 @@ it("trusted package settings preserve guarded drafts profile isolation and saved
         credentialPath: application.credentialPaths[principal],
       });
       connections.push(connection);
+      // test-lint-allow vacuous-universal: iterates a fixed literal list of two methods.
       for (const [index, method] of [
         "client.profile.pluginSettings.get",
         "client.profile.pluginSettings.set",

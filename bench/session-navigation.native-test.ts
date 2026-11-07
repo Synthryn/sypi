@@ -154,6 +154,7 @@ void test("user navigates three hundred saved sessions through native Library pa
       const last = current.at(-1);
       assert.ok(first !== undefined && last !== undefined);
       const earlier = new Set(pages.slice(0, -1).flat());
+      assert.ok(current.length > 0, `page ${index} lists sessions`);
       assert.ok(
         current.every((sessionId) => !earlier.has(sessionId)),
         `page ${index} makes progress`,

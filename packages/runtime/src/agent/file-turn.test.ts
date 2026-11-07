@@ -1389,6 +1389,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
         "__sypi_file_loop_provider_round_3__",
       ].toSorted((left, right) => left.localeCompare(right)),
     );
+    // test-lint-allow vacuous-universal: roundIds is a fixed literal list.
     for (const [index, roundId] of roundIds.entries()) {
       const intent = capturedProviderIntents.find((candidate) => candidate.effectId === roundId);
       expect(intent?.operation).toMatchObject({
@@ -2965,6 +2966,7 @@ it("Meta Responses replays encrypted tool history without widening file authorit
       "Bearer synthetic-meta-file-key",
       "Bearer synthetic-meta-file-key",
     ]);
+    expect(requests).toHaveLength(2);
     expect(requests.every(({ init }) => init?.redirect === "manual")).toBe(true);
     expect(requests.map(({ body }) => [body["store"], body["include"], body["reasoning"]])).toEqual(
       [

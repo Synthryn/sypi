@@ -733,6 +733,7 @@ it("modern HTTP refuses invalid annotations before send while legacy ignores the
       headers: { "content-type": "application/json" },
     });
   };
+  // test-lint-allow vacuous-universal: invalidSchemas is a fixed literal list.
   for (const inputSchema of invalidSchemas) {
     expect(() => modernTransport(fetch, { tools: [{ name: "query", inputSchema }] })).toThrow(
       /Invalid x-mcp-header annotation.*query/,

@@ -489,6 +489,7 @@ it("reopened profile writers never reuse revisions accepted by a stale draft", (
       workspaceDirectory,
     });
     editAppearance(staleLegacy, "stale-legacy", "legacy-4", "stale");
+    // test-lint-allow vacuous-universal: iterates a fixed two-theme literal.
     for (const [index, theme] of ["reopen-one", "reopen-two"].entries()) {
       const writer = openPrivateProfileCatalog({
         ...input(),

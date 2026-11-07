@@ -356,7 +356,12 @@ void test("user inspects declared installation impact without authorizing effect
     );
     assertMetadataDigest(firstText, first.metadataIdentity.digest);
     assertOwnerDigests(firstText);
+    assert.ok(
+      files.some((item) => item.dependencies.length > 0),
+      "some plugin declares dependencies",
+    );
     for (const item of files) {
+      // test-lint-allow vacuous-universal: the shared plugin declares no dependencies; at least one declaring plugin is asserted above.
       for (const dependency of item.dependencies) {
         assert.ok(
           firstText.exact

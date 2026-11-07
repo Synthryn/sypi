@@ -88,8 +88,10 @@ const TOKENS = {
 } as const;
 
 void test("the four reference themes carry the specified tokens", () => {
+  assert.equal(Object.entries(TOKENS).length, 4, "four reference themes");
   for (const [id, expected] of Object.entries(TOKENS)) {
     const theme = sypiTheme(id as keyof typeof TOKENS);
+    assert.ok(Object.entries(expected).length > 0, `${id} defines tokens`);
     for (const [name, hex] of Object.entries(expected)) {
       assert.equal(theme.tokens[name], `truecolor:${hex}`, `${id} ${name}`);
     }
@@ -121,6 +123,7 @@ void test("contrast and density variants change tokens and aliases only for thei
 });
 
 void test("every spec utility alias compiles under every theme variant", () => {
+  assert.equal(Object.keys(TOKENS).length, 4, "four reference themes");
   for (const id of Object.keys(TOKENS) as (keyof typeof TOKENS)[]) {
     for (const variant of [{}, { contrast: "high" as const, density: "compact" as const }]) {
       const provider = createThemeProvider(sypiTheme(id, variant));

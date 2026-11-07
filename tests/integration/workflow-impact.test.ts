@@ -430,6 +430,7 @@ it("installed workflow hooks compose in user order and last replacement wins", a
       expect(run.toolCalls).toBe(1);
       expect(run.handlers.filter((id) => id === "reduce")).toHaveLength(1);
       expect(run.handlers).not.toContain("tag-disabled");
+      expect(run.requests.length).toBeGreaterThan(0);
       for (const request of run.requests) {
         const text = JSON.stringify(request["system"]);
         expect(text.indexOf(`[tag-${ids[0]}]`)).toBeGreaterThanOrEqual(0);

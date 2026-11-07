@@ -84,6 +84,7 @@ test("reopen retains child links without resuming queued or running children", a
       ["terminal", "interrupted", "quiescent"],
       ["terminal", "unknown", "unknown"],
     ]);
+    expect(children.length).toBeGreaterThan(0);
     expect(children.every((child) => child.parent.execution.runId === "parent-run")).toBe(true);
     expect(
       (

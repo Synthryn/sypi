@@ -377,6 +377,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
       "large-a",
       "large-b",
     ]);
+    expect(large.value.records.length).toBeGreaterThan(0);
     expect(
       large.value.records.every((record: { text: string }) => record.text === "x".repeat(6000)),
     ).toBe(true);

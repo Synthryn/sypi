@@ -75,6 +75,7 @@ test("saved request catalog refuses foreign duplicate or malformed metadata with
   const valid = savedSessionRequests(identity, "profile", "client", discovery, [view]);
   const first = valid.requests[0];
   assert.ok(first);
+  // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid projections.
   for (const invalid of [
     { ...valid, identity: null },
     { ...valid, identity: { ...identity, extra: true } },

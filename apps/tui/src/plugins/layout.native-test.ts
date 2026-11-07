@@ -122,7 +122,7 @@ void test("host frame owns provenance while spoofed plugin controls remain inert
         span.startColumn >= bounds.column &&
         span.startColumn < bounds.column + bounds.width,
     );
-    assert.ok(spans.length, JSON.stringify(bounds) + "\n" + renderer.screen.captureText());
+    assert.ok(spans.length > 0, JSON.stringify(bounds) + "\n" + renderer.screen.captureText());
     for (const span of spans)
       assert.equal(
         renderer.frame.styles

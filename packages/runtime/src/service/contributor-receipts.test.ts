@@ -472,6 +472,7 @@ it("trusted contributor readback identifies only included private profile instru
         expect(request.contributors.map((entry) => entry.ordinal)).toEqual(
           request.contributors.map((_entry, index) => index),
         );
+        expect(request.contributors.length).toBeGreaterThan(0);
         for (const entry of request.contributors) {
           const expectedSource = ["user-message", "assistant-message", "tool-result"].includes(
             entry.redacted.kind,
@@ -531,6 +532,8 @@ it("trusted contributor readback identifies only included private profile instru
       expect(
         second.contributors.filter((entry) => entry.redacted.kind === "assistant-message"),
       ).toHaveLength(1);
+      expect(bodies.length).toBeGreaterThan(0);
+      // test-lint-allow vacuous-universal: bodies.length is asserted to be positive above.
       for (const [index, body] of bodies.entries()) {
         const encoded = JSON.stringify(body);
         expect(encoded).toContain("synthetic-secret-profile");
@@ -597,6 +600,7 @@ it("trusted contributor readback identifies only included private profile instru
         expect(definitionBytes).not.toContain('"name":"command"');
         expect(definitionBytes).toContain('"name":"read"');
       }
+      expect(readdirSync(join(stateDirectory, "contributor-receipts")).length).toBeGreaterThan(0);
       for (const file of readdirSync(join(stateDirectory, "contributor-receipts"))) {
         const bytes = readFileSync(join(stateDirectory, "contributor-receipts", file), "utf8");
         expect(bytes).not.toContain("synthetic-private-key");
@@ -705,6 +709,7 @@ it("trusted contributor readback identifies only included private profile instru
       }
       expect(importedProfileIds).toHaveLength(providerKind === "messages" ? 1 : 0);
       expect(generatedProfiles).toHaveLength(providerKind === "messages" ? 3 : 0);
+      // test-lint-allow vacuous-universal: importedProfileIds.length is asserted above and is 0 for non-messages providers.
       for (const importedId of importedProfileIds) {
         result(
           await rpc(control, "client.profile.authReferences.select", {
@@ -717,6 +722,7 @@ it("trusted contributor readback identifies only included private profile instru
           result(await rpc(control, "client.profile.save", { profileId: importedId }))["result"],
         ).toMatchObject({ status: "saved" });
       }
+      // test-lint-allow vacuous-universal: generatedProfiles.length is asserted above and is 0 for non-messages providers.
       for (const generated of generatedProfiles) {
         const id = object(generated["profile"])["id"];
         if (typeof id !== "string") throw new Error("missing generated profile");
@@ -733,6 +739,7 @@ it("trusted contributor readback identifies only included private profile instru
           .flatMap((request) => request.contributors)
           .filter((entry) => entry.redacted.kind === "profile-instructions");
         expect(instructions).toHaveLength(copiedOrImportedProfileIds.has(id) ? 1 : 0);
+        // test-lint-allow vacuous-universal: instructions.length is asserted above and is 0 for profiles without copied instructions.
         for (const instruction of instructions) {
           expect(instruction.sourceId).toMatch(
             /^profile-instructions-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,

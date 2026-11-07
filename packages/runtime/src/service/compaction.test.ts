@@ -900,6 +900,7 @@ for (const family of [
       ).toHaveLength(0);
       const plan = (await f.peer.getContextState(f.profileId))?.offer?.plan;
       if (!plan) throw new Error("Missing compaction provenance");
+      expect(plan.sourceSequences.length).toBeGreaterThan(0);
       for (const sequence of plan.sourceSequences)
         expect(
           contributors.some(

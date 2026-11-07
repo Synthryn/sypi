@@ -224,10 +224,12 @@ it("two clients resolve one exact approval and cannot grant for another profile"
         (item) => item.selector.family === "command" && item.selector.mode === "positions",
       ),
     ).toBe(true);
+    const nonExactCommandOffers = displayed.offers.filter(
+      (item) => item.selector.family === "command" && item.selector.mode !== "exact",
+    );
+    expect(nonExactCommandOffers.length).toBeGreaterThan(0);
     expect(
-      displayed.offers
-        .filter((item) => item.selector.family === "command" && item.selector.mode !== "exact")
-        .every((item) => item.scope.kind === "workspace" && item.highRisk),
+      nonExactCommandOffers.every((item) => item.scope.kind === "workspace" && item.highRisk),
     ).toBe(true);
     const exactAll = displayed.offers.find((item) => item.scope.kind === "all-workspaces");
     if (!exactAll) throw new Error("expected all-workspaces exact offer");
@@ -315,6 +317,7 @@ it("starter setup requires exact confirmation and creates only workspace starter
             : [];
       expect(result.grants.map((grant) => grant.selector)).toEqual(expectedSelectors);
       expect((await service.read(starter)).grants).toEqual(result.grants);
+      // test-lint-allow vacuous-universal: result.grants matches expectedSelectors, which is empty for starters without selectors.
       for (const grant of result.grants) {
         expect(grant.source).toBe("starter");
         expect(grant.scope).toEqual({ kind: "workspace", workspaceId: "workspace" });

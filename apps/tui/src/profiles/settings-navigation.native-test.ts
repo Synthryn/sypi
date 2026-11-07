@@ -653,6 +653,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       owner = "runtime-b/history-b/session-b/execution-2/connected";
       const beforeReplacement: number = mcpReads;
       const opensBeforeReplacement: number = opens;
+      assert.equal(retainedNavigation.length, 3, "all retained navigation actions were observed");
       for (const entry of retainedNavigation) {
         const result = dispatchRefused(
           () => entry.action(entry.input),
@@ -673,6 +674,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       editor.source.invalidate();
       await renderer.user.idle();
       await click("MCP preferences");
+      assert.equal(retainedNavigation.length, 3, "all retained navigation actions were observed");
       for (const entry of retainedNavigation) {
         await dispatchRefused(
           () => entry.action(entry.input),
@@ -691,6 +693,7 @@ void test("profile settings navigation preserves drafts across model and MCP pre
       assert.equal(mcpReads, beforeReplacement);
       await press("Back to settings");
       assertInvoker("MCP preferences");
+      // test-lint-allow vacuous-universal: filters the three retained entries (length asserted above) to the two non-back ones.
       for (const retainedEntry of retainedNavigation.filter(
         (entry) => entry.key !== "profile.settings.back",
       )) {

@@ -37,6 +37,7 @@ it("discovers fixed source shapes and previews only the selected independent cop
     }
     const candidates = await discoverImportCandidates(roots);
     expect(candidates).toHaveLength(fixtures.length);
+    expect(fixtures.length).toBeGreaterThan(0);
     for (const fixture of fixtures) {
       const path = join(roots[fixture.scope], fixture.path);
       const candidate = candidates.find((item) => item.path === path);

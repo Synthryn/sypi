@@ -79,12 +79,16 @@ it("source SDK codecs preserve the shared control corpus framing", () => {
       "utf8",
     ),
   ) as Control[];
-  for (const control of controls.filter((item) => item.accepted)) {
+  const accepted = controls.filter((item) => item.accepted);
+  const rejected = controls.filter((item) => !item.accepted);
+  expect(accepted.length).toBeGreaterThan(0);
+  expect(rejected.length).toBeGreaterThan(0);
+  for (const control of accepted) {
     const result = check(control);
     expect(result.decoded, control.name).toEqual(result.expected);
     expect(result.roundtrip, control.name).toEqual(result.decoded);
   }
-  for (const control of controls.filter((item) => !item.accepted)) {
+  for (const control of rejected) {
     expect(() => check(control), control.name).toThrow(Error);
   }
 });

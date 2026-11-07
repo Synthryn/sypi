@@ -696,6 +696,7 @@ it("application publishes captured session lifecycle and scoped run message and 
     ]);
     const origin = operationCaptures[0]?.origin;
     expect(origin?.submissionId).toBe("observed-submission");
+    expect(operationCaptures.length).toBeGreaterThan(0);
     expect(
       operationCaptures.every(
         ({ origin: value }) => JSON.stringify(value) === JSON.stringify(origin),
@@ -832,6 +833,8 @@ it.each([false, true])(
       expect(new Set(openings.map(({ event }) => JSON.stringify(event.context))).size).toBe(
         openings.length,
       );
+      expect(openings.length).toBeGreaterThan(0);
+      // test-lint-allow vacuous-universal: openings.length is asserted to be positive above.
       for (const [index, opening] of openings.entries()) {
         expect(opening.origin).toEqual({
           profileId: openedProfiles[index],
@@ -858,6 +861,7 @@ it.each([false, true])(
           "session.detached",
           "session.closed",
         ]);
+        // test-lint-allow vacuous-universal: lifecycle event names equal the fixed list asserted above.
         for (const captured of lifecycle) {
           expect(captured.origin).toEqual(opening.origin);
           expect(captured.event.context).toEqual(opening.event.context);

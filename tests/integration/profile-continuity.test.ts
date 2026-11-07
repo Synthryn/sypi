@@ -157,10 +157,12 @@ it("keeps old work on its recorded profile and admits the next selection while i
     });
     const restoredSource = await peer.loadDraft(sourceId);
     // Discard starts a fresh draft lifetime; only its ephemeral revision changes.
+    assert.ok(Object.entries(savedSource.sections).length > 0, "the saved source has sections");
     for (const [name, section] of Object.entries(savedSource.sections)) {
       const current = restoredSource.sections[name as keyof typeof restoredSource.sections];
       assert.deepEqual(current.values, section.values);
       assert.deepEqual(Object.keys(current.provenance), Object.keys(section.provenance));
+      // test-lint-allow vacuous-universal: a section may carry no provenance entries.
       for (const [path, origin] of Object.entries(section.provenance)) {
         const actual = current.provenance[path];
         assert.ok(actual);

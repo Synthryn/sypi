@@ -2279,6 +2279,7 @@ it("cerebras tool turns retain provider reasoning provenance", async () => {
     if (!Array.isArray(serializedTools) || serializedTools.length === 0) {
       throw new Error("Cerebras request omitted its production tool schemas");
     }
+    // test-lint-allow vacuous-universal: serializedTools is non-empty: the guard above throws otherwise.
     for (const rawTool of serializedTools) {
       if (!isObject(rawTool) || !isObject(rawTool["function"])) {
         throw new Error("Cerebras request contained a malformed production tool");
@@ -2534,6 +2535,7 @@ it("groq tool turns retain model and reasoning provenance", async () => {
     }
     const toolNames: string[] = [];
     let editRevisionSchema: ControlObject | undefined;
+    // test-lint-allow vacuous-universal: tools is non-empty: the guard above throws otherwise.
     for (const rawTool of tools) {
       if (!isObject(rawTool) || !isObject(rawTool["function"])) {
         throw new Error("Groq request contained a malformed production tool");
@@ -3665,6 +3667,7 @@ it("together tool turns preserve permissions and history", async () => {
       togetherSelection.model,
       togetherSelection.model,
     ]);
+    expect(requestBodies).toHaveLength(2);
     expect(requestBodies.every((body) => !Object.hasOwn(body, "stream_options"))).toBe(true);
     expect(editApprovals).toBe(0);
     expect(readFileSync(file, "utf8")).toBe(before);
@@ -3891,6 +3894,7 @@ it("mistral tool turns preserve permissions and history", async () => {
       mistralSelection.model,
       mistralSelection.model,
     ]);
+    expect(requestBodies).toHaveLength(2);
     expect(requestBodies.every((body) => !Object.hasOwn(body, "stream_options"))).toBe(true);
     expect(editApprovals).toBe(0);
     expect(readFileSync(file, "utf8")).toBe(before);
@@ -4107,6 +4111,7 @@ it("NVIDIA hosted file work preserves authority and native pairing", async () =>
       "https://integrate.api.nvidia.com/v1/chat/completions",
       "https://integrate.api.nvidia.com/v1/chat/completions",
     ]);
+    expect(requests).toHaveLength(2);
     expect(requests.every(({ body }) => body["model"] === nvidiaSelection.model)).toBe(true);
     expect(requests.every(({ body }) => !Object.hasOwn(body, "stream_options"))).toBe(true);
     expect(
@@ -4368,6 +4373,7 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
       ],
     });
     expect(requestCount).toBe(2);
+    expect(requests).toHaveLength(2);
     expect(requests.every(({ url }) => url === "https://api.moonshot.ai/v1/chat/completions")).toBe(
       true,
     );

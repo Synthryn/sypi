@@ -123,6 +123,7 @@ describe("release bundle (dry run)", () => {
   });
 
   it("every bundled catalog package is lifecycle-script free in its source package.json", () => {
+    expect(readBundledPackageCatalog().packages.length).toBeGreaterThan(0);
     for (const entry of readBundledPackageCatalog().packages) {
       const metadata = JSON.parse(
         readFileSync(

@@ -213,6 +213,7 @@ it("private admission metadata remains scoped and cannot authorize work", async 
       const result = await rpc(await connect(principal), { submissionId: "known" });
       expect(result.kind === "response" && "error" in result && result.error.code).toBe(-32001);
     }
+    // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid parameters.
     for (const params of [
       {},
       { submissionId: "" },

@@ -255,6 +255,7 @@ it("private local service rejects oversized socket paths without startup effects
     expect(socketInfo.isSocket()).toBe(true);
     expect(socketInfo.uid).toBe(realUid);
     expect(socketInfo.mode & 0o077).toBe(0);
+    expect(credentialPaths.length).toBeGreaterThan(0);
     for (const path of credentialPaths) {
       const credentialInfo = statSync(path);
       expect(credentialInfo.isFile()).toBe(true);
@@ -691,6 +692,7 @@ it("authenticated disconnect is reported before dispatch settlement", async () =
     });
     overflowClient.write(Buffer.alloc(MAX_CONTROL_FRAME_BYTES + 1, 0x0a));
     await overflowSocketClosed;
+    // test-lint-allow vacuous-universal: no write error is a valid outcome; EPIPE is the only tolerated one.
     expect(overflowWriteErrors.every((code) => code === "EPIPE")).toBe(true);
     const overflowConnection = await overflowDisconnected;
     expect(overflowConnection.principal).toBe("user");
@@ -1075,6 +1077,7 @@ it.each(["permissions", "symlink", "bind-before-listen"] as const)(
         workspaceDirectory,
         dispatch: dispatchSocketPathControl,
       });
+      // test-lint-allow vacuous-universal: paths is a fixed three-token literal.
       for (const [index, path] of paths.entries())
         expect(readFileSync(path)).not.toEqual(before[index]);
       const client = await connectPrivateLocalService({

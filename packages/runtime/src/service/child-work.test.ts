@@ -388,6 +388,7 @@ it.each(["parallel", "limits", "depth"] as const)(
       const queue = await f.rpc("client.queue.snapshot");
       const children = queue["children"] as ControlObject[];
       expect(children).toHaveLength(mode === "limits" ? 3 : 2);
+      expect(children.length).toBeGreaterThan(0);
       expect(
         children.every((child) => child["outcome"] === "completed"),
         JSON.stringify({ children, messages: f.requests.map((request) => request["messages"]) }),

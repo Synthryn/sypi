@@ -50,6 +50,8 @@ test(
       const controls = JSON.parse(await readFile(corpus, "utf8"));
       const responses = JSON.parse(checked.stdout);
       assert.equal(responses.length, controls.length);
+      assert.ok(controls.length > 0, "the corpus has controls");
+      // test-lint-allow vacuous-universal: controls.length is asserted to be positive above.
       for (const [index, control] of controls.entries()) {
         const result = responses[index];
         assert.equal(result.name, control.name);

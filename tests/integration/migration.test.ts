@@ -262,6 +262,7 @@ it("an independent import supports a provider-backed coding task while subscript
     assert.equal(new Set(requestUrls).size, 1);
     assert.equal(existsSync(hookSentinel), false, "imported hook never ran");
     assert.equal(existsSync(serverSentinel), false, "imported MCP server never launched");
+    assert.ok(Object.entries(sourceHashes).length > 0, "source hashes were captured");
     for (const [path, hash] of Object.entries(sourceHashes)) {
       assert.equal(sha256(readFileSync(path, "utf8")), hash, `${path} changed`);
     }

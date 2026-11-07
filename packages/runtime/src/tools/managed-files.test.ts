@@ -484,6 +484,7 @@ it("managed read ranges preserve whole-read and edit authority", async () => {
         range: { offset: prefix.length, length: 20 },
       }),
     ).resolves.toMatchObject({ requestedBytes: 20, bytesRead: window.length, eof: true });
+    // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid ranges.
     for (const [index, invalid] of [
       { offset: -1, length: 1 },
       { offset: 0, length: 0 },

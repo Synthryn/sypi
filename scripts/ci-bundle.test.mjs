@@ -140,6 +140,7 @@ test("Forgejo retains bounded Linux checks and GitHub has no active workflow", (
   assert.equal(forgejo.env.npm_config_jobs, "1");
 
   assert.deepEqual(Object.keys(forgejo.jobs).toSorted(), ["check", "gate", "history", "package"]);
+  assert.equal(Object.values(forgejo.jobs).length, 4);
   for (const job of Object.values(forgejo.jobs)) {
     assert.equal(job["runs-on"], "homelab");
     assert.ok(job["timeout-minutes"] <= 20);
@@ -340,6 +341,7 @@ test("prepared ordinary closure excludes bundled dependencies and native artifac
     );
     assert.ok(inputs.some(({ id }) => id.endsWith("/result-projection-contract.d.ts")));
     assert.ok(inputs.some(({ id }) => id.endsWith("/.cache/catalog/sypi-reducer-0.1.0.tgz")));
+    assert.ok(inputs.length > 0, "bundle inputs were recorded");
     for (const input of inputs) {
       assert.doesNotMatch(input.id, /\.node$|\/unrelated\/|\.map$/u);
       assert.equal(
@@ -454,6 +456,7 @@ test("downloads an authenticated pinned Forgejo bundle into a new directory", as
       await readFile(join(directory, "manifest.json.sha256"), "utf8"),
       bundle.digest + "  manifest.json\n",
     );
+    assert.ok(bundle.packages.length > 0, "bundle lists packages");
     for (const entry of bundle.packages) {
       assert.equal(await readFile(join(directory, entry.archive), "utf8"), "fixture archive");
     }
@@ -537,6 +540,7 @@ test("downloads private GitHub release assets without forwarding API credentials
       await readFile(join(directory, "manifest.json.sha256"), "utf8"),
       bundle.digest + "  manifest.json\n",
     );
+    assert.ok(bundle.packages.length > 0, "bundle lists packages");
     for (const entry of bundle.packages) {
       assert.equal(await readFile(join(directory, entry.archive), "utf8"), "fixture archive");
     }

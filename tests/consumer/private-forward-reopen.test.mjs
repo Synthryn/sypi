@@ -294,6 +294,7 @@ test(CASE_NAME, { timeout: 120_000 }, async () => {
     });
     assert.equal(baselineWorkspace.profiles.length, 1);
     const baselineResolved = await baselinePeer.loadDraft(profileId);
+    assert.ok(Object.entries(expectedValues).length > 0, "expected sections exist");
     for (const [section, values] of Object.entries(expectedValues)) {
       assert.deepEqual(jsonData(baselineResolved.sections[section].values), values);
     }

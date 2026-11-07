@@ -481,12 +481,15 @@ test("provider definitions retain updateable protocol shape and own vendor liter
       "scopes",
       "token",
     ]);
+    assert.ok(Object.values(definition.oauth).length > 0);
     for (const value of Object.values(definition.oauth)) assert.equal(typeof value, "string");
     for (const key of ["authorize", "token", "redirect"])
       assert.ok(new URL(definition.oauth[key]).host);
     assert.equal(new URL(definition.inference).protocol, "https:");
     assert.ok(Object.keys(definition.headers).length > 0);
+    assert.ok(Object.values(definition.headers).length > 0);
     for (const value of Object.values(definition.headers)) assert.equal(typeof value, "string");
+    assert.ok(Object.values(definition.authorizeParams).length > 0);
     for (const value of Object.values(definition.authorizeParams))
       assert.equal(typeof value, "string");
   }
@@ -515,8 +518,11 @@ test("provider definitions retain updateable protocol shape and own vendor liter
     "../../packages/runtime/src/providers/credentials.ts",
     "../../packages/runtime/src/service/provider-accounts.ts",
   ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
+  assert.ok(sources.length > 0);
   for (const definition of [anthropicSubscription, openaiSubscription]) {
-    for (const value of vendorLiterals(definition).filter((entry) => entry.length > 4)) {
+    const literals = vendorLiterals(definition).filter((entry) => entry.length > 4);
+    assert.ok(literals.length > 0);
+    for (const value of literals) {
       for (const source of sources) assert.ok(!source.includes(JSON.stringify(value)), value);
     }
   }

@@ -66,6 +66,7 @@ it("pages canonical history backwards with bounded Unicode parts and no producer
     while (cursor !== null && calls++ < 12) {
       const page = await read(f.identity, profileId, cursor, 3);
       expect(page.entries.length).toBeLessThanOrEqual(3);
+      expect(page.entries.length).toBeGreaterThan(0);
       expect(page.entries.every((part) => Buffer.byteLength(part.content) <= 4096)).toBe(true);
       all.unshift(...page.entries);
       cursor = page.nextCursor;

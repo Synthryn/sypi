@@ -559,6 +559,7 @@ it("private application forwards admission-bound MCP tools", async () => {
         expect(JSON.stringify(notices)).not.toContain(secret);
         expect(selected?.execution.runId).not.toBe(viewExecution["runId"]);
         expect(contexts).toHaveLength(mode === "none" ? 0 : 1);
+        // test-lint-allow vacuous-universal: contexts.length is asserted above and is 0 when mode is none.
         for (const context of contexts) {
           expect(Object.keys(context).toSorted()).toEqual(["execution", "scope"]);
           expect(Object.isFrozen(context)).toBe(true);
@@ -570,6 +571,7 @@ it("private application forwards admission-bound MCP tools", async () => {
           expect(context.scope.clientId).toBe("mcp-client");
           expect(context.execution.profileId).toBe(viewExecution["profileId"]);
         }
+        // test-lint-allow vacuous-universal: modes that never invoke the selected tool record no authority inputs.
         for (const input of authorityInputs) {
           expect(input.execution).toEqual(selected?.execution);
           expect(input.scope).toEqual(selected?.scope);

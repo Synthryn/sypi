@@ -479,6 +479,7 @@ it("Responses omits unsafe embedded output across retained event forms", async (
         : [],
     );
     const retainedArguments: ControlValue[] = [];
+    expect(result.events.length).toBeGreaterThan(0);
     for (const event of result.events) {
       const forms = [
         event.payload,

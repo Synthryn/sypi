@@ -142,6 +142,7 @@ it("client submissions use trusted identity and preserve duplicate admission", a
       workspaceRoot: temporary,
       role: "owner",
     };
+    expect(Object.entries(prohibited).length).toBeGreaterThan(0);
     for (const [field, value] of Object.entries(prohibited)) {
       const forged = await submit(
         encodeRpcRequest("client.session.submit", "rpc-forged", {

@@ -890,6 +890,7 @@ void test("explicit S00 lanes preserve exact selection", async () => {
       .split("\n")
       .find((line) => line.startsWith("selected-test: input-closure "));
     assert.match(receipt ?? "", /scope=group external=reviewed-prepared\/0 count=/u);
+    assert.ok(selections.length > 0, "selections were made");
     for (const selected of selections) {
       assert.ok(
         result.stdout.includes(JSON.stringify({ name: selected.name, status: "passed" })),
@@ -1580,6 +1581,7 @@ void test("ordinary root setup isolates state and removes only its owned root", 
   try {
     await mkdir(suppliedRoot);
     writeFileSync(join(suppliedRoot, "preserved"), "caller state");
+    // test-lint-allow vacuous-universal: iterates a fixed three-entry literal.
     for (const [index, supplied] of [suppliedRoot, "", " "].entries()) {
       const receipt = join(dir, `owned-root-${index}.txt`);
       writeFileSync(

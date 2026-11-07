@@ -258,6 +258,7 @@ it("discovers enabled skill metadata without loading resources or following path
     const readerRanges = ioProbe.ranges.filter(({ path }) => path === readerPath);
     const headerLength = Buffer.byteLength(body.slice(0, body.indexOf("BODY_SENTINEL")), "utf8");
     expect(readerRanges).toHaveLength(headerLength);
+    expect(readerRanges.length).toBeGreaterThan(0);
     expect(
       readerRanges.every(({ length, position }, index) => length === 1 && position === index),
     ).toBe(true);
