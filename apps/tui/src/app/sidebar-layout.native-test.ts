@@ -916,8 +916,7 @@ void test(
           await f.refreshAfter(await f.save());
           assert.equal(firstPaintedEntry(), anchor);
           await click("Profiles");
-          // The Settings shell lands on its Profiles section; the name field lives under General.
-          if (f.renderer.screen.queryByRole("button", { name: "General" })) await click("General");
+          // Navigation is immediate; the Profiles section lands once the draft has loaded.
           await waitForNativeWorkspace(
             f.workspace,
             f.renderer,
@@ -927,7 +926,7 @@ void test(
             },
             "current profile editor field",
           );
-          await click("Session");
+          await click("Close editor");
           await waitForNativeWorkspace(
             f.workspace,
             f.renderer,

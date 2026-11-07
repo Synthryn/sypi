@@ -1100,3 +1100,72 @@ void test(
     });
   },
 );
+
+void test(
+  "Settings opens before a slow profile read and a disconnected Settings exits keeping its draft",
+  { timeout: 100_000 },
+  async (context) => {
+    await withAppearanceFixture(context, async (f) => {
+      const held = await f.start("full", true);
+      if (!held) throw new Error("held profile readiness is unavailable");
+      const { renderer, workspace } = f;
+      const profileId = f.initialProfileId;
+      const sectionOpen = () => renderer.screen.queryByRole("textbox", { name: "New profile name" });
+
+      f.setStep("navigate while the draft read is held");
+      held.holdNextOpen(profileId);
+      await f.clickButton("Profiles", "workspace.profiles");
+      await held.waitForHeldOpen();
+      assert.ok(renderer.screen.getByRole("button", { name: "Close editor" }));
+      assert.equal(renderer.screen.queryByRole("textbox", { name: "Message input" }), null);
+      assert.equal(sectionOpen(), null);
+      held.releaseOpen();
+      await f.readiness.waitForProfileDraft(profileId);
+      assert.ok(
+        await renderer.screen.waitFor(() => renderer.screen.getByRole("textbox", { name: "New profile name" })),
+        "Profiles section selected when ready",
+      );
+
+      f.setStep("a navigation that left Settings must not select a section when the read lands");
+      await f.clickButton("Close editor", "profile.close.request");
+      await renderer.screen.waitFor(() =>
+        renderer.screen.getByRole("textbox", { name: "Message input" }),
+      );
+      held.holdNextOpen(profileId);
+      await f.clickButton("Profiles", "workspace.profiles");
+      await held.waitForHeldOpen();
+      assert.ok(renderer.screen.getByRole("button", { name: "Close editor" }));
+      await workspace.actions["workspace.session"]?.();
+      await renderer.user.idle();
+      assert.ok(renderer.screen.getByRole("textbox", { name: "Message input" }));
+      held.releaseOpen();
+      await f.readiness.waitForProfileDraft(profileId);
+      assert.ok((await renderer.user.idle()).ok);
+      assert.ok(renderer.screen.getByRole("textbox", { name: "Message input" }));
+      assert.equal(sectionOpen(), null);
+
+      f.setStep("a disconnected Settings can be left and keeps its draft");
+      await f.clickButton("Profiles", "workspace.profiles");
+      assert.ok(
+        await renderer.screen.waitFor(() => renderer.screen.getByRole("textbox", { name: "New profile name" })),
+      );
+      await f.toggleTheme("light");
+      assert.equal(f.peer.hasUnsavedChanges(profileId), true);
+      workspace.session.setConnection("disconnected");
+      assert.ok((await renderer.user.idle()).ok);
+      assert.equal(
+        renderer.screen.getByRole("button", { name: "Close editor" }).node?.state.disabled,
+        false,
+      );
+      await f.clickButton("Close editor", "profile.close.request");
+      assert.ok(
+        await renderer.screen.waitFor(() =>
+          renderer.screen.getByRole("textbox", { name: "Message input" }),
+        ),
+      );
+      assert.equal(renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }), null);
+      assert.equal(f.peer.hasUnsavedChanges(profileId), true);
+      assert.equal(f.peer.resolveDraft(profileId).sections.appearance.values["theme"], "light");
+    });
+  },
+);

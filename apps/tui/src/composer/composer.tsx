@@ -6,6 +6,9 @@ import { createReactView } from "../presentation/react-bridge.tsx";
 import { createComposerState, type MultilineComposerOptions } from "./state.ts";
 export type { MultilineComposerOptions } from "./state.ts";
 
+/** Below this many rows the editor row gives up its vertical padding so the draft stays visible. */
+const SCARCE_ROWS = 20;
+
 /** A one-row ghost button sized to its text. */
 function footerButton(text: string) {
   return {
@@ -26,7 +29,7 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
   const source = createReactView({
     initialState: 0,
     controllers: { draft: options.controller },
-    render: () => {
+    render: (_state, context) => {
       const { state, idleSubmitHint, characterCount, largeDraft, expanded, height, submitKey } =
         model.read();
       if (largeDraft && !expanded) {
@@ -88,7 +91,11 @@ export function createMultilineComposer(options: MultilineComposerOptions) {
               ))}
             </Stack>
           )}
-          <Stack direction="row" gap={0} className="row w-full py-1">
+          <Stack
+            direction="row"
+            gap={0}
+            className={`row w-full${context.viewport.rows < SCARCE_ROWS ? "" : " py-1"}`}
+          >
             <Editor
               {...(options.editorId === undefined ? {} : { id: options.editorId })}
               controller={options.controller}

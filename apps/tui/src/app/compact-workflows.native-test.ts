@@ -17,8 +17,7 @@ import { runPrivateNativeApplication } from "../main.tsx";
 import { sypiTheme } from "../presentation/theme.ts";
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 
-// 18 rows: the composer's editor row carries two rows of vertical padding, so 16 clips the wrapped live line.
-const narrow = { columns: 40, rows: 18 };
+const narrow = { columns: 40, rows: 16 };
 const wide = { columns: 120, rows: 40 };
 const preferences = {
   version: 1,

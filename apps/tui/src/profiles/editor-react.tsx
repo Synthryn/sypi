@@ -1976,7 +1976,8 @@ export function createProfileEditor(
     return (
       !disposed &&
       !closed &&
-      isConnected() &&
+      // Leaving Settings needs no connection; the draft stays in the peer.
+      (isConnected() || commandId === "profile.close.request") &&
       commandId.startsWith("profile.") &&
       !settingsOpening &&
       !settingsDialog &&
@@ -3126,7 +3127,8 @@ export function createProfileEditor(
         label="Close editor"
         commandId={editorCommand("profile.close.request")}
         disabled={
-          !(canWrite || (editorCompleted && isConnected())) || saving || profileState === "pending"
+          isConnected() &&
+          (!(canWrite || editorCompleted) || saving || profileState === "pending")
         }
         className="bg-surface"
         {...closeButtonProps}
@@ -3774,9 +3776,8 @@ export function createProfileEditor(
                 {...compactButtonProps("Cancel")}
                 commandId={editorCommand("profile.close.request")}
                 disabled={
-                  !(canWrite || (editorCompleted && isConnected())) ||
-                  saving ||
-                  profileState === "pending"
+                  isConnected() &&
+                  (!(canWrite || editorCompleted) || saving || profileState === "pending")
                 }
               >
                 Cancel
@@ -3922,7 +3923,8 @@ export function createProfileEditor(
                 <Text className="fg-muted" text={`ID: ${identity.id}`} tone="muted" />
               </Stack>
             )}
-            {!compactAppearanceEditor && (!shell || shellSection === "general") ? (
+            {!compactAppearanceEditor &&
+            (!shell || shellSection === "general" || shellSection === "profiles") ? (
               <Input
                 controller={draftName}
                 disabled={
@@ -7474,6 +7476,9 @@ export function createProfileEditor(
       return identity.id;
     },
     settingsSearchAvailable: canSearchSettings,
+    connectionChanged(): void {
+      if (!disposed && !closed) refresh();
+    },
     async whenReady(expectedProfileId: string): Promise<boolean> {
       const pending = profileRead;
       const revision = selectionRevision;
@@ -8014,13 +8019,17 @@ export function createProfileEditor(
         closeSettings();
         return;
       }
+      // Disconnected: nothing can be checked or published; leave Settings, the draft stays.
+      if (!isConnected()) {
+        if (!disposed && !closed) closePresentation();
+        return;
+      }
       if (!canPublishSettingsDraft()) {
         status = "Destination outcome unresolved · read back draft in Models before closing";
         refresh();
         return;
       }
-      if (disposed || closed || saving || closePromptOpen || deletePromptOpen || !isConnected())
-        return;
+      if (disposed || closed || saving || closePromptOpen || deletePromptOpen) return;
       if (profileState === "pending") return;
       if (profileState !== "available") {
         closePresentation();

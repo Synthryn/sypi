@@ -1283,7 +1283,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
         runtimeSnapshot.profile.id !== snapshot.profile.id ||
         runtimeSnapshot.projection.identity.runtimeId !== snapshot.projection.identity.runtimeId;
       if (ownerChanged) withdrawSavedSidebar();
+      const connectionChanged = runtimeSnapshot.connection !== snapshot.connection;
       runtimeSnapshot = snapshot;
+      // The editor's control ids follow the connection; re-render so a person's click stays current.
+      if (connectionChanged && editorLive && !editorClosed) editor.connectionChanged();
       shell.updateSnapshot(snapshot);
       if (savedSidebarReady && ownerChanged) refreshSavedSidebar();
     },
@@ -1299,6 +1302,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   }
 
   let editorClosed = true;
+  let profilesNavigation = 0;
   let unsubscribeEditor: (() => void) | undefined;
   let contextAppearanceRead = "";
   const actions: Record<string, (context?: UIActionContext) => void | Promise<void>> = {};
@@ -1315,12 +1319,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
             profileId: runtimeSnapshot.profile.id,
           }
         : undefined,
-    settings: async () => {
-      const owner = workspaceMainActionScope();
-      await showProfiles();
-      if (!disposed && owner === workspaceMainActionScope() && view === "profiles" && editorLive)
-        editor.showContext();
-    },
+    settings: () => showProfiles((instance) => instance.showContext()),
   });
   const unsubscribeContext = contextView.source.subscribe(() => {
     shell.source.invalidate?.();
@@ -3047,6 +3046,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       detachSavedUsage();
       returnToSessionWhenSettled = false;
       view = "profiles";
+      profilesNavigation++;
       if (ready) {
         const presentationOwner = globalSearchContext();
         instance.inspectSetting(
@@ -3170,14 +3170,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       editorLive &&
       !editorClosed &&
       view === "profiles" &&
-      transportAvailable &&
-      runtimeSnapshot.connection === "connected" &&
       !globalSearch?.isOpen()
     );
   }
 
   function skillsEditorVisible(): boolean {
-    return profileHostVisible() && !profileDialogOpen() && !approval && !commandApproval;
+    return (
+      profileHostVisible() &&
+      transportAvailable &&
+      runtimeSnapshot.connection === "connected" &&
+      !profileDialogOpen() &&
+      !approval &&
+      !commandApproval
+    );
   }
 
   /** The editor owns its actions; the host only tells it whether its skills controls may act. */
@@ -4459,7 +4464,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     invalidate();
   }
 
-  async function showProfiles(): Promise<void> {
+  // Navigation is immediate; `select` runs once the draft has loaded (selecting is refused before
+  // that) and only if this navigation is still the current one.
+  async function showProfiles(
+    select: (instance: typeof editor) => void = (instance) => instance.showShellSection("profiles"),
+  ): Promise<void> {
     if (disposed) return;
     const owner = profileOwnerScope();
     await prepareProfileEditor();
@@ -4471,8 +4480,22 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     view = "profiles";
     invalidate();
     const instance = editor;
-    // Selecting is refused while the draft loads, so wait for it.
-    if (await instance.whenReady(runtimeSnapshot.profile.id)) instance.showShellSection("profiles");
+    const navigation = ++profilesNavigation;
+    const profileId = runtimeSnapshot.profile.id;
+    const runtimeId = runtimeSnapshot.projection.identity.runtimeId;
+    void instance.whenReady(profileId).then((ready) => {
+      if (
+        ready &&
+        !disposed &&
+        navigation === profilesNavigation &&
+        view === "profiles" &&
+        editorLive &&
+        instance === editor &&
+        profileId === runtimeSnapshot.profile.id &&
+        runtimeId === runtimeSnapshot.projection.identity.runtimeId
+      )
+        select(instance);
+    });
   }
 
   async function showApprovals(): Promise<void> {
@@ -4558,7 +4581,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.models": showModelBrowser,
     "workspace.mcp-settings": showMcpSettings,
     "workspace.plugins": showPlugins,
-    "workspace.profiles": showProfiles,
+    "workspace.profiles": () => showProfiles(),
     "workspace.approvals": showApprovals,
     "workspace.commands": showCommands,
     "workspace.stop-continue": () => requestStop(true),
