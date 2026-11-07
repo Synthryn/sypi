@@ -16,10 +16,11 @@ vi.mock("node:child_process", async (importOriginal) => {
       (...args: Parameters<typeof actual.execFile>) => actual.execFile(...args),
       {
         // Under host load ps was observed to exit successfully with no rows at all.
-        [promisify.custom]: (...args: Parameters<typeof real>) =>
-          census.empty > 0 && args[0] === "/bin/ps"
-            ? (census.empty--, Promise.resolve({ stdout: "", stderr: "" }))
-            : real(...args),
+        [promisify.custom]: (...args: Parameters<typeof real>) => {
+          if (census.empty <= 0 || args[0] !== "/bin/ps") return real(...args);
+          census.empty--;
+          return Promise.resolve({ stdout: "", stderr: "" });
+        },
       },
     ),
   };
