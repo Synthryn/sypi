@@ -537,6 +537,72 @@ void test(
   },
 );
 
+const settingsOnly: WorkspacePresentation = (frame) => {
+  return createElement(
+    Stack<{ direction: "column" }>,
+    { direction: "column" },
+    frame.renderToolbar("full"),
+    frame.renderContent({
+      ...frame.viewport,
+      rows: frame.viewport.rows - (frame.toolbarRows ?? 0),
+    }),
+  );
+};
+
+void test(
+  "Ctrl+S does not save while a draft mutation is pending",
+  { timeout: 80_000 },
+  async (t) => {
+    let base: ReturnType<typeof createProfileEditorPeer> | undefined;
+    let during: { dirty: boolean; saves: number } | undefined;
+    const f = fixture(t, settingsOnly, false, {
+      profilePeer: {
+        async setAppearanceTheme(id: string, theme: "light" | "dark") {
+          assert.ok(base);
+          await base.setAppearanceTheme(id, theme);
+          // The draft is changed and its mutation has not settled: Save is disabled.
+          // Dispatched to the action directly: the renderer is busy delivering this mutation.
+          await f.workspace.actions["workspace.profile-save-key"]?.(
+            keyboardContext("workspace.profile-save-key"),
+          );
+          during = {
+            dirty: f.catalog.hasUnsavedChanges("settings-host", "work"),
+            saves: f.saves.length,
+          };
+        },
+      },
+    });
+    base = createProfileEditorPeer(f.catalog, "settings-host");
+    await f.renderer.user.idle();
+    await f.click("Profiles");
+    await f.section("appearance");
+    await f.click("Synthryn Dark", "radio");
+    assert.deepEqual(during, { dirty: true, saves: 0 });
+
+    // Once the mutation settles, the same shortcut saves.
+    assert.ok((await f.renderer.user.keyboard({ key: "s", modifiers: ["ctrl"] })).ok);
+    await f.renderer.user.idle();
+    assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), false);
+  },
+);
+
+void test("Ctrl+S does not save behind the open global Search", { timeout: 80_000 }, async (t) => {
+  const f = fixture(t, settingsOnly);
+  await f.renderer.user.idle();
+  await f.click("Profiles");
+  await f.section("appearance");
+  await f.click("Synthryn Dark", "radio");
+  assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
+
+  assert.ok((await f.renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+  await f.renderer.user.idle();
+  assert.ok(f.renderer.screen.getByRole("textbox", { name: "Scoped search" }));
+  assert.ok((await f.renderer.user.keyboard({ key: "s", modifiers: ["ctrl"] })).ok);
+  await f.renderer.user.idle();
+  assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
+  assert.deepEqual(f.saves, []);
+});
+
 void test(
   "supplied split toolbar preserves unique native Stop controls",
   { timeout: 80_000 },

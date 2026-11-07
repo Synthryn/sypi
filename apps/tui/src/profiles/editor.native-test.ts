@@ -28,6 +28,7 @@ import type {
 import { createProfileEditorPeer } from "./catalog-peer.ts";
 import { createProfileEditor, type ProfileEditorPeer } from "./editor.tsx";
 import { createClientWorkspace } from "../app/client-app.tsx";
+import { sypiTheme } from "../presentation/theme.ts";
 import { prepareFullPresentation } from "../presentation/select.ts";
 await prepareFullPresentation();
 await prepareReactSurfaces();
@@ -297,7 +298,11 @@ function mountWorkspace(
   const root = createRoot({ actions: workspace.actions });
   root.render(createElement(workspace.Frame));
   return {
-    renderer: testRender(root, { viewport, actionRegistry: root.actionRegistry }),
+    renderer: testRender(root, {
+      viewport,
+      theme: sypiTheme(),
+      actionRegistry: root.actionRegistry,
+    }),
     registry: root.actionRegistry,
   };
 }

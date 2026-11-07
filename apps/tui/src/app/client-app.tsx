@@ -1358,6 +1358,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
   let globalSettingsLookup: { owner: GlobalSearchContext } | undefined;
   let globalSettingsFailure: Readonly<{ owner: GlobalSearchContext; message: string }> | undefined;
   let globalSearchOpenContext: GlobalSearchContext | undefined;
+  let globalSearchEditorSignature = "";
   let selectingSearchProfile = false;
   let recordedLibrary: RecordedSessionLibrary | undefined;
   let recordedLibraryState: RecordedLibraryState | undefined;
@@ -3149,8 +3150,16 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       );
     }
     globalSearchOpenContext = globalSearchContext();
+    globalSearchEditorSignature = editorSearchSignature();
     globalSearch.open(initialQuery, commandText, input?.nodeId ?? returnFocusId);
     invalidate();
+  }
+
+  /** What the palette's settings results depend on; focus and draft churn must not match it. */
+  function editorSearchSignature(): string {
+    return editorCreated && !editorClosed
+      ? JSON.stringify([editor.profileId, editor.settingsSearchAvailable()])
+      : "";
   }
 
   function profileHostVisible(): boolean {
@@ -3288,8 +3297,10 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     );
     editorCreated = true;
     unsubscribeEditor = editor.source.subscribe(() => {
-      // Only an open palette needs withdrawal; hidden load progress is not a new navigation.
-      if (globalSearch?.isOpen()) closeGlobalSearch();
+      // Withdraw only when the editor's profile or searchability moved under the palette, not on
+      // focus or draft notifications such as the focused textbox committing when the palette opens.
+      if (globalSearch?.isOpen() && editorSearchSignature() !== globalSearchEditorSignature)
+        closeGlobalSearch();
       invalidate();
     });
   }
@@ -4529,11 +4540,14 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
     "workspace.profile-save-key": (input?: UIActionContext) => {
       if (
         input?.inputRoute !== "keyboard" ||
+        input.signal?.aborted ||
         input.commandId !== "workspace.profile-save-key" ||
         view !== "profiles" ||
         !editorCreated ||
         !editorLive ||
-        editor.dialogOpen()
+        workspaceDialogOpen() ||
+        editor.dialogOpen() ||
+        !editor.canSave()
       )
         return;
       return editor.save();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ComponentTestRendererOptions } from "@sytui/testing";
 import type { UIActionContext, UIActionHandler } from "@sytui/jsx";
-import { dispatchRefused } from "../../../../tests/helpers/action-spy.ts";
+import { baseCommandId, dispatchRefused } from "../../../../tests/helpers/action-spy.ts";
 import { mountTapped } from "../../../../tests/helpers/action-tap.ts";
 import { createElement } from "react";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
@@ -126,12 +126,16 @@ function fixture(
   });
   type Action = UIActionHandler;
   const delivered = new Map<string, { action: Action; input: UIActionContext }>();
+  const registered = new Set<string>();
   const { renderer, registry } = mountTapped(
     createElement(editor.source.Component, {}),
     { viewport, ...(onText ? { onText } : {}) },
-    (commandId, action) => (input) => {
-      delivered.set(commandId, { action, input });
-      return action(input);
+    (commandId, action) => {
+      registered.add(commandId);
+      return (input) => {
+        delivered.set(commandId, { action, input });
+        return action(input);
+      };
     },
   );
   function captureDispatch(
@@ -398,7 +402,10 @@ function fixture(
     editor,
     renderer,
     delivered,
-    mounted: (commandId: string) => registry.getHandler(commandId) !== undefined,
+    mounted: (commandId: string) =>
+      [...registered].some(
+        (id) => baseCommandId(id) === commandId && registry.getHandler(id) !== undefined,
+      ),
     click,
     section,
     controls,
@@ -1231,6 +1238,57 @@ void test("sidebar reset recovers saved inputs without losing original instructi
     } finally {
       f.dispose();
     }
+  }
+});
+
+void test("a rail command retained from profile A is refused after retargeting to B on Layout", async () => {
+  const f = fixture(undefined, { columns: 120, rows: 48 } as unknown as (typeof viewports)[0]);
+  const rails = (profileId: string) => {
+    const sidebar = f.peer.getProfileEditorState?.(profileId)?.sidebar;
+    assert.ok(sidebar?.status === "ready");
+    return structuredClone(sidebar.value?.rails);
+  };
+  try {
+    await f.renderer.user.idle();
+    assert.ok(
+      (await f.renderer.user.clickTarget(f.renderer.screen.getByRole("button", { name: "Layout" })))
+        .ok,
+    );
+    await f.renderer.user.idle();
+    await f.waitForEditor(
+      () => f.mounted("profile.sidebar.rail.left.wider"),
+      "Layout page rail controls ready",
+    );
+    assert.ok(
+      (
+        await f.renderer.user.clickTarget(
+          f.renderer.screen.getByRole("button", { name: "Wider left rail" }),
+        )
+      ).ok,
+    );
+    await f.renderer.user.idle();
+    const key = [...f.delivered.keys()].find((id) =>
+      id.includes("profile.sidebar.rail.left.wider"),
+    );
+    assert.ok(key, "the Layout page offered a rail command");
+    const stale = f.delivered.get(key);
+    assert.ok(stale);
+
+    await f.editor.selectProfile("other");
+    await f.renderer.user.idle();
+    // The Layout page stays selected for the retargeted profile.
+    await f.waitForEditor(
+      () => f.mounted("profile.sidebar.rail.left.wider"),
+      "Layout page rail controls ready for the new profile",
+    );
+    const other = rails("other");
+    await dispatchRefused(
+      () => stale.action(stale.input),
+      () => [rails("other"), f.catalog.hasUnsavedChanges("editor", "other")],
+    );
+    assert.deepEqual(rails("other"), other);
+  } finally {
+    f.dispose();
   }
 });
 

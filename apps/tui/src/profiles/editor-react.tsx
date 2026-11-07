@@ -575,6 +575,11 @@ const EDITOR_BOUND_COMMANDS: ReadonlySet<string> = new Set([
   "profile.copy",
   "profile.select.open",
   "profile.select.close",
+  ...(["left", "right"] as const).flatMap((side) =>
+    (["toggle", "narrower", "wider"] as const).map(
+      (action) => `profile.sidebar.rail.${side}.${action}`,
+    ),
+  ),
 ]);
 
 export function createProfileEditor(
@@ -2230,13 +2235,7 @@ export function createProfileEditor(
     );
     const provenance = resolved?.sections.appearance.provenance["/theme"];
     const deleteAvailable = typeof peer.deleteProfile === "function";
-    const profileEditable =
-      profileState === "available" &&
-      resolved !== null &&
-      resolved.profileId === identity.id &&
-      !resolved.draftError &&
-      !appearanceSourceError &&
-      !instructionsSourceError;
+    const profileEditable = isProfileEditable();
     const canEdit = canWrite && profileEditable;
     const hasAppearanceSettings = typeof peer.setAppearanceSettings === "function";
     const canUpdateAppearanceSettings =
@@ -3269,15 +3268,7 @@ export function createProfileEditor(
         </Stack>
       </Stack>
     );
-    const saveDisabled =
-      !canEdit ||
-      saving ||
-      pendingDraftMutations > 0 ||
-      draftNameInvalid ||
-      draftNameUpdateFailed ||
-      instructionsUpdateFailed ||
-      providerBindingSelectionError ||
-      !canPublishSettingsDraft();
+    const saveDisabled = !canSave();
     const discardText = shell
       ? "Reset all"
       : compact
@@ -3371,13 +3362,13 @@ export function createProfileEditor(
           side === "left" ? "Session list, tools, navigation." : "Context, files, inspector.",
         shown: !rail.collapsed,
         shownLabel: `${name} sidebar shown`,
-        toggleCommandId: `profile.sidebar.rail.${side}.toggle`,
+        toggleCommandId: editorCommand(`profile.sidebar.rail.${side}.toggle`),
         width: rail.width,
         narrowerLabel: `Narrower ${side} rail`,
-        narrowerCommandId: `profile.sidebar.rail.${side}.narrower`,
+        narrowerCommandId: editorCommand(`profile.sidebar.rail.${side}.narrower`),
         narrowerDisabled: rail.width <= RAIL_MIN_WIDTH,
         widerLabel: `Wider ${side} rail`,
-        widerCommandId: `profile.sidebar.rail.${side}.wider`,
+        widerCommandId: editorCommand(`profile.sidebar.rail.${side}.wider`),
         widerDisabled: rail.width >= RAIL_MAX_WIDTH,
         configureLabel: side === "left" ? "Sidebar layout" : "Configure right sidebar modules",
         configureCommandId: "profile.sidebar.open",
@@ -5566,21 +5557,21 @@ export function createProfileEditor(
                 />
                 <Button
                   id={profileActionId(`profile.sidebar.rail.${railSide}.toggle`)}
-                  commandId={`profile.sidebar.rail.${railSide}.toggle`}
+                  commandId={editorCommand(`profile.sidebar.rail.${railSide}.toggle`)}
                   label={`${rail.collapsed ? "Restore" : "Collapse"} ${railSide} rail`}
                   disabled={!canWrite || saving}
                   {...compactInputProps}
                 />
                 <Button
                   id={profileActionId(`profile.sidebar.rail.${railSide}.narrower`)}
-                  commandId={`profile.sidebar.rail.${railSide}.narrower`}
+                  commandId={editorCommand(`profile.sidebar.rail.${railSide}.narrower`)}
                   label={`Narrower ${railSide} rail`}
                   disabled={!canWrite || saving || rail.width <= RAIL_MIN_WIDTH}
                   {...compactInputProps}
                 />
                 <Button
                   id={profileActionId(`profile.sidebar.rail.${railSide}.wider`)}
-                  commandId={`profile.sidebar.rail.${railSide}.wider`}
+                  commandId={editorCommand(`profile.sidebar.rail.${railSide}.wider`)}
                   label={`Wider ${railSide} rail`}
                   disabled={!canWrite || saving || rail.width >= RAIL_MAX_WIDTH}
                   {...compactInputProps}
@@ -5675,6 +5666,33 @@ export function createProfileEditor(
   }
 
   void loadProfile();
+
+  function isProfileEditable(): boolean {
+    return (
+      profileState === "available" &&
+      resolved !== null &&
+      resolved.profileId === identity.id &&
+      !resolved.draftError &&
+      !appearanceSourceError &&
+      !instructionsSourceError
+    );
+  }
+
+  /** Whether the Save control is enabled; the Ctrl+S route asks the same question. */
+  function canSave(): boolean {
+    return (
+      isConnected() &&
+      !editorMutationBlocked() &&
+      isProfileEditable() &&
+      !saving &&
+      pendingDraftMutations === 0 &&
+      !draftNameInvalid &&
+      !draftNameUpdateFailed &&
+      !instructionsUpdateFailed &&
+      !providerBindingSelectionError &&
+      canPublishSettingsDraft()
+    );
+  }
 
   function canPublishSettingsDraft(): boolean {
     reconcileSettings();
@@ -6945,7 +6963,7 @@ export function createProfileEditor(
         return (input?: UIActionContext) => {
           if (
             !input ||
-            input.commandId !== key ||
+            input.commandId !== (EDITOR_BOUND_COMMANDS.has(key) ? editorCommand(key) : key) ||
             disposed ||
             closed ||
             !isConnected() ||
@@ -7486,6 +7504,7 @@ export function createProfileEditor(
       refresh();
       return true;
     },
+    canSave,
     dialogOpen(): boolean {
       return (
         settingsOpening ||

@@ -449,6 +449,7 @@ void test(
     const renderer = renderNode(createElement(workspace.Frame), {
       viewport: { columns: 100, rows: 60 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     });
     context.after(() => {
       assert.ok(renderer.dispose().ok);
