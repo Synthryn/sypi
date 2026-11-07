@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender } from "@sytui/testing";
+import { testRender } from "../helpers/sypi-test-render.ts";
 import type { InputInteractionReceipt } from "@sytui/host-node";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import {

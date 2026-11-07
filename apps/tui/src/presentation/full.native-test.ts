@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { ComponentTestRendererException, testRender } from "@sytui/testing";
+import { ComponentTestRendererException } from "@sytui/testing";
+import { testRender } from "../../../../tests/helpers/sypi-test-render.ts";
 import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import { runPrivateNativeApplication } from "../main.tsx";
 import { FULL_PALETTE } from "./full.tsx";

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { inspect } from "node:util";
-import { testRender } from "@sytui/testing";
+import { testRender } from "../../../../tests/helpers/sypi-test-render.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createPrivateProviderFixture } from "../../../../tests/fixtures/private-provider.ts";
@@ -174,9 +174,10 @@ for (const mode of ["full", "minimal"] as const) {
                       `${name} retains focus`,
                     );
                 };
-                // Full draws a Search field; Minimal has no toolbar, so Ctrl+P opens the same search.
+                // Full's top bar draws a Search field; Minimal and Settings have none, so Ctrl+P opens the same search.
                 const openSearch = async () => {
-                  if (mode === "full") return activate("button", "Search");
+                  if (renderer.screen.queryByRole("button", { name: "Search" }) !== null)
+                    return activate("button", "Search");
                   assert.ok(
                     (
                       await renderer.user.keyboard({
@@ -213,9 +214,10 @@ for (const mode of ["full", "minimal"] as const) {
                     return activate("button", name);
                   return search(name);
                 };
-                // Every row starts from the Session view: Full's top bar names it, Minimal reaches it through search.
+                // Every row starts from the Session view: Full's top bar names it; Minimal and Settings reach it through search.
                 const toSession = async () => {
-                  if (mode === "full") return activate("button", "Session");
+                  if (renderer.screen.queryByRole("button", { name: "Session" }) !== null)
+                    return activate("button", "Session");
                   if (
                     renderer.screen.queryByRole("textbox", {
                       name: "Message input",

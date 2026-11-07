@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { testRender, type ComponentTestRenderer } from "@sytui/testing";
+import type { ComponentTestRenderer } from "@sytui/testing";
+import { testRender } from "../helpers/sypi-test-render.ts";
 import type { UIActionContext, UIActionHandler, UIActionRegistry } from "@sytui/jsx";
 import { createElement } from "react";
 import {

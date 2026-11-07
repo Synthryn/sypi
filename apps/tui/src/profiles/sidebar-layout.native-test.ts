@@ -1274,7 +1274,7 @@ void test("a rail command retained from profile A is refused after retargeting t
     const stale = f.delivered.get(key);
     assert.ok(stale);
 
-    await f.editor.updateSelectedProfile({ id: "other", label: "Other" });
+    f.editor.updateSelectedProfile({ id: "other", label: "Other" });
     assert.equal(f.editor.profileId, "other");
     await f.renderer.user.idle();
     // The Layout page stays selected for the retargeted profile.

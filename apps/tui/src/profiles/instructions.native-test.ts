@@ -15,7 +15,7 @@ import {
   enterNativeWorkspace,
   waitForNativeWorkspace,
 } from "../../../../tests/helpers/native-workspace.ts";
-import { testRender } from "@sytui/testing";
+import { testRender } from "../../../../tests/helpers/sypi-test-render.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,

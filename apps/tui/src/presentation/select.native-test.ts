@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { testRender } from "@sytui/testing";
+import { testRender } from "../../../../tests/helpers/sypi-test-render.ts";
 import {
   enterNativeWorkspace,
   waitForNativeWorkspace,

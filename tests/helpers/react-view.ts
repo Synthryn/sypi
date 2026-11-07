@@ -1,14 +1,13 @@
 import { Button, createRoot, Stack, type ReactRoot } from "@sytui/react";
 import { jsx } from "@sytui/react/jsx-runtime";
 import {
-  testRender,
   type ComponentTestRenderer,
   type ComponentTestReactRoot,
   type ComponentTestRendererOptions,
 } from "@sytui/testing";
 import { createElement, type ReactNode } from "react";
+import { testRender } from "./sypi-test-render.ts";
 import type { EmbeddableView } from "../../apps/tui/src/presentation/react-bridge.tsx";
-import { sypiTheme } from "../../apps/tui/src/presentation/theme.ts";
 
 /**
  * Renders a React view in its own root, the way the application mounts it. `actions` are the
@@ -30,7 +29,7 @@ export function renderNode(
   const root = createRoot(actions ? { actions } : {});
   root.render(element);
   // The application always mounts with its own theme; its token classes resolve nowhere else.
-  return testRender(root, { theme: sypiTheme(), ...rest, actionRegistry: root.actionRegistry });
+  return testRender(root, { ...rest, actionRegistry: root.actionRegistry });
 }
 
 /** A view with a trusted opener button above it, for views that restore focus to their invoker. */

@@ -278,7 +278,8 @@ void test("host state updates preserve draft selection through resize and disabl
     const before = draftState(controller);
     state = { disabled: true, status: "idle", message: "Admission uncertain · reconcile" };
     composer.update();
-    assert.equal((await renderer.user.resize({ columns: 32, rows: 18 })).ok, true);
+    // The status shares its row with the 12-cell Send button; 46 columns keep the whole message.
+    assert.equal((await renderer.user.resize({ columns: 46, rows: 18 })).ok, true);
     await renderer.user.idle();
     assert.deepEqual(draftState(controller), before);
     assert.match(renderer.screen.captureText(), /Admission uncertain/u);

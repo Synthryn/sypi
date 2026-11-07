@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createRoot } from "@sytui/react";
 import { createElement } from "react";
-import { testRender } from "@sytui/testing";
+import { testRender } from "../../../../tests/helpers/sypi-test-render.ts";
 import type { UIActionContext } from "sytui";
 import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { dispatchStale } from "../../../../tests/helpers/action-spy.ts";

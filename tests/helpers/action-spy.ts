@@ -1,13 +1,9 @@
-import { sypiTheme } from "../../apps/tui/src/presentation/theme.ts";
 import assert from "node:assert/strict";
 import { createRoot, type ReactRoot } from "@sytui/react";
 import { UIActionRegistry, type UIActionContext, type UIActionHandler } from "@sytui/jsx";
-import {
-  testRender,
-  type ComponentTestRenderer,
-  type ComponentTestRendererOptions,
-} from "@sytui/testing";
+import { type ComponentTestRenderer, type ComponentTestRendererOptions } from "@sytui/testing";
 import { createElement, type ReactNode } from "react";
+import { testRender } from "./sypi-test-render.ts";
 import type { EmbeddableView } from "../../apps/tui/src/presentation/react-bridge.tsx";
 
 /** Replaces the handler a mounted view owns for `commandId`. */
@@ -107,7 +103,7 @@ export function renderNodeSpied(
   );
   root.render(element);
   return {
-    renderer: testRender(root, { theme: sypiTheme(), ...rest, actionRegistry: registry }),
+    renderer: testRender(root, { ...rest, actionRegistry: registry }),
     registry,
   };
 }
@@ -199,7 +195,7 @@ export function mountNode(
   const root = createRoot({ ...(actions ? { actions } : {}), actionRegistry });
   root.render(element);
   return {
-    renderer: testRender(root, { theme: sypiTheme(), ...rest, actionRegistry }),
+    renderer: testRender(root, { ...rest, actionRegistry }),
     registry: actionRegistry,
   };
 }
