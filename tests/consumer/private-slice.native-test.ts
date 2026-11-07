@@ -31,6 +31,7 @@ import type { UIActionHandler } from "@sytui/jsx";
 import type { ReactRoot } from "@sytui/react";
 import { baseCommandId, mountedAction } from "../helpers/action-spy.ts";
 import { borrowRoot } from "../helpers/react-view.ts";
+import { createNativeJourney } from "../helpers/native-journey.ts";
 
 type PendingApproval = NonNullable<ReturnType<PrivateNativeWorkspace["getPendingApproval"]>>;
 type RuntimeCleanupSignal =
@@ -165,6 +166,7 @@ function renderWorkspace(workspace: PrivateNativeUi) {
   return testRender(borrowRoot(workspace.source), {
     viewport: { columns: 140, rows: 42 },
     actionRegistry: workspace.source.actionRegistry,
+    keymap: workspace.keymap,
   });
 }
 
@@ -350,11 +352,27 @@ async function showSessionIfNeeded(
     );
     return undefined;
   }
-  const receipt = await click(renderer, "button", "Session");
-  assert.ok(
-    receipt.includes('"commandId":"workspace.session"'),
-    `native Session navigation did not dispatch workspace.session: ${receipt}`,
-  );
+  // Settings hides the top bar, so its Session route is the palette result for the same command.
+  let receipt: string;
+  if (renderer.screen.queryByRole("button", { name: "Session" })) {
+    receipt = await click(renderer, "button", "Session");
+    assert.ok(
+      receipt.includes('"commandId":"workspace.session"'),
+      `native Session navigation did not dispatch workspace.session: ${receipt}`,
+    );
+  } else {
+    const journey = createNativeJourney(renderer);
+    await journey.searchCommands("Session");
+    receipt = nativeReceiptSummary(await journey.click("listitem", "Session"));
+    assert.ok(
+      receipt.includes('"commandId":"global-search.result.'),
+      `palette Session did not dispatch a search result: ${receipt}`,
+    );
+    assert.ok(
+      renderer.screen.queryByRole("textbox", { name: "Message input" }),
+      "palette Session did not leave Settings for the session view",
+    );
+  }
   return receipt;
 }
 
@@ -964,9 +982,10 @@ test("private native slice saves profiles streams approved file work and reopens
             () => workspace.session.snapshot?.profile.id ?? null,
           );
           const sessionReceipt = await showSessionIfNeeded(renderer);
-          assert.ok(
-            sessionReceipt?.includes('"commandId":"workspace.session"'),
-            "the native Session action must reach its command, not the profile option overlay",
+          assert.match(
+            sessionReceipt ?? "",
+            /"commandId":"(?:workspace\.session|global-search\.result\.\d+\.\d+)"/u,
+            "the native Session route must reach its command (top bar or palette), not the profile option overlay",
           );
           await waitForScreenText(
             renderer,

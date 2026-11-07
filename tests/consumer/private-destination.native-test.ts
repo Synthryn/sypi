@@ -289,12 +289,7 @@ test("next message destination stays bound to its profile and preserves controls
     );
     assert.equal(profilePeer.getAuthReferencesFollowSourceId(profileId), configuredSourceProfileId);
 
-    assert.equal(
-      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Session" })))
-        .ok,
-      true,
-    );
-    await renderer.user.idle();
+    await journey.leaveSettings();
     await journey.searchCommands("Approvals");
     await journey.click("listitem", "Approvals");
     assertButtonReachable(renderer, "Stop", 100, 32);

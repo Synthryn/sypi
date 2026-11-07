@@ -7,6 +7,7 @@ import test from "node:test";
 
 import { ComponentTestRendererException } from "@sytui/testing";
 import { testRender } from "../../../../tests/helpers/sypi-test-render.ts";
+import { createNativeJourney } from "../../../../tests/helpers/native-journey.ts";
 import { borrowRoot } from "../../../../tests/helpers/react-view.ts";
 import { runPrivateNativeApplication } from "../main.tsx";
 import { FULL_PALETTE } from "./full.tsx";
@@ -131,8 +132,15 @@ function captureBrandRow(renderer: ReturnType<typeof testRender>, columns: numbe
   return header;
 }
 
-function captureControls(renderer: ReturnType<typeof testRender>, columns: number, rows: number) {
-  return controls.map((name) => {
+const settingsControls = ["Search profile settings", "Close editor"] as const;
+
+function captureControls(
+  renderer: ReturnType<typeof testRender>,
+  columns: number,
+  rows: number,
+  names: readonly string[] = controls,
+) {
+  return names.map((name) => {
     const button = renderer.screen.getByRole("button", { name });
     const bounds = button.node?.bounds;
     assert.ok(bounds, `${name} has no visible bounds`);
@@ -210,7 +218,9 @@ void test(
             theme: sypiTheme(),
             viewport: { columns: 100, rows: 32 },
             actionRegistry: workspace.source.actionRegistry,
+            keymap: workspace.keymap,
           });
+          const journey = createNativeJourney(renderer);
           await enterNativeWorkspace(workspace, renderer);
           let action = "render the ordinary full workspace";
           try {
@@ -321,14 +331,7 @@ void test(
             );
             assert.equal((await renderer.user.idle()).ok, true);
             renderer.screen.getByRole("textbox", { name: "New profile name" });
-            assert.equal(
-              (
-                await renderer.user.clickTarget(
-                  renderer.screen.getByRole("button", { name: "Session" }),
-                )
-              ).ok,
-              true,
-            );
+            await journey.leaveSettings();
             assert.equal((await renderer.user.idle()).ok, true);
             assert.equal(
               renderer.screen.getByRole("textbox", { name: "Message input" }).node?.value,
@@ -366,19 +369,19 @@ void test(
             assert.equal(renderer.native.applied.columns, 40);
             assert.equal(renderer.native.applied.rows, 24);
             text = renderer.screen.captureText();
-            assert.match(text, /◆ SyPi/u);
+            assert.match(text, /Close/u);
             assert.equal(
               renderer.screen.getByRole("textbox", { name: "New profile name" }).node?.value,
               "Studio draft",
             );
             assert.equal(renderer.screen.queryFocused(), nameInput.nodeId);
-            const compactControls = captureControls(renderer, 40, 24);
+            const compactControls = captureControls(renderer, 40, 24, settingsControls);
             assertNoControlOverlap(compactControls);
             captures.push({
               name: "compact profile draft",
               viewport: { columns: 40, rows: 24 },
               text,
-              header: captureBrandRow(renderer, 40),
+              header: captureFrameRow(renderer, 0),
               controls: compactControls,
             });
           } catch (cause) {
@@ -423,13 +426,16 @@ void test(
             noColor: true,
           } as const;
           let fallback: ReturnType<typeof testRender>;
+          let fallbackJourney: ReturnType<typeof createNativeJourney>;
           try {
             fallback = testRender(borrowRoot(workspace.source), {
               theme: sypiTheme(),
               viewport: fallbackViewport,
               actionRegistry: workspace.source.actionRegistry,
+              keymap: workspace.keymap,
               styleEnvironment: fallbackStyleEnvironment,
             });
+            fallbackJourney = createNativeJourney(fallback);
           } catch (cause) {
             const error = cause instanceof ComponentTestRendererException ? cause.error : undefined;
             context.diagnostic(
@@ -468,32 +474,25 @@ void test(
             assert.equal(fallback.native.applied.columns, 40);
             assert.equal(fallback.native.applied.rows, 24);
             let text = fallback.screen.captureText();
-            assert.match(text, /◆ SyPi/u);
-            assert.match(text, />Settings/u);
-            const selectedProfiles = fallback.screen.getByRole("button", { name: "Profiles" });
-            assert.equal(selectedProfiles.node?.state.selected, true);
-            assert.equal(selectedProfiles.node?.state.disabled, false);
-            const asciiControls = captureControls(fallback, 40, 24);
+            // Settings owns the screen and hides the workspace top bar.
+            assert.equal(
+              fallback.screen.getByRole("button", { name: "Close editor" }).node?.state.disabled,
+              false,
+            );
+            const asciiControls = captureControls(fallback, 40, 24, settingsControls);
             assertNoControlOverlap(asciiControls);
             captures.push({
               name: "ASCII compact profile",
               viewport: { columns: 40, rows: 24 },
               text,
-              header: captureBrandRow(fallback, 40),
+              header: captureFrameRow(fallback, 0),
               controls: asciiControls,
             });
 
             action = "show text status after a real client disconnect";
+            // Settings hides the top bar and a disconnected palette is closed, so leave Settings while connected.
+            await fallbackJourney.showSession();
             workspace.disconnect();
-            assert.equal((await fallback.user.idle()).ok, true);
-            assert.equal(
-              (
-                await fallback.user.clickTarget(
-                  fallback.screen.getByRole("button", { name: "Session" }),
-                )
-              ).ok,
-              true,
-            );
             assert.equal((await fallback.user.idle()).ok, true);
             text = fallback.screen.captureText();
             assert.match(text, /disconnected|Disconnected/u);

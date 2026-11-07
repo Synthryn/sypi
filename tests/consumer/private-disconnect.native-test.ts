@@ -14,6 +14,7 @@ import {
   renderNodeSpied,
 } from "../helpers/action-spy.ts";
 import { borrowRoot } from "../helpers/react-view.ts";
+import { createNativeJourney } from "../helpers/native-journey.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -113,7 +114,9 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
         const renderer = testRender(borrowRoot(workspace.source), {
           viewport: { columns: 100, rows: 42 },
           actionRegistry: workspace.source.actionRegistry,
+          keymap: workspace.keymap,
         });
+        const journey = createNativeJourney(renderer);
         await enterNativeWorkspace(workspace, renderer);
         try {
           assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -196,6 +199,8 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
             "profile.delete.request",
             "workspace.stop",
           ].map((base) => captureMounted(renderer, workspace.source.actionRegistry, base));
+          // Settings hides the top bar and a disconnected palette cannot open, so leave it while connected.
+          await journey.showSession();
           await runtime.close();
           await waitForWorkspace(
             workspace,
@@ -205,7 +210,39 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           );
           assert.equal(workspace.session.snapshot?.profile.id, selectedProfileId);
           assert.equal(workspace.session.snapshot?.connection, "disconnected");
+          const preservedComposer = renderer.screen.getByRole("textbox", {
+            name: "Message input",
+          });
+          // SYPI-77 disables submission routes, not local draft editing.
+          assert.equal(preservedComposer.node?.state.disabled, false);
+          assert.match(renderer.screen.captureText(), /Keep this unsent message\./u);
+          assert.match(renderer.screen.captureText(), /Disconnected · draft kept/u);
+          assert.equal(
+            renderer.screen.getByRole("button", { name: "send" }).node?.state.disabled,
+            true,
+          );
+          assert.equal((await renderer.user.clickTarget(preservedComposer)).ok, true);
+          assert.equal((await renderer.user.text(" Offline edit.")).ok, true);
+          assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
+          await renderer.user.idle();
+          // The composer wraps the trailing period onto its own row between the box borders.
+          assert.match(
+            renderer.screen.captureText(),
+            /Keep this unsent message\. Offline edit[\s│]*\./u,
+          );
+          assert.equal(provider.requests(), 0);
+          assert.equal(workspace.session.snapshot?.profile.id, selectedProfileId);
 
+          // The loss leaves the Profiles tab reachable; the draft there must stay but be disabled.
+          assert.equal(
+            (
+              await renderer.user.clickTarget(
+                renderer.screen.getByRole("button", { name: "Profiles" }),
+              )
+            ).ok,
+            true,
+          );
+          await renderer.user.idle();
           const offlineCreate = renderer.screen.getByRole("button", {
             name: "Create profile",
           });
@@ -240,34 +277,6 @@ test("socket loss disables stale controls and keeps drafts", { timeout: 60_000 }
           assert.deepEqual(profilesAfterLoss, profilesBeforeLoss);
           assert.equal(readFileSync(file, "utf8"), originalFile);
           assert.equal(provider.requests(), 0);
-
-          const sessionTab = renderer.screen.getByRole("button", {
-            name: "Session",
-          });
-          assert.equal((await renderer.user.clickTarget(sessionTab)).ok, true);
-          await renderer.user.idle();
-          const preservedComposer = renderer.screen.getByRole("textbox", {
-            name: "Message input",
-          });
-          // SYPI-77 disables submission routes, not local draft editing.
-          assert.equal(preservedComposer.node?.state.disabled, false);
-          assert.match(renderer.screen.captureText(), /Keep this unsent message\./u);
-          assert.match(renderer.screen.captureText(), /Disconnected · draft kept/u);
-          assert.equal(
-            renderer.screen.getByRole("button", { name: "send" }).node?.state.disabled,
-            true,
-          );
-          assert.equal((await renderer.user.clickTarget(preservedComposer)).ok, true);
-          assert.equal((await renderer.user.text(" Offline edit.")).ok, true);
-          assert.equal((await renderer.user.keyboard({ key: "Enter" })).ok, true);
-          await renderer.user.idle();
-          // The composer wraps the trailing period onto its own row between the box borders.
-          assert.match(
-            renderer.screen.captureText(),
-            /Keep this unsent message\. Offline edit[\s│]*\./u,
-          );
-          assert.equal(provider.requests(), 0);
-          assert.equal(workspace.session.snapshot?.profile.id, selectedProfileId);
         } finally {
           renderer.dispose();
         }

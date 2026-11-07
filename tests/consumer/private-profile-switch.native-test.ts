@@ -436,6 +436,7 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
           actionRegistry: workspace.source.actionRegistry,
           keymap: workspace.keymap,
         });
+        const journey = createNativeJourney(renderer);
         await enterNativeWorkspace(workspace, renderer);
         const renderWaitCleanup = new AbortController();
         let stoppedByUi = false;
@@ -457,7 +458,7 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
             originalProfile,
             () => workspace.session.snapshot?.profile.id,
           );
-          await click(renderer, "button", "Session");
+          await journey.showSession();
 
           const composer = renderer.screen.getByRole("textbox", { name: "Message input" });
           const focused = await renderer.user.clickTarget(composer);
@@ -551,7 +552,7 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
             originalProfile,
             () => workspace.session.snapshot?.profile.id,
           );
-          await click(renderer, "button", "Session");
+          await journey.showSession();
           const activeAgainA = activeSubmission(workspace, previousIds);
           assert.equal(activeAgainA.submissionId, submissionA);
           assert.ok(sameExecutionIdentity(activeAgainA.execution, executionA));
@@ -590,7 +591,7 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
           await currentObserverPeer.decideApproval(readApproval, "allow-once");
           await firstAProgress.promise;
           await secondRequestStarted.promise;
-          await click(renderer, "button", "Session");
+          await journey.showSession();
           await aProgressRendered;
           t.diagnostic("original progress rendered after profile switches");
           const aTranscript = renderer.screen.captureText();
@@ -612,7 +613,7 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
             newProfile,
             () => workspace.session.snapshot?.profile.id,
           );
-          await click(renderer, "button", "Session");
+          await journey.showSession();
           const bSnapshot = workspace.session.snapshot;
           assert.ok(bSnapshot);
           assert.equal(bSnapshot.profile.id, newProfile.id);
@@ -646,7 +647,7 @@ void test("selected profiles keep original work controls", { timeout: 160_000 },
           );
           assert.ok(renderer.screen.captureText().includes(`Profile: ${originalProfile.id}`));
 
-          await click(renderer, "button", "Session");
+          await journey.showSession();
           const bTranscriptAfterProgress = renderer.screen.captureText();
           assert.ok(bTranscriptAfterProgress.includes(newProfile.label));
           assert.ok(
