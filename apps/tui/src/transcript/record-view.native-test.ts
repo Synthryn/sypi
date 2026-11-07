@@ -117,7 +117,11 @@ for (const columns of [80, 120]) {
       const sypi = rowBackgrounds(/SYPI/u);
       assert.ok(you.size >= 2, "the YOU chip is filled inside the card");
       assert.ok(sypi.size >= 1 && [...sypi].every((fill) => fill !== undefined));
-      assert.notDeepEqual([...you].toSorted(), [...sypi].toSorted(), "each role has its own fill");
+      assert.notDeepEqual(
+        [...you].toSorted((a, b) => String(a).localeCompare(String(b))),
+        [...sypi].toSorted((a, b) => String(a).localeCompare(String(b))),
+        "each role has its own fill",
+      );
       // The running turn shows its own indicator.
       assert.match(frame, /writing…/u);
 

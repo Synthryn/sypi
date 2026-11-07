@@ -176,7 +176,9 @@ const contrast = (a: string | undefined, b: string | undefined): number => {
 };
 
 void test("every palette gives a selected segment its own fill that keeps text legible", () => {
-  for (const id of Object.keys(DESIGN_THEMES) as (keyof typeof DESIGN_THEMES)[]) {
+  const ids = Object.keys(DESIGN_THEMES) as (keyof typeof DESIGN_THEMES)[];
+  assert.ok(ids.length >= 7, "every shipped palette is checked");
+  for (const id of ids) {
     const { tokens } = sypiTheme(id);
     assert.notEqual(tokens["selection"], tokens["raised"], `${id} selection differs from raised`);
     assert.ok(

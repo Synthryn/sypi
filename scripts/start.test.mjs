@@ -14,7 +14,7 @@ function sandbox(action) {
   }
 }
 
-test("defaults to a private state directory under XDG_STATE_HOME and the invoking directory", () =>
+void test("defaults to a private state directory under XDG_STATE_HOME and the invoking directory", () =>
   sandbox((root) => {
     const launch = startArguments(["--ui", "full"], {
       env: { XDG_STATE_HOME: join(root, "xdg"), INIT_CWD: root },
@@ -31,7 +31,7 @@ test("defaults to a private state directory under XDG_STATE_HOME and the invokin
     ]);
   }));
 
-test("an empty or relative XDG_STATE_HOME is ignored", () =>
+void test("an empty or relative XDG_STATE_HOME is ignored", () =>
   sandbox((root) => {
     for (const xdg of ["", "relative/state"]) {
       const launch = startArguments([], {
@@ -43,7 +43,7 @@ test("an empty or relative XDG_STATE_HOME is ignored", () =>
     }
   }));
 
-test("explicit options and attach mode are not defaulted", () =>
+void test("explicit options and attach mode are not defaulted", () =>
   sandbox((root) => {
     const env = { INIT_CWD: join(root, "gone") };
     const explicit = ["--state-directory", "s", "--workspace=w"];
@@ -52,7 +52,7 @@ test("explicit options and attach mode are not defaulted", () =>
     assert.deepEqual(startArguments(attach, { env, home: root, cwd: root }), attach);
   }));
 
-test("a deleted INIT_CWD is reported instead of crashing", () =>
+void test("a deleted INIT_CWD is reported instead of crashing", () =>
   sandbox((root) => {
     assert.throws(
       () =>
