@@ -581,7 +581,8 @@ void test(
       assertReachable("textbox", "Appearance color", 100, 32);
       assertReachable("button", "Preview appearance color", 100, 32);
       assertReachable("button", "Save ALL profile changes", 100, 32);
-      assert.match(renderer.screen.captureText(), />Settings/u);
+      // Settings shows its own header instead of the workspace top bar.
+      assert.match(renderer.screen.captureText(), /SyPi profile settings/u);
 
       step = "reject malformed color input without changing the inherited draft";
       await selectColorRole("ink");

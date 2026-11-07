@@ -256,60 +256,30 @@ function createProfileLoadReadiness(peer: RemoteProfilePeerWithTransfer) {
   };
 }
 
-const SELECTED_MARK = "▸Settings";
-
 function assertProfilePalette(
   renderer: ReturnType<typeof testRender>,
   theme: "light" | "dark",
   selectedNavigation: string | null = "Profiles",
 ): void {
   const palette = theme === "light" ? LIGHT_PALETTE : FULL_PALETTE;
-  if (selectedNavigation === null) {
-    // Minimal has no top bar to carry a selected control; the canvas itself shows the palette.
-    const other = theme === "light" ? FULL_PALETTE : LIGHT_PALETTE;
-    const own = [palette.canvas, palette.canvasMinimal];
-    const canvases = renderer.frame.styles.map(({ background }) => background);
-    assert.ok(
-      canvases.some((background) => own.includes(background)),
-      `the ${theme} canvas is painted`,
-    );
-    assert.equal(
-      canvases.some((background) => [other.canvas, other.canvasMinimal].includes(background)),
-      false,
-      `the ${theme} frame has no other canvas`,
-    );
-    return;
+  if (selectedNavigation !== null) {
+    // Settings replaces the workspace top bar: its header says where the user is and Close editor
+    // is the way back.
+    assert.match(renderer.screen.captureText(), /SyPi\s+\/\s+Settings/u);
+    assert.ok(renderer.screen.getByRole("button", { name: "Close editor" }));
   }
-  // The topbar button named Profiles reads "Settings" and carries the ▸ marker while selected; the
-  // Settings nav also has a "Profiles" item, so the name cannot find it.
-  const marked = renderer.screen.captureText().split("\n");
-  const markedRow = marked.findIndex((line) => line.includes(SELECTED_MARK));
-  assert.ok(markedRow >= 0, `the selected ${selectedNavigation} navigation control is visible`);
-  const selectedBounds = {
-    row: markedRow,
-    height: 1,
-    column: marked[markedRow]?.indexOf(SELECTED_MARK) ?? 0,
-    width: SELECTED_MARK.length,
-  };
-  // The selected top-bar control is bold focus-coloured text on the profile canvas.
-  const styles = renderer.frame.spans.flatMap((span) => {
-    if (
-      span.row < selectedBounds.row ||
-      span.row >= selectedBounds.row + selectedBounds.height ||
-      span.startColumn >= selectedBounds.column + selectedBounds.width ||
-      span.startColumn + span.width <= selectedBounds.column
-    )
-      return [];
-    const style = renderer.frame.styles.find(({ id }) => id === span.styleId);
-    assert.ok(style);
-    return [style];
-  });
+  // The canvas itself shows the palette.
+  const other = theme === "light" ? FULL_PALETTE : LIGHT_PALETTE;
+  const own = [palette.canvas, palette.canvasMinimal];
+  const canvases = renderer.frame.styles.map(({ background }) => background);
   assert.ok(
-    styles.some(
-      ({ background, foreground }) =>
-        background === palette.canvas && foreground === palette.indigo,
-    ),
-    `the selected ${selectedNavigation} control does not use the ${theme} profile palette`,
+    canvases.some((background) => own.includes(background)),
+    `the ${theme} canvas is painted`,
+  );
+  assert.equal(
+    canvases.some((background) => [other.canvas, other.canvasMinimal].includes(background)),
+    false,
+    `the ${theme} frame has no other canvas`,
   );
 }
 

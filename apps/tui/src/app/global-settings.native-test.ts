@@ -106,7 +106,8 @@ async function fixture(mode: "full" | "minimal", holdInitialRead = false) {
   }
   /** Full has Session and Profiles buttons in its top bar; Minimal reaches them through the palette. */
   async function navigate(name: "Session" | "Profiles") {
-    if (mode === "full") {
+    // Settings replaces the top bar, so Full also leaves it through the palette.
+    if (renderer.screen.queryByRole("button", { name })) {
       await journey.click("button", name);
       return;
     }

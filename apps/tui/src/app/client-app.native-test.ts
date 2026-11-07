@@ -87,6 +87,26 @@ const schemas: SectionSchemas = {
   pluginConfiguration: { kind: "namespaces" },
 };
 
+/** Settings replaces the workspace top bar, so its Session route is the command palette. */
+async function showSession(renderer: ReturnType<typeof testRender>): Promise<void> {
+  assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+  await renderer.user.idle();
+  assert.ok(
+    (
+      await renderer.user.clickTarget(
+        renderer.screen.getByRole("textbox", { name: "Scoped search" }),
+      )
+    ).ok,
+  );
+  assert.ok((await renderer.user.fill("@commands Session")).ok);
+  await renderer.user.idle();
+  assert.ok(
+    (await renderer.user.clickTarget(renderer.screen.getByRole("listitem", { name: "Session" })))
+      .ok,
+  );
+  await renderer.user.idle();
+}
+
 function wireFrame(value: unknown): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(value)}\n`);
 }
@@ -326,6 +346,7 @@ void test("runtime approval publishes one settled workspace frame", async () => 
   const renderer = mountNode(createElement(workspace.Frame), {
     viewport: { columns: 60, rows: 24 },
     actions: workspace.actions,
+    keymap: workspace.keymap,
   }).renderer;
   let publications = 0;
   const detach = workspace.subscribe(() => publications++);
@@ -450,6 +471,7 @@ void test(
       const renderer = mountNode(createElement(workspace.Frame), {
         viewport: { columns: 80, rows: 40 },
         actions: workspace.actions,
+        keymap: workspace.keymap,
       }).renderer;
       async function click(name: string, commandId: string): Promise<void> {
         const result = await renderer.user.clickTarget(
@@ -476,7 +498,7 @@ void test(
         if (stale) {
           workspace.updateSnapshot(b.runtime, b.snapshotFrame, undefined, undefined);
           await renderer.user.idle();
-          await click("Session", "workspace.session");
+          await showSession(renderer);
           const composer = renderer.screen.getByRole("textbox", {
             name: "Message input",
           });
@@ -678,6 +700,7 @@ void test(
         renderer = mountNode(createElement(workspace.Frame), {
           viewport: { columns: 80, rows: 40 },
           actions: workspace.actions,
+          keymap: workspace.keymap,
         }).renderer;
       } catch (cause) {
         const renderFailures = [cause];
@@ -744,7 +767,7 @@ void test(
         await click("Confirm delete", "profile.delete.confirm");
         assert.equal(deleteCalls, 0);
         assert.ok(catalog.getDraft("native-workspace", "profile-work"));
-        await click("Session", "workspace.session");
+        await showSession(renderer);
         workspace.updateSnapshot(b, bFrame, undefined, undefined);
         await renderer.user.idle();
         const composer = renderer.screen.getByRole("textbox", {
@@ -782,7 +805,7 @@ void test(
           );
           assert.equal(deleteCalls, 0);
           assert.equal(openCalls, initialOpens);
-          await click("Session", "workspace.session");
+          await showSession(renderer);
           assert.deepEqual(workspace.session.snapshot, sessionBeforeRelease);
           assert.equal(
             renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
@@ -818,7 +841,7 @@ void test(
           renderer.screen.getByRole("textbox", { name: "Profile name" }).node?.state.disabled,
           false,
         );
-        await click("Session", "workspace.session");
+        await showSession(renderer);
         assert.equal(
           renderer.screen.getByRole("textbox", { name: "Message input" }).nodeId,
           composer.nodeId,
@@ -933,6 +956,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
     ({ renderer, registry } = mountNode(createElement(workspace.Frame), {
       viewport: { columns: 40, rows: 32 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     }));
   } catch (cause) {
     unsubscribe();
@@ -989,10 +1013,8 @@ void test("client workspace preserves drafts across runtime and profile navigati
     }).node?.bounds;
 
     currentAction = "open Search while profile draft is unsaved";
-    const searchButton = renderer.screen.getByRole("button", {
-      name: "Search",
-    });
-    assert.equal((await renderer.user.clickTarget(searchButton)).ok, true);
+    // Settings replaces the workspace top bar, so Search opens from its shortcut.
+    assert.equal((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok, true);
     await renderer.user.idle();
     currentAction = "edit Search query";
     const searchQuery = renderer.screen.getByRole("textbox", {
@@ -1018,10 +1040,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
     assert.equal(renderer.screen.queryByRole("dialog", { name: "Global search" }), null);
 
     currentAction = "close Search with pointer control";
-    const reopenSearch = renderer.screen.getByRole("button", {
-      name: "Search",
-    });
-    assert.equal((await renderer.user.clickTarget(reopenSearch)).ok, true);
+    assert.equal((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok, true);
     await renderer.user.idle();
     const closeSearch = renderer.screen.getByRole("button", {
       name: "Close search",
@@ -1103,12 +1122,7 @@ void test("client workspace preserves drafts across runtime and profile navigati
     );
     assert.equal(catalog.hasUnsavedChanges("native-workspace", "profile-work"), true);
 
-    assert.equal(
-      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Session" })))
-        .ok,
-      true,
-    );
-    await renderer.user.idle();
+    await showSession(renderer);
     const currentSession = renderer.screen.captureText();
     evidenceFrames["updatedSession"] = currentSession;
     evidenceBounds["composer"] = renderer.screen.getByRole("textbox", {
@@ -1627,6 +1641,7 @@ void test("native client sends publish admitted runtime turn results", async (co
     ({ renderer, registry } = mountNode(createElement(workspace.Frame), {
       viewport: { columns: 40, rows: 32 },
       actions: workspace.actions,
+      keymap: workspace.keymap,
     }));
     rendererCreated = true;
     assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -1718,12 +1733,7 @@ void test("native client sends publish admitted runtime turn results", async (co
     );
 
     currentAction = "verify pending draft then return to Profiles before completion";
-    assert.equal(
-      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Session" })))
-        .ok,
-      true,
-    );
-    await renderer.user.idle();
+    await showSession(renderer);
     assert.ok(hasVisibleText(visibleDraft));
     assert.equal(
       (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Profiles" })))
@@ -1817,12 +1827,7 @@ void test("native client sends publish admitted runtime turn results", async (co
 
     currentAction =
       "show the result in the current workspace and verify accepted send clears draft";
-    assert.equal(
-      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Session" })))
-        .ok,
-      true,
-    );
-    await renderer.user.idle();
+    await showSession(renderer);
     assert.ok(hasVisibleText("Approved file update completed."));
     assert.ok(!hasVisibleText(visibleDraft));
 
@@ -2013,12 +2018,7 @@ void test("native client sends publish admitted runtime turn results", async (co
       true,
     );
     await renderer.user.idle();
-    assert.equal(
-      (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Session" })))
-        .ok,
-      true,
-    );
-    await renderer.user.idle();
+    await showSession(renderer);
     workspace.session.setConnection("disconnected");
     workspace.session.setConnection("connected");
     await renderer.user.idle();
@@ -2142,6 +2142,7 @@ void test("Full toolbar preserves its content viewport and Stop controls", async
     const renderer = mountNode(createElement(workspace.Frame), {
       viewport,
       actions: workspace.actions,
+      keymap: workspace.keymap,
     }).renderer;
     try {
       assert.equal(renderer.native.acknowledgement.accepted, true);
@@ -2339,6 +2340,7 @@ void test("workspace Stop targets current request and waits for terminal", async
   const renderer = mountNode(createElement(workspace.Frame), {
     viewport: { columns: 60, rows: 36 },
     actions: workspace.actions,
+    keymap: workspace.keymap,
   }).renderer;
   const workspacePaint = (): string => renderer.screen.captureText();
   function receiveStopState(

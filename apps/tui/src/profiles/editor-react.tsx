@@ -3755,15 +3755,6 @@ export function createProfileEditor(
             commandId: `profile.shell.nav.${id}`,
             disabled: saving || closePromptOpen || deletePromptOpen,
           }))}
-          bindings={[
-            createActionBinding({
-              commandId: editorCommand("profile.save"),
-              title: "Save profile changes",
-              keyboardRoutes: [{ keys: ["Control+S"] }],
-              pointerRoutes: [],
-              disabled: saveDisabled,
-            }),
-          ]}
           actionStart={
             <>
               <ShellText text="Save for:" />

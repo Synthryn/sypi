@@ -819,15 +819,9 @@ void test(
           await renderer.screen.waitFor(() =>
             renderer.screen.getByRole("textbox", { name: "New profile name" }),
           );
-          assertSelection("Profiles");
-          const reselected = await renderer.user.clickTarget(current.topbar("workspace.profiles"));
-          assert.ok(reselected.ok);
-          assert.equal(reselected.value.route, "pointer");
-          assert.equal(reselected.value.pointer?.activated, true);
-          assert.equal(reselected.value.command?.commandId, "workspace.profiles");
-          await renderer.user.idle();
-          assertSelection("Profiles");
-          await current.click("Session");
+          // Settings replaces the workspace top bar; its own Close editor is the way back.
+          assert.equal(renderer.screen.queryByRole("button", { name: "Session" }), null);
+          await current.click("Close editor");
           renderer.screen.getByRole("textbox", { name: "Message input" });
           assert.equal(renderer.screen.queryByRole("textbox", { name: "New profile name" }), null);
           assertSelection("Session");

@@ -1,6 +1,6 @@
 /** @jsxImportSource @sytui/react */
 import { ActionBar, Button, NavItem, radioCardVariants, Stack, Switch, Text } from "@sytui/react";
-import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { ONE_ROW_BUTTON } from "../presentation/one-row-button.ts";
 import { appearanceTextColor, type PresentationPalette } from "../presentation/select.ts";
 import type { ProfileSettingSection } from "./setting-catalogue.ts";
@@ -115,8 +115,6 @@ export interface SettingsShellProps {
   readonly actionEnd: ReactNode;
   /** Active palette; every surface and ink of the shell comes from it. */
   readonly palette?: PresentationPalette | undefined;
-  /** Container bindings, e.g. the `Ctrl+S` save shortcut. */
-  readonly bindings?: ComponentProps<typeof Stack>["bindings"];
   readonly children: ReactNode;
 }
 
@@ -131,7 +129,6 @@ export function SettingsShell({
   actionEnd,
   palette,
   children,
-  bindings,
 }: SettingsShellProps) {
   return (
     <PaletteContext.Provider value={palette}>
@@ -140,7 +137,6 @@ export function SettingsShell({
         direction="column"
         gap={0}
         label="profile settings"
-        {...(bindings === undefined ? {} : { bindings })}
         style={{
           layout: { height: { kind: "fraction", weight: 1 } },
           ...fill(palette, "canvas", undefined, "text"),

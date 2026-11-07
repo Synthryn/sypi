@@ -547,7 +547,15 @@ void test(
     assert.deepEqual(plainJson(peer.resolveDraft("search")), before);
     assert.deepEqual(plainJson(catalog.resolve("search-saved-observer", "search")), savedBefore);
     assert.equal(previewAttempts, 0, "search and task controls must not attempt a preview");
-    await click("Session");
+    // Settings replaces the workspace top bar, so the draft is left through the palette.
+    assert.ok((await renderer.user.keyboard({ key: "p", modifiers: ["ctrl"] })).ok);
+    await idle();
+    await fill("Scoped search", "@commands Session");
+    assert.ok(
+      (await renderer.user.clickTarget(renderer.screen.getByRole("listitem", { name: "Session" })))
+        .ok,
+    );
+    await idle();
     assert.match(renderer.screen.captureText(), /Retained historical result/u);
   },
 );

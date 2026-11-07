@@ -824,6 +824,12 @@ export function workspaceKeymap(options: WorkspaceShortcutOptions = {}) {
       source: "explicit-user" as const,
       keys: options.searchKey ?? "Control+P",
     },
+    {
+      id: "workspace.profile-save-key",
+      title: "Save profile changes",
+      source: "explicit-user" as const,
+      keys: "Control+S",
+    },
   ];
   const compiled = compileKeymap(
     [
@@ -4228,7 +4234,9 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       renderContent: (childViewport) =>
         reactElement(WorkspaceContentView, { content, viewport: childViewport }),
       toolbarRows:
-        presentationMode === "minimal" ? notices.length : topPlan.rows + footerHeight(footerLayout),
+        presentationMode === "minimal"
+          ? notices.length
+          : (view === "profiles" ? 0 : topPlan.rows) + footerHeight(footerLayout),
       renderToolbar: (mode: PresentationMode, region) => {
         if (mode === "full") {
           const bindings = view === "profiles" ? [] : [stopBinding];
@@ -4267,11 +4275,11 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
               },
             });
           };
-          if (region === "navigation") return top();
+          if (region === "navigation") return view === "profiles" ? null : top();
           if (region === "priority") return footer();
           return (
             <Stack direction="column" className="col w-full">
-              {top()}
+              {view === "profiles" ? null : top()}
               {footer()}
             </Stack>
           );
@@ -4516,6 +4524,19 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       )
         return;
       showGlobalSearch(input, "");
+    },
+    // Container bindings only match when the container itself holds focus, so Settings saves here.
+    "workspace.profile-save-key": (input?: UIActionContext) => {
+      if (
+        input?.inputRoute !== "keyboard" ||
+        input.commandId !== "workspace.profile-save-key" ||
+        view !== "profiles" ||
+        !editorCreated ||
+        !editorLive ||
+        editor.dialogOpen()
+      )
+        return;
+      return editor.save();
     },
     "workspace.session": showSession,
     "workspace.admission-preview": showAdmissionPreview,

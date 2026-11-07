@@ -229,7 +229,11 @@ function fixture(
   try {
     ({ renderer, registry } = mountNode(
       createElement(workspace.Frame),
-      { viewport: { columns: 120, rows: 60 }, actions: workspace.actions },
+      {
+        viewport: { columns: 120, rows: 60 },
+        actions: workspace.actions,
+        keymap: workspace.keymap,
+      },
       (boundId, handler) => (input) => {
         if (replaying) return handler(input);
         const commandId = commandFamily(boundId);
@@ -474,6 +478,61 @@ void test(
     await f.activate("profile.save", freshInput);
     await f.renderer.user.idle();
     assert.deepEqual(f.saves, ["work"]);
+    assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), false);
+  },
+);
+
+void test("Settings save-then-close returns to the workspace", { timeout: 80_000 }, async (t) => {
+  const f = fixture(t, (frame) =>
+    createElement(
+      Stack<{ direction: "column" }>,
+      { direction: "column" },
+      frame.renderToolbar("full"),
+      frame.renderContent({
+        ...frame.viewport,
+        rows: frame.viewport.rows - (frame.toolbarRows ?? 0),
+      }),
+    ),
+  );
+  await f.renderer.user.idle();
+  await f.click("Profiles");
+  await f.section("appearance");
+  await f.click("Synthryn Dark", "radio");
+  assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
+
+  await f.click("Close editor");
+  assert.ok(f.renderer.screen.getByRole("dialog", { name: "Unsaved profile changes" }));
+  await f.click("Save ALL profile changes and close");
+  await f.renderer.user.idle();
+  assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), false);
+  assert.equal(f.renderer.screen.queryByRole("dialog", { name: "Unsaved profile changes" }), null);
+  assert.equal(f.renderer.screen.queryByRole("button", { name: "Close editor" }), null);
+});
+
+void test(
+  "Ctrl+S saves the Settings draft while a control holds focus",
+  { timeout: 80_000 },
+  async (t) => {
+    const f = fixture(t, (frame) =>
+      createElement(
+        Stack<{ direction: "column" }>,
+        { direction: "column" },
+        frame.renderToolbar("full"),
+        frame.renderContent({
+          ...frame.viewport,
+          rows: frame.viewport.rows - (frame.toolbarRows ?? 0),
+        }),
+      ),
+    );
+    await f.renderer.user.idle();
+    await f.click("Profiles");
+    await f.section("appearance");
+    await f.click("Synthryn Dark", "radio");
+    assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), true);
+
+    // Focus sits on a theme radio, not on the shell container, so only a workspace shortcut can match.
+    assert.ok((await f.renderer.user.keyboard({ key: "s", modifiers: ["ctrl"] })).ok);
+    await f.renderer.user.idle();
     assert.equal(f.catalog.hasUnsavedChanges("settings-host", "work"), false);
   },
 );
