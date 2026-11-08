@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { ChildProcess, fork } from "node:child_process";
+import { ChildProcess, fork, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +19,12 @@ import {
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 
 import { runCommandLine } from "../main.tsx";
-import { beginEarlyLaunch, cancelEarlyLaunch, takeEarlyLaunch } from "./runtime-host.ts";
+import {
+  attachOrStartRuntime,
+  beginEarlyLaunch,
+  cancelEarlyLaunch,
+  takeEarlyLaunch,
+} from "./runtime-host.ts";
 import { acquirePrivateFileLock } from "../../../../packages/runtime/src/storage/private-files.ts";
 
 void test("CLI rejection cancels the early child and releases its launch lease", async (t) => {
@@ -145,7 +150,11 @@ for (const stop of [true, false]) {
             },
           }),
         ],
-        { detached: true, stdio: ["ignore", "ignore", "pipe", "ipc"], execArgv: [] },
+        {
+          detached: true,
+          stdio: ["ignore", "ignore", "pipe", "ipc"],
+          execArgv: [],
+        },
       );
       let exitedAt: number | undefined;
       const exited = once(child, "exit").then((result) => {
@@ -156,7 +165,9 @@ for (const stop of [true, false]) {
       child.stderr?.on("data", (chunk: Buffer) => {
         diagnostic += chunk.toString();
       });
-      t.signal.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
+      t.signal.addEventListener("abort", () => child.kill("SIGKILL"), {
+        once: true,
+      });
       let connection: PrivateLocalConnection | undefined;
       try {
         const [message] = (await Promise.race([
@@ -231,7 +242,9 @@ for (const stop of [true, false]) {
           exitedAt !== undefined && exitedAt - detachedAt >= idleTimeoutMs,
           "exit must follow the full configured idle interval",
         );
-        assert.throws(() => process.kill(child.pid ?? -1, 0), { code: "ESRCH" });
+        assert.throws(() => process.kill(child.pid ?? -1, 0), {
+          code: "ESRCH",
+        });
         assert.equal(existsSync(message.socketPath), false, "idle shutdown retires its endpoint");
       } finally {
         releaseResponse();
@@ -252,3 +265,94 @@ for (const stop of [true, false]) {
     },
   );
 }
+
+function readPid(path: string): number {
+  const owner = JSON.parse(readFileSync(path, "utf8")) as { pid: number };
+  return owner.pid;
+}
+
+function reap(pid: number | undefined): void {
+  try {
+    if (pid !== undefined) process.kill(pid, "SIGKILL");
+  } catch {
+    // Already gone.
+  }
+}
+
+// A killed launcher (kill -9, SIGHUP on window close) leaves its detached runtime running,
+// either already serving or still starting.
+for (const signal of ["SIGKILL", "SIGHUP"] as const) {
+  for (const phase of ["serving", "starting"] as const) {
+    void test(`relaunch after the launcher gets ${signal} while the runtime is ${phase} attaches`, async () => {
+      const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-relaunch-"));
+      const state = join(directory, "state");
+      const work = join(directory, "work");
+      mkdirSync(state, { mode: 0o700 });
+      mkdirSync(work, { mode: 0o700 });
+      const args = ["--state-directory", state, "--workspace", work];
+      const hostUrl = new URL("./runtime-host.js", import.meta.url).href;
+      const launcher = spawn(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `const { attachOrStartRuntime } = await import(${JSON.stringify(hostUrl)});
+await attachOrStartRuntime(${JSON.stringify(state)}, ${JSON.stringify(work)}, ${JSON.stringify(args)});
+process.stdout.write("ready");
+setInterval(() => {}, 1000);`,
+        ],
+        { stdio: ["ignore", "pipe", "inherit"] },
+      );
+      const starting = join(state, "runtime-starting.pid");
+      let launched: number | undefined;
+      let owner: number | undefined;
+      try {
+        if (phase === "serving") {
+          await once(launcher.stdout, "data");
+          launched = readPid(join(state, "runtime.sock.lock"));
+        } else {
+          while (!existsSync(starting)) await delay(5);
+          launched = readPid(starting);
+        }
+        const exited = once(launcher, "exit");
+        launcher.kill(signal);
+        await exited;
+        const endpoint = await attachOrStartRuntime(state, work, args);
+        assert.equal(endpoint.socketPath, join(state, "runtime.sock"));
+        owner = readPid(join(state, "runtime.sock.lock"));
+        // A runtime still starting may die with its launcher's IPC channel; a serving one must not.
+        if (phase === "serving") assert.equal(owner, launched);
+      } finally {
+        launcher.kill("SIGKILL");
+        reap(launched);
+        reap(owner);
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+  }
+}
+
+void test("relaunch after a crashed runtime starts a replacement", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-relaunch-"));
+  const state = join(directory, "state");
+  const work = join(directory, "work");
+  mkdirSync(state, { mode: 0o700 });
+  mkdirSync(work, { mode: 0o700 });
+  const args = ["--state-directory", state, "--workspace", work];
+  const lock = join(state, "runtime.sock.lock");
+  let first: number | undefined;
+  let second: number | undefined;
+  try {
+    await attachOrStartRuntime(state, work, args);
+    first = readPid(lock);
+    process.kill(first, "SIGKILL");
+    await delay(200);
+    await attachOrStartRuntime(state, work, args);
+    second = readPid(lock);
+    assert.notEqual(second, first);
+  } finally {
+    reap(first);
+    reap(second);
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

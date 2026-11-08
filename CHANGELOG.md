@@ -6,6 +6,9 @@
 
 - `npm run start` runs the built TUI in the current directory with a private
   per-user state directory; options after `--` pass through.
+- Relaunching after the TUI was killed (kill -9, SIGHUP on window close) attaches to the
+  runtime that outlived it, including one still starting, instead of failing with
+  "private runtime credentials already exist".
 - Interactive clients no longer load the headless runtime and history migration
   modules before attaching; plugin contribution negotiation shares its protocol
   declaration without importing the runtime implementation.

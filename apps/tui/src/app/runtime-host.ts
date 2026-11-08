@@ -1,5 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { resolve } from "node:path";
@@ -21,7 +21,10 @@ const UI_FLAGS = [
 ];
 
 const DEFAULT_RUNTIME_ENTRY = new URL("../../../../packages/runtime/src/main.js", import.meta.url);
-type RuntimeEndpoint = { readonly socketPath: string; readonly userCredentialPath: string };
+type RuntimeEndpoint = {
+  readonly socketPath: string;
+  readonly userCredentialPath: string;
+};
 interface EarlyLaunch {
   readonly key: string;
   readonly endpoint: Promise<RuntimeEndpoint>;
@@ -62,7 +65,7 @@ export function beginEarlyLaunch(
   const socketPath = resolve(stateDirectory, "runtime.sock");
   let lease: PrivateFileLease | undefined;
   try {
-    if (existsSync(socketPath)) return;
+    if (existsSync(socketPath) || runtimeAlive(stateDirectory)) return;
     lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
     // A launcher that held the lease before us may have finished meanwhile.
     if (existsSync(socketPath)) {
@@ -76,12 +79,12 @@ export function beginEarlyLaunch(
   const held = lease;
   let child: ChildProcess;
   try {
-    child = forkRuntime(args, runtimeEntry);
+    child = forkRuntime(args, runtimeEntry, stateDirectory);
   } catch (error) {
     held.release();
     throw error;
   }
-  const ready = awaitRuntimeReady(child)
+  const ready = awaitRuntimeReady(child, stateDirectory)
     .then(() => ({
       socketPath,
       userCredentialPath: resolve(stateDirectory, "runtime-user.token"),
@@ -158,16 +161,20 @@ export async function attachOrStartRuntime(
   for (;;) {
     const live = await attachLive();
     if (live) return live;
-    try {
-      lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
-      break;
-    } catch (error) {
-      // Any other state problem is reported by the runtime start below.
-      if (!(error instanceof PrivateFileBusyError)) break;
+    // A live owner without a listening socket is a runtime still starting or stopping (for
+    // example one whose launcher was killed); starting a second one would only fail on its lease.
+    if (!runtimeAlive(stateDirectory)) {
+      try {
+        lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
+        break;
+      } catch (error) {
+        // Any other state problem is reported by the runtime start below.
+        if (!(error instanceof PrivateFileBusyError)) break;
+      }
     }
     if (Date.now() >= deadline)
       throw new Error(
-        `Another SyPi launcher did not finish starting the runtime in ${stateDirectory}`,
+        `Another SyPi launcher or runtime did not finish starting in ${stateDirectory}; quit it or choose another --state-directory`,
       );
     await delay(50);
   }
@@ -175,32 +182,74 @@ export async function attachOrStartRuntime(
     // A launcher that held the lease before us may have finished while we waited.
     const live = lease ? await attachLive() : undefined;
     if (live) return live;
-    await startRuntime(args, runtimeEntry);
+    await startRuntime(args, runtimeEntry, stateDirectory);
   } finally {
     lease?.release();
   }
   return endpoint;
 }
 
+/**
+ * True while a runtime for this state directory is alive: the process recorded in the endpoint
+ * lease (it owns the credentials) or the one a launcher forked and has not yet seen ready. A
+ * killed launcher leaves the latter behind, and the runtime outlives it.
+ */
+function runtimeAlive(stateDirectory: string): boolean {
+  return [`${resolve(stateDirectory, "runtime.sock")}.lock`, startingRecord(stateDirectory)].some(
+    (path) => {
+      try {
+        const owner: unknown = JSON.parse(readFileSync(path, "utf8"));
+        const pid = owner !== null && typeof owner === "object" && "pid" in owner ? owner.pid : 0;
+        if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        // PID reuse is treated as alive, like the lease's own reclaim check.
+        return error instanceof Error && "code" in error && error.code === "EPERM";
+      }
+    },
+  );
+}
+
+function startingRecord(stateDirectory: string): string {
+  return resolve(stateDirectory, "runtime-starting.pid");
+}
+
 // Longer than the 10 s runtime startup bound of the launcher holding the lease.
 const LAUNCH_WAIT_MS = 12_000;
 
-function forkRuntime(args: readonly string[], runtimeEntry: URL): ChildProcess {
+function forkRuntime(
+  args: readonly string[],
+  runtimeEntry: URL,
+  stateDirectory: string,
+): ChildProcess {
   const runtimeArgs = args.filter((_arg, index) => {
     return !UI_FLAGS.includes(args[index] ?? "") && !UI_FLAGS.includes(args[index - 1] ?? "");
   });
-  return fork(runtimeEntry, runtimeArgs, {
+  const child = fork(runtimeEntry, runtimeArgs, {
     detached: true,
     stdio: ["ignore", "ignore", "ignore", "ipc"],
     execArgv: [],
   });
+  try {
+    writeFileSync(startingRecord(stateDirectory), JSON.stringify({ pid: child.pid }), {
+      mode: 0o600,
+    });
+  } catch {
+    // An unusable state directory is reported by the runtime's own startup failure.
+  }
+  return child;
 }
 
-async function startRuntime(args: readonly string[], runtimeEntry: URL): Promise<void> {
-  await awaitRuntimeReady(forkRuntime(args, runtimeEntry));
+async function startRuntime(
+  args: readonly string[],
+  runtimeEntry: URL,
+  stateDirectory: string,
+): Promise<void> {
+  await awaitRuntimeReady(forkRuntime(args, runtimeEntry, stateDirectory), stateDirectory);
 }
 
-async function awaitRuntimeReady(child: ChildProcess): Promise<void> {
+async function awaitRuntimeReady(child: ChildProcess, stateDirectory: string): Promise<void> {
   try {
     await new Promise<void>((accept, reject) => {
       const timer = setTimeout(() => {
@@ -235,6 +284,7 @@ async function awaitRuntimeReady(child: ChildProcess): Promise<void> {
     });
   } finally {
     child.unref();
+    rmSync(startingRecord(stateDirectory), { force: true });
   }
 }
 
