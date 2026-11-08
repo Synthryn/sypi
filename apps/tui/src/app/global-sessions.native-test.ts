@@ -121,10 +121,12 @@ async function fixture(hold = false) {
     reads,
     railReads,
     holdRail() {
-      const gate = Promise.withResolvers<void>();
-      railGate = gate.promise;
-      releaseRail = gate.resolve;
-      return gate.resolve;
+      let resolve!: () => void;
+      railGate = new Promise<void>((done) => {
+        resolve = done;
+      });
+      releaseRail = resolve;
+      return resolve;
     },
     async settleRail() {
       await waitForNativeWorkspace(
@@ -288,7 +290,7 @@ void test("Sessions rail coalesces entry and status refreshes but ignores stream
       "initial rail catalogue",
     );
     assert.equal(f.railReads.length, 1);
-    const update = (content: string, status: "streaming" | "completed" = "streaming") =>
+    const update = (content: string, status: "running" | "completed" = "running") =>
       f.workspace.updateSnapshot(
         {
           ...f.initial.runtime,
@@ -319,7 +321,7 @@ void test("Sessions rail coalesces entry and status refreshes but ignores stream
     update("Done", "completed");
     await f.journey.idle();
     assert.equal(f.railReads.length, 3, "a status change starts one read");
-    update("More", "streaming");
+    update("More", "running");
     await f.journey.idle();
     update("Done again", "completed");
     await f.journey.idle();
