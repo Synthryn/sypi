@@ -7303,7 +7303,9 @@ it("private runtime names an unbound model and a rejected key instead of a gener
       if (!Array.isArray(shown)) throw new Error("terminal snapshot has no transcript");
       const entry = object(shown.at(-1));
       expect(entry).toMatchObject({ kind: "assistant", status: "failed" });
-      return String(entry["content"]);
+      const content = entry["content"];
+      if (typeof content !== "string") throw new Error("failed entry has no text content");
+      return content;
     } finally {
       notifications.close();
       await client.close().catch(() => undefined);
