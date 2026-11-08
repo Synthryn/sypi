@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { fork } from "node:child_process";
+import { ChildProcess, fork } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate as immediate, setTimeout as delay } from "node:timers/promises";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -18,6 +18,53 @@ import {
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 
+import { runCommandLine } from "../main.tsx";
+import { beginEarlyLaunch, cancelEarlyLaunch, takeEarlyLaunch } from "./runtime-host.ts";
+import { acquirePrivateFileLock } from "../../../../packages/runtime/src/storage/private-files.ts";
+
+void test("CLI rejection cancels the early child and releases its launch lease", async (t) => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-cli-rejection-"));
+  const state = join(directory, "state");
+  const work = join(directory, "work");
+  mkdirSync(state, { mode: 0o700 });
+  mkdirSync(work, { mode: 0o700 });
+  const args = ["--state-directory", state, "--workspace", work, "--search-key", "Escape"];
+  const argv = process.argv;
+  const exitCode = process.exitCode;
+  const diagnostics: string[] = [];
+  t.mock.method(process.stderr, "write", (chunk: string | Uint8Array) => {
+    diagnostics.push(chunk.toString());
+    return true;
+  });
+  const kill = t.mock.method(ChildProcess.prototype, "kill");
+  try {
+    beginEarlyLaunch(args, new URL("../../../../packages/runtime/src/main.js", import.meta.url));
+    assert.equal(existsSync(join(state, "runtime-launch.lock")), true);
+    process.argv = [process.execPath, "sypi", ...args];
+    runCommandLine();
+    await immediate();
+    assert.match(diagnostics.join(""), /conflict/iu);
+    assert.equal(process.exitCode, 1);
+    const child = kill.mock.calls[0]?.this as ChildProcess | undefined;
+    assert.ok(child?.killed, "the CLI rejection must terminate the real early child");
+    assert.equal(existsSync(join(state, "runtime-launch.lock")), false);
+    assert.equal(takeEarlyLaunch(state, work, args), undefined);
+    if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
+    assert.equal(child.signalCode, "SIGTERM");
+    // A new launcher can acquire the released lease.
+    const lease = acquirePrivateFileLock(join(state, "runtime-launch"));
+    lease.release();
+  } finally {
+    cancelEarlyLaunch();
+    for (const call of kill.mock.calls) {
+      const child = call.this as ChildProcess;
+      if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
+    }
+    process.argv = argv;
+    process.exitCode = exitCode;
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 for (const stop of [true, false]) {
   void test(
     `detached runtime exits ${stop ? "after Stop" : "without an attached UI"} at the unattended idle timeout`,

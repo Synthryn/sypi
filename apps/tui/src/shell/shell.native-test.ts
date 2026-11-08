@@ -4,6 +4,12 @@ import test from "node:test";
 import type { testRender } from "@sytui/testing";
 import { renderView } from "../../../../tests/helpers/react-view.ts";
 import {
+  dispatchRefused,
+  mountedAction,
+  renderViewSpied,
+} from "../../../../tests/helpers/action-spy.ts";
+import { SESSION_RAIL_COMMANDS } from "./sessions-rail.tsx";
+import {
   replayEventProjection,
   type EventProjection,
   type LifecycleEvent,
@@ -683,6 +689,8 @@ void test("Sessions and Inspector rails list real data, dispatch fresh commands 
   const opened: string[] = [];
   const collapsed: [string, boolean][] = [];
   let searches = 0;
+  let selectedSession = "b";
+  let transcript = "Beta transcript";
   let rows: readonly SessionRailRow[] | undefined = [
     { key: "a", title: "Alpha", pinned: true, selected: false },
     { key: "b", title: "Beta", pinned: false, selected: true },
@@ -692,7 +700,11 @@ void test("Sessions and Inspector rails list real data, dispatch fresh commands 
   const host: WorkspaceRailsHost = {
     sessions: {
       rows: () => rows,
-      openSession: (key) => void opened.push(key),
+      openSession: (key) => {
+        opened.push(key);
+        selectedSession = key;
+        transcript = `${key} transcript`;
+      },
       searchSessions: () => void searches++,
       customizeSidebar: () => undefined,
     },
@@ -732,7 +744,7 @@ void test("Sessions and Inspector rails list real data, dispatch fresh commands 
     undefined,
     host,
   );
-  const renderer = renderView(shell.source, {
+  const { renderer, registry } = renderViewSpied(shell.source, {
     viewport: { columns: 120, rows: 40 },
   });
   try {
@@ -747,11 +759,14 @@ void test("Sessions and Inspector rails list real data, dispatch fresh commands 
     assert.match(frame, /src\/a\.ts\s+\+4\s+−1/u);
     assert.doesNotMatch(frame, /Tasks/u);
 
+    const gamma = mountedAction(registry, SESSION_RAIL_COMMANDS.open("c"));
     assert.equal(
       (await renderer.user.clickTarget(renderer.screen.getByRole("button", { name: "Gamma" }))).ok,
       true,
     );
     assert.deepEqual(opened, ["c"]);
+    assert.equal(selectedSession, "c");
+    assert.equal(transcript, "c transcript");
     assert.equal(
       (
         await renderer.user.clickTarget(
@@ -761,13 +776,19 @@ void test("Sessions and Inspector rails list real data, dispatch fresh commands 
       true,
     );
     assert.equal(searches, 1);
+    await mountedAction(registry, SESSION_RAIL_COMMANDS.open("a"))();
+    assert.equal(selectedSession, "a");
+    assert.equal(transcript, "a transcript");
 
     // A row that left the catalogue has no command any more: the stale target is refused.
     rows = [{ key: "a", title: "Alpha", pinned: true, selected: false }];
     shell.source.invalidate();
     await shell.source.whenIdle();
     assert.equal(renderer.screen.queryByRole("button", { name: "Gamma" }), null);
-    assert.deepEqual(opened, ["c"]);
+    await dispatchRefused(gamma, () => ({ selectedSession, transcript, opened }));
+    assert.equal(selectedSession, "a");
+    assert.equal(transcript, "a transcript");
+    assert.deepEqual(opened, ["c", "a"]);
 
     // Group header collapses its rows without touching the host.
     await renderer.user.clickTarget(

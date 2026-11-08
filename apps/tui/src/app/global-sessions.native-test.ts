@@ -33,6 +33,10 @@ async function fixture(hold = false) {
   }
   const initial = await service.peer.openWorkspace();
   const reads: SessionCatalogQuery[] = [];
+  const railReads: SessionCatalogQuery[] = [];
+  let railActive = 0;
+  let railGate: Promise<void> | undefined;
+  let releaseRail: (() => void) | undefined;
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -51,8 +55,19 @@ async function fixture(hold = false) {
       ...service.peer,
       async pageSessionCatalog(catalogQuery, cursor) {
         if (!service.peer.pageSessionCatalog) throw new Error("session catalogue unavailable");
-        // The Sessions sidebar rail loads the untitled default query; only title searches are under test.
-        if (catalogQuery.title === "") return service.peer.pageSessionCatalog(catalogQuery, cursor);
+        if (catalogQuery.title === "") {
+          railReads.push(catalogQuery);
+          const gate = railGate;
+          railGate = undefined;
+          railActive++;
+          try {
+            const page = await service.peer.pageSessionCatalog(catalogQuery, cursor);
+            if (gate) await gate;
+            return page;
+          } finally {
+            railActive--;
+          }
+        }
         reads.push(catalogQuery);
         readsActive++;
         maximumActive = Math.max(maximumActive, readsActive);
@@ -104,12 +119,29 @@ async function fixture(hold = false) {
     query,
     title,
     reads,
+    railReads,
+    holdRail() {
+      const gate = Promise.withResolvers<void>();
+      railGate = gate.promise;
+      releaseRail = gate.resolve;
+      return gate.resolve;
+    },
+    async settleRail() {
+      await waitForNativeWorkspace(
+        workspace,
+        renderer,
+        () => railActive === 0,
+        "rail catalogue reads settle",
+      );
+      await journey.idle();
+    },
     release,
     firstCompleted,
     sends: () => sends,
     maximumActive: () => maximumActive,
     async close() {
       release();
+      releaseRail?.();
       try {
         assert.ok(renderer.dispose().ok);
       } finally {
@@ -245,3 +277,61 @@ void test(
     }
   },
 );
+
+void test("Sessions rail coalesces entry and status refreshes but ignores streamed deltas", async () => {
+  const f = await fixture();
+  try {
+    await waitForNativeWorkspace(
+      f.workspace,
+      f.renderer,
+      () => f.renderer.screen.captureText().includes("Alpha saved work"),
+      "initial rail catalogue",
+    );
+    assert.equal(f.railReads.length, 1);
+    const update = (content: string, status: "streaming" | "completed" = "streaming") =>
+      f.workspace.updateSnapshot(
+        {
+          ...f.initial.runtime,
+          transcript: [{ id: "assistant-1", kind: "assistant", status, content }],
+        },
+        f.initial.snapshotFrame,
+        undefined,
+        undefined,
+      );
+    const release = f.holdRail();
+    update("First entry");
+    await f.journey.idle();
+    assert.equal(f.railReads.length, 2, "an entry starts one catalogue read");
+    for (let delta = 0; delta < 8; delta++) {
+      update(`Streamed delta ${delta}`);
+      await f.journey.idle();
+      assert.equal(f.railReads.length, 2, "streaming must not overlap the held read");
+    }
+    release();
+    await f.settleRail();
+    assert.equal(f.railReads.length, 2, "content deltas must not queue another read");
+    for (let delta = 8; delta < 16; delta++) {
+      update(`Streamed delta ${delta}`);
+      await f.journey.idle();
+      assert.equal(f.railReads.length, 2, "settled content deltas must not read");
+    }
+    const releaseStatus = f.holdRail();
+    update("Done", "completed");
+    await f.journey.idle();
+    assert.equal(f.railReads.length, 3, "a status change starts one read");
+    update("More", "streaming");
+    await f.journey.idle();
+    update("Done again", "completed");
+    await f.journey.idle();
+    assert.equal(f.railReads.length, 3, "status changes coalesce behind the held read");
+    releaseStatus();
+    await f.settleRail();
+    assert.equal(f.railReads.length, 4, "one coalesced read follows the held read");
+    await f.journey.idle();
+    assert.equal(f.railReads.length, 4);
+    assert.ok(f.railReads.every((query) => query.title === ""));
+    assert.equal(f.sends(), 0);
+  } finally {
+    await f.close();
+  }
+});
