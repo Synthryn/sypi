@@ -71,6 +71,7 @@ function allocateControlIds() {
     recover: allocateNodeId(),
     inspect: allocateNodeId(),
     use: allocateNodeId(),
+    useSave: allocateNodeId(),
     previous: allocateNodeId(),
     next: allocateNodeId(),
     details: allocateNodeId(),
@@ -89,7 +90,12 @@ export function createModelBrowser(
     | "listReportedModels"
     | "loadDraft"
     | "providerAuth"
-  >,
+  > & {
+    // When present, "Use and save" publishes the selection; otherwise the draft waits for the editor.
+    saveDraft?:
+      | ((profileId: string) => Promise<{ status: string }> | { status: string })
+      | undefined;
+  },
   getContext: () => ModelBrowserContext,
   onClose: () => void,
   invokerId: string,
@@ -337,6 +343,7 @@ export function createModelBrowser(
     binding: Binding,
     context: ModelBrowserContext,
     token: number,
+    publish: boolean,
   ): Promise<void> {
     if (
       !available() ||
@@ -384,14 +391,25 @@ export function createModelBrowser(
       }
       if (!current()) return;
       modelIds = [];
+      let published = false;
+      if (publish && peer.saveDraft) {
+        try {
+          published = (await peer.saveDraft(context.profileId)).status === "saved";
+        } catch {
+          // The draft stays selected; the status below tells the user to save it.
+        }
+        if (!current()) return;
+      }
       if (matchingBindings().some((entry) => entry.binding === binding)) {
         selected = binding;
-        status =
-          "Destination in temporary draft · Save in profile editor to publish · admitted work unchanged";
+        status = published
+          ? `Now using ${binding.label} · saved to this profile · close this and send your next message`
+          : "Destination in temporary draft · Save in profile editor to publish · admitted work unchanged";
       } else {
         selected = undefined;
-        status =
-          "Destination updated in temporary draft · hidden by search · Save in profile editor";
+        status = published
+          ? "Destination saved to this profile · hidden by search"
+          : "Destination updated in temporary draft · hidden by search · Save in profile editor";
       }
     }, "Updating destination draft");
   }
@@ -457,7 +475,9 @@ export function createModelBrowser(
     "models.close": close,
     "models.recover": recoverDraft,
     "models.use": () =>
-      available() && selected ? choose(selected, { ...identity }, revision) : undefined,
+      available() && selected ? choose(selected, { ...identity }, revision, false) : undefined,
+    "models.useSave": () =>
+      available() && selected ? choose(selected, { ...identity }, revision, true) : undefined,
     "models.details": () => {
       if (!available() || !selected) return;
       section = "details";
@@ -630,19 +650,24 @@ export function createModelBrowser(
         modelControls = {};
         thinkingBudget.setValue("");
       });
-      actions["models.use"] = () => {
-        if (
-          !selectedForUse ||
-          !available() ||
-          token !== revision ||
-          rowToken !== rowRevision ||
-          !sameModelBrowserContext(captured, identity) ||
-          selected !== selectedForUse ||
-          !matchingBindings().some((entry) => entry.binding === selectedForUse)
-        )
-          return;
-        return choose(selectedForUse, { ...identity }, revision);
-      };
+      for (const [command, publish] of [
+        ["models.use", false],
+        ["models.useSave", true],
+      ] as const) {
+        actions[command] = () => {
+          if (
+            !selectedForUse ||
+            !available() ||
+            token !== revision ||
+            rowToken !== rowRevision ||
+            !sameModelBrowserContext(captured, identity) ||
+            selected !== selectedForUse ||
+            !matchingBindings().some((entry) => entry.binding === selectedForUse)
+          )
+            return;
+          return choose(selectedForUse, { ...identity }, revision, publish);
+        };
+      }
       const selectedForInspect = selected;
       actions["models.inspect"] = () => {
         if (
@@ -867,6 +892,15 @@ export function createModelBrowser(
                   label="Use destination in draft"
                   commandId={boundCommand("models.use", generation)}
                   disabled={!enabled || !selected || !canPublishDraft(identity.profileId)}
+                />
+                <Button
+                  id={controlIds.useSave}
+                  style={controlStyle}
+                  label="Use and save as active model"
+                  commandId={boundCommand("models.useSave", generation)}
+                  disabled={
+                    !enabled || !selected || !canPublishDraft(identity.profileId) || !peer.saveDraft
+                  }
                 />
                 <Button
                   id={controlIds.inspect}

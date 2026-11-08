@@ -7229,6 +7229,107 @@ it("private Google and Chat bindings continue plaintext history without replay o
   }
 }, 20_000);
 
+it("private runtime names an unbound model and a rejected key instead of a generic failure", async () => {
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-actionable-failure-"));
+  const requests: CapturedRequest[] = [];
+  const rejectedProvider: PrivateRuntimeProvider = {
+    label: "Rejected OpenRouter",
+    credentialReference: "credential-rejected",
+    modelReference: "model-rejected",
+    kind: "chat-completions",
+    service: "openrouter",
+    openrouter: {
+      only: ["deepseek"],
+      dataCollection: "deny",
+      allowFallbacks: false,
+    },
+    selection: {
+      accountId: "or-test",
+      apiKey: "sk-or-test",
+      model: "deepseek/deepseek-chat",
+    },
+    fetcher: async (input, init) => {
+      requests.push(captureRequest(input, init));
+      return new Response(JSON.stringify({ error: { message: "No auth credentials found" } }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  };
+  const failedEntry = async (
+    name: string,
+    submissionId: string,
+    bind?: string,
+  ): Promise<string> => {
+    const stateDirectory = join(temporary, name, "state");
+    const workspaceDirectory = join(temporary, name, "workspace");
+    mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+    mkdirSync(workspaceDirectory, { recursive: true, mode: 0o700 });
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      // Like an account added in the TUI: configured, but not bound to the profile.
+      additionalProviders: [rejectedProvider],
+    });
+    const client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    const notifications = notificationReader(client);
+    try {
+      if (bind) {
+        const peer = createRemoteProfilePeer(client);
+        const opened = object(result(await rpc(client, "client.runtime.open", {})));
+        const profileId = object(opened["profile"])["id"];
+        if (typeof profileId !== "string")
+          throw new Error("runtime snapshot omitted its profile id");
+        await peer.selectProviderBinding(profileId, bind, bind.replace("credential", "model"));
+        if ((await peer.saveDraft(profileId)).status !== "saved") throw new Error("save failed");
+      }
+      const ready = object(result(await rpc(client, "client.runtime.open", {})));
+      const terminal = notifications.wait("runtime.session.terminal");
+      const accepted = waitForAdmittedTarget(notifications, submissionId);
+      const pending = client.sendFrame(
+        encodeRpcRequest("client.session.submit", `${submissionId}-rpc`, {
+          sequenceId: submissionId,
+          payload: { text: "hello" },
+          selectionRevision: ready["selectionRevision"],
+        }),
+      );
+      const [, , notice] = await Promise.all([pending, accepted, terminal]);
+      const params = object(notice.params);
+      expect(params).toMatchObject({ submissionId, status: "failed" });
+      const shown = object(params["snapshot"])["transcript"];
+      if (!Array.isArray(shown)) throw new Error("terminal snapshot has no transcript");
+      const entry = object(shown.at(-1));
+      expect(entry).toMatchObject({ kind: "assistant", status: "failed" });
+      return String(entry["content"]);
+    } finally {
+      notifications.close();
+      await client.close().catch(() => undefined);
+      await application.waitForActiveDispatches();
+      await application.close();
+    }
+  };
+  try {
+    // 401 from the real request path: a request is sent, and the error names the key.
+    const rejected = await failedEntry("keyed", "rejected-key", "credential-rejected");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(requests[0]?.headers.get("authorization")).toBe("Bearer sk-or-test");
+    expect(rejected).toContain("rejected the API key (HTTP 401/403)");
+    expect(rejected).not.toContain("Provider request failed or saved context");
+
+    // The account exists but is not bound to the profile: nothing is sent and the message says how to bind.
+    const unbound = await failedEntry("bare", "no-model");
+    expect(requests).toHaveLength(1);
+    expect(unbound).toContain("No model is selected for this profile");
+    expect(unbound).toContain("Models & accounts");
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}, 30_000);
+
 it("private runtime reopen surfaces interrupted work without replay or approval revival", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-interrupted-reopen-"));
   const stateDirectory = join(temporary, "state");

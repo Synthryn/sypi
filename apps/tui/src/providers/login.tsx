@@ -230,7 +230,7 @@ export function createProviderLogin(options: {
                       await options.changed();
                       mode = "choices";
                       status =
-                        "API billing · key saved. Return and explicitly select the new model destination, then Save the profile.";
+                        "API billing · key saved. Go Back, select the new account row, then press 'Use and save as active model'.";
                     } else {
                       await request({ action: "begin", account: input });
                       status = challenge?.callbackListening
@@ -266,7 +266,7 @@ export function createProviderLogin(options: {
                     await options.changed();
                     mode = "choices";
                     status =
-                      "Subscription login saved. Return and explicitly select its model destination, then Save the profile.";
+                      "Subscription login saved. Go Back, select its account row, then press 'Use and save as active model'.";
                   })}
                 </>
               )}

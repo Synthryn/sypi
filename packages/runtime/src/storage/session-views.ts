@@ -36,6 +36,16 @@ const RECOVERY_STATES = new Set<RecoveryState>([
 const EFFECT_OUTCOMES = new Set<EffectOutcome>(["completed", "failed", "cancelled"]);
 const EFFECT_RECOVERY = new Set(["outcome-unknown", ...EFFECT_OUTCOMES]);
 
+export type SessionViewFailure =
+  | "no-model-bound"
+  | "provider-unauthorized"
+  | "provider-rate-limited";
+const FAILURES = new Set<string>([
+  "no-model-bound",
+  "provider-unauthorized",
+  "provider-rate-limited",
+]);
+
 export interface SessionViewInput {
   readonly identity: EventHistoryIdentity;
   readonly clientId: string;
@@ -50,6 +60,8 @@ export interface SessionViewInput {
     | "reconciliation-required"
     | "stopped";
   readonly text?: string;
+  /** Allowlisted cause of a `provider-failed` view; never provider text. */
+  readonly failure?: SessionViewFailure;
   readonly journal: JournalSubmission;
 }
 
@@ -210,6 +222,11 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
     // Only completed text or the partial text retained by a user stop is saved.
     throw new TypeError("incomplete session view cannot contain completed text");
   }
+  if (
+    input.failure !== undefined &&
+    (input.status !== "provider-failed" || !FAILURES.has(input.failure))
+  )
+    throw new TypeError("saved session view failure is invalid");
   const submission = input.journal;
   if (
     sessionKey(submission.scope.identity) !== sessionKey(input.identity) ||
@@ -265,6 +282,7 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
     sequence: input.sequence,
     status: input.status,
     ...(input.text === undefined ? {} : { text: input.text }),
+    ...(input.failure === undefined ? {} : { failure: input.failure }),
     canonicalSequence: canonicalSequence(submission),
     effectStatus: submission.recovery,
     effects,
@@ -289,7 +307,7 @@ function validateSavedView(raw: unknown, path: string): SavedSessionView {
         "effectStatus",
         "effects",
       ],
-      ["text"],
+      ["text", "failure"],
     ) ||
     raw["kind"] !== "session-view" ||
     raw["schemaVersion"] !== 1 ||

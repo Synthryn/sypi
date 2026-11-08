@@ -222,6 +222,7 @@ import {
 import {
   openSessionViewStore,
   type SavedSessionView,
+  type SessionViewFailure,
   type SessionViewStore,
 } from "../storage/session-views.ts";
 import {
@@ -1395,6 +1396,15 @@ function commandApprovalTarget(value: unknown): PrivateRuntimeCommandApprovalTar
   return value as unknown as PrivateRuntimeCommandApprovalTarget;
 }
 
+const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+  "no-model-bound":
+    "No model is selected for this profile, so no request was sent. Open Settings → Models & accounts, choose your account, press Use, then Save the profile and retry.",
+  "provider-unauthorized":
+    "The provider rejected the API key (HTTP 401/403). Check the key under Choose model → Provider login, then retry.",
+  "provider-rate-limited":
+    "The provider rate-limited the request (HTTP 429). Wait and retry, or check the account's limits.",
+};
+
 function assistantDisplayKey(scope: ConversationScope): string {
   return JSON.stringify([
     scope.identity.runtimeId,
@@ -1447,7 +1457,8 @@ function visibleTranscriptEntries(
             (view.effectStatus === "outcome-unknown"
               ? "Operation outcome unknown. No automatic replay was attempted."
               : view.status === "provider-failed"
-                ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
+                ? (FAILURE_MESSAGES[view.failure ?? ""] ??
+                  "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying.")
                 : view.status)),
     },
   }));
@@ -1798,6 +1809,7 @@ async function storeView(
   text: string | undefined,
   currentJournal: Journal,
   viewStore: SessionViewStore,
+  failure?: SessionViewFailure,
 ): Promise<boolean> {
   const { scope } = admitted.admission;
   const journalEntry = await currentJournal.readSubmission(scope);
@@ -1812,6 +1824,7 @@ async function storeView(
       sequence: admitted.admission.sequence,
       status: savedStatus,
       ...(text === undefined ? {} : { text }),
+      ...(failure === undefined || savedStatus !== "provider-failed" ? {} : { failure }),
       journal: journalEntry,
     }) === "saved"
   );
@@ -4239,7 +4252,7 @@ export async function startPrivateRuntimeApplication(
       } catch {
         status = "reconciliation-required";
       }
-      await storeView(current, admitted, status, undefined, journal, views);
+      await storeView(current, admitted, status, undefined, journal, views, "no-model-bound");
       finishTurn(current, admitted, actualExecution, "failed", undefined, sendFrame, connectionId);
       return;
     }
@@ -4296,6 +4309,7 @@ export async function startPrivateRuntimeApplication(
         execution: actualExecution,
         text: warningPrefix,
       });
+    const observed: { rejection?: SessionViewFailure } = {};
     const peerOptions = {
       ...(options.pluginRoute ? { pluginDispatcher: options.pluginRoute.dispatcher } : {}),
       ...(mcpTools === undefined
@@ -4382,10 +4396,21 @@ export async function startPrivateRuntimeApplication(
           execution: usage.execution,
           calls: usage.calls,
         }),
-      fetcher: providerPermits.wrap(
-        selectedProvider.fetcher,
-        resolveChildWork(admittedProfile.sections.pluginConfiguration.values["hostChildWork"])
-          .limits.providerRequests,
+      fetcher: (
+        (permitted: typeof fetch): typeof fetch =>
+        async (input, init) => {
+          const reply = await permitted(input, init);
+          if (reply.status === 401 || reply.status === 403)
+            observed.rejection = "provider-unauthorized";
+          else if (reply.status === 429) observed.rejection = "provider-rate-limited";
+          return reply;
+        }
+      )(
+        providerPermits.wrap(
+          selectedProvider.fetcher,
+          resolveChildWork(admittedProfile.sections.pluginConfiguration.values["hostChildWork"])
+            .limits.providerRequests,
+        ),
       ),
       ...(selectedProvider.toolDescriptions === undefined
         ? {}
@@ -4573,6 +4598,7 @@ export async function startPrivateRuntimeApplication(
       status === "completed" || status === "stopped" ? text : undefined,
       journal,
       views,
+      observed.rejection,
     );
     await refreshAssistantWindow(current);
     if (!saved) {

@@ -2245,6 +2245,7 @@ export function createClientWorkspace(options: ClientWorkspaceOptions) {
       listProviderBindings: peer.listProviderBindings.bind(peer),
       selectProviderBinding: peer.selectProviderBinding.bind(peer),
       loadDraft: peer.loadDraft.bind(peer),
+      ...(peer.saveDraft ? { saveDraft: peer.saveDraft.bind(peer) } : {}),
       ...(peer.providerAuth ? { providerAuth: peer.providerAuth.bind(peer) } : {}),
       ...(peer.listReportedModels
         ? { listReportedModels: peer.listReportedModels.bind(peer) }

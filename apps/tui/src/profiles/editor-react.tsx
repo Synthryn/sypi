@@ -7748,7 +7748,7 @@ export function createProfileEditor(
         providerBindingSelectionError = false;
         status = updated.draftError
           ? "Provider binding selected · profile preview rejected"
-          : `${choice.label} selected · Save to publish`;
+          : `${choice.label} selected · Save to publish · not active until you press "Save ALL profile changes"`;
       } catch {
         if (!stillSelected()) return;
         saving = false;
