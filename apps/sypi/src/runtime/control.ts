@@ -53,8 +53,10 @@ export interface RuntimeControl {
   /**
    * Answer the approval `approvalId` and no other. Refuses, without answering anything, when the
    * runtime no longer has that approval pending (it was resolved elsewhere or the run ended).
+   * With `always`, `pattern` names one of the offered patterns (`ApprovalDetail.patterns`); without
+   * it the exact request is granted.
    */
-  approve(approvalId: string, choice: ApprovalChoice): Promise<ControlResult>;
+  approve(approvalId: string, choice: ApprovalChoice, pattern?: string): Promise<ControlResult>;
   /** What the runtime says about the context window; `undefined` before any request measured it. */
   context?(): Promise<ContextView | undefined>;
   /** Called whenever the runtime reports a change in the context readback. Returns the unsubscribe. */

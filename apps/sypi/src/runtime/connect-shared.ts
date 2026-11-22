@@ -6,7 +6,8 @@ import type {
   createRemoteProfilePeer,
   RemoteWorkspaceSnapshot,
 } from "../../../../packages/client/src/remote-profile-peer.ts";
-import type { ApprovalDetail } from "../state/entities.ts";
+import type { ApprovalDetail, ApprovalPattern } from "../state/entities.ts";
+import { commandPatterns } from "./approval-patterns.ts";
 import type { RuntimeStatus } from "../state/app-state.ts";
 import {
   failure,
@@ -58,13 +59,17 @@ export interface RuntimePolicy {
 }
 
 /** What a command approval asks for, in the words the approval dock shows. */
-export function describeCommandApproval(approval: PrivateRuntimeCommandApproval): ApprovalDetail {
+export function describeCommandApproval(
+  approval: PrivateRuntimeCommandApproval,
+  patterns: readonly ApprovalPattern[] = [],
+): ApprovalDetail {
   const { executable, argv, cwd } = approval.action;
   const line = [executable, ...(Array.isArray(argv) ? argv : [])].map(String).join(" ");
   return {
     tool: "command",
     arguments: [`command: ${line}`, `directory: ${String(cwd)}`].join("\n"),
     scope: "this exact command",
+    ...(patterns.length > 0 ? { patterns } : {}),
   };
 }
 
@@ -133,6 +138,7 @@ export async function answerApproval(
   { peer, read, resync }: ApprovalDeps,
   approvalId: string,
   choice: ApprovalChoice,
+  pattern?: string,
 ): Promise<ControlResult> {
   try {
     // Always against a fresh read: only the approval that is pending right now can be answered.
@@ -147,23 +153,33 @@ export async function answerApproval(
       };
       if (choice === "session") await peer.allowCommandForSession(commandTarget);
       else if (choice === "always") {
-        // Lasting consent names this exact command, never a wider pattern.
+        // Lasting consent names this exact command unless the user picked one of the offered patterns.
         const displayed = await peer.getCommandApprovalOffers(commandTarget);
-        const offer = displayed.offers.find(
-          (item) =>
-            item.scope.kind === "workspace" &&
-            item.selector.family === "command" &&
-            item.selector.mode === "exact" &&
-            !item.highRisk,
-        );
+        const offer =
+          pattern === undefined
+            ? displayed.offers.find(
+                (item) =>
+                  item.scope.kind === "workspace" &&
+                  item.selector.family === "command" &&
+                  item.selector.mode === "exact" &&
+                  !item.highRisk,
+              )
+            : commandPatterns(displayed).find((item) => item.pattern.id === pattern)?.offer;
         if (displayed.persistentUnavailableReason !== null)
           return { ok: false, reason: displayed.persistentUnavailableReason };
         if (offer === undefined)
-          return { ok: false, reason: "this command cannot be allowed for good" };
+          return {
+            ok: false,
+            reason:
+              pattern === undefined
+                ? "this command cannot be allowed for good"
+                : "that way of allowing this command is no longer offered",
+          };
         await peer.decideCommandApproval(commandTarget, "always-workspace", {
           displayed,
           offerId: offer.id,
-          highRiskConfirmed: false,
+          // Choosing a wide pattern is the confirmation: the dock showed its scope and warning.
+          highRiskConfirmed: pattern !== undefined && offer.highRisk,
         });
       } else
         await peer.decideCommandApproval(commandTarget, choice === "once" ? "allow-once" : "deny");

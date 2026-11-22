@@ -34,8 +34,10 @@ class FakeControl implements RuntimeControl {
   stop(): Promise<ControlResult> {
     return Promise.resolve({ ok: true });
   }
-  approve(approvalId: string, choice: ApprovalChoice): Promise<ControlResult> {
+  readonly patterns: (string | undefined)[] = [];
+  approve(approvalId: string, choice: ApprovalChoice, pattern?: string): Promise<ControlResult> {
     this.answers.push([approvalId, choice]);
+    if (pattern !== undefined) this.patterns.push(pattern);
     return Promise.resolve(this.result);
   }
 }
@@ -253,6 +255,64 @@ describe("session grant", () => {
       await t.resolve("a1");
       await t.ask("c1", COMMAND);
       expect(t.view.frame()).toContain("For this run");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+describe("pattern grants", () => {
+  const PATTERNS: ApprovalDetail = {
+    ...COMMAND,
+    patterns: [
+      {
+        id: "exact:0",
+        mode: "exact",
+        scope: "npm test, in the workspace folder",
+        risk: "r",
+        highRisk: false,
+      },
+      {
+        id: "positions:0",
+        mode: "positions",
+        scope: "git add <src/*>, in the workspace folder",
+        risk: "Commands run code with your OS access.",
+        highRisk: true,
+      },
+      {
+        id: "program-in-folder:0",
+        mode: "program-in-folder",
+        scope: "npm with any arguments, in the workspace folder",
+        risk: "High risk: any arguments may execute arbitrary code.",
+        highRisk: true,
+      },
+    ],
+  };
+
+  it("shows each wide pattern with its exact scope and answers with that pattern", async () => {
+    const t = await mount({ approvals: { showKeys: false } });
+    try {
+      await t.ask("c1", PATTERNS);
+      const frame = t.view.frame();
+      expect(frame).toContain("git add <src/*>, in the workspace folder");
+      expect(frame).toContain("npm with any arguments, in the workspace folder");
+      expect(frame).toContain("High risk: any arguments may execute arbitrary code.");
+      await t.view.user.press(t.view.getByText(/Always allow this program here/u));
+      await t.view.user.press(t.view.getByText(/Always allow these arguments/u));
+      expect(t.control.patterns).toEqual(["program-in-folder:0", "positions:0"]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("offers nothing beyond the exact grant when the runtime offered no pattern, and the labels are settings", async () => {
+    const t = await mount({ approvals: { showKeys: false, alwaysProgram: "Trust program" } });
+    try {
+      await t.ask("c1", COMMAND);
+      expect(t.view.frame()).not.toContain("Trust program");
+      await t.resolve("c1");
+      await t.ask("c2", PATTERNS);
+      expect(t.view.frame()).toContain("Trust program");
     } finally {
       await t.view.unmount();
     }

@@ -8,6 +8,22 @@ import type { SubagentSource } from "./subagents.ts";
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const fireAll = (listeners: ReadonlySet<() => void>): void => {
+  for (const listener of listeners) listener();
+};
+
+/** An object that always speaks for whatever `get` returns now; `own` replaces named members. */
+function follow<T extends object>(get: () => T, own: Partial<T> = {}): T {
+  return new Proxy({} as T, {
+    get(_target, key) {
+      if (Object.hasOwn(own, key)) return Reflect.get(own, key);
+      const current = get();
+      const value: unknown = Reflect.get(current, key);
+      return typeof value === "function" ? value.bind(current) : value;
+    },
+  });
+}
+
 /**
  * A runtime serves one directory. Moving a session therefore means leaving that runtime (it exits
  * once this client is gone) and attaching to one that serves the new directory. Everything that
@@ -60,13 +76,20 @@ export function withWorkspaceSwitch(options: {
     stop: (id) => current.subagents.stop(id),
     follow: (children, now) => current.subagents.follow(children, now),
   };
+  const extensionListeners = new Set<() => void>();
+  let unsubscribeExtensions = current.extensions.onChanged?.(() => fireAll(extensionListeners));
   const attach = (next: RuntimeSession): void => {
     unsubscribe?.();
     unsubscribeFailures?.();
+    unsubscribeExtensions?.();
     current = next;
     mirror(next);
     unsubscribe = next.control.onContextChanged?.(fire);
     unsubscribeFailures = next.control.onPluginFailure?.(fireFailure);
+    unsubscribeExtensions = next.extensions.onChanged?.(() => fireAll(extensionListeners));
+    // What the sources list belongs to the new runtime: whoever shows it reads again.
+    fire();
+    fireAll(extensionListeners);
   };
 
   async function changeDirectory(directory: string): Promise<DirectoryResult> {
@@ -133,16 +156,22 @@ export function withWorkspaceSwitch(options: {
     control,
     subscription,
     subagents,
-    memory: current.memory,
-    mcp: current.mcp,
-    extensions: current.extensions,
-    skills: current.skills,
-    models: current.models,
+    memory: follow(() => current.memory),
+    mcp: follow(() => current.mcp),
+    extensions: follow(() => current.extensions, {
+      onChanged: (listener: () => void) => {
+        extensionListeners.add(listener);
+        return () => void extensionListeners.delete(listener);
+      },
+    }),
+    skills: (files) => follow(() => current.skills(files)),
+    models: follow(() => current.models),
     setPolicy: (policy) => current.setPolicy(policy),
     detach: (): Promise<ControlResult> => current.detach(),
     close: () => {
       unsubscribe?.();
       unsubscribeFailures?.();
+      unsubscribeExtensions?.();
       return current.close();
     },
   };

@@ -84,6 +84,24 @@ export function ApprovalDock({
           );
         })}
       </div>
+      {(detail?.patterns ?? [])
+        .filter((pattern) => pattern.mode !== "exact")
+        .map((pattern) => (
+          <div key={pattern.id} className="flex flex-col">
+            <span className="text-subtle">{`${settings.scopeLabel}: ${pattern.scope}`}</span>
+            <span className={pattern.highRisk ? "text-warning" : "text-subtle"}>
+              {pattern.risk}
+            </span>
+            <div className={`flex flex-row ${gap}`}>
+              <button
+                className={`px-2 bg-raised text-ink ${theme.radius.control}`}
+                onClick={() => void approvals.decide(current.id, "always", pattern.id)}
+              >
+                {pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram}
+              </button>
+            </div>
+          </div>
+        ))}
       {sending && <span className="text-subtle">{settings.sending}</span>}
       {failure !== undefined && (
         <span className="text-danger">{`${settings.failed}: ${failure}`}</span>

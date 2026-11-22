@@ -93,6 +93,18 @@ export const approvalsFailed = text(
   "Prefix before the reason when the runtime refuses an answer.",
   "Answer failed",
 );
+export const approvalsAlwaysPositions = text(
+  "alwaysPositions",
+  "Always allow these arguments",
+  "Button that grants this command with the offered argument positions varying, in this folder, from now on.",
+  "Always allow these arguments",
+);
+export const approvalsAlwaysProgram = text(
+  "alwaysProgram",
+  "Always allow this program here",
+  "Button that grants this program with any arguments in this folder from now on.",
+  "Always allow this program here",
+);
 
 export const APPROVALS_SETTINGS = [
   approvalsEnabled,
@@ -110,6 +122,8 @@ export const APPROVALS_SETTINGS = [
   approvalsOverflow,
   approvalsSending,
   approvalsFailed,
+  approvalsAlwaysPositions,
+  approvalsAlwaysProgram,
 ] as const;
 
 export interface ApprovalsConfig {
@@ -128,6 +142,8 @@ export interface ApprovalsConfig {
   readonly overflow: string;
   readonly sending: string;
   readonly failed: string;
+  readonly alwaysPositions: string;
+  readonly alwaysProgram: string;
 }
 
 export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T): ApprovalsConfig {
@@ -147,5 +163,7 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     overflow: get(approvalsOverflow),
     sending: get(approvalsSending),
     failed: get(approvalsFailed),
+    alwaysPositions: get(approvalsAlwaysPositions),
+    alwaysProgram: get(approvalsAlwaysProgram),
   };
 }

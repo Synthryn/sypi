@@ -43,6 +43,19 @@ export interface ApprovalDetail {
   readonly arguments: string;
   /** What a lasting grant would cover. */
   readonly scope: string;
+  /** What the runtime offers to allow for good beyond the exact request; absent for none. */
+  readonly patterns?: readonly ApprovalPattern[];
+}
+
+/** One way to allow a command from now on, with the exact words for what it covers. */
+export interface ApprovalPattern {
+  /** Names the offer to the runtime control; stable for one approval. */
+  readonly id: string;
+  readonly mode: "exact" | "positions" | "program-in-folder";
+  readonly scope: string;
+  /** The runtime's warning for it. */
+  readonly risk: string;
+  readonly highRisk: boolean;
 }
 
 export interface ApprovalEntity {

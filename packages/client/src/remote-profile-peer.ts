@@ -709,7 +709,11 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   clearMcpEnvValue(profileId: string, serverId: string, name: string): Promise<void>;
   getMcpEnvStatus(profileId: string, serverId: string, name: string): Promise<boolean>;
   openWorkspace(): Promise<RemoteWorkspaceSnapshot>;
-  selectProfile(profileId: string): Promise<RemoteWorkspaceSnapshot>;
+  /** With `whileIdle` the runtime refuses the switch while a run or shell command is active. */
+  selectProfile(
+    profileId: string,
+    options?: { whileIdle?: boolean },
+  ): Promise<RemoteWorkspaceSnapshot>;
   listProfiles(): readonly PrivateRuntimeProfileSummary[];
   profileCommandId(profileId: string): string;
   getNextDestination(profileId: string): PrivateNextDestination | null | undefined;
@@ -3592,8 +3596,9 @@ export function createRemoteProfilePeer(
       }
       return { sessions: identities, nextCursor, truncated };
     },
-    async selectProfile(profileId): Promise<RemoteWorkspaceSnapshot> {
-      return foreground(async () => workspace(await call("client.profile.select", { profileId })));
+    async selectProfile(profileId, options): Promise<RemoteWorkspaceSnapshot> {
+      const params = options?.whileIdle === true ? { profileId, whileIdle: true } : { profileId };
+      return foreground(async () => workspace(await call("client.profile.select", params)));
     },
     async listReportedModels(
       credentialReference,

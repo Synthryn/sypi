@@ -13,7 +13,8 @@ import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
 } from "../../../../packages/runtime/src/service/application.ts";
-import type { ApprovalDetail } from "../state/entities.ts";
+import type { ApprovalDetail, ApprovalPattern } from "../state/entities.ts";
+import { commandPatterns } from "./approval-patterns.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { createRuntimeAdapter, type SystemText } from "./adapter.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
@@ -75,12 +76,16 @@ export async function connectRuntime(
     let pending: PrivateRuntimeApproval | undefined;
     let pendingCommand: PrivateRuntimeCommandApproval | undefined;
     const asked = new Set<string>();
+    const commandPatternCache = new Map<string, readonly ApprovalPattern[]>();
     let followedQueue: RuntimeClientSnapshot["queue"];
     const feed = (snapshot: RuntimeClientSnapshot): void => {
       const details: Record<string, ApprovalDetail> = {};
       if (pending !== undefined) details[pending.approvalId] = describeApproval(pending);
       if (pendingCommand !== undefined) {
-        details[pendingCommand.approvalId] = describeCommandApproval(pendingCommand);
+        details[pendingCommand.approvalId] = describeCommandApproval(
+          pendingCommand,
+          commandPatternCache.get(pendingCommand.approvalId),
+        );
       }
       const inProjection = snapshot.projection.waitingApprovals.some(
         (waiting) => waiting.approvalId === pendingCommand?.approvalId,
@@ -126,6 +131,19 @@ export async function connectRuntime(
         (state) => state.pendingApproval,
         () => undefined,
       );
+      if (command !== undefined && !commandPatternCache.has(command.approvalId)) {
+        const target = {
+          approvalId: command.approvalId,
+          callId: command.callId,
+          execution: command.execution,
+          binding: command.bindings.decision,
+        };
+        const offered = await peer.getCommandApprovalOffers(target).then(
+          (displayed) => commandPatterns(displayed).map((item) => item.pattern),
+          () => [],
+        );
+        commandPatternCache.set(command.approvalId, offered);
+      }
       return [workspaceRead, command];
     };
     const resync = async (): Promise<void> => {
@@ -264,7 +282,8 @@ export async function connectRuntime(
           return failure(error);
         }
       },
-      approve: (approvalId, choice) => answerApproval({ peer, read, resync }, approvalId, choice),
+      approve: (approvalId, choice, pattern) =>
+        answerApproval({ peer, read, resync }, approvalId, choice, pattern),
       async context(): Promise<ContextView | undefined> {
         const profileId = session.snapshot?.profile.id;
         const state = profileId === undefined ? null : await peer.getContextState(profileId);

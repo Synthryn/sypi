@@ -8531,9 +8531,14 @@ export async function startPrivateRuntimeApplication(
           return outgoing;
         }
         case "client.profile.select": {
-          const params = objectParams(call.params, ["profileId"]);
+          // `whileIdle` lets a client that cannot follow a mid-run switch ask the runtime to refuse it.
+          const params = objectParamsWithOptional(call.params, ["profileId"], ["whileIdle"]);
           if (!params || !identifier(params["profileId"]))
             return rpcError(call, -32602, "invalid profile identity");
+          if (params["whileIdle"] !== undefined && typeof params["whileIdle"] !== "boolean")
+            return rpcError(call, -32602, "invalid profile identity");
+          if (params["whileIdle"] === true && (activeTurns.size > 0 || userShellRun !== undefined))
+            return rpcError(call, -32009, "a run is active; stop it before switching sessions");
           const entry = profileCatalog.loadProfile(params["profileId"]);
           if (entry?.status !== "available")
             return rpcError(call, -32004, "profile is unavailable");

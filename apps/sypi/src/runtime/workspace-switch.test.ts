@@ -128,17 +128,18 @@ describe("withWorkspaceSwitch", () => {
     expect(JSON.stringify(result)).toContain("/a could not be reopened");
   });
 
-  it("keeps context listeners across a move and drops the old runtime's", async () => {
+  it("keeps context listeners across a move, tells them to re-read, and drops the old runtime's", async () => {
     const t = setup();
     let notices = 0;
     t.switched.control.onContextChanged?.(() => (notices += 1));
     t.first.notify();
     expect(notices).toBe(1);
     await t.switched.control.changeDirectory?.("/b");
-    t.first.notify();
-    expect(notices).toBe(1);
-    t.made.get("/b")?.notify();
     expect(notices).toBe(2);
+    t.first.notify();
+    expect(notices).toBe(2);
+    t.made.get("/b")?.notify();
+    expect(notices).toBe(3);
   });
 
   it("closes the runtime it currently holds", async () => {

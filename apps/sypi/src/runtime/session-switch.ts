@@ -59,7 +59,9 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
       if ("refusal" in left) return left.refusal;
       if (target.id === left.now.identity.sessionId) return { ok: true, sessionId: target.id };
       try {
-        const arrival = await arrived(await deps.peer.selectProfile(target.id));
+        const arrival = await arrived(
+          await deps.peer.selectProfile(target.id, { whileIdle: true }),
+        );
         // A runtime that kept no view of the conversation still has its recorded text to show.
         if (deps.active()?.hasTranscript === true) return arrival;
         const loaded = await loadRecordedSession(deps.peer, deps.client, left.now.identity, target);
@@ -77,7 +79,7 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
           return { ok: false, reason: "the profile changed elsewhere; try again" };
         }
         if (copy.status === "invalid") return { ok: false, reason: copy.error };
-        return await arrived(await deps.peer.selectProfile(copy.profile.id));
+        return await arrived(await deps.peer.selectProfile(copy.profile.id, { whileIdle: true }));
       } catch (error) {
         return failure(error);
       }

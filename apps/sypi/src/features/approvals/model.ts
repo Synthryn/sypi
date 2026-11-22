@@ -53,7 +53,7 @@ export interface ApprovalUi {
 export interface Approvals {
   readonly ui: Store<ApprovalUi>;
   /** Answer `approvalId`; refused when it is no longer pending, so a stale click cannot hit another approval. */
-  decide(approvalId: string, choice: ApprovalChoice): ReturnType<ActionHandler>;
+  decide(approvalId: string, choice: ApprovalChoice, pattern?: string): ReturnType<ActionHandler>;
   /** One action per answer: each answers the approval the dock shows now. */
   readonly handlers: Readonly<Record<ApprovalChoice, ActionHandler>>;
 }
@@ -65,7 +65,7 @@ export function createApprovals(deps: {
   const { client, control } = deps;
   const ui = createStore<ApprovalUi>({ sending: undefined, failure: undefined });
 
-  async function decide(approvalId: string, choice: ApprovalChoice) {
+  async function decide(approvalId: string, choice: ApprovalChoice, pattern?: string) {
     const approval = client.get().entities.approvals[approvalId];
     if (approval === undefined || approval.status !== "pending") {
       return { ok: false, reason: "that approval is no longer waiting" } as const;
@@ -73,7 +73,7 @@ export function createApprovals(deps: {
     if (ui.get().sending !== undefined)
       return { ok: false, reason: "an answer is being sent" } as const;
     ui.set({ sending: approvalId, failure: undefined });
-    const result = await control.approve(approvalId, choice);
+    const result = await control.approve(approvalId, choice, pattern);
     ui.set({
       sending: undefined,
       failure: result.ok ? undefined : { approvalId, reason: result.reason },

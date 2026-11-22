@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { answerApproval, type ApprovalDeps } from "./connect-shared.ts";
+import { commandPatterns } from "./approval-patterns.ts";
 
 const command = {
   approvalId: "c1",
@@ -67,6 +68,51 @@ describe("answering a command approval", () => {
     const wide = setup([offer("wide", "program-in-folder", "workspace", true)]);
     expect(await answerApproval(wide.deps, "c1", "always")).toMatchObject({ ok: false });
     expect(opaque.calls.concat(wide.calls)).toEqual([]);
+  });
+
+  it("a chosen wide pattern is persisted through the runtime's offer for it, with its risk confirmed", async () => {
+    const cwd = { kind: "exact", path: "." };
+    const wide = {
+      id: "wide-offer",
+      selector: { family: "command", mode: "program-in-folder", executable: "git", cwd },
+      scope: { kind: "workspace" },
+      risk: "High risk",
+      highRisk: true,
+    };
+    const positions = {
+      id: "positions-offer",
+      selector: {
+        family: "command",
+        mode: "positions",
+        executable: "git",
+        cwd,
+        argv: [
+          { kind: "literal", value: "add" },
+          { kind: "workspace-path", pattern: { kind: "glob", path: "src/*" } },
+        ],
+      },
+      scope: { kind: "workspace" },
+      risk: "Runs code",
+      highRisk: true,
+    };
+    const t = setup([wide, positions]);
+    const [first, second] = commandPatterns({ offers: [wide, positions] as never });
+    expect(first?.pattern.scope).toBe("git with any arguments, in the workspace folder");
+    expect(second?.pattern.scope).toBe(
+      "git add <src/*> (the <...> positions may be any path matching it), in the workspace folder",
+    );
+    expect(await answerApproval(t.deps, "c1", "always", "positions:0")).toEqual({ ok: true });
+    expect(t.calls).toEqual([
+      [
+        "decide",
+        target,
+        "always-workspace",
+        { displayed: t.displayed, offerId: "positions-offer", highRiskConfirmed: true },
+      ],
+    ]);
+    expect(await answerApproval(t.deps, "c1", "always", "positions:9")).toMatchObject({
+      ok: false,
+    });
   });
 
   it("once and deny still decide plainly", async () => {

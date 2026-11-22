@@ -712,6 +712,33 @@ it("queued selection survives profile switch draft edit and deletion", async () 
   }
 });
 
+it("refuses a profile switch that asks to wait for idle while a run is active", async () => {
+  const f = await fixture();
+  const gate = f.hold(0);
+  try {
+    const a = await f.connect("a");
+    await f.rpc(a, "client.runtime.open");
+    const created = await f.rpc(a, "client.profile.create", { displayName: "Elsewhere" });
+    const otherId = object(object(created["result"])["profile"])["id"];
+    await f.submit(a, "busy");
+    await gate.started;
+    expect(
+      await f.raw(a, "client.profile.select", { profileId: otherId, whileIdle: true }),
+    ).toMatchObject({
+      error: { code: -32009, message: "a run is active; stop it before switching sessions" },
+    });
+    gate.release();
+    await f.state(a, "busy", "completed");
+    const selected = await f.rpc(a, "client.profile.select", {
+      profileId: otherId,
+      whileIdle: true,
+    });
+    expect(object(selected["profile"])["id"]).toBe(otherId);
+  } finally {
+    await f.close();
+  }
+});
+
 it("reopen lists suspended rows across client instances and deleted profiles", async () => {
   const f = await fixture();
   const gate = f.hold(0);
