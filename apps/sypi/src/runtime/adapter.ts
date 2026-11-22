@@ -18,6 +18,8 @@ export interface RuntimeEntry {
   readonly durationMs?: number;
   /** A compaction marker's count of records its summary replaced. */
   readonly replaced?: number;
+  /** Where the runtime stored this tool call's full output, when it kept one. */
+  readonly original?: { readonly submissionId: string; readonly effectId: string };
 }
 
 /** What one runtime attachment knows; `RuntimeClientSnapshot` and the fixture snapshot both fit. */
@@ -86,6 +88,7 @@ export function createRuntimeAdapter(
               toolCallId: messageId,
               name: entry.tool ?? "tool",
               input: entry.input ?? entry.title ?? "",
+              ...(entry.original === undefined ? {} : { original: entry.original }),
             });
           }
           const delta = appended(call?.output ?? "", entry.content);
@@ -98,6 +101,7 @@ export function createRuntimeAdapter(
               ok: entry.status === "completed",
               ...(entry.status === "unknown" ? { unknown: true } : {}),
               ...(entry.exitCode === undefined ? {} : { exitCode: entry.exitCode }),
+              ...(entry.original === undefined ? {} : { original: entry.original }),
             });
             const timing = entities.toolTimings[messageId];
             if (entry.durationMs !== undefined && timing === undefined) {

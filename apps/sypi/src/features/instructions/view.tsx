@@ -1,0 +1,114 @@
+import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
+import type { InstructionsConfig } from "../../config/domains/instructions.ts";
+import { maskForDisplay } from "../../redaction.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { matchesChord } from "../composer/model.ts";
+import {
+  HeaderRows,
+  PageShell,
+  headerRows,
+  wrapRows,
+  type HeaderLine,
+  type PageKey,
+} from "../page-shell.tsx";
+import { fill } from "../session-commands/model.ts";
+import type { Instructions, InstructionsState } from "./model.ts";
+
+const noteOf = (ui: InstructionsConfig, read: InstructionsState["read"]): string | undefined =>
+  ({
+    loading: ui.reading,
+    unsupported: ui.unsupported,
+    unavailable: ui.unavailable,
+    refused: ui.refused,
+    ready: undefined,
+  })[read];
+
+/** What stands above the composed text: scope, which settings it is from, sources and revisions. */
+function header(ui: InstructionsConfig, state: InstructionsState): HeaderLine[] {
+  const preview = state.preview;
+  const note = noteOf(ui, state.read);
+  return [
+    { text: ui.scope, tone: "text-subtle" },
+    ...(note === undefined ? [] : [{ text: note, tone: "text-subtle" }]),
+    ...(preview === undefined
+      ? []
+      : [
+          {
+            text: fill(ui.revision, {
+              revision: preview.settingsRevision,
+              skills: preview.skillCount,
+            }),
+            tone: "text-subtle",
+          },
+          { text: ui.status, tone: "text-subtle" },
+          ...(!ui.showSources
+            ? []
+            : [
+                { text: ui.sourcesHeading, tone: "text-accent" },
+                ...preview.sources.map((source) => ({
+                  text: fill(ui.sourceLine, { kind: source.kind, id: source.id }),
+                  tone: "text-ink",
+                })),
+                {
+                  text:
+                    preview.revisions.length === 0 ? ui.revisionsUnavailable : ui.revisionsHeading,
+                  tone: "text-accent",
+                },
+                ...preview.revisions.map((revision) => ({
+                  text: fill(ui.revisionLine, {
+                    profile: revision.profileId,
+                    status: revision.status,
+                    revision: revision.revision ?? "",
+                  }),
+                  tone: "text-ink",
+                })),
+              ]),
+        ]),
+  ];
+}
+
+/** The composed instructions of the next admission, scrollable, with where they come from. */
+export function InstructionsView({ page }: { readonly page: Instructions }): ReactElement {
+  const { config } = useEnvironment();
+  const ui = config.instructions;
+  const { rows, columns } = useRenderContext().viewport;
+  const state = useStore(page.state, (s) => s);
+  const width = Math.max(1, columns - 4);
+  const top = headerRows(header(ui, state), width);
+  const titleRows = wrapRows(`${ui.title} ${ui.close}`, columns - 2).length;
+  const hintRows = wrapRows(ui.hints, columns - 2).length;
+  const fit = Math.max(1, rows - titleRows - hintRows - top.length);
+  const lines = wrapRows(maskForDisplay(state.preview?.text ?? "", config), width);
+  const max = Math.max(0, lines.length - fit);
+  const first = Math.min(state.scroll, max);
+  const onKey = (event: PageKey): boolean => {
+    const is = (chord: string): boolean => chord !== "" && matchesChord(event, chord);
+    if (event.modifiers.length === 0 && event.key === "Escape") page.close();
+    else if (is(ui.keyRefresh)) void page.refresh();
+    else if (is(ui.keyDown)) page.scroll(1, max);
+    else if (is(ui.keyUp)) page.scroll(-1, max);
+    else if (is(ui.keyPageDown)) page.scroll(fit, max);
+    else if (is(ui.keyPageUp)) page.scroll(-fit, max);
+    else return false;
+    return true;
+  };
+  return (
+    <PageShell
+      title={ui.title}
+      hints={ui.hints}
+      onKey={onKey}
+      close={{ label: ui.close, run: () => page.close() }}
+    >
+      <HeaderRows rows={top} />
+      <div className="flex flex-col flex-1 min-h-0">
+        {lines.slice(first, first + fit).map((line, at) => (
+          <span key={`${first + at}`} className="px-2 text-ink">
+            {line}
+          </span>
+        ))}
+      </div>
+    </PageShell>
+  );
+}

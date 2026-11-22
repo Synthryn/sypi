@@ -39,7 +39,8 @@ import { peerQuit } from "./quit.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { sideControl } from "./side-control.ts";
-import { contextViewOf, libraryControl, usageControl } from "./catalog.ts";
+import { contextViewOf, libraryControl } from "./catalog.ts";
+import { readbackControls } from "./readbacks.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import {
   answerApproval,
@@ -295,7 +296,7 @@ export async function connectRuntime(
       newSession: switching.newSession,
       ...(plugins === undefined ? {} : { onPluginFailure: plugins.onFailure }),
       ...(plugins?.goal === undefined ? {} : { goal: plugins.goal }),
-      usage: usageControl(peer, () => session.snapshot?.profile.id),
+      ...readbackControls(peer, () => session.snapshot),
       onContextChanged(listener) {
         contextListeners.add(listener);
         return () => void contextListeners.delete(listener);

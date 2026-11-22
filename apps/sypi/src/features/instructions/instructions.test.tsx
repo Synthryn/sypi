@@ -1,0 +1,200 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { InstructionPreview, InstructionPreviewControl } from "../../runtime/instructions.ts";
+import type { RuntimeControl } from "../../runtime/control.ts";
+import { testConfig } from "../../testing/settings.ts";
+import { mountFeature } from "../testing.tsx";
+import { deferred } from "../usage/saved-harness.tsx";
+import { INSTRUCTIONS_PREVIEW, instructionsFeature } from "./index.tsx";
+
+const wait = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 0));
+
+const unmounts: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const undo of unmounts.splice(0)) await undo();
+});
+
+const ready = (
+  text: string,
+  extra: Partial<Extract<InstructionPreview, { status: "ready" }>> = {},
+): InstructionPreview => ({
+  status: "ready",
+  text,
+  settingsRevision: 4,
+  skillCount: 2,
+  sources: [{ kind: "profile-instructions", id: "snap-1" }],
+  revisions: [{ profileId: "profile-a", status: "available", revision: "r9" }],
+  ...extra,
+});
+
+async function mountPreview(
+  preview: InstructionPreviewControl | undefined,
+  options: { readonly columns?: number } = {},
+) {
+  const send = vi.fn<() => void>();
+  const control = { instructionPreview: preview, send } as unknown as RuntimeControl;
+  const m = await mountFeature(instructionsFeature({ control }), ["transcript", "composer"], {
+    columns: options.columns ?? 100,
+    before: ({ slots }) => {
+      slots.declare("transcript", () => <span>TRANSCRIPT</span>);
+      slots.declare("composer", () => <span>COMPOSER</span>);
+    },
+  });
+  unmounts.push(() => m.view.unmount());
+  const open = async (): Promise<void> => {
+    void m.actions.run(INSTRUCTIONS_PREVIEW);
+    await wait();
+    await m.settle();
+  };
+  const keys = async (text: string): Promise<void> => {
+    await m.view.user.keyboard(text);
+    await wait();
+    await m.settle();
+  };
+  const frame = (): string => m.view.frame();
+  const flat = (): string => frame().replaceAll(/\s+/gu, " ");
+  return { ...m, open, keys, frame, flat, send, wait };
+}
+
+describe("instruction preview", () => {
+  it("reads when opened, says what it is and admits nothing", async () => {
+    const reads = vi.fn<() => Promise<InstructionPreview>>(() =>
+      Promise.resolve(ready("Be careful.\nUse tests.")),
+    );
+    const m = await mountPreview(reads);
+    expect(reads).not.toHaveBeenCalled();
+    await m.open();
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(m.frame()).not.toContain("TRANSCRIPT");
+    expect(m.frame()).toContain("Be careful.");
+    expect(m.frame()).toContain("Use tests.");
+    expect(m.flat()).toContain("not an admitted task or a future request");
+    expect(m.flat()).toContain("Settings revision 4 · 2 skills");
+    expect(m.flat()).toContain("sent and queued messages keep their captured instructions");
+    expect(m.flat()).toContain("profile-instructions: snap-1");
+    expect(m.flat()).toContain("profile-a: available r9");
+    expect(m.send).not.toHaveBeenCalled();
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("TRANSCRIPT");
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes on its key and shows the newer text", async () => {
+    let text = "first";
+    const m = await mountPreview(() => Promise.resolve(ready(text)));
+    await m.open();
+    text = "second";
+    await m.keys("r");
+    expect(m.frame()).toContain("second");
+    expect(m.frame()).not.toContain("first");
+  });
+
+  it("says unavailable, refused or unsupported without showing a stale preview", async () => {
+    let answer: () => Promise<InstructionPreview> = () => Promise.resolve(ready("OLD TEXT"));
+    const m = await mountPreview(() => answer());
+    await m.open();
+    answer = () => Promise.resolve({ status: "unavailable" });
+    await m.keys("r");
+    expect(m.flat()).toContain("Instruction preview unavailable");
+    expect(m.frame()).not.toContain("OLD TEXT");
+    answer = () => Promise.reject(new Error("refused"));
+    await m.keys("r");
+    expect(m.flat()).toContain("Instruction preview refused or unavailable");
+    const none = await mountPreview(undefined);
+    await none.open();
+    expect(none.flat()).toContain("This runtime cannot preview instructions");
+  });
+
+  it("previews the next profile after a switch and drops the previous profile's late answer", async () => {
+    const first = deferred<InstructionPreview>();
+    const asked: string[] = [];
+    const m = await mountPreview(() => {
+      asked.push(m.app.get().runtime?.profile ?? "");
+      return asked.length === 1 ? first.promise : Promise.resolve(ready("NEXT PROFILE"));
+    });
+    await m.open();
+    m.app.set((s) => ({ ...s, runtime: { profile: "Other", workspace: "/work/project" } }));
+    await m.wait();
+    await m.settle();
+    expect(asked).toEqual(["Default", "Other"]);
+    first.resolve(ready("OLD PROFILE"));
+    await m.wait();
+    await m.settle();
+    expect(m.frame()).toContain("NEXT PROFILE");
+    expect(m.frame()).not.toContain("OLD PROFILE");
+  });
+
+  it("closes when the runtime goes away and ignores what arrives later", async () => {
+    const late = deferred<InstructionPreview>();
+    const m = await mountPreview(() => late.promise);
+    await m.open();
+    m.app.set((s) => ({ ...s, runtime: undefined }));
+    await m.settle();
+    expect(m.frame()).toContain("TRANSCRIPT");
+    late.resolve(ready("AFTER DISCONNECT"));
+    await m.wait();
+    await m.settle();
+    expect(m.frame()).not.toContain("AFTER DISCONNECT");
+  });
+
+  it("drops an answer that arrives after Escape", async () => {
+    const late = deferred<InstructionPreview>();
+    const m = await mountPreview(() => late.promise);
+    await m.open();
+    expect(m.flat()).toContain("Reading the composed instructions");
+    await m.keys("{Escape}");
+    late.resolve(ready("AFTER CLOSE"));
+    await m.wait();
+    await m.settle();
+    expect(m.frame()).toContain("TRANSCRIPT");
+    expect(m.frame()).not.toContain("AFTER CLOSE");
+  });
+
+  it("wraps and scrolls a long preview within a narrow window", async () => {
+    const text = Array.from(
+      { length: 60 },
+      (_, index) => `line ${index + 1} ${"x".repeat(50)}`,
+    ).join("\n");
+    const m = await mountPreview(() => Promise.resolve(ready(text)), { columns: 40 });
+    await m.open();
+    expect(m.frame()).toMatch(/line 1\b/u);
+    expect(m.frame()).not.toMatch(/line 30\b/u);
+    const widest = Math.max(
+      ...m
+        .frame()
+        .split("\n")
+        .map((row) => row.length),
+    );
+    expect(widest).toBeLessThanOrEqual(40);
+    await m.keys("{ArrowDown}");
+    expect(m.frame()).not.toMatch(/line 1\b/u);
+    await m.keys("{PageDown}".repeat(40));
+    expect(m.frame()).toMatch(/line 60\b/u);
+    await m.keys("{PageUp}".repeat(40));
+    expect(m.frame()).toMatch(/line 1\b/u);
+  });
+
+  it("follows its wording, keys and the sources setting", async () => {
+    const reads = vi.fn<() => Promise<InstructionPreview>>(() => Promise.resolve(ready("body")));
+    const m = await mountPreview(reads);
+    m.config.set(
+      testConfig({
+        instructions: {
+          title: "Next prompt",
+          keyRefresh: "k",
+          reading: "Composing",
+          showSources: false,
+          revision: "rev {revision}/{skills}",
+        },
+      }),
+    );
+    await m.settle();
+    await m.open();
+    expect(m.frame()).toContain("Next prompt");
+    expect(m.frame()).toContain("rev 4/2");
+    expect(m.frame()).not.toContain("profile-instructions: snap-1");
+    await m.keys("r");
+    expect(reads).toHaveBeenCalledTimes(1);
+    await m.keys("k");
+    expect(reads).toHaveBeenCalledTimes(2);
+  });
+});

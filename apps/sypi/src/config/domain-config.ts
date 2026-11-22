@@ -9,6 +9,9 @@ import { libraryConfig, type LibraryConfig } from "./domains/library.ts";
 import { switchingConfig, type SwitchingConfig } from "./domains/switching.ts";
 import { promptsConfig, type PromptsConfig } from "./domains/prompts.ts";
 import { usageConfig, type UsageConfig } from "./domains/usage.ts";
+import { receiptsConfig, type ReceiptsConfig } from "./domains/receipts.ts";
+import { originalsConfig, type OriginalsConfig } from "./domains/originals.ts";
+import { instructionsConfig, type InstructionsConfig } from "./domains/instructions.ts";
 import { changesConfig, type ChangesConfig } from "./domains/changes.ts";
 import { copyConfig, type CopyConfig } from "./domains/copy.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
@@ -78,6 +81,9 @@ export interface DomainConfig {
   readonly switching: SwitchingConfig;
   readonly prompts: PromptsConfig;
   readonly usage: UsageConfig;
+  readonly receipts: ReceiptsConfig;
+  readonly originals: OriginalsConfig;
+  readonly instructions: InstructionsConfig;
   readonly changes: ChangesConfig;
   readonly copy: CopyConfig;
 }
@@ -123,6 +129,9 @@ export function domainConfigFrom(
     library: libraryConfig(get),
     switching: switchingConfig(get),
     usage: usageConfig(get),
+    receipts: receiptsConfig(get),
+    originals: originalsConfig(get),
+    instructions: instructionsConfig(get),
     changes: changesConfig(get),
     copy: copyConfig(get),
   };

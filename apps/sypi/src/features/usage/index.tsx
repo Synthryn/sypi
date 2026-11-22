@@ -1,18 +1,42 @@
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
+import { createSavedRequests } from "./saved-model.ts";
+import { SavedView } from "./saved-view.tsx";
 import { createUsagePage, UsageView } from "./view.tsx";
 
 export const USAGE_OPEN = "usage.open";
+export const RECEIPTS_OPEN = "usage.receipts.open";
 
 /**
  * `/usage`: a full-screen view of the session's tokens and cost and of the context window, each
  * number tagged by how the runtime knows it. Built per client: it reads the runtime control.
  */
-export function usageFeature(deps: { readonly control: RuntimeControl }): Feature {
+export function usageFeature(deps: {
+  readonly control: RuntimeControl;
+  /** Clock for the age of an allowance observation. */
+  readonly now?: () => number;
+}): Feature {
   return {
     id: "usage",
-    install({ slots, actions }) {
+    install({ slots, actions, client, config }) {
+      const now = deps.now ?? Date.now;
+      const saved = createSavedRequests({
+        control: () => deps.control.savedRequests,
+        client,
+        config,
+      });
+      const unbindSaved = bindPage(slots, "usage.receipts", saved.state, () => (
+        <SavedView page={saved} now={now} />
+      ));
+      const undoSaved = actions.provide({
+        id: RECEIPTS_OPEN,
+        title: "Saved requests and receipts",
+        slash: ["receipts"],
+        run() {
+          saved.open();
+        },
+      });
       const page = createUsagePage();
       const unbind = bindPage(slots, "usage", page, () => <UsageView page={page} />);
       const undo = actions.provide({
@@ -43,6 +67,9 @@ export function usageFeature(deps: { readonly control: RuntimeControl }): Featur
       return () => {
         undo();
         unbind();
+        undoSaved();
+        unbindSaved();
+        saved.dispose();
       };
     },
   };

@@ -1,4 +1,7 @@
+import type { InstructionPreviewControl } from "./instructions.ts";
+import type { OriginalsControl } from "./originals.ts";
 import type { PluginFailure } from "./plugin-outcomes.ts";
+import type { SavedRequestsControl } from "./saved-requests.ts";
 
 /** What the client can ask of the runtime, as the actions and the run-control feature see it. */
 export type ControlResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -88,6 +91,12 @@ export interface RuntimeControl {
   onPluginFailure?: (listener: (failure: PluginFailure) => void) => () => void;
   /** Token and cost totals of the active session's requests; `undefined` with no session open. */
   usage?: (() => Promise<SessionUsage | undefined>) | undefined;
+  /** The saved requests of the active session and their provider receipts. */
+  savedRequests?: SavedRequestsControl | undefined;
+  /** Stored originals of tool outputs. */
+  originals?: OriginalsControl | undefined;
+  /** The instructions the next admission would compose. */
+  instructionPreview?: InstructionPreviewControl | undefined;
 }
 
 /** The session's goal as the goal package reports it. */

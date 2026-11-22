@@ -7,6 +7,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
+import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
 import { filePathOf, kindOf, parseCall, summarize } from "./model.ts";
 
@@ -109,6 +110,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           exitCode={call.exitCode}
         />
       )}
+      {open && call.original !== undefined && <OriginalButton original={call.original} />}
     </div>
   );
 }

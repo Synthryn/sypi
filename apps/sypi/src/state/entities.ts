@@ -34,6 +34,8 @@ export interface ToolCallEntity {
   readonly status: "running" | "done" | "failed" | "unknown";
   /** A command's exit code, when the runtime reported one. */
   readonly exitCode?: number;
+  /** Where the runtime stored the call's full output, when it kept one. */
+  readonly original?: { readonly submissionId: string; readonly effectId: string };
 }
 
 /** What the runtime says it is being asked to allow; absent until the runtime reports it. */

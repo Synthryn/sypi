@@ -61,6 +61,8 @@ import { goalFeature } from "./features/goal/index.tsx";
 import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
 import { subagentsFeature } from "./features/subagents/index.ts";
 import { libraryFeature } from "./features/library/index.tsx";
+import { instructionsFeature } from "./features/instructions/index.tsx";
+import { originalsFeature } from "./features/originals/index.tsx";
 import { usageFeature } from "./features/usage/index.tsx";
 import { queueFeature } from "./features/queue/index.ts";
 import { quitFeature } from "./features/quit/index.ts";
@@ -286,6 +288,8 @@ async function main(): Promise<void> {
       modelsFeature({ source: session.models }),
       libraryFeature({ control }),
       usageFeature({ control }),
+      originalsFeature({ control }),
+      instructionsFeature({ control }),
     ]);
     const mount = (): SytuiHandle => {
       const current = configStore.get();

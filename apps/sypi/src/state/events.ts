@@ -29,6 +29,8 @@ export type UiEvent =
       readonly toolCallId: string;
       readonly name: string;
       readonly input: string;
+      /** Where the runtime stored the call's full output, when it kept one. */
+      readonly original?: { readonly submissionId: string; readonly effectId: string };
     })
   | (Base & {
       readonly type: "toolcall.output";
@@ -43,6 +45,8 @@ export type UiEvent =
       readonly unknown?: boolean;
       /** A command's exit code, when the runtime reported one. */
       readonly exitCode?: number;
+      /** Where the runtime stored the call's full output, known once the call ended. */
+      readonly original?: { readonly submissionId: string; readonly effectId: string };
     })
   | (Base & {
       readonly type: "approval.requested";
@@ -183,6 +187,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             input: event.input,
             output: "",
             status: "running",
+            ...(event.original === undefined ? {} : { original: event.original }),
           });
           append(edit("messages", event.messageId) as never, "toolCallIds", event.toolCallId);
         }
@@ -197,6 +202,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
         if (call !== undefined) {
           call.status = event.unknown === true ? "unknown" : event.ok ? "done" : "failed";
           if (event.exitCode !== undefined) call.exitCode = event.exitCode;
+          if (event.original !== undefined) call.original = event.original;
         }
         break;
       }
