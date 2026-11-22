@@ -8,8 +8,11 @@ if (!messagePath) {
 }
 
 const subject = readFileSync(messagePath, "utf8").split(/\r?\n/u, 1)[0] ?? "";
-if (!/^SYPI-[1-9][0-9]*: \S/u.test(subject)) {
-  console.error("commit-msg: subject must start with SYPI-<number>: <imperative summary>");
+// Conventional Commits; the project no longer tracks work in tickets.
+const CONVENTIONAL =
+  /^(feat|fix|refactor|perf|test|docs|build|ci|chore|style|revert)(\([a-z0-9][a-z0-9./-]*\))?!?: \S/u;
+if (!CONVENTIONAL.test(subject)) {
+  console.error("commit-msg: subject must be a Conventional Commit: <type>(<scope>): <summary>");
   process.exit(1);
 }
 

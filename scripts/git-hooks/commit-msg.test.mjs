@@ -66,26 +66,33 @@ function preCommit(cwd, env = process.env) {
   return spawnSync("sh", [PRE_COMMIT], { cwd, encoding: "utf8", env, timeout: 35_000 });
 }
 
-void test("commit-msg accepts a real project ticket and checks only its subject", () => {
-  const result = runCommitMessage("SYPI-1: Establish TS workspace\n\nBody may describe context.\n");
-  assert.equal(result.status, 0, result.stderr);
+void test("commit-msg accepts Conventional Commit subjects and checks only the subject", () => {
+  for (const subject of [
+    "feat(tui): add the chat transcript",
+    "fix: keep the draft",
+    "refactor(runtime)!: move providers",
+  ]) {
+    const result = runCommitMessage(`${subject}\n\nBody may describe context.\n`);
+    assert.equal(result.status, 0, `${subject}: ${result.stderr}`);
+  }
 });
 
 void test("commit-msg accepts a 72-character subject", () => {
-  const result = runCommitMessage(`SYPI-1: ${"x".repeat(64)}\n`);
+  const result = runCommitMessage(`feat: ${"x".repeat(66)}\n`);
   assert.equal(result.status, 0, result.stderr);
 });
 
 void test("commit-msg rejects missing, draft, empty, generated and overlong subjects", () => {
   const invalid = [
-    "feat: add a workspace",
-    "D00-01: add a workspace",
-    "SYPI-0: add a workspace",
-    "SYPI-1: ",
+    "add a workspace",
+    "SYPI-1: add a workspace",
+    "feature: add a workspace",
+    "feat: ",
+    "feat(Bad Scope): add a workspace",
     "Merge branch 'main'",
     'Revert "fix something"',
-    "fixup! SYPI-1: add a workspace",
-    `SYPI-1: ${"x".repeat(65)}`,
+    "fixup! feat: add a workspace",
+    `feat: ${"x".repeat(67)}`,
   ];
 
   for (const subject of invalid) {
