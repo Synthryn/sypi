@@ -72,24 +72,23 @@ export function withMentions(
     readonly sources: Pick<ComposerSources, "paths">;
   },
 ): RuntimeControl {
-  return {
-    async send(text, attachments) {
-      if (attachments !== undefined) return control.send(text, attachments);
-      const { fileEnabled, filePrefix } = deps.config.get().composer;
-      let refs: FileRef[] = [];
-      if (fileEnabled) {
-        try {
-          const paths = await deps.sources.paths(deps.workspace, new AbortController().signal);
-          const files = new Set(paths.filter((path) => !path.endsWith("/")));
-          refs = parseMentions(text, filePrefix, (path) => files.has(path));
-        } catch {
-          // No listing, no attachments: the mentions go as the text the user typed.
-        }
+  async function send(text: string, attachments?: readonly FileRef[]) {
+    if (attachments !== undefined) return control.send(text, attachments);
+    const { fileEnabled, filePrefix } = deps.config.get().composer;
+    let refs: FileRef[] = [];
+    if (fileEnabled) {
+      try {
+        const paths = await deps.sources.paths(deps.workspace, new AbortController().signal);
+        const files = new Set(paths.filter((path) => !path.endsWith("/")));
+        refs = parseMentions(text, filePrefix, (path) => files.has(path));
+      } catch {
+        // No listing, no attachments: the mentions go as the text the user typed.
       }
-      return control.send(text, refs);
-    },
-    shell: (command, addToContext) => control.shell(command, addToContext),
-    stop: () => control.stop(),
-    approve: (approvalId, choice) => control.approve(approvalId, choice),
-  };
+    }
+    return control.send(text, refs);
+  }
+  // Everything but `send` (context, compaction, library...) passes through untouched.
+  return new Proxy(control, {
+    get: (target, key) => (key === "send" ? send : Reflect.get(target, key)),
+  });
 }

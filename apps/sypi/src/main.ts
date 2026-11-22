@@ -31,6 +31,8 @@ import { runControlFeature } from "./features/run-control/index.ts";
 import { sessionCommandsFeature } from "./features/session-commands/index.ts";
 import { goalFeature } from "./features/goal/index.tsx";
 import { subagentsFeature } from "./features/subagents/index.ts";
+import { libraryFeature } from "./features/library/index.tsx";
+import { usageFeature } from "./features/usage/index.tsx";
 import { createAppStore } from "./state/app-state.ts";
 import { createClientStore, type ClientStore } from "./state/client-store.ts";
 import { createStore } from "./state/store.ts";
@@ -251,6 +253,8 @@ async function main(): Promise<void> {
         auto: fixture === undefined,
       }),
       memoryFeature({ source: session.memory }),
+      libraryFeature({ control }),
+      usageFeature({ control }),
     ]);
     const mount = (): SytuiHandle => {
       const current = configStore.get();

@@ -26,9 +26,21 @@ export const sessionContextShow = boolSetting({
 export const sessionContextLabel = text(
   "contextLabel",
   "ctx {percent}%",
-  "Status line text for the context usage; {percent} is the share of the window in use.",
+  "Status line text for a provider-reported context usage; {percent} is the share of the window in use.",
   "Context usage label",
   false,
+);
+export const sessionContextEstimatedLabel = text(
+  "contextEstimatedLabel",
+  "ctx ~{percent}%",
+  "Status line text when the runtime estimated the context usage; {percent} is the share in use.",
+  "Estimated context usage label",
+);
+export const sessionContextUnavailableLabel = text(
+  "contextUnavailableLabel",
+  "ctx ?",
+  "Status line text when the model's window or the request's size is unknown; empty hides it.",
+  "Unavailable context usage label",
 );
 export const sessionAutoCompact = boolSetting({
   id: "session.autoCompact",
@@ -235,6 +247,8 @@ export const sessionSideReceiptUnknown = text(
 export const SESSION_SETTINGS = [
   sessionContextShow,
   sessionContextLabel,
+  sessionContextEstimatedLabel,
+  sessionContextUnavailableLabel,
   sessionAutoCompact,
   sessionCompactThreshold,
   sessionCompactMarker,
@@ -271,6 +285,8 @@ export const SESSION_SETTINGS = [
 export interface SessionConfig {
   readonly contextShow: boolean;
   readonly contextLabel: string;
+  readonly contextEstimatedLabel: string;
+  readonly contextUnavailableLabel: string;
   readonly autoCompact: boolean;
   readonly compactThreshold: number;
   readonly compactMarker: string;
@@ -314,6 +330,8 @@ export function sessionConfig(get: <T>(definition: SettingDefinition<T>) => T): 
   return {
     contextShow: get(sessionContextShow),
     contextLabel: get(sessionContextLabel),
+    contextEstimatedLabel: get(sessionContextEstimatedLabel),
+    contextUnavailableLabel: get(sessionContextUnavailableLabel),
     autoCompact: get(sessionAutoCompact),
     compactThreshold: get(sessionCompactThreshold),
     compactMarker: get(sessionCompactMarker),

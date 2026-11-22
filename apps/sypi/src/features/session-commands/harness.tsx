@@ -8,6 +8,7 @@ import { afterEach } from "vitest";
 import { createActionRegistry } from "../../actions/registry.ts";
 import type {
   ApprovalChoice,
+  Certainty,
   ContextView,
   ControlResult,
   DirectoryResult,
@@ -89,13 +90,18 @@ export class FakeControl implements RuntimeControl {
   }
 }
 
-export const ready = (requestId: string, ratio: number | null): ContextView => ({
+export const ready = (
+  requestId: string,
+  ratio: number | null,
+  certainty: Certainty = "known",
+): ContextView => ({
   phase: "ready",
   ratio,
   reason: "",
   requestId,
   summary: undefined,
   replaced: undefined,
+  input: { value: ratio === null ? null : 1000, certainty, source: "test" },
 });
 
 const roots: string[] = [];

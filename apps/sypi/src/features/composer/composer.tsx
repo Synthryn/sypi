@@ -175,8 +175,10 @@ export function Composer({ context, memory, sources }: ComposerProps): ReactElem
     }
     remembered.position = undefined;
     remembered.pastes = [];
-    cursor.current = 0;
-    setDraft("");
+    // An action that put new text in the composer (a prompt template, say) keeps it there.
+    const replaced = selectDraft(client.get(), sessionId);
+    cursor.current = replaced === draft ? 0 : replaced.length;
+    if (replaced === draft) setDraft("");
   };
 
   const recall = (step: -1 | 1): boolean => {

@@ -57,6 +57,9 @@ import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { sessionConfig, type SessionConfig } from "./domains/session.ts";
 import { subagentsConfig, type SubagentsConfig } from "./domains/subagents.ts";
+import { libraryConfig, type LibraryConfig } from "./domains/library.ts";
+import { promptsConfig, type PromptsConfig } from "./domains/prompts.ts";
+import { usageConfig, type UsageConfig } from "./domains/usage.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
 import { goalConfig, type GoalConfig } from "./domains/goal.ts";
@@ -155,6 +158,9 @@ export interface SypiConfig {
   readonly redaction: RedactionConfig;
   readonly session: SessionConfig;
   readonly subagents: SubagentsConfig;
+  readonly library: LibraryConfig;
+  readonly prompts: PromptsConfig;
+  readonly usage: UsageConfig;
   readonly composer: {
     readonly autoFocus: boolean;
     readonly minRows: number;
@@ -279,6 +285,9 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     redaction: redactionConfig(get),
     session: sessionConfig(get),
     subagents: subagentsConfig(get),
+    library: libraryConfig(get),
+    prompts: promptsConfig(get, home),
+    usage: usageConfig(get),
     composer: {
       autoFocus: get(composer.composerAutoFocus),
       minRows: get(composer.composerMinRows),

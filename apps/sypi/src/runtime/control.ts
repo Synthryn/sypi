@@ -58,6 +58,10 @@ export interface RuntimeControl {
   changeDirectory?(directory: string): Promise<DirectoryResult>;
   /** Present only when the goal package is installed: the session's durable goal. */
   goal?: GoalControl;
+  /** The runtime's session catalogue; absent when the runtime keeps none. */
+  library?: LibraryControl | undefined;
+  /** Token and cost totals of the active session's requests; `undefined` with no session open. */
+  usage?: (() => Promise<SessionUsage | undefined>) | undefined;
 }
 
 /** The session's goal as the goal package reports it. */
@@ -81,6 +85,13 @@ export interface GoalControl {
   resume(): Promise<ControlResult>;
   /** Pause: no further steps start until resumed. */
   stop(): Promise<ControlResult>;
+}
+
+export interface LibraryControl {
+  /** Every session the catalogue holds, archived ones included. */
+  list(): Promise<readonly LibrarySession[]>;
+  /** Change one session's metadata; refuses when someone changed it since `session` was read. */
+  update(session: LibrarySession, change: LibraryChange): Promise<LibraryResult>;
 }
 
 /** The runtime's compaction states, as the readback names them. */
@@ -107,6 +118,29 @@ export interface ContextView {
   readonly summary: string | undefined;
   /** How many records that compaction replaced. */
   readonly replaced: number | undefined;
+  /** Tokens of the latest request, with how the runtime came by the number. */
+  readonly input?: Measured;
+  /** Tokens the window allows the input, with where the limit comes from. */
+  readonly window?: Measured;
+}
+
+/** `known`: the provider reported it; `estimated`: the runtime worked it out; `unavailable`: neither. */
+export type Certainty = "known" | "estimated" | "unavailable";
+
+/** A number together with how sure it is and the runtime's words for where it came from. */
+export interface Measured {
+  readonly value: number | null;
+  readonly certainty: Certainty;
+  readonly source: string;
+}
+
+export interface SessionUsage {
+  /** Requests the totals cover. */
+  readonly requests: number;
+  readonly input: Measured;
+  readonly output: Measured;
+  /** In US dollars. */
+  readonly cost: Measured;
 }
 
 /** What a side question cost, as the provider reported it; null where it stated nothing. */
@@ -116,6 +150,29 @@ export interface SideUsage {
   readonly totalTokens: number | null;
   readonly costUsd: number | null;
 }
+
+/** A session as the runtime catalogue lists it. */
+export interface LibrarySession {
+  readonly id: string;
+  /** `null` until the user names it. */
+  readonly title: string | null;
+  readonly pinned: boolean;
+  readonly archived: boolean;
+  /** Admission order as a decimal string; a larger number is more recent. */
+  readonly sequence: string;
+  /** Metadata revision the runtime checks an update against. */
+  readonly revision: string;
+}
+
+export interface LibraryChange {
+  readonly title?: string | null;
+  readonly pinned?: boolean;
+  readonly archived?: boolean;
+}
+
+export type LibraryResult =
+  | { readonly ok: true; readonly session: LibrarySession }
+  | { readonly ok: false; readonly reason: string };
 
 export type SideOutcome =
   | { readonly status: "answered"; readonly text: string; readonly usage?: SideUsage }

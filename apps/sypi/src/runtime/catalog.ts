@@ -1,0 +1,95 @@
+import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import {
+  DEFAULT_SESSION_CATALOG_QUERY,
+  type SessionCatalogRow,
+} from "../../../../packages/protocol/src/session-catalog.ts";
+import type { ContextReadback } from "../../../../packages/runtime/src/context/compaction.ts";
+import type { ContextView, LibrarySession, Measured, RuntimeControl } from "./control.ts";
+import { summarizeUsage } from "./usage.ts";
+
+/** The runtime's context readback reduced to what the surfaces show, certainty included. */
+export function contextViewOf(state: ContextReadback): ContextView {
+  const { input, limits, inputAllowance, ratio } = state.capacity;
+  const window: Measured =
+    inputAllowance === null
+      ? { value: null, certainty: "unavailable", source: limits.source }
+      : { value: inputAllowance, certainty: "known", source: limits.source };
+  return {
+    phase: state.state,
+    ratio,
+    reason: state.reason,
+    requestId: state.requestId,
+    summary: state.summary,
+    replaced: state.offer?.plan.sourceSequences.length,
+    input: {
+      value: input.tokens,
+      certainty: input.status === "unknown" ? "unavailable" : input.status,
+      source: input.source,
+    },
+    window,
+  };
+}
+
+const sessionOf = (row: SessionCatalogRow): LibrarySession => ({
+  id: row.identity.sessionId,
+  title: row.metadata.title,
+  pinned: row.metadata.pinned,
+  archived: row.metadata.archived,
+  sequence: row.admissionSequence,
+  revision: row.metadata.revision,
+});
+
+/** The session catalogue over the peer; `undefined` when the peer has none. */
+export function libraryControl(peer: RemoteProfilePeer): RuntimeControl["library"] {
+  const pageSessionCatalog = peer.pageSessionCatalog?.bind(peer);
+  const updateSessionMetadata = peer.updateSessionMetadata?.bind(peer);
+  if (pageSessionCatalog === undefined || updateSessionMetadata === undefined) return undefined;
+  return {
+    async list() {
+      const query = { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" as const };
+      const sessions: LibrarySession[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await pageSessionCatalog(query, cursor);
+        sessions.push(...page.sessions.map(sessionOf));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+      return sessions;
+    },
+    async update(session, change) {
+      try {
+        const result = await updateSessionMetadata(session.id, session.revision, {
+          title: change.title === undefined ? session.title : change.title,
+          pinned: change.pinned ?? session.pinned,
+          archived: change.archived ?? session.archived,
+        });
+        if (result.status === "not-found") return { ok: false, reason: "the session is gone" };
+        if (result.status === "conflict") {
+          return { ok: false, reason: "the session changed elsewhere; reload the library" };
+        }
+        const { title, pinned, archived, revision } = result.metadata;
+        return { ok: true, session: { ...session, title, pinned, archived, revision } };
+      } catch (error) {
+        return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  };
+}
+
+/** Usage totals of the session `profileId()` names; `undefined` when the peer cannot read them. */
+export function usageControl(
+  peer: RemoteProfilePeer,
+  profileId: () => string | undefined,
+): RuntimeControl["usage"] {
+  const getSavedSessionRequests = peer.getSavedSessionRequests?.bind(peer);
+  if (getSavedSessionRequests === undefined) return undefined;
+  return async () => {
+    const profile = profileId();
+    if (profile === undefined) return undefined;
+    const saved = await getSavedSessionRequests(profile);
+    const readbacks = await Promise.all(
+      saved.requests.map((request) => peer.getSessionUsage(profile, request.submissionId)),
+    );
+    return summarizeUsage(readbacks, saved.truncated);
+  };
+}

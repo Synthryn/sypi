@@ -1,4 +1,5 @@
 import type { SubscriptionPauseView } from "../../../../packages/protocol/src/subscription-pause.ts";
+import type { Certainty } from "../runtime/control.ts";
 import { createStore, type Store } from "./store.ts";
 
 /** What the runtime reported when the client attached. */
@@ -11,8 +12,10 @@ export interface RuntimeStatus {
 
 /** How full the model's context window is, as the runtime last measured it. */
 export interface ContextUsage {
-  /** Whole percent of the window in use. */
-  readonly percent: number;
+  /** Whole percent of the window in use; `null` when it is `unavailable`. */
+  readonly percent: number | null;
+  /** Whether the provider reported the request's size or the runtime estimated it. */
+  readonly certainty: Certainty;
 }
 
 export interface AppState {
@@ -20,7 +23,7 @@ export interface AppState {
   readonly runtime: RuntimeStatus | undefined;
   /** Accounts the runtime holds back while a provider usage window is used up; kept by the subscription feature. */
   readonly subscription?: readonly SubscriptionPauseView[];
-  /** Absent until the runtime has measured a request, or when the model's limit is unknown. */
+  /** Absent until the runtime has measured a request. */
   readonly context?: ContextUsage | undefined;
 }
 

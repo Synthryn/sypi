@@ -72,7 +72,7 @@ describe("/compact", () => {
       expect(markers).toHaveLength(1);
       expect(markers[0]?.text).toContain("Context compacted · 14 earlier records summarized");
       expect(markers[0]?.text).toContain("We chose SQLite.");
-      expect(t.app.get().context).toEqual({ percent: 20 });
+      expect(t.app.get().context).toEqual({ percent: 20, certainty: "known" });
     } finally {
       await t.close();
     }

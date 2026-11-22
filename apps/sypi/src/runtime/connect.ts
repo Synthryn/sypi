@@ -24,6 +24,7 @@ import { createSubscriptionSource } from "./subscription.ts";
 import { unavailableMemory } from "./memory.ts";
 import { agentsFromQueue, createSubagentSource } from "./subagents.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
+import { contextViewOf, libraryControl, usageControl } from "./catalog.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import {
   answerApproval,
@@ -292,17 +293,10 @@ export async function connectRuntime(
       async context(): Promise<ContextView | undefined> {
         const profileId = session.snapshot?.profile.id;
         const state = profileId === undefined ? null : await peer.getContextState(profileId);
-        return state === null
-          ? undefined
-          : {
-              phase: state.state,
-              ratio: state.capacity.ratio,
-              reason: state.reason,
-              requestId: state.requestId,
-              summary: state.summary,
-              replaced: state.offer?.plan.sourceSequences.length,
-            };
+        return state === null ? undefined : contextViewOf(state);
       },
+      library: libraryControl(peer),
+      usage: usageControl(peer, () => session.snapshot?.profile.id),
       onContextChanged(listener) {
         contextListeners.add(listener);
         return () => void contextListeners.delete(listener);

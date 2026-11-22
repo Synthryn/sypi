@@ -13,6 +13,9 @@ import { APPROVALS_SETTINGS } from "./domains/approvals.ts";
 import { INTENT_SETTINGS } from "./domains/intent.ts";
 import { SESSION_SETTINGS } from "./domains/session.ts";
 import { SUBAGENTS_SETTINGS } from "./domains/subagents.ts";
+import { LIBRARY_SETTINGS } from "./domains/library.ts";
+import { PROMPTS_SETTINGS } from "./domains/prompts.ts";
+import { USAGE_SETTINGS } from "./domains/usage.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
 import { GOAL_SETTINGS } from "./domains/goal.ts";
@@ -173,6 +176,9 @@ export const SETTINGS = createRegistry([
   ...SUBAGENTS_SETTINGS,
   ...PROFILES_SETTINGS,
   ...ONBOARDING_SETTINGS,
+  ...LIBRARY_SETTINGS,
+  ...PROMPTS_SETTINGS,
+  ...USAGE_SETTINGS,
   ...Object.values(composer),
   transcriptAssistantLabel,
   transcriptBubbleWidth,

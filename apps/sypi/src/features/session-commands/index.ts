@@ -6,10 +6,19 @@ import type { SegmentRender } from "../statusline/segments.ts";
 import { createSessionCommands, fill, SESSION_ACTIONS, type SessionActionId } from "./model.ts";
 import { SessionDock } from "./view.tsx";
 
-const usage: SegmentRender = ({ app: appState, config: settings }) =>
-  settings.session.contextShow && appState.context !== undefined
-    ? fill(settings.session.contextLabel, { percent: appState.context.percent })
-    : null;
+/** Context usage worded by how sure it is; an empty label hides that case. */
+const usage: SegmentRender = ({ app: appState, config: settings }) => {
+  const context = appState.context;
+  if (!settings.session.contextShow || context === undefined) return null;
+  const { contextLabel, contextEstimatedLabel, contextUnavailableLabel } = settings.session;
+  const label =
+    context.percent === null
+      ? contextUnavailableLabel
+      : context.certainty === "known"
+        ? contextLabel
+        : contextEstimatedLabel;
+  return label === "" ? null : fill(label, { percent: context.percent ?? "" });
+};
 
 /** Actions that are buttons of the dock, not things to search the palette for. */
 const BUTTONS: ReadonlySet<SessionActionId> = new Set([

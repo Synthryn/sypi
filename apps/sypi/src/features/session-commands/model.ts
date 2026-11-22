@@ -159,10 +159,14 @@ export function createSessionCommands(deps: {
     const view = await control.context?.();
     if (view === undefined) return;
     const percent = percentOf(view.ratio);
+    // A ratio without a stated source is the runtime's own working-out, so it counts as estimated.
+    const certainty =
+      percent === undefined ? "unavailable" : (view.input?.certainty ?? "estimated");
+    const shown = certainty === "unavailable" ? null : (percent ?? null);
     app.set((state) =>
-      state.context?.percent === percent
+      state.context?.percent === shown && state.context.certainty === certainty
         ? state
-        : { ...state, context: percent === undefined ? undefined : { percent } },
+        : { ...state, context: { percent: shown, certainty } },
     );
     const key = `${view.requestId}:${view.phase}`;
     switch (view.phase) {
