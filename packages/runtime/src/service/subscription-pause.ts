@@ -24,6 +24,10 @@ const SYSTEM_CLOCK: PauseClock = {
 const MAX_TIMER_MS = 2 ** 31 - 1;
 export const DEFAULT_RESUME_JITTER_MS = 15_000;
 export const MAX_RESUME_JITTER_MS = 600_000;
+export const MAX_BACKOFF_STEPS = 16;
+export const MAX_BACKOFF_SECONDS = 86_400;
+/** Waits after consecutive rate limits that state no reset time; the last step repeats. */
+export const DEFAULT_UNSTATED_BACKOFF_SECONDS: readonly number[] = [30, 120, 600];
 
 export class SubscriptionPauseCancelled extends Error {
   constructor() {
@@ -47,18 +51,24 @@ export interface SubscriptionPauseOptions {
   readonly jitterMs?: number;
   /** Uniform in [0, 1); injectable for tests. */
   readonly random?: () => number;
+  /** Seconds to wait after each consecutive rate limit without a stated reset; empty never pauses. */
+  readonly unstatedBackoffSeconds?: readonly number[];
 }
 
 /**
  * Holds provider requests for one account while a provider-stated usage window is exhausted, and
  * releases them at the reset time (Q05: automatic resume is settled), on a manual resume, or fails
- * them on cancel. A pause needs a known reset: an exhausted window with no `resetsAt` never pauses,
- * so nothing waits for a time nobody stated.
+ * them on cancel. A pause needs a reset time: a provider-stated one, a `retry-after`, or, for a
+ * rate limit that states neither, the next step of the backoff schedule. An exhausted usage window
+ * with no `resetsAt` never pauses by itself.
  */
 export class SubscriptionPause {
   readonly #clock: PauseClock;
   readonly #random: () => number;
   #jitterMs = DEFAULT_RESUME_JITTER_MS;
+  #backoff: readonly number[] = DEFAULT_UNSTATED_BACKOFF_SECONDS;
+  /** Consecutive rate limits per account that stated no reset; a success clears the count. */
+  readonly #streaks = new Map<string, number>();
   readonly #pauses = new Map<string, Pause>();
   readonly #listeners = new Set<(event: SubscriptionPauseEvent) => void>();
 
@@ -66,6 +76,35 @@ export class SubscriptionPause {
     this.#clock = options.clock ?? SYSTEM_CLOCK;
     this.#random = options.random ?? Math.random;
     if (options.jitterMs !== undefined) this.setJitter(options.jitterMs);
+    if (options.unstatedBackoffSeconds !== undefined)
+      this.setUnstatedBackoff(options.unstatedBackoffSeconds);
+  }
+
+  /** Applies from the next rate limit on. */
+  setUnstatedBackoff(seconds: readonly number[]): void {
+    if (
+      seconds.length > MAX_BACKOFF_STEPS ||
+      seconds.some((step) => !Number.isInteger(step) || step < 1 || step > MAX_BACKOFF_SECONDS)
+    )
+      throw new RangeError("backoff schedule out of range");
+    this.#backoff = [...seconds];
+  }
+
+  /**
+   * Milliseconds to wait after a rate limit that stated no reset: the schedule step for this
+   * account's run of such limits. Undefined when the schedule is empty (never pause on a guess).
+   */
+  unstatedWaitMs(provider: string, accountId: string): number | undefined {
+    if (this.#backoff.length === 0) return undefined;
+    const key = SubscriptionPause.keyOf(provider, accountId);
+    const streak = this.#streaks.get(key) ?? 0;
+    this.#streaks.set(key, streak + 1);
+    return (this.#backoff[Math.min(streak, this.#backoff.length - 1)] ?? 0) * 1000;
+  }
+
+  /** A request got through: the next rate limit starts the schedule over. */
+  succeeded(provider: string, accountId: string): void {
+    this.#streaks.delete(SubscriptionPause.keyOf(provider, accountId));
   }
 
   /** Applies to pauses that start from now on. */

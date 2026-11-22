@@ -61,6 +61,26 @@ export const SIMPLE_CHAT_SERVICES = {
     endpoint: "https://opencode.ai/inference/go/v1/chat/completions",
     reasoningFields: ["reasoning_content"],
   },
+  "github-copilot": {
+    endpoint: "https://api.githubcopilot.com/chat/completions",
+    reasoningFields: ["reasoning_text", "reasoning_content"],
+  },
+  "kimi-code": {
+    endpoint: "https://api.kimi.com/coding/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "qwen-portal": {
+    endpoint: "https://portal.qwen.ai/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "alibaba-coding-plan": {
+    endpoint: "https://coding-intl.dashscope.aliyuncs.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "alibaba-coding-plan-cn": {
+    endpoint: "https://coding.dashscope.aliyuncs.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
 } as const satisfies Record<
   string,
   { readonly endpoint: string; readonly reasoningFields: readonly string[] }

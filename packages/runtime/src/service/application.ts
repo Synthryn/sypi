@@ -1,3 +1,4 @@
+import { isDeviceLogin } from "../providers/registry.ts";
 import { RuntimeProvisioner } from "../provisioning/provision.ts";
 import { SessionHistoryPages } from "../sessions/history-pages.ts";
 import { historyIdentifier, historyMessageIdentifier } from "../sessions/history-page.ts";
@@ -6240,8 +6241,9 @@ export async function startPrivateRuntimeApplication(
           const params = objectParamsWithOptional(
             call.params,
             ["resumeJitterSeconds", "redaction"],
-            ["childFallbacks"],
+            ["childFallbacks", "unstatedBackoffSeconds"],
           );
+          const backoff = params?.["unstatedBackoffSeconds"];
           const rules = params?.["redaction"];
           const seconds = params?.["resumeJitterSeconds"];
           let fallbacks: HostChildWork["fallbacks"];
@@ -6264,6 +6266,11 @@ export async function startPrivateRuntimeApplication(
             seconds > 600
           )
             return rpcError(call, -32602, "invalid parameters");
+          try {
+            if (backoff !== undefined) accounts.pause.setUnstatedBackoff(backoff as number[]);
+          } catch {
+            return rpcError(call, -32602, "invalid backoff schedule");
+          }
           accounts.pause.setJitter(seconds * 1000);
           childFallbacks = fallbacks;
           redactor.configure({
@@ -7096,7 +7103,11 @@ export async function startPrivateRuntimeApplication(
             let challenge;
             if (request.action === "begin") {
               const binding = accounts.binding(request.account);
-              if (binding.provider !== "anthropic" && binding.provider !== "openai-codex")
+              if (
+                binding.provider !== "anthropic" &&
+                binding.provider !== "openai-codex" &&
+                !isDeviceLogin(binding.provider)
+              )
                 return rpcError(call, -32602, "Select a subscription provider");
               challenge = await accounts.auth.begin(connectionId, binding.provider, binding);
             } else if (request.action === "api-key") {

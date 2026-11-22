@@ -53,6 +53,10 @@ export interface ChatProviderDescriptor extends ModelListing {
   readonly status: RouteStatus;
   /** Plain-language dialect quirks for this host. */
   readonly quirks: readonly string[];
+  /** Set when the host also offers a subscription sign-in, so a picker can offer it. */
+  readonly login?: "device-code";
+  /** Identity headers the host requires on every request beside the credential. */
+  readonly headers?: (accountId: string) => Readonly<Record<string, string>>;
 }
 
 export function builtInModel(
@@ -135,7 +139,15 @@ type DescriptorInput = Pick<
   Partial<
     Pick<
       ChatProviderDescriptor,
-      "transport" | "requires" | "modelsUrl" | "parseModels" | "tools" | "quirks"
+      | "transport"
+      | "requires"
+      | "modelsUrl"
+      | "modelsHeaders"
+      | "parseModels"
+      | "tools"
+      | "quirks"
+      | "login"
+      | "headers"
     >
   >;
 

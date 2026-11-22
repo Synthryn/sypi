@@ -39,7 +39,7 @@ import {
 } from "../../runtime/src/profiles/plugin-packages.ts";
 import { parseContextReadback } from "./context.ts";
 import type { ContextReadback, CompactionChoice } from "../../runtime/src/context/compaction.ts";
-import type { SideAnswer } from "../../runtime/src/service/side-question.ts";
+import type { SideAnswer, SideUsage } from "../../runtime/src/service/side-question.ts";
 import type { ContextDecisionTarget } from "../../runtime/src/service/context-control.ts";
 import { modelContextLimits } from "../../runtime/src/context/capacity.ts";
 import {
@@ -3642,11 +3642,12 @@ export function createRemoteProfilePeer(
     },
     async askSide(profileId, askId, question) {
       const result = resultObject(await call("client.side.ask", { profileId, askId, question }));
+      const usage = parseSideUsage(result["usage"]);
       if (result["status"] === "answered" && typeof result["text"] === "string")
-        return { status: "answered", text: result["text"] };
+        return { status: "answered", text: result["text"], ...(usage ? { usage } : {}) };
       if (result["status"] === "cancelled") return { status: "cancelled" };
       if (result["status"] === "failed" && typeof result["reason"] === "string")
-        return { status: "failed", reason: result["reason"] };
+        return { status: "failed", reason: result["reason"], ...(usage ? { usage } : {}) };
       throw new Error("invalid side answer");
     },
     async cancelSide(askId) {
@@ -4750,5 +4751,21 @@ export function createRemoteProfilePeer(
       if (!stopAcknowledged(result, identity, submissionId, execution))
         throw new Error("private runtime returned an invalid stop acknowledgement");
     },
+  };
+}
+
+/** A side question's usage receipt; anything off-shape is dropped rather than shown wrong. */
+function parseSideUsage(value: unknown): SideUsage | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const fields = value as Record<string, unknown>;
+  const count = (field: string): number | null => {
+    const item = fields[field];
+    return typeof item === "number" && Number.isFinite(item) && item >= 0 ? item : null;
+  };
+  return {
+    inputTokens: count("inputTokens"),
+    outputTokens: count("outputTokens"),
+    totalTokens: count("totalTokens"),
+    costUsd: count("costUsd"),
   };
 }

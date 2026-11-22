@@ -122,6 +122,7 @@ export function providerCatalogue(): ProviderCatalogueEntry[] {
       status: provider.status,
       quirks: [...provider.quirks],
       routable: true,
+      ...(provider.login === undefined ? {} : { login: provider.login }),
       ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
     }),
   );
@@ -379,6 +380,7 @@ export class ProviderAccounts {
           isKeyless(record.binding) ? "" : (bearerToken(record.secret) ?? ""),
           this.fetcher,
           signal,
+          chatProvider(provider)?.headers?.(record.binding.accountId),
         )),
       ];
     }
@@ -483,6 +485,11 @@ export class ProviderAccounts {
             destination = routed.url;
             body = routed.body;
           }
+          // Hosts that gate on client identity get it on every request, whatever the credential.
+          for (const [key, value] of Object.entries(
+            chatProvider(binding.provider)?.headers?.(binding.accountId) ?? {},
+          ))
+            headers.set(key, value);
           if (credential.secret.type === "oauth") {
             secret = credential.secret.accessToken;
             protectedValues.push(credential.secret.refreshToken);
@@ -498,7 +505,7 @@ export class ProviderAccounts {
               for (const [key, value] of Object.entries(anthropicSubscription.headers))
                 headers.set(key, value);
               body = anthropicSubscriptionBody(body);
-            } else {
+            } else if (binding.provider === "openai-codex") {
               const requested = new URL(input instanceof Request ? input.url : input);
               if (requested.href !== openaiSubscription.adapterEndpoint)
                 throw new Error(
@@ -536,8 +543,11 @@ export class ProviderAccounts {
                 status: protectedResponse.status,
                 now: Date.now(),
                 billing: credential.secret.type === "oauth" ? "subscription" : "API billing",
+                unstatedWaitMs: () =>
+                  this.pause.unstatedWaitMs(binding.provider, binding.accountId),
               }),
             );
+          if (protectedResponse.ok) this.pause.succeeded(binding.provider, binding.accountId);
           return protectedResponse;
         } catch {
           throw new Error("Provider transport failed (details withheld)");

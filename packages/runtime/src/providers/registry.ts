@@ -5,6 +5,8 @@ import type { NativeProviderDescriptor } from "./_shared/native-provider.ts";
 import { aiandProvider } from "./aiand/index.ts";
 import { aimlapiProvider } from "./aimlapi/index.ts";
 import { anthropicApiProvider } from "./anthropic/api.ts";
+import { alibabaCodingPlanCnProvider } from "./alibaba-coding-plan-cn/index.ts";
+import { alibabaCodingPlanProvider } from "./alibaba-coding-plan/index.ts";
 import { anthropicSubscription } from "./anthropic/subscription.ts";
 import { azureResponsesProvider } from "./azure/index.ts";
 import { basetenProvider } from "./baseten/index.ts";
@@ -13,13 +15,17 @@ import { cloudflareAiGatewayProvider } from "./cloudflare-ai-gateway/index.ts";
 import { coreweaveProvider } from "./coreweave/index.ts";
 import { deepseekProvider } from "./deepseek/index.ts";
 import { fireworksProvider } from "./fireworks/index.ts";
+import { githubCopilotDevice, githubCopilotProvider } from "./github-copilot/index.ts";
 import { googleGeminiProvider, googleVertexProvider } from "./google/index.ts";
 import { groqProvider } from "./groq/index.ts";
 import { huggingfaceProvider } from "./huggingface/index.ts";
 import { kiloProvider } from "./kilo/index.ts";
+import { kimiCodeDevice, kimiCodeProvider } from "./kimi-code/index.ts";
 import { litellmProvider } from "./litellm/index.ts";
 import { lmStudioProvider } from "./lm-studio/index.ts";
 import { metaProvider } from "./meta/index.ts";
+import { minimaxCodeCnProvider } from "./minimax-code-cn/index.ts";
+import { minimaxCodeProvider } from "./minimax-code/index.ts";
 import { minimaxAnthropicProvider } from "./minimax/anthropic.ts";
 import { minimaxProvider } from "./minimax/index.ts";
 import { mistralProvider } from "./mistral/index.ts";
@@ -34,6 +40,7 @@ import { opencodeZenProvider } from "./opencode-zen/index.ts";
 import { openaiResponsesProvider } from "./openai/responses.ts";
 import { openaiSubscription } from "./openai/subscription.ts";
 import { qianfanProvider } from "./qianfan/index.ts";
+import { qwenPortalProvider } from "./qwen-portal/index.ts";
 import { sakanaProvider } from "./sakana/index.ts";
 import { siliconflowCnProvider } from "./siliconflow-cn/index.ts";
 import { siliconflowProvider } from "./siliconflow/index.ts";
@@ -51,6 +58,16 @@ export const SUBSCRIPTIONS = {
   anthropic: anthropicSubscription,
   "openai-codex": openaiSubscription,
 } as const;
+
+/** Plan providers signed in with the device code grant, keyed by the stored credential provider id. */
+export const DEVICE_LOGINS = {
+  "github-copilot": githubCopilotDevice,
+  "kimi-code": kimiCodeDevice,
+} as const;
+export type DeviceLoginProvider = keyof typeof DEVICE_LOGINS;
+export function isDeviceLogin(provider: string): provider is DeviceLoginProvider {
+  return Object.hasOwn(DEVICE_LOGINS, provider);
+}
 
 /** API-key and local providers of the OpenAI-style family, in picker order. */
 export const CHAT_PROVIDERS: readonly ChatProviderDescriptor[] = [
@@ -84,6 +101,11 @@ export const CHAT_PROVIDERS: readonly ChatProviderDescriptor[] = [
   opencodeZenProvider,
   opencodeGoProvider,
   litellmProvider,
+  githubCopilotProvider,
+  kimiCodeProvider,
+  qwenPortalProvider,
+  alibabaCodingPlanProvider,
+  alibabaCodingPlanCnProvider,
 ];
 
 /** Hosts served by the Responses dialect, in picker order. */
@@ -99,6 +121,8 @@ export const RESPONSES_PROVIDERS: readonly NativeProviderDescriptor[] = [
 export const MESSAGES_PROVIDERS: readonly NativeProviderDescriptor[] = [
   anthropicApiProvider,
   minimaxAnthropicProvider,
+  minimaxCodeProvider,
+  minimaxCodeCnProvider,
   zaiAnthropicProvider,
   vercelAiGatewayProvider,
   cloudflareAiGatewayProvider,

@@ -704,7 +704,8 @@ export function captureChatCompletionsOptions(
                   : "service-specific reasoning options require their matching service",
       );
     }
-    return Object.freeze({ service });
+    // The service union is wider than TypeScript distributes over, so name the member explicitly.
+    return Object.freeze({ service } as CapturedChatCompletionsOptions);
   }
 
   if (service === "deepinfra") {

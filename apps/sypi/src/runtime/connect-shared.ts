@@ -35,6 +35,8 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
 
 export interface RuntimePolicy {
   readonly resumeJitterSeconds: number;
+  /** Seconds to pause after each consecutive rate limit that states no reset time. */
+  readonly unstatedBackoffSeconds: readonly number[];
   readonly redaction: {
     readonly transcript: boolean;
     readonly log: boolean;

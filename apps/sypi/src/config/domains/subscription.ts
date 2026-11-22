@@ -55,6 +55,19 @@ export const subscriptionResumeJitterSeconds = intSetting({
     "Largest random delay after the provider's reset time before the runtime resumes by itself.",
   ui: { tab: "Runtime", group: "Subscription", label: "Resume jitter (seconds)" },
 });
+export const subscriptionUnstatedBackoff = objectSetting<readonly number[]>({
+  id: "subscription.unstatedBackoffSeconds",
+  default: [30, 120, 600],
+  description:
+    "Seconds to pause after each consecutive rate limit whose reply states no reset time or Retry-After; the last step repeats until a request succeeds. An empty list never pauses on such a reply.",
+  ui: { tab: "Runtime", group: "Subscription", label: "Backoff without a stated reset (seconds)" },
+  parse: (value) =>
+    Array.isArray(value) &&
+    value.length <= 16 &&
+    value.every((step) => Number.isInteger(step) && step >= 1 && step <= 86_400)
+      ? { value: [...(value as number[])] }
+      : { error: "must be a list of at most 16 whole seconds between 1 and 86400" },
+});
 export const subscriptionSegment = text(
   "segment",
   "paused {window} \u00b7 {countdown}",
@@ -135,6 +148,7 @@ export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
   subscriptionCountdownFormat,
   subscriptionTickMs,
   subscriptionResumeJitterSeconds,
+  subscriptionUnstatedBackoff,
   subscriptionSegment,
   subscriptionResuming,
   subscriptionBannerText,
@@ -153,6 +167,7 @@ export interface SubscriptionConfig {
   readonly countdownFormat: "compact" | "clock" | "long";
   readonly tickMs: number;
   readonly resumeJitterSeconds: number;
+  readonly unstatedBackoffSeconds: readonly number[];
   readonly segment: string;
   readonly resuming: string;
   readonly bannerText: string;
@@ -177,6 +192,7 @@ export function subscriptionConfig(get: Get): SubscriptionConfig {
     countdownFormat: get(subscriptionCountdownFormat),
     tickMs: get(subscriptionTickMs),
     resumeJitterSeconds: get(subscriptionResumeJitterSeconds),
+    unstatedBackoffSeconds: get(subscriptionUnstatedBackoff),
     segment: get(subscriptionSegment),
     resuming: get(subscriptionResuming),
     bannerText: get(subscriptionBannerText),

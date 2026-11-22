@@ -75,6 +75,8 @@ describe("native provider registry", () => {
     expect(MESSAGES_PROVIDERS.map((p) => p.id)).toEqual([
       "messages",
       "minimax-anthropic",
+      "minimax-code",
+      "minimax-code-cn",
       "zai-anthropic",
       "vercel-ai-gateway",
       "cloudflare-ai-gateway",

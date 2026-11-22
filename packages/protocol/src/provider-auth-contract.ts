@@ -37,12 +37,15 @@ export interface ProviderCatalogueEntry {
   refusal?: string;
   /** Account settings the client has to collect before the account can be created. */
   requires?: string[];
+  /** Present when the host also offers a subscription sign-in by device code. */
+  login?: "device-code";
 }
 export interface ProviderAuthResult {
   accounts: ProviderAccountStatus[];
   providers: readonly string[];
   catalogue?: ProviderCatalogueEntry[];
-  challenge?: { loginId: string; url: string; callbackListening: boolean };
+  /** `userCode` is set for a device login: the person types it at `url`, then finishes the login. */
+  challenge?: { loginId: string; url: string; callbackListening: boolean; userCode?: string };
   /** Where secrets live; `warning` is present exactly when no OS secret store protects them. */
   storage?: { kind: "macos-keychain" | "libsecret" | "file"; warning?: string };
 }
@@ -122,7 +125,8 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
           typeof entry.routable !== "boolean" ||
           !Array.isArray(entry.envKeys) ||
           !Array.isArray(entry.quirks) ||
-          (entry.requires !== undefined && !Array.isArray(entry.requires)),
+          (entry.requires !== undefined && !Array.isArray(entry.requires)) ||
+          (entry.login !== undefined && entry.login !== "device-code"),
       ))
   )
     throw new Error("Invalid provider catalogue");
@@ -139,7 +143,9 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
       typeof result.challenge.url !== "string" ||
       result.challenge.url.length > 8192 ||
       !/^https?:\/\//u.test(result.challenge.url) ||
-      typeof result.challenge.callbackListening !== "boolean")
+      typeof result.challenge.callbackListening !== "boolean" ||
+      (result.challenge.userCode !== undefined &&
+        (typeof result.challenge.userCode !== "string" || result.challenge.userCode.length > 64)))
   )
     throw new Error("Invalid login challenge");
   return result;

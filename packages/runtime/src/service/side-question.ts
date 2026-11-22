@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { requestNormalized } from "../providers/_dialects/normalized.ts";
+import { hasReportedCounts, type ClientTurnUsageCall } from "../usage/reported.ts";
 
 /**
  * A side question is one request to the profile's selected model that reads and writes nothing of
@@ -21,13 +22,39 @@ export type SideRequest = Pick<
   readonly signal?: AbortSignal;
 };
 
+/** What one side question cost, as the provider reported it; null where it stated nothing. */
+export interface SideUsage {
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly totalTokens: number | null;
+  readonly costUsd: number | null;
+}
+
 export type SideAnswer =
-  | { readonly status: "answered"; readonly text: string }
+  | { readonly status: "answered"; readonly text: string; readonly usage?: SideUsage }
   | { readonly status: "cancelled" }
-  | { readonly status: "failed"; readonly reason: string };
+  | { readonly status: "failed"; readonly reason: string; readonly usage?: SideUsage };
+
+/** One receipt shape over the five providers' own usage field names. */
+export function sideUsage(call: ClientTurnUsageCall): SideUsage {
+  const [inputTokens, outputTokens] =
+    call.provider === "generate-content"
+      ? [call.promptTokens, call.candidateTokens]
+      : call.provider === "chat-completions"
+        ? [call.promptTokens, call.completionTokens]
+        : [call.inputTokens, call.outputTokens];
+  const totalTokens =
+    "totalTokens" in call
+      ? call.totalTokens
+      : inputTokens === null && outputTokens === null
+        ? null
+        : (inputTokens ?? 0) + (outputTokens ?? 0);
+  return { inputTokens, outputTokens, totalTokens, costUsd: call.costUsd ?? null };
+}
 
 export async function askSide(input: SideRequest): Promise<SideAnswer> {
   const { question, signal } = input;
+  let usage: SideUsage | undefined;
   try {
     const completed = await requestNormalized({
       provider: input.provider,
@@ -51,6 +78,10 @@ export async function askSide(input: SideRequest): Promise<SideAnswer> {
           ),
         },
       },
+      // The receipt is known even when the answer is not: the provider billed the request.
+      onResponse: async (reported) => {
+        usage = hasReportedCounts(reported) ? sideUsage(reported) : undefined;
+      },
       // The normalized body always carries an empty tool list; a side thread has no tools at all.
       prepareBody: async (body) => {
         const { tools: _tools, toolConfig: _toolConfig, ...rest } = body;
@@ -62,10 +93,18 @@ export async function askSide(input: SideRequest): Promise<SideAnswer> {
       .join("")
       .trim();
     return text === ""
-      ? { status: "failed", reason: "the model answered with nothing" }
-      : { status: "answered", text };
+      ? {
+          status: "failed",
+          reason: "the model answered with nothing",
+          ...(usage === undefined ? {} : { usage }),
+        }
+      : { status: "answered", text, ...(usage === undefined ? {} : { usage }) };
   } catch (error) {
     if (signal?.aborted) return { status: "cancelled" };
-    return { status: "failed", reason: error instanceof Error ? error.message : String(error) };
+    return {
+      status: "failed",
+      reason: error instanceof Error ? error.message : String(error),
+      ...(usage === undefined ? {} : { usage }),
+    };
   }
 }

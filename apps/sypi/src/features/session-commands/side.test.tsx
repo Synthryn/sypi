@@ -69,6 +69,50 @@ describe("/side", () => {
     }
   });
 
+  it("shows what the question cost, in the user's own receipt wording", async () => {
+    const t = await mount();
+    try {
+      t.control.sideAnswer = Promise.resolve({
+        status: "answered",
+        text: "42",
+        usage: { inputTokens: 1234, outputTokens: 56, totalTokens: 1290, costUsd: 0.0021 },
+      });
+      await t.run("session.side", "q");
+      expect(t.view.frame()).toContain("1,234 in · 56 out · $0.0021");
+    } finally {
+      await t.close();
+    }
+    const custom = await mount({
+      session: { sideReceipt: "spent {total} tokens", sideReceiptUnknown: "n/a" },
+    });
+    try {
+      custom.control.sideAnswer = Promise.resolve({
+        status: "answered",
+        text: "42",
+        usage: { inputTokens: null, outputTokens: null, totalTokens: 90, costUsd: null },
+      });
+      await custom.run("session.side", "q");
+      expect(custom.view.frame()).toContain("spent 90 tokens");
+    } finally {
+      await custom.close();
+    }
+  });
+
+  it("draws no receipt when the provider reported none or the template is empty", async () => {
+    const t = await mount({ session: { sideReceipt: "" } });
+    try {
+      t.control.sideAnswer = Promise.resolve({
+        status: "answered",
+        text: "42",
+        usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3, costUsd: null },
+      });
+      await t.run("session.side", "q");
+      expect(t.view.frame()).not.toContain("1 in");
+    } finally {
+      await t.close();
+    }
+  });
+
   it("needs a question, and a bare /side closes an open panel", async () => {
     const t = await mount();
     try {

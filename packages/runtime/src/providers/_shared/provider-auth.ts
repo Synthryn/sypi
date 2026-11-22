@@ -1,5 +1,17 @@
 import { openaiSubscription } from "../openai/subscription.ts";
-import { SUBSCRIPTIONS } from "../registry.ts";
+import {
+  DEVICE_LOGINS,
+  SUBSCRIPTIONS,
+  isDeviceLogin,
+  type DeviceLoginProvider,
+} from "../registry.ts";
+import {
+  DeviceFlowError,
+  pollDeviceToken,
+  refreshDeviceToken,
+  startDeviceFlow,
+  type DeviceChallenge,
+} from "./device-flow.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import {
@@ -17,7 +29,7 @@ interface Strategy {
   redirect: string;
   scopes: string;
 }
-const STRATEGIES: Record<OAuthProvider, Strategy> = {
+const STRATEGIES: Partial<Record<OAuthProvider, Strategy>> = {
   anthropic: SUBSCRIPTIONS.anthropic.oauth,
   "openai-codex": SUBSCRIPTIONS["openai-codex"].oauth,
 };
@@ -31,6 +43,7 @@ interface Login {
   abort: AbortController;
   completing?: boolean;
   code?: string;
+  device?: DeviceChallenge;
   server?: Server;
   timer: NodeJS.Timeout;
 }
@@ -38,6 +51,8 @@ export interface LoginChallenge {
   loginId: string;
   url: string;
   callbackListening: boolean;
+  /** Set for a device login: the code the person enters at `url`. */
+  userCode?: string;
 }
 export interface AuthAccount {
   id: string;
@@ -52,17 +67,25 @@ export class ProviderAuth {
   readonly store: CredentialStore;
   private readonly fetcher: typeof fetch;
   private readonly clock: () => number;
-  private readonly strategies: Record<OAuthProvider, Strategy>;
+  private readonly strategies: Partial<Record<OAuthProvider, Strategy>>;
+  private readonly sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   constructor(
     store: CredentialStore,
     fetcher: typeof fetch = fetch,
     clock: () => number = Date.now,
-    strategies = STRATEGIES,
+    strategies: Partial<Record<OAuthProvider, Strategy>> = STRATEGIES,
+    sleep: (milliseconds: number, signal: AbortSignal) => Promise<void> = pause,
   ) {
     this.store = store;
     this.fetcher = fetcher;
     this.clock = clock;
     this.strategies = strategies;
+    this.sleep = sleep;
+  }
+  private strategyOf(provider: OAuthProvider): Strategy {
+    const strategy = this.strategies[provider];
+    if (!strategy) throw new Error("Unsupported subscription login");
+    return strategy;
   }
   accounts(): AuthAccount[] {
     return this.store.records().map(({ id, binding, secret }) => ({
@@ -78,10 +101,11 @@ export class ProviderAuth {
     provider: OAuthProvider,
     binding: CredentialBinding,
   ): Promise<LoginChallenge> {
+    if (isDeviceLogin(provider)) return this.beginDevice(owner, provider, binding);
     if (provider !== "anthropic" && provider !== "openai-codex")
       throw new Error("Unsupported subscription login");
     this.cancelOwner(owner);
-    const strategy = this.strategies[provider];
+    const strategy = this.strategyOf(provider);
     const loginId = randomUUID();
     const verifier = randomBytes(32).toString("base64url");
     const state = randomBytes(32).toString("base64url");
@@ -159,12 +183,14 @@ export class ProviderAuth {
     const login = this.logins.get(loginId);
     if (!login || login.owner !== owner || login.completing || login.expiresAt <= this.clock())
       throw new Error("Login expired or unavailable");
+    if (login.device && isDeviceLogin(login.provider))
+      return this.finishDevice(owner, loginId, login, login.provider, login.device);
     let code = login.code;
     if (pasted) {
       if (pasted.length > 16_384) throw new Error("Invalid authorization response");
       if (pasted.includes("://")) {
         const callback = new URL(pasted);
-        const redirect = new URL(this.strategies[login.provider].redirect);
+        const redirect = new URL(this.strategyOf(login.provider).redirect);
         if (
           callback.origin !== redirect.origin ||
           callback.pathname !== redirect.pathname ||
@@ -183,7 +209,7 @@ export class ProviderAuth {
     login.completing = true;
     login.server?.close();
     try {
-      const strategy = this.strategies[login.provider];
+      const strategy = this.strategyOf(login.provider);
       const token = await this.token(
         login.provider,
         {
@@ -206,6 +232,100 @@ export class ProviderAuth {
     } finally {
       this.cancel(owner, loginId);
     }
+  }
+  private async beginDevice(
+    owner: string,
+    provider: DeviceLoginProvider,
+    binding: CredentialBinding,
+  ): Promise<LoginChallenge> {
+    this.cancelOwner(owner);
+    const abort = new AbortController();
+    let device: DeviceChallenge;
+    try {
+      device = await startDeviceFlow(DEVICE_LOGINS[provider], this.fetcher, abort.signal);
+    } catch {
+      throw new Error("Provider login could not start; try again (details withheld)");
+    }
+    const loginId = randomUUID();
+    const timer = setTimeout(() => this.cancel(owner, loginId), device.expiresInSeconds * 1000);
+    timer.unref();
+    this.logins.set(loginId, {
+      owner,
+      provider,
+      binding,
+      verifier: "",
+      state: "",
+      expiresAt: this.clock() + device.expiresInSeconds * 1000,
+      abort,
+      device,
+      timer,
+    });
+    return {
+      loginId,
+      url: device.verificationUrl,
+      callbackListening: false,
+      userCode: device.userCode,
+    };
+  }
+  /** Waits for the person to approve the code, then stores the token like any subscription login. */
+  private async finishDevice(
+    owner: string,
+    loginId: string,
+    login: Login,
+    provider: DeviceLoginProvider,
+    device: DeviceChallenge,
+  ): Promise<CredentialRecord> {
+    login.completing = true;
+    try {
+      const token = await pollDeviceToken({
+        flow: DEVICE_LOGINS[provider],
+        challenge: device,
+        fetcher: this.fetcher,
+        clock: this.clock,
+        sleep: this.sleep,
+        signal: login.abort.signal,
+      }).catch((error: unknown) => {
+        throw new Error(
+          error instanceof DeviceFlowError && error.kind === "cancelled"
+            ? "Login cancelled or expired"
+            : "Provider login failed; login again (details withheld)",
+        );
+      });
+      if (login.expiresAt <= this.clock()) throw new Error("Login cancelled or expired");
+      return this.store.save(login.binding, {
+        type: "oauth",
+        accessToken: token.accessToken,
+        refreshToken: token.refreshToken,
+        expiresAt: this.clock() + token.expiresInSeconds * 1000,
+      });
+    } finally {
+      this.cancel(owner, loginId);
+    }
+  }
+  private refreshDevice(
+    id: string,
+    record: CredentialRecord,
+    provider: DeviceLoginProvider,
+  ): Promise<CredentialRecord> {
+    const flow = DEVICE_LOGINS[provider];
+    // A host that never rotates tokens has nothing to refresh: the same token stands until revoked.
+    if (record.secret.type !== "oauth" || !flow.refreshes) return Promise.resolve(record);
+    const stale = record.secret.refreshToken;
+    const promise = refreshDeviceToken(flow, stale, this.fetcher)
+      .then((token) =>
+        this.store.rotate(id, record.revision, {
+          type: "oauth",
+          accessToken: token.accessToken,
+          refreshToken: token.refreshToken,
+          expiresAt: this.clock() + token.expiresInSeconds * 1000,
+        }),
+      )
+      .catch(() => {
+        throw new Error("Provider token exchange failed; login again (details withheld)");
+      })
+      .finally(() => this.refreshes.delete(id));
+    this.refreshes.set(id, promise);
+    return promise;
   }
   cancel(owner: string, loginId: string): void {
     const login = this.logins.get(loginId);
@@ -240,6 +360,7 @@ export class ProviderAuth {
     const pending = this.refreshes.get(id);
     if (pending) return pending;
     const provider = record.binding.provider;
+    if (isDeviceLogin(provider)) return this.refreshDevice(id, record, provider);
     if (provider !== "anthropic" && provider !== "openai-codex")
       throw new Error("Unsupported credential refresh");
     const promise = this.token(
@@ -247,7 +368,7 @@ export class ProviderAuth {
       {
         grant_type: "refresh_token",
         refresh_token: record.secret.refreshToken,
-        client_id: this.strategies[provider].clientId,
+        client_id: this.strategyOf(provider).clientId,
       },
       record.secret.refreshToken,
     )
@@ -264,7 +385,7 @@ export class ProviderAuth {
   ): Promise<{ secret: CredentialSecret; idToken?: string }> {
     try {
       const anthropic = provider === "anthropic";
-      const response = await this.fetcher(this.strategies[provider].token, {
+      const response = await this.fetcher(this.strategyOf(provider).token, {
         method: "POST",
         redirect: "error",
         signal: signal
@@ -324,4 +445,20 @@ function codexAccountId(idToken: string | undefined): string {
   } catch {
     throw new Error("Login did not return a ChatGPT account identity");
   }
+}
+
+/** Resolves after the delay, or rejects with the signal's reason when it aborts first. */
+function pause(milliseconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, milliseconds);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
 }

@@ -19,7 +19,8 @@ const NAMED = {
 
 /**
  * Limits from one response's headers. A `retry-after` on a 429 becomes an exhausted `retry`
- * window so the runtime can pause until the provider-stated time even when no quota header exists.
+ * window so the runtime can pause until the provider-stated time even when no quota header exists;
+ * a 429 with nothing stated takes the caller's backoff step.
  */
 export function limitsFromHeaders(input: {
   provider: string;
@@ -29,6 +30,8 @@ export function limitsFromHeaders(input: {
   now: number;
   billing?: ProviderLimits["billing"];
   warnAt?: number;
+  /** Wait for a 429 that states no reset at all; undefined leaves such a 429 without a pause. */
+  unstatedWaitMs?: () => number | undefined;
 }): ProviderLimits | undefined {
   const reported = readSubscriptionUsage(input.provider, input.headers, input.now);
   const windows: ProviderLimitWindow[] = (reported?.windows ?? []).map((window) => {
@@ -45,7 +48,7 @@ export function limitsFromHeaders(input: {
     );
   });
   if (input.status === 429 && !windows.some((window) => window.status === "exhausted")) {
-    const wait = retryAfterMs(input.headers, input.now);
+    const wait = retryAfterMs(input.headers, input.now) ?? input.unstatedWaitMs?.();
     if (wait !== undefined)
       windows.push(limitWindow("retry", "Rate limited", 100, input.now + wait, null));
   }

@@ -194,6 +194,7 @@ async function main(): Promise<void> {
       const { subscription: pause, redaction, subagents } = configStore.get();
       const policy = {
         resumeJitterSeconds: pause.resumeJitterSeconds,
+        unstatedBackoffSeconds: pause.unstatedBackoffSeconds,
         redaction: {
           transcript: redaction.transcript,
           log: redaction.log,

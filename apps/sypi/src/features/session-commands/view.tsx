@@ -3,7 +3,13 @@ import { Markdown } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { fill, SESSION_ACTIONS, type SessionActionId, type SessionCommands } from "./model.ts";
+import {
+  fill,
+  SESSION_ACTIONS,
+  sideReceipt,
+  type SessionActionId,
+  type SessionCommands,
+} from "./model.ts";
 
 function useRun(actions: ActionRegistry): (id: SessionActionId) => void {
   return (id) => void actions.run(id);
@@ -139,6 +145,7 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
   const lines = side.text.split("\n");
   const shown = lines.slice(0, settings.maxLines).join("\n");
   const cut = lines.length > settings.maxLines;
+  const receipt = sideReceipt(side.usage, settings);
   return (
     <div
       className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
@@ -152,6 +159,7 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
       {side.phase === "answered" && (
         <Markdown source={cut ? `${shown}\n\u2026` : shown} streaming={false} />
       )}
+      {receipt !== "" && <span className="text-subtle">{receipt}</span>}
       {side.phase === "failed" && (
         <span className="text-danger">{`${settings.failed}: ${side.text}`}</span>
       )}

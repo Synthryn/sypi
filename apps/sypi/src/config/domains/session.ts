@@ -212,6 +212,26 @@ export const sessionSideMaxLines = intSetting({
   ui: { tab: "Appearance", group: "Session commands", label: "Side answer lines" },
 });
 
+export const sessionSideReceipt = text(
+  "sideReceipt",
+  "{input} in \u00b7 {output} out{cost}",
+  "Line under a side answer with what the question cost; {input}, {output}, {total} and {cost} are filled in. Empty hides it.",
+  "Side usage receipt",
+);
+export const sessionSideReceiptCost = text(
+  "sideReceiptCost",
+  " \u00b7 ${amount}",
+  "Fills {cost} in the receipt when the provider reported a price; {amount} is in US dollars. Nothing is shown otherwise.",
+  "Side receipt price",
+);
+export const sessionSideReceiptUnknown = text(
+  "sideReceiptUnknown",
+  "?",
+  "Shown in place of a token count the provider did not report.",
+  "Side receipt unknown",
+  false,
+);
+
 export const SESSION_SETTINGS = [
   sessionContextShow,
   sessionContextLabel,
@@ -243,6 +263,9 @@ export const SESSION_SETTINGS = [
   sessionSideFailed,
   sessionSideCancelled,
   sessionSideMaxLines,
+  sessionSideReceipt,
+  sessionSideReceiptCost,
+  sessionSideReceiptUnknown,
 ] as const;
 
 export interface SessionConfig {
@@ -281,6 +304,9 @@ export interface SessionConfig {
     readonly failed: string;
     readonly cancelled: string;
     readonly maxLines: number;
+    readonly receipt: string;
+    readonly receiptCost: string;
+    readonly receiptUnknown: string;
   };
 }
 
@@ -321,6 +347,9 @@ export function sessionConfig(get: <T>(definition: SettingDefinition<T>) => T): 
       failed: get(sessionSideFailed),
       cancelled: get(sessionSideCancelled),
       maxLines: get(sessionSideMaxLines),
+      receipt: get(sessionSideReceipt),
+      receiptCost: get(sessionSideReceiptCost),
+      receiptUnknown: get(sessionSideReceiptUnknown),
     },
   };
 }

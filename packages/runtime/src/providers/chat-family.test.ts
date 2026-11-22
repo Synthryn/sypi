@@ -49,6 +49,11 @@ const EXPECTED_IDS = [
   "opencode-zen",
   "opencode-go",
   "litellm",
+  "github-copilot",
+  "kimi-code",
+  "qwen-portal",
+  "alibaba-coding-plan",
+  "alibaba-coding-plan-cn",
 ];
 /** Settings an account has to provide because the descriptor cannot default them. */
 const SUPPLIED: Record<string, ChatCompletionsOptions> = {
@@ -208,7 +213,7 @@ describe("chat provider registry", () => {
       ).toBe(true);
     for (const provider of CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none"))
       expect(provider.auth.envKeys).toEqual([]);
-    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(26);
+    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(31);
   });
 });
 

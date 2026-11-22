@@ -31,6 +31,13 @@ describe("Redactor", () => {
     expect(masked).toContain("ordinary line: src/app.ts");
   });
 
+  it("masks GitHub device-login tokens and fine-grained tokens", () => {
+    const oauth = `gho_${"a1B2c3D4e5".repeat(4)}`;
+    const fine = `github_pat_${"a1B2c3D4e5".repeat(5)}`;
+    const masked = new Redactor().text("log", `token ${oauth} then ${fine} done`);
+    expect(masked).toBe("token [redacted] then [redacted] done");
+  });
+
   it("applies user patterns and reports the ones that cannot compile", () => {
     const redactor = new Redactor({ patterns: ["ACME-[0-9]{6}", "(", "/internal-[a-z]+/i", "a*"] });
     expect(redactor.text("log", "ticket ACME-123456 host INTERNAL-box")).toBe(

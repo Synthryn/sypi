@@ -13,7 +13,7 @@ import {
   type SecretBackend,
 } from "./secret-backends.ts";
 
-export type OAuthProvider = "anthropic" | "openai-codex";
+export type OAuthProvider = "anthropic" | "openai-codex" | "github-copilot" | "kimi-code";
 export type CloudProvider = "aws" | "vertex" | "entra";
 export interface CredentialBinding {
   provider: string;

@@ -21,6 +21,11 @@ const key = (id: string, description: string, source: string): SecretPattern => 
  */
 export const BUILTIN_PATTERNS: readonly SecretPattern[] = [
   key("aws-access-key", "AWS access key id", String.raw`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`),
+  key(
+    "github-token",
+    "GitHub OAuth, user, server or fine-grained token",
+    String.raw`\b(?:gh[ousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})`,
+  ),
   key("slack-token", "Slack token", String.raw`\bxox[abeprs]-[A-Za-z0-9-]{10,}`),
   key(
     "stripe-key",

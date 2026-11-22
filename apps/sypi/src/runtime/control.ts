@@ -109,10 +109,18 @@ export interface ContextView {
   readonly replaced: number | undefined;
 }
 
+/** What a side question cost, as the provider reported it; null where it stated nothing. */
+export interface SideUsage {
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly totalTokens: number | null;
+  readonly costUsd: number | null;
+}
+
 export type SideOutcome =
-  | { readonly status: "answered"; readonly text: string }
+  | { readonly status: "answered"; readonly text: string; readonly usage?: SideUsage }
   | { readonly status: "cancelled" }
-  | { readonly status: "failed"; readonly reason: string };
+  | { readonly status: "failed"; readonly reason: string; readonly usage?: SideUsage };
 
 export type DirectoryResult =
   | {

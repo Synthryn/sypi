@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ActionResult, ActionSpec } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
-import type { ContextView, RuntimeControl } from "../../runtime/control.ts";
+import type { ContextView, RuntimeControl, SideUsage } from "../../runtime/control.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { UiEvent } from "../../state/events.ts";
@@ -14,6 +14,8 @@ export interface SideUi {
   readonly question: string;
   readonly phase: "asking" | "answered" | "failed" | "cancelled";
   readonly text: string;
+  /** The provider's receipt for this question, when it reported one. */
+  readonly usage?: SideUsage;
 }
 
 /** What the person is told about a compaction, in the runtime's own order of states. */
@@ -71,6 +73,27 @@ export const percentOf = (ratio: number | null): number | undefined =>
 /** `{name}` placeholders replaced from `values`. */
 export const fill = (template: string, values: Readonly<Record<string, string | number>>): string =>
   template.replace(/\{(\w+)\}/gu, (whole, name: string) => String(values[name] ?? whole));
+
+/** The receipt line under a side answer; empty when the template is empty or nothing was reported. */
+export function sideReceipt(
+  usage: SideUsage | undefined,
+  settings: SypiConfig["session"]["side"],
+): string {
+  if (usage === undefined || settings.receipt === "") return "";
+  const count = (value: number | null) =>
+    value === null ? settings.receiptUnknown : value.toLocaleString("en-US");
+  return fill(settings.receipt, {
+    input: count(usage.inputTokens),
+    output: count(usage.outputTokens),
+    total: count(usage.totalTokens),
+    cost:
+      usage.costUsd === null
+        ? ""
+        : fill(settings.receiptCost, {
+            amount: usage.costUsd.toFixed(usage.costUsd < 0.01 ? 4 : 2),
+          }),
+  });
+}
 
 const firstLines = (text: string, max: number): string => {
   const lines = text.trim().split("\n");
@@ -349,6 +372,7 @@ export function createSessionCommands(deps: {
                 : outcome.status === "failed"
                   ? outcome.reason
                   : "",
+            ...(outcome.status !== "cancelled" && outcome.usage ? { usage: outcome.usage } : {}),
           },
         });
       })();

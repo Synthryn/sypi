@@ -18,7 +18,7 @@ it("sends one tool-free request and returns the answer text", async () => {
   const answer = await askSide({
     ...base,
     fetcher: async (_url, init) => {
-      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      bodies.push(JSON.parse(init?.body as string) as Record<string, unknown>);
       return chunk("A monoid in the category of endofunctors.");
     },
   });
@@ -51,4 +51,27 @@ it("reports cancellation when the signal aborts the request", async () => {
   });
   controller.abort();
   expect(await pending).toEqual({ status: "cancelled" });
+});
+
+it("returns the provider's usage receipt beside the answer", async () => {
+  const usageChunk = `data: ${JSON.stringify({ id: "r", object: "chat.completion.chunk", created: 1, model: "m", choices: [], usage: { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17 } })}\n\n`;
+  const answered = await askSide({
+    ...base,
+    fetcher: async () => {
+      const body = await chunk("Hi.").text();
+      return new Response(body.replace("data: [DONE]", `${usageChunk}data: [DONE]`), {
+        headers: { "content-type": "text/event-stream" },
+      });
+    },
+  });
+  expect(answered).toEqual({
+    status: "answered",
+    text: "Hi.",
+    usage: { inputTokens: 12, outputTokens: 5, totalTokens: 17, costUsd: null },
+  });
+});
+
+it("states no usage when the provider reported none", async () => {
+  const answered = await askSide({ ...base, fetcher: async () => chunk("Hi.") });
+  expect(answered).toEqual({ status: "answered", text: "Hi." });
 });
