@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": 4,
+  "revision": 5,
   "packages": [
     {
       "id": "goal",
@@ -8,9 +8,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Durable goals and progress checkpoints",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/a7851838604dfb30f06560289c80a5ebccfca233/plugins/goal",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/465bdb0a10851e0aa5070626b07da135a923534c/plugins/goal",
       "manifestSha256": "sha256:5cc1827ed88b03da7a265fa85ad6685d33fe13d4921150404c42355f2940fa85",
-      "artifactSha256": "sha256:f20f15c7d68b466606a6e2fb249a5bf39e871ab7d4cb9e86a119f7697540dff6"
+      "artifactSha256": "sha256:f9306239e3699de5e3ebd5ef3f8b06b685c494108622be602556126b2cf9dd17"
     },
     {
       "id": "memory",
@@ -18,9 +18,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Profile-local persistent memory",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/c94990de4b48dfff653cabe0472b76f4de7a49aa/plugins/memory",
-      "manifestSha256": "sha256:8156f71a3bd14950b75a21513efbce433018dfa9eab333b0f3f48db5dd011df8",
-      "artifactSha256": "sha256:19530b370043273ed24b296cae815623bcbeca604cd43f6d7fbbe594e25c7355"
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/465bdb0a10851e0aa5070626b07da135a923534c/plugins/memory",
+      "manifestSha256": "sha256:095fb3a98dcb54ce98d38b77139a52854bf9fb954599aad337d21431ecab1fc1",
+      "artifactSha256": "sha256:469698c9002a8617d53d16cdb88aef928c1fbcc5f5ee668fa9806ced645bc250"
     },
     {
       "id": "plan",
@@ -28,9 +28,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Planning checklists and advisory review",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/42c7e0dbe9c3b9f1e88c5072f5b0cbac991d204a/plugins/plan",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/465bdb0a10851e0aa5070626b07da135a923534c/plugins/plan",
       "manifestSha256": "sha256:f214903f52cc770556495bd09eac7fea96f5980eaf4c68e20e4249ca077354a9",
-      "artifactSha256": "sha256:9cd24d3bc780067ca2fc478a6f25a1d091949597836164c3a40a2213d1263363"
+      "artifactSha256": "sha256:4b4c4d2031e973e92570df58c4d2760d7ecee4dfbc830cf283143cef66cce441"
     },
     {
       "id": "search-fetch",
@@ -38,9 +38,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Browserless web search and fetch",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/aa03c34f0c78062f7c84a0c3c4da2a2cfa17d638/plugins/search-fetch",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/465bdb0a10851e0aa5070626b07da135a923534c/plugins/search-fetch",
       "manifestSha256": "sha256:613051cfebd0227d3bc0e512d3c8748ebb5464199509087977d954474b0af263",
-      "artifactSha256": "sha256:ca69b7667977391fdda6f0c3fcdbb097801a8666cf2deb85e14731023010bf29"
+      "artifactSha256": "sha256:2a23aa5c7fdfb905b5175b833da68d4f462af676a6bfd73a5ba9f197659dceb0"
     },
     {
       "id": "notifications",
@@ -48,9 +48,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Consented host notifications",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/b69c07e2d62fdaabbac167e84398fb318f63c573/plugins/notifications",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/465bdb0a10851e0aa5070626b07da135a923534c/plugins/notifications",
       "manifestSha256": "sha256:6e43b4138c76277c8f4a2237aea9f96735ab7a391ed71acc39f5788d0097a57f",
-      "artifactSha256": "sha256:0fa4ead21f0d4510bf36a9aee33ce9305a91f0262263874503ab008bca983692"
+      "artifactSha256": "sha256:44d144210b9b303b41748aa49dd8dc31f3685b45911530ed3547bf56321a75ca"
     },
     {
       "id": "code-intelligence",
@@ -58,9 +58,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Language-server and syntax tools",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/646459dee16867c21ede65ff6367231383ede40b/plugins/code-intelligence",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/465bdb0a10851e0aa5070626b07da135a923534c/plugins/code-intelligence",
       "manifestSha256": "sha256:9fd368ec504535ae49fa6df40ca32b78911477bc3ae20083de063d587c5a5b36",
-      "artifactSha256": "sha256:4f7a01bba2f43e08778957ec9eef93d8ee00740ccd6e710aceb50307ae7437c3"
+      "artifactSha256": "sha256:d3926a49be7e46ebda03ec24623ff38fa63cefe64978dbf633bd1256b7969291"
     },
     {
       "id": "subagents",
@@ -68,9 +68,9 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Explicit child work and handoffs",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/aa03c34f0c78062f7c84a0c3c4da2a2cfa17d638/plugins/subagents",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/465bdb0a10851e0aa5070626b07da135a923534c/plugins/subagents",
       "manifestSha256": "sha256:84daf2b68588c728717e6817ebdc7baa7341197b6fab376c571838341a898e79",
-      "artifactSha256": "sha256:e76dc5b261aa0f9bcc5953ee9c6d28d7dd384d7252049d7409f53cce698a40a9"
+      "artifactSha256": "sha256:761f5346f8a300d261bc6c234391031f3bebfafca8601bbfda9aeb6206ccf26c"
     },
     {
       "id": "reducer",
@@ -78,9 +78,19 @@
       "version": "0.1.0",
       "provenance": "official",
       "description": "Deterministic result projections and stored originals",
-      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/a51ab73cfaa44dd491eddd887afeb3f14518dff0/plugins/reducer",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/465bdb0a10851e0aa5070626b07da135a923534c/plugins/reducer",
       "manifestSha256": "sha256:1180d1e6d3f684f85af9009bdc6c65bfa4f2641e0b6076d71b3bc2d1985f41d1",
-      "artifactSha256": "sha256:fb4b5f67361a87315d53fff1236fa5888d3d67579fb0d66a39f2d92dd8614faa"
+      "artifactSha256": "sha256:5795aed2ffbc171e1810b0675ab73379781d8d1d2ae5264c74840e4a12ef9d28"
+    },
+    {
+      "id": "browser",
+      "origin": "local:sypi-browser",
+      "version": "0.1.0",
+      "provenance": "official",
+      "description": "Page open, read, screenshot and HAR capture through a locally installed Chromium-family browser; never downloads one",
+      "source": "https://git.jarodschupp.com/Synthryn/sypi/src/commit/465bdb0a10851e0aa5070626b07da135a923534c/plugins/browser",
+      "manifestSha256": "sha256:1fe1b6ac4f6c96d8a1201eca9756c838663b83ecef244963e2bc991a31fae8cd",
+      "artifactSha256": "sha256:5b0ae5a7c1ae399cc32403856792f584ab98f73b738e585983736fab690466d3"
     }
   ]
 }
