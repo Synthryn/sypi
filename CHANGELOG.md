@@ -12,6 +12,20 @@
   gem header, seven design-system themes (extendable, loadable from a directory, switchable
   at run time) and configuration for theme, density, gem and labels.
 
+### Provider routes
+
+- Anthropic subscription, ChatGPT (Codex) subscription and OpenRouter report usage and
+  rate-limit windows (`5h`, `7d`, per-model weekly, monthly/credit cycle) with the provider's own
+  reset times as a typed `ProviderLimits` record (`packages/protocol/src/provider-limits.ts`),
+  read from response headers, 429 `retry-after`, and each provider's usage/key endpoint.
+  `ProviderAccounts.onLimits` emits a `provider.limits` event on change; `blockedUntil` is the
+  time the runtime can auto-resume. Route labels: offline-tested (synthetic fixtures); not
+  live-verified.
+- `ProviderAccounts.models(id)` lists models with capabilities (tools, vision, context, effort and
+  thinking levels, prices where published); OpenRouter accounts get privacy, fallback and
+  tool-parameter routing defaults, with `only` and `sort` optional, so no provider-options JSON
+  is hand-written.
+
 ### Launch
 
 - `pnpm run start` runs the built TUI in the current directory with a private

@@ -65,9 +65,14 @@ export interface FireworksChatCompletionsSettings {
 }
 
 export interface OpenRouterChatCompletionsSettings {
-  readonly only: readonly string[];
+  /** Restrict routing to these upstream providers; absent lets OpenRouter choose. */
+  readonly only?: readonly string[];
   readonly dataCollection: "allow" | "deny";
   readonly allowFallbacks: boolean;
+  /** Prefer the cheapest, fastest-throughput or lowest-latency upstream; absent keeps the default balance. */
+  readonly sort?: "price" | "throughput" | "latency";
+  /** Route only to upstreams that support every parameter sent (tools, response format). */
+  readonly requireParameters?: boolean;
 }
 
 export interface CoreWeaveChatCompletionsSettings {
@@ -452,14 +457,18 @@ export function captureChatCompletionsOptions(
     }
     const openRouterKeys = Reflect.ownKeys(rawOpenRouter);
     if (
-      openRouterKeys.length !== 3 ||
       openRouterKeys.some(
-        (key) => key !== "only" && key !== "dataCollection" && key !== "allowFallbacks",
-      )
+        (key) =>
+          key !== "only" &&
+          key !== "dataCollection" &&
+          key !== "allowFallbacks" &&
+          key !== "sort" &&
+          key !== "requireParameters",
+      ) ||
+      !openRouterKeys.includes("dataCollection") ||
+      !openRouterKeys.includes("allowFallbacks")
     ) {
-      throw new TypeError(
-        "OpenRouter routing choices require only, dataCollection, and allowFallbacks",
-      );
+      throw new TypeError("OpenRouter routing choices require dataCollection and allowFallbacks");
     }
     for (const key of openRouterKeys) {
       const descriptor = Object.getOwnPropertyDescriptor(rawOpenRouter, key);
@@ -468,39 +477,50 @@ export function captureChatCompletionsOptions(
       }
     }
     const rawOnly = rawOpenRouter.only;
-    if (
-      !Array.isArray(rawOnly) ||
-      Object.getPrototypeOf(rawOnly) !== Array.prototype ||
-      rawOnly.length === 0 ||
-      rawOnly.length > 128 ||
-      Reflect.ownKeys(rawOnly).length !== rawOnly.length + 1
-    ) {
-      throw new TypeError("OpenRouter only must be a non-empty provider-slug list");
-    }
-    const only: string[] = [];
-    const seenProviders = new Set<string>();
-    for (let index = 0; index < rawOnly.length; index++) {
-      const descriptor = Object.getOwnPropertyDescriptor(rawOnly, String(index));
-      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
-        throw new TypeError("OpenRouter only must contain provider-slug data values");
-      }
-      const slug = descriptor.value;
+    let only: string[] | undefined;
+    if (openRouterKeys.includes("only")) {
       if (
-        typeof slug !== "string" ||
-        slug.length > 128 ||
-        !/^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?$/u.test(slug) ||
-        seenProviders.has(slug)
+        !Array.isArray(rawOnly) ||
+        Object.getPrototypeOf(rawOnly) !== Array.prototype ||
+        rawOnly.length === 0 ||
+        rawOnly.length > 128 ||
+        Reflect.ownKeys(rawOnly).length !== rawOnly.length + 1
       ) {
-        throw new TypeError("OpenRouter only contains an invalid or duplicate provider slug");
+        throw new TypeError("OpenRouter only must be a non-empty provider-slug list");
       }
-      seenProviders.add(slug);
-      only.push(slug);
+      only = [];
+      const seenProviders = new Set<string>();
+      for (let index = 0; index < rawOnly.length; index++) {
+        const descriptor = Object.getOwnPropertyDescriptor(rawOnly, String(index));
+        if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+          throw new TypeError("OpenRouter only must contain provider-slug data values");
+        }
+        const slug = descriptor.value;
+        if (
+          typeof slug !== "string" ||
+          slug.length > 128 ||
+          !/^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?$/u.test(slug) ||
+          seenProviders.has(slug)
+        ) {
+          throw new TypeError("OpenRouter only contains an invalid or duplicate provider slug");
+        }
+        seenProviders.add(slug);
+        only.push(slug);
+      }
     }
     if (rawOpenRouter.dataCollection !== "allow" && rawOpenRouter.dataCollection !== "deny") {
       throw new TypeError("OpenRouter dataCollection must be allow or deny");
     }
     if (typeof rawOpenRouter.allowFallbacks !== "boolean") {
       throw new TypeError("OpenRouter allowFallbacks must be an explicit boolean");
+    }
+    const sort = rawOpenRouter.sort;
+    if (sort !== undefined && sort !== "price" && sort !== "throughput" && sort !== "latency") {
+      throw new TypeError("OpenRouter sort must be price, throughput, or latency");
+    }
+    const requireParameters = rawOpenRouter.requireParameters;
+    if (requireParameters !== undefined && typeof requireParameters !== "boolean") {
+      throw new TypeError("OpenRouter requireParameters must be a boolean");
     }
     const selectedModel = model === undefined ? undefined : text(model, "model");
     if (selectedModel?.startsWith("openrouter/")) {
@@ -512,9 +532,11 @@ export function captureChatCompletionsOptions(
     return Object.freeze({
       service,
       openrouter: Object.freeze({
-        only: Object.freeze(only),
+        ...(only === undefined ? {} : { only: Object.freeze(only) }),
         dataCollection: rawOpenRouter.dataCollection,
         allowFallbacks: rawOpenRouter.allowFallbacks,
+        ...(sort === undefined ? {} : { sort }),
+        ...(requireParameters === undefined ? {} : { requireParameters }),
       }),
     });
   }
@@ -1290,9 +1312,13 @@ export function serializeChatCompletionsRequestBody(
     ...(options.service === "openrouter"
       ? {
           provider: {
-            only: options.openrouter.only,
+            ...(options.openrouter.only === undefined ? {} : { only: options.openrouter.only }),
             data_collection: options.openrouter.dataCollection,
             allow_fallbacks: options.openrouter.allowFallbacks,
+            ...(options.openrouter.sort === undefined ? {} : { sort: options.openrouter.sort }),
+            ...(options.openrouter.requireParameters === undefined
+              ? {}
+              : { require_parameters: options.openrouter.requireParameters }),
           },
         }
       : {}),

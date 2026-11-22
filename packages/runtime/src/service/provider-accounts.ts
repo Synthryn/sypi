@@ -1,5 +1,20 @@
 import { readSubscriptionUsage } from "../providers/_shared/subscription-usage.ts";
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
+import type { ProviderLimits, ProviderLimitsEvent } from "../../../protocol/src/provider-limits.ts";
+import { limitsFromHeaders } from "../providers/_shared/header-limits.ts";
+import type { ProviderModelInfo } from "../providers/_shared/model-info.ts";
+import { ProviderProbeError, probeJson } from "../providers/_shared/probe.ts";
+import { anthropicUsageRequest, parseAnthropicUsage } from "../providers/anthropic/usage.ts";
+import {
+  ANTHROPIC_BUILT_IN_MODELS,
+  anthropicModelsRequest,
+  parseAnthropicModels,
+} from "../providers/anthropic/models.ts";
+import { codexUsageRequest, parseCodexUsage } from "../providers/openai/usage.ts";
+import { codexModelsRequest, parseCodexModels } from "../providers/openai/models.ts";
+import { openrouterKeyRequest, parseOpenRouterKey } from "../providers/openrouter/usage.ts";
+import { openrouterModelsRequest, parseOpenRouterModels } from "../providers/openrouter/models.ts";
+import { openrouterOptionsJson } from "../providers/openrouter/routing.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { registerTransportSecrets } from "../providers/_shared/safe-progress.ts";
 import {
@@ -63,6 +78,8 @@ export class ProviderAccounts {
   readonly auth: ProviderAuth;
   readonly cloud: CloudCredentials;
   private readonly fetcher: typeof fetch;
+  private readonly limitListeners = new Set<(event: ProviderLimitsEvent) => void>();
+  private readonly latestLimits = new Map<string, string>();
   constructor(
     stateDirectory: string,
     workspaceDirectory: string,
@@ -94,6 +111,13 @@ export class ProviderAccounts {
             ? input.provider
             : "chat-completions";
     let optionsJson = input.optionsJson || undefined;
+    if (input.provider === "openrouter") {
+      try {
+        optionsJson = openrouterOptionsJson(input.optionsJson);
+      } catch {
+        throw new Error("Invalid OpenRouter routing options");
+      }
+    }
     if (!optionsJson && (kind === "messages" || kind === "generate-content"))
       optionsJson = JSON.stringify({ [kind]: { maxOutputTokens: 4096 } });
     if (!optionsJson && kind === "chat-completions")
@@ -119,6 +143,112 @@ export class ProviderAccounts {
     const secret = parseCloudCredential(binding.kind, text) ?? { type: "api-key", apiKey: text };
     assertCloudBinding(binding, secret, splitCloudOptions(binding.optionsJson).vertex);
     return this.auth.store.save(binding, secret);
+  }
+  /** Called with each changed limits record; the runtime pauses on `blockedUntil` and resumes after. */
+  onLimits(listener: (event: ProviderLimitsEvent) => void): () => void {
+    this.limitListeners.add(listener);
+    return () => this.limitListeners.delete(listener);
+  }
+  private observe(limits: ProviderLimits | undefined): void {
+    if (!limits) return;
+    const key = `${limits.provider}\u0000${limits.accountId}`;
+    const fingerprint = JSON.stringify({ ...limits, observedAt: "" });
+    if (this.latestLimits.get(key) === fingerprint) return;
+    this.latestLimits.set(key, fingerprint);
+    for (const listener of this.limitListeners) listener({ type: "provider.limits", limits });
+  }
+  /** One authenticated GET; an expired OAuth token is refreshed and the call repeated once. */
+  private async probe(
+    id: string,
+    signal: AbortSignal | undefined,
+    build: (
+      record: CredentialRecord,
+      token: string,
+    ) => { url: string; headers: Record<string, string> },
+  ): Promise<{ json: unknown; record: CredentialRecord }> {
+    let record = await this.auth.credential(id);
+    for (let attempt = 0; ; attempt++) {
+      const token = bearerToken(record.secret);
+      if (token === undefined) throw new ProviderProbeError("auth");
+      const request = build(record, token);
+      try {
+        const { json } = await probeJson(this.fetcher, request.url, {
+          headers: request.headers,
+          signal,
+        });
+        return { json, record };
+      } catch (error) {
+        if (
+          attempt > 0 ||
+          !(error instanceof ProviderProbeError) ||
+          error.kind !== "auth" ||
+          record.secret.type !== "oauth"
+        )
+          throw error;
+        record = await this.auth.credential(id, token);
+      }
+    }
+  }
+  /** Fetches the provider's own usage/limit document for one account and publishes it. */
+  async limits(id: string, signal?: AbortSignal): Promise<ProviderLimits | undefined> {
+    const { provider, accountId } = this.auth.store.get(id).binding;
+    const context = () => ({ accountId, now: Date.now() });
+    let limits: ProviderLimits | undefined;
+    if (provider === "anthropic")
+      limits = parseAnthropicUsage(
+        (await this.probe(id, signal, (_, token) => anthropicUsageRequest(token))).json,
+        context(),
+      );
+    else if (provider === "openai-codex")
+      limits = parseCodexUsage(
+        (
+          await this.probe(id, signal, (record, token) =>
+            codexUsageRequest(token, record.binding.accountId),
+          )
+        ).json,
+        context(),
+      );
+    else if (provider === "openrouter")
+      limits = parseOpenRouterKey(
+        (await this.probe(id, signal, (_, key) => openrouterKeyRequest(key))).json,
+        context(),
+      );
+    else return undefined;
+    if (!limits) throw new ProviderProbeError("malformed");
+    this.observe(limits);
+    return limits;
+  }
+  /** Models this account can select, with capabilities; `source` says whether the provider listed them. */
+  async models(id: string, signal?: AbortSignal): Promise<ProviderModelInfo[]> {
+    const { provider } = this.auth.store.get(id).binding;
+    if (provider === "anthropic") {
+      try {
+        return requireModels(
+          (await this.probe(id, signal, (_, token) => anthropicModelsRequest(token))).json,
+          parseAnthropicModels,
+        );
+      } catch (error) {
+        const kind = error instanceof ProviderProbeError ? error.kind : undefined;
+        if (kind === undefined || ["auth", "cancelled", "rate-limit", "payment"].includes(kind))
+          throw error;
+        return [...ANTHROPIC_BUILT_IN_MODELS];
+      }
+    }
+    if (provider === "openai-codex")
+      return requireModels(
+        (
+          await this.probe(id, signal, (record, token) =>
+            codexModelsRequest(token, record.binding.accountId),
+          )
+        ).json,
+        parseCodexModels,
+      );
+    if (provider === "openrouter")
+      return requireModels(
+        (await this.probe(id, signal, (_, key) => openrouterModelsRequest(key))).json,
+        parseOpenRouterModels,
+      );
+    throw new Error("Model listing is not available for this provider");
   }
   providers(): PrivateRuntimeProvider[] {
     return this.auth.store.records().map((record) => this.provider(record));
@@ -243,6 +373,17 @@ export class ProviderAccounts {
           const protectedResponse = protectResponse(response, protectedValues);
           if (credential.secret.type === "oauth")
             subscriptionUsage = readSubscriptionUsage(binding.provider, protectedResponse.headers);
+          if (credential.secret.type === "oauth" || protectedResponse.status === 429)
+            this.observe(
+              limitsFromHeaders({
+                provider: binding.provider,
+                accountId: binding.accountId,
+                headers: protectedResponse.headers,
+                status: protectedResponse.status,
+                now: Date.now(),
+                billing: credential.secret.type === "oauth" ? "subscription" : "API billing",
+              }),
+            );
           return protectedResponse;
         } catch {
           throw new Error("Provider transport failed (details withheld)");
@@ -273,6 +414,15 @@ export class ProviderAccounts {
       throw new Error("Provider service conflicts with account provider");
     return { ...provider, subscriptionUsage: () => subscriptionUsage };
   }
+}
+
+function requireModels(
+  json: unknown,
+  parse: (value: unknown) => ProviderModelInfo[] | undefined,
+): ProviderModelInfo[] {
+  const models = parse(json);
+  if (!models) throw new ProviderProbeError("malformed");
+  return models;
 }
 
 /** Keep token bytes out of adapter projections, even across split stream chunks. */
