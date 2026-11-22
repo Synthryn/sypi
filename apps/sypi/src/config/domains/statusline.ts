@@ -1,4 +1,4 @@
-import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
 
 const IDS = /^(\s*[a-z][a-z0-9.-]*\s*(,\s*[a-z][a-z0-9.-]*\s*)*)?$/u;
 
@@ -40,6 +40,14 @@ export const statuslinePriority = ids(
   "Segments from most to least important; on a narrow terminal the last ones drop first.",
   "Truncation priority",
 );
+export const statuslineUnlisted = choiceSetting({
+  id: "statusline.unlisted",
+  default: "right",
+  options: ["right", "left", "hidden"] as const,
+  description:
+    "Where segments that plugins add, and that neither group lists, appear: the end of the right or left group, or nowhere.",
+  ui: { tab: "Appearance", group: "Status line", label: "Plugin segments" },
+});
 export const statuslineSeparator = text(
   "separator",
   "  \u00b7  ",
@@ -101,6 +109,7 @@ export const STATUSLINE_SETTINGS = [
   statuslineLeft,
   statuslineRight,
   statuslinePriority,
+  statuslineUnlisted,
   statuslineSeparator,
   statuslineEllipsis,
   statuslineWorkspaceMax,
@@ -116,6 +125,7 @@ export interface StatuslineConfig {
   readonly left: readonly string[];
   readonly right: readonly string[];
   readonly priority: readonly string[];
+  readonly unlisted: "right" | "left" | "hidden";
   readonly separator: string;
   readonly ellipsis: string;
   readonly workspaceMax: number;
@@ -142,6 +152,7 @@ export function statuslineConfig(
     left: list(get(statuslineLeft)),
     right: list(get(statuslineRight)),
     priority: list(get(statuslinePriority)),
+    unlisted: get(statuslineUnlisted),
     separator: get(statuslineSeparator),
     ellipsis: get(statuslineEllipsis),
     workspaceMax: get(statuslineWorkspaceMax),

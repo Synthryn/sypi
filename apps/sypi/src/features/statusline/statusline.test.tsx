@@ -60,6 +60,21 @@ describe("status line", () => {
     expect(view.frame()).not.toContain("Synthryn Dark");
   });
 
+  it("a plugin segment no group lists follows the unlisted setting", async () => {
+    const { view, slots, config, settle } = await mount({ statusline: { right: "run" } });
+    slots.register({
+      slot: "statusline.segment.weather",
+      owner: "plugin:demo",
+      op: { kind: "add" },
+      render: (() => "sunny") as never,
+    });
+    await settle();
+    expect(view.frame()).toContain("sunny");
+    config.set(configWith({ statusline: { right: "run", unlisted: "hidden" } }));
+    await settle();
+    expect(view.frame()).not.toContain("sunny");
+  });
+
   it("shows the run state of the active session", async () => {
     const { view, emit, client, settle } = await mount();
     expect(view.frame()).toContain("idle");

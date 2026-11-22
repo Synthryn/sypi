@@ -66,6 +66,8 @@ export interface SlotRegistry {
   /** Changes whenever any registration or default changes; the `slot` argument is for future narrowing. */
   generation(slot: string): number;
   subscribe(listener: () => void): () => void;
+  /** Slots under `prefix` that only contributions fill (no declared default), sorted by id. */
+  contributedUnder(prefix: string): readonly string[];
   /** Contributors of a slot, winners first; for the Settings screen. */
   contributors(slot: string): readonly { owner: string; op: SlotOp; priority: number }[];
 }
@@ -222,6 +224,16 @@ export function createSlotRegistry(): SlotRegistry {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    contributedUnder: (prefix) =>
+      [
+        ...new Set(
+          [...records.values()]
+            .filter((r) => r.slot.startsWith(prefix) && r.render !== undefined)
+            .map((r) => r.slot),
+        ),
+      ]
+        .filter((slot) => !defaults.has(slot))
+        .toSorted((a, b) => a.localeCompare(b)),
     contributors: (slot) =>
       [...records.values()]
         .filter((r) => r.slot === slot)

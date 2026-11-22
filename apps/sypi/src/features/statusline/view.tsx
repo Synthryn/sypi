@@ -44,10 +44,14 @@ export function StatusLine({
   const group = (ids: readonly string[]): Placed[] =>
     ids.map(place).filter((item): item is Placed => item !== undefined);
 
-  const { separator, priority } = config.statusline;
+  const { separator, priority, left, right, unlisted } = config.statusline;
+  const extra = slots
+    .contributedUnder("statusline.segment.")
+    .map((slot) => slot.slice("statusline.segment.".length))
+    .filter((id) => !left.includes(id) && !right.includes(id));
   const fit = fitSegments(
-    group(config.statusline.left),
-    group(config.statusline.right),
+    group(unlisted === "left" ? [...left, ...extra] : left),
+    group(unlisted === "right" ? [...right, ...extra] : right),
     priority,
     separator,
     viewport.columns - PADDING,
