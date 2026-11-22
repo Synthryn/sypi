@@ -1,0 +1,104 @@
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { t } from "tar";
+import {
+  parsePackageCatalog,
+  type CatalogEntry,
+  type PackageCatalog,
+} from "../../../../packages/runtime/src/plugins/catalog.ts";
+import { ARCHIVE_LIMITS } from "../../../../packages/runtime/src/plugins/installer.ts";
+import type { ExtensionTarget } from "./extensions.ts";
+
+/** The catalog of the checkout that holds `from` and where its package archives are built. */
+export interface Checkout {
+  readonly catalog: PackageCatalog;
+  readonly root: string;
+}
+
+export function findCheckout(from: string): Checkout | undefined {
+  for (let root = resolve(from); ; root = dirname(root)) {
+    const file = join(root, "catalog", "packages.json");
+    if (existsSync(file)) {
+      try {
+        return { catalog: parsePackageCatalog(JSON.parse(readFileSync(file, "utf8"))), root };
+      } catch {
+        return undefined;
+      }
+    }
+    if (dirname(root) === root) return undefined;
+  }
+}
+
+/** A package archive as the install reads it: where, its digest and the files inside. */
+export interface Archive {
+  readonly path: string;
+  readonly sha256: string;
+  readonly files: readonly string[];
+  /** The catalog entry it is pinned by, when it was asked for by catalog id. */
+  readonly entry?: CatalogEntry;
+}
+
+/** Read and hash an archive and list what it holds, refusing one over the runtime's size limit. */
+export function readArchive(path: string): Omit<Archive, "entry"> {
+  if (!path.endsWith(".tgz")) throw new Error("a package archive ends in .tgz");
+  const size = statSync(path).size;
+  if (size > ARCHIVE_LIMITS.archiveBytes) throw new Error("the archive is larger than allowed");
+  const bytes = readFileSync(path);
+  const files: string[] = [];
+  t({
+    sync: true,
+    onReadEntry: (entry) => {
+      if (entry.type === "File") files.push(entry.path.replace(/^\.\//u, ""));
+    },
+  }).end(bytes);
+  return {
+    path,
+    sha256: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
+    files: files.toSorted((a, b) => a.localeCompare(b)),
+  };
+}
+
+const archiveIn = (directory: string): string => {
+  const names = readdirSync(directory).filter((name) => name.endsWith(".tgz"));
+  const [only] = names;
+  if (only === undefined || names.length > 1) {
+    throw new Error(
+      names.length === 0
+        ? `no packaged archive (.tgz) in ${directory}; build it with node scripts/catalog.mjs`
+        : `more than one archive in ${directory}; give the one to install`,
+    );
+  }
+  return join(directory, only);
+};
+
+/**
+ * The local archive a target names: a `.tgz`, a folder that holds exactly one (such as
+ * `plugins/<id>` of a checkout) or a catalog id, found where the checkout builds its archives.
+ * The catalog never causes a download; an archive that is not on this machine is refused.
+ */
+export function archiveOf(target: ExtensionTarget, checkout: Checkout | undefined): Archive {
+  if (target.kind === "path") {
+    const path = resolve(target.path);
+    return readArchive(statSync(path).isDirectory() ? archiveIn(path) : path);
+  }
+  const entry = checkout?.catalog.packages.find((item) => item.id === target.id);
+  if (checkout === undefined || entry === undefined) {
+    throw new Error("this catalog package is not available on this machine");
+  }
+  const name = `sypi-${entry.id}-${entry.version}.tgz`;
+  const path = [
+    join(checkout.root, ".cache", "catalog", name),
+    join(checkout.root, "plugins", entry.id, name),
+  ].find((candidate) => existsSync(candidate));
+  if (path === undefined) {
+    throw new Error(
+      `${name} is not built here; build it with node scripts/catalog.mjs --package ${entry.id} (nothing is downloaded)`,
+    );
+  }
+  const archive = readArchive(path);
+  if (archive.sha256 !== entry.artifactSha256) {
+    throw new Error(`${name} does not match the digest the catalog pins; refusing to review it`);
+  }
+  return { ...archive, entry };
+}

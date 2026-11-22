@@ -89,7 +89,23 @@ function Review({
           ? labels.declarativeLabel
           : fill(labels.programLabel, { command: details.program })}
       </span>
+      {details.trust !== undefined && (
+        <Listed heading={labels.trustLabel} lines={[details.trust]} />
+      )}
       <Permissions details={details} labels={labels} />
+      {review.fetch !== undefined && (
+        <Listed
+          heading={labels.sourceLabel}
+          lines={[
+            review.fetch.from,
+            fill(labels.digestLabel, { digest: review.fetch.sha256 }),
+            ...(review.fetch.pinned === review.fetch.sha256 ? [labels.pinnedLabel] : []),
+            ...(review.fetch.downloads?.length
+              ? [labels.downloadsLabel, ...review.fetch.downloads]
+              : [labels.noDownloadsLabel]),
+          ]}
+        />
+      )}
       <Listed
         heading={labels.commandsLabel}
         lines={details.commands.map((c) => `/${c.name}  ${c.description}`)}
@@ -146,6 +162,9 @@ function ExtensionCard({
         </span>
       </Row>
       <span className="text-subtle break-words">{extension.description}</span>
+      {extension.problem !== undefined && (
+        <span className="text-warning break-words">{extension.problem}</span>
+      )}
       <span className="text-subtle break-words">
         {permissions.mode === "inherit-profile"
           ? labels.inheritLabel

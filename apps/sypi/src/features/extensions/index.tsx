@@ -49,9 +49,12 @@ export function extensionsFeature(deps: {
         title: "Extensions",
         run: () => extensions.open(),
       });
-      // Extensions installed earlier draw their surfaces from the start.
+      // Extensions installed earlier draw their surfaces from the start, and a package that
+      // starts or stops contributing changes them while the app runs.
       void extensions.refresh();
+      const unwatch = deps.source.onChanged?.(() => void extensions.refresh());
       return () => {
+        unwatch?.();
         undo();
         stop();
         contributions.dispose();

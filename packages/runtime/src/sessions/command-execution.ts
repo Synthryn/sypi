@@ -384,7 +384,7 @@ function actionForCall(call: CommandToolCall, workspaceRoot: string): CommandAct
       executable,
       argv: Object.freeze([...call.argv]),
       cwd,
-      environment: Object.freeze(Object.create(null) as Record<string, string>),
+      environment: Object.freeze(Object.assign(Object.create(null), call.environment)),
     });
   } catch {
     return undefined;

@@ -97,7 +97,8 @@ export function createExtensions(
     reviewTarget,
     async reviewUpdate(id) {
       const extension = state.get().installed.find((item) => item.id === id);
-      if (extension !== undefined) await reviewTarget(extension.source);
+      if (extension?.source !== undefined) await reviewTarget(extension.source);
+      else if (extension !== undefined) patch({ error: config().noSourceLabel });
     },
     cancelReview: () => patch({ review: undefined }),
     async install() {

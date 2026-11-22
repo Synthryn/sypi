@@ -18,7 +18,61 @@ const statusText = (server: McpServerView, labels: McpConfig): string =>
         unavailable: labels.unavailableLabel,
       }[server.status];
 
-function Form({ mcp, form }: { readonly mcp: Mcp; readonly form: McpForm }): ReactElement {
+/** The variables a command server starts with: names shown, values only ever as masks. */
+function Env({
+  mcp,
+  form,
+  stored,
+}: {
+  readonly mcp: Mcp;
+  readonly form: McpForm;
+  readonly stored: readonly string[];
+}): ReactElement {
+  const { config } = useEnvironment();
+  const labels = config.mcp;
+  return (
+    <div className="flex flex-col">
+      <Heading>{labels.envHeading}</Heading>
+      {form.env.map((entry) => (
+        <Row key={entry.name}>
+          <span className="text-ink">{entry.name}</span>
+          <span className="text-subtle">
+            {entry.value !== undefined
+              ? labels.maskGlyph.repeat(graphemes(entry.value).length)
+              : stored.includes(entry.name)
+                ? labels.envKeep
+                : labels.envEmpty}
+          </span>
+          <Btn label={labels.envRemoveLabel} onClick={() => mcp.removeEnv(entry.name)} />
+        </Row>
+      ))}
+      <Row>
+        <Field
+          placeholder={labels.envNamePlaceholder}
+          value={form.envName}
+          onChange={(envName) => mcp.patchForm({ envName })}
+        />
+        <Field
+          placeholder={labels.envValuePlaceholder}
+          value={labels.maskGlyph.repeat(graphemes(form.envValue).length)}
+          onChange={mcp.editEnvValue}
+        />
+        <Btn label={labels.envAddLabel} onClick={mcp.addEnv} />
+      </Row>
+    </div>
+  );
+}
+
+function Form({
+  mcp,
+  form,
+  stored,
+}: {
+  readonly mcp: Mcp;
+  readonly form: McpForm;
+  /** Variables of the server being edited that already have a stored value. */
+  readonly stored: readonly string[];
+}): ReactElement {
   const { config } = useEnvironment();
   const labels = config.mcp;
   return (
@@ -60,6 +114,7 @@ function Form({ mcp, form }: { readonly mcp: Mcp; readonly form: McpForm }): Rea
             value={form.args}
             onChange={(args) => mcp.patchForm({ args })}
           />
+          <Env mcp={mcp} form={form} stored={stored} />
         </>
       ) : (
         <>
@@ -115,6 +170,11 @@ function Server({
         </span>
         <span className="text-subtle">{fill(labels.scopeLabel, { scope: server.scope })}</span>
         {server.hasSecret && <span className="text-subtle">{labels.tokenSet}</span>}
+        {transport.kind === "stdio" && (transport.env ?? []).length > 0 && (
+          <span className="text-subtle">
+            {fill(labels.envCount, { count: (transport.env ?? []).length })}
+          </span>
+        )}
       </Row>
       <span className="text-subtle break-words">
         {transport.kind === "stdio"
@@ -179,7 +239,13 @@ export function McpManager({
         {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
       </Row>
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
-      {state.form !== undefined && <Form mcp={mcp} form={state.form} />}
+      {state.form !== undefined && (
+        <Form
+          mcp={mcp}
+          form={state.form}
+          stored={state.servers.find((server) => server.id === state.form?.id)?.envSet ?? []}
+        />
+      )}
       {state.servers.length === 0 && state.status === "ready" && (
         <span className="text-subtle">{labels.emptyLabel}</span>
       )}

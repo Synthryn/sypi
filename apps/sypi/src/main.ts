@@ -27,10 +27,9 @@ import { profilesFeature } from "./features/profiles/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { memoryFeature } from "./features/memory/index.ts";
 import { extensionsFeature } from "./features/extensions/index.tsx";
+import { findCheckout } from "./runtime/extensions-artifact.ts";
 import { mcpFeature } from "./features/mcp/index.tsx";
 import { skillsFeature } from "./features/skills/index.tsx";
-import { checkoutCatalog, createExtensionDirectory } from "./runtime/extensions-files.ts";
-import { inMemoryExtensions } from "./runtime/extensions.ts";
 import { listSkills } from "./runtime/skills.ts";
 import { skillRoots } from "./features/composer/shell.ts";
 import { modelsFeature } from "./features/models/index.tsx";
@@ -111,6 +110,7 @@ async function connectRuntimeFor(
   workspace: string,
   client: ClientStore,
   toolHeartbeatMs: number,
+  extensions: Parameters<typeof connectRuntime>[3],
 ): Promise<RuntimeSession> {
   const stateDirectory = stateDirectoryFor(args);
   const endpoint = await attachOrStartRuntime(stateDirectory, workspace, [
@@ -121,7 +121,7 @@ async function connectRuntimeFor(
     "--tool-heartbeat-ms",
     String(toolHeartbeatMs),
   ]);
-  return connectRuntime(endpoint, workspace, client);
+  return connectRuntime(endpoint, workspace, client, extensions);
 }
 
 /** What SyTUI reads once at start: the keymap and the copy-on-select policy; a change remounts. */
@@ -171,8 +171,16 @@ async function main(): Promise<void> {
   buildKeymap(config); // a bad key setting stops the launch with its reason
 
   const client = createClientStore();
+  const configStore = createStore(config);
   const open = (target: string): Promise<RuntimeSession> =>
-    connectRuntimeFor(args, target, client, config.runtime.toolHeartbeatMs);
+    connectRuntimeFor(args, target, client, config.runtime.toolHeartbeatMs, {
+      checkout: findCheckout(dirname(fileURLToPath(import.meta.url))),
+      // Read when an action runs, so a changed setting applies without reconnecting.
+      policy: () => {
+        const { enableScope, settleMode, purgeOnRemove } = configStore.get().extensions;
+        return { enableScope, settleMode, purgeOnRemove };
+      },
+    });
   const session =
     fixture === undefined
       ? withWorkspaceSwitch({
@@ -186,7 +194,6 @@ async function main(): Promise<void> {
         });
   try {
     const store = createAppStore({ themeId: config.theme.id, runtime: session.status });
-    const configStore = createStore(config);
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     // File mentions in a prompt become attachments the runtime reads; `!` lines run in the runtime.
@@ -263,13 +270,7 @@ async function main(): Promise<void> {
       }),
       memoryFeature({ source: session.memory }),
       extensionsFeature({
-        source:
-          fixture === undefined
-            ? createExtensionDirectory({
-                home,
-                ...checkoutCatalog(dirname(fileURLToPath(import.meta.url))),
-              })
-            : inMemoryExtensions({}),
+        source: session.extensions,
         run: (command) => control.send(`/${command}`),
       }),
       mcpFeature({ source: session.mcp }),

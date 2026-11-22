@@ -1,4 +1,7 @@
-import type { SubscriptionPauseView } from "../../../../packages/protocol/src/subscription-pause.ts";
+import {
+  parseSubscriptionPauses,
+  type SubscriptionPauseView,
+} from "../../../../packages/protocol/src/subscription-pause.ts";
 import { createStore, type Store } from "../state/store.ts";
 import type { ControlResult } from "./control.ts";
 
@@ -27,4 +30,22 @@ export function createSubscriptionSource(call?: SubscriptionCall): SubscriptionS
     cancel: (key) =>
       call?.("client.subscription.cancel", { key }) ?? Promise.resolve(NOT_CONNECTED),
   };
+}
+
+/** Reads the pauses the runtime already holds; a runtime without subscription support pauses nothing. */
+export async function loadPauses(
+  source: SubscriptionSource,
+  read: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    const state = await read();
+    const pauses = parseSubscriptionPauses(
+      typeof state === "object" && state !== null
+        ? (state as Record<string, unknown>)["pauses"]
+        : undefined,
+    );
+    if (pauses !== undefined) source.pauses.set(pauses);
+  } catch {
+    // An error answer means the runtime has no subscription support: nothing is paused then.
+  }
 }

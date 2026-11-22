@@ -20,6 +20,9 @@ const settingOf = (draft: McpServerDraft, previous?: McpServerSetting): McpServe
           kind: "stdio",
           command: draft.transport.command,
           argv: draft.transport.argv,
+          ...(draft.transport.env === undefined || draft.transport.env.length === 0
+            ? {}
+            : { env: draft.transport.env }),
           ...(previous?.transport.protocolVersion === undefined
             ? {}
             : { protocolVersion: previous.transport.protocolVersion }),
@@ -43,7 +46,12 @@ const draftOf = (server: McpServerSetting, scope: McpSettingsScope, enabled: boo
   scope,
   transport:
     server.transport.kind === "stdio"
-      ? { kind: "stdio" as const, command: server.transport.command, argv: server.transport.argv }
+      ? {
+          kind: "stdio" as const,
+          command: server.transport.command,
+          argv: server.transport.argv,
+          ...(server.transport.env === undefined ? {} : { env: server.transport.env }),
+        }
       : { kind: "remote" as const, url: server.transport.url },
 });
 
@@ -59,6 +67,16 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
     } catch (error) {
       return failure(error);
     }
+  };
+  const storedEnv = async (
+    profileId: string,
+    serverId: string,
+    names: readonly string[],
+  ): Promise<readonly string[]> => {
+    const stored = await Promise.all(
+      names.map((name) => peer.getMcpEnvStatus(profileId, serverId, name)),
+    );
+    return names.filter((_, at) => stored[at]);
   };
   const conflict: ControlResult = {
     ok: false,
@@ -78,7 +96,19 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
         settingOf(draft, existing?.definition),
       );
       const outcome = mutated(result.status);
-      if (!outcome.ok || draft.secret === undefined) return outcome;
+      if (!outcome.ok) return outcome;
+      if (draft.transport.kind === "stdio") {
+        const kept = draft.transport.env ?? [];
+        const dropped =
+          existing?.definition.transport.kind === "stdio"
+            ? (existing.definition.transport.env ?? []).filter((name) => !kept.includes(name))
+            : [];
+        for (const name of dropped) await peer.clearMcpEnvValue(profileId, draft.id, name);
+        for (const [name, value] of Object.entries(draft.envValues ?? {})) {
+          if (kept.includes(name)) await peer.setMcpEnvValue(profileId, draft.id, name, value);
+        }
+      }
+      if (draft.secret === undefined) return outcome;
       if (draft.secret === "") await peer.clearMcpCredential(profileId, draft.id);
       else if (draft.transport.kind === "remote") {
         await peer.setMcpBearerToken(
@@ -107,6 +137,10 @@ export function peerMcp(peer: Peer, profile: () => string | undefined): McpSourc
               hasSecret:
                 definition.transport.kind === "remote" &&
                 (await peer.getMcpCredentialStatus(profileId, definition.id)),
+              envSet:
+                definition.transport.kind === "stdio"
+                  ? await storedEnv(profileId, definition.id, definition.transport.env ?? [])
+                  : [],
               status: (connection?.status ?? "disconnected") satisfies McpStatus,
               tools: connection?.toolNames ?? [],
             };

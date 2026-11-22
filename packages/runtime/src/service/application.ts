@@ -3820,6 +3820,7 @@ export async function startPrivateRuntimeApplication(
               callId: scope.submissionId,
               executable: server.transport.command,
               argv: server.transport.argv,
+              environment: mcpCredentials.readEnv(profileId, server),
               cwd: ".",
               why: message.text,
             },
@@ -4953,6 +4954,9 @@ export async function startPrivateRuntimeApplication(
       "client.mcp.settings.clear",
       "client.mcp.credential.set",
       "client.mcp.credential.clear",
+      "client.mcp.env.set",
+      "client.mcp.env.status",
+      "client.mcp.env.clear",
       "client.mcp.credential.status",
       "client.skills.settings.get",
       "client.skills.settings.set",
@@ -6912,6 +6916,47 @@ export async function startPrivateRuntimeApplication(
           await mcpConnections.reconcile();
           return response(call, {});
         }
+        case "client.mcp.env.set":
+        case "client.mcp.env.status":
+        case "client.mcp.env.clear": {
+          const set = call.method === "client.mcp.env.set";
+          const params = objectParams(
+            call.params,
+            set ? ["profileId", "serverId", "name", "value"] : ["profileId", "serverId", "name"],
+          );
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            !identifier(params["serverId"]) ||
+            typeof params["name"] !== "string" ||
+            !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/u.test(params["name"]) ||
+            (set && (typeof params["value"] !== "string" || params["value"].length > 8192))
+          )
+            return rpcError(call, -32602, "invalid MCP env parameters");
+          if (!workspaceIdentityIsCurrent())
+            return rpcError(call, -32004, "runtime workspace identity changed");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          const server = resolveEffectiveMcpSettings(
+            mcpSettingsStore.read(),
+            workspaceIdentity,
+            profileId,
+          ).servers[params["serverId"]]?.definition;
+          if (!server || server.transport.kind !== "stdio")
+            return rpcError(call, -32602, "configured stdio MCP server required");
+          if (call.method === "client.mcp.env.status")
+            return response(call, {
+              stored: mcpCredentials.hasEnv(profileId, server, params["name"]),
+            });
+          if (set) {
+            if (!server.transport.env?.includes(params["name"]))
+              return rpcError(call, -32602, "the server does not declare that variable");
+            mcpCredentials.setEnv(profileId, server, params["name"], params["value"] as string);
+          } else mcpCredentials.clearEnv(profileId, server, params["name"]);
+          await mcpConnections.reconcile();
+          return response(call, {});
+        }
         case "client.mcp.settings.get":
         case "client.mcp.settings.set":
         case "client.mcp.settings.clear": {
@@ -6945,9 +6990,16 @@ export async function startPrivateRuntimeApplication(
             return rpcError(call, -32602, "invalid MCP settings mutation");
           const target: McpSettingsTarget = { scope, workspaceIdentity, profileId };
           const revision = params["expectedRevision"] as number;
+          const removing = set
+            ? undefined
+            : resolveEffectiveMcpSettings(mcpSettingsStore.read(), workspaceIdentity, profileId)
+                .servers[params["serverId"] as string];
           const changed = set
             ? mcpSettingsStore.set(target, revision, params["server"])
             : mcpSettingsStore.clear(target, revision, params["serverId"] as string);
+          // A removed server's secret environment values go with it.
+          if (removing?.source === scope && changed.status === "updated")
+            mcpCredentials.clearEnv(profileId, removing.definition);
           await mcpConnections.reconcile();
           return response(call, changed);
         }

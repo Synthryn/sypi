@@ -93,6 +93,42 @@ const labels = labelSettings("mcp", "MCP", "MCP servers", {
     "{scope}",
     "How the scope of a server is written; {scope} is global, project or profile.",
   ],
+  envHeading: [
+    "Environment heading",
+    "Environment",
+    "Heading over the variables a command server is started with.",
+  ],
+  envNamePlaceholder: [
+    "Variable name hint",
+    "NAME",
+    "Hint in the environment variable name field.",
+  ],
+  envValuePlaceholder: [
+    "Variable value hint",
+    "value (kept secret)",
+    "Hint in the environment variable value field.",
+  ],
+  envAddLabel: [
+    "Add variable button",
+    "Add variable",
+    "Label of the button that adds the typed environment variable.",
+  ],
+  envRemoveLabel: [
+    "Remove variable button",
+    "Remove variable",
+    "Label of the button that removes an environment variable.",
+  ],
+  envKeep: [
+    "Variable kept text",
+    "value stored",
+    "Shown for a variable whose value is already stored.",
+  ],
+  envEmpty: ["Variable empty text", "no value yet", "Shown for a variable without a stored value."],
+  envCount: [
+    "Variables count text",
+    "{count} env",
+    "Shown on a server started with variables; {count} is how many.",
+  ],
   testing: ["Testing text", "Connecting...", "Shown while a test connection is running."],
 });
 

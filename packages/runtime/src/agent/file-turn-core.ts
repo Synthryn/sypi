@@ -207,6 +207,8 @@ export interface CommandToolCall {
   readonly argv: readonly string[];
   /** Workspace-relative directory; the runtime resolves and checks it against trusted grants. */
   readonly cwd: string;
+  /** Trusted launchers only (MCP stdio servers); model tool calls never carry one. */
+  readonly environment?: Readonly<Record<string, string>>;
   readonly why: string;
 }
 

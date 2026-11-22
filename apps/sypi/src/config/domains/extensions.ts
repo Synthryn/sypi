@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("extensions", "Extensions", "Extension manager", {
@@ -89,6 +89,41 @@ const labels = labelSettings("extensions", "Extensions", "Extension manager", {
     "{from} -> {to}",
     "How an update is written in its review; {from} is installed and {to} is offered.",
   ],
+  trustLabel: [
+    "Trust heading",
+    "Trust",
+    "Heading over the runtime's warning about trusting a package.",
+  ],
+  sourceLabel: [
+    "Source heading",
+    "Read from",
+    "Heading over where the install reads the package archive from.",
+  ],
+  digestLabel: [
+    "Digest text",
+    "digest {digest}",
+    "How an archive digest is written; {digest} is it.",
+  ],
+  pinnedLabel: [
+    "Catalog pin text",
+    "matches the catalog's pinned digest",
+    "Shown when the archive's digest equals the one the catalog pins.",
+  ],
+  downloadsLabel: [
+    "Downloads heading",
+    "Would also download",
+    "Heading over what the install would fetch besides the archive.",
+  ],
+  noDownloadsLabel: [
+    "Nothing downloaded text",
+    "Nothing is downloaded",
+    "Shown when the install fetches nothing from the network.",
+  ],
+  noSourceLabel: [
+    "No source text",
+    "Type the path of the new version above and press Review.",
+    "Shown when an update is asked for a package whose source is not known.",
+  ],
   moreFiles: [
     "More files text",
     "and {count} more",
@@ -117,17 +152,46 @@ export const extensionsMaxFiles = intSetting({
   ui: { tab: "Extensions", group: "Extension manager", label: "Files in review" },
 });
 
+export const extensionsEnableScope = choiceSetting({
+  id: "extensions.enableScope",
+  default: "project",
+  options: ["project", "global", "profile"] as const,
+  description:
+    "Where turning an extension on or off applies: this project, every project, or this profile.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Enable scope" },
+});
+export const extensionsSettleMode = choiceSetting({
+  id: "extensions.settleMode",
+  default: "drain",
+  options: ["drain", "cancel"] as const,
+  description:
+    "What happens to work still running under an old version or a removed extension: wait for it to finish, or cancel it.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Running work" },
+});
+export const extensionsPurgeOnRemove = boolSetting({
+  id: "extensions.purgeOnRemove",
+  default: false,
+  description: "Delete the data an extension stored when it is removed.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Delete data on removal" },
+});
+
 export const EXTENSIONS_SETTINGS = [
   ...labels.list,
   extensionsConfirmRemove,
   extensionsShowCatalog,
   extensionsMaxFiles,
+  extensionsEnableScope,
+  extensionsSettleMode,
+  extensionsPurgeOnRemove,
 ] as const;
 
 export type ExtensionsConfig = ReturnType<typeof labels.read> & {
   readonly confirmRemove: boolean;
   readonly showCatalog: boolean;
   readonly maxFiles: number;
+  readonly enableScope: "project" | "global" | "profile";
+  readonly settleMode: "drain" | "cancel";
+  readonly purgeOnRemove: boolean;
 };
 
 export function extensionsConfig(
@@ -138,5 +202,8 @@ export function extensionsConfig(
     confirmRemove: get(extensionsConfirmRemove),
     showCatalog: get(extensionsShowCatalog),
     maxFiles: get(extensionsMaxFiles),
+    enableScope: get(extensionsEnableScope),
+    settleMode: get(extensionsSettleMode),
+    purgeOnRemove: get(extensionsPurgeOnRemove),
   };
 }

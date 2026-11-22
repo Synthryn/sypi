@@ -27,13 +27,18 @@ export interface ExtensionDetails {
   readonly files: readonly string[];
   readonly commands: readonly { readonly name: string; readonly description: string }[];
   readonly tools: readonly { readonly name: string; readonly description: string }[];
+  /** What it draws on the screen; for an installed extension, what the running package contributes. */
   readonly surfaces: ExtensionSurfaces;
+  /** The runtime's own warning about what trusting the package means. */
+  readonly trust?: string;
 }
 
 export interface InstalledExtension extends ExtensionDetails {
   readonly enabled: boolean;
-  /** Where it was installed from, to review an update. */
-  readonly source: ExtensionTarget;
+  /** Where it came from, to review an update; unknown after a restart for a package from a path. */
+  readonly source?: ExtensionTarget;
+  /** Why the runtime does not run it, when it is on but not running. */
+  readonly problem?: string;
 }
 
 /** A catalog entry that is not necessarily installed. */
@@ -51,6 +56,15 @@ export type ExtensionTarget =
 export interface ExtensionReview {
   readonly token: string;
   readonly target: ExtensionTarget;
+  /** The archive the install reads and where it is read from; nothing is downloaded. */
+  readonly fetch?: {
+    readonly from: string;
+    readonly sha256: string;
+    /** The digest the catalog pins for it, when it came from the catalog. */
+    readonly pinned?: string;
+    /** Anything else the install would download, such as a managed runtime; empty when nothing. */
+    readonly downloads?: readonly string[];
+  };
   readonly details: ExtensionDetails;
   /** Set when the package replaces an installed version. */
   readonly installedVersion: string | undefined;
@@ -77,6 +91,8 @@ export interface ExtensionsSource {
   install(token: string): Promise<ControlResult>;
   setEnabled(id: string, enabled: boolean): Promise<ControlResult>;
   remove(id: string): Promise<ControlResult>;
+  /** Calls `listener` when what the runtime runs changes by itself; returns the way to stop. */
+  onChanged?(listener: () => void): () => void;
 }
 
 const UNAVAILABLE = "this runtime does not expose its extensions";

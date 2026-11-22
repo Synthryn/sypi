@@ -6,6 +6,7 @@ import { createSubscriptionSource } from "./subscription.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { unavailableMemory } from "./memory.ts";
 import { unavailableMcp } from "./mcp.ts";
+import { unavailableExtensions } from "./extensions.ts";
 import { unavailableSkills } from "./skill-settings.ts";
 import { unavailableModels } from "./models.ts";
 
@@ -35,6 +36,7 @@ function fakeSession(workspace: string, sessionId: string) {
     subagents: createSubagentSource(),
     memory: unavailableMemory(),
     mcp: unavailableMcp(),
+    extensions: unavailableExtensions(),
     skills: () => unavailableSkills(),
     models: unavailableModels(),
     setPolicy: () => Promise.resolve({ ok: true }),

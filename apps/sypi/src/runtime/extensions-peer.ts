@@ -1,0 +1,249 @@
+import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
+import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-contract.ts";
+import type { ContributionRecord } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
+import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
+import { catalogManifestMatches } from "../../../../packages/runtime/src/plugins/catalog.ts";
+import { failure, type ControlResult } from "./control.ts";
+import { archiveOf, type Checkout } from "./extensions-artifact.ts";
+import type {
+  ExtensionDetails,
+  ExtensionListing,
+  ExtensionReview,
+  ExtensionReviewResult,
+  ExtensionsSource,
+  ExtensionSurfaces,
+  ExtensionTarget,
+  InstalledExtension,
+} from "./extensions.ts";
+
+/** The runtime's live contribution records, which carry what a running package draws. */
+export interface ContributionFeed {
+  records(): readonly ContributionRecord[];
+  subscribe(listener: () => void): () => void;
+}
+
+/** What the person chose for how the runtime applies a change. */
+export interface ExtensionPolicy {
+  readonly enableScope: "profile" | "project" | "global";
+  /** Whether work running under an old version or a removed package is waited for or cancelled. */
+  readonly settleMode: "drain" | "cancel";
+  /** Delete the package's stored data when it is removed. */
+  readonly purgeOnRemove: boolean;
+}
+
+const textOf = (node: PublicClientNode): string =>
+  node.kind === "text"
+    ? node.text
+    : node.kind === "group"
+      ? node.children.map(textOf).join(" ").trim()
+      : "";
+
+/** What the running package contributes: its commands as actions, bottom components as status segments. */
+export function surfacesOf(
+  records: readonly ContributionRecord[],
+  origin: string,
+  id: string,
+): ExtensionSurfaces {
+  const mine = records.filter(
+    (record) =>
+      record.state === "eligible" && record.package.id === id && record.package.origin === origin,
+  );
+  const actions: { id: string; title: string; command: string }[] = [];
+  const statusSegments: { id: string; text: string }[] = [];
+  for (const { descriptor } of mine) {
+    if (descriptor.kind === "command") {
+      actions.push({
+        id: descriptor.contributionId,
+        title: descriptor.description || descriptor.name,
+        command: descriptor.name,
+      });
+    } else if (descriptor.kind === "component" && descriptor.placement.slot === "bottom") {
+      const text = textOf(descriptor.root);
+      if (text !== "") statusSegments.push({ id: descriptor.contributionId, text });
+    }
+  }
+  return { statusSegments, actions };
+}
+
+function detailsOf(manifest: PluginManifest, description: string): ExtensionDetails {
+  const { identity, entry } = manifest;
+  return {
+    id: identity.id,
+    name: identity.id,
+    version: identity.version,
+    description,
+    permissions:
+      manifest.permissionMode === "inherit-profile"
+        ? { mode: "inherit-profile" }
+        : { mode: "required", capabilities: manifest.requestedCapabilities },
+    program: entry.kind === "process" ? [entry.command, ...entry.args].join(" ") : undefined,
+    files: [],
+    commands: manifest.commands.map(({ name, description: about }) => ({
+      name,
+      description: about,
+    })),
+    tools: manifest.tools.map((tool) => ({
+      name: tool.contributionId,
+      description: tool.description,
+    })),
+    surfaces: { statusSegments: [], actions: [] },
+  };
+}
+
+const guard = async (work: () => Promise<void>): Promise<ControlResult> => {
+  try {
+    await work();
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+};
+
+/** What the runtime connection needs to build the manager: the checkout it reads and the person's policy. */
+export interface ExtensionsOptions {
+  readonly checkout: Checkout | undefined;
+  readonly policy: () => ExtensionPolicy;
+}
+
+/**
+ * The extension manager over the runtime's plugin installer: it lists what the runtime has
+ * installed, reviews an archive (permissions, commands, tools, files, anything it would fetch),
+ * and installs exactly the review the person approved. The runtime keeps the receipts, activates
+ * the package and refuses a stale review or an archive that changed after it.
+ */
+export function peerExtensions(
+  deps: ExtensionsOptions & {
+    readonly plugins: PluginManagementPeer;
+    readonly contributions: ContributionFeed;
+  },
+): ExtensionsSource {
+  const { plugins, contributions, checkout } = deps;
+  const pending = new Map<string, { review: ExtensionReview; origin: string }>();
+  const catalogEntry = (origin: string, id: string) =>
+    checkout?.catalog.packages.find((entry) => entry.id === id && entry.origin === origin);
+  const find = async (id: string) => {
+    const item = (await plugins.listPlugins()).packages.find(
+      ({ binding }) => binding.manifest.identity.id === id,
+    );
+    if (item === undefined) throw new Error("that extension is not installed");
+    return item;
+  };
+
+  return {
+    async list(): Promise<ExtensionListing> {
+      try {
+        const records = contributions.records();
+        const { packages } = await plugins.listPlugins();
+        const installed = packages.map((item): InstalledExtension => {
+          const { identity } = item.binding.manifest;
+          const entry = catalogEntry(identity.origin, identity.id);
+          const problem =
+            item.update?.state === "refused"
+              ? item.update.reason
+              : item.state === "failed"
+                ? "the runtime could not start it"
+                : item.state === "removal-incomplete"
+                  ? `removal is incomplete: ${item.remaining.join(", ")}`
+                  : undefined;
+          return {
+            ...detailsOf(item.binding.manifest, entry?.description ?? identity.origin),
+            surfaces: surfacesOf(records, identity.origin, identity.id),
+            enabled: item.enabled,
+            ...(entry === undefined ? {} : { source: { kind: "catalog", id: entry.id } as const }),
+            ...(problem === undefined ? {} : { problem }),
+          };
+        });
+        return {
+          ok: true,
+          installed,
+          offers: (checkout?.catalog.packages ?? []).map(({ id, version, description }) => ({
+            id,
+            version,
+            description,
+          })),
+        };
+      } catch (error) {
+        return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async review(target: ExtensionTarget): Promise<ExtensionReviewResult> {
+      try {
+        const archive = archiveOf(target, checkout);
+        const reviewed = await plugins.reviewPlugin(archive.path, archive.sha256);
+        const { manifest } = reviewed.binding;
+        if (archive.entry !== undefined && !catalogManifestMatches(archive.entry, manifest)) {
+          return {
+            ok: false,
+            reason:
+              "the package does not match the catalog's identity, version and manifest; not reviewed",
+          };
+        }
+        const { origin, id } = manifest.identity;
+        const installedVersion = (await plugins.listPlugins()).packages.find(
+          ({ binding }) =>
+            binding.manifest.identity.id === id && binding.manifest.identity.origin === origin,
+        )?.binding.manifest.identity.version;
+        const downloads = [
+          ...(reviewed.provisioning?.lines ?? []),
+          ...(reviewed.provisioning?.unavailable ?? []).map((line) => `unavailable: ${line}`),
+        ];
+        const review: ExtensionReview = {
+          token: reviewed.reviewId,
+          target,
+          details: {
+            ...detailsOf(manifest, archive.entry?.description ?? origin),
+            files: archive.files,
+            trust: reviewed.label,
+          },
+          installedVersion,
+          fetch: {
+            from: archive.path,
+            sha256: archive.sha256,
+            ...(archive.entry === undefined ? {} : { pinned: archive.entry.artifactSha256 }),
+            ...(downloads.length === 0 ? {} : { downloads }),
+          },
+        };
+        pending.set(review.token, { review, origin });
+        return { ok: true, review };
+      } catch (error) {
+        return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    install(token) {
+      return guard(async () => {
+        const held = pending.get(token);
+        if (held === undefined) throw new Error("review the package first");
+        pending.delete(token);
+        const after = await plugins.approvePlugin(token);
+        const { id } = held.review.details;
+        const staged = after.packages.find(({ binding }) => binding.manifest.identity.id === id);
+        // An update starts the new version beside the old one; settle the old one's work.
+        if (staged?.update !== undefined && !["done", "refused"].includes(staged.update.state)) {
+          await plugins.settlePluginUpdate(held.origin, id, deps.policy().settleMode);
+        }
+      });
+    },
+    setEnabled: (id, enabled) =>
+      guard(async () => {
+        const { binding } = await find(id);
+        const { origin } = binding.manifest.identity;
+        await plugins.setPluginEnabled(origin, id, deps.policy().enableScope, enabled);
+      }),
+    remove: (id) =>
+      guard(async () => {
+        const { binding } = await find(id);
+        const { settleMode, purgeOnRemove } = deps.policy();
+        const result = await plugins.removePlugin(
+          binding.manifest.identity.origin,
+          id,
+          settleMode,
+          true,
+          purgeOnRemove,
+        );
+        if (result.status !== "removed") {
+          throw new Error(`removal is incomplete: ${result.remaining.join(", ")}`);
+        }
+      }),
+    onChanged: (listener) => contributions.subscribe(listener),
+  };
+}

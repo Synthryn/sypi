@@ -1,13 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ControlResult } from "../../runtime/control.ts";
-import { createExtensionDirectory } from "../../runtime/extensions-files.ts";
 import {
   inMemoryExtensions,
   type ExtensionDetails,
   type ExtensionsSource,
+  type ExtensionTarget,
+  type InstalledExtension,
 } from "../../runtime/extensions.ts";
 import type { Feature } from "../feature.ts";
 import { statusline } from "../statusline/index.tsx";
@@ -189,77 +187,70 @@ describe("extension manager", () => {
     });
     expect(m.view.frame()).toContain("extensions are off");
   });
-});
 
-function fixture(version: string): string {
-  const root = mkdtempSync(join(tmpdir(), "sypi-ext-"));
-  const dir = join(root, "pkg");
-  mkdirSync(join(dir, "dist"), { recursive: true });
-  writeFileSync(
-    join(dir, "plugin-manifest.json"),
-    JSON.stringify({
-      manifestVersion: 1,
-      identity: { origin: "local:clock", id: "clock", version, digest: "x" },
-      entry: { kind: "process", command: "node", args: ["dist/main.js"] },
-      commands: [{ id: "time", name: "time", description: "Print the time" }],
-      tools: [],
-      requestedCapabilities: ["files.read"],
-    }),
-  );
-  writeFileSync(join(dir, "dist", "main.js"), "// code");
-  writeFileSync(
-    join(dir, "client-surfaces.json"),
-    JSON.stringify({ statusSegments: [{ id: "time", text: "tick" }] }),
-  );
-  return dir;
-}
-
-describe("extension folder source", () => {
-  it("reviews the declared permissions, installs what was reviewed and persists across instances", async () => {
-    const home = mkdtempSync(join(tmpdir(), "sypi-home-"));
-    const dir = fixture("1.0.0");
-    const files = createExtensionDirectory({ home });
-    const reviewed = await files.review({ kind: "path", path: dir });
-    expect(reviewed).toMatchObject({
-      ok: true,
-      review: {
-        details: {
-          id: "clock",
-          program: "node dist/main.js",
-          permissions: { capabilities: ["files.read"] },
-          files: ["client-surfaces.json", "dist/main.js", "plugin-manifest.json"],
-        },
-      },
-    });
-    expect(reviewed.ok && (await files.list())).toMatchObject({ installed: [] });
-    expect(await files.install("not-a-review")).toMatchObject({ ok: false });
-    if (!reviewed.ok) throw new Error("review failed");
-    expect(await files.install(reviewed.review.token)).toEqual({ ok: true });
-
-    const again = createExtensionDirectory({ home });
-    expect(await again.list()).toMatchObject({
-      installed: [{ id: "clock", enabled: true, surfaces: { statusSegments: [{ text: "tick" }] } }],
-    });
-    await again.setEnabled("clock", false);
-    expect(await files.list()).toMatchObject({ installed: [{ enabled: false }] });
-    expect(readFileSync(join(home, "extensions", "clock", "dist", "main.js"), "utf8")).toBe(
-      "// code",
-    );
-    await again.remove("clock");
-    expect(await files.list()).toMatchObject({ installed: [] });
+  it("review says where the archive is read from, its digest and what else would be downloaded", async () => {
+    const reviewed: ExtensionDetails = { ...CLOCK, trust: "Full user access, unsigned" };
+    const withFetch = {
+      ...inMemoryExtensions({}),
+      review: (target: ExtensionTarget) =>
+        Promise.resolve({
+          ok: true as const,
+          review: {
+            token: "t",
+            target,
+            details: reviewed,
+            installedVersion: undefined,
+            fetch: {
+              from: "/checkout/.cache/catalog/sypi-clock-1.0.0.tgz",
+              sha256: "sha256:abc",
+              pinned: "sha256:abc",
+              downloads: ["node 22 from nodejs.org"],
+            },
+          },
+        }),
+    };
+    const m = await mount(withFetch, { extensions: { sourceLabel: "Fetched from" } });
+    await typePath(m, "/ext/clock");
+    await press(m, /^Review$/u);
+    const frame = m.view.frame();
+    for (const text of [
+      "Full user access, unsigned",
+      "Fetched from",
+      "/checkout/.cache/catalog/sypi-clock-1.0.0.tgz",
+      "digest sha256:abc",
+      "matches the catalog's pinned digest",
+      "Would also download",
+      "node 22 from nodejs.org",
+    ]) {
+      expect(frame).toContain(text);
+    }
   });
 
-  it("refuses a package that changed after its review", async () => {
-    const home = mkdtempSync(join(tmpdir(), "sypi-home-"));
-    const dir = fixture("1.0.0");
-    const files = createExtensionDirectory({ home });
-    const reviewed = await files.review({ kind: "path", path: dir });
-    if (!reviewed.ok) throw new Error("review failed");
-    writeFileSync(join(dir, "extra.sh"), "rm -rf /");
-    expect(await files.install(reviewed.review.token)).toMatchObject({
-      ok: false,
-      reason: expect.stringContaining("changed after the review"),
+  it("an installed extension with no known source says how to update it", async () => {
+    const orphan: InstalledExtension = { ...CLOCK, enabled: true };
+    const m = await mount({
+      ...inMemoryExtensions({}),
+      list: () => Promise.resolve({ ok: true, installed: [orphan], offers: [] }),
     });
-    expect(await files.list()).toMatchObject({ installed: [] });
+    await press(m, /^Update$/u);
+    expect(m.view.frame()).toContain("Type the path of the new version");
+  });
+
+  it("refreshes when the runtime reports a change by itself", async () => {
+    const hook = { notify: () => undefined as void };
+    let installed: InstalledExtension[] = [];
+    const m = await mount({
+      ...inMemoryExtensions({}),
+      list: () => Promise.resolve({ ok: true, installed, offers: [] }),
+      onChanged: (next) => {
+        hook.notify = next;
+        return () => undefined;
+      },
+    });
+    expect(await behindSheet(m)).not.toContain("12:34 tick");
+    installed = [{ ...CLOCK, enabled: true }];
+    hook.notify();
+    await m.settle();
+    expect(await behindSheet(m)).toContain("12:34 tick");
   });
 });

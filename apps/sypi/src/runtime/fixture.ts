@@ -11,6 +11,7 @@ import { createSubscriptionSource } from "./subscription.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { inMemoryMemory } from "./memory.ts";
 import { inMemoryMcp } from "./mcp.ts";
+import { inMemoryExtensions } from "./extensions.ts";
 import { inMemorySkills } from "./skill-settings.ts";
 import { fixtureModels } from "./models-memory.ts";
 
@@ -46,6 +47,7 @@ export function fixtureSession(
     subagents: createSubagentSource(),
     memory: inMemoryMemory(),
     mcp: inMemoryMcp(),
+    extensions: inMemoryExtensions({}),
     skills: () => inMemorySkills(),
     models: fixtureModels(),
     setPolicy: () => Promise.resolve({ ok: true }),

@@ -18,6 +18,7 @@ import type { SubscriptionSource } from "./subscription.ts";
 import type { SubagentSource } from "./subagents.ts";
 import type { MemorySource } from "./memory.ts";
 import type { McpSource } from "./mcp.ts";
+import type { ExtensionsSource } from "./extensions.ts";
 import type { SkillFiles, SkillsSource } from "./skill-settings.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { isPromptSlot } from "./adapter.ts";
@@ -78,6 +79,8 @@ export interface RuntimeSession {
   readonly memory: MemorySource;
   /** The MCP servers of the active profile: configuration, connections and tools. */
   readonly mcp: McpSource;
+  /** The packages the runtime has installed and runs, reviewed, installed, switched and removed. */
+  readonly extensions: ExtensionsSource;
   /** The runtime's skill choices joined with the skill files `files` finds. */
   readonly skills: (files: SkillFiles) => SkillsSource;
   /** The model picker and sign-in sheet's view of the runtime's models and accounts. */

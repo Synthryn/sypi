@@ -20,12 +20,14 @@ import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snap
 import type { RuntimeEndpoint } from "./attach.ts";
 import { parseSubscriptionPauses } from "../../../../packages/protocol/src/subscription-pause.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
-import { createSubscriptionSource } from "./subscription.ts";
+import { createSubscriptionSource, loadPauses } from "./subscription.ts";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import { openPluginSurface } from "./plugins.ts";
 import { unavailableMemory } from "./memory.ts";
 import { peerMcp } from "./mcp-peer.ts";
+import { peerExtensions, type ExtensionsOptions } from "./extensions-peer.ts";
+import { unavailableExtensions } from "./extensions.ts";
 import { peerSkills } from "./skill-settings.ts";
 import { loadRecordedSession } from "./recorded.ts";
 import { peerModels } from "./models-peer.ts";
@@ -55,6 +57,7 @@ export async function connectRuntime(
   endpoint: RuntimeEndpoint,
   workspace: string,
   client: ClientStore,
+  extensions?: ExtensionsOptions,
 ): Promise<RuntimeSession> {
   const connection = await connectPrivateLocalService({
     socketPath: endpoint.socketPath,
@@ -166,16 +169,7 @@ export async function connectRuntime(
     session.setConnection("connected");
     const contextListeners = new Set<() => void>();
     apply(opened, openCommand);
-    void (async () => {
-      try {
-        const pauses = parseSubscriptionPauses(
-          record(await request("client.subscription.state", {}))?.["pauses"],
-        );
-        if (pauses !== undefined) subscription.pauses.set(pauses);
-      } catch {
-        // A runtime without subscription support answers with an error: nothing is paused then.
-      }
-    })();
+    void loadPauses(subscription, () => request("client.subscription.state", {}));
 
     const stopListening = connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
@@ -201,11 +195,12 @@ export async function connectRuntime(
     const stopOnDisconnect = connection.onDisconnect?.(() => session.setConnection("disconnected"));
 
     const snapshot = session.snapshot;
+    const pluginClient = createPluginClient(connection, portableContributionMode);
     const plugins =
       snapshot === undefined
         ? undefined
         : await openPluginSurface(
-            createPluginClient(connection, portableContributionMode),
+            pluginClient,
             snapshot.projection.identity,
             () => session.snapshot?.profile.id,
           );
@@ -359,6 +354,14 @@ export async function connectRuntime(
       subagents,
       memory: plugins?.memory ?? unavailableMemory(),
       mcp: peerMcp(peer, () => session.snapshot?.profile.id),
+      extensions:
+        plugins === undefined || extensions === undefined
+          ? unavailableExtensions()
+          : peerExtensions({
+              plugins: pluginClient,
+              contributions: plugins.contributions,
+              ...extensions,
+            }),
       skills: (files) =>
         peerSkills(
           peer,

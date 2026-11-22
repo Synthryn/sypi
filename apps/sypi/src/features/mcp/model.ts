@@ -34,6 +34,11 @@ export interface McpForm {
   /** What the person typed for the token; `undefined` leaves the stored one alone, `""` deletes it. */
   readonly secret: string | undefined;
   readonly hasSecret: boolean;
+  /** The environment variables a command server starts with; `value` is new text, `undefined` keeps the stored one. */
+  readonly env: readonly { readonly name: string; readonly value: string | undefined }[];
+  /** The variable being added: its name and (unmasked) value as typed. */
+  readonly envName: string;
+  readonly envValue: string;
   readonly scope: McpScope;
   readonly enabled: boolean;
 }
@@ -76,6 +81,11 @@ export interface Mcp {
   /** The token field changed to `display`. */
   readonly editSecret: (display: string) => void;
   readonly removeSecret: () => void;
+  /** The environment value field changed to `display`. */
+  readonly editEnvValue: (display: string) => void;
+  /** Add the typed variable, or give an existing one a new value. */
+  readonly addEnv: () => void;
+  readonly removeEnv: (name: string) => void;
   readonly cancelForm: () => void;
   readonly save: () => Promise<void>;
   readonly remove: (id: string) => Promise<void>;
@@ -129,6 +139,9 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
           url: "",
           secret: undefined,
           hasSecret: false,
+          env: [],
+          envName: "",
+          envValue: "",
           scope: config().newScope,
           enabled: true,
         },
@@ -150,6 +163,12 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
           url: transport.kind === "remote" ? transport.url : "",
           secret: undefined,
           hasSecret: server.hasSecret,
+          env:
+            transport.kind === "stdio"
+              ? (transport.env ?? []).map((name) => ({ name, value: undefined }))
+              : [],
+          envName: "",
+          envValue: "",
           scope: server.scope,
           enabled: server.enabled,
         },
@@ -162,6 +181,30 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
       patchForm({ secret: editMasked(form.secret ?? "", display, config().maskGlyph) });
     },
     removeSecret: () => patchForm({ secret: "", hasSecret: false }),
+    editEnvValue(display) {
+      const { form } = state.get();
+      if (form === undefined) return;
+      patchForm({ envValue: editMasked(form.envValue, display, config().maskGlyph) });
+    },
+    addEnv() {
+      const { form } = state.get();
+      if (form === undefined) return;
+      const name = form.envName.trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(name)) {
+        return patch({ error: "an environment variable name is letters, digits and _" });
+      }
+      const kept = form.env.filter((entry) => entry.name !== name);
+      patch({ error: undefined });
+      patchForm({
+        env: [...kept, { name, value: form.envValue === "" ? undefined : form.envValue }],
+        envName: "",
+        envValue: "",
+      });
+    },
+    removeEnv(name) {
+      const { form } = state.get();
+      if (form !== undefined) patchForm({ env: form.env.filter((entry) => entry.name !== name) });
+    },
     cancelForm: () => patch({ form: undefined }),
     async save() {
       const { form } = state.get();
@@ -186,8 +229,22 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
           scope: form.scope,
           transport:
             form.kind === "stdio"
-              ? { kind: "stdio", command: form.command.trim(), argv: splitArgs(form.args) }
+              ? {
+                  kind: "stdio",
+                  command: form.command.trim(),
+                  argv: splitArgs(form.args),
+                  env: form.env.map((entry) => entry.name),
+                }
               : { kind: "remote", url: form.url.trim() },
+          ...(form.kind === "stdio"
+            ? {
+                envValues: Object.fromEntries(
+                  form.env.flatMap((entry) =>
+                    entry.value === undefined ? [] : [[entry.name, entry.value]],
+                  ),
+                ),
+              }
+            : {}),
           ...(form.kind === "remote" && form.secret !== undefined ? { secret: form.secret } : {}),
         }),
         { form: undefined },

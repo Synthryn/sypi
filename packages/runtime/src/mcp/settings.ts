@@ -33,6 +33,11 @@ export interface McpServerSetting {
         readonly kind: "stdio";
         readonly command: string;
         readonly argv: readonly string[];
+        /**
+         * Names of the environment variables the server receives. The values are secrets kept in
+         * the private credential store, never in the settings files.
+         */
+        readonly env?: readonly string[];
         readonly protocolVersion?: McpServerProtocolVersion;
       }
     | {
@@ -113,6 +118,18 @@ export function parseMcpDiscoverySetting(
     throw new TypeError("invalid MCP discovery strategy");
   return Object.freeze({ strategy });
 }
+/** Variable names a stdio server receives: portable identifiers, at most 64, distinct ignoring case. */
+export function envNames(value: unknown): readonly string[] {
+  if (!Array.isArray(value) || value.length > 64) throw new TypeError("invalid MCP env");
+  const names = value.map((name: unknown) => {
+    if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/u.test(name))
+      throw new TypeError("invalid MCP env name");
+    return name;
+  });
+  if (new Set(names.map((name) => name.toLowerCase())).size !== names.length)
+    throw new TypeError("duplicate MCP env name");
+  return Object.freeze(names);
+}
 export function parseMcpServerSetting(value: unknown): McpServerSetting {
   const input = object(value);
   keys(input, ["id", "name", "enabled", "transport", "promptCommands", "discovery"]);
@@ -138,7 +155,7 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
   if (protocolVersion !== undefined && !isMcpServerProtocolVersion(protocolVersion))
     throw new TypeError("unsupported MCP protocol revision");
   if (transport["kind"] === "stdio") {
-    keys(transport, ["kind", "command", "argv", "protocolVersion"]);
+    keys(transport, ["kind", "command", "argv", "env", "protocolVersion"]);
     const command = text(transport["command"]);
     if (!isAbsolute(command)) throw new TypeError("MCP command must be absolute");
     if (!Array.isArray(transport["argv"]) || transport["argv"].length > 128)
@@ -147,6 +164,7 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
       if (arg === "") return "";
       return text(arg);
     });
+    const env = transport["env"] === undefined ? undefined : envNames(transport["env"]);
     return Object.freeze({
       id,
       name,
@@ -157,6 +175,7 @@ export function parseMcpServerSetting(value: unknown): McpServerSetting {
         kind: "stdio",
         command,
         argv: Object.freeze(argv),
+        ...(env === undefined || env.length === 0 ? {} : { env }),
         ...(protocolVersion === undefined ? {} : { protocolVersion }),
       }),
     });

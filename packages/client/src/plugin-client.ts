@@ -52,6 +52,8 @@ export function createPluginClient(
     const envelope = parseRpcEnvelope(
       await connection.sendFrame(encodeRpcRequest(method, id, params)),
     );
+    if (envelope.kind === "response" && envelope.id === id && "error" in envelope)
+      throw new Error(envelope.error.message);
     if (envelope.kind !== "response" || envelope.id !== id || !("result" in envelope))
       throw new Error("invalid plugin management response");
     return structuredClone(envelope.result);

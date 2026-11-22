@@ -704,6 +704,10 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   ): Promise<void>;
   clearMcpCredential(profileId: string, serverId: string): Promise<void>;
   getMcpCredentialStatus(profileId: string, serverId: string): Promise<boolean>;
+  /** Values of a stdio server's declared environment variables; the runtime never returns them. */
+  setMcpEnvValue(profileId: string, serverId: string, name: string, value: string): Promise<void>;
+  clearMcpEnvValue(profileId: string, serverId: string, name: string): Promise<void>;
+  getMcpEnvStatus(profileId: string, serverId: string, name: string): Promise<boolean>;
   openWorkspace(): Promise<RemoteWorkspaceSnapshot>;
   selectProfile(profileId: string): Promise<RemoteWorkspaceSnapshot>;
   listProfiles(): readonly PrivateRuntimeProfileSummary[];
@@ -1832,20 +1836,29 @@ function mcpServer(value: unknown): McpServerSetting {
   if (protocolVersion !== undefined && !isMcpServerProtocolVersion(protocolVersion))
     throw new Error("private runtime returned an unsupported MCP revision");
   if (raw["kind"] === "stdio") {
-    const transport = mcpObject(
-      raw,
-      protocolVersion === undefined
-        ? ["kind", "command", "argv"]
-        : ["kind", "command", "argv", "protocolVersion"],
-    );
+    const transport = mcpObject(raw, [
+      "kind",
+      "command",
+      "argv",
+      ...(raw["env"] === undefined ? [] : ["env"]),
+      ...(protocolVersion === undefined ? [] : ["protocolVersion"]),
+    ]);
     const command = transport["command"];
     const argv = transport["argv"];
+    const env = transport["env"];
     if (
       !mcpString(command) ||
       !isAbsolute(command) ||
       !Array.isArray(argv) ||
       argv.length > 128 ||
-      argv.some((arg: unknown) => arg !== "" && !mcpString(arg))
+      argv.some((arg: unknown) => arg !== "" && !mcpString(arg)) ||
+      (env !== undefined &&
+        (!Array.isArray(env) ||
+          env.length > 64 ||
+          env.some(
+            (each: unknown) =>
+              typeof each !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/u.test(each),
+          )))
     )
       throw new Error("private runtime returned an invalid MCP command");
     return Object.freeze({
@@ -1858,6 +1871,7 @@ function mcpServer(value: unknown): McpServerSetting {
         kind: "stdio",
         command,
         argv: Object.freeze(argv as string[]),
+        ...(env === undefined ? {} : { env: Object.freeze(env as string[]) }),
         ...(protocolVersion === undefined ? {} : { protocolVersion }),
       }),
     });
@@ -3889,6 +3903,18 @@ export function createRemoteProfilePeer(
       const result = await call("client.mcp.credential.status", { profileId, serverId });
       if (!record(result) || typeof result["stored"] !== "boolean")
         throw new Error("private runtime returned an invalid MCP credential status");
+      return result["stored"];
+    },
+    async setMcpEnvValue(profileId, serverId, name, value) {
+      await call("client.mcp.env.set", { profileId, serverId, name, value });
+    },
+    async clearMcpEnvValue(profileId, serverId, name) {
+      await call("client.mcp.env.clear", { profileId, serverId, name });
+    },
+    async getMcpEnvStatus(profileId, serverId, name) {
+      const result = await call("client.mcp.env.status", { profileId, serverId, name });
+      if (!record(result) || typeof result["stored"] !== "boolean")
+        throw new Error("private runtime returned an invalid MCP env status");
       return result["stored"];
     },
     async loadDraft(profileId): Promise<ResolvedProfile> {

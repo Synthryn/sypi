@@ -22,6 +22,7 @@ const DOCS: McpServerView = {
   scope: "global",
   transport: { kind: "stdio", command: "/usr/bin/docs-server", argv: ["--fast", "my dir"] },
   hasSecret: false,
+  envSet: [],
   status: "disconnected",
   tools: [],
 };
@@ -32,6 +33,7 @@ const WEB: McpServerView = {
   scope: "project",
   transport: { kind: "remote", url: "https://example.com/mcp" },
   hasSecret: true,
+  envSet: [],
   status: "disconnected",
   tools: [],
 };

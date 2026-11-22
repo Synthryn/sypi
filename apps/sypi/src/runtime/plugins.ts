@@ -7,6 +7,7 @@ import type {
   PublicResult,
   PublicView,
 } from "../../../../packages/protocol/src/public-session-contract.ts";
+import type { ContributionFeed } from "./extensions-peer.ts";
 import { failure, type ControlResult, type GoalControl, type GoalView } from "./control.ts";
 import { unavailableMemory, type MemoryItem, type MemorySource } from "./memory.ts";
 
@@ -76,6 +77,8 @@ export interface PluginSurface {
   /** Present only when the goal package offers its command. */
   readonly goal: GoalControl | undefined;
   readonly memory: MemorySource;
+  /** The live records of what installed packages contribute. */
+  readonly contributions: ContributionFeed;
   close(): Promise<void>;
 }
 
@@ -110,7 +113,12 @@ export async function openPluginSurface(
       },
     );
   } catch {
-    return { goal: undefined, memory: unavailableMemory(), close: () => Promise.resolve() };
+    return {
+      goal: undefined,
+      memory: unavailableMemory(),
+      contributions: { records: () => [], subscribe: () => NOOP },
+      close: () => Promise.resolve(),
+    };
   }
 
   const commandOf = (pkg: string, name: string) =>
@@ -249,6 +257,13 @@ export async function openPluginSurface(
   return {
     goal,
     memory,
+    contributions: {
+      records: () => current?.snapshot.records ?? [],
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+    },
     async close() {
       listeners.clear();
       await unsubscribe?.().catch(() => undefined);

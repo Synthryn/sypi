@@ -94,6 +94,7 @@ export function withWorkspaceSwitch(options: {
     subagents: current.subagents,
     memory: current.memory,
     mcp: current.mcp,
+    extensions: current.extensions,
     skills: current.skills,
     models: current.models,
     setPolicy: (policy) => current.setPolicy(policy),
