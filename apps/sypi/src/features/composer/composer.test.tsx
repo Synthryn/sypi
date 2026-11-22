@@ -1,93 +1,10 @@
-import { ThemeProvider } from "sytui";
-import { render } from "sytui/testing";
 import { describe, expect, it } from "vitest";
-import { registerDefaultActions } from "../../actions/defaults.ts";
-import { createActionRegistry, type ActionRegistry } from "../../actions/registry.ts";
 import { testConfig } from "../../testing/settings.ts";
-import { createSlotRegistry, type SlotRegistry } from "../../slots/registry.ts";
-import { Slot, SlotsProvider } from "../../slots/slot.tsx";
-import { createAppStore } from "../../state/app-state.ts";
-import { createClientStore } from "../../state/client-store.ts";
-import { createStore, useStore } from "../../state/store.ts";
-import { EnvironmentProvider } from "../../theme/context.tsx";
-import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
-import { buildCatalog } from "../../theme/registry.ts";
-import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
-import type { SypiConfig } from "../../config/schema.ts";
-import { COMPOSER_SEND, composerFeature, RUN_STOP } from "./index.ts";
-
-const never = (): never => {
-  throw new Error("no theme");
-};
-
-const theme = buildCatalog(BUILTIN_THEMES).themes[0] ?? never();
+import type { createClientStore } from "../../state/client-store.ts";
+import { mount } from "./harness.tsx";
 
 const SHIFT_ENTER = "\u001b[13;2u";
 const paste = (text: string): string => `\u001b[200~${text}\u001b[201~`;
-
-interface RootProps {
-  readonly configStore: ReturnType<typeof createStore<SypiConfig>>;
-  readonly slots: SlotRegistry;
-  readonly actions: ActionRegistry;
-}
-
-function Root({ configStore, slots, actions }: RootProps) {
-  const config = useStore(configStore, (c) => c);
-  return (
-    <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
-      <SlotsProvider value={slots}>
-        <EnvironmentProvider value={{ theme, config, actions, graphics: false }}>
-          <div className="flex flex-col h-full w-full bg-canvas text-ink">
-            <div className="flex-1" />
-            <Slot id="composer" />
-          </div>
-        </EnvironmentProvider>
-      </SlotsProvider>
-    </ThemeProvider>
-  );
-}
-
-async function mount(settings: Record<string, Record<string, unknown>> = {}) {
-  const configStore = createStore(testConfig(settings));
-  const client = createClientStore({ schedule: () => () => undefined });
-  const registry = createActionRegistry();
-  const stops: number[] = [];
-  // `run.stop` already ships as a placeholder; observe the call instead of re-registering it.
-  const actions: ActionRegistry = {
-    ...registry,
-    run: (id, argument) =>
-      id === RUN_STOP ? (stops.push(1), { ok: true }) : registry.run(id, argument),
-  };
-  registerDefaultActions(registry, {
-    store: createAppStore({ themeId: theme.id, runtime: undefined }),
-    catalog: buildCatalog(BUILTIN_THEMES),
-    exit: () => undefined,
-  });
-  const sent: string[] = [];
-  registry.provide({
-    id: COMPOSER_SEND,
-    title: "Send",
-    run: (text) => {
-      // An empty Enter asks to continue a stopped run; there is nothing to record.
-      if (text !== undefined) sent.push(text);
-    },
-  });
-  const slots = createSlotRegistry();
-  composerFeature.install({
-    slots,
-    client,
-    app: createAppStore({ themeId: theme.id, runtime: undefined }),
-    config: configStore,
-    actions,
-  });
-  const view = await render(<Root configStore={configStore} slots={slots} actions={actions} />, {
-    columns: 50,
-    rows: 34,
-    tailwind: { theme: tailwindThemeCss(theme) },
-  });
-  const settle = () => view.user.advanceTime(0);
-  return { view, client, actions, configStore, sent, stops, settle };
-}
 
 /** Rows of the composer card, border to border. */
 function cardRows(frame: string): number {

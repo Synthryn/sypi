@@ -1,0 +1,174 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ThemeProvider } from "sytui";
+import { expect } from "vitest";
+import { render } from "sytui/testing";
+import { registerDefaultActions } from "../../actions/defaults.ts";
+import { createActionRegistry, type ActionRegistry } from "../../actions/registry.ts";
+import { testConfig } from "../../testing/settings.ts";
+import { createSlotRegistry, type SlotRegistry } from "../../slots/registry.ts";
+import { Slot, SlotsProvider } from "../../slots/slot.tsx";
+import { createAppStore } from "../../state/app-state.ts";
+import { createClientStore } from "../../state/client-store.ts";
+import { createStore, useStore } from "../../state/store.ts";
+import { EnvironmentProvider } from "../../theme/context.tsx";
+import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
+import { buildCatalog } from "../../theme/registry.ts";
+import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import {
+  COMPOSER_SEND,
+  composerFeature,
+  createComposerFeature,
+  RUN_STOP,
+  type ComposerSources,
+} from "./index.ts";
+
+const never = (): never => {
+  throw new Error("no theme");
+};
+
+const theme = buildCatalog(BUILTIN_THEMES).themes[0] ?? never();
+
+interface RootProps {
+  readonly configStore: ReturnType<typeof createStore<SypiConfig>>;
+  readonly slots: SlotRegistry;
+  readonly actions: ActionRegistry;
+}
+
+function Root({ configStore, slots, actions }: RootProps) {
+  const config = useStore(configStore, (c) => c);
+  return (
+    <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
+      <SlotsProvider value={slots}>
+        <EnvironmentProvider value={{ theme, config, actions, graphics: false }}>
+          <div className="flex flex-col h-full w-full bg-canvas text-ink">
+            <div className="flex-1" />
+            <Slot id="composer" />
+          </div>
+        </EnvironmentProvider>
+      </SlotsProvider>
+    </ThemeProvider>
+  );
+}
+
+interface MountOptions {
+  readonly sources?: ComposerSources;
+  readonly workspace?: string;
+}
+
+export async function mount(
+  settings: Record<string, Record<string, unknown>> = {},
+  options: MountOptions = {},
+) {
+  const configStore = createStore(testConfig(settings));
+  const client = createClientStore({ schedule: () => () => undefined });
+  const registry = createActionRegistry();
+  const stops: number[] = [];
+  // `run.stop` already ships as a placeholder; observe the call instead of re-registering it.
+  const actions: ActionRegistry = {
+    ...registry,
+    run: (id, argument) =>
+      id === RUN_STOP ? (stops.push(1), { ok: true }) : registry.run(id, argument),
+  };
+  registerDefaultActions(registry, {
+    store: createAppStore({ themeId: theme.id, runtime: undefined }),
+    catalog: buildCatalog(BUILTIN_THEMES),
+    exit: () => undefined,
+  });
+  const sent: string[] = [];
+  registry.provide({
+    id: COMPOSER_SEND,
+    title: "Send",
+    run: (text) => {
+      // An empty Enter asks to continue a stopped run; there is nothing to record.
+      if (text !== undefined) sent.push(text);
+    },
+  });
+  const slots = createSlotRegistry();
+  const feature =
+    options.sources === undefined ? composerFeature : createComposerFeature(options.sources);
+  feature.install({
+    slots,
+    client,
+    app: createAppStore({
+      themeId: theme.id,
+      runtime:
+        options.workspace === undefined
+          ? undefined
+          : { profile: "test", workspace: options.workspace },
+    }),
+    config: configStore,
+    actions,
+  });
+  const view = await render(<Root configStore={configStore} slots={slots} actions={actions} />, {
+    columns: 50,
+    rows: 34,
+    tailwind: { theme: tailwindThemeCss(theme) },
+  });
+  const settle = () => view.user.advanceTime(0);
+  return { view, client, actions, configStore, sent, stops, settle };
+}
+
+export type Mounted = Awaited<ReturnType<typeof mount>>;
+
+/** Waits (real time: the listing runs git) until the frame shows `text`. */
+export async function until(mounted: Mounted, text: string): Promise<void> {
+  for (let attempt = 0; attempt < 100 && !mounted.view.frame().includes(text); attempt += 1) {
+    await new Promise((done) => setTimeout(done, 20));
+    await mounted.settle();
+  }
+  expect(mounted.view.frame()).toContain(text);
+}
+
+export function workspaceWithGit(): string {
+  const root = mkdtempSync(join(tmpdir(), "sypi-composer-"));
+  mkdirSync(join(root, "src"));
+  mkdirSync(join(root, "docs"));
+  for (const file of ["src/main.ts", "src/model.ts", "src/debug.log", "docs/readme.md"]) {
+    writeFileSync(join(root, file), "");
+  }
+  writeFileSync(join(root, ".gitignore"), "*.log\n");
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  return root;
+}
+
+interface Fake {
+  readonly sources: ComposerSources;
+  readonly commands: string[];
+  paths: number;
+}
+
+export function fakeSources(
+  shell: (command: string) => ReturnType<ComposerSources["shell"]>,
+): Fake {
+  const fake: Fake = {
+    commands: [],
+    paths: 0,
+    sources: {
+      paths: () => {
+        fake.paths += 1;
+        return Promise.resolve(["src/main.ts"]);
+      },
+      skills: () =>
+        Promise.resolve([
+          { name: "deploy", description: "Ship the release" },
+          { name: "review", description: "Review a change" },
+        ]),
+      shell: (command) => {
+        fake.commands.push(command);
+        return shell(command);
+      },
+    },
+  };
+  return fake;
+}
+
+export const listed = { ok: true, output: "a.txt\nb.txt\n", exitCode: 0 } as const;
+
+export const textOf = (client: Mounted["client"]): string =>
+  Object.values(client.get().entities.blocks)
+    .map((block) => block.text)
+    .join("\n");

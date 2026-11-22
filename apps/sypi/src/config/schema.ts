@@ -113,6 +113,23 @@ export interface SypiConfig {
     readonly historySize: number;
     readonly completionRows: number;
     readonly completionMatch: "fuzzy" | "prefix";
+    readonly slashPrefix: string;
+    readonly slashEnabled: boolean;
+    readonly slashMaxResults: number;
+    readonly filePrefix: string;
+    readonly fileEnabled: boolean;
+    readonly fileMaxResults: number;
+    readonly fileMatch: "fuzzy" | "prefix";
+    readonly skillPrefix: string;
+    readonly skillEnabled: boolean;
+    readonly skillMaxResults: number;
+    readonly skillMatch: "fuzzy" | "prefix";
+    /** Comma-separated skill folders. */
+    readonly skillRoots: string;
+    readonly shellPrefix: string;
+    readonly shellEnabled: boolean;
+    /** Text after failed shell output; `{code}` stands for the exit code. */
+    readonly shellExitLabel: string;
     readonly sendLabel: string;
     readonly stopLabel: string;
   };
@@ -194,6 +211,21 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       historySize: get(composer.composerHistorySize),
       completionRows: get(composer.composerCompletionRows),
       completionMatch: get(composer.composerCompletionMatch),
+      slashPrefix: get(composer.composerSlashPrefix),
+      slashEnabled: get(composer.composerSlashEnabled),
+      slashMaxResults: get(composer.composerSlashMaxResults),
+      filePrefix: get(composer.composerFilePrefix),
+      fileEnabled: get(composer.composerFileEnabled),
+      fileMaxResults: get(composer.composerFileMaxResults),
+      fileMatch: get(composer.composerFileMatch),
+      skillPrefix: get(composer.composerSkillPrefix),
+      skillEnabled: get(composer.composerSkillEnabled),
+      skillMaxResults: get(composer.composerSkillMaxResults),
+      skillMatch: get(composer.composerSkillMatch),
+      skillRoots: get(composer.composerSkillRoots),
+      shellPrefix: get(composer.composerShellPrefix),
+      shellEnabled: get(composer.composerShellEnabled),
+      shellExitLabel: get(composer.composerShellExitLabel),
       sendLabel: get(composer.composerSendLabel),
       stopLabel: get(composer.composerStopLabel),
     },

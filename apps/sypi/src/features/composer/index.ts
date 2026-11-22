@@ -2,11 +2,16 @@ import { createElement } from "react";
 import type { Feature } from "../feature.ts";
 import { Composer, COMPOSER_SEND, RUN_STOP } from "./composer.tsx";
 import type { ComposerMemory } from "./model.ts";
+import { localSources, type ComposerSources } from "./sources.ts";
 
 export { COMPOSER_SEND, RUN_STOP };
+export type { ComposerSources };
 
-/** The prompt box: draws the `composer` slot and owns the send and stop action ids. */
-export const composerFeature: Feature = {
+/**
+ * The prompt box: draws the `composer` slot and owns the send and stop action ids. `sources`
+ * feed the `@`, `$` and `!` prefixes; the default reads the workspace on disk.
+ */
+export const createComposerFeature = (sources: ComposerSources): Feature => ({
   id: "composer",
   install(context) {
     const memory: ComposerMemory = new Map();
@@ -25,9 +30,11 @@ export const composerFeature: Feature = {
     };
     fallback(COMPOSER_SEND, "Send message");
     fallback(RUN_STOP, "Stop current task");
-    context.slots.declare("composer", () => createElement(Composer, { context, memory }));
+    context.slots.declare("composer", () => createElement(Composer, { context, memory, sources }));
     return () => {
       for (const step of undo.toReversed()) step();
     };
   },
-};
+});
+
+export const composerFeature: Feature = createComposerFeature(localSources());

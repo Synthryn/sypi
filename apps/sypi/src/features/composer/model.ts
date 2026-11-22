@@ -1,4 +1,4 @@
-import type { ActionSpec } from "../../actions/registry.ts";
+import type { ActionMeta } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 
 type ComposerConfig = SypiConfig["composer"];
@@ -121,7 +121,7 @@ export interface Completion {
 }
 
 /** Lower is better; `undefined` when `query` does not match `name`. */
-function matchRank(
+export function matchRank(
   name: string,
   query: string,
   mode: ComposerConfig["completionMatch"],
@@ -144,7 +144,7 @@ function matchRank(
 
 /** Slash commands matching the typed `/query`, best first, otherwise in registry order. */
 export function completions(
-  actions: readonly ActionSpec[],
+  actions: readonly Pick<ActionMeta, "id" | "title" | "slash">[],
   query: string,
   mode: ComposerConfig["completionMatch"],
 ): Completion[] {
@@ -173,8 +173,13 @@ export function completions(
   return ranked.toSorted((a, b) => a.rank - b.rank || a.order - b.order).map((r) => r.item);
 }
 
-/** `/name rest` split into its parts, or `undefined` when the text is not a slash command. */
-export function parseSlash(text: string): { name: string; argument: string } | undefined {
-  const match = /^\/(\S+)(?:\s+([\s\S]*))?$/u.exec(text.trim());
+/** `/name rest` split into its parts, or `undefined` when the text does not start with `prefix` and a name. */
+export function parseSlash(
+  text: string,
+  prefix = "/",
+): { name: string; argument: string } | undefined {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith(prefix)) return undefined;
+  const match = /^(\S+)(?:\s+([\s\S]*))?$/u.exec(trimmed.slice(prefix.length));
   return match === null ? undefined : { name: match[1] ?? "", argument: (match[2] ?? "").trim() };
 }

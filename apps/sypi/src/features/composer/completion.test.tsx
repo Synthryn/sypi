@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import { fakeSources, listed, mount, textOf, until, workspaceWithGit } from "./harness.tsx";
+import { rmSync } from "node:fs";
+
+describe("composer prefix completion", () => {
+  it("@src/ma lists workspace files, Enter inserts the mention and ignored files stay out", async () => {
+    const workspace = workspaceWithGit();
+    const mounted = await mount({}, { workspace });
+    try {
+      await mounted.view.user.keyboard("@src/");
+      await until(mounted, "@src/main.ts");
+      expect(mounted.view.frame()).not.toContain("debug.log");
+      await mounted.view.user.keyboard("ma");
+      await until(mounted, "@src/main.ts");
+      expect(mounted.view.frame()).not.toContain("@src/model.ts");
+      await mounted.view.user.keyboard("{Enter}");
+      expect(mounted.view.frame()).toContain("@src/main.ts");
+      expect(mounted.view.frame()).not.toContain("@src/model.ts");
+      expect(mounted.sent).toEqual([]);
+    } finally {
+      await mounted.view.unmount();
+      rmSync(workspace, { recursive: true });
+    }
+  });
+
+  it("a folder can be entered and its files chosen", async () => {
+    const workspace = workspaceWithGit();
+    const mounted = await mount({}, { workspace });
+    try {
+      await mounted.view.user.keyboard("@doc");
+      await until(mounted, "@docs/");
+      await mounted.view.user.keyboard("{Enter}");
+      await until(mounted, "@docs/readme.md");
+      await mounted.view.user.keyboard("{Enter}");
+      await mounted.view.user.keyboard("{Enter}");
+      expect(mounted.sent).toEqual(["@docs/readme.md"]);
+    } finally {
+      await mounted.view.unmount();
+      rmSync(workspace, { recursive: true });
+    }
+  });
+
+  it("$ lists skills with their descriptions and Enter inserts the choice", async () => {
+    const mounted = await mount({}, { sources: fakeSources(async () => listed).sources });
+    try {
+      await mounted.view.user.keyboard("use $de");
+      await until(mounted, "Ship the release");
+      expect(mounted.view.frame()).not.toContain("Review a change");
+      await mounted.view.user.keyboard("{Enter}");
+      await mounted.view.user.keyboard("now{Enter}");
+      expect(mounted.sent).toEqual(["use $deploy now"]);
+    } finally {
+      await mounted.view.unmount();
+    }
+  });
+
+  it("!ls runs through the control and its output joins the transcript", async () => {
+    const fake = fakeSources(async () => listed);
+    const mounted = await mount({}, { sources: fake.sources });
+    try {
+      mounted.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "S" });
+      mounted.client.flush();
+      mounted.client.switchSession("s1");
+      await mounted.view.user.keyboard("!ls -a{Enter}");
+      await mounted.settle();
+      expect(fake.commands).toEqual(["ls -a"]);
+      expect(mounted.sent).toEqual([]);
+      expect(textOf(mounted.client)).toContain("!ls -a");
+      expect(textOf(mounted.client)).toContain("b.txt");
+      expect(mounted.view.frame()).not.toContain("!ls -a");
+    } finally {
+      await mounted.view.unmount();
+    }
+  });
+
+  it("a refused shell command keeps the text and says why", async () => {
+    const fake = fakeSources(async () => ({ ok: false, reason: "denied by approval mode" }));
+    const mounted = await mount({}, { sources: fake.sources });
+    try {
+      mounted.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "S" });
+      mounted.client.flush();
+      mounted.client.switchSession("s1");
+      await mounted.view.user.keyboard("!rm x{Enter}");
+      await mounted.settle();
+      expect(mounted.view.frame()).toContain("denied by approval mode");
+      expect(mounted.view.frame()).toContain("!rm x");
+      expect(textOf(mounted.client)).toBe("");
+    } finally {
+      await mounted.view.unmount();
+    }
+  });
+
+  it("a failed command shows the configured failure label", async () => {
+    const fake = fakeSources(async () => ({ ok: true, output: "boom", exitCode: 2 }));
+    const mounted = await mount(
+      { composer: { shellExitLabel: "failed ({code})" } },
+      { sources: fake.sources },
+    );
+    try {
+      mounted.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "S" });
+      mounted.client.flush();
+      mounted.client.switchSession("s1");
+      await mounted.view.user.keyboard("!false{Enter}");
+      await mounted.settle();
+      expect(textOf(mounted.client)).toContain("failed (2)");
+    } finally {
+      await mounted.view.unmount();
+    }
+  });
+
+  it("turning a prefix off stops its popover, and the shell line is sent as text", async () => {
+    const fake = fakeSources(async () => listed);
+    const mounted = await mount(
+      { composer: { fileEnabled: false, shellEnabled: false } },
+      { sources: fake.sources },
+    );
+    try {
+      await mounted.view.user.keyboard("@src");
+      await mounted.settle();
+      expect(mounted.view.frame()).not.toContain("@src/main.ts");
+      expect(fake.paths).toBe(0);
+      await mounted.view.user.keyboard("{Enter}");
+      expect(mounted.sent).toEqual(["@src"]);
+      await mounted.view.user.keyboard("!ls{Enter}");
+      expect(mounted.sent).toEqual(["@src", "!ls"]);
+      expect(fake.commands).toEqual([]);
+    } finally {
+      await mounted.view.unmount();
+    }
+  });
+
+  it("the prefix characters are settings", async () => {
+    const fake = fakeSources(async () => listed);
+    const mounted = await mount({ composer: { skillPrefix: "%" } }, { sources: fake.sources });
+    try {
+      await mounted.view.user.keyboard("$de");
+      await mounted.settle();
+      expect(mounted.view.frame()).not.toContain("Ship the release");
+      await mounted.view.user.keyboard("{Backspace}{Backspace}{Backspace}%de");
+      await until(mounted, "%deploy");
+    } finally {
+      await mounted.view.unmount();
+    }
+  });
+
+  it("a renamed command completes under its new name and keeps the old one as an alias", async () => {
+    const mounted = await mount({
+      actions: { commands: { "model.pick": { rename: "llm", title: "Pick a brain" } } },
+    });
+    try {
+      await mounted.view.user.keyboard("/ll");
+      const frame = mounted.view.frame();
+      expect(frame).toContain("/llm");
+      expect(frame).toContain("/model");
+      expect(frame).toContain("Pick a brain");
+      expect(frame).not.toContain("Choose model");
+    } finally {
+      await mounted.view.unmount();
+    }
+  });
+});

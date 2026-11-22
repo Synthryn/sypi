@@ -1,4 +1,4 @@
-import { choiceSetting, intSetting, textSetting } from "../registry.ts";
+import { boolSetting, choiceSetting, intSetting, textSetting } from "../registry.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Composer", group, label });
 
@@ -69,7 +69,7 @@ export const composerCompletionRows = intSetting({
   default: 6,
   min: 1,
   max: 20,
-  description: "Most rows the slash-command popover shows at once.",
+  description: "Most rows a completion popover shows at once.",
   ui: ui("Completion", "Popover rows"),
 });
 
@@ -77,7 +77,7 @@ export const composerCompletionMatch = choiceSetting({
   id: "composer.completionMatch",
   default: "fuzzy",
   options: ["fuzzy", "prefix"] as const,
-  description: "How typed text filters slash commands.",
+  description: "How typed text filters slash commands (/).",
   ui: ui("Completion", "Matching"),
 });
 
@@ -93,4 +93,130 @@ export const composerStopLabel = textSetting({
   default: "Stop",
   description: "Text of the send button while a run is active.",
   ui: ui("Text", "Stop label"),
+});
+
+const prefixPattern = /^\S$/u;
+const prefixExpect = "one visible character";
+
+export const composerSlashPrefix = textSetting({
+  id: "composer.slashPrefix",
+  default: "/",
+  pattern: prefixPattern,
+  expect: prefixExpect,
+  description: "Character that starts a command at the beginning of the prompt.",
+  ui: ui("Completion", "Command prefix"),
+});
+
+export const composerSlashEnabled = boolSetting({
+  id: "composer.slashEnabled",
+  default: true,
+  description: "Complete commands while typing the command prefix.",
+  ui: ui("Completion", "Command completion"),
+});
+
+export const composerSlashMaxResults = intSetting({
+  id: "composer.slashMaxResults",
+  default: 50,
+  min: 1,
+  max: 500,
+  description: "Most commands the popover collects; it shows Popover rows of them at once.",
+  ui: ui("Completion", "Command results"),
+});
+
+export const composerFilePrefix = textSetting({
+  id: "composer.filePrefix",
+  default: "@",
+  pattern: prefixPattern,
+  expect: prefixExpect,
+  description: "Character that starts a file or folder mention.",
+  ui: ui("Files", "Mention prefix"),
+});
+
+export const composerFileEnabled = boolSetting({
+  id: "composer.fileEnabled",
+  default: true,
+  description: "Complete file and folder mentions while typing the mention prefix.",
+  ui: ui("Files", "File completion"),
+});
+
+export const composerFileMaxResults = intSetting({
+  id: "composer.fileMaxResults",
+  default: 50,
+  min: 1,
+  max: 500,
+  description: "Most files and folders the mention popover collects.",
+  ui: ui("Files", "File results"),
+});
+
+export const composerFileMatch = choiceSetting({
+  id: "composer.fileMatch",
+  default: "fuzzy",
+  options: ["fuzzy", "prefix"] as const,
+  description: "How typed text filters workspace paths.",
+  ui: ui("Files", "File matching"),
+});
+
+export const composerSkillPrefix = textSetting({
+  id: "composer.skillPrefix",
+  default: "$",
+  pattern: prefixPattern,
+  expect: prefixExpect,
+  description: "Character that starts a skill mention.",
+  ui: ui("Skills", "Skill prefix"),
+});
+
+export const composerSkillEnabled = boolSetting({
+  id: "composer.skillEnabled",
+  default: true,
+  description: "Complete skill names while typing the skill prefix.",
+  ui: ui("Skills", "Skill completion"),
+});
+
+export const composerSkillMaxResults = intSetting({
+  id: "composer.skillMaxResults",
+  default: 50,
+  min: 1,
+  max: 500,
+  description: "Most skills the popover collects.",
+  ui: ui("Skills", "Skill results"),
+});
+
+export const composerSkillMatch = choiceSetting({
+  id: "composer.skillMatch",
+  default: "fuzzy",
+  options: ["fuzzy", "prefix"] as const,
+  description: "How typed text filters skill names.",
+  ui: ui("Skills", "Skill matching"),
+});
+
+export const composerSkillRoots = textSetting({
+  id: "composer.skillRoots",
+  default: ".agents/skills",
+  empty: true,
+  description:
+    "Comma-separated skill folders, each holding one folder per skill with a SKILL.md; relative paths start at the workspace.",
+  ui: ui("Skills", "Skill folders"),
+});
+
+export const composerShellPrefix = textSetting({
+  id: "composer.shellPrefix",
+  default: "!",
+  pattern: prefixPattern,
+  expect: prefixExpect,
+  description: "Character that makes the whole prompt a shell command run by you, not the model.",
+  ui: ui("Shell", "Shell prefix"),
+});
+
+export const composerShellEnabled = boolSetting({
+  id: "composer.shellEnabled",
+  default: true,
+  description: "Run a prompt that starts with the shell prefix as a shell command.",
+  ui: ui("Shell", "Shell commands"),
+});
+
+export const composerShellExitLabel = textSetting({
+  id: "composer.shellExitLabel",
+  default: "exit {code}",
+  description: "Text after the output of a shell command that failed; {code} is its exit code.",
+  ui: ui("Shell", "Failure label"),
 });

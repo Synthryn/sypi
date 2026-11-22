@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { TextArea, type DirectHandle } from "sytui";
+import { buildCatalog } from "../../actions/catalog.ts";
+import type { ActionResult } from "../../actions/registry.ts";
 import type { FeatureContext } from "../feature.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   collapsePaste,
-  completions,
   expandPastes,
   matchesChord,
   memoryOf,
@@ -14,6 +15,17 @@ import {
   visualRows,
   type ComposerMemory,
 } from "./model.ts";
+import {
+  findTrigger,
+  pathCandidates,
+  shellCommand,
+  skillCandidates,
+  slashCandidates,
+  type Candidate,
+  type ProviderKind,
+} from "./providers.ts";
+import { shellTranscript, skillRoots } from "./shell.ts";
+import type { ComposerSources } from "./sources.ts";
 
 /** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
 export const COMPOSER_SEND = "session.send";
@@ -22,12 +34,13 @@ export const RUN_STOP = "run.stop";
 export interface ComposerProps {
   readonly context: FeatureContext;
   readonly memory: ComposerMemory;
+  readonly sources: ComposerSources;
 }
 
 const NO_MODIFIERS = (modifiers: readonly string[]): boolean => modifiers.length === 0;
 
 /** The default of the `composer` slot: a growing multi-line input with paste chips, history and slash completion. */
-export function Composer({ context, memory }: ComposerProps): ReactElement {
+export function Composer({ context, memory, sources }: ComposerProps): ReactElement {
   const { theme, config: app, actions } = useEnvironment();
   const config = app.composer;
   const { client } = context;
@@ -59,11 +72,54 @@ export function Composer({ context, memory }: ComposerProps): ReactElement {
     Math.max(config.minRows, visualRows(draft, width)),
   );
 
-  const typedCommand = /^\/\S*$/u.test(draft) ? draft.slice(1) : undefined;
-  const matches =
-    typedCommand === undefined
+  const catalog = buildCatalog(actions.list(), app.actions);
+  const trigger = findTrigger(draft, config);
+  const workspace = useStore(context.app, (state) => state.runtime?.workspace) ?? process.cwd();
+  const [remote, setRemote] = useState<{ kind: ProviderKind; items: Candidate[] } | undefined>(
+    undefined,
+  );
+  const kind = trigger?.kind;
+  const query = trigger?.query;
+  // File and skill lists load asynchronously; typing on cancels the load in flight.
+  useEffect(() => {
+    if (kind !== "file" && kind !== "skill") {
+      setRemote(undefined);
+      return;
+    }
+    const abort = new AbortController();
+    const typed = query ?? "";
+    const load = async (): Promise<void> => {
+      let items: Candidate[] = [];
+      try {
+        items =
+          kind === "file"
+            ? pathCandidates(await sources.paths(workspace, abort.signal), typed, config)
+            : skillCandidates(
+                await sources.skills(workspace, skillRoots(config.skillRoots), abort.signal),
+                typed,
+                config,
+              );
+      } catch {
+        // A failed or cancelled listing shows no rows; a cancelled one is also dropped below.
+      }
+      if (!abort.signal.aborted) setRemote({ kind, items });
+    };
+    void load();
+    return () => abort.abort();
+  }, [kind, query, workspace, config, sources]);
+
+  const matches: readonly Candidate[] =
+    trigger === undefined
       ? []
-      : completions(actions.list(), typedCommand, config.completionMatch);
+      : trigger.kind === "slash"
+        ? slashCandidates(
+            catalog.actions.filter((action) => !action.hidden),
+            trigger.query,
+            config,
+          )
+        : remote?.kind === trigger.kind
+          ? remote.items
+          : [];
   const open = matches.length > 0 && dismissedFor !== draft;
   const selected = Math.min(picked, Math.max(0, matches.length - 1));
   const first = Math.max(0, selected - (config.completionRows - 1));
@@ -76,9 +132,34 @@ export function Composer({ context, memory }: ComposerProps): ReactElement {
 
   const accept = (): void => {
     const choice = matches[selected];
-    if (choice === undefined) return;
-    cursor.current = choice.name.length + 2;
-    setDraft(`/${choice.name} `);
+    if (choice === undefined || trigger === undefined) return;
+    const next = draft.slice(0, trigger.start) + choice.replacement;
+    cursor.current = next.length;
+    setDraft(next);
+  };
+
+  /** Shows a user shell command and its output in the transcript, as an assistant entry. */
+  const runShell = async (command: string): Promise<ActionResult> => {
+    if (sessionId === "") return { ok: false, reason: "open a session to run a shell command" };
+    const result = await sources.shell(command, workspace);
+    if (!result.ok) return result;
+    client.flush();
+    const seq = client.get().entities.sessions[sessionId]?.cursor ?? 0;
+    const id = crypto.randomUUID();
+    client.push(
+      { type: "message.started", sessionId, seq: seq + 1, messageId: id, role: "assistant" },
+      {
+        type: "block.delta",
+        sessionId,
+        seq: seq + 2,
+        messageId: id,
+        blockId: `${id}-text`,
+        text: shellTranscript(config.shellPrefix + command, result, config.shellExitLabel),
+      },
+    );
+    // Applied now: the runtime adapter continues from the session cursor.
+    client.flush();
+    return { ok: true };
   };
 
   const submit = async (): Promise<void> => {
@@ -88,14 +169,16 @@ export function Composer({ context, memory }: ComposerProps): ReactElement {
       await actions.run(COMPOSER_SEND);
       return;
     }
-    const slash = parseSlash(text);
-    const command =
-      slash === undefined ? undefined : actions.list().find((a) => a.slash?.includes(slash.name));
+    const shell = shellCommand(text, config);
+    const slash = config.slashEnabled ? parseSlash(text, config.slashPrefix) : undefined;
+    const command = slash === undefined ? undefined : catalog.bySlash(slash.name);
     try {
       const result =
-        command === undefined
-          ? await actions.run(COMPOSER_SEND, text)
-          : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
+        shell !== undefined
+          ? await runShell(shell)
+          : command === undefined
+            ? await actions.run(COMPOSER_SEND, text)
+            : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
       if (!result.ok) {
         setNotice(result.reason);
         return;
@@ -162,7 +245,7 @@ export function Composer({ context, memory }: ComposerProps): ReactElement {
         setDismissedFor(draft);
         return;
       }
-      const exact = matches[selected]?.name === typedCommand;
+      const exact = matches[selected]?.exact === true;
       if (event.key === "Tab" || (event.key === "Enter" && !exact)) {
         consume();
         accept();
@@ -212,16 +295,16 @@ export function Composer({ context, memory }: ComposerProps): ReactElement {
         >
           {matches.slice(first, first + config.completionRows).map((item, offset) => (
             <div
-              key={item.actionId}
+              key={item.key}
               className={`flex flex-row ${gap} px-2 ${
                 first + offset === selected ? "bg-accent text-on-accent" : "text-ink"
               }`}
             >
-              <span>/{item.name}</span>
+              <span>{item.label}</span>
               {item.aliases.length > 0 ? (
-                <span className="opacity-70">{item.aliases.map((a) => `/${a}`).join(" ")}</span>
+                <span className="opacity-70">{item.aliases.join(" ")}</span>
               ) : null}
-              <span className="opacity-70">{item.title}</span>
+              <span className="opacity-70">{item.detail}</span>
             </div>
           ))}
         </div>
