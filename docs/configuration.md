@@ -1,0 +1,131 @@
+# Configuration
+
+Every user-facing choice in SyPi is a setting with a type, a default, a description, the layers
+that may set it and a flag saying whether a change applies live. Nothing else in the client holds
+a literal default. The settings page (Ctrl+, or `/settings`) lists all of them with their
+description, built-in default and where the current value comes from.
+
+## Files and layers
+
+Settings are TOML files. A key `group.name` is the key `name` in the table `[group]`:
+
+```toml
+# ~/.sypi/config/config.toml
+[theme]
+id = "paper"
+
+[layout]
+density = "compact"
+
+[statusline]
+left = "profile,workspace,model"
+```
+
+Five layers combine, lowest precedence first:
+
+| Layer    | Where                                     | Notes                                         |
+| -------- | ----------------------------------------- | --------------------------------------------- |
+| defaults | built into the client                     | Every setting has one                         |
+| global   | `<home>/config/*.toml`                    | `<home>` is `~/.sypi` or `SYPI_HOME`          |
+| project  | `<workspace>/.sypi/*.toml`                | Travels with the repository                   |
+| profile  | `<home>/config/profiles/<profile>/*.toml` | The profile named by `profiles.active`        |
+| live     | memory only                               | Set while the client runs; gone when it exits |
+
+- Inside a layer every `*.toml` file is read in file-name order, and the file `settings.toml`
+  last. `settings.toml` is the file the settings page writes (its first line says so); edits you
+  make to it by hand are kept.
+- `--config <file.toml>` replaces the whole global layer with that one file.
+- A setting's `scopes` limit where it may be set. `theme.directory` and `profiles.active` are
+  global or live only, `runtime.toolHeartbeatMs` is global only; a value in another layer is
+  reported and ignored.
+- An unknown key, a wrong type or an out-of-range value is rejected with the file, line and key
+  (`file:line [group.key]: message`). A layer with problems keeps contributing its last valid
+  values, so a typo never resets the interface.
+
+## Hot reload
+
+The client watches the files (and also compares size and modification time once a second, because
+file watchers miss events) and applies a change after a short debounce, without a restart. All
+changes from one reload apply together. A setting that is not live is reported as _restart
+needed_ on the settings page and keeps its old value until the client restarts:
+
+`keys.themeNext`, `keys.quit`, `keys.agents`, `keys.lazygit`, `keys.nvim`, `keys.paneFullscreen`,
+`theme.directory` and `runtime.toolHeartbeatMs`.
+
+Switching the active profile (`/profile`, or `profiles.active`) swaps the profile layer live and
+never touches a run already in flight.
+
+## The settings page
+
+`settings.open` (Ctrl+, , `/settings`, or the palette entry **Settings**) opens a full-screen page
+with one tab per group of settings: Appearance, Text, Behavior, Interface, Keys, Runtime, Agents,
+Composer, Destinations, Extensions, Grants, MCP, Plugins, Profiles and Skills. Search finds a
+setting by name or description (`@settings` in the palette does the same).
+
+| Key (setting)                   | Action                                                          |
+| ------------------------------- | --------------------------------------------------------------- |
+| Up/Down, Tab                    | Choose a setting, next tab                                      |
+| Enter, Left/Right               | Edit a value, adjust a choice                                   |
+| Ctrl+S (`settingsUi.keySave`)   | Write the staged changes                                        |
+| Ctrl+R (`settingsUi.keyReset`)  | Stage the selected setting's default                            |
+| Ctrl+U (`settingsUi.keyRevert`) | Drop every staged change                                        |
+| Ctrl+L (`settingsUi.keyScope`)  | Switch the selected setting between the global and project file |
+
+Each row shows the layer and file the value comes from (`settingsUi.setIn`), whether a change is
+staged (`settingsUi.unsaved`) and whether it needs a restart. `settingsUi.descriptions` and
+`settingsUi.defaults` hide the description and the default. The page also hosts the editors for
+the theme, the key map and the status line, and the pages of plugins (slot
+`settings.section.<tab>`), grants, MCP, skills and extensions.
+
+## Setting groups
+
+The settings page is the complete, always-correct list; this is the map. Group names are the TOML
+table names. Counts of keys vary as features grow, so only the shape is listed.
+
+| Group                                                                       | What it configures                                                                        |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `theme`, `appearance`                                                       | Active theme, user theme folder, token overrides; ASCII mode, high contrast               |
+| `layout`, `gem`                                                             | Density, composition, sidebar widths and breakpoints, dock heights; the header gem        |
+| `labels`, `transcript`                                                      | Title and placeholders; bubble style, width, spacing, role labels, thinking blocks        |
+| `composer`, `history`                                                       | Prefixes, completion, paste chips, history size; paging of older messages                 |
+| `statusline`                                                                | Segment order, truncation priority, separators, labels (see [status line](statusline.md)) |
+| `keys`, `actions`                                                           | Global chords; `actions.keymap` and `actions.commands` (see [keyboard](keyboard.md))      |
+| `tools`, `diff`, `edits`, `search`, `har`, `images`                         | Tool cards, diffs, edit formats, search and fetch cards, HAR captures, images             |
+| `todos`, `intent`, `goal`, `queue`, `memory`, `subagents`                   | Surfaces of the work in progress                                                          |
+| `approvals`, `grants`, `redaction`, `destinations`, `originals`, `receipts` | Permissions and what is kept (see [security](security.md))                                |
+| `session`, `runtime`, `runControl`, `quit`, `switching`                     | Context usage, compaction, `/cd`, stop and continue, quitting                             |
+| `models`, `profiles`, `profileEditor`, `onboarding`, `subscription`         | Model picker and sign-in, profiles, first run, paused subscriptions                       |
+| `notifications`, `environment`, `copy`, `panes`                             | Alerts, host detection labels, copy buttons and copy on select, lazygit and Neovim panes  |
+| `extensions`, `extensionOps`, `mcp`, `mcpContext`, `skills`, `pluginViews`  | Packages, MCP, skills (see [extensions](extensions.md))                                   |
+| `palette`, `library`, `prompts`, `usage`, `settingsUi`                      | Palette, session library, prompt templates, usage view, this page                         |
+
+Most groups also hold the text the surface shows: titles, button labels, notices. Texts that take
+values name them in braces, for example `session.contextLabel = "ctx {percent}%"`.
+
+## Profiles
+
+A _profile_ in the runtime is a named set of model bindings, permissions and package selections
+(`/profile` switches, the profile editor edits them). A session runs under the profile it was
+started with, and resuming a session selects its stored profile. The settings layer of the
+active profile is `<home>/config/profiles/<profile>/*.toml`; `profiles.active` names it
+(empty means none). A profile can follow a parent's setting live, freeze a copy of it, or detach
+(`profiles.follow`, `profiles.freeze`, `profiles.detach`).
+
+## Examples
+
+```toml
+[appearance]
+ascii = true            # plain ASCII glyphs for terminals without symbol fonts
+
+[transcript]
+style = "flat"          # chat, flat or compact
+codeLineNumbers = true
+
+[composer]
+shellPrefix = "!"
+historySize = 200
+
+[session]
+autoCompact = true
+compactThreshold = 70   # percent of the context window
+```

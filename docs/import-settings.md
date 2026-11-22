@@ -27,17 +27,15 @@ Paths were checked against the linked public documentation on 2026-10-29.
 `~` means the selected local home; project paths are relative to the current
 project root. Environment overrides and named external profiles are not scanned.
 
-| Product     | Home                                                             | Project                                                | Documentation                                                                                                                                                                                                |
-| ----------- | ---------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude Code | `~/.claude/settings.json`, `~/.claude.json`                      | `.claude/settings.json`, `.claude/settings.local.json` | [Settings locations and account-state file](https://code.claude.com/docs/en/settings)                                                                                                                        |
-| Codex       | `~/.codex/config.toml`                                           | `.codex/config.toml`                                   | [Configuration basics](https://developers.openai.com/codex/config-basic/)                                                                                                                                    |
-| Pi          | `~/.pi/agent/settings.json`                                      | `.pi/settings.json`                                    | [Configuration](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/configuration.md), [settings](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/settings.md) |
-| Oh-My-Pi    | `~/.omp/agent/config.yml`, `config.yaml`, legacy `settings.json` | `.omp/config.yml`, `.omp/settings.json`                | [Settings paths and legacy behavior](https://github.com/can1357/oh-my-pi/blob/main/docs/settings.md)                                                                                                         |
-| OpenCode    | `~/.config/opencode/opencode.json`                               | `opencode.json`, `opencode.jsonc`, `.opencode`         | [Configuration locations and formats](https://opencode.ai/docs/config/)                                                                                                                                      |
+| Product     | Home                                        | Project                                                | Documentation                                                                         |
+| ----------- | ------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Claude Code | `~/.claude/settings.json`, `~/.claude.json` | `.claude/settings.json`, `.claude/settings.local.json` | [Settings locations and account-state file](https://code.claude.com/docs/en/settings) |
+| Codex       | `~/.codex/config.toml`                      | `.codex/config.toml`                                   | [Configuration basics](https://developers.openai.com/codex/config-basic/)             |
+| OpenCode    | `~/.config/opencode/opencode.json`          | `opencode.json`, `opencode.jsonc`, `.opencode`         | [Configuration locations and formats](https://opencode.ai/docs/config/)               |
 
 Resource directories are reported without recursively scanning their contents.
-For Pi, discovery targets the documented settings files inside its directories,
-not the entire agent directory (which also contains credentials and sessions).
+Resource directories report only the documented settings files inside them, not the whole
+agent directory (which also contains credentials and sessions).
 The `.opencode` resource directory is unsupported as a settings document.
 Old SyPi discovery requires an owner-pinned legacy revision and location/format
 inventory; none is available, so no legacy paths or translations are invented.

@@ -1,0 +1,83 @@
+# Providers and sign-in
+
+`/model` picks the model, `/login` (or onboarding) signs in to a provider. Credentials live in the
+runtime's private `state/` directory, never in a settings file. A profile binds an account and a
+model; a session runs under its profile.
+
+## Ways to sign in
+
+| Method        | What happens                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| API key       | Paste a key, or have it read from the provider's environment variable                       |
+| Subscription  | Browser OAuth for a plan: Anthropic (`anthropic`), OpenAI Codex (`openai-codex`)            |
+| Device code   | A code and a URL to approve elsewhere: GitHub Copilot, GitHub Copilot Enterprise, Kimi Code |
+| Browser login | Gemini CLI, Antigravity, Z.AI, GitLab Duo, Devin, Cursor                                    |
+| Cloud         | Cloud credentials of the machine: Google Vertex AI, Amazon Bedrock                          |
+| None          | Local servers that need no key: Ollama, LM Studio (vLLM and LiteLLM take one optionally)    |
+
+## The catalogue
+
+The runtime registry (`packages/runtime/src/providers/registry.ts`) defines these providers; the
+id is the credential provider id.
+
+**OpenAI Responses family:** `responses` OpenAI API, `xai-responses` xAI, `azure-responses` Azure
+OpenAI, `meta-responses` Meta Model API, `sakana` Sakana AI, `gitlab-duo-openai` GitLab Duo
+(OpenAI).
+
+**Anthropic Messages family:** `messages` Anthropic API, `minimax-anthropic` MiniMax,
+`minimax-code` / `minimax-code-cn` MiniMax Token Plan, `zai-anthropic` Z.AI Coding Plan,
+`vercel-ai-gateway` Vercel AI Gateway, `cloudflare-ai-gateway` Cloudflare AI Gateway, `gitlab-duo`
+GitLab Duo (Claude).
+
+**Google family:** `generate-content` Google Gemini API, `google-vertex` Vertex AI,
+`google-gemini-cli` Gemini CLI (Code Assist), `google-antigravity` Antigravity (Google's terms do
+not allow third-party sign-in to it and accounts have been suspended for it; the registry says to
+use a Gemini API key or Vertex AI instead).
+
+**Chat Completions family (38 providers):** `xai` xAI, `deepseek` DeepSeek, `groq` Groq,
+`cerebras` Cerebras, `fireworks` Fireworks, `together` Together AI, `mistral` Mistral, `nvidia`
+NVIDIA, `novita` Novita, `moonshot` Moonshot (Kimi), `siliconflow` and `siliconflow-cn`
+SiliconFlow, `venice` Venice, `baseten` Baseten, `huggingface` Hugging Face Inference,
+`minimax` MiniMax, `qianfan` Baidu Qianfan, `aimlapi` AIML API, `nanogpt` NanoGPT, `coreweave`
+CoreWeave Serverless Inference, `aiand` ai&, `wafer-serverless` Wafer Serverless, `ollama` Ollama,
+`ollama-cloud` Ollama Cloud, `lm-studio` LM Studio, `vllm` vLLM, `kilo` Kilo Gateway,
+`opencode-zen` OpenCode Zen, `opencode-go` OpenCode Go, `litellm` LiteLLM proxy,
+`github-copilot` GitHub Copilot, `github-copilot-enterprise` GitHub Copilot Enterprise,
+`kimi-code` Kimi Code, `devin` Devin, `cursor` Cursor, `qwen-portal` Qwen Portal,
+`alibaba-coding-plan` and `alibaba-coding-plan-cn` Alibaba Coding Plan.
+
+**Other native services:** `bedrock-converse` Amazon Bedrock, `openai`, `deepinfra`, `openrouter`
+OpenRouter, `gmi-cloud` GMI Cloud, `stepfun`.
+
+Each descriptor carries its endpoint, models (with context window, tool support, vision, reasoning
+efforts and pricing where the provider says), the environment variables a key can come from and
+a status; all registered Chat Completions, Responses, Messages and Google descriptors are
+`offline-tested`, that is tested against recorded protocol, not against the live service. See
+[provider coverage](provider-coverage.md) for what that does and does not claim.
+
+## Subscriptions pause and resume
+
+A subscription account (Anthropic, OpenAI Codex) has usage windows. When a window is used up the
+runtime does not fail the run: it pauses the waiting requests and resumes by itself after the
+window's reset time plus a random delay of up to `subscription.resumeJitterSeconds` (15 s). The
+client mirrors the wait:
+
+- the status line `subscription` segment shows `paused {window} · {countdown}`
+  (`subscription.segment`), then `resuming…` once the reset time passed;
+- a banner above the composer says `{provider} {window} limit reached. Resuming in {countdown}.`
+  (`subscription.bannerText`, `subscription.banner`);
+- `/resume-subscription` resumes now and `/cancel-subscription` cancels the waiting requests.
+
+`subscription.countdownFormat` is `compact` (`1h 05m`), `clock` (`01:05:00`) or `long`
+(`1 hour 5 minutes`). When a rate limit states neither a reset time nor a Retry-After, the runtime
+pauses for each step of `subscription.unstatedBackoffSeconds` (default `[30, 120, 600]`, the last
+step repeating until a request succeeds; an empty list never pauses on such a reply). A
+notification fires on pause and resume (`notifications.onSubscription`).
+
+## Models, effort and fallbacks
+
+The model picker lists the models of the signed-in accounts and shows the controls a model supports
+(effort, thinking); values it does not support are refused. Edit formats for the file tool follow
+the model family (`whole`, `patch`, `hashline` or `replace`); override them per profile or model
+with `edits.profileFormats` and `edits.modelFormats`. For models a subagent role falls back to
+when its own errors or is rate limited, see [agents and work](agents.md#subagents-and-fallback-chains).

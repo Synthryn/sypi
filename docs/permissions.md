@@ -278,18 +278,19 @@ unchanged startup configuration cannot resurrect a revoked/migrated source.
 Changing a legacy source's definition requires a new source id, not reuse of its
 old tombstone. This is managed enforcement, not an OS sandbox.
 
-## TUI permissions
+## Client permissions
 
-File and command approvals display the original profile/workspace and runtime-issued
-future selectors. Deny and Allow Once affect only the displayed operation. Remembered
-workspace consent uses the selected selector; all-workspaces consent is offered only
-for an exact runtime-issued selector and requires a separate high-risk confirmation.
-Command granularity defaults to exact argv/cwd/environment; runtime-offered positional
-patterns and program-in-folder show their broader risk before selection. Disabled
+File and command approvals appear in the approvals dock above the composer (slot `approval`)
+with the original profile/workspace and runtime-issued future selectors. Deny and Allow Once
+affect only the displayed operation; Allow for this session grants a session-scoped command
+grant. Remembered workspace consent uses the selected selector; all-workspaces consent is
+offered only for an exact runtime-issued selector and requires a separate high-risk
+confirmation. Command granularity defaults to exact argv/cwd/environment; runtime-offered
+positional patterns and program-in-folder show their broader risk before selection. Disabled
 persistent choices explain the runtime restriction. Retained controls cannot decide a
 replacement request.
 
-Open Profile Settings → Permissions → Grants to inspect selector, scope, status,
+Open Settings → Grants (or the **Permissions** palette entry) to inspect selector, scope, status,
 revision, consent receipt identity and risk. Revoke compares the displayed grant
 id/revision and authority epoch. Changes apply immediately, not when saving a profile
 draft, and inspecting an inactive profile never switches admitted work's owner.

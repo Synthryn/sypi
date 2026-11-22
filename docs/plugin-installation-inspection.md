@@ -30,12 +30,11 @@ grants: effects routed through SyPi remain subject to its permission enforcement
 
 ## Inspection surface
 
-`apps/tui/src/plugins/impact.tsx` supplies a private, caller-composed SyTUI inspection
-view; it is not wired to a managed installation command. The trusted caller supplies
-the metadata reader and changes the selection revision when selected metadata changes.
-Refresh reads only after a native keyboard/pointer action. Replaced selections,
-disconnect, Close, and disposal fence stale responses and old refresh actions.
-Arrow and page keys, plus wheel scrolling, expose the complete dependency disclosure.
+The impact inspection is data the runtime computes from a package's manifest; no client view
+is wired to it as a stand-alone installation command. The extension manager's review shows
+the origin, digest and permission declaration of the package before installation, and any
+surface built on this inspection must change its selection revision when the selected
+metadata changes, read only after an explicit user action and fence stale responses.
 
 The view distinguishes user commands from model tools and shows owners, dependencies,
 hooks, process entry declarations, runtimes, requested permissions, prompts and model-call

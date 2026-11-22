@@ -167,8 +167,8 @@ route, `client.contributions.snapshot` advertises attachment-local
 `richKinds: ["table"]`; omitted/empty means portable only. The service removes
 rich data from both registration records and deliveries for unsupported
 attachments, including subscription replacements. `createPluginClient` accepts
-the supported kinds as its third argument (default `[]`); the TUI advertises
-`["table"]`. Capability declarations never grant execution authority.
+the supported kinds as its third argument (default `[]`); the SyPi client passes none, so
+it draws portable views only. Capability declarations never grant execution authority.
 
 ## Model-facing tools
 

@@ -1,0 +1,90 @@
+# Terminal and environment
+
+## Environment detection
+
+SyTUI inspects the terminal and the process environment once and the client reads it: whether the
+session runs over SSH or mosh, which multiplexer (tmux, zellij, herdr...) holds it, and which route
+graphics can take (direct, over SSH, over mosh, through a multiplexer). The result is used in three
+places:
+
+- the **host** status segment lists the facts: `ssh <host>`, `mosh`, then the multiplexer, joined
+  with `statusline.hostJoin`. `environment.sshLabel` (`ssh {host}`) rewords the SSH part, and the
+  segment is empty on a plain local terminal;
+- notifications choose a channel that can reach you (below);
+- images and the header gem are drawn as pictures only where the terminal can show them, and fall
+  back to cells and placeholder cards elsewhere.
+
+`appearance.ascii` and `appearance.highContrast` (see [themes](themes.md#accessibility-modes)) are
+the manual overrides for terminals and fonts without symbols or with poor contrast.
+
+## Notifications
+
+SyPi tells you when something needs you even if the terminal is in the background. Events
+(`notifications.onRunFinished`, `onApproval`, `onSubscription`, `onError`; the master switch is
+`notifications.enabled`) go out through any of three channels:
+
+| Channel (setting)                | How                                                                                                                                                                                                                                                               |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| terminal (`channelTerminal`, on) | OSC 9, 99 or 777, whichever the terminal reads; works over SSH and tmux                                                                                                                                                                                           |
+| native (`channelNative`, on)     | The operating system (`osascript`, `notify-send`); used only when running locally                                                                                                                                                                                 |
+| ntfy (`channelNtfy`, off)        | A push message to the topic in `notifications.ntfyUrl`; the access token is read from the environment variable named by `notifications.ntfyTokenEnv` (`SYPI_NTFY_TOKEN`) and never stored in settings; `ntfyPriority` is `min`, `low`, `default`, `high` or `max` |
+
+Runs shorter than `notifications.minRunSeconds` (10) do not notify when they finish. With
+`notifications.quietEnabled` on, every notification is held between `quietFrom` (`22:00`) and
+`quietTo` (`07:00`, local time; an end earlier than the start means overnight). The title and body
+of each event are templates (`notifications.textRunFinishedTitle`, `textRunFinishedBody`, ...).
+
+## Panes
+
+A pane runs a program on a terminal surface beside the conversation, in the session's workspace.
+
+| Key    | Action                                                                                                                             |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Alt+G  | `panes.lazygit.open`: lazygit                                                                                                      |
+| Alt+V  | `panes.nvim.open`: Neovim on the latest file the agent read, edited or wrote (the **open** button on an edit card passes its file) |
+| Alt+F  | `panes.fullscreen`: the pane covers the conversation, or goes back                                                                 |
+| Ctrl+\ | `pane.escape`: give the keyboard back to the composer                                                                              |
+
+Opening the same pane again focuses it. Closing a pane, switching session, `/cd` or quitting ends
+the program's whole process group. A missing executable shows `panes.unavailable` with an install
+hint (`panes.lazygitInstallHint`, `panes.nvimInstallHint`); a program that ended shows
+`panes.exited` with its exit code.
+
+Settings: `panes.placement` (`right` or `bottom`), `rightColumns` (90), `bottomRows` (20),
+`minMainColumns` (40) and `minMainRows` (14) (the pane gives way to keep the conversation that
+size), `fullscreen` (open full screen), the commands, arguments and working directories
+(`lazygitCommand`, `lazygitArgs`, `lazygitCwd`, `nvimCommand`, `nvimArgs`, `nvimCwd`), titles and
+button labels. A pane is a slot (`pane.<id>`), so a package can add another.
+
+## Images over SSH
+
+SyPi runs where the runtime runs, so on an SSH session paths mean paths on the remote machine. A
+file dragged from your own computer into the terminal arrives as a path that does not exist there;
+SyPi says so (`images.remoteMissing`, with `{path}` and `{host}`) and does not attach it. Attach
+an image that is on the remote machine, or copy the file there first.
+
+Inline drawing needs a graphics route through the connection. Where there is none, or for formats
+the terminal route cannot draw (only PNG and JPEG are; `images.whyFormat`), the tool card shows a
+placeholder with the reason (`images.undrawable`) and an **open** button. Size of a drawn image is
+bounded by `images.maxColumns` (48) and `images.maxRows` (16); `images.cellRatio` (2) says how
+many times taller than wide a cell is. `images.enabled` off always shows the placeholder.
+
+## Copy on select
+
+`environment.copyOnSelect` is `auto`, `on` or `off`. When a mouse selection ends it is copied to
+the clipboard with OSC 52, wrapped for tmux and SSH where needed. `auto` leaves the copy to hosts
+that do it themselves (tmux, rex, herdr). Changing it remounts the client. Messages also carry copy
+buttons for each fenced code block and each hunk of an edit (`copy.code`, `copy.hunk`; empty leaves
+them out), and search results can copy (`search.copyLabel`).
+
+## Long sessions
+
+The transcript is a virtualised feed: only the rows near the viewport are drawn, so a long
+conversation costs what the screen shows. Older saved messages load as you scroll up in pages of
+`history.pageSize` (8, the most the runtime allows); at most `history.maxPages` (4) pages stay in
+memory, further ones are dropped and reloaded when you return, and a gap line (`history.gap`) marks
+where. A page loads when you are `history.trigger` messages (1) from the edge. `/older` loads one
+on demand; End or `transcript.jumpTail` returns to the live end, and scrolling away from it stops
+the feed following new output. The session library (`/sessions`) opens stored sessions and searches
+the saved messages of all of them. Frame-time budgets for these paths run with
+`pnpm --filter sypi-next run test:perf`.

@@ -328,22 +328,21 @@ Registrations are isolated by host instance, including separate profiles. Comman
 hooks and portable views must fit their reviewed manifest declarations before handler
 installation. Other families without a manifest-bound check are refused.
 
-## TUI management
+## Client management
 
-Full navigation and Minimal's menu offer **Plugins**. The native page lists the
-runtime's active, disabled, failed or removal-incomplete state and remaining
-resources separately from effective enablement. Details include origin, artifact
-digest, generation, permission declaration and the project/global/inherit source.
-Full user access and unsigned-package warnings remain visible during review.
+**Extensions** (the `extensions.open` palette entry, also on the settings page) is the
+client's extension manager. It lists installed extensions with their state and permission
+declaration, and the catalog's extensions that are not installed yet (`extensions.showCatalog`).
+A package is chosen from the catalog (**Details**) or by the path of a local extension folder
+(**Review**); the runtime inspects its declarations without running package code. The review
+shows origin, digest, permission declaration and the unsigned-package warning; read it and
+choose **Install** explicitly. Editing the path discards the review. **Update** uses the same
+review and does not change the active generation during review.
 
-Enter a local `.tgz` path and choose **Review local .tgz / update**. The client
-hashes the selected archive; the runtime inspects its declarations without running
-package code. Read the impact disclosure and choose **Approve reviewed
-installation** explicitly. Editing the path discards the review. Updates use the
-same review/approval flow and do not change the active generation during review.
+`extensions.enableScope` (`project`, `global` or `profile`) decides where Enable and Disable
+apply. The labels of every control are `extensions.*` settings.
 
-Choose **Edit scope** before Enable, Disable or Clear override / inherit. Project
-overrides still take precedence over global settings. Removal offers drain or
+Project overrides still take precedence over global settings. Removal offers drain or
 cancel plus **Remove (keep data)** and **Remove and delete package data**.
 Both require a second confirmation. The delete choice lists the package's state
 namespaces by profile and warns about unattributed legacy data before confirmation.

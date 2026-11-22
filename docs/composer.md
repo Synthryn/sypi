@@ -1,0 +1,80 @@
+# The composer
+
+The composer is the message box above the status line. It grows with its text (`composer.minRows`
+3 to `composer.maxRows` 8 rows, then scrolls) and has the cursor when SyPi starts
+(`composer.autoFocus`).
+
+| Key                                            | Does                                                                                        |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Enter                                          | Send. The button reads `composer.sendLabel`, and `composer.stopLabel` while a run is active |
+| Shift+Enter, `composer.newlineKey` (Alt+Enter) | New line                                                                                    |
+| Up / Down                                      | Recall sent prompts of this session (`composer.historySize`, 0 turns it off)                |
+| Esc                                            | Stop the running task                                                                       |
+
+Each session keeps its own draft, and a long paste never sends itself.
+
+## Prefixes
+
+Each prefix is a character you can change or switch off (`composer.slashPrefix`,
+`filePrefix`, `skillPrefix`, `shellPrefix`, and `slashEnabled`, `fileEnabled`, `skillEnabled`,
+`shellEnabled`). Completion matches fuzzily or by prefix (`completionMatch`, `fileMatch`,
+`skillMatch`), shows `composer.completionRows` rows at once and collects at most
+`slashMaxResults`, `fileMaxResults` and `skillMaxResults` entries.
+
+### `/` commands
+
+At the start of a prompt, `/` lists the [commands](actions.md); an unknown slash message is held
+while MCP prompt mappings load rather than reaching the model (`mcpContext.hold`).
+
+### `@` files and folders
+
+`@path` mentions a file or folder of the workspace; the popover completes it. A mention takes an
+optional line range, `@src/app.ts:4-9`, and a path with spaces is quoted, `@"my file.ts":3-9`.
+Only words that name a real file count; anything else starting with `@` stays plain text. A prompt
+takes at most 16 files.
+
+An `@path` to an image attaches the image when the prompt is sent (`images.attachMentions`); an
+`@path` to a `.har` file attaches a HAR capture.
+
+### `$` skills
+
+`$` completes the names of the skills found under `composer.skillRoots` (comma-separated folders,
+each holding one folder per skill with a `SKILL.md`; relative paths start at the workspace; default
+`.agents/skills`). Which skills a session may use is chosen per profile on the **Skills** page of
+the settings, not per prompt.
+
+### `!` shell
+
+A prompt that starts with `!` runs the rest as a shell command _you_ run, not the model, in the
+session's workspace; the output streams into the transcript. The runtime applies the same grants
+and approvals as for the agent's commands. By default the output is shared with the model on the
+next prompt (`composer.shellAddToContext`); double the prefix (`!!`) to keep one command's output
+to yourself.
+
+## Pasting and dropping
+
+A paste of at least `composer.pasteLines` lines (10) or `composer.pasteChars` characters (2000)
+collapses into a chip shown as `composer.pasteLabel` (`[pasted {lines} lines]`) and is sent in
+full. Slash-looking lines inside a paste never run as commands.
+
+A pasted or dropped path to an image attaches the image instead of inserting the path
+(`images.attachOnPaste`); a `.har` path attaches a capture (`har.attachOnPaste`). Chips can be removed
+with their button (`images.chipRemove`, `har.chipRemove`).
+
+## Images
+
+A prompt takes up to `images.maxPerPrompt` images (4) and `har.maxPerPrompt` HAR files (4). An
+image file larger than `images.maxBytes` (600 000 bytes) is refused; all images of a prompt travel
+in one message of about 1 MiB, so the runtime refuses more than 675 000 bytes in total. File
+extensions that count as images are `images.extensions` (`png jpg jpeg gif webp`). A model that
+does not read images refuses them with a message naming `/model`; when the provider does not say,
+`images.unknownVision` decides (`send` or `refuse`). Images in tool results draw inline where the
+terminal has graphics and as a placeholder card elsewhere. Over SSH, see
+[the environment](environment.md#images-over-ssh).
+
+## Queue
+
+A message sent while a run is going waits above the composer (`queue.enabled`). The queue shows
+each message's state (queued, running, suspended, paused), can be paused and resumed
+(`/continue-queue`), lets you remove a message, and below `queue.collapseBelowColumns` (60) shows only its count until
+expanded. Shift+Esc stops the task and continues with the queue.

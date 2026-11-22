@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### The new client is the only client
+
+- `apps/sypi` is now SyPi's one interface, a web-like terminal client on the single `sytui`
+  package: chat bubbles with rendered Markdown, a virtualised transcript with paged saved history,
+  tool cards with diffs, HAR and web cards, inline images, phased todos, a goal card, a queue, a
+  command palette (`@commands`, `@sessions`, `@settings`, `@profiles`, `@messages`), a
+  full-screen settings page with theme, key map and status line editors, and lazygit and Neovim
+  panes. The previous client (`apps/tui`) and the `--next` launch flag are removed; `sypi`,
+  `bin/sypi` and `node scripts/start.mjs` start the new client.
+- Customization is the product: every label, glyph, size, colour, threshold, timing, status
+  segment and key is a setting in TOML layers (defaults, global `<home>/config/*.toml`, project
+  `.sypi/*.toml`, profile, live) that hot-reload, and every surface is a slot a package can add
+  to, replace, hide or move. Seven built-in themes (Synthryn Dark by default, Synthryn Paper,
+  Midnight, Monochrome, Forest, Ember, Slate), user themes in `<home>/themes`, token overrides,
+  ASCII and high-contrast modes, command renames, aliases and hiding, key rebinding.
+- One home for everything: `~/.sypi` or `SYPI_HOME`, with an explicit one-time copy of the old
+  XDG state (`--migrate-state`).
+- Providers: 38 Chat Completions descriptors plus the Responses, Messages and Google families and
+  gateways, API-key, subscription OAuth, device-code and browser sign-in, and subscriptions that
+  pause when a usage window is used up and resume by themselves.
+- Subagent tray and live child view with per-role fallback chains, notifications over the
+  terminal, the operating system or ntfy, copy on select, environment detection (SSH, mosh,
+  multiplexers), redaction in three places, approvals with session and lasting grants, and a
+  grants page.
+- Documentation is rewritten around this client: `README.md` and `docs/` (configuration, themes,
+  keyboard, commands, composer, status line, slots, providers, agents, environment, extensions,
+  security).
+
 ### Plugin views, MCP context and extension manager (sypi-next)
 
 - Packages' forms, choices, tables and notices draw natively in slot `plugin.views` inside a frame the
@@ -54,7 +82,7 @@
   `package-lock.json` is gone. Setup, build, CI and the docs use `pnpm run ...`.
 - `pnpm run setup` accepts a second SyTUI bundle: the single `sytui` package from source
   revision `36ffca6e5d8d772bdfca3be8cd1cd40efe255b9f`, cached under `.cache/sytui/<commit>/`.
-- `apps/sypi` (`sypi-next`, `pnpm run start:next`) is the new SyTUI client: Full shell with
+- `apps/sypi` (`sypi-next`) is the new SyTUI client: Full shell with
   gem header, seven design-system themes (extendable, loadable from a directory, switchable
   at run time) and configuration for theme, density, gem and labels.
 - Session commands in `sypi-next`: `/cd` (`/move`) moves the session to another directory after

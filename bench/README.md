@@ -267,7 +267,7 @@ archive instead. Approved seven-day retention/pins/override behavior is unchange
 
 ### Baseline comparison, evidence and remaining boundaries
 
-The existing [presentation notes](../README.md#choose-the-terminal-presentation)
+The retired client's presentation notes
 record ten interleaved Darwin arm64 pairs: Full readiness median
 1011.32→1074.50 ms (+6.25%) and Minimal 1000.91→1034.71 ms (+3.38%) across the
 React migration. The current 1388.997 ms spawn→test-frame result is numerically
