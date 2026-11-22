@@ -28,6 +28,7 @@ import {
   gemGlyph,
   gemRows,
   gemSeam,
+  keyAgents,
   keyLazygit,
   keyNvim,
   keyPaneFullscreen,
@@ -148,6 +149,7 @@ export interface SypiConfig {
     readonly lazygit: string;
     readonly nvim: string;
     readonly paneFullscreen: string;
+    readonly agents: string;
   };
   readonly statusline: StatuslineConfig;
   readonly appearance: AppearanceConfig;
@@ -287,6 +289,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       lazygit: get(keyLazygit),
       nvim: get(keyNvim),
       paneFullscreen: get(keyPaneFullscreen),
+      agents: get(keyAgents),
     },
     statusline: statuslineConfig(get),
     appearance: appearanceConfig(get),

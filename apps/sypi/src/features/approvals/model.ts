@@ -6,6 +6,7 @@ import { createStore, type Store } from "../../state/store.ts";
 
 export const APPROVAL_ACTIONS = {
   once: "approval.allowOnce",
+  session: "approval.allowSession",
   always: "approval.allowAlways",
   deny: "approval.deny",
 } as const satisfies Record<ApprovalChoice, string>;
@@ -32,6 +33,14 @@ export function selectApprovalQueue(state: ClientState): ApprovalQueue {
   return current === undefined ? NONE : { current, queued };
 }
 
+/** The dock's answers in button order, each with the theme colours of its button. */
+export const CHOICES = [
+  ["once", "bg-accent text-on-accent"],
+  ["session", "bg-raised text-ink"],
+  ["always", "bg-raised text-ink"],
+  ["deny", "bg-danger-soft text-ink"],
+] as const satisfies readonly (readonly [ApprovalChoice, string])[];
+
 export const sameQueue = (a: ApprovalQueue, b: ApprovalQueue): boolean =>
   a.current === b.current && a.queued === b.queued;
 
@@ -45,7 +54,7 @@ export interface Approvals {
   readonly ui: Store<ApprovalUi>;
   /** Answer `approvalId`; refused when it is no longer pending, so a stale click cannot hit another approval. */
   decide(approvalId: string, choice: ApprovalChoice): ReturnType<ActionHandler>;
-  /** The three actions: each answers the approval the dock shows now. */
+  /** One action per answer: each answers the approval the dock shows now. */
   readonly handlers: Readonly<Record<ApprovalChoice, ActionHandler>>;
 }
 
@@ -83,7 +92,12 @@ export function createApprovals(deps: {
   return {
     ui,
     decide,
-    handlers: { once: answer("once"), always: answer("always"), deny: answer("deny") },
+    handlers: {
+      once: answer("once"),
+      session: answer("session"),
+      always: answer("always"),
+      deny: answer("deny"),
+    },
   };
 }
 

@@ -65,6 +65,12 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
       keyScope: "session",
     },
     {
+      id: "approval.allowSession",
+      title: "Approval: allow for this session",
+      keys: ["alt+y"],
+      keyScope: "session",
+    },
+    {
       id: "approval.allowAlways",
       title: "Approval: always allow",
       keys: ["ctrl+g"],
@@ -108,6 +114,9 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "panes.fullscreen", title: "Pane: toggle full screen", keys: [keys.paneFullscreen] },
     { id: "panes.next", title: "Pane: next tab", palette: false },
     { id: "panes.close", title: "Pane: close", palette: false },
+    { id: "agents.open", title: "Open a subagent", keys: [keys.agents] },
+    { id: "agents.close", title: "Close the subagent view", palette: false },
+    { id: "agents.stop", title: "Stop a subagent", palette: false },
     { id: "model.pick", title: "Choose model", slash: ["model"] },
     { id: "provider.login", title: "Sign in to a provider", slash: ["login"] },
     { id: "profile.pick", title: "Choose profile", slash: ["profile"] },

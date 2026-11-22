@@ -16,6 +16,8 @@ export interface RuntimeEntry {
   readonly input?: string;
   readonly exitCode?: number;
   readonly durationMs?: number;
+  /** A compaction marker's count of records its summary replaced. */
+  readonly replaced?: number;
 }
 
 /** What one runtime attachment knows; `RuntimeClientSnapshot` and the fixture snapshot both fit. */
@@ -44,7 +46,13 @@ type Draft<E> = E extends UiEvent ? Omit<E, "sessionId" | "seq"> : never;
  * already holds, so redelivering a snapshot, reattaching or resyncing emits nothing twice: IDs come
  * from the runtime (entry and submission IDs) and `seq` continues from the session's cursor.
  */
-export function createRuntimeAdapter(client: ClientStore): { ingest(view: RuntimeView): void } {
+/** The words a runtime-supplied system line (a compaction marker) is drawn with; the user's settings own them. */
+export type SystemText = (entry: RuntimeEntry) => string;
+
+export function createRuntimeAdapter(
+  client: ClientStore,
+  options: { readonly systemText?: SystemText } = {},
+): { ingest(view: RuntimeView): void } {
   return {
     ingest(view) {
       // Queued events are not in the entities yet; the diff must see them.
@@ -125,7 +133,9 @@ export function createRuntimeAdapter(client: ClientStore): { ingest(view: Runtim
         }
         const kind = entry.kind === "reasoning" ? "thinking" : "text";
         const blockId = `${messageId}:${kind}`;
-        const delta = appended(entities.blocks[blockId]?.text ?? "", entry.content);
+        const content =
+          entry.kind === "system" ? (options.systemText?.(entry) ?? entry.content) : entry.content;
+        const delta = appended(entities.blocks[blockId]?.text ?? "", content);
         if (delta !== "") emit({ type: "block.delta", messageId, blockId, kind, text: delta });
       }
 

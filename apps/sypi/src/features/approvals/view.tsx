@@ -6,18 +6,13 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   APPROVAL_ACTIONS,
+  CHOICES,
   sameQueue,
   selectApprovalQueue,
   withCount,
   type Approvals,
 } from "./model.ts";
 import { maskForDisplay } from "../../redaction.ts";
-
-const CHOICES = [
-  ["once", "bg-accent text-on-accent"],
-  ["always", "bg-raised text-ink"],
-  ["deny", "bg-danger-soft text-danger"],
-] as const satisfies readonly (readonly [ApprovalChoice, string])[];
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
 export function ApprovalDock({
@@ -37,6 +32,7 @@ export function ApprovalDock({
   const chords = new Map(defaultCatalog(config).actions.map((action) => [action.id, action.keys]));
   const label: Record<ApprovalChoice, string> = {
     once: settings.once,
+    session: settings.session,
     always: settings.always,
     deny: settings.deny,
   };
@@ -49,6 +45,8 @@ export function ApprovalDock({
   const hidden = lines.length - shown.length;
   const failure = ui.failure?.approvalId === current.id ? ui.failure.reason : undefined;
   const sending = ui.sending === current.id;
+  // A session grant names an exact command; other requests have no such scope.
+  const choices = CHOICES.filter(([choice]) => choice !== "session" || detail?.tool === "command");
 
   return (
     <div
@@ -70,8 +68,8 @@ export function ApprovalDock({
         </span>
       ))}
       {hidden > 0 && <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>}
-      <div className={`flex flex-row items-center ${gap}`}>
-        {CHOICES.map(([choice, tone]) => {
+      <div className={`flex flex-row flex-wrap items-center ${gap}`}>
+        {choices.map(([choice, tone]) => {
           const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
           return (
             <button

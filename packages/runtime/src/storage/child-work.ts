@@ -9,6 +9,11 @@ export interface ChildAdmissionRecord {
   readonly key: string;
   readonly fingerprint: string;
   readonly snapshot: ChildWorkSnapshot;
+  /**
+   * A later attempt of an already recorded child on another model (a fallback): a fresh
+   * admission and submission of the same child, never a second child record.
+   */
+  readonly retry?: true;
 }
 export interface ChildWorkStore {
   read(parentRunId: string): Promise<readonly ChildWorkSnapshot[]>;
@@ -36,6 +41,7 @@ export function createChildSchema(database: DatabaseSync): void {
   `);
 }
 export function insertChildAdmission(database: DatabaseSync, record: ChildAdmissionRecord): void {
+  if (record.retry) return;
   const previous = database
     .prepare(
       "SELECT fingerprint FROM journal_children_v7 WHERE parent_run_id = ? AND delegation_key = ?",

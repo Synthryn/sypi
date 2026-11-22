@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChildWorkStatus } from "../../../../packages/protocol/src/child-work-contract.ts";
-import { agentsFromQueue } from "./subagents.ts";
+import type { RuntimeEntry } from "./adapter.ts";
+import { agentsFromQueue, createSubagentSource } from "./subagents.ts";
 
 const ref = (runId: string) => ({
   identity: { runtimeId: "rt", historyId: "h", sessionId: `s-${runId}` },
@@ -87,5 +88,53 @@ describe("agentsFromQueue", () => {
 
   it("falls back to the role's own model before anything served", () => {
     expect(agentsFromQueue([status("a")], [], 1)[0]?.model).toBe("main-model");
+  });
+});
+
+const said = (id: string, content: string): RuntimeEntry => ({
+  id,
+  kind: "assistant",
+  status: "completed",
+  content,
+});
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+describe("the source's own entries per child", () => {
+  it("reads a running child again on every readback so its entries stream, and a finished one once", async () => {
+    const reads: string[] = [];
+    let entries = [said("a1", "first")];
+    const source = createSubagentSource(undefined, async (id) => {
+      reads.push(id);
+      return entries;
+    });
+    source.follow([status("a", { intent: "Reading the diff" })], 1000);
+    await flush();
+    expect(source.agents.get()[0]).toMatchObject({
+      intent: "Reading the diff",
+      transcript: [{ content: "first" }],
+    });
+    entries = [said("a1", "first"), said("a2", "second")];
+    source.follow([status("a")], 2000);
+    await flush();
+    expect(source.agents.get()[0]?.transcript).toHaveLength(2);
+    const ended = status("a", { lifecycle: "terminal", outcome: "completed", resultText: "done" });
+    source.follow([ended], 3000);
+    await flush();
+    source.follow([ended], 4000);
+    await flush();
+    expect(reads).toEqual(["a", "a", "a"]);
+    expect(source.agents.get()[0]?.transcript).toHaveLength(2);
+  });
+
+  it("keeps the result text while the runtime has no entries or the read fails", async () => {
+    const source = createSubagentSource(undefined, async () => {
+      throw new Error("gone");
+    });
+    source.follow(
+      [status("a", { lifecycle: "terminal", outcome: "completed", resultText: "All clear" })],
+      1,
+    );
+    await flush();
+    expect(source.agents.get()[0]?.transcript).toMatchObject([{ content: "All clear" }]);
   });
 });

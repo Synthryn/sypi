@@ -265,6 +265,7 @@ async function fixture(
   });
   return {
     root,
+    provider,
     application,
     client,
     control,
@@ -933,6 +934,57 @@ it("a manual compaction runs before the next request with the person's instructi
     // It was one ask: the next message compacts nothing.
     await f.submit("A later message.");
     expect(f.requests).toHaveLength(4);
+  } finally {
+    await f.close();
+  }
+});
+
+it("a committed compaction leaves a marker in the transcript that a reopened runtime still shows", async () => {
+  const f = await fixture({ settings: { warningThreshold: 100 } });
+  try {
+    await f.peer.requestCompaction(f.profileId, {});
+    await f.submit("Continue after the manual compaction.");
+    const markerOf = async () =>
+      (await f.peer.openWorkspace()).runtime.transcript.filter((entry) => entry.kind === "system");
+    const [marker] = await markerOf();
+    expect(marker).toMatchObject({
+      kind: "system",
+      status: "completed",
+      content: "A concise task handoff.",
+    });
+    expect(marker?.replaced).toBeGreaterThan(0);
+    // It reads just before the message of the request that compacted, not at the end.
+    const transcript = (await f.peer.openWorkspace()).runtime.transcript;
+    const at = transcript.findIndex((entry) => entry.kind === "system");
+    expect(transcript[at + 1]).toMatchObject({
+      kind: "user",
+      content: "Continue after the manual compaction.",
+    });
+    // A later message must not add a second marker, and the readback repeating must not either.
+    await f.submit("A later message.");
+    expect(await markerOf()).toHaveLength(1);
+    // Closing the runtime and opening the saved state again still has it: the marker is durable.
+    await f.client.close();
+    await f.control.close();
+    await f.application.close();
+    const reopened = await startPrivateRuntimeApplication({
+      stateDirectory: join(f.root, "state"),
+      workspaceDirectory: join(f.root, "workspace"),
+      provider: f.provider,
+    });
+    const connection = await connectPrivateLocalService({
+      socketPath: reopened.socketPath,
+      credentialPath: reopened.credentialPaths.user,
+    });
+    try {
+      const again = (await createRemoteProfilePeer(connection).openWorkspace()).runtime.transcript;
+      expect(again.filter((entry) => entry.kind === "system")).toMatchObject([
+        { content: "A concise task handoff." },
+      ]);
+    } finally {
+      await connection.close();
+      await reopened.close();
+    }
   } finally {
     await f.close();
   }

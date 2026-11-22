@@ -2,7 +2,14 @@ import * as composer from "./domains/composer.ts";
 import { gemEnabled, gemGlyph, gemRows, gemSeam } from "./domains/gem.ts";
 import { APPEARANCE_SETTINGS } from "./domains/appearance.ts";
 import { EDITORS_SETTINGS } from "./domains/editors.ts";
-import { keyLazygit, keyNvim, keyPaneFullscreen, keyQuit, keyThemeNext } from "./domains/keys.ts";
+import {
+  keyAgents,
+  keyLazygit,
+  keyNvim,
+  keyPaneFullscreen,
+  keyQuit,
+  keyThemeNext,
+} from "./domains/keys.ts";
 import { PANES_SETTINGS } from "./domains/panes.ts";
 import {
   labelComposerPlaceholder,
@@ -110,6 +117,7 @@ export {
   gemGlyph,
   gemRows,
   gemSeam,
+  keyAgents,
   keyLazygit,
   keyNvim,
   keyPaneFullscreen,
@@ -173,6 +181,7 @@ export const SETTINGS = createRegistry([
   ...DIFF_SETTINGS,
   ...PALETTE_SETTINGS,
   ...PANES_SETTINGS,
+  keyAgents,
   keyLazygit,
   keyNvim,
   keyPaneFullscreen,

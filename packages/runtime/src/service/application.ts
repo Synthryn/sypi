@@ -234,6 +234,7 @@ import {
 import {
   openSessionViewStore,
   type SavedSessionView,
+  type SavedMarker,
   type SessionViewFailure,
   type SessionViewStore,
 } from "../storage/session-views.ts";
@@ -506,7 +507,7 @@ export interface PrivateRuntimeSnapshot {
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
   readonly transcript: readonly {
     readonly id: string;
-    readonly kind: "assistant" | "user" | "tool";
+    readonly kind: "assistant" | "user" | "tool" | "system";
     /** `running` only for a user shell command still producing output. */
     readonly status: "completed" | "failed" | "cancelled" | "unknown" | "running";
     readonly title: string;
@@ -520,6 +521,8 @@ export interface PrivateRuntimeSnapshot {
     /** A command's exit code. */
     readonly exitCode?: number;
     readonly durationMs?: number;
+    /** A compaction marker's count of records its summary replaced. */
+    readonly replaced?: number;
   }[];
   readonly providerLabel: string;
   readonly nextDestination: PrivateNextDestination;
@@ -1571,6 +1574,29 @@ function transcript(
   ].slice(-MAX_HISTORY_ENTRIES);
 }
 
+/** Compaction markers read just before the message of the request that compacted; unplaced ones end the list. */
+function withCompactionMarkers(
+  conversation: PrivateRuntimeSnapshot["transcript"],
+  markers: readonly SavedMarker[],
+): PrivateRuntimeSnapshot["transcript"] {
+  const result = [...conversation];
+  for (const marker of markers) {
+    const entry: PrivateRuntimeSnapshot["transcript"][number] = {
+      id: marker.id,
+      kind: "system",
+      status: "completed",
+      title: "compaction",
+      content: marker.summary.slice(0, MAX_HISTORY_TEXT),
+      replaced: marker.replaced,
+    };
+    const at = [`user-${marker.submissionId}`, `assistant-${marker.submissionId}`]
+      .map((id) => result.findIndex((item) => item.id === id))
+      .find((index) => index >= 0);
+    result.splice(at ?? result.length, 0, entry);
+  }
+  return result;
+}
+
 function initialSession(
   stateDirectory: string,
   profile: ProfileDefinition,
@@ -2040,6 +2066,71 @@ export async function startPrivateRuntimeApplication(
   const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
   const userShell = new UserShellLog();
   let assistantWindowGeneration = 0;
+  /** The tool calls recorded for one submission, as transcript entries. */
+  async function toolEntries(
+    scope: ConversationScope,
+  ): Promise<PrivateRuntimeSnapshot["transcript"]> {
+    const submission = await journal.readSubmission(scope);
+    const results: PrivateRuntimeSnapshot["transcript"][number][] = [];
+    for (const effect of submission?.effects ?? []) {
+      if (classifyUsageRequest(effect.effectId)) continue;
+      let content = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
+      let call: RetainedCall | undefined;
+      if (effect.outcome === "completed") {
+        const value = await createOriginalStore({
+          directory: join(stateDirectory, "originals"),
+          scope,
+          journal,
+        }).read(effect);
+        if (isRecord(value)) {
+          const shared = {
+            value,
+            effect,
+            scope,
+            profileId: scope.profileId,
+            root: realpathSync(workspaceDirectory),
+            policy: filePolicy,
+          };
+          const edit = retainedFileEditOriginal(shared);
+          const result = isRecord(value["result"]) ? value["result"] : undefined;
+          if (
+            edit &&
+            !isExpiredOriginal(value) &&
+            result &&
+            typeof edit.operation["path"] === "string" &&
+            typeof result["added"] === "number" &&
+            typeof result["removed"] === "number"
+          )
+            content = `${edit.operation["path"]} · +${result["added"]} / -${result["removed"]} · collapsed diff`;
+          call = retainedCall(commandExecution, shared);
+          if (call?.output !== undefined) content = call.output;
+        }
+      }
+      results.push({
+        id: `tool-${scope.submissionId}-${effect.effectId}`,
+        kind: "tool",
+        status:
+          effect.outcome === "completed"
+            ? "completed"
+            : effect.outcome === "cancelled"
+              ? "cancelled"
+              : effect.outcome === null
+                ? "unknown"
+                : "failed",
+        title: effect.effectId,
+        content,
+        original: { submissionId: scope.submissionId, effectId: effect.effectId },
+        ...(call === undefined
+          ? {}
+          : {
+              tool: call.tool,
+              input: JSON.stringify(call.input),
+              ...(call.exitCode === undefined ? {} : { exitCode: call.exitCode }),
+            }),
+      });
+    }
+    return results;
+  }
   async function refreshUserText(scope: ConversationScope, generation: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -2064,65 +2155,7 @@ export async function startPrivateRuntimeApplication(
       const shown = displayText(text);
       if (shown.length === 0) userText.delete(assistantDisplayKey(scope));
       else userText.set(assistantDisplayKey(scope), shown.slice(0, MAX_HISTORY_TEXT));
-      const submission = await journal.readSubmission(scope);
-      const results: PrivateRuntimeSnapshot["transcript"][number][] = [];
-      for (const effect of submission?.effects ?? []) {
-        if (classifyUsageRequest(effect.effectId)) continue;
-        let content = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
-        let call: RetainedCall | undefined;
-        if (effect.outcome === "completed") {
-          const value = await createOriginalStore({
-            directory: join(stateDirectory, "originals"),
-            scope,
-            journal,
-          }).read(effect);
-          if (isRecord(value)) {
-            const shared = {
-              value,
-              effect,
-              scope,
-              profileId: scope.profileId,
-              root: realpathSync(workspaceDirectory),
-              policy: filePolicy,
-            };
-            const edit = retainedFileEditOriginal(shared);
-            const result = isRecord(value["result"]) ? value["result"] : undefined;
-            if (
-              edit &&
-              !isExpiredOriginal(value) &&
-              result &&
-              typeof edit.operation["path"] === "string" &&
-              typeof result["added"] === "number" &&
-              typeof result["removed"] === "number"
-            )
-              content = `${edit.operation["path"]} · +${result["added"]} / -${result["removed"]} · collapsed diff`;
-            call = retainedCall(commandExecution, shared);
-            if (call?.output !== undefined) content = call.output;
-          }
-        }
-        results.push({
-          id: `tool-${scope.submissionId}-${effect.effectId}`,
-          kind: "tool",
-          status:
-            effect.outcome === "completed"
-              ? "completed"
-              : effect.outcome === "cancelled"
-                ? "cancelled"
-                : effect.outcome === null
-                  ? "unknown"
-                  : "failed",
-          title: effect.effectId,
-          content,
-          original: { submissionId: scope.submissionId, effectId: effect.effectId },
-          ...(call === undefined
-            ? {}
-            : {
-                tool: call.tool,
-                input: JSON.stringify(call.input),
-                ...(call.exitCode === undefined ? {} : { exitCode: call.exitCode }),
-              }),
-        });
-      }
+      const results = await toolEntries(scope);
       if (generation === assistantWindowGeneration)
         toolResults.set(assistantDisplayKey(scope), results);
     } catch {
@@ -2157,6 +2190,36 @@ export async function startPrivateRuntimeApplication(
     } finally {
       clearTimeout(timer);
     }
+  }
+  /**
+   * One child's own transcript, read from its session while it runs and after: each attempt's tool
+   * calls (one still open reads as running) and the assistant text recorded so far.
+   */
+  async function childEntries(
+    childRunId: string,
+  ): Promise<PrivateRuntimeSnapshot["transcript"] | undefined> {
+    const snapshot = childSnapshots.get(childRunId);
+    if (!snapshot) return undefined;
+    const open = snapshot.lifecycle !== "terminal";
+    const entries: PrivateRuntimeSnapshot["transcript"][number][] = [];
+    const found = await journal.discoverSubmissions(snapshot.child.identity, null);
+    for (const { scope } of found.submissions) {
+      const conversation = { ...scope, profileId: snapshot.child.execution.profileId };
+      for (const entry of await toolEntries(conversation))
+        entries.push(open && entry.status === "unknown" ? { ...entry, status: "running" } : entry);
+      const text = await journal.conversation.readLatestAssistantText(conversation);
+      if (text !== undefined && text.length > 0)
+        entries.push({
+          id: `assistant-${scope.submissionId}`,
+          kind: "assistant",
+          status: "completed",
+          title: "assistant",
+          content: text.slice(0, MAX_HISTORY_TEXT),
+        });
+    }
+    return entries
+      .slice(-MAX_HISTORY_ENTRIES)
+      .map((entry) => ({ ...entry, content: redactor.text("transcript", entry.content) }));
   }
   const startupRecovery = new Map<string, JournalDiscoveryBatch>();
   try {
@@ -2249,8 +2312,14 @@ export async function startPrivateRuntimeApplication(
             ).find((item) => item.scope.submissionId === submissionId)?.scope;
             return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
           });
-          const rows = userShell.entries(session.identity.sessionId, conversation.at(-1)?.id);
-          return placeUserCommands(conversation, rows).slice(-MAX_HISTORY_ENTRIES);
+          const marked = withCompactionMarkers(
+            conversation,
+            viewStore
+              .loadMarkers(session.identity)
+              .filter((marker) => marker.profileId === session.profile.id),
+          );
+          const rows = userShell.entries(session.identity.sessionId, marked.at(-1)?.id);
+          return placeUserCommands(marked, rows).slice(-MAX_HISTORY_ENTRIES);
         })(),
       ].map((entry) =>
         entry.kind === "user"
@@ -2287,6 +2356,8 @@ export async function startPrivateRuntimeApplication(
   const visibleQueue = new Map<string, JournalQueueReceipt>();
   const recentTerminal = new Map<string, JournalQueueReceipt>();
   const childSnapshots = new Map<string, ChildWorkSnapshot>();
+  /** What each running child says it is doing, by the child's session ID. */
+  const childIntents = new Map<string, string>();
   function indexQueue(receipt: JournalQueueReceipt): void {
     const key = JSON.stringify(receipt.scope);
     if (
@@ -3036,6 +3107,9 @@ export async function startPrivateRuntimeApplication(
           retirement,
           handoff: handoffs?.length ? "accepted" : result ? "available" : null,
           ...(served === undefined ? {} : { served }),
+          ...(lifecycle === "terminal" || !childIntents.has(child.identity.sessionId)
+            ? {}
+            : { intent: childIntents.get(child.identity.sessionId) ?? "" }),
           ...(result === null ? {} : { resultText: result.text.slice(0, 16384) }),
         }),
       ),
@@ -3280,6 +3354,21 @@ export async function startPrivateRuntimeApplication(
   const pendingApprovals = new Map<string, PendingApproval>();
   const pendingCommandApprovals = new Map<string, PendingCommandApproval>();
   const commandConsentActions = new Map<string, CommandAction>();
+  /** Commands the user allowed for the rest of the open session: exact action only, memory only. */
+  const sessionCommandGrants = new Set<string>();
+  const sessionCommandKey = (profileId: string, sessionId: string, action: CommandAction) =>
+    JSON.stringify([
+      profileId,
+      sessionId,
+      action.executable,
+      action.argv,
+      action.cwd,
+      digest(
+        JSON.stringify(
+          Object.entries(action.environment).toSorted(([a], [b]) => a.localeCompare(b)),
+        ),
+      ),
+    ]);
   const pendingMcpApprovals = new Map<string, McpConsentTarget | McpContextConsentTarget>();
   const pendingPluginApprovals = new Map<
     string,
@@ -3446,11 +3535,40 @@ export async function startPrivateRuntimeApplication(
         })),
     );
   options.pluginRoute?.bindConsent?.(grantService.enforcement, requestPluginConsent);
+  /** A committed compaction leaves a durable marker in the session's transcript. */
+  function recordCompaction(value: unknown): void {
+    if (
+      !isRecord(value) ||
+      value["state"] !== "committed" ||
+      typeof value["summary"] !== "string" ||
+      value["summary"] === "" ||
+      typeof value["profileId"] !== "string" ||
+      typeof value["requestId"] !== "string"
+    )
+      return;
+    const turn = [...activeTurns.values()].find(
+      (active) => active.execution.runId === value["runId"],
+    );
+    const offer = isRecord(value["offer"]) ? value["offer"] : undefined;
+    const plan = offer && isRecord(offer["plan"]) ? offer["plan"] : undefined;
+    try {
+      views.saveMarker((turn?.session ?? session).identity, {
+        id: `compaction-${value["requestId"]}`,
+        profileId: value["profileId"],
+        submissionId: turn?.submissionId ?? null,
+        replaced: Array.isArray(plan?.["sourceSequences"]) ? plan["sourceSequences"].length : 0,
+        summary: value["summary"].slice(0, 65_536),
+      });
+    } catch {
+      // The marker is a transcript convenience; failing to save it never affects the compaction.
+    }
+  }
   const contextControl = createContextControl({
     journal,
     providers,
     publish: (method, value) => {
       notify(fanout, method, value);
+      if (method === "runtime.context.changed") recordCompaction(value);
       if (method !== "runtime.context.consent.pending" || !isRecord(value)) return;
       const target = value["target"];
       if (!isRecord(target)) return;
@@ -3656,6 +3774,25 @@ export async function startPrivateRuntimeApplication(
         resolveDecision(denied);
         return;
       }
+      const active =
+        [...activeTurns.values()].find((turn) => sameExecution(turn.execution, prompt.execution)) ??
+        mcpCommandOperations.get(prompt.execution.runId);
+      // Allowed for this session: the exact same action runs again without asking.
+      if (
+        active &&
+        !prompt.action["redacted"] &&
+        !prompt.action["truncated"] &&
+        sessionCommandGrants.has(
+          sessionCommandKey(prompt.execution.profileId, session.identity.sessionId, consentAction),
+        )
+      ) {
+        resolveDecision({
+          status: "approved",
+          binding: prompt.bindings.decision,
+          approvalId: randomUUID(),
+        });
+        return;
+      }
       const request: PrivateRuntimeCommandApproval = Object.freeze({
         ...prompt,
         approvalId: randomUUID(),
@@ -3665,9 +3802,6 @@ export async function startPrivateRuntimeApplication(
         request,
         resolve: resolveDecision,
       });
-      const active =
-        [...activeTurns.values()].find((turn) => sameExecution(turn.execution, prompt.execution)) ??
-        mcpCommandOperations.get(prompt.execution.runId);
       if (!active) {
         pendingCommandApprovals.delete(request.approvalId);
         resolveDecision(denied);
@@ -4211,6 +4345,7 @@ export async function startPrivateRuntimeApplication(
     publish: (snapshot) => {
       const previous = childSnapshots.get(snapshot.child.execution.runId);
       childSnapshots.set(snapshot.child.execution.runId, snapshot);
+      if (snapshot.lifecycle === "terminal") childIntents.delete(snapshot.child.identity.sessionId);
       publishQueue();
       if (
         snapshot.lifecycle === "terminal" &&
@@ -4377,6 +4512,15 @@ export async function startPrivateRuntimeApplication(
                 : "failed",
         text: view?.status === "completed" ? (view.text ?? null) : null,
         retirement: !view || view.status === "reconciliation-required" ? "unknown" : "quiescent",
+        // Only the provider's own refusal lets the role's fallback chain move to another model.
+        ...(view?.status !== "provider-failed" || view.failure === "no-model-bound"
+          ? {}
+          : {
+              failure:
+                view.failure === "provider-rate-limited"
+                  ? ("rate-limit" as const)
+                  : ("provider-error" as const),
+            }),
       };
     },
   });
@@ -4678,9 +4822,14 @@ export async function startPrivateRuntimeApplication(
       ...(commandExecutor === undefined ? {} : { commandExecutor }),
       signal: activeTurn.controller.signal,
     };
-    const releaseActivity = runToolsFor(journal)?.bind(admitted.admission.scope, (event) =>
-      appendEvent(current, event, sendFrame),
-    );
+    const releaseActivity = runToolsFor(journal)?.bind(admitted.admission.scope, (event) => {
+      // A child's stated intent is what the client's agent tray shows for it while it runs.
+      if (event.kind === "run.intent" && admitted.admission.receipt.queue?.enqueue.child) {
+        childIntents.set(current.identity.sessionId, event.text);
+        publishQueue();
+      }
+      return appendEvent(current, event, sendFrame);
+    });
     const turnPeer = createRuntimeClientPeer({ ...peerOptions, ...selection });
     const root = admitted.admission.receipt.queue?.enqueue.child === undefined;
     try {
@@ -4920,6 +5069,7 @@ export async function startPrivateRuntimeApplication(
       closing &&
       call.method !== "client.approval.decide" &&
       call.method !== "client.command.approval.decide" &&
+      call.method !== "client.command.approval.session" &&
       call.method !== "client.context.consent.decide" &&
       call.method !== "client.session.stop"
     )
@@ -5016,6 +5166,7 @@ export async function startPrivateRuntimeApplication(
       "client.subscription.resume",
       "client.subscription.cancel",
       "client.child.stop",
+      "client.child.entries",
       "client.runtime.policy.set",
       "client.session.shell",
       "client.session.shell.stop",
@@ -5050,6 +5201,7 @@ export async function startPrivateRuntimeApplication(
       "client.session.contributors.get",
       "client.approval.decide",
       "client.command.approval.decide",
+      "client.command.approval.session",
       "client.command.approval.mode.set",
       "client.command.grant.revoke",
       "client.file.grant.revoke",
@@ -5156,6 +5308,47 @@ export async function startPrivateRuntimeApplication(
       } catch {
         return rpcError(call, -32006, "Context decision is invalid, stale or not offered");
       }
+    }
+    if (call.method === "client.command.approval.session") {
+      if (principal !== "user") return rpcError(call, -32001, "user principal required");
+      return serializeQueue(async () => {
+        const params = objectParams(call.params, [
+          "target",
+          "offerId",
+          "revision",
+          "expectedEpoch",
+          "highRiskConfirmed",
+        ]);
+        const target = params && commandApprovalTarget(params["target"]);
+        const pending = target && pendingCommandApprovals.get(target.approvalId);
+        const action = target && commandConsentActions.get(target.approvalId);
+        const owner = target && approvalRecords.get(target.approvalId);
+        if (!params || !pending || !action || !owner)
+          return rpcError(call, -32602, "that command approval is not waiting");
+        // Opaque (redacted or truncated) arguments cannot be named exactly, so they never persist.
+        if (pending.request.action["redacted"] || pending.request.action["truncated"])
+          return rpcError(call, -32007, "this command cannot be allowed for the session");
+        try {
+          const committed = committedApprovals.has(target.approvalId);
+          if (committed) await commitApproval(target.approvalId, controlValue(target), "approved");
+          const decided = committed
+            ? { approvalId: target.approvalId, decision: "allow-once" }
+            : await grantRoutes("client.command.approval.decide", {
+                ...params,
+                decision: "allow-once",
+              });
+          sessionCommandGrants.add(
+            sessionCommandKey(
+              pending.request.execution.profileId,
+              session.identity.sessionId,
+              action,
+            ),
+          );
+          return response(call, decided);
+        } catch {
+          return rpcError(call, -32007, "command approval decision conflicts or could not commit");
+        }
+      });
     }
     if (Object.hasOwn(GRANT_ROUTES, call.method)) {
       if (principal !== "user") return rpcError(call, -32001, "user principal required");
@@ -6250,6 +6443,14 @@ export async function startPrivateRuntimeApplication(
         case "client.subscription.state": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(call, { pauses: accounts.pause.pauses() });
+        }
+        case "client.child.entries": {
+          const childRunId = objectParams(call.params, ["childRunId"])?.["childRunId"];
+          if (typeof childRunId !== "string") return rpcError(call, -32602, "invalid parameters");
+          const entries = await childEntries(childRunId);
+          return entries === undefined
+            ? rpcError(call, -32008, "that subagent is unknown")
+            : response(call, { entries });
         }
         case "client.child.stop": {
           const childRunId = objectParams(call.params, ["childRunId"])?.["childRunId"];

@@ -856,6 +856,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     decision: GrantDecision,
     choice?: DisplayedGrantChoice,
   ): Promise<void>;
+  /** Allows the exact waiting command, and the same command again, for the rest of the session. */
+  allowCommandForSession(target: PrivateRuntimeCommandApprovalTarget): Promise<void>;
   listProfileGrants(profileId: string): Promise<ProfileGrants>;
   revokeProfileGrant(displayed: ProfileGrants, grant: GrantRecord): Promise<ProfileGrants>;
   migrateLegacyCommandGrant(
@@ -1141,7 +1143,10 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
       if (
         !record(entry) ||
         !text(entry["id"]) ||
-        (entry["kind"] !== "assistant" && entry["kind"] !== "user" && entry["kind"] !== "tool") ||
+        (entry["kind"] !== "assistant" &&
+          entry["kind"] !== "user" &&
+          entry["kind"] !== "tool" &&
+          entry["kind"] !== "system") ||
         !text(entry["title"]) ||
         typeof entry["content"] !== "string"
       ) {
@@ -1171,6 +1176,12 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
             entry["kind"] !== "tool"))
       )
         throw new Error("private runtime returned invalid transcript tool details");
+      const replaced = entry["replaced"];
+      if (
+        replaced !== undefined &&
+        (entry["kind"] !== "system" || !Number.isSafeInteger(replaced) || (replaced as number) < 0)
+      )
+        throw new Error("private runtime returned an invalid compaction marker");
       const original = entry["original"];
       if (
         original !== undefined &&
@@ -1194,10 +1205,11 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
       }
       return {
         id: entry["id"],
-        kind: entry["kind"] as "assistant" | "tool",
+        kind: entry["kind"] as "assistant" | "tool" | "system",
         status: status as "completed" | "failed" | "cancelled" | "unknown" | "running",
         title: entry["title"],
         content: entry["content"],
+        ...(replaced === undefined ? {} : { replaced: replaced as number }),
         ...(canonicalMessage === true ? { canonicalMessage: true as const } : {}),
         ...(tool === undefined ? {} : { tool: tool as string }),
         ...(input === undefined ? {} : { input: input as string }),
@@ -4447,6 +4459,28 @@ export function createRemoteProfilePeer(
           highRiskConfirmed: choice.highRiskConfirmed,
         }),
         decision,
+        choice,
+      );
+    },
+    async allowCommandForSession(target): Promise<void> {
+      const displayed = parseApprovalOffers(
+        await call("client.command.approval.offers.get", { target }),
+        target.approvalId,
+        target.execution.profileId,
+        "command",
+      );
+      if (displayed.persistentUnavailableReason !== null)
+        throw new Error(displayed.persistentUnavailableReason);
+      const choice = { displayed, offerId: displayed.defaultOfferId, highRiskConfirmed: false };
+      parseGrantDecision(
+        await call("client.command.approval.session", {
+          target,
+          offerId: choice.offerId,
+          revision: displayed.revision,
+          expectedEpoch: displayed.epoch,
+          highRiskConfirmed: false,
+        }),
+        "allow-once",
         choice,
       );
     },

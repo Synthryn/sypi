@@ -18,6 +18,8 @@ import { formatProblem, Settings } from "./config/settings.ts";
 import { attachOrStartRuntime, waitForRuntimeExit } from "./runtime/attach.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
 import { connectRuntime, type RuntimeSession } from "./runtime/connect.ts";
+import type { SystemText } from "./runtime/adapter.ts";
+import { systemEntryText } from "./features/session-commands/marker.ts";
 import { fixtureSession } from "./runtime/fixture.ts";
 import { FEATURES, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
@@ -112,6 +114,7 @@ async function connectRuntimeFor(
   client: ClientStore,
   toolHeartbeatMs: number,
   extensions: Parameters<typeof connectRuntime>[3],
+  systemText: SystemText,
 ): Promise<RuntimeSession> {
   const stateDirectory = stateDirectoryFor(args);
   const endpoint = await attachOrStartRuntime(stateDirectory, workspace, [
@@ -122,7 +125,7 @@ async function connectRuntimeFor(
     "--tool-heartbeat-ms",
     String(toolHeartbeatMs),
   ]);
-  return connectRuntime(endpoint, workspace, client, extensions);
+  return connectRuntime(endpoint, workspace, client, extensions, systemText);
 }
 
 /** What SyTUI reads once at start: the keymap and the copy-on-select policy; a change remounts. */
@@ -174,14 +177,21 @@ async function main(): Promise<void> {
   const client = createClientStore();
   const configStore = createStore(config);
   const open = (target: string): Promise<RuntimeSession> =>
-    connectRuntimeFor(args, target, client, config.runtime.toolHeartbeatMs, {
-      checkout: findCheckout(dirname(fileURLToPath(import.meta.url))),
-      // Read when an action runs, so a changed setting applies without reconnecting.
-      policy: () => {
-        const { enableScope, settleMode, purgeOnRemove } = configStore.get().extensions;
-        return { enableScope, settleMode, purgeOnRemove };
+    connectRuntimeFor(
+      args,
+      target,
+      client,
+      config.runtime.toolHeartbeatMs,
+      {
+        checkout: findCheckout(dirname(fileURLToPath(import.meta.url))),
+        // Read when an action runs, so a changed setting applies without reconnecting.
+        policy: () => {
+          const { enableScope, settleMode, purgeOnRemove } = configStore.get().extensions;
+          return { enableScope, settleMode, purgeOnRemove };
+        },
       },
-    });
+      (entry) => systemEntryText(configStore.get().session, entry),
+    );
   const session =
     fixture === undefined
       ? withWorkspaceSwitch({

@@ -2,7 +2,13 @@ import { createElement } from "react";
 import type { SubagentSource } from "../../runtime/subagents.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
-import { AGENT_ACTIONS, createSubagents, segmentText, type Subagents } from "./model.ts";
+import {
+  AGENT_ACTIONS,
+  createSubagents,
+  nextExpiry,
+  segmentText,
+  type Subagents,
+} from "./model.ts";
 import { AgentTray, AgentViewer } from "./view.tsx";
 
 /**
@@ -19,7 +25,7 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
     segmentText(deps.source.agents.get(), now, config.subagents);
   const feature: Feature = {
     id: "subagents",
-    install: ({ slots, app, actions }) => {
+    install: ({ slots, app, actions, config }) => {
       const props = { source: deps.source, subagents };
       const tray = slots.register({
         slot: "sidebar.right",
@@ -35,25 +41,34 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
       });
       slots.declare("statusline.segment.agents", segment as never);
       // The status line redraws on app changes, so a changed agent list nudges it.
-      const stopMirroring = deps.source.agents.subscribe(() => app.set((state) => ({ ...state })));
+      const nudge = () => app.set((state) => ({ ...state }));
+      const stopMirroring = deps.source.agents.subscribe(nudge);
+      // A finished agent leaves the tray and segment on its own clock: redraw when the next is due.
+      let expiry: ReturnType<typeof setTimeout> | undefined;
+      const rearm = () => {
+        clearTimeout(expiry);
+        const due = nextExpiry(deps.source.agents.get(), Date.now(), config.get().subagents);
+        if (due === undefined) return;
+        // A fresh list redraws the tray and (through the mirror) the status line.
+        expiry = setTimeout(() => deps.source.agents.set((list) => [...list]), due);
+      };
+      const stopRearming = [deps.source.agents.subscribe(rearm), config.subscribe(rearm)];
+      rearm();
       const stopWatching = subagents.watch();
       const undo = [
         actions.provide({
           id: AGENT_ACTIONS.open,
           title: "Open an agent",
-          slash: ["agents"],
           run: (ref) => subagents.open(ref),
         }),
         actions.provide({
           id: AGENT_ACTIONS.close,
           title: "Close the agent view",
-          slash: ["close-agent"],
           run: () => subagents.close(),
         }),
         actions.provide({
           id: AGENT_ACTIONS.stop,
           title: "Stop an agent",
-          slash: ["stop-agent"],
           run: (ref) => subagents.stop(ref),
         }),
       ];
@@ -61,6 +76,8 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
         for (const step of undo.toReversed()) step();
         stopWatching();
         stopMirroring();
+        for (const stop of stopRearming) stop();
+        clearTimeout(expiry);
         if (viewer.ok) viewer.registration.dispose();
         if (tray.ok) tray.registration.dispose();
       };

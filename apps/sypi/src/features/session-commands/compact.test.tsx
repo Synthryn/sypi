@@ -50,6 +50,23 @@ describe("/compact", () => {
     }
   });
 
+  it("adds no second marker when the runtime's own transcript already carries it", async () => {
+    const t = await mount();
+    try {
+      await t.push({ type: "message.started", messageId: "compaction-req-1", role: "system" });
+      t.control.report({
+        ...ready("req-1", 0.2),
+        phase: "committed",
+        summary: "We chose SQLite.",
+        replaced: 3,
+      });
+      await t.settle();
+      expect(t.messages().filter((message) => message.role === "system")).toHaveLength(1);
+    } finally {
+      await t.close();
+    }
+  });
+
   it("follows the runtime's states and leaves one marker with the summary in the transcript", async () => {
     const t = await mount();
     try {

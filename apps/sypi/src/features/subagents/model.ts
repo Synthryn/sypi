@@ -41,6 +41,23 @@ export function visibleAgents(
   );
 }
 
+/** Milliseconds until the next finished agent leaves the hide window, or `undefined` with none due. */
+export function nextExpiry(
+  agents: readonly SubagentView[],
+  now: number,
+  config: SubagentsConfig,
+): number | undefined {
+  if (!config.enabled || config.hideFinishedSeconds === 0) return undefined;
+  const keep = config.hideFinishedSeconds * 1000;
+  let due: number | undefined;
+  for (const agent of agents) {
+    if (isActive(agent) || agent.endedAt === undefined) continue;
+    const left = agent.endedAt + keep - now;
+    if (left > 0 && (due === undefined || left < due)) due = left;
+  }
+  return due;
+}
+
 /** `template` with each `{name}` replaced from `values`; unknown names stay as written. */
 export function fill(template: string, values: Readonly<Record<string, string | number>>): string {
   return template.replace(/\{(\w+)\}/gu, (all, name: string) =>

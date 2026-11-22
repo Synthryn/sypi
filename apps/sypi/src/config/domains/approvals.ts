@@ -56,10 +56,16 @@ export const approvalsOnce = text(
   "Button that allows this request only.",
   "Allow once",
 );
+export const approvalsSession = text(
+  "session",
+  "Allow for session",
+  "Button that allows this exact command again, without asking, until the session ends.",
+  "Allow for session",
+);
 export const approvalsAlways = text(
   "always",
   "Always allow",
-  "Button that grants this kind of request from now on, as far as the runtime allows.",
+  "Button that grants this exact request from now on and keeps it across sessions.",
   "Allow always",
 );
 export const approvalsDeny = text("deny", "Deny", "Button that refuses the request.", "Deny");
@@ -97,6 +103,7 @@ export const APPROVALS_SETTINGS = [
   approvalsTitle,
   approvalsScopeLabel,
   approvalsOnce,
+  approvalsSession,
   approvalsAlways,
   approvalsDeny,
   approvalsQueue,
@@ -114,6 +121,7 @@ export interface ApprovalsConfig {
   readonly title: string;
   readonly scopeLabel: string;
   readonly once: string;
+  readonly session: string;
   readonly always: string;
   readonly deny: string;
   readonly queue: string;
@@ -132,6 +140,7 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     title: get(approvalsTitle),
     scopeLabel: get(approvalsScopeLabel),
     once: get(approvalsOnce),
+    session: get(approvalsSession),
     always: get(approvalsAlways),
     deny: get(approvalsDeny),
     queue: get(approvalsQueue),

@@ -1,6 +1,9 @@
 import { type ControlResult, type DirectoryResult, type RuntimeControl } from "./control.ts";
 import type { RuntimeSession } from "./connect.ts";
 import type { PluginFailure } from "./plugin-outcomes.ts";
+import { createStore } from "../state/store.ts";
+import type { SubscriptionSource } from "./subscription.ts";
+import type { SubagentSource } from "./subagents.ts";
 
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -33,10 +36,35 @@ export function withWorkspaceSwitch(options: {
   };
   let unsubscribe = current.control.onContextChanged?.(fire);
   let unsubscribeFailures = current.control.onPluginFailure?.(fireFailure);
+  // The pauses and agents shown always mirror the runtime currently attached.
+  const pauses = createStore(current.subscription.pauses.get());
+  const agents = createStore(current.subagents.agents.get());
+  let unmirror: (() => void)[] = [];
+  const mirror = (next: RuntimeSession): void => {
+    for (const stop of unmirror) stop();
+    pauses.set(next.subscription.pauses.get());
+    agents.set(next.subagents.agents.get());
+    unmirror = [
+      next.subscription.pauses.subscribe(() => pauses.set(next.subscription.pauses.get())),
+      next.subagents.agents.subscribe(() => agents.set(next.subagents.agents.get())),
+    ];
+  };
+  mirror(current);
+  const subscription: SubscriptionSource = {
+    pauses,
+    resume: (key) => current.subscription.resume(key),
+    cancel: (key) => current.subscription.cancel(key),
+  };
+  const subagents: SubagentSource = {
+    agents,
+    stop: (id) => current.subagents.stop(id),
+    follow: (children, now) => current.subagents.follow(children, now),
+  };
   const attach = (next: RuntimeSession): void => {
     unsubscribe?.();
     unsubscribeFailures?.();
     current = next;
+    mirror(next);
     unsubscribe = next.control.onContextChanged?.(fire);
     unsubscribeFailures = next.control.onPluginFailure?.(fireFailure);
   };
@@ -103,9 +131,8 @@ export function withWorkspaceSwitch(options: {
       return current.sessionId;
     },
     control,
-    // The source of the runtime attached at launch; pauses of a runtime moved to later are not followed yet.
-    subscription: current.subscription,
-    subagents: current.subagents,
+    subscription,
+    subagents,
     memory: current.memory,
     mcp: current.mcp,
     extensions: current.extensions,

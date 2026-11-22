@@ -46,6 +46,12 @@ const EDIT: ApprovalDetail = {
   scope: "edits to src/app.ts",
 };
 
+const COMMAND: ApprovalDetail = {
+  tool: "command",
+  arguments: "command: npm test\ndirectory: /work/project",
+  scope: "this exact command",
+};
+
 const catalog = buildCatalog(BUILTIN_THEMES);
 
 async function mount(settings: Record<string, Record<string, unknown>> = {}) {
@@ -203,6 +209,50 @@ describe("approval dock", () => {
       await t.ask("a1");
       expect(t.view.frame()).toContain("Hold on");
       expect(t.view.frame()).toContain("Yes please");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+describe("session grant", () => {
+  it("is offered for a command beside the exact command and its directory, and answers `session`", async () => {
+    const t = await mount({ approvals: { showKeys: false } });
+    try {
+      await t.ask("c1", COMMAND);
+      expect(t.view.frame()).toContain("command: npm test");
+      expect(t.view.frame()).toContain("directory: /work/project");
+      expect(t.view.frame()).toContain("Allow for session");
+      await t.view.user.press(t.view.getByText(/Allow for session/u));
+      await t.actions.run("approval.allowSession");
+      expect(t.control.answers).toEqual([
+        ["c1", "session"],
+        ["c1", "session"],
+      ]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("keeps every button visible at the default width with its key shown", async () => {
+    const t = await mount();
+    try {
+      await t.ask("c1", COMMAND);
+      for (const label of ["Allow once", "Allow for session", "Always allow", "Deny"])
+        expect(t.view.frame()).toContain(label);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("is not offered for a file edit, and its label is a setting", async () => {
+    const t = await mount({ approvals: { showKeys: false, session: "For this run" } });
+    try {
+      await t.ask("a1");
+      expect(t.view.frame()).not.toContain("For this run");
+      await t.resolve("a1");
+      await t.ask("c1", COMMAND);
+      expect(t.view.frame()).toContain("For this run");
     } finally {
       await t.view.unmount();
     }

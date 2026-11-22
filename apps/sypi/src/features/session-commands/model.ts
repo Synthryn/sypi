@@ -7,6 +7,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import type { UiEvent } from "../../state/events.ts";
 import { createStore, type Store } from "../../state/store.ts";
 import { resolveDirectory } from "./directory.ts";
+import { compactionText } from "./marker.ts";
 
 /** The side thread's panel: one question at a time, never part of the conversation. */
 export interface SideUi {
@@ -95,11 +96,6 @@ export function sideReceipt(
   });
 }
 
-const firstLines = (text: string, max: number): string => {
-  const lines = text.trim().split("\n");
-  return lines.length <= max ? lines.join("\n") : `${lines.slice(0, max).join("\n")}\n\u2026`;
-};
-
 export function createSessionCommands(deps: {
   readonly client: ClientStore;
   readonly control: RuntimeControl;
@@ -131,15 +127,13 @@ export function createSessionCommands(deps: {
   function markCompaction(view: ContextView): void {
     const sessionId = client.get().activeSessionId;
     if (sessionId === undefined || view.summary === undefined) return;
-    const settings = config.get().session;
-    const head = fill(settings.compactMarker, { count: view.replaced ?? 0 });
-    const body = settings.compactShowSummary
-      ? `${head}\n\n${firstLines(view.summary, settings.compactMaxSummaryLines)}`
-      : head;
+    const body = compactionText(config.get().session, view.replaced ?? 0, view.summary);
     // Queued runtime events must land first so the cursor is current.
     client.flush();
     const cursor = client.get().entities.sessions[sessionId]?.cursor ?? 0;
     const messageId = `compaction-${view.requestId}`;
+    // The runtime's own transcript may already carry this marker; one is enough.
+    if (client.get().entities.messages[messageId] !== undefined) return;
     const events: UiEvent[] = [
       { type: "message.started", sessionId, seq: cursor + 1, messageId, role: "system" },
       {

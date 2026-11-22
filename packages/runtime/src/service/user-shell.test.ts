@@ -71,7 +71,7 @@ function commandCallReply(args: ControlObject): Response {
   );
 }
 
-type Answer = "allow-once" | "deny" | "none";
+type Answer = "allow-once" | "allow-session" | "deny" | "none";
 
 interface Harness {
   readonly workspace: string;
@@ -168,14 +168,21 @@ async function start(modelCall?: ControlObject): Promise<Harness> {
     if (notice.method === "runtime.command.approval.pending") {
       const value = object(notice.params);
       harness.asked.push(JSON.stringify(object(value["action"])["argv"]));
-      if (harness.answer !== "none") {
+      const target = {
+        approvalId: value["approvalId"],
+        callId: value["callId"],
+        execution: value["execution"],
+        binding: object(value["bindings"])["decision"],
+      };
+      if (harness.answer === "allow-session") {
+        void peer
+          .allowCommandForSession(
+            target as unknown as Parameters<typeof peer.allowCommandForSession>[0],
+          )
+          .catch(() => undefined);
+      } else if (harness.answer !== "none") {
         void call("client.command.approval.decide", {
-          target: {
-            approvalId: value["approvalId"],
-            callId: value["callId"],
-            execution: value["execution"],
-            binding: object(value["bindings"])["decision"],
-          },
+          target,
           decision: harness.answer,
         }).catch(() => undefined);
       }
@@ -223,6 +230,26 @@ it("!echo hi runs through the approval path and streams into the transcript with
     input: JSON.stringify({ command: "echo hi" }),
   });
   expect(run.asked).toHaveLength(1);
+});
+
+it("a command allowed for the session runs again without asking; a different one still asks", async () => {
+  const run = await start();
+  run.answer = "allow-session";
+  const finished = async (command: string, count: number) => {
+    await run.call("client.session.shell", { command, addToContext: false });
+    return run.until(
+      (snapshot) =>
+        snapshot.transcript.filter((entry) => entry.tool === "shell" && entry.status !== "running")
+          .length === count,
+    );
+  };
+  await finished("echo hi", 1);
+  expect(run.asked).toHaveLength(1);
+  await finished("echo hi", 2);
+  expect(run.asked).toHaveLength(1);
+  const done = await finished("echo hi there", 3);
+  expect(run.asked).toHaveLength(2);
+  expect(shellEntry(done)).toBeDefined();
 });
 
 it("a failing command keeps its exit code and output", async () => {

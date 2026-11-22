@@ -9,7 +9,8 @@ export type SessionSwitch =
   | { readonly ok: false; readonly reason: string };
 
 /** `once` allows this one request, `always` grants it from now on, `deny` refuses it. */
-export type ApprovalChoice = "once" | "always" | "deny";
+/** `session`: this exact command again, without asking, until the session ends; commands only. */
+export type ApprovalChoice = "once" | "session" | "always" | "deny";
 
 /** A workspace file a prompt mentions: its path and, when only part is meant, 1-based inclusive lines. */
 export interface FileRef {

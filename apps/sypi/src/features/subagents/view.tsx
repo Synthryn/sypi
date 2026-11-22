@@ -154,7 +154,7 @@ export function AgentViewer({ source, subagents }: Props): ReactElement | null {
         </span>
         {isActive(agent) && (
           <button
-            className={`px-2 bg-danger-soft text-danger ${theme.radius.control}`}
+            className={`px-2 bg-danger-soft text-ink ${theme.radius.control}`}
             onClick={() => void subagents.stop(agent.id)}
           >
             {settings.stopLabel}

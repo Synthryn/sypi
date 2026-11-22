@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
+  ChildModelRef,
   ChildRoleBinding,
   ChildServedModel,
   ChildWorkEffect,
@@ -15,7 +16,7 @@ import type { ChildWorkStore } from "../storage/child-work.ts";
 import type { QueueJournal } from "../storage/journal.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
-import { runChain, withChildModel } from "./child-fallback.ts";
+import { runChain } from "./child-fallback.ts";
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 interface Family {
   readonly parent: Admitted;
@@ -244,6 +245,61 @@ export class RuntimeChildWork {
       });
     }
   }
+  private async moveQueue(
+    admitted: Admitted,
+    state: "running" | "completed" | "failed",
+  ): Promise<void> {
+    const receipt = await this.input.journal.readQueue(admitted.admission.scope);
+    if (!receipt) throw new Error("child queue receipt is unavailable");
+    await this.input.journal.transitionQueue({
+      scope: receipt.scope,
+      expectedVersion: receipt.version,
+      state,
+    });
+  }
+  /** Stores and publishes a running child's progress (which model serves it now). */
+  private async record(entry: ChildEntry, patch: Partial<ChildWorkSnapshot>): Promise<void> {
+    const version = entry.snapshot.version;
+    entry.snapshot = await this.input.journal.children.update(
+      { ...entry.snapshot, ...patch, version: String(BigInt(version) + 1n) },
+      version,
+    );
+    this.input.publish(entry.snapshot);
+  }
+  /**
+   * A failed attempt's submission is terminal, so a fallback runs as a fresh admission and
+   * submission of the same child session, on the fallback's provider binding.
+   */
+  private async readmit(
+    family: Family,
+    entry: ChildEntry,
+    binding: ChildModelRef,
+  ): Promise<Admitted> {
+    const { snapshot } = entry;
+    const child: ChildWorkRef = {
+      identity: snapshot.child.identity,
+      submissionId: randomUUID(),
+      execution: { ...snapshot.child.execution, runId: randomUUID() },
+    };
+    this.childRuns.add(child.execution.runId);
+    return this.input.runtime.admitChild({
+      parent: family.parent,
+      role: snapshot.role,
+      binding,
+      scope: {
+        identity: child.identity,
+        clientId: entry.admitted.admission.scope.clientId,
+        submissionId: child.submissionId,
+      },
+      message: entry.admitted.admission.message,
+      record: {
+        key: `${snapshot.child.execution.runId}:${child.execution.runId}`,
+        fingerprint: binding.modelReference,
+        snapshot: { ...snapshot, child },
+        retry: true,
+      },
+    });
+  }
   private async execute(family: Family, entry: ChildEntry): Promise<void> {
     const { journal } = this.input;
     try {
@@ -274,14 +330,20 @@ export class RuntimeChildWork {
             fallbacks: chain,
             signal: entry.controller.signal,
             ...(this.input.validateRole === undefined ? {} : { validate: this.input.validateRole }),
-            attempt: (candidate) =>
-              this.input.execute(
-                candidate === entry.snapshot.role
-                  ? entry.admitted
-                  : withChildModel(entry.admitted, candidate),
-                candidate,
-                entry.controller.signal,
-              ),
+            onFallback: (model, fellBackFrom) =>
+              this.record(entry, { served: { model, fellBackFrom } }),
+            attempt: async (candidate) => {
+              if (candidate === entry.snapshot.role)
+                return this.input.execute(entry.admitted, candidate, entry.controller.signal);
+              const retry = await this.readmit(family, entry, candidate);
+              await this.moveQueue(retry, "running");
+              const attempted = await this.input.execute(retry, candidate, entry.controller.signal);
+              await this.moveQueue(
+                retry,
+                attempted.outcome === "completed" ? "completed" : "failed",
+              );
+              return attempted;
+            },
           });
           served = chain.length > 0 ? chained.served : undefined;
           outcome = chained.outcome ?? { outcome: "failed", text: null, retirement: "quiescent" };

@@ -42,7 +42,15 @@ export interface SubagentSource {
   readonly agents: Store<readonly SubagentView[]>;
   /** Ask the runtime to stop this child and no other. */
   stop(id: string): Promise<ControlResult>;
+  /**
+   * Replaces the agents with the runtime's queue readback, then reads the own entries of every
+   * child still live (and of a finished one once), so the live view streams what it does.
+   */
+  follow(children: readonly ChildWorkStatus[], now: number): void;
 }
+
+/** Reads one child's own transcript entries; `undefined` when the runtime does not know it. */
+export type SubagentRead = (childRunId: string) => Promise<readonly RuntimeEntry[] | undefined>;
 
 export type SubagentCall = (
   method: "client.child.stop",
@@ -51,11 +59,47 @@ export type SubagentCall = (
 
 const NOT_CONNECTED: ControlResult = { ok: false, reason: "no runtime is connected" };
 
-/** Without `call` (the fixture) nothing is stoppable by the runtime; `stop` says so. */
-export function createSubagentSource(call?: SubagentCall): SubagentSource {
+/**
+ * Without `call` (the fixture) nothing is stoppable by the runtime and `stop` says so; without
+ * `read` an agent's transcript is only its final result.
+ */
+export function createSubagentSource(call?: SubagentCall, read?: SubagentRead): SubagentSource {
+  const agents = createStore<readonly SubagentView[]>([]);
+  const entries = new Map<string, readonly RuntimeEntry[]>();
+  /** Finished children whose entries were read after they ended. */
+  const settled = new Set<string>();
+  const reading = new Set<string>();
+  let latest: readonly ChildWorkStatus[] = [];
+  const refresh = (id: string, finished: boolean): void => {
+    if (read === undefined || reading.has(id)) return;
+    reading.add(id);
+    void (async () => {
+      try {
+        const list = await read(id);
+        if (list !== undefined) {
+          entries.set(id, list);
+          if (finished) settled.add(id);
+          agents.set(agentsFromQueue(latest, agents.get(), Date.now(), entries));
+        }
+      } catch {
+        // The next readback asks again.
+      } finally {
+        reading.delete(id);
+      }
+    })();
+  };
   return {
-    agents: createStore<readonly SubagentView[]>([]),
+    agents,
     stop: (id) => call?.("client.child.stop", { childRunId: id }) ?? Promise.resolve(NOT_CONNECTED),
+    follow(children, now) {
+      latest = children;
+      agents.set(agentsFromQueue(children, agents.get(), now, entries));
+      for (const child of children) {
+        const id = child.child.execution.runId;
+        const finished = child.lifecycle === "terminal";
+        if (!finished || !settled.has(id)) refresh(id, finished);
+      }
+    },
   };
 }
 
@@ -75,13 +119,14 @@ function stateOf(child: ChildWorkStatus): SubagentState {
 }
 
 /**
- * The runtime's queue readback as agents. Start and end times are when this client first saw the
+ * The runtime's queue readback as agents; a child's own `entries` win over its bare result text. Start and end times are when this client first saw the
  * child running or finished (the readback carries no clock), carried over from `previous`.
  */
 export function agentsFromQueue(
   children: readonly ChildWorkStatus[],
   previous: readonly SubagentView[],
   now: number,
+  entries: ReadonlyMap<string, readonly RuntimeEntry[]> = new Map(),
 ): SubagentView[] {
   const known = new Map(previous.map((agent) => [agent.id, agent]));
   return children.map((child) => {
@@ -97,10 +142,11 @@ export function agentsFromQueue(
       state,
       startedAt: before?.startedAt ?? (state === "queued" ? undefined : now),
       endedAt: before?.endedAt ?? (ended ? now : undefined),
-      intent: undefined,
+      intent: child.intent,
       served: child.served,
       transcript:
-        child.resultText === undefined
+        entries.get(id) ??
+        (child.resultText === undefined
           ? []
           : [
               {
@@ -109,7 +155,7 @@ export function agentsFromQueue(
                 status: "completed",
                 content: child.resultText,
               },
-            ],
+            ]),
     };
   });
 }

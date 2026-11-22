@@ -1,6 +1,6 @@
 import { resolveChildWork } from "../profiles/child-work.ts";
 import type { ChildAdmissionRecord } from "../storage/child-work.ts";
-import type { ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
+import type { ChildModelRef, ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
   restorePluginCustomization,
@@ -549,11 +549,14 @@ export class RuntimeFileExecutionOwner {
   async admitChild(input: {
     readonly parent: Extract<RuntimeFileExecutionResult, { status: "admitted" }>;
     readonly role: ChildRoleBinding;
+    /** The provider binding to run on in place of the role's own (a fallback attempt). */
+    readonly binding?: ChildModelRef;
     readonly scope: JournalScope;
     readonly message: ControlValue;
     readonly record: ChildAdmissionRecord;
   }): Promise<Extract<RuntimeFileExecutionResult, { status: "admitted" }>> {
     const { parent, role, scope, record } = input;
+    const bound = input.binding ?? role;
     if (
       !isDeepStrictEqual(record.snapshot.parent.execution, parent.execution) ||
       !isDeepStrictEqual(record.snapshot.parent.identity, parent.admission.scope.identity) ||
@@ -586,8 +589,8 @@ export class RuntimeFileExecutionOwner {
           authReferences: {
             ...parent.admission.profile.profile.sections.authReferences,
             values: {
-              credentialReference: role.credentialReference,
-              modelReference: role.modelReference,
+              credentialReference: bound.credentialReference,
+              modelReference: bound.modelReference,
             },
           },
           skills: { values: {}, provenance: {} },

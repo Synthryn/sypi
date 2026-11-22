@@ -10,6 +10,8 @@ import {
 } from "../testing/fixture/index.ts";
 import { prose } from "../testing/fixture/scripts.ts";
 import { createRuntimeAdapter, type RuntimeView } from "./adapter.ts";
+import { systemEntryText } from "../features/session-commands/marker.ts";
+import { testConfig } from "../testing/settings.ts";
 
 const SESSION = "fixture-session";
 
@@ -315,6 +317,40 @@ describe("runtime adapter", () => {
       adapter.ingest({ profile: { label: "P" }, projection, transcript: [] });
       client.flush();
       expect(client.get().entities.approvals["ap-1"]?.status).toBe("denied");
+    });
+  });
+
+  describe("compaction markers the runtime keeps in its transcript", () => {
+    const marker = {
+      id: "compaction-req-1",
+      kind: "system" as const,
+      status: "completed" as const,
+      title: "compaction",
+      content: "We chose SQLite.",
+      replaced: 14,
+    };
+    const show = (settings: Record<string, Record<string, unknown>>) => {
+      const client = createClientStore({ schedule: () => () => undefined });
+      const config = testConfig(settings);
+      const adapter = createRuntimeAdapter(client, {
+        systemText: (entry) => systemEntryText(config.session, entry),
+      });
+      adapter.ingest({
+        profile: { label: "P" },
+        projection: emptyProjection(),
+        transcript: [marker],
+      });
+      client.flush();
+      return client.get().entities.blocks["compaction-req-1:text"]?.text;
+    };
+
+    it("reappear in a reloaded transcript as a system line in the user's words", () => {
+      expect(show({})).toContain("Context compacted · 14 earlier records summarized");
+      expect(show({})).toContain("We chose SQLite.");
+      expect(show({ session: { compactMarker: "Compacted ({count})" } })).toContain(
+        "Compacted (14)",
+      );
+      expect(show({ session: { compactShowSummary: false } })).not.toContain("SQLite");
     });
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CHOICES } from "../features/approvals/model.ts";
 import { contrast, flatten } from "./color.ts";
 import { auditContrast, resolveTheme } from "./derive.ts";
 import { buildCatalog } from "./registry.ts";
@@ -7,6 +8,8 @@ import type { ThemeSpec } from "./tokens.ts";
 
 const AA = 4.5;
 const catalog = buildCatalog(BUILTIN_THEMES);
+const role = (token: string) =>
+  token.replace(/-(\w)/gu, (_all, letter: string) => letter.toUpperCase());
 
 describe("theme token derivation", () => {
   it("resolves all seven shipped themes without problems", () => {
@@ -32,6 +35,21 @@ describe("theme token derivation", () => {
         }
       }
       expect(contrast(c.onAccent, c.accent)).toBeGreaterThanOrEqual(AA);
+    },
+  );
+
+  it.each(catalog.themes.map((theme) => [theme.id, theme] as const))(
+    "%s: every approval dock button's text reaches WCAG AA on its own fill",
+    (_id, theme) => {
+      for (const [, tone] of CHOICES) {
+        const [fill, ink] = [/bg-([\w-]+)/u, /text-([\w-]+)/u].map((pattern) =>
+          role(pattern.exec(tone)?.[1] ?? ""),
+        ) as [keyof typeof theme.colors, keyof typeof theme.colors];
+        const ground = flatten(theme.colors[fill], theme.colors.surface);
+        expect(contrast(flatten(theme.colors[ink], ground), ground), tone).toBeGreaterThanOrEqual(
+          AA,
+        );
+      }
     },
   );
 

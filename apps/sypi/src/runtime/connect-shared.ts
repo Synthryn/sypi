@@ -139,26 +139,42 @@ export async function answerApproval(
     const [workspaceRead, command] = await read();
     const target = workspaceRead.pendingApproval;
     if (command?.approvalId === approvalId) {
-      if (choice === "always") {
-        return {
-          ok: false,
-          reason: "a lasting grant for a command is chosen in the full client",
-        };
-      }
-      await peer.decideCommandApproval(
-        {
-          approvalId,
-          callId: command.callId,
-          execution: command.execution,
-          binding: command.bindings.decision,
-        },
-        choice === "once" ? "allow-once" : "deny",
-      );
+      const commandTarget = {
+        approvalId,
+        callId: command.callId,
+        execution: command.execution,
+        binding: command.bindings.decision,
+      };
+      if (choice === "session") await peer.allowCommandForSession(commandTarget);
+      else if (choice === "always") {
+        // Lasting consent names this exact command, never a wider pattern.
+        const displayed = await peer.getCommandApprovalOffers(commandTarget);
+        const offer = displayed.offers.find(
+          (item) =>
+            item.scope.kind === "workspace" &&
+            item.selector.family === "command" &&
+            item.selector.mode === "exact" &&
+            !item.highRisk,
+        );
+        if (displayed.persistentUnavailableReason !== null)
+          return { ok: false, reason: displayed.persistentUnavailableReason };
+        if (offer === undefined)
+          return { ok: false, reason: "this command cannot be allowed for good" };
+        await peer.decideCommandApproval(commandTarget, "always-workspace", {
+          displayed,
+          offerId: offer.id,
+          highRiskConfirmed: false,
+        });
+      } else
+        await peer.decideCommandApproval(commandTarget, choice === "once" ? "allow-once" : "deny");
       void resync();
       return { ok: true };
     }
     if (target?.approvalId !== approvalId) {
       return { ok: false, reason: "that approval is no longer pending" };
+    }
+    if (choice === "session") {
+      return { ok: false, reason: "a session grant is only available for commands" };
     }
     if (choice !== "always") {
       await peer.decideApproval(target, choice === "once" ? "allow-once" : "deny");

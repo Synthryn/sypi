@@ -89,6 +89,8 @@ export interface ChildWorkStatus extends Pick<
   readonly handoff?: "available" | "accepted" | null;
   /** The finished child's result text (bounded), for the client's child view. */
   readonly resultText?: string;
+  /** What the running child says it is doing now (its latest tool intent). */
+  readonly intent?: string;
 }
 export type ChildWorkEffect =
   | {
@@ -253,6 +255,7 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
         "model",
         "served",
         "resultText",
+        "intent",
       ].includes(name),
     ) &&
     (value["handoff"] === undefined ||
@@ -260,6 +263,8 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
       value["handoff"] === "available" ||
       value["handoff"] === "accepted") &&
     (value["model"] === undefined || id(value["model"])) &&
+    (value["intent"] === undefined ||
+      (typeof value["intent"] === "string" && value["intent"].length <= 4096)) &&
     (value["resultText"] === undefined ||
       (typeof value["resultText"] === "string" && value["resultText"].length <= 65536)) &&
     (value["served"] === undefined || isServedModel(value["served"])) &&

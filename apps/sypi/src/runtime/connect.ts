@@ -15,7 +15,7 @@ import type {
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { ApprovalDetail } from "../state/entities.ts";
 import type { ClientStore } from "../state/client-store.ts";
-import { createRuntimeAdapter } from "./adapter.ts";
+import { createRuntimeAdapter, type SystemText } from "./adapter.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type { RuntimeEndpoint } from "./attach.ts";
 import { parseSubscriptionPauses } from "../../../../packages/protocol/src/subscription-pause.ts";
@@ -32,7 +32,8 @@ import { peerSkills } from "./skill-settings.ts";
 import { sessionSwitching } from "./session-switch.ts";
 import { promptControl } from "./prompts.ts";
 import { peerModels } from "./models-peer.ts";
-import { agentsFromQueue, createSubagentSource } from "./subagents.ts";
+import { createSubagentSource } from "./subagents.ts";
+import { childEntries, followChildren, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { sideControl } from "./side-control.ts";
 import { contextViewOf, libraryControl, usageControl } from "./catalog.ts";
@@ -59,6 +60,7 @@ export async function connectRuntime(
   workspace: string,
   client: ClientStore,
   extensions?: ExtensionsOptions,
+  systemText?: SystemText,
 ): Promise<RuntimeSession> {
   const connection = await connectPrivateLocalService({
     socketPath: endpoint.socketPath,
@@ -66,13 +68,14 @@ export async function connectRuntime(
   });
   try {
     const peer = createRemoteProfilePeer(connection);
-    const adapter = createRuntimeAdapter(client);
+    const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });
     let resyncing = false;
     let again = false;
     /** The approvals the runtime described at the last read; events only say that one is waiting. */
     let pending: PrivateRuntimeApproval | undefined;
     let pendingCommand: PrivateRuntimeCommandApproval | undefined;
     const asked = new Set<string>();
+    let followedQueue: RuntimeClientSnapshot["queue"];
     const feed = (snapshot: RuntimeClientSnapshot): void => {
       const details: Record<string, ApprovalDetail> = {};
       if (pending !== undefined) details[pending.approvalId] = describeApproval(pending);
@@ -82,9 +85,8 @@ export async function connectRuntime(
       const inProjection = snapshot.projection.waitingApprovals.some(
         (waiting) => waiting.approvalId === pendingCommand?.approvalId,
       );
-      subagents.agents.set(
-        agentsFromQueue(snapshot.queue?.children ?? [], subagents.agents.get(), Date.now()),
-      );
+      if (snapshot.queue !== followedQueue)
+        subagents.follow((followedQueue = snapshot.queue)?.children ?? [], Date.now());
       adapter.ingest({
         ...snapshot,
         activity: session.activity,
@@ -161,7 +163,7 @@ export async function connectRuntime(
       }
     };
     const subscription = createSubscriptionSource(call);
-    const subagents = createSubagentSource(call);
+    const subagents = createSubagentSource(call, childEntries(request));
 
     const [opened, openCommand] = await read();
     if (opened.runtime.selectionRevision !== undefined) {
@@ -172,6 +174,7 @@ export async function connectRuntime(
     apply(opened, openCommand);
     void loadPauses(subscription, () => request("client.subscription.state", {}));
 
+    void followQueue(request, session.snapshot?.queue, subagents);
     const stopListening = connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
       if (envelope.kind !== "notification") return;
@@ -186,6 +189,8 @@ export async function connectRuntime(
       ) {
         // Tool results and user shell output arrive with the readback, not the event stream.
         void resync();
+      } else if (envelope.method === "runtime.queue.changed") {
+        followChildren(subagents, params?.["children"]);
       } else if (envelope.method === "runtime.subscription.pause") {
         const pauses = parseSubscriptionPauses(params?.["pauses"]);
         if (pauses !== undefined) subscription.pauses.set(pauses);

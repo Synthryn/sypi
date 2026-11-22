@@ -10,6 +10,8 @@ import { unavailableExtensions } from "./extensions.ts";
 import { unavailableSkills } from "./skill-settings.ts";
 import { unavailableModels } from "./models.ts";
 
+const pause = (key: string) => ({ key }) as never;
+
 /** A session that remembers how it was used; `detachResult` decides whether it lets go. */
 function fakeSession(workspace: string, sessionId: string) {
   const sent: string[] = [];
@@ -144,5 +146,17 @@ describe("withWorkspaceSwitch", () => {
     await t.switched.control.changeDirectory?.("/b");
     await t.switched.close();
     expect(t.made.get("/b")?.log.closed).toBe(true);
+  });
+
+  it("shows the pauses of the runtime it moved to, and resumes through that runtime", async () => {
+    const t = setup();
+    t.first.session.subscription.pauses.set([pause("a")]);
+    expect(t.switched.subscription.pauses.get()).toEqual([pause("a")]);
+    await t.switched.control.changeDirectory?.("/b");
+    expect(t.switched.subscription.pauses.get()).toEqual([]);
+    t.made.get("/b")?.session.subscription.pauses.set([pause("b")]);
+    expect(t.switched.subscription.pauses.get()).toEqual([pause("b")]);
+    t.first.session.subscription.pauses.set([pause("stale")]);
+    expect(t.switched.subscription.pauses.get()).toEqual([pause("b")]);
   });
 });

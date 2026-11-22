@@ -23,4 +23,10 @@ export const keyPaneFullscreen = key(
   "Make the open pane fill the conversation area, or put it back.",
   "Pane full screen",
 );
+export const keyAgents = key(
+  "agents",
+  "alt+a",
+  "Open the live view of a subagent (the running one, else the newest).",
+  "Subagent view",
+);
 export const keyQuit = key("quit", "ctrl+q", "Quit the client.", "Quit");

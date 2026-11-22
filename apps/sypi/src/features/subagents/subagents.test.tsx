@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { configWith } from "../testing.tsx";
-import { agent, mount, NOW, readCall, said, unmount } from "./harness.tsx";
+import { agent, childStatus, mount, NOW, readCall, said, unmount } from "./harness.tsx";
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 afterEach(unmount);
 
@@ -183,5 +185,37 @@ describe("model fallback in the view", () => {
     await t.actions.run("agents.open");
     await t.settle();
     expect(t.frame()).toContain("skipped main-model (throttled)");
+  });
+});
+
+describe("streaming from the runtime", () => {
+  it("the open view shows the running child's entries and tool cards as the runtime reports them", async () => {
+    let entries = [said("m1", "Looking at the diff"), readCall("t1", "src/a.ts")];
+    const t = await mount({}, async () => entries);
+    t.source.follow([childStatus("run-1", { intent: "Reading src/a.ts" })], NOW);
+    await flush();
+    await t.actions.run("agents.open");
+    await t.settle();
+    expect(t.frame()).toContain("Looking at the diff");
+    expect(t.frame()).toContain("src/a.ts");
+    expect(t.frame()).toContain("Reading src/a.ts");
+    entries = [...entries, said("m2", "Two issues found")];
+    t.source.follow([childStatus("run-1")], NOW + 1_000);
+    await flush();
+    await t.settle();
+    expect(t.frame()).toContain("Two issues found");
+  });
+});
+
+describe("the agents segment's own clock", () => {
+  it("drops a finished agent once the hide seconds pass, with no other redraw", async () => {
+    const t = await mount({ subagents: { hideFinishedSeconds: 60 } });
+    await t.set(agent({ state: "completed", endedAt: NOW - 59_700 }));
+    expect(t.frame()).toContain("agents 0/1");
+    // The Date clock moves past the window; only the feature's timer can redraw the segment.
+    vi.setSystemTime(NOW + 1_000);
+    await new Promise<void>((resolve) => setTimeout(resolve, 450));
+    expect(t.frame()).not.toContain("agents 0/1");
+    expect(t.frame()).not.toContain("Reviewer");
   });
 });

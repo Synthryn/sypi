@@ -37,7 +37,7 @@ export function PauseBanner({
           {settings.resumeLabel}
         </button>
         <button
-          className={`px-2 bg-danger-soft text-danger ${theme.radius.control}`}
+          className={`px-2 bg-danger-soft text-ink ${theme.radius.control}`}
           onClick={() => void control.cancel()}
         >
           {settings.cancelLabel}

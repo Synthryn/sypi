@@ -21,7 +21,7 @@ export function approvalsFeature(deps: {
       slots.declare("approval", () =>
         createElement(ApprovalDock, { client: deps.client, approvals }),
       );
-      const undo = (["once", "always", "deny"] as const).map((choice) =>
+      const undo = (["once", "session", "always", "deny"] as const).map((choice) =>
         actions.provide({
           id: APPROVAL_ACTIONS[choice],
           title: choice,

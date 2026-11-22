@@ -4,38 +4,6 @@ import type {
   ChildRoleBinding,
   ChildServedModel,
 } from "../../../protocol/src/child-work-contract.ts";
-import type { ClientSubmitResult } from "./client-submit.ts";
-
-type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
-
-/** The same admission, with the provider binding of `role` in place of the one it was admitted with. */
-export function withChildModel(admitted: Admitted, role: ChildRoleBinding): Admitted {
-  const { profile } = admitted.admission;
-  const { sections } = profile.profile;
-  return {
-    ...admitted,
-    admission: {
-      ...admitted.admission,
-      profile: {
-        ...profile,
-        profile: {
-          ...profile.profile,
-          sections: {
-            ...sections,
-            authReferences: {
-              ...sections.authReferences,
-              values: {
-                ...sections.authReferences.values,
-                credentialReference: role.credentialReference,
-                modelReference: role.modelReference,
-              },
-            },
-          },
-        },
-      },
-    },
-  };
-}
 
 /** What an attempt reports; only a classified provider failure lets the chain move on. */
 export interface AttemptOutcome {
@@ -59,6 +27,8 @@ export async function runChain<O extends AttemptOutcome>(input: {
   readonly fallbacks: readonly ChildModelRef[];
   readonly signal: AbortSignal;
   readonly validate?: (role: ChildRoleBinding) => void;
+  /** Called before each model that follows a passed-over one, with the models passed over so far. */
+  readonly onFallback?: (model: string, passedOver: readonly ChildFallbackNote[]) => Promise<void>;
   readonly attempt: (role: ChildRoleBinding) => Promise<O>;
 }): Promise<ChainResult<O>> {
   const chain = [input.role, ...input.fallbacks.map((step) => ({ ...input.role, ...step }))];
@@ -74,6 +44,7 @@ export async function runChain<O extends AttemptOutcome>(input: {
       passedOver.push({ model, reason: "unavailable" });
       continue;
     }
+    if (passedOver.length > 0) await input.onFallback?.(model, passedOver);
     const outcome = await input.attempt(candidate);
     ran = { outcome, model };
     before = passedOver.length;

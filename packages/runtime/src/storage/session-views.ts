@@ -95,6 +95,19 @@ export interface SavedContribution {
   readonly content: string;
 }
 
+/** A durable transcript line that is not a message: a compaction that replaced earlier records. */
+export interface SavedMarker {
+  readonly id: string;
+  readonly profileId: string;
+  /** The submission whose request compacted; the marker reads just before it. */
+  readonly submissionId: string | null;
+  readonly replaced: number;
+  readonly summary: string;
+}
+
+const MARKER_LIMIT = 32;
+const MARKER_SUMMARY_LIMIT = 65_536;
+const MARKER_FILE_LIMIT = 4_194_304;
 const CONTRIBUTION_LIMIT = 32;
 const CONTRIBUTION_TEXT_LIMIT = 4096;
 const CONTRIBUTION_FILE_LIMIT = 1_048_576;
@@ -120,6 +133,22 @@ function contribution(raw: unknown): SavedContribution {
   )
     throw new TypeError("saved contribution is malformed");
   return raw as unknown as SavedContribution;
+}
+
+function marker(raw: unknown): SavedMarker {
+  if (
+    !isObject(raw) ||
+    !exactKeys(raw, ["id", "profileId", "submissionId", "replaced", "summary"]) ||
+    !identifier(raw["id"]) ||
+    !identifier(raw["profileId"]) ||
+    (raw["submissionId"] !== null && !identifier(raw["submissionId"])) ||
+    !Number.isSafeInteger(raw["replaced"]) ||
+    (raw["replaced"] as number) < 0 ||
+    typeof raw["summary"] !== "string" ||
+    raw["summary"].length > MARKER_SUMMARY_LIMIT
+  )
+    throw new TypeError("saved marker is malformed");
+  return raw as unknown as SavedMarker;
 }
 
 export interface SessionViewStoreOptions {
@@ -371,6 +400,50 @@ export class SessionViewStore {
     if (![identity.runtimeId, identity.historyId, identity.sessionId].every(identifier))
       throw new TypeError("session contribution identity is invalid");
     return join(this.#directory, `${digest(sessionKey(identity))}-contributions.json`);
+  }
+
+  private markerPath(identity: EventHistoryIdentity): string {
+    if (![identity.runtimeId, identity.historyId, identity.sessionId].every(identifier))
+      throw new TypeError("session marker identity is invalid");
+    return join(this.#directory, `${digest(sessionKey(identity))}-markers.json`);
+  }
+
+  loadMarkers(identity: EventHistoryIdentity): readonly SavedMarker[] {
+    let raw: unknown;
+    try {
+      raw = readPrivateJson(this.markerPath(identity), MARKER_FILE_LIMIT);
+    } catch (error) {
+      if (error instanceof SyntaxError || error instanceof RangeError) return [];
+      throw error;
+    }
+    if (
+      !isObject(raw) ||
+      !exactKeys(raw, ["identity", "markers"]) ||
+      !Array.isArray(raw["markers"]) ||
+      raw["markers"].length > MARKER_LIMIT
+    )
+      return [];
+    return raw["markers"].flatMap((item) => {
+      try {
+        return [marker(item)];
+      } catch (error) {
+        if (error instanceof TypeError) return [];
+        throw error;
+      }
+    });
+  }
+
+  /** Keeps the newest 32 markers of the session; saving one with a known ID replaces it. */
+  saveMarker(identity: EventHistoryIdentity, input: SavedMarker): void {
+    const captured = marker(input);
+    const path = this.markerPath(identity);
+    withPrivateFileLock(path, () => {
+      const markers = [
+        ...this.loadMarkers(identity).filter((item) => item.id !== captured.id),
+        captured,
+      ].slice(-MARKER_LIMIT);
+      writePrivateJsonAtomic(path, { identity: { ...identity }, markers }, MARKER_FILE_LIMIT);
+    });
   }
 
   loadContributions(identity: EventHistoryIdentity): readonly SavedContribution[] {

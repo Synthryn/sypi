@@ -67,6 +67,7 @@ function reply(block: ControlObject) {
 async function fixture(
   mode: "parallel" | "limits" | "authority" | "depth" | "drain-consent" = "parallel",
   managed = false,
+  fallback = false,
 ) {
   const root = realpathSync(
     mkdtempSync(join(realpathSync(tmpdir()), "sypi-application-children-")),
@@ -153,6 +154,15 @@ async function fixture(
                           : [],
                   },
                 ],
+                ...(fallback
+                  ? {
+                      fallbacks: {
+                        review: [
+                          { credentialReference: "fb-credential", modelReference: "fb-model" },
+                        ],
+                      },
+                    }
+                  : {}),
                 limits: { providerRequests: 2, active: 2, queued: 1, total: 4 },
               },
             },
@@ -207,6 +217,7 @@ async function fixture(
       const body = JSON.parse(init.body) as ControlObject;
       requests.push(body);
       childRequests++;
+      if (fallback) return new Response("rate limited", { status: 429 });
       active++;
       maximum = Math.max(maximum, active);
       if (childRequests >= 2) childrenStarted.resolve();
@@ -242,11 +253,22 @@ async function fixture(
       }
     },
   };
+  const fallbackProvider = {
+    ...provider,
+    label: "Offline fallback",
+    credentialReference: "fb-credential",
+    modelReference: "fb-model",
+    fetcher: async (_url: unknown, init?: RequestInit) => {
+      if (typeof init?.body !== "string") throw new Error("missing fallback request");
+      requests.push(JSON.parse(init.body) as ControlObject);
+      return reply({ type: "text", text: "Fallback result sentinel" });
+    },
+  };
   const options = {
     stateDirectory,
     workspaceDirectory,
     provider,
-    additionalProviders: [childProvider],
+    additionalProviders: [childProvider, fallbackProvider],
     ...(managed
       ? {}
       : {
@@ -415,6 +437,35 @@ it.each(["parallel", "limits", "depth"] as const)(
   },
   20000,
 );
+
+it("application child falls back to the next model on a provider limit, in a fresh admission", async () => {
+  const f = await fixture("parallel", false, true);
+  try {
+    const { terminal } = await f.submit();
+    const ended = await terminal;
+    expect(ended).toMatchObject({ params: { status: "completed" } });
+    const queue = await f.rpc("client.queue.snapshot");
+    const children = queue["children"] as ControlObject[];
+    expect(children).toHaveLength(2);
+    for (const child of children) {
+      expect(child).toMatchObject({
+        outcome: "completed",
+        served: {
+          model: "fb-model",
+          fellBackFrom: [{ model: "child-model", reason: "rate-limit" }],
+        },
+      });
+    }
+    // The child's own transcript is readable by run ID, with the fallback attempt's reply.
+    const first = children[0] as ControlObject;
+    const runId = ((first["child"] as ControlObject)["execution"] as ControlObject)["runId"];
+    const read = await f.rpc("client.child.entries", { childRunId: runId as string });
+    expect(JSON.stringify(read["entries"])).toContain("Fallback result sentinel");
+    expect(f.errors).toEqual([]);
+  } finally {
+    await f.close();
+  }
+}, 20000);
 
 it("application refuses a role exceeding parent offers beside permitted parallel controls", async () => {
   const f = await fixture("authority");

@@ -1,9 +1,11 @@
 import { vi } from "vitest";
+import type { ChildWorkStatus } from "../../../../../packages/protocol/src/child-work-contract.ts";
 import type { ControlResult } from "../../runtime/control.ts";
 import type { RuntimeEntry } from "../../runtime/adapter.ts";
 import {
   createSubagentSource,
   type SubagentCall,
+  type SubagentRead,
   type SubagentView,
 } from "../../runtime/subagents.ts";
 import { statusline } from "../statusline/index.tsx";
@@ -42,10 +44,35 @@ export const readCall = (id: string, path: string): RuntimeEntry => ({
   content: "file text",
 });
 
+export const childStatus = (
+  runId: string,
+  over: Partial<ChildWorkStatus> = {},
+): ChildWorkStatus => ({
+  child: {
+    identity: { runtimeId: "rt", historyId: "h", sessionId: `s-${runId}` },
+    submissionId: `sub-${runId}`,
+    execution: { profileId: "p", runId, generation: "1", configRevision: "c" },
+  },
+  parent: {
+    identity: { runtimeId: "rt", historyId: "h", sessionId: "s-parent" },
+    submissionId: "sub-parent",
+    execution: { profileId: "p", runId: "parent", generation: "1", configRevision: "c" },
+  },
+  roleLabel: "Reviewer",
+  model: "fast-model",
+  lifecycle: "running",
+  outcome: null,
+  retirement: "active",
+  ...over,
+});
+
 type Mounted = Awaited<ReturnType<typeof mountFeature>>;
 let mounted: Mounted | undefined;
 
-export async function mount(settings: Record<string, Record<string, unknown>> = {}) {
+export async function mount(
+  settings: Record<string, Record<string, unknown>> = {},
+  read?: SubagentRead,
+) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   const calls: [string, string][] = [];
@@ -54,7 +81,7 @@ export async function mount(settings: Record<string, Record<string, unknown>> = 
     calls.push([method, params.childRunId]);
     return Promise.resolve(reply);
   };
-  const source = createSubagentSource(call);
+  const source = createSubagentSource(call, read);
   const { feature, subagents } = subagentsFeature({ source });
   mounted = await mountFeature(feature, ["sidebar.right", "session.dock", "statusline"], {
     settings,

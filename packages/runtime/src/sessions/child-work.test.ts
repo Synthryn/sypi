@@ -6,6 +6,7 @@ import type {
   ChildModelRef,
   ChildRoleBinding,
   ChildWorkEffect,
+  ChildWorkSnapshot,
 } from "../../../protocol/src/child-work-contract.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
@@ -153,9 +154,17 @@ async function fixture(
       isRevoked: () => false,
       isRevokedNow: () => false,
     },
-    checkResumeBindings: async (profile) =>
-      profile.profile.sections.authReferences.values["credentialReference"] === "role-account" &&
-      profile.profile.sections.authReferences.values["modelReference"] === "role-model",
+    checkResumeBindings: async (profile) => {
+      const { values } = profile.profile.sections.authReferences;
+      return [
+        { credentialReference: "role-account", modelReference: "role-model" },
+        ...(input.fallbacks?.["review"] ?? []),
+      ].some(
+        (ref) =>
+          values["credentialReference"] === ref.credentialReference &&
+          values["modelReference"] === ref.modelReference,
+      );
+    },
   });
   const parent = await runtime.submit({
     scope: {
@@ -169,10 +178,11 @@ async function fixture(
   if (parent.status !== "admitted") throw new Error("parent admission failed");
   const requests: unknown[] = [];
   const permits = new ProviderPermits(2);
+  const published: ChildWorkSnapshot[] = [];
   const children = new RuntimeChildWork({
     runtime,
     journal,
-    publish: () => {},
+    publish: (snapshot) => void published.push(snapshot),
     execute: async (admitted, binding, signal) => {
       if (input.execute) return input.execute(admitted, binding, signal);
       expect(
@@ -255,6 +265,7 @@ async function fixture(
   return {
     children,
     parent,
+    published,
     requests,
     journal,
     runtime,
@@ -465,9 +476,11 @@ const alternate = { credentialReference: "alt-account", modelReference: "alt-mod
 
 test("a provider limit on the role's model falls back to the next model and records why", async () => {
   const tried: unknown[] = [];
+  const submissions: string[] = [];
   const f = await fixture({
     fallbacks: { review: [alternate] },
     execute: async (admitted, binding) => {
+      submissions.push(admitted.admission.scope.submissionId);
       tried.push([
         binding.modelReference,
         admitted.admission.profile.profile.sections.authReferences.values["modelReference"],
@@ -485,6 +498,19 @@ test("a provider limit on the role's model falls back to the next model and reco
       ["role-model", "role-model"],
       ["alt-model", "alt-model"],
     ]);
+    // The failed attempt's submission is terminal: the fallback is a fresh admission of the same child.
+    expect(new Set(submissions).size).toBe(2);
+    expect(submissions[0]).toBe(child?.child.submissionId);
+    expect(await f.journal.children.read(f.parent.execution.runId)).toHaveLength(1);
+    // The fallback is visible while the child still runs, not only once it ends.
+    expect(
+      f.published.some(
+        (snapshot) =>
+          snapshot.lifecycle === "running" &&
+          snapshot.served?.model === "alt-model" &&
+          snapshot.served.fellBackFrom[0]?.reason === "rate-limit",
+      ),
+    ).toBe(true);
     expect(child?.outcome).toBe("completed");
     expect(child?.result?.text).toBe("from the fallback");
     expect(child?.served).toEqual({
@@ -511,6 +537,29 @@ test("a failure that is not the provider's does not fall back", async () => {
     const [child] = await f.journal.children.read(f.parent.execution.runId);
     expect(tried).toEqual(["role-model"]);
     expect(child?.served).toEqual({ model: "role-model", fellBackFrom: [] });
+  } finally {
+    await f.close();
+  }
+});
+
+test("a stopped child does not fall back even when its attempt reports a limit", async () => {
+  const tried: string[] = [];
+  const entered = gate<void>();
+  const f = await fixture({
+    fallbacks: { review: [alternate] },
+    execute: async (_admitted, binding, signal) => {
+      tried.push(binding.modelReference);
+      entered.resolve();
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+      return { outcome: "failed", text: null, retirement: "quiescent", failure: "rate-limit" };
+    },
+  });
+  try {
+    const started = await f.children.start(f.start("stopped"), caller, () => {});
+    await entered.promise;
+    f.children.stopChild(started.child.execution.runId);
+    await f.children.join(f.parent.execution.runId);
+    expect(tried).toEqual(["role-model"]);
   } finally {
     await f.close();
   }

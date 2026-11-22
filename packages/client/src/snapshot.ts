@@ -17,7 +17,7 @@ export type RuntimeTranscriptEntry = (
   | StreamEntry
   | {
       readonly id: string;
-      readonly kind: "assistant" | "tool";
+      readonly kind: "assistant" | "tool" | "system";
       readonly status: "unknown";
       readonly title?: string;
       readonly content: string;
@@ -39,6 +39,8 @@ export type RuntimeTranscriptEntry = (
   /** A command's exit code. */
   readonly exitCode?: number;
   readonly durationMs?: number;
+  /** A compaction marker's count of records its summary replaced. */
+  readonly replaced?: number;
   readonly original?: {
     readonly submissionId: string;
     readonly effectId: string;
