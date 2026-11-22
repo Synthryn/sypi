@@ -79,7 +79,7 @@ describe("Full shell", () => {
   it("the theme action switches the live theme and the shell shows it", async () => {
     const { view, actions } = await mount();
     try {
-      actions.run("theme.set", "paper");
+      await actions.run("theme.set", "paper");
       await view.findByText(/Synthryn Paper/u);
       expect(view.frame()).not.toContain("Synthryn Dark");
     } finally {

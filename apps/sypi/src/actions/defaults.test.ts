@@ -45,9 +45,9 @@ describe("theme actions", () => {
     ]);
   });
 
-  it("app.quit exits", () => {
+  it("app.quit exits", async () => {
     const { registry, exited } = setup();
-    registry.run("app.quit");
+    await registry.run("app.quit");
     expect(exited()).toBe(1);
   });
 });

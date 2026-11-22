@@ -14,7 +14,9 @@ function manual() {
   const store = createClientStore({
     schedule: (flush) => {
       pending = flush;
-      return () => void (pending = undefined);
+      return () => {
+        pending = undefined;
+      };
     },
   });
   return { store, frame: () => pending?.() };
