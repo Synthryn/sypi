@@ -10,10 +10,11 @@ function Header(): ReactElement {
   const { theme, config } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const compact = columns < config.layout.compactHeaderColumns;
-  const { gap, pad } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
+  // One row, as tall as the gem: the transcript keeps the height.
   return (
     <div
-      className={`flex flex-row items-center bg-surface ${compact ? "gap-1 px-1" : `${gap} ${pad}`}`}
+      className={`flex flex-row items-center bg-surface ${compact ? "gap-1 px-1" : `${gap} px-2`}`}
     >
       <GemMark />
       <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>

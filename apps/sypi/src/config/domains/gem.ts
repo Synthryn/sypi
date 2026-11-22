@@ -11,7 +11,7 @@ export const gemEnabled = boolSetting({
 
 export const gemRows = intSetting({
   id: "gem.rows",
-  default: 5,
+  default: 1,
   min: 1,
   max: 24,
   description: "Height of the drawn gem in terminal rows (graphics route).",
