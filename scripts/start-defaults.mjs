@@ -1,6 +1,7 @@
 // The defaults `npm run start` adds to the TUI command line (see start.mjs).
-import { mkdirSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { ensureHome, resolveHome } from "./sypi-home.mjs";
 
 /** `args` plus the private state directory and workspace the caller did not name. */
 export function startArguments(args, { env, home, cwd }) {
@@ -8,13 +9,10 @@ export function startArguments(args, { env, home, cwd }) {
   const launch = [...args];
   if (has("--socket-path")) return launch;
   if (!has("--state-directory")) {
-    // Per the XDG spec an empty or relative value is ignored.
-    const xdg = env.XDG_STATE_HOME;
-    const base = xdg && isAbsolute(xdg) ? xdg : join(home, ".local", "state");
-    const state = join(base, "sypi");
-    mkdirSync(state, { recursive: true, mode: 0o700 });
+    const sypiHome = resolveHome({ env, home });
+    ensureHome(sypiHome);
     // The runtime refuses symlinked state paths (macOS /tmp, /var); pass the physical path.
-    launch.push("--state-directory", realpathSync(state));
+    launch.push("--state-directory", realpathSync(join(sypiHome, "state")));
   }
   if (!has("--workspace")) {
     const origin = env.INIT_CWD || cwd;

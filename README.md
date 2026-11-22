@@ -143,10 +143,19 @@ npm run build
 npm run start -- --fixture-provider
 ```
 
-`npm run start` launches the built TUI in the directory you ran it from, keeping state in
-`$XDG_STATE_HOME/sypi` (default `~/.local/state/sypi`, created private). Options after `--`
-pass through to the TUI; an explicit `--state-directory`, `--workspace` or `--socket-path`
-replaces the defaults.
+`npm run start` launches the built TUI in the directory you ran it from. Everything lives in
+one private home, `~/.sypi/` (override with an absolute `SYPI_HOME`): `config/` (config.toml,
+keymap.toml, commands.toml, statusline.toml, themes/, prompts/), `profiles/`, `plugins/`,
+`state/` (journal, sessions, artifacts, credentials, runtime socket and tokens) and `logs/`,
+all mode 0700. Options after `--` pass through to the TUI; an explicit `--state-directory`,
+`--workspace` or `--socket-path` replaces the defaults.
+
+State from the old `$XDG_STATE_HOME/sypi` (default `~/.local/state/sypi`) is moved by an
+explicit one-time copy: `npm run start -- --migrate-state --dry-run` lists every path that would
+be copied, `-- --migrate-state` copies, verifies each file by SHA-256 and records the switch.
+It refuses while an old runtime owns the directory, never modifies or deletes the old
+directory, and reports what it left (runtime sockets and locks). A first run that finds old
+state shows the same preview and asks before copying.
 
 `setup` verifies the bundle and copies only the pinned runtime and consumer-test
 archives into ignored `.cache/`; it does not install or build anything. Setup

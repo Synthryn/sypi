@@ -17,8 +17,9 @@
   parses the arguments first with the client's own parser (never for `import-history`,
   attach mode or rejected arguments), claims that runtime launch, and stops it if the client
   then rejects the command line (such as a conflicting shortcut).
-- `npm run start` ignores an empty or relative `XDG_STATE_HOME` and reports a deleted
-  starting directory instead of failing with a stack trace.
+- `npm run start` keeps all state in one private home, `~/.sypi/` (`SYPI_HOME` overrides),
+  and offers an explicit, verified, non-destructive migration from the old XDG state directory
+  (`--migrate-state`, `--dry-run` previews).
 
 ### Unit test reliability
 
