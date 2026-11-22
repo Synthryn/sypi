@@ -19,12 +19,13 @@ import { validateModelControls, type ModelControls } from "../../../protocol/src
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
 import type {
   ChildRoleBinding,
+  HostChildWork,
   ChildWorkSnapshot,
   ChildWorkStatus,
 } from "../../../protocol/src/child-work-contract.ts";
 import { RuntimeChildWork } from "../sessions/child-work.ts";
 import { ProviderPermits } from "../sessions/provider-permits.ts";
-import { resolveChildWork } from "../profiles/child-work.ts";
+import { resolveChildWork, resolveFallbacks } from "../profiles/child-work.ts";
 import { openQuitSettings } from "./quit-settings.ts";
 import { ProviderAccounts, API_KEY_PROVIDERS, providerCatalogue } from "./provider-accounts.ts";
 import { parseProviderAuthRequest } from "../../../protocol/src/provider-auth-contract.ts";
@@ -3019,14 +3020,17 @@ export async function startPrivateRuntimeApplication(
       ),
       controller: queueController,
       children: [...childSnapshots.values()].map(
-        ({ child, parent, role, lifecycle, outcome, retirement, result, handoffs }) => ({
+        ({ child, parent, role, lifecycle, outcome, retirement, result, handoffs, served }) => ({
           child,
           parent,
           roleLabel: role.label,
+          model: role.modelReference,
           lifecycle,
           outcome,
           retirement,
           handoff: handoffs?.length ? "accepted" : result ? "available" : null,
+          ...(served === undefined ? {} : { served }),
+          ...(result === null ? {} : { resultText: result.text.slice(0, 16384) }),
         }),
       ),
       rows: receipts.map(queueRow),
@@ -4191,7 +4195,9 @@ export async function startPrivateRuntimeApplication(
     } satisfies ManagedFileOwnerPort,
   });
   const providerPermits = new ProviderPermits(2);
+  let childFallbacks: HostChildWork["fallbacks"];
   const childWork = new RuntimeChildWork({
+    fallbacks: () => childFallbacks,
     runtime,
     validateRole: (role) => assertChildProviderBinding(role, providers),
     journal,
@@ -4999,6 +5005,7 @@ export async function startPrivateRuntimeApplication(
       "client.subscription.state",
       "client.subscription.resume",
       "client.subscription.cancel",
+      "client.child.stop",
       "client.runtime.policy.set",
       "client.session.shell",
       "client.session.shell.stop",
@@ -6209,6 +6216,13 @@ export async function startPrivateRuntimeApplication(
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(call, { pauses: accounts.pause.pauses() });
         }
+        case "client.child.stop": {
+          const childRunId = objectParams(call.params, ["childRunId"])?.["childRunId"];
+          if (typeof childRunId !== "string") return rpcError(call, -32602, "invalid parameters");
+          return childWork.stopChild(childRunId)
+            ? response(call, { status: "ok" })
+            : rpcError(call, -32008, "that subagent is not running");
+        }
         case "client.subscription.resume":
         case "client.subscription.cancel": {
           const params = objectParams(call.params, ["key"]);
@@ -6223,9 +6237,19 @@ export async function startPrivateRuntimeApplication(
             : rpcError(call, -32008, "that subscription is no longer paused");
         }
         case "client.runtime.policy.set": {
-          const params = objectParams(call.params, ["resumeJitterSeconds", "redaction"]);
+          const params = objectParamsWithOptional(
+            call.params,
+            ["resumeJitterSeconds", "redaction"],
+            ["childFallbacks"],
+          );
           const rules = params?.["redaction"];
           const seconds = params?.["resumeJitterSeconds"];
+          let fallbacks: HostChildWork["fallbacks"];
+          try {
+            fallbacks = resolveFallbacks(params?.["childFallbacks"]);
+          } catch {
+            return rpcError(call, -32602, "invalid child fallbacks");
+          }
           if (
             !isRecord(rules) ||
             !exactKeys(rules, ["transcript", "log", "patterns"]) ||
@@ -6241,6 +6265,7 @@ export async function startPrivateRuntimeApplication(
           )
             return rpcError(call, -32602, "invalid parameters");
           accounts.pause.setJitter(seconds * 1000);
+          childFallbacks = fallbacks;
           redactor.configure({
             surfaces: { transcript: rules["transcript"], log: rules["log"] },
             patterns: rules["patterns"] as string[],

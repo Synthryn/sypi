@@ -25,6 +25,7 @@ import { createComposerFeature, withMentions } from "./features/composer/index.t
 import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
 import { sessionCommandsFeature } from "./features/session-commands/index.ts";
+import { subagentsFeature } from "./features/subagents/index.ts";
 import { createAppStore } from "./state/app-state.ts";
 import { createClientStore, type ClientStore } from "./state/client-store.ts";
 import { createStore } from "./state/store.ts";
@@ -184,7 +185,7 @@ async function main(): Promise<void> {
     // The runtime masks and resumes by the user's settings, so it hears about them now and on change.
     let sentPolicy = "";
     const pushPolicy = (): void => {
-      const { subscription: pause, redaction } = configStore.get();
+      const { subscription: pause, redaction, subagents } = configStore.get();
       const policy = {
         resumeJitterSeconds: pause.resumeJitterSeconds,
         redaction: {
@@ -192,6 +193,15 @@ async function main(): Promise<void> {
           log: redaction.log,
           patterns: redaction.patterns,
         },
+        childFallbacks: Object.fromEntries(
+          Object.entries(subagents.fallbacks).map(([role, chain]) => [
+            role,
+            chain.map((step) => ({
+              credentialReference: step.credential,
+              modelReference: step.model,
+            })),
+          ]),
+        ),
       };
       const key = JSON.stringify(policy);
       if (key === sentPolicy) return;
@@ -201,6 +211,7 @@ async function main(): Promise<void> {
     pushPolicy();
     const stopPolicy = configStore.subscribe(pushPolicy);
     const sessionCommands = sessionCommandsFeature({ client, control });
+    const subagents = subagentsFeature({ source: session.subagents });
     const actions = createActionRegistry(() => {
       const phase = runControl.run.view().phase;
       return {
@@ -223,6 +234,7 @@ async function main(): Promise<void> {
       approvals.feature,
       subscription.feature,
       sessionCommands,
+      subagents.feature,
     ]);
     const mount = (): SytuiHandle => {
       const current = configStore.get();

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type {
+  ChildModelRef,
   ChildRoleBinding,
   ChildWorkEffect,
 } from "../../../protocol/src/child-work-contract.ts";
@@ -11,7 +12,7 @@ import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import { openJournal } from "../storage/journal.ts";
 import { RuntimeFileExecutionOwner } from "./file-execution.ts";
 import { createRuntimeClientPeer, type ClientTurnDisplayResult } from "./client-turn-peer.ts";
-import { RuntimeChildWork } from "./child-work.ts";
+import { RuntimeChildWork, type ChildExecutionOutcome } from "./child-work.ts";
 import { ProviderPermits } from "./provider-permits.ts";
 import {
   appendAdmittedUserMessage,
@@ -73,6 +74,12 @@ async function fixture(
     roles?: readonly ChildRoleBinding[];
     workspaceSearchOnly?: boolean;
     fetcher?: typeof fetch;
+    fallbacks?: Readonly<Record<string, readonly ChildModelRef[]>>;
+    execute?: (
+      admitted: Parameters<ConstructorParameters<typeof RuntimeChildWork>[0]["execute"]>[0],
+      role: ChildRoleBinding,
+      signal: AbortSignal,
+    ) => Promise<ChildExecutionOutcome>;
   } = {},
 ) {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-child-work-"));
@@ -102,6 +109,9 @@ async function fixture(
                 local: {
                   hostChildWork: {
                     roles: roles as unknown as ControlValue,
+                    ...(input.fallbacks
+                      ? { fallbacks: input.fallbacks as unknown as ControlValue }
+                      : {}),
                     limits: {
                       active: input.active ?? 2,
                       queued: input.queued ?? 8,
@@ -164,6 +174,7 @@ async function fixture(
     journal,
     publish: () => {},
     execute: async (admitted, binding, signal) => {
+      if (input.execute) return input.execute(admitted, binding, signal);
       expect(
         await admitted.tools.read({ callId: "permitted-read", path: "note.txt" }),
       ).toMatchObject(
@@ -447,5 +458,87 @@ test("shared provider permits honor a frozen capacity-one family without holding
     if (!first.bodyUsed) await first.body?.cancel();
     const secondResponse = await second;
     if (!secondResponse.bodyUsed) await secondResponse.body?.cancel();
+  }
+});
+
+const alternate = { credentialReference: "alt-account", modelReference: "alt-model" };
+
+test("a provider limit on the role's model falls back to the next model and records why", async () => {
+  const tried: unknown[] = [];
+  const f = await fixture({
+    fallbacks: { review: [alternate] },
+    execute: async (admitted, binding) => {
+      tried.push([
+        binding.modelReference,
+        admitted.admission.profile.profile.sections.authReferences.values["modelReference"],
+      ]);
+      return binding.modelReference === "role-model"
+        ? { outcome: "failed", text: null, retirement: "quiescent", failure: "rate-limit" }
+        : { outcome: "completed", text: "from the fallback", retirement: "quiescent" };
+    },
+  });
+  try {
+    await f.children.start(f.start("limited"), caller, () => {});
+    await f.children.join(f.parent.execution.runId);
+    const [child] = await f.journal.children.read(f.parent.execution.runId);
+    expect(tried).toEqual([
+      ["role-model", "role-model"],
+      ["alt-model", "alt-model"],
+    ]);
+    expect(child?.outcome).toBe("completed");
+    expect(child?.result?.text).toBe("from the fallback");
+    expect(child?.served).toEqual({
+      model: "alt-model",
+      fellBackFrom: [{ model: "role-model", reason: "rate-limit" }],
+    });
+  } finally {
+    await f.close();
+  }
+});
+
+test("a failure that is not the provider's does not fall back", async () => {
+  const tried: string[] = [];
+  const f = await fixture({
+    fallbacks: { review: [alternate] },
+    execute: async (_admitted, binding) => {
+      tried.push(binding.modelReference);
+      return { outcome: "failed", text: null, retirement: "quiescent" };
+    },
+  });
+  try {
+    await f.children.start(f.start("broken"), caller, () => {});
+    await f.children.join(f.parent.execution.runId);
+    const [child] = await f.journal.children.read(f.parent.execution.runId);
+    expect(tried).toEqual(["role-model"]);
+    expect(child?.served).toEqual({ model: "role-model", fellBackFrom: [] });
+  } finally {
+    await f.close();
+  }
+});
+
+test("the user's Stop for one child ends only that child", async () => {
+  const entered = gate<void>();
+  const f = await fixture({
+    execute: async (_admitted, _binding, signal) => {
+      entered.resolve();
+      const aborted = gate<void>();
+      signal.addEventListener("abort", () => aborted.resolve());
+      if (signal.aborted) aborted.resolve();
+      await aborted.promise;
+      return { outcome: "interrupted", text: null, retirement: "quiescent" };
+    },
+  });
+  try {
+    const first = await f.children.start(f.start("one"), caller, () => {});
+    const second = await f.children.start(f.start("two"), caller, () => {});
+    await entered.promise;
+    expect(f.children.stopChild(first.child.execution.runId)).toBe(true);
+    expect(f.children.stopChild("unknown-run")).toBe(false);
+    f.children.stopChild(second.child.execution.runId);
+    await f.children.join(f.parent.execution.runId);
+    const children = await f.journal.children.read(f.parent.execution.runId);
+    expect(children.map((child) => child.outcome)).toEqual(["interrupted", "interrupted"]);
+  } finally {
+    await f.close();
   }
 });

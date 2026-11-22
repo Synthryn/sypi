@@ -20,6 +20,8 @@ The user must configure `pluginConfiguration.local.hostChildWork` in the profile
 
 `limits` has `providerRequests`, `active`, `queued`, and `total` (defaults 2/2/8/16). These are host-enforced, user-configurable limits, not unlimited parallelism. `hostSelections.tools` must explicitly select this package's `delegate-tool` to expose it to a model. Role tools must be a subset of the admitted parent's tools, and child file grants cannot exceed its authority.
 
+Optional fallback chains: `pluginConfiguration.local.hostChildWork.fallbacks` maps a `roleId` to an ordered list of `{ "credentialReference", "modelReference" }` alternatives (at most 8). When the role's own model has no available binding, or an attempt fails with a classified provider error or rate limit, the host moves to the next one; a stopped run or any other failure never falls back. The snapshot records `served` (the model that ran and which earlier ones were passed over, with `unavailable`, `provider-error` or `rate-limit`). The SyPi client's `subagents.fallbacks` setting overrides the profile chain for a role live. The default host executor does not yet classify provider failures, so today only an unavailable binding triggers a fallback there.
+
 ## Use
 
 `/delegate <role> <task>` admits a package-attributed, model-free structured root in the current session. Only its child calls the selected role provider. The host awaits and joins the child, durably accepts its handoff, and records the untrusted result in the session transcript; the next user request sees it. Unknown/unoffered roles are refused. This effect is unavailable to model tools, observations, view actions, initialization and unsolicited package work.

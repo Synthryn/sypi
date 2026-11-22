@@ -48,6 +48,7 @@ import {
 import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { sessionConfig, type SessionConfig } from "./domains/session.ts";
+import { subagentsConfig, type SubagentsConfig } from "./domains/subagents.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
 import {
@@ -119,6 +120,7 @@ export interface SypiConfig {
   readonly environment: EnvironmentConfig;
   readonly redaction: RedactionConfig;
   readonly session: SessionConfig;
+  readonly subagents: SubagentsConfig;
   readonly composer: {
     readonly minRows: number;
     readonly maxRows: number;
@@ -226,6 +228,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     environment: environmentConfig(get),
     redaction: redactionConfig(get),
     session: sessionConfig(get),
+    subagents: subagentsConfig(get),
     composer: {
       minRows: get(composer.composerMinRows),
       maxRows: get(composer.composerMaxRows),

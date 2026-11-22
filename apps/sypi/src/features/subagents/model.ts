@@ -1,0 +1,169 @@
+import type { ActionResult } from "../../actions/registry.ts";
+import type { SubagentsConfig } from "../../config/domains/subagents.ts";
+import { createRuntimeAdapter, type RuntimeView } from "../../runtime/adapter.ts";
+import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
+import { createClientStore, type ClientStore } from "../../state/client-store.ts";
+import { createStore, type Store } from "../../state/store.ts";
+
+export const AGENT_ACTIONS = {
+  open: "agents.open",
+  close: "agents.close",
+  stop: "agents.stop",
+} as const;
+
+export const isActive = (agent: SubagentView): boolean =>
+  agent.state === "queued" || agent.state === "running" || agent.state === "stopping";
+
+/** `5s`, `2m05s`, `1h02m`: how long an agent has run, or ran. */
+export function formatElapsed(milliseconds: number): string {
+  const total = Math.max(0, Math.floor(milliseconds / 1000));
+  const [h, m, s] = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60];
+  if (h > 0) return `${h}h${String(m).padStart(2, "0")}m`;
+  return m > 0 ? `${m}m${String(s).padStart(2, "0")}s` : `${s}s`;
+}
+
+/** How long `agent` ran: up to now while it is active, else up to when it ended. */
+export function elapsedOf(agent: SubagentView, now: number): number | undefined {
+  return agent.startedAt === undefined ? undefined : (agent.endedAt ?? now) - agent.startedAt;
+}
+
+/** The agents the tray lists: every active one and the finished ones still within `hideFinishedSeconds`. */
+export function visibleAgents(
+  agents: readonly SubagentView[],
+  now: number,
+  config: SubagentsConfig,
+): readonly SubagentView[] {
+  if (!config.enabled) return [];
+  const keep = config.hideFinishedSeconds * 1000;
+  return agents.filter(
+    (agent) =>
+      isActive(agent) || keep === 0 || agent.endedAt === undefined || now - agent.endedAt < keep,
+  );
+}
+
+/** `template` with each `{name}` replaced from `values`; unknown names stay as written. */
+export function fill(template: string, values: Readonly<Record<string, string | number>>): string {
+  return template.replace(/\{(\w+)\}/gu, (all, name: string) =>
+    name in values ? String(values[name]) : all,
+  );
+}
+
+/** The status segment's text, or `null` (hidden) with nothing to show. */
+export function segmentText(
+  agents: readonly SubagentView[],
+  now: number,
+  config: SubagentsConfig,
+): string | null {
+  const shown = visibleAgents(agents, now, config);
+  if (shown.length === 0) return null;
+  return fill(config.segmentFormat, {
+    label: config.segmentLabel,
+    active: shown.filter(isActive).length,
+    total: shown.length,
+  });
+}
+
+/** The agent `ref` names (its run ID or, case-insensitively, its name); with no `ref` the first active one, else the newest. */
+export function findAgent(
+  agents: readonly SubagentView[],
+  ref: string | undefined,
+): SubagentView | undefined {
+  const wanted = ref?.trim().toLowerCase() ?? "";
+  if (wanted === "") return agents.find(isActive) ?? agents.at(-1);
+  return (
+    agents.find((agent) => agent.id === ref?.trim()) ??
+    agents.find((agent) => agent.name.toLowerCase() === wanted)
+  );
+}
+
+export interface SubagentUi {
+  /** The agent whose live view is open. */
+  readonly open: string | undefined;
+  /** Why the last stop was refused. */
+  readonly failure: string | undefined;
+}
+
+export interface Subagents {
+  readonly ui: Store<SubagentUi>;
+  /** Opens the live view of the agent `ref` names. */
+  open(ref?: string): ActionResult;
+  close(): void;
+  stop(ref?: string): Promise<ActionResult>;
+  /** The transcript model of the open agent: its own store, so the tool cards draw from it. */
+  client(id: string): ClientStore | undefined;
+  /** Follows the source so the open view keeps up with its agent; returns the unsubscribe. */
+  watch(): () => void;
+}
+
+const view = (agent: SubagentView): RuntimeView => ({
+  profile: { label: agent.name },
+  projection: {
+    version: { major: 1, minor: 0 },
+    identity: { runtimeId: "agent", historyId: "agent", sessionId: agent.id },
+    cursor: "0",
+    recent: [],
+    submissions: [],
+    completedStreams: [],
+    waitingApprovals: [],
+    runtime: "unknown",
+  },
+  transcript: agent.transcript,
+});
+
+export function createSubagents(source: SubagentSource): Subagents {
+  const ui = createStore<SubagentUi>({ open: undefined, failure: undefined });
+  const clients = new Map<string, ClientStore>();
+  const feed = (agent: SubagentView): void => {
+    let client = clients.get(agent.id);
+    if (client === undefined) {
+      client = createClientStore({ schedule: () => () => undefined });
+      clients.set(agent.id, client);
+    }
+    createRuntimeAdapter(client).ingest(view(agent));
+    client.flush();
+  };
+  const sync = (): void => {
+    const id = ui.get().open;
+    if (id === undefined) return;
+    const agent = source.agents.get().find((candidate) => candidate.id === id);
+    if (agent === undefined) subagents.close();
+    else feed(agent);
+  };
+  const subagents: Subagents = {
+    ui,
+    open(ref) {
+      const agent = findAgent(source.agents.get(), ref);
+      if (agent === undefined) {
+        return {
+          ok: false,
+          reason: ref === undefined ? "No agents yet." : `No agent matches "${ref}".`,
+        };
+      }
+      feed(agent);
+      ui.set({ open: agent.id, failure: undefined });
+      return { ok: true };
+    },
+    close() {
+      const id = ui.get().open;
+      if (id !== undefined) clients.delete(id);
+      ui.set({ open: undefined, failure: undefined });
+    },
+    async stop(ref) {
+      const agent =
+        ref === undefined && ui.get().open !== undefined
+          ? findAgent(source.agents.get(), ui.get().open)
+          : findAgent(source.agents.get().filter(isActive), ref);
+      if (agent === undefined || !isActive(agent)) {
+        const reason = "No running agent to stop.";
+        ui.set((state) => ({ ...state, failure: reason }));
+        return { ok: false, reason };
+      }
+      const result = await source.stop(agent.id);
+      ui.set((state) => ({ ...state, failure: result.ok ? undefined : result.reason }));
+      return result;
+    },
+    client: (id) => clients.get(id),
+    watch: () => source.agents.subscribe(sync),
+  };
+  return subagents;
+}

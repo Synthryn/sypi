@@ -3,6 +3,7 @@ import type { RuntimeSession } from "./connect.ts";
 import type { ControlResult, RuntimeControl } from "./control.ts";
 import { withWorkspaceSwitch } from "./workspace-switch.ts";
 import { createSubscriptionSource } from "./subscription.ts";
+import { createSubagentSource } from "./subagents.ts";
 
 /** A session that remembers how it was used; `detachResult` decides whether it lets go. */
 function fakeSession(workspace: string, sessionId: string) {
@@ -27,6 +28,7 @@ function fakeSession(workspace: string, sessionId: string) {
     sessionId,
     control,
     subscription: createSubscriptionSource(),
+    subagents: createSubagentSource(),
     setPolicy: () => Promise.resolve({ ok: true }),
     detach: () => {
       log.detached = log.detachResult.ok;

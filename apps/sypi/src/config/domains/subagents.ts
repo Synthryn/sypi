@@ -1,0 +1,315 @@
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  objectSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
+import { TODO_COLORS, type TodoColor } from "./todos.ts";
+
+export const SUBAGENT_STATES = [
+  "queued",
+  "running",
+  "stopping",
+  "completed",
+  "failed",
+  "stopped",
+  "unknown",
+] as const;
+export type SubagentState = (typeof SUBAGENT_STATES)[number];
+
+export const FALLBACK_REASONS = ["unavailable", "provider-error", "rate-limit"] as const;
+export type FallbackReason = (typeof FALLBACK_REASONS)[number];
+
+/** One model a role may fall back to, by the runtime's references. */
+export interface FallbackModel {
+  readonly credential: string;
+  readonly model: string;
+}
+
+const GLYPHS: Record<SubagentState, string> = {
+  queued: "\u25cb",
+  running: "\u25d0",
+  stopping: "\u25d1",
+  completed: "\u25cf",
+  failed: "\u2715",
+  stopped: "\u25a0",
+  unknown: "?",
+};
+const COLORS: Record<SubagentState, TodoColor> = {
+  queued: "muted",
+  running: "accent",
+  stopping: "warning",
+  completed: "success",
+  failed: "danger",
+  stopped: "muted",
+  unknown: "warning",
+};
+const REASON_TEXT: Record<FallbackReason, string> = {
+  unavailable: "not available",
+  "provider-error": "provider error",
+  "rate-limit": "rate limited",
+};
+
+const ui = (group: string, label: string) => ({ tab: "Agents", group, label });
+const cap = (word: string) => word.slice(0, 1).toUpperCase() + word.slice(1);
+const camel = (word: string) => word.replace(/-(\w)/gu, (_all, c: string) => c.toUpperCase());
+const text = (key: string, value: string, label: string, description: string, group = "Text") =>
+  textSetting({
+    id: `subagents.${key}`,
+    default: value,
+    empty: true,
+    description,
+    ui: ui(group, label),
+  });
+const forEach = <K extends string, V>(keys: readonly K[], make: (key: K) => V) =>
+  Object.fromEntries(keys.map((key) => [key, make(key)])) as Record<K, V>;
+
+export const subagentsEnabled = boolSetting({
+  id: "subagents.enabled",
+  default: true,
+  description: "Show the agents tray and its status segment.",
+  ui: ui("Tray", "Show agents"),
+});
+export const subagentsMaxRows = intSetting({
+  id: "subagents.maxRows",
+  default: 6,
+  min: 1,
+  max: 50,
+  description: "Agents the tray lists before it summarises the rest.",
+  ui: ui("Tray", "Rows"),
+});
+export const subagentsHideFinished = intSetting({
+  id: "subagents.hideFinishedSeconds",
+  default: 120,
+  min: 0,
+  max: 86400,
+  description: "Seconds a finished agent stays in the tray; 0 keeps it until the session ends.",
+  ui: ui("Tray", "Keep finished for (s)"),
+});
+export const subagentsShowModel = boolSetting({
+  id: "subagents.showModel",
+  default: true,
+  description: "Show the model that serves each agent.",
+  ui: ui("Tray", "Show model"),
+});
+export const subagentsShowIntent = boolSetting({
+  id: "subagents.showIntent",
+  default: true,
+  description: "Show what each running agent says it is doing.",
+  ui: ui("Tray", "Show intent"),
+});
+export const subagentsTickMs = intSetting({
+  id: "subagents.tickMs",
+  default: 1000,
+  min: 100,
+  max: 60000,
+  description: "Milliseconds between redraws of the running time of active agents.",
+  ui: ui("Tray", "Elapsed redraw (ms)"),
+});
+export const subagentsViewMessages = intSetting({
+  id: "subagents.viewMessages",
+  default: 4,
+  min: 1,
+  max: 50,
+  description: "Newest messages of an agent its live view shows.",
+  ui: ui("Viewer", "Messages shown"),
+});
+export const subagentsShowElapsed = boolSetting({
+  id: "subagents.showElapsed",
+  default: true,
+  description: "Show how long each agent has run.",
+  ui: ui("Tray", "Show elapsed time"),
+});
+export const subagentsTitle = text("title", "Agents", "Title", "Heading of the tray.", "Tray");
+export const subagentsSegmentLabel = text(
+  "segmentLabel",
+  "agents",
+  "Segment label",
+  "Word the agents status segment starts with.",
+);
+export const subagentsSegmentFormat = text(
+  "segmentFormat",
+  "{label} {active}/{total}",
+  "Segment format",
+  "Agents segment; {label}, {active} (queued, running or stopping) and {total} are replaced.",
+);
+export const subagentsViewTitle = text(
+  "viewTitle",
+  "Agent",
+  "Viewer title",
+  "Heading of an open agent.",
+);
+export const subagentsStopLabel = text(
+  "stopLabel",
+  "Stop",
+  "Stop button",
+  "Button that stops one agent.",
+);
+export const subagentsCloseLabel = text(
+  "closeLabel",
+  "Close",
+  "Close button",
+  "Button that closes the viewer.",
+);
+export const subagentsServedBy = text(
+  "servedBy",
+  "served by",
+  "Served by",
+  "Words in front of the model that served an agent.",
+);
+export const subagentsFellBack = text(
+  "fellBack",
+  "fell back from",
+  "Fell back from",
+  "Words in front of the models an agent passed over, with their reasons.",
+);
+export const subagentsEmptyView = text(
+  "emptyView",
+  "No output yet.",
+  "Empty viewer",
+  "Shown while an agent has produced nothing to show.",
+);
+
+export const subagentsGlyphs = forEach(SUBAGENT_STATES, (state) =>
+  text(
+    `glyph${cap(state)}`,
+    GLYPHS[state],
+    `Glyph: ${state}`,
+    `Marker of an agent that is ${state}.`,
+    "Glyphs",
+  ),
+);
+export const subagentsColors = forEach(SUBAGENT_STATES, (state) =>
+  choiceSetting({
+    id: `subagents.color${cap(state)}`,
+    default: COLORS[state],
+    options: TODO_COLORS,
+    description: `Theme colour of an agent that is ${state}.`,
+    ui: ui("Colours", `Colour: ${state}`),
+  }),
+);
+export const subagentsReasons = forEach(FALLBACK_REASONS, (reason) =>
+  text(
+    `reason${cap(camel(reason))}`,
+    REASON_TEXT[reason],
+    `Reason: ${reason}`,
+    `Words for a model passed over with reason ${reason}.`,
+  ),
+);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Role id to its ordered fallback models, e.g. `review = [{ credential = "work", model = "small" }]`. */
+export const subagentsFallbacks = objectSetting<Readonly<Record<string, readonly FallbackModel[]>>>(
+  {
+    id: "subagents.fallbacks",
+    default: {},
+    description:
+      "Models an agent role falls back to, in order, when its own model errors or is rate limited. Key: role id; value: a list of { credential, model } runtime references.",
+    ui: ui("Fallbacks", "Fallback chains"),
+    parse(value) {
+      if (!isRecord(value)) return { error: "must be a table of role id to a list of models" };
+      const chains: Record<string, readonly FallbackModel[]> = {};
+      for (const [role, chain] of Object.entries(value)) {
+        if (!Array.isArray(chain) || chain.length > 8) {
+          return { error: `${role}: must be a list of at most 8 models` };
+        }
+        const models: FallbackModel[] = [];
+        for (const step of chain) {
+          const credential = isRecord(step) ? step["credential"] : undefined;
+          const model = isRecord(step) ? step["model"] : undefined;
+          if (
+            typeof credential !== "string" ||
+            credential === "" ||
+            typeof model !== "string" ||
+            model === ""
+          ) {
+            return { error: `${role}: each model needs a credential and a model` };
+          }
+          models.push({ credential, model });
+        }
+        chains[role] = models;
+      }
+      return { value: chains };
+    },
+  },
+);
+
+export const SUBAGENTS_SETTINGS = [
+  subagentsEnabled,
+  subagentsMaxRows,
+  subagentsHideFinished,
+  subagentsShowModel,
+  subagentsShowIntent,
+  subagentsShowElapsed,
+  subagentsTitle,
+  subagentsSegmentLabel,
+  subagentsSegmentFormat,
+  subagentsViewTitle,
+  subagentsStopLabel,
+  subagentsCloseLabel,
+  subagentsServedBy,
+  subagentsFellBack,
+  subagentsEmptyView,
+  ...Object.values(subagentsGlyphs),
+  ...Object.values(subagentsColors),
+  ...Object.values(subagentsReasons),
+  subagentsFallbacks,
+  subagentsTickMs,
+  subagentsViewMessages,
+] as const;
+
+export interface SubagentsConfig {
+  readonly enabled: boolean;
+  readonly title: string;
+  readonly maxRows: number;
+  readonly hideFinishedSeconds: number;
+  readonly showModel: boolean;
+  readonly showIntent: boolean;
+  readonly showElapsed: boolean;
+  readonly segmentLabel: string;
+  readonly segmentFormat: string;
+  readonly viewTitle: string;
+  readonly stopLabel: string;
+  readonly closeLabel: string;
+  readonly servedBy: string;
+  readonly fellBack: string;
+  readonly emptyView: string;
+  readonly glyphs: Readonly<Record<SubagentState, string>>;
+  readonly colors: Readonly<Record<SubagentState, TodoColor>>;
+  readonly reasons: Readonly<Record<FallbackReason, string>>;
+  readonly fallbacks: Readonly<Record<string, readonly FallbackModel[]>>;
+  readonly tickMs: number;
+  readonly viewMessages: number;
+}
+
+export function subagentsConfig(get: <T>(definition: SettingDefinition<T>) => T): SubagentsConfig {
+  const pick = <K extends string, V>(table: Record<K, SettingDefinition<V>>, keys: readonly K[]) =>
+    forEach(keys, (key) => get(table[key]));
+  return {
+    enabled: get(subagentsEnabled),
+    title: get(subagentsTitle),
+    maxRows: get(subagentsMaxRows),
+    hideFinishedSeconds: get(subagentsHideFinished),
+    showModel: get(subagentsShowModel),
+    showIntent: get(subagentsShowIntent),
+    showElapsed: get(subagentsShowElapsed),
+    segmentLabel: get(subagentsSegmentLabel),
+    segmentFormat: get(subagentsSegmentFormat),
+    viewTitle: get(subagentsViewTitle),
+    stopLabel: get(subagentsStopLabel),
+    closeLabel: get(subagentsCloseLabel),
+    servedBy: get(subagentsServedBy),
+    fellBack: get(subagentsFellBack),
+    emptyView: get(subagentsEmptyView),
+    glyphs: pick(subagentsGlyphs, SUBAGENT_STATES),
+    colors: pick(subagentsColors, SUBAGENT_STATES),
+    reasons: pick(subagentsReasons, FALLBACK_REASONS),
+    fallbacks: get(subagentsFallbacks),
+    tickMs: get(subagentsTickMs),
+    viewMessages: get(subagentsViewMessages),
+  };
+}

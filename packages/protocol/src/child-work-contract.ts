@@ -29,9 +29,27 @@ export const DEFAULT_CHILD_WORK_LIMITS: ChildWorkLimits = Object.freeze({
   queued: 8,
   total: 16,
 });
+/** An alternative provider/model a role falls back to; the role's own binding is always tried first. */
+export interface ChildModelRef {
+  readonly credentialReference: string;
+  readonly modelReference: string;
+}
 export interface HostChildWork {
   readonly roles: readonly ChildRoleBinding[];
   readonly limits: ChildWorkLimits;
+  /** Ordered fallback chain per `roleId`; absent means the role never falls back. */
+  readonly fallbacks?: Readonly<Record<string, readonly ChildModelRef[]>>;
+}
+/** Why a model in a chain did not serve the child. */
+export type ChildFallbackReason = "unavailable" | "provider-error" | "rate-limit";
+export interface ChildFallbackNote {
+  readonly model: string;
+  readonly reason: ChildFallbackReason;
+}
+/** The model that actually served a child (`null`: none of the chain could run) and the ones passed over. */
+export interface ChildServedModel {
+  readonly model: string | null;
+  readonly fellBackFrom: readonly ChildFallbackNote[];
 }
 export interface ChildWorkRef {
   readonly identity: EventHistoryIdentity;
@@ -59,13 +77,18 @@ export interface ChildWorkSnapshot {
   readonly retirement: "active" | "requested" | "quiescent" | "unknown";
   readonly result: null | { readonly revision: string; readonly text: string };
   readonly handoffs?: readonly ChildHandoffReceipt[];
+  readonly served?: ChildServedModel;
 }
 export interface ChildWorkStatus extends Pick<
   ChildWorkSnapshot,
-  "child" | "parent" | "lifecycle" | "outcome" | "retirement"
+  "child" | "parent" | "lifecycle" | "outcome" | "retirement" | "served"
 > {
   readonly roleLabel: string;
+  /** The role's own model reference, so a client can name the model before anything served. */
+  readonly model?: string;
   readonly handoff?: "available" | "accepted" | null;
+  /** The finished child's result text (bounded), for the client's child view. */
+  readonly resultText?: string;
 }
 export type ChildWorkEffect =
   | {
@@ -184,6 +207,24 @@ export function isChildWorkEffect(value: unknown): value is ChildWorkEffect {
   }
 }
 
+const REASONS = ["unavailable", "provider-error", "rate-limit"];
+function isServedModel(value: unknown): boolean {
+  return (
+    object(value) &&
+    keys(value, ["model", "fellBackFrom"]) &&
+    (value["model"] === null || id(value["model"])) &&
+    Array.isArray(value["fellBackFrom"]) &&
+    value["fellBackFrom"].length <= 16 &&
+    value["fellBackFrom"].every(
+      (note) =>
+        object(note) &&
+        keys(note, ["model", "reason"]) &&
+        id(note["model"]) &&
+        REASONS.includes(note["reason"] as string),
+    )
+  );
+}
+
 export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
   const ref = (candidate: unknown) =>
     object(candidate) &&
@@ -197,8 +238,11 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
     Object.values(candidate["execution"]).every(id);
   return (
     object(value) &&
-    (keys(value, ["child", "parent", "roleLabel", "lifecycle", "outcome", "retirement"]) ||
-      keys(value, [
+    ["child", "parent", "roleLabel", "lifecycle", "outcome", "retirement"].every((name) =>
+      Object.hasOwn(value, name),
+    ) &&
+    Object.keys(value).every((name) =>
+      [
         "child",
         "parent",
         "roleLabel",
@@ -206,11 +250,19 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
         "outcome",
         "retirement",
         "handoff",
-      ])) &&
+        "model",
+        "served",
+        "resultText",
+      ].includes(name),
+    ) &&
     (value["handoff"] === undefined ||
       value["handoff"] === null ||
       value["handoff"] === "available" ||
       value["handoff"] === "accepted") &&
+    (value["model"] === undefined || id(value["model"])) &&
+    (value["resultText"] === undefined ||
+      (typeof value["resultText"] === "string" && value["resultText"].length <= 65536)) &&
+    (value["served"] === undefined || isServedModel(value["served"])) &&
     ref(value["child"]) &&
     ref(value["parent"]) &&
     typeof value["roleLabel"] === "string" &&

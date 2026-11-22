@@ -2,6 +2,7 @@ import { isToolTarget } from "../../../protocol/src/plugin-turn-validation.ts";
 import {
   DEFAULT_CHILD_WORK_LIMITS,
   type HostChildWork,
+  type ChildModelRef,
   type ChildRoleBinding,
 } from "../../../protocol/src/child-work-contract.ts";
 
@@ -12,11 +13,12 @@ export function resolveChildWork(value: unknown): HostChildWork {
     throw new TypeError("invalid hostChildWork configuration");
   const config = value as Record<string, unknown>;
   if (
-    Object.keys(config).some((key) => key !== "roles" && key !== "limits") ||
+    Object.keys(config).some((key) => key !== "roles" && key !== "limits" && key !== "fallbacks") ||
     !Array.isArray(config["roles"]) ||
     config["roles"].length > 128
   )
     throw new TypeError("invalid hostChildWork roles");
+  const fallbacks = resolveFallbacks(config["fallbacks"]);
   const seen = new Set<string>();
   for (const candidate of config["roles"] as unknown[]) {
     if (candidate === null || typeof candidate !== "object" || Array.isArray(candidate))
@@ -84,5 +86,35 @@ export function resolveChildWork(value: unknown): HostChildWork {
   return Object.freeze({
     roles: Object.freeze(structuredClone(config["roles"]) as ChildRoleBinding[]),
     limits: Object.freeze(limits),
+    ...(fallbacks === undefined ? {} : { fallbacks }),
   });
+}
+
+const reference = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0");
+
+/** Ordered alternative models per role; the role's own binding is implicit first. */
+export function resolveFallbacks(value: unknown): HostChildWork["fallbacks"] {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new TypeError("invalid child fallback chains");
+  const chains: Record<string, readonly ChildModelRef[]> = {};
+  for (const [roleId, chain] of Object.entries(value)) {
+    if (
+      !reference(roleId) ||
+      !Array.isArray(chain) ||
+      chain.length > 8 ||
+      !chain.every(
+        (step) =>
+          step !== null &&
+          typeof step === "object" &&
+          Object.keys(step).length === 2 &&
+          reference((step as Record<string, unknown>)["credentialReference"]) &&
+          reference((step as Record<string, unknown>)["modelReference"]),
+      )
+    )
+      throw new TypeError("invalid child fallback chain");
+    chains[roleId] = Object.freeze(structuredClone(chain) as ChildModelRef[]);
+  }
+  return Object.freeze(chains);
 }

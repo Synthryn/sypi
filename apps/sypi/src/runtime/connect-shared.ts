@@ -15,6 +15,7 @@ import {
   type RuntimeControl,
 } from "./control.ts";
 import type { SubscriptionSource } from "./subscription.ts";
+import type { SubagentSource } from "./subagents.ts";
 
 /** What a file approval asks for, in the words the approval dock shows. */
 export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
@@ -38,6 +39,13 @@ export interface RuntimePolicy {
     readonly log: boolean;
     readonly patterns: readonly string[];
   };
+  /** Models each agent role falls back to, in order, by the runtime's references. */
+  readonly childFallbacks: Readonly<
+    Record<
+      string,
+      readonly { readonly credentialReference: string; readonly modelReference: string }[]
+    >
+  >;
 }
 
 /** What a command approval asks for, in the words the approval dock shows. */
@@ -56,6 +64,8 @@ export interface RuntimeSession {
   readonly control: RuntimeControl;
   /** Accounts the runtime holds back while a provider usage window is used up. */
   readonly subscription: SubscriptionSource;
+  /** The session's child runs and the stop of one of them. */
+  readonly subagents: SubagentSource;
   /** Tells the runtime the user's redaction and resume settings; applies at once. */
   setPolicy(policy: RuntimePolicy): Promise<ControlResult>;
   /** The session this attachment opened; `undefined` when the runtime reported none. */

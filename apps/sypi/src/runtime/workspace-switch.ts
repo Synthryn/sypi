@@ -91,6 +91,7 @@ export function withWorkspaceSwitch(options: {
     control,
     // The source of the runtime attached at launch; pauses of a runtime moved to later are not followed yet.
     subscription: current.subscription,
+    subagents: current.subagents,
     setPolicy: (policy) => current.setPolicy(policy),
     detach: (): Promise<ControlResult> => current.detach(),
     close: () => {

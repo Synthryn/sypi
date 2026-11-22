@@ -10,6 +10,7 @@ import {
 import { APPROVALS_SETTINGS } from "./domains/approvals.ts";
 import { INTENT_SETTINGS } from "./domains/intent.ts";
 import { SESSION_SETTINGS } from "./domains/session.ts";
+import { SUBAGENTS_SETTINGS } from "./domains/subagents.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
 import { SUBSCRIPTION_SETTINGS } from "./domains/subscription.ts";
@@ -134,6 +135,7 @@ export const SETTINGS = createRegistry([
   ...NOTIFICATION_SETTINGS,
   ...ENVIRONMENT_SETTINGS,
   ...SESSION_SETTINGS,
+  ...SUBAGENTS_SETTINGS,
   ...Object.values(composer),
   transcriptAssistantLabel,
   transcriptBubbleWidth,

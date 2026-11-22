@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
   ChildRoleBinding,
+  ChildServedModel,
   ChildWorkEffect,
   ChildWorkRef,
   ChildWorkSnapshot,
@@ -14,7 +15,7 @@ import type { ChildWorkStore } from "../storage/child-work.ts";
 import type { QueueJournal } from "../storage/journal.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
-
+import { runChain, withChildModel } from "./child-fallback.ts";
 type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 interface Family {
   readonly parent: Admitted;
@@ -47,6 +48,8 @@ export interface ChildExecutionOutcome {
   readonly outcome: NonNullable<ChildWorkSnapshot["outcome"]>;
   readonly text: string | null;
   readonly retirement: "quiescent" | "unknown";
+  /** Set with `failed` when the provider erred or limited the request: the role's fallback chain moves on. */
+  readonly failure?: "provider-error" | "rate-limit";
 }
 interface ChildWorkOwnerOptions {
   readonly runtime: RuntimeFileExecutionOwner;
@@ -58,6 +61,8 @@ interface ChildWorkOwnerOptions {
     signal: AbortSignal,
   ) => Promise<ChildExecutionOutcome>;
   readonly publish: (snapshot: ChildWorkSnapshot) => void;
+  /** The user's live fallback chains; a role listed here uses them in place of the profile's. */
+  readonly fallbacks?: () => HostChildWork["fallbacks"];
 }
 /** Host-owned structured lifetimes. Packages can request work, never supply its authority. */
 export class RuntimeChildWork {
@@ -249,6 +254,7 @@ export class RuntimeChildWork {
       );
       this.input.publish(entry.snapshot);
       let outcome: ChildExecutionOutcome;
+      let served: ChildServedModel | undefined;
       if (family.stopping || entry.controller.signal.aborted)
         outcome = { outcome: "interrupted", text: null, retirement: "quiescent" };
       else {
@@ -260,11 +266,25 @@ export class RuntimeChildWork {
           state: "running",
         });
         try {
-          outcome = await this.input.execute(
-            entry.admitted,
-            entry.snapshot.role,
-            entry.controller.signal,
-          );
+          const { roleId } = entry.snapshot.role;
+          const chain =
+            this.input.fallbacks?.()?.[roleId] ?? family.config.fallbacks?.[roleId] ?? [];
+          const chained = await runChain({
+            role: entry.snapshot.role,
+            fallbacks: chain,
+            signal: entry.controller.signal,
+            ...(this.input.validateRole === undefined ? {} : { validate: this.input.validateRole }),
+            attempt: (candidate) =>
+              this.input.execute(
+                candidate === entry.snapshot.role
+                  ? entry.admitted
+                  : withChildModel(entry.admitted, candidate),
+                candidate,
+                entry.controller.signal,
+              ),
+          });
+          served = chain.length > 0 ? chained.served : undefined;
+          outcome = chained.outcome ?? { outcome: "failed", text: null, retirement: "quiescent" };
         } catch {
           outcome = { outcome: "unknown", text: null, retirement: "unknown" };
         }
@@ -281,6 +301,7 @@ export class RuntimeChildWork {
             outcome.text === null
               ? null
               : { revision: randomUUID(), text: outcome.text.slice(0, 65536) },
+          ...(served === undefined ? {} : { served }),
         },
         version,
       );
@@ -425,6 +446,22 @@ export class RuntimeChildWork {
     if (entry.snapshot.retirement !== "quiescent")
       throw new Error("child retirement is unknown; reconciliation required");
     return entry.snapshot;
+  }
+  /** The user's Stop for one child, by its run ID; `false` when no live child has it. */
+  stopChild(childRunId: string): boolean {
+    for (const family of this.families.values()) {
+      const entry = family.children.get(childRunId);
+      if (!entry || entry.snapshot.lifecycle === "terminal") continue;
+      entry.controller.abort();
+      entry.snapshot = {
+        ...entry.snapshot,
+        lifecycle: entry.snapshot.lifecycle === "queued" ? "queued" : "stopping",
+        retirement: "requested",
+      };
+      this.input.publish(entry.snapshot);
+      return true;
+    }
+    return false;
   }
   stop(runId: string): void {
     const family = this.families.get(runId);

@@ -21,6 +21,7 @@ import type { RuntimeEndpoint } from "./attach.ts";
 import { parseSubscriptionPauses } from "../../../../packages/protocol/src/subscription-pause.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { createSubscriptionSource } from "./subscription.ts";
+import { agentsFromQueue, createSubagentSource } from "./subagents.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import {
@@ -65,6 +66,9 @@ export async function connectRuntime(
       }
       const inProjection = snapshot.projection.waitingApprovals.some(
         (waiting) => waiting.approvalId === pendingCommand?.approvalId,
+      );
+      subagents.agents.set(
+        agentsFromQueue(snapshot.queue?.children ?? [], subagents.agents.get(), Date.now()),
       );
       adapter.ingest({
         ...snapshot,
@@ -142,6 +146,7 @@ export async function connectRuntime(
       }
     };
     const subscription = createSubscriptionSource(call);
+    const subagents = createSubagentSource(call);
 
     const [opened, openCommand] = await read();
     if (opened.runtime.selectionRevision !== undefined) {
@@ -362,6 +367,7 @@ export async function connectRuntime(
       status: { profile: opened.runtime.profile.label, workspace },
       control,
       subscription,
+      subagents,
       setPolicy: (policy) => call("client.runtime.policy.set", policy as unknown as ControlObject),
       sessionId: session.snapshot?.projection.identity.sessionId,
       async detach(): Promise<ControlResult> {
