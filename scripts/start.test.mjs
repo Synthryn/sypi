@@ -112,3 +112,10 @@ void test("a non-interactive first run shows the preview and the command instead
     assert.match(result.stdout, /pnpm run start -- --migrate-state/u);
     assert.equal(existsSync(join(root, "home", "state", "journal.sqlite")), false);
   }));
+
+void test("the `--` that pnpm forwards before the options is not passed to the client", () =>
+  sandbox((root) => {
+    const result = runStart(root, ["--next", "--", "--theme", "no-such-theme"]);
+    assert.match(result.stderr, /no-such-theme/u);
+    assert.doesNotMatch(result.stderr, /usage:/u);
+  }));

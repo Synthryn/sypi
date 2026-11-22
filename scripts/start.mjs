@@ -83,7 +83,9 @@ if (!existsSync(entry)) {
 
 let launch;
 try {
+  // pnpm 12 forwards the `--` of `pnpm run start -- <options>` literally.
   const options = forwarded.filter((arg) => arg !== "--next");
+  if (options[0] === "--") options.shift();
   launch = next
     ? options
     : startArguments(options, {
