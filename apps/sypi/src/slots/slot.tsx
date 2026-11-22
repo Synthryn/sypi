@@ -1,0 +1,45 @@
+import { createContext, useContext, useSyncExternalStore, type ReactElement } from "react";
+import type { SlotRegistry } from "./registry.ts";
+
+const SlotsContext = createContext<SlotRegistry | null>(null);
+export const SlotsProvider = SlotsContext.Provider;
+
+export function useSlots(): SlotRegistry {
+  const registry = useContext(SlotsContext);
+  if (registry === null) throw new Error("<Slot> needs a SlotsProvider");
+  return registry;
+}
+
+export interface SlotProps {
+  readonly id: string;
+  /** Passed to every contributor of the slot, default included. */
+  readonly props?: unknown;
+}
+
+/** One surface: draws its default, or whatever user packs and extensions put there instead. */
+export function Slot({ id, props }: SlotProps): ReactElement {
+  const registry = useSlots();
+  useSyncExternalStore(
+    (listener) => registry.subscribe(listener),
+    () => registry.generation(id),
+  );
+  return (
+    <>
+      {registry.resolve(id).map((item) => {
+        const render = item.render as (props: unknown) => ReactElement | null;
+        return <Contribution key={`${item.owner}:${item.kind}`} render={render} props={props} />;
+      })}
+    </>
+  );
+}
+
+/** A component per contributor, so its renderer may use hooks. */
+function Contribution({
+  render,
+  props,
+}: {
+  render: (props: unknown) => ReactElement | null;
+  props: unknown;
+}): ReactElement | null {
+  return render(props);
+}

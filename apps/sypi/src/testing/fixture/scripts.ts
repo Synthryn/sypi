@@ -1,0 +1,133 @@
+import type { FixtureEntry, FixtureScript, FixtureTurn } from "./runtime.ts";
+
+const WORDS = (
+  "the quick agent reads a file then plans an edit while the terminal stays calm and every " +
+  "token arrives in order so the transcript can be checked line by line without any surprise"
+).split(" ");
+
+/** `count` words starting at `seed`; the same arguments always give the same text. */
+export function prose(count: number, seed = 0): string {
+  return Array.from({ length: count }, (_, i) => WORDS[(seed + i * 7) % WORDS.length]).join(" ");
+}
+
+const lines = (count: number, label: string): string[] =>
+  Array.from(
+    { length: count },
+    (_, i) => `${label} ${String(i + 1).padStart(4, "0")}: ${prose(6, i)}\n`,
+  );
+
+const answer: FixtureScript = {
+  async run(turn) {
+    turn.begin("Explain how the fixture works.");
+    await turn.say("assistant-1", "assistant", `${prose(40)}.`);
+  },
+};
+
+const thinking: FixtureScript = {
+  async run(turn) {
+    turn.begin("What should I check first?");
+    await turn.say("thinking-1", "reasoning", `${prose(30, 3)}.`, 20);
+    await turn.say("assistant-1", "assistant", `${prose(24, 5)}.`);
+  },
+};
+
+const tools: FixtureScript = {
+  async run(turn) {
+    turn.begin("Add a greeting to src/app.ts and run the tests.");
+    await turn.say("assistant-1", "assistant", "I will read the file first. ");
+    await turn.tool("tool-read-1", "read", "read src/app.ts", lines(12, "app"));
+    const decision = await turn.approve("approval-1");
+    const edit = "- export const greeting = 'hi';\n+ export const greeting = 'hello';\n";
+    if (decision === "approved") {
+      await turn.tool("tool-edit-1", "edit", "edit src/app.ts", [edit]);
+    } else {
+      await turn.tool("tool-edit-1", "edit", "edit src/app.ts", [], {
+        status: "failed",
+        error: `edit ${decision}`,
+      });
+    }
+    await turn.tool("tool-bash-1", "bash", "bash pnpm test", lines(400, "test"), undefined, 5);
+    await turn.say("assistant-2", "assistant", `${prose(16, 2)}.`);
+  },
+};
+
+const parallel: FixtureScript = {
+  async run(turn) {
+    turn.begin("Read the three config files.");
+    await turn.say("assistant-1", "assistant", "Reading all three at once. ");
+    await Promise.all([
+      turn.tool("tool-read-1", "read", "read a.toml", lines(6, "a"), undefined, 40),
+      turn.tool("tool-read-2", "read", "read b.toml", lines(3, "b"), undefined, 70),
+      turn.tool("tool-read-3", "read", "read c.toml", lines(9, "c"), undefined, 30),
+    ]);
+    await turn.say("assistant-2", "assistant", `${prose(12, 1)}.`);
+  },
+};
+
+const failure: FixtureScript = {
+  async run(turn) {
+    turn.begin("Run the build.");
+    await turn.say("assistant-1", "assistant", "Running the build. ");
+    await turn.tool("tool-bash-1", "bash", "bash pnpm build", lines(5, "build"), {
+      status: "failed",
+      error: "exit code 2",
+    });
+    await turn.say("assistant-2", "assistant", "The build failed; see the output above.");
+    turn.finish("failed");
+  },
+};
+
+const cancellation: FixtureScript = {
+  async run(turn) {
+    turn.begin("Write a very long essay.");
+    const writing = turn.say("assistant-1", "assistant", prose(400));
+    writing.catch(() => undefined); // it is cut off by the stop below
+    await Promise.race([writing, turn.sleep(300)]);
+    turn.stop();
+  },
+};
+
+export const HISTORY_LENGTH = 10_000;
+
+const history: FixtureScript = {
+  history: (): FixtureEntry[] =>
+    Array.from(
+      { length: HISTORY_LENGTH },
+      (_, i): FixtureEntry =>
+        i % 2 === 0
+          ? {
+              id: `history-${i}`,
+              kind: "user",
+              status: "completed",
+              content: `Question ${i}: ${prose(8, i)}?`,
+            }
+          : {
+              id: `history-${i}`,
+              kind: "assistant",
+              status: "completed",
+              content: `Answer ${i}: ${prose(24, i)}.`,
+            },
+    ),
+  async run(turn: FixtureTurn) {
+    turn.begin("And one more question?");
+    await turn.say("assistant-1", "assistant", `${prose(14, 9)}.`);
+  },
+};
+
+export const FIXTURE_SCRIPTS = {
+  answer,
+  thinking,
+  tools,
+  parallel,
+  failure,
+  cancellation,
+  history,
+} as const satisfies Record<string, FixtureScript>;
+
+export type FixtureScriptName = keyof typeof FIXTURE_SCRIPTS;
+
+export const FIXTURE_NAMES = Object.keys(FIXTURE_SCRIPTS) as FixtureScriptName[];
+
+export function isFixtureName(name: string): name is FixtureScriptName {
+  return name in FIXTURE_SCRIPTS;
+}

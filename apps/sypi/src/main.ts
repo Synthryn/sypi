@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createElement } from "react";
 import { run } from "sytui";
@@ -7,30 +7,45 @@ import { registerDefaultActions } from "./actions/defaults.ts";
 import { buildKeymap } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
 import { App } from "./app.tsx";
+import { createSlotRegistry } from "./slots/registry.ts";
 import { GraphicsProvider } from "./shell/graphics.tsx";
+import { bindSettings } from "./config/bind.ts";
+import { SETTINGS, themeId } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
-import { defaultConfig, resolveConfig } from "./config/schema.ts";
+import { configFrom } from "./config/schema.ts";
+import { formatProblem, Settings } from "./config/settings.ts";
 import { attachOrStartRuntime } from "./runtime/attach.ts";
-import { connectRuntime } from "./runtime/connect.ts";
+import { connectRuntime, type RuntimeSession } from "./runtime/connect.ts";
 import { createAppStore } from "./state/app-state.ts";
+import { createStore } from "./state/store.ts";
 import { tailwindThemeCss } from "./theme/css.ts";
 import { applyOverrides, buildCatalog } from "./theme/registry.ts";
+import {
+  attachFixture,
+  createFixtureRuntime,
+  FIXTURE_NAMES,
+  FIXTURE_SCRIPTS,
+  isFixtureName,
+  type FixtureScriptName,
+} from "./testing/fixture/index.ts";
 import { loadUserThemes } from "./theme/spec.ts";
 import { BUILTIN_THEMES } from "./theme/themes/builtin.ts";
 
 const USAGE =
-  "usage: sypi-next [--state-directory <dir>] [--workspace <dir>] [--config <file>] [--theme <id>]";
+  "usage: sypi-next [--state-directory <dir>] [--workspace <dir>] [--config <file.toml>] [--theme <id>] [--fixture <script>]";
 
 interface Arguments {
   readonly stateDirectory: string | undefined;
   readonly workspace: string | undefined;
   readonly config: string | undefined;
   readonly theme: string | undefined;
+  /** Run against a scripted fixture runtime instead of a provider-backed one. */
+  readonly fixture: string | undefined;
 }
 
 function parseArguments(args: readonly string[]): Arguments {
   const found: Record<string, string> = {};
-  const flags = ["--state-directory", "--workspace", "--config", "--theme"];
+  const flags = ["--state-directory", "--workspace", "--config", "--theme", "--fixture"];
   for (let index = 0; index < args.length; index += 2) {
     const flag = args[index] ?? "";
     const value = args[index + 1];
@@ -44,6 +59,7 @@ function parseArguments(args: readonly string[]): Arguments {
     workspace: found["--workspace"],
     config: found["--config"],
     theme: found["--theme"],
+    fixture: found["--fixture"],
   };
 }
 
@@ -52,36 +68,66 @@ function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
   return join(sypiHome(env), "state");
 }
 
-function readJson(path: string, required: boolean): unknown {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch (error) {
-    if (!required && (error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new Error(
-      `cannot read config ${path}: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
-  }
+/** The real runtime: the private state directory is shared with `pnpm run start`. */
+async function connectRuntimeFor(args: Arguments, workspace: string): Promise<RuntimeSession> {
+  const state = resolve(args.stateDirectory ?? defaultStateDirectory(process.env));
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+  // The runtime refuses symlinked state paths (macOS /tmp, /var); pass the physical path.
+  const stateDirectory = realpathSync(state);
+  const endpoint = await attachOrStartRuntime(stateDirectory, workspace, [
+    "--state-directory",
+    stateDirectory,
+    "--workspace",
+    workspace,
+  ]);
+  return connectRuntime(endpoint, workspace);
+}
+
+/** No provider and no runtime process: a script plays the turn on the real clock. */
+function fixtureSession(name: FixtureScriptName, workspace: string): RuntimeSession {
+  const runtime = createFixtureRuntime({
+    script: FIXTURE_SCRIPTS[name],
+    autoApprove: { afterMs: 1500, decision: "approved" },
+  });
+  const attached = attachFixture(runtime, `Fixture ${name}`);
+  runtime.run().catch((error: unknown) => {
+    process.stderr.write(`sypi-next: fixture failed: ${String(error)}\n`);
+  });
+  return {
+    status: { profile: `Fixture ${name}`, workspace },
+    close: () => {
+      runtime.cancel();
+      attached.stop();
+      return Promise.resolve();
+    },
+  };
 }
 
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
   const env = process.env;
-  const state = resolve(args.stateDirectory ?? defaultStateDirectory(env));
-  mkdirSync(state, { recursive: true, mode: 0o700 });
-  // The runtime refuses symlinked state paths (macOS /tmp, /var); pass the physical path.
-  const stateDirectory = realpathSync(state);
+  const fixture = args.fixture;
+  if (fixture !== undefined && !isFixtureName(fixture)) {
+    throw new Error(`unknown fixture "${fixture}"; available: ${FIXTURE_NAMES.join(", ")}`);
+  }
   const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
   if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
 
   const home = sypiHome(env);
-  const configPath = args.config ?? join(home, "config", "config.json");
-  const { config: loaded, problems } = resolveConfig(
-    defaultConfig(home),
-    readJson(configPath, args.config !== undefined),
-  );
-  const config =
-    args.theme === undefined ? loaded : { ...loaded, theme: { ...loaded.theme, id: args.theme } };
+  if (args.config !== undefined && !existsSync(args.config)) {
+    throw new Error(`cannot read config ${args.config}: no such file`);
+  }
+  const settings = new Settings({
+    registry: SETTINGS,
+    home,
+    workspace,
+    ...(args.config === undefined ? {} : { globalFile: resolve(args.config) }),
+  });
+  if (args.theme !== undefined) {
+    const result = settings.set(themeId, args.theme);
+    if (!result.ok) throw new Error(result.message);
+  }
+  const config = configFrom(settings, home);
   const user = await loadUserThemes(config.theme.directory);
   const catalog = buildCatalog(BUILTIN_THEMES, user.specs, user.problems);
   const active = catalog.get(config.theme.id);
@@ -90,25 +136,32 @@ async function main(): Promise<void> {
       `unknown theme "${config.theme.id}"; available: ${catalog.themes.map((t) => t.id).join(", ")}`,
     );
   }
-  for (const problem of [...problems, ...catalog.problems])
+  for (const problem of [...settings.problems.map(formatProblem), ...catalog.problems]) {
     process.stderr.write(`sypi-next: ${problem}\n`);
+  }
   const keymap = buildKeymap(config);
 
-  const endpoint = await attachOrStartRuntime(stateDirectory, workspace, [
-    "--state-directory",
-    stateDirectory,
-    "--workspace",
-    workspace,
-  ]);
-  const session = await connectRuntime(endpoint, workspace);
+  const session =
+    fixture === undefined
+      ? await connectRuntimeFor(args, workspace)
+      : fixtureSession(fixture, workspace);
   try {
     const store = createAppStore({ themeId: config.theme.id, runtime: session.status });
+    const configStore = createStore(config);
+    const unbind = bindSettings(settings, home, { config: configStore, app: store });
+    settings.start();
     const actions = createActionRegistry();
     const handle = run(
       createElement(
         GraphicsProvider,
         null,
-        createElement(App, { store, catalog, config, actions }),
+        createElement(App, {
+          store,
+          catalog,
+          config: configStore,
+          actions,
+          slots: createSlotRegistry(),
+        }),
       ),
       {
         keymap,
@@ -117,7 +170,9 @@ async function main(): Promise<void> {
     );
     registerDefaultActions(actions, { store, catalog, exit: () => handle.exit() });
     await handle.waitUntilExit();
+    unbind();
   } finally {
+    settings.close();
     await session.close();
   }
 }

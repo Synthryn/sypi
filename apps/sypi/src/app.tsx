@@ -3,10 +3,12 @@ import { ThemeProvider, useAction } from "sytui";
 import { keyBindings } from "./actions/defaults.ts";
 import type { ActionRegistry } from "./actions/registry.ts";
 import type { SypiConfig } from "./config/schema.ts";
+import { createSlotRegistry, type SlotRegistry } from "./slots/registry.ts";
+import { SlotsProvider } from "./slots/slot.tsx";
 import { FullShell } from "./shell/full.tsx";
 import { useGraphics } from "./shell/graphics.tsx";
 import type { AppStore } from "./state/app-state.ts";
-import { useStore } from "./state/store.ts";
+import { useStore, type Store } from "./state/store.ts";
 import { EnvironmentProvider } from "./theme/context.tsx";
 import { themeVariables } from "./theme/css.ts";
 import { applyOverrides, type ThemeCatalog } from "./theme/registry.ts";
@@ -14,8 +16,11 @@ import { applyOverrides, type ThemeCatalog } from "./theme/registry.ts";
 export interface AppProps {
   readonly store: AppStore;
   readonly catalog: ThemeCatalog;
-  readonly config: SypiConfig;
+  /** Live: replaced whenever applied settings change. */
+  readonly config: Store<SypiConfig>;
   readonly actions: ActionRegistry;
+  /** Surfaces and their contributors; a fresh registry of defaults when omitted. */
+  readonly slots?: SlotRegistry;
 }
 
 function KeyBinding({ id, actions }: { id: string; actions: ActionRegistry }): null {
@@ -24,7 +29,15 @@ function KeyBinding({ id, actions }: { id: string; actions: ActionRegistry }): n
 }
 
 /** Providers: theme scope, view environment and key bindings around the shell. */
-export function App({ store, catalog, config, actions }: AppProps): ReactElement {
+export function App({
+  store,
+  catalog,
+  config: configStore,
+  actions,
+  slots,
+}: AppProps): ReactElement {
+  const config = useStore(configStore, (current) => current);
+  const slotRegistry = useMemo(() => slots ?? createSlotRegistry(), [slots]);
   const graphics = useGraphics();
   const themeId = useStore(store, (state) => state.themeId);
   const base = catalog.get(themeId) ?? catalog.themes[0];
@@ -39,12 +52,14 @@ export function App({ store, catalog, config, actions }: AppProps): ReactElement
   );
   return (
     <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
-      <EnvironmentProvider value={environment}>
-        {keyBindings(config).map((binding) => (
-          <KeyBinding key={binding.id} id={binding.id} actions={actions} />
-        ))}
-        <FullShell store={store} />
-      </EnvironmentProvider>
+      <SlotsProvider value={slotRegistry}>
+        <EnvironmentProvider value={environment}>
+          {keyBindings(config).map((binding) => (
+            <KeyBinding key={binding.id} id={binding.id} actions={actions} />
+          ))}
+          <FullShell store={store} />
+        </EnvironmentProvider>
+      </SlotsProvider>
     </ThemeProvider>
   );
 }

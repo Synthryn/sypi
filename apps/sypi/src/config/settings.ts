@@ -1,0 +1,351 @@
+import { existsSync, watch, type FSWatcher } from "node:fs";
+import { basename, dirname } from "node:path";
+import {
+  equal,
+  FILE_SCOPES,
+  isRecord,
+  layerDir,
+  layerFiles,
+  MANAGED_FILE,
+  readSettingsFile,
+  writeManagedFile,
+  type Entry,
+  type FileScope,
+  type Problem,
+} from "./files.ts";
+import { SCOPES, type Scope, type SettingDefinition, type SettingsRegistry } from "./registry.ts";
+
+export { formatProblem, type Problem } from "./files.ts";
+
+export interface Provenance {
+  readonly layer: "default" | Scope;
+  readonly file?: string;
+  readonly line?: number;
+}
+
+export interface Effective<T> {
+  readonly id: string;
+  /** The winning value of the layers. */
+  readonly value: T;
+  readonly source: Provenance;
+  /** Lower layers that also set it, highest first, ending with the built-in default. */
+  readonly shadowed: readonly { readonly source: Provenance; readonly value: T }[];
+  /** A setting that is not hot changed; `get()` keeps the old value until restart. */
+  readonly restartRequired: boolean;
+}
+
+export interface ChangeSet {
+  /** Ids whose applied value changed, all applied together. */
+  readonly changed: readonly string[];
+  /** Ids whose new value waits for a restart. */
+  readonly restart: readonly string[];
+  /** Everything currently rejected; a layer with problems keeps its last valid contents. */
+  readonly problems: readonly Problem[];
+}
+
+export type WriteResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
+
+export interface SettingHandle<T> {
+  readonly id: string;
+  /** The applied value, or with a scope the value that layer sets (`undefined` when it sets none). */
+  get(): T;
+  get(scope: Scope): T | undefined;
+  effective(): Effective<T>;
+  /** Called after a change set applied with the new and previous value. */
+  listen(listener: (value: T, previous: T) => void): () => void;
+  set(value: T, scope?: Scope): WriteResult;
+  /** Drop this layer's value: live always; a file layer only when the managed file holds it. */
+  reset(scope?: Scope): WriteResult;
+}
+
+export interface SettingsOptions {
+  readonly registry: SettingsRegistry;
+  readonly home: string;
+  readonly workspace?: string;
+  readonly profile?: string;
+  /** Use this one file as the whole global layer instead of `<home>/config/*.toml`. */
+  readonly globalFile?: string;
+  readonly debounceMs?: number;
+  /** A listener or watcher failed; defaults to a line on stderr. */
+  readonly onError?: (error: unknown) => void;
+}
+
+export class Settings {
+  readonly #options: SettingsOptions;
+  readonly #registry: SettingsRegistry;
+  /** Last valid entries per file: a file that turns invalid keeps contributing these. */
+  readonly #files = new Map<FileScope, Map<string, Map<string, Entry>>>();
+  readonly #live = new Map<string, Entry>();
+  readonly #resolved = new Map<string, unknown>();
+  readonly #applied = new Map<string, unknown>();
+  readonly #listeners = new Map<string, Set<(value: never, previous: never) => void>>();
+  readonly #observers = new Set<(changes: ChangeSet) => void>();
+  readonly #watchers = new Map<string, FSWatcher>();
+  #problems: readonly Problem[] = [];
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #watching = false;
+
+  constructor(options: SettingsOptions) {
+    this.#options = options;
+    this.#registry = options.registry;
+    this.reload();
+  }
+
+  get problems(): readonly Problem[] {
+    return this.#problems;
+  }
+
+  /** Ids with a changed value waiting for a restart. */
+  get pendingRestart(): readonly string[] {
+    return this.#registry.definitions
+      .filter((d) => !equal(this.#resolved.get(d.id), this.#applied.get(d.id)))
+      .map((d) => d.id);
+  }
+
+  get<T>(definition: SettingDefinition<T>): T;
+  get<T>(definition: SettingDefinition<T>, scope: Scope): T | undefined;
+  get<T>(definition: SettingDefinition<T>, scope?: Scope): T | undefined {
+    this.#known(definition);
+    if (scope === undefined) return this.#applied.get(definition.id) as T;
+    return this.#layered(definition.id).find((item) => item.source.layer === scope)?.value as
+      | T
+      | undefined;
+  }
+
+  effective<T>(definition: SettingDefinition<T>): Effective<T> {
+    this.#known(definition);
+    const [top, ...shadowed] = this.#layered(definition.id);
+    if (top === undefined) throw new Error("unreachable: the default layer always exists");
+    return {
+      id: definition.id,
+      value: top.value as T,
+      source: top.source,
+      shadowed: shadowed as { source: Provenance; value: T }[],
+      restartRequired: !equal(top.value, this.#applied.get(definition.id)),
+    };
+  }
+
+  handle<T>(definition: SettingDefinition<T>): SettingHandle<T> {
+    this.#known(definition);
+    return {
+      id: definition.id,
+      get: ((scope?: Scope) =>
+        scope === undefined
+          ? this.get(definition)
+          : this.get(definition, scope)) as SettingHandle<T>["get"],
+      effective: () => this.effective(definition),
+      listen: (listener) => {
+        let set = this.#listeners.get(definition.id);
+        if (set === undefined) this.#listeners.set(definition.id, (set = new Set()));
+        const entry = listener as (value: never, previous: never) => void;
+        set.add(entry);
+        return () => void set.delete(entry);
+      },
+      set: (value, scope = "live") => this.set(definition, value, scope),
+      reset: (scope = "live") => this.reset(definition, scope),
+    };
+  }
+
+  /** Every change set, applied atomically; also problems appearing or clearing. */
+  observe(listener: (changes: ChangeSet) => void): () => void {
+    this.#observers.add(listener);
+    return () => void this.#observers.delete(listener);
+  }
+
+  set<T>(definition: SettingDefinition<T>, value: T, scope: Scope = "live"): WriteResult {
+    this.#known(definition);
+    const checked = definition.parse(value);
+    if ("error" in checked) return { ok: false, message: `${definition.id} ${checked.error}` };
+    if (!definition.scopes.includes(scope)) {
+      return { ok: false, message: `${definition.id} cannot be set in the ${scope} layer` };
+    }
+    if (scope === "live") {
+      this.#live.set(definition.id, { value: checked.value });
+      this.reload();
+      return { ok: true };
+    }
+    return this.#writeManaged(scope, (table) => {
+      const [group, key] = definition.id.split(".") as [string, string];
+      const current = table[group];
+      return { ...table, [group]: { ...(isRecord(current) ? current : {}), [key]: checked.value } };
+    });
+  }
+
+  reset<T>(definition: SettingDefinition<T>, scope: Scope = "live"): WriteResult {
+    this.#known(definition);
+    if (scope === "live") {
+      this.#live.delete(definition.id);
+      this.reload();
+      return { ok: true };
+    }
+    const holder = [...(this.#files.get(scope)?.entries() ?? [])]
+      .toReversed()
+      .find(([, entries]) => entries.has(definition.id));
+    if (holder === undefined) return { ok: true };
+    const entry = holder[1].get(definition.id);
+    if (basename(holder[0]) !== MANAGED_FILE) {
+      return {
+        ok: false,
+        message: `${definition.id} is set at ${holder[0]}:${entry?.line ?? 1}; remove it there`,
+      };
+    }
+    return this.#writeManaged(scope, (table) => {
+      const [group, key] = definition.id.split(".") as [string, string];
+      const current = table[group];
+      if (!isRecord(current)) return table;
+      const { [key]: _removed, ...rest } = current;
+      const { [group]: _group, ...others } = table;
+      return Object.keys(rest).length === 0 ? others : { ...others, [group]: rest };
+    });
+  }
+
+  /** Re-read every file, validate, and apply the result as one change set (a no-op when equal). */
+  reload(): ChangeSet {
+    const problems: Problem[] = [];
+    for (const scope of FILE_SCOPES) this.#readLayer(scope, problems);
+
+    const changed: string[] = [];
+    const restart: string[] = [];
+    const notify: (() => void)[] = [];
+    const first = this.#resolved.size === 0;
+    for (const definition of this.#registry.definitions) {
+      const top = this.#layered(definition.id)[0]?.value;
+      const reuse = this.#resolved.get(definition.id);
+      const value = equal(top, reuse) ? reuse : top;
+      this.#resolved.set(definition.id, value);
+      const previous = this.#applied.get(definition.id);
+      if (first) this.#applied.set(definition.id, value);
+      else if (!equal(value, previous)) {
+        if (definition.hot) {
+          this.#applied.set(definition.id, value);
+          changed.push(definition.id);
+          for (const listener of this.#listeners.get(definition.id) ?? []) {
+            notify.push(() => (listener as (a: unknown, b: unknown) => void)(value, previous));
+          }
+        } else restart.push(definition.id);
+      }
+    }
+    const problemsChanged = !equal(problems, this.#problems);
+    this.#problems = problems;
+    const changes: ChangeSet = { changed, restart, problems };
+    if (changed.length > 0 || problemsChanged) {
+      for (const observer of this.#observers) notify.push(() => observer(changes));
+    }
+    for (const call of notify) this.#guard(call);
+    if (this.#watching) this.#rewatch();
+    return changes;
+  }
+
+  /** Watch the config folders; a burst of file events becomes one reload. */
+  start(): void {
+    this.#watching = true;
+    this.#rewatch();
+  }
+
+  close(): void {
+    this.#watching = false;
+    clearTimeout(this.#timer);
+    for (const watcher of this.#watchers.values()) watcher.close();
+    this.#watchers.clear();
+    this.#observers.clear();
+    this.#listeners.clear();
+  }
+
+  #known(definition: SettingDefinition): void {
+    if (this.#registry.get(definition.id) !== definition) {
+      throw new Error(`setting ${definition.id} is not in this registry`);
+    }
+  }
+
+  #guard(call: () => void): void {
+    try {
+      call();
+    } catch (error) {
+      (this.#options.onError ?? ((e) => process.stderr.write(`sypi-next: ${String(e)}\n`)))(error);
+    }
+  }
+
+  /** Winning value first; the built-in default is always last. */
+  #layered(id: string): { source: Provenance; value: unknown }[] {
+    const out: { source: Provenance; value: unknown }[] = [];
+    for (const scope of [...SCOPES].toReversed()) {
+      if (scope === "live") {
+        const entry = this.#live.get(id);
+        if (entry !== undefined) out.push({ source: { layer: "live" }, value: entry.value });
+        continue;
+      }
+      for (const [file, entries] of [...(this.#files.get(scope)?.entries() ?? [])].toReversed()) {
+        const entry = entries.get(id);
+        if (entry === undefined) continue;
+        out.push({
+          source: { layer: scope, file, ...(entry.line === undefined ? {} : { line: entry.line }) },
+          value: entry.value,
+        });
+      }
+    }
+    out.push({ source: { layer: "default" }, value: this.#registry.get(id)?.default });
+    return out;
+  }
+
+  #readLayer(scope: FileScope, problems: Problem[]): void {
+    const previous = this.#files.get(scope) ?? new Map<string, Map<string, Entry>>();
+    const next = new Map<string, Map<string, Entry>>();
+    for (const file of layerFiles(this.#options, scope)) {
+      const entries = readSettingsFile(this.#registry, scope, file, problems);
+      next.set(file, entries ?? previous.get(file) ?? new Map());
+    }
+    this.#files.set(scope, next);
+  }
+
+  #writeManaged(
+    scope: FileScope,
+    edit: (table: Record<string, unknown>) => Record<string, unknown>,
+  ): WriteResult {
+    const result = writeManagedFile(this.#options, scope, edit);
+    if (result.ok) this.reload();
+    return result;
+  }
+
+  #rewatch(): void {
+    const wanted = new Set<string>();
+    const { globalFile } = this.#options;
+    for (const scope of FILE_SCOPES) {
+      const dir =
+        scope === "global" && globalFile !== undefined
+          ? dirname(globalFile)
+          : layerDir(this.#options, scope);
+      if (dir !== undefined && existsSync(dir)) wanted.add(dir);
+    }
+    for (const [dir, watcher] of this.#watchers) {
+      if (!wanted.has(dir)) {
+        watcher.close();
+        this.#watchers.delete(dir);
+      }
+    }
+    for (const dir of wanted) {
+      if (this.#watchers.has(dir)) continue;
+      try {
+        const watcher = watch(dir, { persistent: false }, () => this.#schedule());
+        watcher.on("error", (error) => {
+          watcher.close();
+          this.#watchers.delete(dir);
+          this.#guard(() => {
+            throw error;
+          });
+        });
+        this.#watchers.set(dir, watcher);
+      } catch (error) {
+        this.#guard(() => {
+          throw error;
+        });
+      }
+    }
+  }
+
+  #schedule(): void {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => {
+      if (this.#watching) this.reload();
+    }, this.#options.debounceMs ?? 75);
+  }
+}

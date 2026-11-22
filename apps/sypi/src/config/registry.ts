@@ -1,0 +1,137 @@
+/**
+ * The settings registry: every user-facing choice is declared once, next to its domain, with its
+ * type, default, description, UI placement, the layers that may set it and whether it applies live.
+ * Nothing else in the client holds a literal default.
+ */
+
+/** Layers a value can come from, lowest precedence first (the built-in default sits below all). */
+export const SCOPES = ["global", "project", "profile", "live"] as const;
+export type Scope = (typeof SCOPES)[number];
+
+export interface SettingUi {
+  readonly tab: string;
+  readonly group: string;
+  readonly label: string;
+}
+
+export type SettingType = "boolean" | "integer" | "string" | "enum" | "object";
+
+export interface SettingDefinition<T = unknown> {
+  /** `table.key`: the TOML table and key the value is written under. */
+  readonly id: string;
+  readonly type: SettingType;
+  readonly default: T;
+  readonly description: string;
+  readonly ui: SettingUi;
+  /** Layers allowed to set it; a value in any other layer is reported and ignored. */
+  readonly scopes: readonly Scope[];
+  /** False: a changed value waits for a restart and is reported as pending instead of applied. */
+  readonly hot: boolean;
+  /** Allowed values of an `enum`. */
+  readonly options?: readonly string[];
+  /** Validates an untrusted value; the error names what is wrong without the key. */
+  readonly parse: (value: unknown) => { readonly value: T } | { readonly error: string };
+}
+
+interface Common<T> {
+  readonly id: string;
+  readonly default: T;
+  readonly description: string;
+  readonly ui: SettingUi;
+  readonly scopes?: readonly Scope[];
+  readonly hot?: boolean;
+}
+
+function define<T>(
+  spec: Common<T>,
+  type: SettingType,
+  parse: SettingDefinition<T>["parse"],
+  options?: readonly string[],
+): SettingDefinition<T> {
+  if (!/^[a-z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$/u.test(spec.id)) {
+    throw new Error(`setting id "${spec.id}" must be table.key`);
+  }
+  const checked = parse(spec.default);
+  if ("error" in checked) throw new Error(`default of ${spec.id} is invalid: ${checked.error}`);
+  return {
+    id: spec.id,
+    type,
+    default: spec.default,
+    description: spec.description,
+    ui: spec.ui,
+    scopes: spec.scopes ?? SCOPES,
+    hot: spec.hot ?? true,
+    ...(options === undefined ? {} : { options }),
+    parse,
+  };
+}
+
+export const boolSetting = (spec: Common<boolean>): SettingDefinition<boolean> =>
+  define(spec, "boolean", (v) =>
+    typeof v === "boolean" ? { value: v } : { error: "must be true or false" },
+  );
+
+export function intSetting(
+  spec: Common<number> & { readonly min: number; readonly max: number },
+): SettingDefinition<number> {
+  return define(spec, "integer", (v) =>
+    typeof v === "number" && Number.isInteger(v) && v >= spec.min && v <= spec.max
+      ? { value: v }
+      : { error: `must be a whole number from ${spec.min} to ${spec.max}` },
+  );
+}
+
+/** Text; `pattern` (with `expect` naming it) restricts it, `empty` allows the empty string. */
+export function textSetting(
+  spec: Common<string> & {
+    readonly empty?: boolean;
+    readonly pattern?: RegExp;
+    readonly expect?: string;
+  },
+): SettingDefinition<string> {
+  return define(spec, "string", (v) => {
+    if (typeof v !== "string") return { error: "must be a string" };
+    if (v === "") {
+      return spec.empty === true ? { value: v } : { error: "must not be empty" };
+    }
+    if (spec.pattern !== undefined && !spec.pattern.test(v)) {
+      return { error: `must be ${spec.expect ?? "in the expected format"}` };
+    }
+    return { value: v };
+  });
+}
+
+export function choiceSetting<const O extends readonly string[]>(
+  spec: Common<O[number]> & { readonly options: O },
+): SettingDefinition<O[number]> {
+  return define(
+    spec,
+    "enum",
+    (v) =>
+      typeof v === "string" && spec.options.includes(v)
+        ? { value: v }
+        : { error: `must be one of ${spec.options.map((o) => `"${o}"`).join(", ")}` },
+    spec.options,
+  );
+}
+
+/** A structured value (a TOML sub-table) checked by `parse`. */
+export function objectSetting<T extends object>(
+  spec: Common<T> & { readonly parse: SettingDefinition<T>["parse"] },
+): SettingDefinition<T> {
+  return define(spec, "object", spec.parse);
+}
+
+export interface SettingsRegistry {
+  readonly definitions: readonly SettingDefinition[];
+  get(id: string): SettingDefinition | undefined;
+}
+
+export function createRegistry(definitions: readonly SettingDefinition[]): SettingsRegistry {
+  const byId = new Map<string, SettingDefinition>();
+  for (const definition of definitions) {
+    if (byId.has(definition.id)) throw new Error(`setting ${definition.id} is defined twice`);
+    byId.set(definition.id, definition);
+  }
+  return { definitions: [...definitions], get: (id) => byId.get(id) };
+}

@@ -1,0 +1,36 @@
+/** Fixed surfaces. Families (`tool.card.<kind>`, ...) are matched by `FAMILIES`. */
+export const FIXED_SLOTS = [
+  "message.user",
+  "message.assistant",
+  "message.thinking",
+  "approval",
+  "composer",
+  "intent",
+  "statusline",
+  "sidebar.left",
+  "sidebar.right",
+  "palette",
+  "search",
+  "stop",
+  "restore-default-layout",
+] as const;
+
+/** Prefixes whose suffix names the instance: `tool.card.read`, `pane.terminal`... */
+export const FAMILIES = ["tool.card.", "settings.section.", "onboarding.step.", "pane."] as const;
+
+/** Slots a pack can never remove or move away: finding, approving, stopping and escaping must stay reachable. */
+export const PROTECTED_SLOTS: readonly string[] = [
+  "search",
+  "approval",
+  "stop",
+  "restore-default-layout",
+];
+
+const FAMILY_SUFFIX = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/u;
+
+export function isKnownSlot(id: string): boolean {
+  if ((FIXED_SLOTS as readonly string[]).includes(id)) return true;
+  return FAMILIES.some(
+    (prefix) => id.startsWith(prefix) && FAMILY_SUFFIX.test(id.slice(prefix.length)),
+  );
+}

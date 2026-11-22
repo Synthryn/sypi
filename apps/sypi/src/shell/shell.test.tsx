@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { registerDefaultActions } from "../actions/defaults.ts";
 import { createActionRegistry } from "../actions/registry.ts";
 import { App } from "../app.tsx";
-import { defaultConfig, resolveConfig, type SypiConfig } from "../config/schema.ts";
+import { createStore } from "../state/store.ts";
+import { testConfig } from "../testing/settings.ts";
 import { createAppStore } from "../state/app-state.ts";
 import { tailwindThemeCss } from "../theme/css.ts";
 import { buildCatalog } from "../theme/registry.ts";
@@ -18,8 +19,8 @@ const promptColumn = (frame: string): number =>
 
 const catalog = buildCatalog(BUILTIN_THEMES);
 
-async function mount(settings: unknown = {}) {
-  const config: SypiConfig = resolveConfig(defaultConfig("/nonexistent"), settings).config;
+async function mount(settings: Record<string, Record<string, unknown>> = {}) {
+  const config = testConfig(settings);
   const store = createAppStore({
     themeId: config.theme.id,
     runtime: { profile: "Default", workspace: "/work" },
@@ -29,7 +30,7 @@ async function mount(settings: unknown = {}) {
   const first = catalog.get(config.theme.id);
   if (first === undefined) throw new Error("theme missing");
   const view = await render(
-    <App store={store} catalog={catalog} config={config} actions={actions} />,
+    <App store={store} catalog={catalog} config={createStore(config)} actions={actions} />,
     {
       columns: 80,
       rows: 24,
@@ -88,7 +89,7 @@ describe("Full shell", () => {
 
   it("density setting changes the spacing around the composer prompt", async () => {
     const comfortable = await mount();
-    const compact = await mount({ density: "compact" });
+    const compact = await mount({ layout: { density: "compact" } });
     try {
       expect(promptColumn(compact.view.frame())).toBeGreaterThan(0);
       expect(promptColumn(compact.view.frame())).toBeLessThan(
