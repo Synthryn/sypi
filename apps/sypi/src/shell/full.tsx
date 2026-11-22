@@ -1,14 +1,20 @@
-import type { ReactElement } from "react";
-import type { AppStore } from "../state/app-state.ts";
-import { useStore } from "../state/store.ts";
+import { useSyncExternalStore, type ReactElement } from "react";
+import { useRenderContext } from "sytui";
+import type { SypiConfig } from "../config/schema.ts";
+import { Slot, useSlots } from "../slots/slot.tsx";
+import type { SlotRegistry } from "../slots/registry.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { GemMark } from "./gem-mark.tsx";
 
 function Header(): ReactElement {
   const { theme, config } = useEnvironment();
+  const { columns } = useRenderContext().viewport;
+  const compact = columns < config.layout.compactHeaderColumns;
   const { gap, pad } = theme.spacing[config.density];
   return (
-    <div className={`flex flex-row items-center bg-surface ${gap} ${pad}`}>
+    <div
+      className={`flex flex-row items-center bg-surface ${compact ? "gap-1 px-1" : `${gap} ${pad}`}`}
+    >
       <GemMark />
       <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
         {config.labels.title}
@@ -17,57 +23,75 @@ function Header(): ReactElement {
   );
 }
 
-function Transcript(): ReactElement {
-  const { theme, config } = useEnvironment();
+/** The shell's own surface: the header. Features declare the rest. */
+export function declareShellDefaults(slots: SlotRegistry): void {
+  slots.declare("header", () => <Header />);
+}
+
+/** Whether anything draws in the slot right now. */
+function useDrawn(id: string): boolean {
+  const registry = useSlots();
+  useSyncExternalStore(
+    (listener) => registry.subscribe(listener),
+    () => registry.generation(id),
+  );
+  return registry.resolve(id).length > 0;
+}
+
+function Sidebar({ id, width }: { id: string; width: number }): ReactElement | null {
+  const drawn = useDrawn(id);
+  if (!drawn) return null;
   return (
-    <div
-      className={`flex flex-1 flex-col items-center justify-center ${theme.spacing[config.density].pad}`}
-    >
-      <span className={`${theme.typography.body} text-muted`}>{config.labels.emptyTranscript}</span>
+    <div className={`flex flex-col shrink-0 border-border bg-surface w-[${width}ch]`}>
+      <Slot id={id} />
     </div>
   );
 }
 
-function Composer(): ReactElement {
-  const { theme, config } = useEnvironment();
-  const { pad, padCard } = theme.spacing[config.density];
-  return (
-    <div className={pad}>
-      <div
-        className={`flex flex-row items-center border border-border bg-raised ${theme.radius.card} ${padCard}`}
-      >
-        <span className="text-accent">{theme.icons.prompt} </span>
-        <span className={`${theme.typography.body} text-muted`}>
-          {config.labels.composerPlaceholder}
-        </span>
-      </div>
-    </div>
-  );
+export interface Regions {
+  readonly header: boolean;
+  readonly left: boolean;
+  readonly right: boolean;
+  /** Todo stack and intent line. */
+  readonly dock: boolean;
 }
 
-function StatusLine({ store }: { store: AppStore }): ReactElement {
-  const { theme, config } = useEnvironment();
-  const runtime = useStore(store, (state) => state.runtime);
-  const segments =
-    runtime === undefined
-      ? [config.labels.statusPlaceholder]
-      : [`${theme.icons.success} runtime`, runtime.profile, runtime.workspace, theme.name];
-  return (
-    <div className={`flex flex-row bg-surface px-2 ${theme.typography.chrome} text-muted`}>
-      <span>{segments.join("  \u00b7  ")}</span>
-    </div>
-  );
+/** Which regions the composition shows at this terminal size. */
+export function regionsFor(layout: SypiConfig["layout"], columns: number, rows: number): Regions {
+  const full = layout.composition === "full";
+  return {
+    header: full,
+    left: full && columns >= layout.leftSidebarMinColumns,
+    right: full && columns >= layout.rightSidebarMinColumns,
+    dock: rows >= layout.condenseRows,
+  };
 }
 
-/** The Full composition: header, transcript, composer and status line. */
-export function FullShell({ store }: { store: AppStore }): ReactElement {
-  const { theme } = useEnvironment();
+/**
+ * Both compositions share one tree so a slot's own state survives switching live: Minimal leaves
+ * out the header and sidebars (and the todo stack), Full draws everything the width allows.
+ */
+export function Shell(): ReactElement {
+  const { theme, config } = useEnvironment();
+  const { columns, rows } = useRenderContext().viewport;
+  const { layout } = config;
+  const show = regionsFor(layout, columns, rows);
+  const todos = layout.composition === "full" && show.dock;
   return (
     <div className={`flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}>
-      <Header />
-      <Transcript />
-      <Composer />
-      <StatusLine store={store} />
+      {show.header && <Slot id="header" />}
+      <div className="flex flex-row flex-1 min-h-0">
+        {show.left && <Sidebar id="sidebar.left" width={layout.leftSidebarWidth} />}
+        <div className="flex flex-col flex-1 min-w-0">
+          <Slot id="transcript" />
+          {todos && <Slot id="todos" />}
+          {show.dock && <Slot id="intent" />}
+          <Slot id="approval" />
+          <Slot id="composer" />
+        </div>
+        {show.right && <Sidebar id="sidebar.right" width={layout.rightSidebarWidth} />}
+      </div>
+      <Slot id="statusline" />
     </div>
   );
 }

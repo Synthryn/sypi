@@ -1,11 +1,11 @@
-import { useMemo, type ReactElement } from "react";
+import { useEffect, useMemo, type ReactElement } from "react";
 import { ThemeProvider, useAction } from "sytui";
 import { keyBindings } from "./actions/defaults.ts";
 import type { ActionRegistry } from "./actions/registry.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { createSlotRegistry, type SlotRegistry } from "./slots/registry.ts";
 import { SlotsProvider } from "./slots/slot.tsx";
-import { FullShell } from "./shell/full.tsx";
+import { declareShellDefaults, Shell } from "./shell/full.tsx";
 import { useGraphics } from "./shell/graphics.tsx";
 import type { AppStore } from "./state/app-state.ts";
 import { useStore, type Store } from "./state/store.ts";
@@ -37,7 +37,20 @@ export function App({
   slots,
 }: AppProps): ReactElement {
   const config = useStore(configStore, (current) => current);
-  const slotRegistry = useMemo(() => slots ?? createSlotRegistry(), [slots]);
+  const slotRegistry = useMemo(() => {
+    const registry = slots ?? createSlotRegistry();
+    declareShellDefaults(registry);
+    return registry;
+  }, [slots]);
+  useEffect(
+    () =>
+      actions.register({
+        id: "layout.restore",
+        title: "Restore default layout",
+        run: () => slotRegistry.restoreDefaultLayout(),
+      }),
+    [actions, slotRegistry],
+  );
   const graphics = useGraphics();
   const themeId = useStore(store, (state) => state.themeId);
   const base = catalog.get(themeId) ?? catalog.themes[0];
@@ -57,7 +70,7 @@ export function App({
           {keyBindings(config).map((binding) => (
             <KeyBinding key={binding.id} id={binding.id} actions={actions} />
           ))}
-          <FullShell store={store} />
+          <Shell />
         </EnvironmentProvider>
       </SlotsProvider>
     </ThemeProvider>

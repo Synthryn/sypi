@@ -9,12 +9,28 @@ import {
 import { INTENT_SETTINGS } from "./domains/intent.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
-import { density } from "./domains/layout.ts";
+import {
+  compactHeaderColumns,
+  composition,
+  condenseRows,
+  density,
+  leftSidebarMinColumns,
+  leftSidebarWidth,
+  rightSidebarMinColumns,
+  rightSidebarWidth,
+} from "./domains/layout.ts";
 import { themeDirectory, themeId, themeOverrides } from "./domains/theme.ts";
 import { createRegistry } from "./registry.ts";
 
 export {
+  compactHeaderColumns,
+  composition,
+  condenseRows,
   density,
+  leftSidebarMinColumns,
+  leftSidebarWidth,
+  rightSidebarMinColumns,
+  rightSidebarWidth,
   gemEnabled,
   gemGlyph,
   gemRows,
@@ -36,6 +52,13 @@ export const SETTINGS = createRegistry([
   themeDirectory,
   themeOverrides,
   density,
+  composition,
+  leftSidebarMinColumns,
+  rightSidebarMinColumns,
+  leftSidebarWidth,
+  rightSidebarWidth,
+  compactHeaderColumns,
+  condenseRows,
   gemEnabled,
   gemRows,
   gemGlyph,

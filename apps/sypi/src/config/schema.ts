@@ -1,6 +1,13 @@
 import { join } from "node:path";
 import {
+  compactHeaderColumns,
+  composition,
+  condenseRows,
   density,
+  leftSidebarMinColumns,
+  leftSidebarWidth,
+  rightSidebarMinColumns,
+  rightSidebarWidth,
   gemEnabled,
   gemGlyph,
   gemRows,
@@ -34,6 +41,18 @@ export interface SypiConfig {
     readonly overrides: ThemeOverrides;
   };
   readonly density: Density;
+  readonly layout: {
+    readonly composition: "full" | "minimal";
+    /** Terminal widths from which each sidebar shows. */
+    readonly leftSidebarMinColumns: number;
+    readonly rightSidebarMinColumns: number;
+    readonly leftSidebarWidth: number;
+    readonly rightSidebarWidth: number;
+    /** Below this width the header is one tight row. */
+    readonly compactHeaderColumns: number;
+    /** Below this height the todo stack and intent line are not drawn. */
+    readonly condenseRows: number;
+  };
   readonly gem: {
     readonly enabled: boolean;
     /** Height of the drawn mark in terminal rows (Kitty route). */
@@ -69,6 +88,15 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       overrides: get(themeOverrides),
     },
     density: get(density),
+    layout: {
+      composition: get(composition),
+      leftSidebarMinColumns: get(leftSidebarMinColumns),
+      rightSidebarMinColumns: get(rightSidebarMinColumns),
+      leftSidebarWidth: get(leftSidebarWidth),
+      rightSidebarWidth: get(rightSidebarWidth),
+      compactHeaderColumns: get(compactHeaderColumns),
+      condenseRows: get(condenseRows),
+    },
     gem: {
       enabled: get(gemEnabled),
       rows: get(gemRows),

@@ -1,84 +1,245 @@
+import { useState, type ReactElement } from "react";
 import { render } from "sytui/testing";
 import { describe, expect, it } from "vitest";
 import { registerDefaultActions } from "../actions/defaults.ts";
 import { createActionRegistry } from "../actions/registry.ts";
 import { App } from "../app.tsx";
+import type { SypiConfig } from "../config/schema.ts";
+import { createSlotRegistry } from "../slots/registry.ts";
+import { createAppStore } from "../state/app-state.ts";
 import { createStore } from "../state/store.ts";
 import { testConfig } from "../testing/settings.ts";
-import { createAppStore } from "../state/app-state.ts";
 import { tailwindThemeCss } from "../theme/css.ts";
+import { useEnvironment } from "../theme/context.tsx";
 import { buildCatalog } from "../theme/registry.ts";
 import { BUILTIN_THEMES } from "../theme/themes/builtin.ts";
 
-/** The column of the composer prompt glyph in a frame. */
-const promptColumn = (frame: string): number =>
-  frame
-    .split("\n")
-    .find((line) => line.includes("Message SyPi"))
-    ?.indexOf("\u276f") ?? -1;
-
 const catalog = buildCatalog(BUILTIN_THEMES);
 
-async function mount(settings: Record<string, Record<string, unknown>> = {}) {
+/** What a feature would draw: a labelled line. */
+const label = (text: string) => (): ReactElement => <span>{text}</span>;
+
+/** Remembers how many times it was mounted: a remount shows a new number. */
+let mounts = 0;
+function Counter(): ReactElement {
+  const [serial] = useState(() => ++mounts);
+  return <span>{`composer-mount-${serial}`}</span>;
+}
+
+function ThemedComposer(): ReactElement {
+  const { theme, config } = useEnvironment();
+  const { pad, padCard } = theme.spacing[config.density];
+  return (
+    <div className={pad}>
+      <div className={`flex flex-row border border-border ${padCard}`}>
+        <span>{`${theme.icons.prompt} prompt-line`}</span>
+      </div>
+    </div>
+  );
+}
+
+async function mount(
+  settings: Record<string, Record<string, unknown>> = {},
+  size: { columns: number; rows: number } = { columns: 120, rows: 36 },
+) {
   const config = testConfig(settings);
+  const configStore = createStore<SypiConfig>(config);
   const store = createAppStore({
     themeId: config.theme.id,
     runtime: { profile: "Default", workspace: "/work" },
   });
   const actions = createActionRegistry();
   registerDefaultActions(actions, { store, catalog, exit: () => undefined });
+  const slots = createSlotRegistry();
+  slots.declare("transcript", label("TRANSCRIPT"));
+  slots.declare("todos", label("TODOS"));
+  slots.declare("intent", label("INTENT"));
+  slots.declare("composer", () => <Counter />);
+  slots.declare("statusline", label("STATUS"));
+  slots.declare("sidebar.left", label("LEFTBAR"));
+  slots.declare("sidebar.right", label("RIGHTBAR"));
   const first = catalog.get(config.theme.id);
   if (first === undefined) throw new Error("theme missing");
-  const view = await render(
-    <App store={store} catalog={catalog} config={createStore(config)} actions={actions} />,
-    {
-      columns: 80,
-      rows: 24,
-      tailwind: { theme: tailwindThemeCss(first) },
-    },
+  const app = (
+    <App store={store} catalog={catalog} config={configStore} actions={actions} slots={slots} />
   );
-  return { view, actions };
+  const view = await render(app, { ...size, tailwind: { theme: tailwindThemeCss(first) } });
+  /** Lets pending store and registry updates reach the frame. */
+  const settle = () => view.rerender(app);
+  const setLayout = (layout: Partial<SypiConfig["layout"]>) =>
+    configStore.set((current) => ({ ...current, layout: { ...current.layout, ...layout } }));
+  return { view, actions, slots, setLayout, settle };
 }
 
-describe("Full shell", () => {
-  it("shows the header, empty transcript, composer placeholder and status line", async () => {
+/** The line index of the first line containing `text`, or -1. */
+const lineOf = (frame: string, text: string): number =>
+  frame.split("\n").findIndex((line) => line.includes(text));
+
+/** The column where `needle` starts on the first line containing `line`, or -1. */
+const columnOf = (frame: string, line: string, needle = line): number =>
+  frame
+    .split("\n")
+    .find((text) => text.includes(line))
+    ?.indexOf(needle) ?? -1;
+
+describe("Shell compositions", () => {
+  it("Full draws header, sidebars and the centre regions in order", async () => {
+    const { view } = await mount({}, { columns: 160, rows: 36 });
+    try {
+      const frame = view.frame();
+      const order = ["SyPi", "TRANSCRIPT", "TODOS", "INTENT", "composer-mount", "STATUS"].map(
+        (text) => lineOf(frame, text),
+      );
+      expect(order.every((line) => line >= 0)).toBe(true);
+      expect(order).toEqual(order.toSorted((a, b) => a - b));
+      expect(frame).toContain("LEFTBAR");
+      expect(frame).toContain("RIGHTBAR");
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it("with nothing installed the regions draw nothing but the header", async () => {
+    const config = testConfig();
+    const store = createAppStore({ themeId: config.theme.id, runtime: undefined });
+    const first = catalog.get(config.theme.id);
+    if (first === undefined) throw new Error("theme missing");
+    const view = await render(
+      <App
+        store={store}
+        catalog={catalog}
+        config={createStore(config)}
+        actions={createActionRegistry()}
+      />,
+      { columns: 120, rows: 36, tailwind: { theme: tailwindThemeCss(first) } },
+    );
+    try {
+      expect(view.frame()).toContain("SyPi");
+      expect(view.frame()).not.toContain("LEFTBAR");
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it("Minimal hides the header, sidebars and todo stack", async () => {
+    const { view } = await mount({ layout: { composition: "minimal" } });
+    try {
+      const frame = view.frame();
+      expect(frame).not.toContain("SyPi");
+      expect(frame).not.toContain("LEFTBAR");
+      expect(frame).not.toContain("RIGHTBAR");
+      expect(frame).not.toContain("TODOS");
+      for (const text of ["TRANSCRIPT", "INTENT", "composer-mount", "STATUS"]) {
+        expect(frame).toContain(text);
+      }
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it("switching the composition live re-lays out and keeps the composer's state", async () => {
+    const { view, setLayout, settle } = await mount();
+    try {
+      const before = /composer-mount-\d+/u.exec(view.frame())?.[0];
+      setLayout({ composition: "minimal" });
+      await settle();
+      expect(view.frame()).not.toContain("SyPi");
+      expect(/composer-mount-\d+/u.exec(view.frame())?.[0]).toBe(before);
+      setLayout({ composition: "full" });
+      await settle();
+      expect(view.frame()).toContain("SyPi");
+      expect(/composer-mount-\d+/u.exec(view.frame())?.[0]).toBe(before);
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it("sidebars show at 120 columns when the threshold allows and hide at 40", async () => {
+    const wide = await mount({ layout: { rightSidebarMinColumns: 100 } });
+    const phone = await mount({}, { columns: 40, rows: 20 });
+    try {
+      expect(wide.view.frame()).toContain("LEFTBAR");
+      expect(wide.view.frame()).toContain("RIGHTBAR");
+      expect(phone.view.frame()).not.toContain("LEFTBAR");
+      expect(phone.view.frame()).not.toContain("RIGHTBAR");
+      expect(phone.view.frame()).toContain("composer-mount");
+      expect(phone.view.frame()).toContain("SyPi");
+    } finally {
+      await wide.view.unmount();
+      await phone.view.unmount();
+    }
+  });
+
+  it("the right sidebar waits for its own threshold", async () => {
     const { view } = await mount();
     try {
-      const frame = view.frame();
-      expect(frame).toContain("SyPi");
-      expect(frame).toContain("Nothing here yet");
-      expect(frame).toContain("Message SyPi");
-      expect(frame).toContain("runtime");
-      expect(frame).toContain("Synthryn Dark");
+      expect(view.frame()).toContain("LEFTBAR");
+      expect(view.frame()).not.toContain("RIGHTBAR");
     } finally {
       await view.unmount();
     }
   });
 
-  it("every visible label and the gem glyph come from settings", async () => {
-    const { view } = await mount({
-      labels: {
-        title: "Atelier",
-        emptyTranscript: "Quiet.",
-        composerPlaceholder: "Say something",
-      },
-      gem: { glyph: "@" },
-    });
+  it("the sidebar width setting moves the centre column", async () => {
+    const narrow = await mount({ layout: { leftSidebarWidth: 20 } });
+    const broad = await mount({ layout: { leftSidebarWidth: 40 } });
     try {
-      const frame = view.frame();
-      expect(frame).toContain("Atelier");
-      expect(frame).toContain("Quiet.");
-      expect(frame).toContain("Say something");
-      expect(frame).not.toContain("Message SyPi");
-      expect(frame).toContain("@");
+      expect(columnOf(broad.view.frame(), "TRANSCRIPT")).toBeGreaterThan(
+        columnOf(narrow.view.frame(), "TRANSCRIPT"),
+      );
+    } finally {
+      await narrow.view.unmount();
+      await broad.view.unmount();
+    }
+  });
+
+  it("short terminals drop the todo stack and intent line", async () => {
+    const { view } = await mount({}, { columns: 120, rows: 16 });
+    try {
+      expect(view.frame()).not.toContain("TODOS");
+      expect(view.frame()).not.toContain("INTENT");
+      expect(view.frame()).toContain("composer-mount");
     } finally {
       await view.unmount();
     }
   });
 
-  it("the theme action switches the live theme and the shell shows it", async () => {
-    const { view, actions } = await mount();
+  it("restore-default-layout removes a replacement and is always an action", async () => {
+    const { view, actions, slots, settle } = await mount();
     try {
+      slots.register({
+        slot: "statusline",
+        owner: "pack",
+        op: { kind: "replace" },
+        render: label("CUSTOMSTATUS"),
+      });
+      await view.findByText(/CUSTOMSTATUS/u);
+      await actions.run("layout.restore");
+      await settle();
+      expect(view.frame()).not.toContain("CUSTOMSTATUS");
+      expect(view.frame()).toContain("STATUS");
+    } finally {
+      await view.unmount();
+    }
+  });
+});
+
+describe("Header and settings", () => {
+  it("the title label and gem glyph come from settings", async () => {
+    const { view } = await mount({ labels: { title: "Atelier" }, gem: { glyph: "@" } });
+    try {
+      expect(view.frame()).toContain("Atelier");
+      expect(view.frame()).toContain("@");
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  it("the theme action switches the live theme", async () => {
+    const { view, actions, slots } = await mount();
+    try {
+      slots.declare("statusline", () => <Theme />);
+      await view.findByText(/Synthryn Dark/u);
       await actions.run("theme.set", "paper");
       await view.findByText(/Synthryn Paper/u);
       expect(view.frame()).not.toContain("Synthryn Dark");
@@ -90,10 +251,14 @@ describe("Full shell", () => {
   it("density setting changes the spacing around the composer prompt", async () => {
     const comfortable = await mount();
     const compact = await mount({ layout: { density: "compact" } });
+    comfortable.slots.declare("composer", () => <ThemedComposer />);
+    compact.slots.declare("composer", () => <ThemedComposer />);
     try {
-      expect(promptColumn(compact.view.frame())).toBeGreaterThan(0);
-      expect(promptColumn(compact.view.frame())).toBeLessThan(
-        promptColumn(comfortable.view.frame()),
+      await comfortable.view.findByText(/prompt-line/u);
+      await compact.view.findByText(/prompt-line/u);
+      expect(columnOf(compact.view.frame(), "prompt-line", "\u276f")).toBeGreaterThan(0);
+      expect(columnOf(compact.view.frame(), "prompt-line", "\u276f")).toBeLessThan(
+        columnOf(comfortable.view.frame(), "prompt-line", "\u276f"),
       );
     } finally {
       await comfortable.view.unmount();
@@ -101,3 +266,7 @@ describe("Full shell", () => {
     }
   });
 });
+
+function Theme(): ReactElement {
+  return <span>{useEnvironment().theme.name}</span>;
+}

@@ -18,8 +18,6 @@ import type { Feature } from "./feature.ts";
 
 type Values = Record<string, Record<string, unknown>>;
 
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
-
 const catalog = buildCatalog(BUILTIN_THEMES);
 
 /** Installs one feature into fresh stores and draws the named slots, top to bottom. */
@@ -67,6 +65,8 @@ export async function mountFeature(
     client.push(...events);
     client.flush();
   };
+  /** Resolves once a render that sees every store update made so far has been drawn. */
+  const settle = () => view.rerender(<Harness />);
   return { view, slots, client, app, config, actions, emit, settle };
 }
 
