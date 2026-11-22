@@ -22,8 +22,11 @@ export interface ProviderAccountStatus {
 export interface ProviderCatalogueEntry {
   id: string;
   label: string;
-  /** `keyless` needs no key, `optional-key` accepts one (a keyed local server). */
-  auth: "api-key" | "keyless" | "optional-key";
+  /**
+   * `keyless` needs no key, `optional-key` accepts one (a keyed local server), `cloud` takes a
+   * cloud credential (service account, role) instead of a pasted key.
+   */
+  auth: "api-key" | "keyless" | "optional-key" | "cloud";
   /** Environment variables an account can take its key from, in order. */
   envKeys: string[];
   /** `offline-tested`: checked against fixtures only; `live-verified`: confirmed against the host. */
@@ -32,6 +35,8 @@ export interface ProviderCatalogueEntry {
   routable: boolean;
   /** Present when `routable` is false: why an account cannot be created yet. */
   refusal?: string;
+  /** Account settings the client has to collect before the account can be created. */
+  requires?: string[];
 }
 export interface ProviderAuthResult {
   accounts: ProviderAccountStatus[];
@@ -112,11 +117,12 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
           !entry ||
           typeof entry.id !== "string" ||
           typeof entry.label !== "string" ||
-          !["api-key", "keyless", "optional-key"].includes(entry.auth) ||
+          !["api-key", "keyless", "optional-key", "cloud"].includes(entry.auth) ||
           !["offline-tested", "live-verified"].includes(entry.status) ||
           typeof entry.routable !== "boolean" ||
           !Array.isArray(entry.envKeys) ||
-          !Array.isArray(entry.quirks),
+          !Array.isArray(entry.quirks) ||
+          (entry.requires !== undefined && !Array.isArray(entry.requires)),
       ))
   )
     throw new Error("Invalid provider catalogue");

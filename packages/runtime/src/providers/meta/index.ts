@@ -1,4 +1,5 @@
-import { builtInModel, defineChatProvider, effortLadder } from "../_shared/chat-provider.ts";
+import { builtInModel, effortLadder } from "../_shared/chat-provider.ts";
+import { defineNativeProvider } from "../_shared/native-provider.ts";
 
 const muse = (id: string, name: string) =>
   builtInModel(id, {
@@ -10,18 +11,19 @@ const muse = (id: string, name: string) =>
     pricing: { input: 1.25, output: 4.25 },
   });
 
-/** Served over the Responses wire, so the Chat Completions dialect does not route it. */
-export const metaProvider = defineChatProvider({
-  id: "meta",
+/** Meta's Muse models over the Responses wire; effort and output limits are account options. */
+export const metaProvider = defineNativeProvider({
+  id: "meta-responses",
   label: "Meta Model API",
   wire: "responses",
-  endpoint: "https://api.meta.ai/v1",
+  kind: "meta-responses",
+  endpoint: "https://api.meta.ai/v1/responses",
   modelsUrl: "https://api.meta.ai/v1/models",
-  options: null,
   auth: { envKeys: ["MODEL_API_KEY", "META_API_KEY"], key: "required" },
   models: [muse("muse-spark-1.1", "Muse Spark 1.1"), muse("muse-spark-1.2", "Muse Spark 1.2")],
   quirks: [
     "Responses wire only: the listing carries bare ids, so capabilities come from the built-in table",
     "encrypted reasoning is requested for the Muse Spark models",
+    "text-only messages and client function tools; unsupported items are refused rather than dropped",
   ],
 });

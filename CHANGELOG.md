@@ -34,6 +34,16 @@
   thinking levels, prices where published); OpenRouter accounts get privacy, fallback and
   tool-parameter routing defaults, with `only` and `sort` optional, so no provider-options JSON
   is hand-written.
+- Native-wire providers are accounts too, each described under `packages/runtime/src/providers/<id>/`
+  and registered in `RESPONSES_PROVIDERS`, `MESSAGES_PROVIDERS` and `GOOGLE_PROVIDERS`:
+  OpenAI API, xAI, Azure OpenAI, Meta and Sakana (Responses); Anthropic API, MiniMax, Z.AI Coding
+  Plan, Vercel AI Gateway and Cloudflare AI Gateway (Messages); Gemini API and Vertex AI
+  (GenerateContent). Hosts that only differ by address are rerouted by the account transport
+  (`route` namespace in the account options, e.g. the Cloudflare account and gateway) so the one
+  dialect and its validation serve them. Kilo, OpenCode Zen, OpenCode Go and a loopback LiteLLM
+  proxy join the Chat Completions list; Meta and Sakana are routable now. The login catalogue
+  (`providerCatalogue`) gains `auth: "cloud"` and `requires`. All routes are offline-tested
+  (synthetic fixtures), not live-verified.
 
 ### Run activity
 

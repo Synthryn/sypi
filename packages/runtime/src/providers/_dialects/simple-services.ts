@@ -49,6 +49,18 @@ export const SIMPLE_CHAT_SERVICES = {
     endpoint: "https://ollama.com/v1/chat/completions",
     reasoningFields: ["reasoning"],
   },
+  kilo: {
+    endpoint: "https://api.kilo.ai/api/gateway/chat/completions",
+    reasoningFields: ["reasoning_content", "reasoning"],
+  },
+  "opencode-zen": {
+    endpoint: "https://opencode.ai/zen/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "opencode-go": {
+    endpoint: "https://opencode.ai/inference/go/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
 } as const satisfies Record<
   string,
   { readonly endpoint: string; readonly reasoningFields: readonly string[] }

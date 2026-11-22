@@ -21,11 +21,19 @@ import type {
   ChatCompletionsService,
 } from "../providers/_dialects/chat-completions-request.ts";
 import type { ProviderCatalogueEntry } from "../../../protocol/src/provider-auth-contract.ts";
+import { listChatProviderModels } from "../providers/_shared/chat-provider.ts";
 import {
-  listChatProviderModels,
-  type ChatProviderDescriptor,
-} from "../providers/_shared/chat-provider.ts";
-import { CHAT_PROVIDERS, chatProvider } from "../providers/registry.ts";
+  applyNativeRoute,
+  captureRouteSettings,
+  nativeOptionsJson,
+  splitRouteOptions,
+} from "../providers/_shared/native-provider.ts";
+import {
+  CHAT_PROVIDERS,
+  NATIVE_PROVIDERS,
+  chatProvider,
+  nativeProvider,
+} from "../providers/registry.ts";
 import { registerTransportSecrets } from "../providers/_shared/safe-progress.ts";
 import {
   anthropicSubscription,
@@ -68,13 +76,13 @@ const NATIVE_API_KEY_PROVIDERS = [
   "gmi-cloud",
   "stepfun",
 ] as const;
-/** Chat Completions hosts of the registry that can be routed today. */
-const routable = (provider: ChatProviderDescriptor): boolean =>
-  provider.wire === "chat-completions";
 /** Every provider id an API-key (or keyless local) account can be created for. */
 export const API_KEY_PROVIDERS: readonly string[] = [
-  ...NATIVE_API_KEY_PROVIDERS,
-  ...CHAT_PROVIDERS.filter(routable).map((provider) => provider.id),
+  ...new Set([
+    ...NATIVE_API_KEY_PROVIDERS,
+    ...NATIVE_PROVIDERS.map((provider) => provider.id),
+    ...CHAT_PROVIDERS.map((provider) => provider.id),
+  ]),
 ];
 const NATIVE_KINDS: readonly string[] = NATIVE_API_KEY_PROVIDERS.slice(0, 7);
 
@@ -99,26 +107,37 @@ function isKeyless(binding: CredentialBinding): boolean {
 }
 
 /** What a client needs to draw a login picker; nothing here is a secret. */
-export function chatProviderCatalogue(): ProviderCatalogueEntry[] {
-  return CHAT_PROVIDERS.map((provider) => ({
-    id: provider.id,
-    label: provider.label,
-    auth:
-      provider.auth.key === "required"
-        ? "api-key"
-        : provider.auth.key === "optional"
-          ? "optional-key"
-          : "keyless",
-    envKeys: [...provider.auth.envKeys],
-    status: provider.status,
-    quirks: [...provider.quirks],
-    routable: routable(provider),
-    ...(routable(provider)
-      ? {}
-      : {
-          refusal: `${provider.label} is served over the Responses wire, which is not routable yet`,
-        }),
-  }));
+export function providerCatalogue(): ProviderCatalogueEntry[] {
+  const chat = CHAT_PROVIDERS.map(
+    (provider): ProviderCatalogueEntry => ({
+      id: provider.id,
+      label: provider.label,
+      auth:
+        provider.auth.key === "required"
+          ? "api-key"
+          : provider.auth.key === "optional"
+            ? "optional-key"
+            : "keyless",
+      envKeys: [...provider.auth.envKeys],
+      status: provider.status,
+      quirks: [...provider.quirks],
+      routable: true,
+      ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
+    }),
+  );
+  const native = NATIVE_PROVIDERS.map(
+    (provider): ProviderCatalogueEntry => ({
+      id: provider.id,
+      label: provider.label,
+      auth: provider.auth.key === "cloud" ? "cloud" : "api-key",
+      envKeys: [...provider.auth.envKeys],
+      status: provider.status,
+      quirks: [...provider.quirks],
+      routable: true,
+      ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
+    }),
+  );
+  return [...chat, ...native];
 }
 export interface AccountInput {
   provider: string;
@@ -151,10 +170,7 @@ export class ProviderAccounts {
   binding(input: AccountInput, keyed = true): CredentialBinding {
     const subscription = input.provider === "anthropic" || input.provider === "openai-codex";
     const descriptor = chatProvider(input.provider);
-    if (descriptor !== undefined && !routable(descriptor))
-      throw new Error(
-        `${descriptor.label} is served over the Responses wire, which is not routable yet`,
-      );
+    const native = nativeProvider(input.provider);
     if (!subscription && !API_KEY_PROVIDERS.includes(input.provider))
       throw new Error("Unsupported provider");
     if (
@@ -166,13 +182,14 @@ export class ProviderAccounts {
     )
       throw new Error("Invalid account/model metadata");
     const kind =
-      input.provider === "anthropic"
+      native?.kind ??
+      (input.provider === "anthropic"
         ? "messages"
         : input.provider === "openai-codex"
           ? "responses"
           : NATIVE_KINDS.includes(input.provider)
             ? input.provider
-            : "chat-completions";
+            : "chat-completions");
     let optionsJson = input.optionsJson || undefined;
     if (input.provider === "openrouter") {
       try {
@@ -181,7 +198,15 @@ export class ProviderAccounts {
         throw new Error("Invalid OpenRouter routing options");
       }
     }
-    if (!optionsJson && (kind === "messages" || kind === "generate-content"))
+    if (native !== undefined) {
+      try {
+        optionsJson = nativeOptionsJson(native, optionsJson);
+      } catch (error) {
+        if (error instanceof SyntaxError)
+          throw new Error("Provider options must be valid JSON", { cause: error });
+        throw error;
+      }
+    } else if (!optionsJson && (kind === "messages" || kind === "generate-content"))
       optionsJson = JSON.stringify({ [kind]: { maxOutputTokens: 4096 } });
     if (!optionsJson && kind === "chat-completions") {
       if (descriptor !== undefined && descriptor.options === null)
@@ -218,7 +243,9 @@ export class ProviderAccounts {
    * text takes the provider's environment variable, or makes a keyless local account.
    */
   saveCredential(input: AccountInput, text: string): CredentialRecord {
-    const descriptor = chatProvider(input.provider);
+    const descriptor = chatProvider(input.provider) ?? nativeProvider(input.provider);
+    if (descriptor?.auth.key === "cloud" && text === "")
+      throw new Error(`${descriptor.label} needs a cloud credential`);
     const key =
       text === "" && descriptor !== undefined
         ? (descriptor.auth.envKeys.map((name) => this.env[name]).find((value) => value) ?? "")
@@ -233,6 +260,8 @@ export class ProviderAccounts {
     const secret = isKeyless(binding)
       ? { type: "api-key" as const, apiKey: randomUUID() }
       : (parseCloudCredential(binding.kind, key) ?? { type: "api-key" as const, apiKey: key });
+    if (descriptor?.auth.key === "cloud" && cloudOf(secret) === undefined)
+      throw new Error(`${descriptor.label} needs a cloud credential, not an API key`);
     assertCloudBinding(binding, secret, splitCloudOptions(binding.optionsJson).vertex);
     return this.auth.store.save(binding, secret);
   }
@@ -341,7 +370,7 @@ export class ProviderAccounts {
         (await this.probe(id, signal, (_, key) => openrouterModelsRequest(key))).json,
         parseOpenRouterModels,
       );
-    const descriptor = chatProvider(provider);
+    const descriptor = chatProvider(provider) ?? nativeProvider(provider);
     if (descriptor !== undefined) {
       const record = await this.auth.credential(id);
       return [
@@ -392,7 +421,13 @@ export class ProviderAccounts {
       `${binding.provider} · ${record.secret.type === "oauth" ? "subscription" : "API billing"}`,
       ...(isKeyless(binding) ? [] : ["--provider-key-env", "SYPI_ACCOUNT_KEY"]),
     ];
-    const { providerOptionsJson } = splitCloudOptions(binding.optionsJson);
+    const native = nativeProvider(binding.provider);
+    const split = splitRouteOptions(binding.optionsJson);
+    const routeSettings = captureRouteSettings(
+      native ?? { label: binding.provider, routeSettings: {} },
+      split.route,
+    );
+    const { providerOptionsJson } = splitCloudOptions(split.rest);
     if (providerOptionsJson !== undefined) args.push("--provider-options", providerOptionsJson);
     let subscriptionUsage: SubscriptionUsage | undefined;
     const transport: typeof fetch = async (input, init) => {
@@ -438,6 +473,16 @@ export class ProviderAccounts {
           for (const [key, value] of headers)
             if (value.includes(marker)) headers.set(key, value.replaceAll(marker, secret));
           protectedValues = [secret];
+          if (native !== undefined && credential.secret.type !== "oauth") {
+            const routed = {
+              url: input instanceof Request ? input.url : String(input),
+              headers,
+              body,
+            };
+            applyNativeRoute(native, routeSettings, routed, secret);
+            destination = routed.url;
+            body = routed.body;
+          }
           if (credential.secret.type === "oauth") {
             secret = credential.secret.accessToken;
             protectedValues.push(credential.secret.refreshToken);
@@ -524,6 +569,8 @@ export class ProviderAccounts {
       (provider.service ?? "openai") !== expectedService(binding.provider)
     )
       throw new Error("Provider service conflicts with account provider");
+    if (native !== undefined && provider.kind !== native.kind)
+      throw new Error("Provider kind conflicts with account provider");
     return { ...provider, subscriptionUsage: () => subscriptionUsage };
   }
 }

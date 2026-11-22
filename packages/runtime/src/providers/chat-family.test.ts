@@ -39,20 +39,22 @@ const EXPECTED_IDS = [
   "aimlapi",
   "nanogpt",
   "coreweave",
-  "meta",
-  "sakana",
   "aiand",
   "wafer-serverless",
   "ollama",
   "ollama-cloud",
   "lm-studio",
   "vllm",
+  "kilo",
+  "opencode-zen",
+  "opencode-go",
+  "litellm",
 ];
 /** Settings an account has to provide because the descriptor cannot default them. */
 const SUPPLIED: Record<string, ChatCompletionsOptions> = {
   coreweave: { service: "coreweave", coreweave: { team: "acme", project: "agents" } },
 };
-const CHAT = CHAT_PROVIDERS.filter((provider) => provider.wire === "chat-completions");
+const CHAT = CHAT_PROVIDERS;
 
 function optionsOf(descriptor: ChatProviderDescriptor): ChatCompletionsOptions {
   const options = descriptor.options ?? SUPPLIED[descriptor.id];
@@ -199,13 +201,6 @@ describe("chat provider registry", () => {
     expect(chatProvider("nope")).toBeUndefined();
   });
 
-  it("describes Responses-wire hosts without routing them through the Chat Completions dialect", () => {
-    const responses = CHAT_PROVIDERS.filter((provider) => provider.wire === "responses");
-    expect(responses.map((provider) => provider.id)).toEqual(["meta", "sakana"]);
-    expect(responses.every((provider) => provider.options === null)).toBe(true);
-    expect(responses.every((provider) => provider.models.length > 0)).toBe(true);
-  });
-
   it("names a credential variable for every keyed provider and none for keyless ones", () => {
     for (const provider of CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required"))
       expect(
@@ -213,7 +208,7 @@ describe("chat provider registry", () => {
       ).toBe(true);
     for (const provider of CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none"))
       expect(provider.auth.envKeys).toEqual([]);
-    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(25);
+    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(26);
   });
 });
 

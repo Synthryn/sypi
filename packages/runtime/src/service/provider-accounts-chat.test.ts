@@ -7,7 +7,7 @@ import { chatProviderIdFor } from "../context/request-context.ts";
 import { requestChatCompletions } from "../providers/_dialects/chat-completions.ts";
 import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-request.ts";
 import { chatProvider } from "../providers/registry.ts";
-import { ProviderAccounts, chatProviderCatalogue } from "./provider-accounts.ts";
+import { ProviderAccounts, providerCatalogue } from "./provider-accounts.ts";
 
 interface Seen {
   url: string;
@@ -112,15 +112,11 @@ describe("registry providers as accounts", () => {
     expect(request.url).toBe("http://127.0.0.1:8000/v1/chat/completions");
   });
 
-  it("refuses unknown providers and Responses-wire hosts with a clear reason", () => {
+  it("refuses an unknown provider", () => {
     const box = setup(unavailable);
     expect(() => box.accounts.binding(account("not-a-provider", "m"))).toThrow(
       "Unsupported provider",
     );
-    expect(() => box.accounts.binding(account("meta", "muse-spark-1.1"))).toThrow(
-      /Responses wire, which is not routable yet/u,
-    );
-    expect(() => box.accounts.binding(account("sakana", "m"))).toThrow(/not routable yet/u);
   });
 
   it("asks for the settings a descriptor cannot default", () => {
@@ -164,10 +160,10 @@ describe("registry providers as accounts", () => {
     );
   });
 
-  it("lists every provider for a login picker and marks the unroutable ones", () => {
-    const entries = chatProviderCatalogue();
+  it("lists every chat provider for a login picker, all routable", () => {
+    const entries = providerCatalogue();
     const byId = (id: string) => entries.find((entry) => entry.id === id);
-    expect(entries).toHaveLength(28);
+    expect(entries.filter((entry) => chatProvider(entry.id) !== undefined)).toHaveLength(30);
     expect(byId("groq")).toMatchObject({
       auth: "api-key",
       routable: true,
@@ -175,7 +171,7 @@ describe("registry providers as accounts", () => {
     });
     expect(byId("ollama")).toMatchObject({ auth: "keyless", routable: true });
     expect(byId("vllm")).toMatchObject({ auth: "optional-key", envKeys: ["VLLM_API_KEY"] });
-    expect(byId("meta")).toMatchObject({ routable: false });
-    expect(byId("sakana")?.refusal).toMatch(/not routable yet/u);
+    expect(byId("coreweave")?.requires).toEqual(["team", "project"]);
+    expect(entries.every((entry) => entry.routable)).toBe(true);
   });
 });

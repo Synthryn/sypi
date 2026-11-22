@@ -6,18 +6,41 @@ import { ProviderProbeError, probeJson } from "./probe.ts";
 /** `offline-tested`: request/stream/error shapes are checked against fixtures, never a live host. */
 export type RouteStatus = "offline-tested" | "live-verified";
 
+/** Where a host expects the API key: a bearer token or a named header. */
+export type KeyHeader = "bearer" | "x-api-key" | "api-key" | "x-goog-api-key";
+
+/** What every provider family shares: credentials, the model listing and its built-in fallback. */
+export interface ModelListing {
+  /** Model listing endpoint; null when the host has none. */
+  readonly modelsUrl: string | null;
+  readonly parseModels: (json: unknown) => ProviderModelInfo[] | undefined;
+  /** Constant headers the listing needs besides the key (an API version, say). */
+  readonly modelsHeaders?: Readonly<Record<string, string>>;
+  readonly auth: {
+    /** Environment variables tried in order. */
+    readonly envKeys: readonly string[];
+    /**
+     * `none`: the route never sends a credential; `optional`: a loopback server that may be keyed;
+     * `cloud`: a cloud credential (service account, role) instead of a pasted key.
+     */
+    readonly key: "required" | "none" | "optional" | "cloud";
+    /** Header the listing carries the key in; a bearer token when omitted. */
+    readonly header?: KeyHeader;
+  };
+  /** Built-in defaults, used when no live listing is available. */
+  readonly models: readonly ProviderModelInfo[];
+}
+
 /**
  * One hosted or local provider speaking OpenAI-style Chat Completions. The route itself (request
  * shape, streamed parsing, error classes, cancellation) lives in the shared dialect and is selected
  * by `options.service`; the descriptor carries what differs per host.
  */
-export interface ChatProviderDescriptor {
+export interface ChatProviderDescriptor extends ModelListing {
   /** Registry id; also the credential store's provider id. */
   readonly id: string;
   readonly label: string;
-  /** `responses` hosts are described here but served by the Responses dialect, not this one. */
-  readonly wire: "chat-completions" | "responses";
-  /** Chat endpoint the dialect posts to (for responses hosts: the API base). */
+  /** Chat endpoint the dialect posts to. */
   readonly endpoint: string;
   /** Answer shape the dialect reads: a server-sent stream or one JSON document. */
   readonly transport: "sse" | "json";
@@ -25,17 +48,6 @@ export interface ChatProviderDescriptor {
   readonly options: ChatCompletionsOptions | null;
   /** Settings the account has to provide when `options` is null. */
   readonly requires: readonly string[];
-  /** Model listing endpoint; null when the host has none. */
-  readonly modelsUrl: string | null;
-  readonly parseModels: (json: unknown) => ProviderModelInfo[] | undefined;
-  readonly auth: {
-    /** Environment variables tried in order. */
-    readonly envKeys: readonly string[];
-    /** `none`: the route never sends a credential; `optional`: a loopback server that may be keyed. */
-    readonly key: "required" | "none" | "optional";
-  };
-  /** Built-in defaults, used when no live listing is available. */
-  readonly models: readonly ProviderModelInfo[];
   /** Whether the dialect may send function tools to this host. */
   readonly tools: boolean;
   readonly status: RouteStatus;
@@ -68,18 +80,22 @@ export const effortLadder = (...efforts: string[]): ProviderModelInfo["reasoning
 });
 
 export function modelsRequest(
-  descriptor: ChatProviderDescriptor,
+  descriptor: ModelListing,
   apiKey: string,
   extraHeaders: Record<string, string> = {},
 ): { url: string; headers: Record<string, string> } | undefined {
   if (descriptor.modelsUrl === null) return undefined;
+  const header = descriptor.auth.header ?? "bearer";
   return {
     url: descriptor.modelsUrl,
     headers: {
       accept: "application/json",
-      ...(descriptor.auth.key === "none" || apiKey === ""
+      ...descriptor.modelsHeaders,
+      ...(descriptor.auth.key === "none" || descriptor.auth.key === "cloud" || apiKey === ""
         ? {}
-        : { authorization: `Bearer ${apiKey}` }),
+        : header === "bearer"
+          ? { authorization: `Bearer ${apiKey}` }
+          : { [header]: apiKey }),
       ...extraHeaders,
     },
   };
@@ -90,7 +106,7 @@ export function modelsRequest(
  * unreachable or malformed. A rejected credential is not hidden: it propagates.
  */
 export async function listChatProviderModels(
-  descriptor: ChatProviderDescriptor,
+  descriptor: ModelListing,
   apiKey: string,
   fetcher: typeof fetch,
   signal?: AbortSignal,
@@ -119,14 +135,13 @@ type DescriptorInput = Pick<
   Partial<
     Pick<
       ChatProviderDescriptor,
-      "wire" | "transport" | "requires" | "modelsUrl" | "parseModels" | "tools" | "quirks"
+      "transport" | "requires" | "modelsUrl" | "parseModels" | "tools" | "quirks"
     >
   >;
 
 /** Fills the common case: a streamed chat route with the generic OpenAI-style listing parser. */
 export function defineChatProvider(input: DescriptorInput): ChatProviderDescriptor {
   return {
-    wire: "chat-completions",
     transport: "sse",
     requires: [],
     modelsUrl: null,

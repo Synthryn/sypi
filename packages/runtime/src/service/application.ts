@@ -26,7 +26,7 @@ import { RuntimeChildWork } from "../sessions/child-work.ts";
 import { ProviderPermits } from "../sessions/provider-permits.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
 import { openQuitSettings } from "./quit-settings.ts";
-import { ProviderAccounts, API_KEY_PROVIDERS, chatProviderCatalogue } from "./provider-accounts.ts";
+import { ProviderAccounts, API_KEY_PROVIDERS, providerCatalogue } from "./provider-accounts.ts";
 import { parseProviderAuthRequest } from "../../../protocol/src/provider-auth-contract.ts";
 import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
 import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
@@ -7094,7 +7094,7 @@ export async function startPrivateRuntimeApplication(
             return response(call, {
               accounts: accounts.auth.accounts(),
               providers: API_KEY_PROVIDERS,
-              catalogue: chatProviderCatalogue(),
+              catalogue: providerCatalogue(),
               storage: {
                 kind: accounts.auth.store.protection.storage,
                 ...(accounts.auth.store.protection.warning === undefined
