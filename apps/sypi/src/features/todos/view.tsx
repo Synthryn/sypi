@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
 import type { TodoColor } from "../../config/domains/todos.ts";
 import type { TodoPhase, TodoStatus } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -21,25 +22,41 @@ const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
   info: "text-info",
 };
 
-export function TodoList({ client }: { readonly client: ClientStore }): ReactElement | null {
+/** The active session's todo phases. */
+export const selectPhases = (state: ReturnType<ClientStore["get"]>): readonly TodoPhase[] =>
+  state.activeSessionId === undefined
+    ? NONE
+    : (state.entities.activity[state.activeSessionId]?.todos ?? NONE);
+
+export const countTodos = (phases: readonly TodoPhase[]): number =>
+  phases.reduce((sum, phase) => sum + phase.items.length, 0);
+
+/**
+ * Where the stack is drawn: `bottom` above the composer (one line on a narrow terminal),
+ * `sidebar` as a column of the right sidebar.
+ */
+export type TodoPlacement = "bottom" | "sidebar";
+
+export function TodoList({
+  client,
+  placement,
+}: {
+  readonly client: ClientStore;
+  readonly placement: TodoPlacement;
+}): ReactElement | null {
   const { theme, config } = useEnvironment();
-  const phases = useStore(client, (state) =>
-    state.activeSessionId === undefined
-      ? NONE
-      : (state.entities.activity[state.activeSessionId]?.todos ?? NONE),
-  );
+  const { columns } = useRenderContext().viewport;
+  const phases = useStore(client, selectPhases);
   const collapsed = useStore(client, (state) =>
     state.activeSessionId === undefined
       ? false
       : COLLAPSED in selectSessionUi(state, state.activeSessionId).drawers,
   );
   const { todos } = config;
-  const total = phases.reduce((sum, phase) => sum + phase.items.length, 0);
+  const total = countTodos(phases);
   if (!todos.enabled || total === 0) return null;
-  const done = phases.reduce(
-    (sum, phase) => sum + phase.items.filter((item) => item.status === "done").length,
-    0,
-  );
+  const items = phases.flatMap((phase) => phase.items);
+  const done = items.filter((item) => item.status === "done").length;
   const glyph: Record<TodoStatus, string> = {
     pending: todos.glyphs.pending,
     in_progress: todos.glyphs.inProgress,
@@ -52,11 +69,24 @@ export function TodoList({ client }: { readonly client: ClientStore }): ReactEle
     done: COLOR_CLASS[todos.colors.done],
     dropped: COLOR_CLASS[todos.colors.dropped],
   };
+  const heading = `${collapsed ? todos.glyphs.closed : todos.glyphs.open} ${todos.title} ${done}/${total}`;
+  const summary = placement === "bottom" && columns < config.layout.todoSummaryBelowColumns;
+  if (summary) {
+    const current = items.find((item) => item.status === "in_progress");
+    return (
+      <div className={`flex flex-row gap-2 px-2 ${theme.typography.chrome}`}>
+        <span className={`${theme.typography.strong} text-ink shrink-0`}>{heading}</span>
+        {current !== undefined && (
+          <span className={`${color.in_progress} truncate`}>
+            {`${glyph.in_progress} ${current.content}`}
+          </span>
+        )}
+      </div>
+    );
+  }
   return (
     <div className={`flex flex-col px-2 ${theme.typography.chrome}`}>
-      <span className={`${theme.typography.strong} text-ink`}>
-        {`${collapsed ? todos.glyphs.closed : todos.glyphs.open} ${todos.title} ${done}/${total}`}
-      </span>
+      <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
       {collapsed
         ? null
         : phases.map((phase) => (

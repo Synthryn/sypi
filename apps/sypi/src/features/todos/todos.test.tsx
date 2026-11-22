@@ -43,7 +43,7 @@ describe("todo list", () => {
       expect(frame).toContain(text);
     }
     expect(frame).toContain("\u25cf Read the logs");
-    expect(frame).toContain("\u25d0 Reproduce the crash");
+    expect(frame).toContain("\u25ba Reproduce the crash");
     expect(frame).toContain("\u25cb Patch the parser");
     emit({
       type: "todo.updated",
@@ -53,7 +53,7 @@ describe("todo list", () => {
     });
     await settle();
     expect(view.frame()).not.toContain("Investigate");
-    expect(view.frame()).toContain("\u2715 Patch the parser");
+    expect(view.frame()).toContain("\u00d7 Patch the parser");
     emit({ type: "todo.updated", sessionId: "s1", seq: 3, phases: [] });
     await settle();
     expect(view.frame().trim()).toBe("");

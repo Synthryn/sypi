@@ -19,15 +19,22 @@ import { NOTIFICATION_SETTINGS } from "./domains/notifications.ts";
 import { PALETTE_SETTINGS } from "./domains/palette.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
+import { DIFF_SETTINGS } from "./domains/diff.ts";
 import {
   compactHeaderColumns,
   composition,
   condenseRows,
   density,
+  dockMaxRows,
+  dockMinRows,
   leftSidebarMinColumns,
   leftSidebarWidth,
+  minTranscriptRows,
   rightSidebarMinColumns,
   rightSidebarWidth,
+  todoMaxRows,
+  todoSummaryBelowColumns,
+  todosInSidebar,
 } from "./domains/layout.ts";
 import {
   actionsCommands,
@@ -62,6 +69,12 @@ export {
   compactHeaderColumns,
   composition,
   condenseRows,
+  dockMaxRows,
+  dockMinRows,
+  minTranscriptRows,
+  todoMaxRows,
+  todoSummaryBelowColumns,
+  todosInSidebar,
   actionsCommands,
   actionsKeymap,
   continueText,
@@ -116,6 +129,12 @@ export const SETTINGS = createRegistry([
   rightSidebarWidth,
   compactHeaderColumns,
   condenseRows,
+  dockMaxRows,
+  dockMinRows,
+  minTranscriptRows,
+  todoMaxRows,
+  todoSummaryBelowColumns,
+  todosInSidebar,
   gemEnabled,
   gemRows,
   gemGlyph,
@@ -130,6 +149,7 @@ export const SETTINGS = createRegistry([
   ...INTENT_SETTINGS,
   ...TODOS_SETTINGS,
   ...TOOLS_SETTINGS,
+  ...DIFF_SETTINGS,
   ...PALETTE_SETTINGS,
   ...SETTINGS_UI_SETTINGS,
   ...APPROVALS_SETTINGS,

@@ -1,6 +1,6 @@
-import { useSyncExternalStore, type ReactElement } from "react";
+import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { useRenderContext } from "sytui";
-import type { SypiConfig } from "../config/schema.ts";
+import { regionsFor } from "./regions.ts";
 import { Slot, useSlots } from "../slots/slot.tsx";
 import type { SlotRegistry } from "../slots/registry.ts";
 import { useEnvironment } from "../theme/context.tsx";
@@ -43,29 +43,34 @@ function Sidebar({ id, width }: { id: string; width: number }): ReactElement | n
   const drawn = useDrawn(id);
   if (!drawn) return null;
   return (
-    <div className={`flex flex-col shrink-0 border-border bg-surface w-[${width}ch]`}>
+    <div
+      className={`flex flex-col shrink-0 min-h-0 overflow-y-auto border-border bg-surface w-[${width}ch]`}
+    >
       <Slot id={id} />
     </div>
   );
 }
 
-export interface Regions {
-  readonly header: boolean;
-  readonly left: boolean;
-  readonly right: boolean;
-  /** Todo stack and intent line. */
-  readonly dock: boolean;
-}
-
-/** Which regions the composition shows at this terminal size. */
-export function regionsFor(layout: SypiConfig["layout"], columns: number, rows: number): Regions {
-  const full = layout.composition === "full";
-  return {
-    header: full,
-    left: full && columns >= layout.leftSidebarMinColumns,
-    right: full && columns >= layout.rightSidebarMinColumns,
-    dock: rows >= layout.condenseRows,
-  };
+/**
+ * A panel that grows to `max` rows and then scrolls. It gives rows back before the transcript
+ * does, down to `min` while it has content (an empty panel takes no row).
+ */
+function Capped({
+  min,
+  max,
+  children,
+}: {
+  min: number;
+  max: number;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <div
+      className={`flex flex-col shrink min-h-[${min}rem] empty:min-h-0 overflow-y-auto max-h-[${max}rem]`}
+    >
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -77,19 +82,27 @@ export function Shell(): ReactElement {
   const { columns, rows } = useRenderContext().viewport;
   const { layout } = config;
   const show = regionsFor(layout, columns, rows);
-  const todos = layout.composition === "full" && show.dock;
+  const todos = layout.composition === "full" && show.dock && !show.todosInSidebar;
   return (
     <div className={`flex flex-col h-full w-full bg-canvas text-ink ${theme.typography.body}`}>
       {show.header && <Slot id="header" />}
       <div className="flex flex-row flex-1 min-h-0">
         {show.left && <Sidebar id="sidebar.left" width={layout.leftSidebarWidth} />}
         <div className="flex flex-col flex-1 min-w-0">
-          <Slot id="transcript" />
-          {todos && <Slot id="todos" />}
+          <div className={`flex flex-col flex-1 min-h-[${layout.minTranscriptRows}rem]`}>
+            <Slot id="transcript" />
+          </div>
+          {todos && (
+            <Capped min={1} max={layout.todoMaxRows}>
+              <Slot id="todos" />
+            </Capped>
+          )}
           {show.dock && <Slot id="intent" />}
           <Slot id="stop" />
           <Slot id="session.dock" />
-          <Slot id="approval" />
+          <Capped min={layout.dockMinRows} max={layout.dockMaxRows}>
+            <Slot id="approval" />
+          </Capped>
           <Slot id="composer" />
         </div>
         {show.right && <Sidebar id="sidebar.right" width={layout.rightSidebarWidth} />}

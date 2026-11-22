@@ -6,6 +6,7 @@ import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { DiffBody } from "./diff-body.tsx";
+import { LargeDiff } from "./large-diff.tsx";
 import {
   byteRange,
   commandLine,
@@ -125,8 +126,12 @@ export function Body(props: BodyProps): ReactElement | null {
         </div>
       );
     }
-    case "edit":
-      return rows(linesOf(diffOf(call, output)), (text) => <DiffBody diff={text} />);
+    case "edit": {
+      const lines = linesOf(diffOf(call, output));
+      const { modalLines } = config.diff;
+      if (modalLines > 0 && lines.length > modalLines) return <LargeDiff diff={lines.join("\n")} />;
+      return rows(lines, (text) => <DiffBody diff={text} />);
+    }
     case "bash": {
       const status = props.exitCode ?? exitCode(output);
       return (

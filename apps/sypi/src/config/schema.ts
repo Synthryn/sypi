@@ -3,6 +3,12 @@ import {
   compactHeaderColumns,
   composition,
   condenseRows,
+  dockMaxRows,
+  dockMinRows,
+  minTranscriptRows,
+  todoMaxRows,
+  todoSummaryBelowColumns,
+  todosInSidebar,
   composer,
   actionsCommands,
   actionsKeymap,
@@ -62,6 +68,7 @@ import { notificationsConfig, type NotificationsConfig } from "./domains/notific
 import { paletteConfig, type PaletteConfig } from "./domains/palette.ts";
 import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.ts";
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
+import { diffConfig, type DiffConfig } from "./domains/diff.ts";
 import { actionOverrides } from "./domains/runtime.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
 import type { ActionOverrides } from "../actions/catalog.ts";
@@ -90,6 +97,16 @@ export interface SypiConfig {
     readonly compactHeaderColumns: number;
     /** Below this height the todo stack and intent line are not drawn. */
     readonly condenseRows: number;
+    /** Rows the transcript keeps; the todo stack and approval panel shrink and scroll first. */
+    readonly minTranscriptRows: number;
+    readonly todoMaxRows: number;
+    readonly dockMaxRows: number;
+    /** Rows the approval panel always keeps, so its answers stay reachable. */
+    readonly dockMinRows: number;
+    /** The todo stack lives in the right sidebar when that shows. */
+    readonly todosInSidebar: boolean;
+    /** Below this width the todo stack is a one-line summary. */
+    readonly todoSummaryBelowColumns: number;
   };
   readonly gem: {
     readonly enabled: boolean;
@@ -114,6 +131,7 @@ export interface SypiConfig {
   readonly intent: IntentConfig;
   readonly todos: TodosConfig;
   readonly tools: ToolsConfig;
+  readonly diff: DiffConfig;
   readonly palette: PaletteConfig;
   readonly settingsUi: SettingsUiConfig;
   readonly approvals: ApprovalsConfig;
@@ -206,6 +224,12 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       rightSidebarWidth: get(rightSidebarWidth),
       compactHeaderColumns: get(compactHeaderColumns),
       condenseRows: get(condenseRows),
+      minTranscriptRows: get(minTranscriptRows),
+      todoMaxRows: get(todoMaxRows),
+      dockMaxRows: get(dockMaxRows),
+      dockMinRows: get(dockMinRows),
+      todosInSidebar: get(todosInSidebar),
+      todoSummaryBelowColumns: get(todoSummaryBelowColumns),
     },
     gem: {
       enabled: get(gemEnabled),
@@ -224,6 +248,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     intent: intentConfig(get),
     todos: todosConfig(get),
     tools: toolsConfig(get),
+    diff: diffConfig(get),
     palette: paletteConfig(get),
     settingsUi: settingsUiConfig(get),
     approvals: approvalsConfig(get),

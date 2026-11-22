@@ -1,4 +1,4 @@
-import { choiceSetting, intSetting } from "../registry.ts";
+import { boolSetting, choiceSetting, intSetting } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Layout", label });
 
@@ -30,7 +30,7 @@ export const leftSidebarMinColumns = intSetting({
 
 export const rightSidebarMinColumns = intSetting({
   id: "layout.rightSidebarMinColumns",
-  default: 160,
+  default: 100,
   min: 20,
   max: 400,
   description: "Terminal width from which the right sidebar shows (Full composition).",
@@ -71,4 +71,58 @@ export const condenseRows = intSetting({
   max: 200,
   description: "Below this terminal height the todo stack and intent line are not drawn.",
   ui: ui("Condense below height"),
+});
+
+export const dockMinRows = intSetting({
+  id: "layout.dockMinRows",
+  default: 6,
+  min: 1,
+  max: 100,
+  description:
+    "Rows the approval panel always keeps (it scrolls inside), so its answers stay reachable.",
+  ui: ui("Approval panel minimum height"),
+});
+
+export const minTranscriptRows = intSetting({
+  id: "layout.minTranscriptRows",
+  default: 4,
+  min: 1,
+  max: 100,
+  description:
+    "Rows the transcript always keeps; the todo stack and the approval panel shrink (and scroll) first.",
+  ui: ui("Transcript minimum height"),
+});
+
+export const todoMaxRows = intSetting({
+  id: "layout.todoMaxRows",
+  default: 8,
+  min: 1,
+  max: 100,
+  description: "Tallest the todo stack above the composer grows before it scrolls.",
+  ui: ui("Todo stack max height"),
+});
+
+export const dockMaxRows = intSetting({
+  id: "layout.dockMaxRows",
+  default: 12,
+  min: 3,
+  max: 100,
+  description: "Tallest the approval panel grows before it scrolls.",
+  ui: ui("Approval panel max height"),
+});
+
+export const todosInSidebar = boolSetting({
+  id: "layout.todosInSidebar",
+  default: true,
+  description: "Show the todo stack in the right sidebar when it is wide enough to show.",
+  ui: ui("Todos in the sidebar"),
+});
+
+export const todoSummaryBelowColumns = intSetting({
+  id: "layout.todoSummaryBelowColumns",
+  default: 80,
+  min: 10,
+  max: 400,
+  description: "Below this terminal width the todo stack collapses to a one-line summary.",
+  ui: ui("Todo summary below width"),
 });

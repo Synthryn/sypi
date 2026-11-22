@@ -1,0 +1,72 @@
+import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+
+const ui = (tab: string, label: string) => ({ tab, group: "Large diffs", label });
+
+export const diffModalLines = intSetting({
+  id: "diff.modalLines",
+  default: 40,
+  min: 0,
+  max: 100_000,
+  description:
+    "An edit card whose diff has more lines than this shows a summary and an 'open diff' button instead; 0 always draws the diff in the card.",
+  ui: ui("Appearance", "Open in full screen above (lines)"),
+});
+export const diffSummary = textSetting({
+  id: "diff.summary",
+  default: "{added} added, {removed} removed",
+  description: "Summary of a large diff; {added} and {removed} are line counts.",
+  ui: ui("Text", "Summary"),
+});
+export const diffOpenLabel = textSetting({
+  id: "diff.openLabel",
+  default: "open diff",
+  description: "Button that opens a large diff in full screen.",
+  ui: ui("Text", "Open button"),
+});
+export const diffCloseLabel = textSetting({
+  id: "diff.closeLabel",
+  default: "close (Esc)",
+  description: "Button that closes the full-screen diff.",
+  ui: ui("Text", "Close button"),
+});
+export const diffUnifiedLabel = textSetting({
+  id: "diff.unifiedLabel",
+  default: "unified",
+  description: "Button that draws the full-screen diff in one column.",
+  ui: ui("Text", "Unified button"),
+});
+export const diffSplitLabel = textSetting({
+  id: "diff.splitLabel",
+  default: "split",
+  description: "Button that draws the full-screen diff side by side.",
+  ui: ui("Text", "Split button"),
+});
+
+export const DIFF_SETTINGS = [
+  diffModalLines,
+  diffSummary,
+  diffOpenLabel,
+  diffCloseLabel,
+  diffUnifiedLabel,
+  diffSplitLabel,
+] as const;
+
+export interface DiffConfig {
+  readonly modalLines: number;
+  readonly summary: string;
+  readonly openLabel: string;
+  readonly closeLabel: string;
+  readonly unifiedLabel: string;
+  readonly splitLabel: string;
+}
+
+export function diffConfig(get: <T>(definition: SettingDefinition<T>) => T): DiffConfig {
+  return {
+    modalLines: get(diffModalLines),
+    summary: get(diffSummary),
+    openLabel: get(diffOpenLabel),
+    closeLabel: get(diffCloseLabel),
+    unifiedLabel: get(diffUnifiedLabel),
+    splitLabel: get(diffSplitLabel),
+  };
+}

@@ -84,7 +84,7 @@ const columnOf = (frame: string, line: string, needle = line): number =>
 
 describe("Shell compositions", () => {
   it("Full draws header, sidebars and the centre regions in order", async () => {
-    const { view } = await mount({}, { columns: 160, rows: 36 });
+    const { view } = await mount({ layout: { todosInSidebar: false } }, { columns: 160, rows: 36 });
     try {
       const frame = view.frame();
       const order = ["SyPi", "TRANSCRIPT", "TODOS", "INTENT", "composer-mount", "STATUS"].map(
@@ -171,7 +171,7 @@ describe("Shell compositions", () => {
   });
 
   it("the right sidebar waits for its own threshold", async () => {
-    const { view } = await mount();
+    const { view } = await mount({ layout: { rightSidebarMinColumns: 130 } });
     try {
       expect(view.frame()).toContain("LEFTBAR");
       expect(view.frame()).not.toContain("RIGHTBAR");
