@@ -14,7 +14,10 @@ test("bundled catalog pins the exact shipped source manifests without approving 
   // Every shipped optional package is catalogued exactly once.
   assert.deepEqual(
     catalog.packages.map((entry) => entry.id).toSorted(),
-    readdirSync(new URL("../../../../plugins/", import.meta.url)).toSorted(),
+    readdirSync(new URL("../../../../plugins/", import.meta.url), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .toSorted(),
   );
   assert.ok(catalog.packages.length > 0, "the catalog lists bundled packages");
   for (const entry of catalog.packages) {
