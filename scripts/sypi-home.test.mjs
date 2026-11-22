@@ -43,6 +43,7 @@ function legacyFixture(root) {
   });
   writeFileSync(join(legacy, "sessions", "a.json"), "{}\n", { mode: 0o600 });
   writeFileSync(join(legacy, "runtime.sock.lock"), JSON.stringify({ pid: 2 ** 22 + 1 }));
+  writeFileSync(join(legacy, "runtime-user.token"), "stale", { mode: 0o600 });
   return legacy;
 }
 
@@ -90,7 +91,7 @@ void test("copy and verify yields identical bytes and leaves the old directory u
     assert.deepEqual(readdirSync(legacy, { recursive: true }).toSorted(byName), before);
     assert.deepEqual(
       report.left.map((entry) => entry.path),
-      ["runtime.sock.lock"],
+      ["runtime-user.token", "runtime.sock.lock"],
     );
     assert.throws(() => planMigration({ legacy, home }), /already migrated/u);
   }));

@@ -98,7 +98,9 @@ function checkRuntime() {
   }
 }
 
-function bundleArgument(args) {
+function bundleArgument(argv) {
+  // `pnpm run setup -- <args>` forwards the separator itself.
+  const args = argv[0] === "--" ? argv.slice(1) : argv;
   if (args.length !== 2 || args[0] !== "--sytui-bundle") {
     fail("usage: pnpm run setup -- --sytui-bundle <qualified-archive-directory>");
   }

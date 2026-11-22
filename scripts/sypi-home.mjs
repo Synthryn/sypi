@@ -71,7 +71,7 @@ function pidAlive(path) {
 
 /** Runtime-owned transient files that are neither state nor copied. */
 const TRANSIENT =
-  /(^|\/)(runtime\.sock(\.lock)?|runtime-starting\.pid|runtime-launch\.lock)$|\.tmp-[0-9a-f]+$|\.reap-/u;
+  /(^|\/)(runtime\.sock(\.lock)?|runtime-starting\.pid|runtime-launch\.lock|runtime-[^/]*\.token)$|\.tmp-[0-9a-f]+$|\.reap-/u;
 
 function walk(root, directory, plan) {
   for (const name of readdirSync(directory).toSorted(byName)) {

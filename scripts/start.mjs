@@ -22,10 +22,6 @@ const next = process.argv[2] === "--next";
 const entry = next
   ? join(root, "apps", "sypi", "dist", "apps", "sypi", "src", "main.js")
   : join(root, "dist", "apps", "tui", "src", "bin.js");
-if (!existsSync(entry)) {
-  console.error("sypi start: dist is missing; run pnpm run build first");
-  process.exit(1);
-}
 
 // `--migrate-state` copies the legacy XDG state directory into the SyPi home (`--dry-run` only
 // previews). Without it, a first run that finds legacy state shows the preview and asks.
@@ -78,6 +74,11 @@ function planMigrationQuietly() {
   } catch {
     return undefined;
   }
+}
+
+if (!existsSync(entry)) {
+  console.error("sypi start: dist is missing; run pnpm run build first");
+  process.exit(1);
 }
 
 let launch;
