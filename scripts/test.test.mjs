@@ -712,7 +712,7 @@ async function s00Fixture() {
       "scripts/test.config.mjs",
       "vitest.base.ts",
       "package.json",
-      "package-lock.json",
+      "pnpm-lock.yaml",
     ]) {
       copyFileSync(join(ROOT, path), join(root, path));
     }
@@ -725,7 +725,7 @@ async function s00Fixture() {
       "scripts/test.config.mjs",
       "vitest.base.ts",
       "package.json",
-      "package-lock.json",
+      "pnpm-lock.yaml",
     ]);
     return root;
   } catch (error) {
@@ -781,7 +781,7 @@ void test("runs only the literal selected file and case; lifecycle code stays ou
   const neighboringMarker = join(dir, "neighbor.marker");
   const selected = join(dir, "requested[one].test.ts");
   const neighbor = join(dir, "neighbor.test.ts");
-  const npmMarker = join(dir, "npm.marker");
+  const packageManagerMarker = join(dir, "pnpm.marker");
   const caseName = "literal [case] + prompt?";
   try {
     await mkdir(bin);
@@ -796,9 +796,12 @@ void test("runs only the literal selected file and case; lifecycle code stays ou
       neighbor,
       `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(neighboringMarker)}, "ran"); throw new Error("neighbor was imported");`,
     );
-    const npm = join(bin, "npm");
-    writeFileSync(npm, `#!/bin/sh\nprintf ran > ${JSON.stringify(npmMarker)}\nexit 91\n`);
-    await chmod(npm, 0o755);
+    const pnpm = join(bin, "pnpm");
+    writeFileSync(
+      pnpm,
+      `#!/bin/sh\nprintf ran > ${JSON.stringify(packageManagerMarker)}\nexit 91\n`,
+    );
+    await chmod(pnpm, 0o755);
 
     const result = await runHelper(
       [
@@ -820,7 +823,7 @@ void test("runs only the literal selected file and case; lifecycle code stays ou
     assert.match(result.stdout, /input=[a-f0-9]{64}/u);
     assert.equal(readFileSync(marker, "utf8"), "ran");
     assert.equal(existsSync(neighboringMarker), false);
-    assert.equal(existsSync(npmMarker), false);
+    assert.equal(existsSync(packageManagerMarker), false);
     const closureLine = result.stdout
       .split("\n")
       .find((line) => line.startsWith("selected-test: input-closure "));

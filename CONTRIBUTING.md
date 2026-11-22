@@ -11,22 +11,22 @@ Use Node.js 22.23.2 or newer. Install repository development dependencies
 without running dependency lifecycle scripts:
 
 ```sh
-npm ci --ignore-scripts --no-audit --no-fund
+pnpm install --frozen-lockfile --ignore-scripts
 ```
 
-`npm run check` runs the root TypeScript, lint, and format checks. The root
+`pnpm run check` runs the root TypeScript, lint, and format checks. The root
 typecheck can lack the public SyTUI SDK/JSX prerequisites used by TUI sources;
 an unavailable prerequisite is not a pass or an application qualification.
-`npm run lint` also covers `plugins`; `plugins/tsconfig.json` resolves `sypi/sdk/*`
+`pnpm run lint` also covers `plugins`; `plugins/tsconfig.json` resolves `sypi/sdk/*`
 to `packages/plugin-sdk/src`, so a fresh checkout needs no build or plugin
 install for lint.
-`npm run check:fast -- --staged` scopes lint/format to staged files and runs the
-tests Vitest relates to them. Use `npm run check:fast -- --base <revision>`
+`pnpm run check:fast -- --staged` scopes lint/format to staged files and runs the
+tests Vitest relates to them. Use `pnpm run check:fast -- --base <revision>`
 instead to scope to a revision range, and add `--plan` to print the
 classification as JSON without running anything. Shared, protocol, security,
 native, packaging, dependency, configuration, CI, deleted, renamed or
 unclassifiable paths, and any change with no related test, are refused with
-`broaderQualificationRequired`; run `npm run check` and the full gate instead.
+`broaderQualificationRequired`; run `pnpm run check` and the full gate instead.
 If a selected case imports externally prepared compiled inputs, set
 `SYPI_TEST_EXTERNAL_INPUTS` to its reviewed closure manifest; ordinary
 in-repository TypeScript selections need no external-inputs manifest.
@@ -47,7 +47,7 @@ Add `--case "<exact fully qualified test name>"` to select one test case. The
 runner rejects empty, globby, or unsupported selections, supervises one
 Vitest process, and does not invoke npm lifecycle commands. Group process scope
 is unavailable on Windows. External closures verify reviewed input identities,
-not closure completeness. Do not substitute `npm test` or broad Vitest for a
+not closure completeness. Do not substitute `pnpm test` or broad Vitest for a
 literal selection or broaden a failed/unavailable selection into a suite run.
 Literal files under `tests/integration/` use the shared `vitest.base.ts` lane;
 unselected neighbouring files are not discovered.
@@ -60,7 +60,7 @@ writers), `plugin-presentation.test.ts` (views and lifecycle publications), and
 Select each file separately to stay below the supervisor deadline; their shared
 managed fixture is maintained in `tests/helpers/plugin-management-fixture.ts`.
 
-The unfiltered `npm run test:unit` runs `plugin-update.test.ts` and
+The unfiltered `pnpm run test:unit` runs `plugin-update.test.ts` and
 `plugin-permissions.test.ts` afterward in a separate one-worker lane. Their real
 plugin processes hold expiring effect leases while replacements drain; sharing
 the parallel pool can consume those leases before assertions observe the held
@@ -100,21 +100,21 @@ The SDK framing case in `packages/plugin-sdk/src/protocol-peer.test.ts` imports
 the source SDK barrel so ordinary tests work without `dist/`. It checks the
 shared inert corpus without launching compilers or Python. Packed-package
 resolution and type contracts are checked separately with
-`tests/fixtures/sdk-consumer` against the archive from `npm run build`;
+`tests/fixtures/sdk-consumer` against the archive from `pnpm run build`;
 run its `tsconfig.json` with both NodeNext and Bundler resolution, then
 `node consumer.mjs`. The separate Python corpus check is
 `python3 tests/fixtures/protocol-peer/peer.py tests/fixtures/protocol-peer/control-values.json`.
 
-`npm run lint:tests` reports advisory constant/self-comparison assertions,
+`pnpm run lint:tests` reports advisory constant/self-comparison assertions,
 production-source spelling checks, and potentially empty universal assertions.
-Pass literal test paths with `npm run lint:tests -- path/to/example.test.ts`;
+Pass literal test paths with `pnpm run lint:tests -- path/to/example.test.ts`;
 without paths it selects tracked and untracked, non-ignored `.test.ts`,
 `.test.mjs`, `.native-test.ts`, and `.native-test.mjs` files using
 `git ls-files -co --exclude-standard`, excluding dot directories, dependencies,
 build output, and fixtures. The summary reports Oxlint's actual linted count;
 incomplete input processing is a tool failure.
 Findings exit zero, independently of `--deny-warnings`; parser, plugin, config,
-and missing-input failures remain blocking. Required `npm run lint` is unchanged.
+and missing-input failures remain blocking. Required `pnpm run lint` is unchanged.
 This separate lane uses Oxlint's installed JS-plugin API (currently alpha);
 its parsed fixture tests guard compatibility during dependency updates.
 
@@ -231,14 +231,14 @@ fixture's exact route and artifact limits.
 
 ### Local native sweep
 
-`npm run test:native` (`scripts/native-sweep.mjs`) emits every `*.native-test.*`
+`pnpm run test:native` (`scripts/native-sweep.mjs`) emits every `*.native-test.*`
 file (apps, packages, `bench`, `plugins/notifications`, `tests/consumer`; not the `bench/performance` harness, which needs
 `SYPI_PERF_*` input and runs only as `bench/README.md` describes) the way CI's native lane does and runs them in parallel on a Mac: one
 `node --test` process per file (or per shard), each with its own `HOME` and a
 short `TMPDIR` (`/tmp/s<worker>`, so private runtime sockets stay under macOS's
 103-byte limit). Workers default to two fewer than the performance cores
 (`--jobs N`); `--timeout SECONDS` (default 600) bounds each process; positional arguments filter by source
-path. Run `npm ci` and `npm run build` first; official plugin archives for the
+path. Run `pnpm install --frozen-lockfile` and `pnpm run build` first; official plugin archives for the
 package-install tests are built on demand. Files whose recorded case timings
 (`scripts/native-sweep-history.json`, refreshed in `.cache/`) exceed
 `--shard-over` seconds are split into exact-case shards plus one catch-all
@@ -248,14 +248,14 @@ shard. A unit that fails is rerun once on two workers (`--retries`,
 land in `.cache/native-sweep/`. Only one sweep runs per machine at a time. The
 sweep is local evidence; CI keeps its single-case shards.
 
-`npm run test:unit` (`scripts/test-unit.mjs`) runs every Vitest file once on the
+`pnpm run test:unit` (`scripts/test-unit.mjs`) runs every Vitest file once on the
 local machine. It sets `TMPDIR` to the canonical `/tmp` (macOS `/private/tmp`):
 private runtime sockets must fit the 103-byte path limit, which the per-user
 `/var/folders/...` default exceeds, and the private store refuses symlinked
 ancestors. It stops with the build command if an official catalog archive is
-missing: install each plugin's dependencies (`npm --prefix plugins/<id> install
---ignore-scripts`) after `npm run build`, then run `node scripts/catalog.mjs`, then
-`npm --prefix plugins/<id> run pack` for each plugin (the plugin tests install the
+missing: install each plugin's dependencies (`pnpm --dir plugins/<id> install
+--ignore-workspace --ignore-scripts --lockfile=false`) after `pnpm run build`, then run `node scripts/catalog.mjs`, then
+`pnpm --dir plugins/<id> run pack` for each plugin (the plugin tests install the
 package-local `plugins/<id>/sypi-<id>-<version>.tgz`; both archive sets are gitignored).
 The archives bundle the plugin SDK, so a change under `packages/plugin-sdk` or
 `packages/protocol` also needs `node scripts/catalog.mjs --update` and the
@@ -267,5 +267,5 @@ unavailable host or probe is not a pass. These proofs do not establish a
 general OS security boundary. Headless TUI fixtures do not establish physical
 terminal behavior.
 
-`npm run hooks:install` is optional and changes this checkout's local Git hook
+`pnpm run hooks:install` is optional and changes this checkout's local Git hook
 setting. Commit subjects use `SYPI-<number>: <imperative summary>`.

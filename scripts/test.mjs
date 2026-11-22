@@ -174,7 +174,7 @@ function fingerprints(selected, lane) {
     join(dirname(lane.runner), "package.json"),
     HELPER,
     join(ROOT, "package.json"),
-    join(ROOT, "package-lock.json"),
+    join(ROOT, "pnpm-lock.yaml"),
     join(ROOT, "vitest.base.ts"),
     TEST_CONFIG,
   ]);
@@ -961,10 +961,10 @@ async function main() {
   const vitestPackage = JSON.parse(
     readFileSync(join(dirname(lane.runner), "package.json"), "utf8"),
   );
-  const pinnedVitestVersion = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8"))
-    .packages?.["node_modules/vitest"]?.version;
+  const pinnedVitestVersion = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
+    .devDependencies?.vitest;
   if (!pinnedVitestVersion || vitestPackage.version !== pinnedVitestVersion)
-    fail("canonical root Vitest does not match the prepared lockfile pin");
+    fail("canonical root Vitest does not match the package.json pin");
   // Leave room for fixture subdirectories and Darwin's 104-byte socket paths.
   const systemTemp = realpathSync(tmpdir());
   let tempBase = systemTemp;

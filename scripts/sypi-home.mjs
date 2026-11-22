@@ -16,6 +16,8 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 
+const byName = (a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
+
 /** Directories created (mode 0700) under the home. Files inside `state` are 0600. */
 export const HOME_DIRECTORIES = [
   "config",
@@ -72,7 +74,7 @@ const TRANSIENT =
   /(^|\/)(runtime\.sock(\.lock)?|runtime-starting\.pid|runtime-launch\.lock)$|\.tmp-[0-9a-f]+$|\.reap-/u;
 
 function walk(root, directory, plan) {
-  for (const name of readdirSync(directory).toSorted()) {
+  for (const name of readdirSync(directory).toSorted(byName)) {
     const path = join(directory, name);
     const rel = relative(root, path);
     const stat = lstatSync(path);

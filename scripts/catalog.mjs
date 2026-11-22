@@ -61,10 +61,7 @@ for (const entry of entries) {
       `Catalog source pin changed: ${entry.id}; review source/version before regenerating`,
     );
   rmSync(join(cwd, "dist"), { recursive: true, force: true });
-  const npmCli = process.env["npm_execpath"];
-  const build = npmCli
-    ? spawnSync(process.execPath, [npmCli, "run", "build"], { cwd, stdio: "inherit" })
-    : spawnSync("npm", ["run", "build"], { cwd, stdio: "inherit" });
+  const build = spawnSync("pnpm", ["run", "build"], { cwd, stdio: "inherit" });
   if (build.error) throw build.error;
   if (build.status !== 0) process.exit(build.status ?? 1);
   const metadata = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));

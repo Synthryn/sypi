@@ -4,12 +4,12 @@ Separately installed `@sypi/subagents`; absent from the core artifact and defaul
 
 ## Build and install
 
-From the repository root, run the canonical `npm run build`. Then in `plugins/subagents`:
+From the repository root, run the canonical `pnpm run build`. Then in `plugins/subagents`:
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund --package-lock=false
-npm run build
-npm run pack
+pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
+pnpm run build
+pnpm run pack
 ```
 
 Review and approve `sypi-subagents-0.1.0.tgz` through SyPi's managed package installation UI. Installation does not grant child authority. Enable/disable/remove uses the ordinary managed package lifecycle; disabling drains existing work before switching, and cancel-and-disable cascades Stop. Session and child receipts are retained; no arbitrary code-unload claim is made.

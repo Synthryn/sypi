@@ -18,6 +18,7 @@ import { createInterface } from "node:readline";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
+import { parseAllDocuments } from "yaml";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const RUNTIME_PACKAGES = [
@@ -807,12 +808,13 @@ void test("private package discovers declared skill metadata with its runtime YA
     assert.ok(packageManifest.bundleDependencies.includes("yaml"));
     assert.equal(packageManifest.dependencies.yaml, "2.9.0");
 
-    const lock = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8"));
-    assert.equal(lock.packages[""].dependencies.yaml, "2.9.0");
-    assert.equal(lock.packages["node_modules/yaml"].version, "2.9.0");
-    assert.equal(lock.packages["node_modules/yaml"].license, "ISC");
-    assert.equal(lock.packages["node_modules/yaml"].dev, undefined);
-    assert.equal(lock.packages["node_modules/yaml"].optional, undefined);
+    // pnpm writes the environment lockfile as its own YAML document before the project one.
+    const lock = parseAllDocuments(readFileSync(join(ROOT, "pnpm-lock.yaml"), "utf8"))
+      .map((document) => document.toJS())
+      .find((document) => document.importers?.["."]?.dependencies)?.importers["."];
+    assert.equal(lock.dependencies.yaml.specifier, "2.9.0");
+    assert.equal(lock.dependencies.yaml.version, "2.9.0");
+    assert.equal(lock.devDependencies?.yaml, undefined);
 
     const yamlPackage = join(packageRoot, "node_modules/yaml");
     assert.ok(existsSync(join(yamlPackage, "LICENSE")));

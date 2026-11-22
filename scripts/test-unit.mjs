@@ -23,8 +23,8 @@ const missing = catalog.packages
 if (missing.length > 0) {
   console.error(
     `test-unit: missing ${missing.join(", ")}\n` +
-      "Install each plugin's dependencies (npm --prefix plugins/<id> install --ignore-scripts) " +
-      "after `npm run build`, then run `node scripts/catalog.mjs`.",
+      "Install each plugin's dependencies (pnpm --dir plugins/<id> install --ignore-workspace --ignore-scripts --lockfile=false) " +
+      "after `pnpm run build`, then run `node scripts/catalog.mjs`.",
   );
   process.exit(2);
 }
@@ -35,7 +35,7 @@ const unpacked = catalog.packages
 if (unpacked.length > 0) {
   console.error(
     `test-unit: missing ${unpacked.join(", ")}\n` +
-      "Run `npm --prefix plugins/<id> run pack` for each (the catalog build leaves dist/ in place).",
+      "Run `pnpm --dir plugins/<id> run pack` for each (the catalog build leaves dist/ in place).",
   );
   process.exit(2);
 }

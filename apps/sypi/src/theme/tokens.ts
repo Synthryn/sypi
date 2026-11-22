@@ -1,0 +1,139 @@
+/** The design-system vocabulary of a theme: colour, type, spacing, radius, elevation, motion, icons. */
+
+export const COLOR_ROLES = [
+  "canvas",
+  "surface",
+  "raised",
+  "ink",
+  "muted",
+  "border",
+  "accent",
+  "onAccent",
+  "focus",
+  "mist",
+  "success",
+  "warning",
+  "danger",
+  "info",
+  "successSoft",
+  "warningSoft",
+  "dangerSoft",
+  "infoSoft",
+] as const;
+export type ColorRole = (typeof COLOR_ROLES)[number];
+
+export const ICON_IDS = [
+  "gem",
+  "session",
+  "user",
+  "assistant",
+  "tool",
+  "success",
+  "warning",
+  "danger",
+  "info",
+  "prompt",
+] as const;
+export type IconId = (typeof ICON_IDS)[number];
+
+export type Density = "comfortable" | "compact";
+export type ColorScheme = "dark" | "light";
+
+/** Tailwind class names per text role; the cell route keeps hierarchy through weight and colour. */
+export interface Typography {
+  readonly chrome: string;
+  readonly body: string;
+  readonly title: string;
+  readonly strong: string;
+  readonly mono: string;
+}
+
+/** Tailwind padding/gap steps per density. */
+export interface SpacingSet {
+  readonly gap: string;
+  readonly pad: string;
+  readonly padCard: string;
+}
+
+export interface Radius {
+  readonly control: string;
+  readonly card: string;
+  readonly dialog: string;
+}
+
+export interface Elevation {
+  readonly card: string;
+  readonly popover: string;
+  readonly modal: string;
+}
+
+/** Milliseconds; 0 disables the transition. */
+export interface Motion {
+  readonly message: number;
+  readonly card: number;
+  readonly popover: number;
+  readonly drawer: number;
+}
+
+/** The authored form of a theme. A theme that `extends` another only states what differs. */
+export interface ThemeSpec {
+  readonly id: string;
+  readonly name: string;
+  readonly extends?: string;
+  readonly scheme?: ColorScheme;
+  /** Authored roles; derived roles (`raised`, `ink`, `muted`, semantic colours...) may be omitted. */
+  readonly colors?: Partial<Record<ColorRole, string>>;
+  readonly typography?: Partial<Typography>;
+  readonly spacing?: Partial<Record<Density, Partial<SpacingSet>>>;
+  readonly radius?: Partial<Radius>;
+  readonly elevation?: Partial<Elevation>;
+  readonly motion?: Partial<Motion>;
+  readonly icons?: Partial<Record<IconId, string>>;
+}
+
+/** A theme with every token present. */
+export interface Theme {
+  readonly id: string;
+  readonly name: string;
+  readonly scheme: ColorScheme;
+  readonly colors: Readonly<Record<ColorRole, string>>;
+  readonly typography: Typography;
+  readonly spacing: Readonly<Record<Density, SpacingSet>>;
+  readonly radius: Radius;
+  readonly elevation: Elevation;
+  readonly motion: Motion;
+  readonly icons: Readonly<Record<IconId, string>>;
+}
+
+/** Defaults every theme inherits unless it states otherwise (plan sections 6.2 to 6.5). */
+export const BASE_DESIGN = {
+  typography: {
+    chrome: "text-sm",
+    body: "text-base",
+    title: "text-xl",
+    strong: "font-semibold",
+    mono: "font-mono",
+  },
+  spacing: {
+    comfortable: { gap: "gap-2", pad: "p-2", padCard: "p-3" },
+    compact: { gap: "gap-1", pad: "p-1", padCard: "p-2" },
+  },
+  radius: { control: "rounded-md", card: "rounded-xl", dialog: "rounded-2xl" },
+  elevation: { card: "shadow-sm", popover: "shadow-lg", modal: "shadow-2xl" },
+  motion: { message: 150, card: 180, popover: 120, drawer: 200 },
+  icons: {
+    gem: "\u25C6",
+    session: "\u25CB",
+    user: "\u203A",
+    assistant: "\u2726",
+    tool: "\u25B8",
+    success: "\u2713",
+    warning: "\u25B2",
+    danger: "\u2717",
+    info: "i",
+    prompt: "\u276F",
+  },
+} as const satisfies Pick<
+  Theme,
+  "typography" | "spacing" | "radius" | "elevation" | "motion" | "icons"
+>;

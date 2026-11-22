@@ -167,10 +167,10 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
   assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /REQUESTED_TIER/u);
   assert.equal(
     findNamed(forgejo, "check", "verify fixed branch tier routing").run,
-    "timeout --signal=TERM 240s node --test --test-concurrency=1 scripts/ci-tier.test.mjs scripts/install-git-hooks.test.mjs scripts/affected-tests.test.mjs scripts/ci-profiles.test.mjs scripts/ci-test-summary.test.mjs scripts/native-sweep.test.mjs",
+    "timeout --signal=TERM 240s node --test --test-concurrency=1 scripts/ci-tier.test.mjs scripts/install-git-hooks.test.mjs scripts/affected-tests.test.mjs scripts/ci-profiles.test.mjs scripts/ci-test-summary.test.mjs scripts/native-sweep.test.mjs scripts/start.test.mjs",
   );
   assert.ok(findNamed(forgejo, "check", "prepare the pinned private SDK bundle").run);
-  assert.equal(findRun(forgejo, "check", "npm run check").run, "npm run check");
+  assert.equal(findRun(forgejo, "check", "pnpm run check").run, "pnpm run check");
   assert.match(forgejo.jobs.package.if, /needs[.]check[.]outputs[.]tier != 'dev'/u);
   for (const name of [
     "run maintained protocol and measurement tests",

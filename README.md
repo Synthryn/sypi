@@ -137,13 +137,13 @@ establish Linux qualification or qualification for another native artifact.
 Install the locked dependencies, compile, and create the private package archive:
 
 ```sh
-npm run setup -- --sytui-bundle /path/to/qualified-sytui-bundle
-npm ci
-npm run build
-npm run start -- --fixture-provider
+pnpm run setup -- --sytui-bundle /path/to/qualified-sytui-bundle
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm run start -- --fixture-provider
 ```
 
-`npm run start` launches the built TUI in the directory you ran it from. Everything lives in
+`pnpm run start` launches the built TUI in the directory you ran it from. Everything lives in
 one private home, `~/.sypi/` (override with an absolute `SYPI_HOME`): `config/` (config.toml,
 keymap.toml, commands.toml, statusline.toml, themes/, prompts/), `profiles/`, `plugins/`,
 `state/` (journal, sessions, artifacts, credentials, runtime socket and tokens) and `logs/`,
@@ -151,11 +151,37 @@ all mode 0700. Options after `--` pass through to the TUI; an explicit `--state-
 `--workspace` or `--socket-path` replaces the defaults.
 
 State from the old `$XDG_STATE_HOME/sypi` (default `~/.local/state/sypi`) is moved by an
-explicit one-time copy: `npm run start -- --migrate-state --dry-run` lists every path that would
+explicit one-time copy: `pnpm run start -- --migrate-state --dry-run` lists every path that would
 be copied, `-- --migrate-state` copies, verifies each file by SHA-256 and records the switch.
 It refuses while an old runtime owns the directory, never modifies or deletes the old
 directory, and reports what it left (runtime sockets and locks). A first run that finds old
 state shows the same preview and asks before copying.
+
+### The next client (`apps/sypi`)
+
+`apps/sypi` is the new SyTUI client that will replace `apps/tui`. It depends on the single
+`sytui` package packed from SyTUI source revision `36ffca6e5d8d772bdfca3be8cd1cd40efe255b9f`
+(archive `sytui-0.0.0.tgz`, SHA-256
+`cfcad96223e290611558f3ad28366de09d40fb41dd0aa8b40ee8041d1aa6ea56`, manifest SHA-256
+`378ca577e87c45719393275b69dd193e2f2fcd65bc87d3b562747dfb44423e6b`; the archive embeds the
+darwin-arm64 native addon, so another platform needs a bundle built there and its own pin).
+Prepare it next to the legacy bundle with the same loader, then build and start:
+
+```sh
+pnpm run setup -- --sytui-bundle /path/to/sytui-36ffca6e5-bundle
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm run start:next
+```
+
+`start:next` attaches to the runtime serving the same default state directory as `start` (or
+starts it) and takes `--state-directory`, `--workspace`, `--config <file>` and `--theme <id>`.
+Settings come from `$SYPI_HOME/config.json` (default `~/.sypi/config.json`; a placeholder
+until the home-directory work lands): `theme.id`, `theme.directory` (user themes, one `*.json`
+per theme, each may `extend` another), `theme.overrides` (any typography, spacing, radius,
+elevation, motion, icon or colour token), `density`, `gem.{enabled,rows,glyph,seam}`, `labels.*`
+and `keys.*`. Ctrl+T cycles themes at run time; `theme.set` selects one by id. The app's tests
+run with `pnpm --filter sypi-next run test`.
 
 `setup` verifies the bundle and copies only the pinned runtime and consumer-test
 archives into ignored `.cache/`; it does not install or build anything. Setup
@@ -184,7 +210,7 @@ pull requests retain actual history validation. Cancellation and qualification
 selection depend on the ref/tier; see the workflow for the exact gates and deadlines.
 Jobs use the serial `homelab` runner with 3 CPUs, 2176 MiB, 256 PIDs and no swap.
 No services, host socket, production access or cross-platform matrix is required.
-Compiler and selected-test concurrency is one. npm uses a job-local cache under
+Compiler and selected-test concurrency is one. pnpm uses a job-local store under
 runner temporary storage; no private SDK
 archives, dependency cache or validated artifacts enter a shared Actions cache.
 Incremental typecheck output remains local to the job. Shared cache access across
@@ -211,7 +237,7 @@ serving `manifest.json` and the twelve tarball filenames without the local
 `SYTUI_BUNDLE_TOKEN` as a read-only repository secret scoped to those inputs.
 The downloader refuses redirects and other hosts, authenticates requests, and
 checks the existing manifest pin before requesting packages. The existing
-`setup` loader verifies every archive and metadata pin before `npm ci`.
+`setup` loader verifies every archive and metadata pin before `pnpm install --frozen-lockfile`.
 Do not put credentials in URLs or source. Fork pull requests without the secret
 cannot prepare dependencies and fail rather than silently skip the gate.
 
@@ -1467,7 +1493,7 @@ and denies its pending approvals; it does not roll back completed external
 effects or replay unknown outcomes. Explicit runtime shutdown remains a
 separate operation that waits for admitted work to settle.
 
-`npm run check` runs the root typecheck, lint, and format checks; it is not an
+`pnpm run check` runs the root typecheck, lint, and format checks; it is not an
 application build. TypeScript uses ES2023 libraries; use explicit deferred
 promises rather than ES2024 `Promise.withResolvers` in runtime code and tests.
 Run a literal TypeScript test selection through the maintained runner:

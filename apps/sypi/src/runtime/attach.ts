@@ -1,0 +1,190 @@
+import { fork, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstat } from "node:fs/promises";
+import { createConnection } from "node:net";
+import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { runtimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
+import {
+  acquirePrivateFileLock,
+  PrivateFileBusyError,
+  type PrivateFileLease,
+} from "../../../../packages/runtime/src/storage/private-files.ts";
+
+export interface RuntimeEndpoint {
+  readonly socketPath: string;
+  readonly userCredentialPath: string;
+}
+
+// Longer than the 10 s runtime startup bound of the launcher holding the lease.
+const LAUNCH_WAIT_MS = 12_000;
+const READY_TIMEOUT_MS = 10_000;
+
+/** The built runtime entry: the nearest `dist/packages/runtime/src/main.js` above this file. */
+export function findRuntimeEntry(from: string = dirname(fileURLToPath(import.meta.url))): URL {
+  for (let dir = from; ; dir = dirname(dir)) {
+    const entry = join(dir, "dist", "packages", "runtime", "src", "main.js");
+    if (existsSync(entry)) return pathToFileURL(entry);
+    if (dirname(dir) === dir) {
+      throw new Error("the runtime is not built; run `pnpm run build` first");
+    }
+  }
+}
+
+function startingRecord(stateDirectory: string): string {
+  return resolve(stateDirectory, "runtime-starting.pid");
+}
+
+function listening(socketPath: string): Promise<boolean> {
+  return new Promise((accept, reject) => {
+    const probe = createConnection(socketPath);
+    probe.once("connect", () => {
+      probe.destroy();
+      accept(true);
+    });
+    probe.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "ECONNREFUSED" || error.code === "ENOENT") accept(false);
+      else reject(error);
+    });
+  });
+}
+
+/** True while the runtime for this state directory, or a launcher's unfinished fork, is alive. */
+function runtimeAlive(stateDirectory: string): boolean {
+  return [`${resolve(stateDirectory, "runtime.sock")}.lock`, startingRecord(stateDirectory)].some(
+    (path) => {
+      try {
+        const owner: unknown = JSON.parse(readFileSync(path, "utf8"));
+        const pid = owner !== null && typeof owner === "object" && "pid" in owner ? owner.pid : 0;
+        if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        return error instanceof Error && "code" in error && error.code === "EPERM";
+      }
+    },
+  );
+}
+
+function forkRuntime(entry: URL, args: readonly string[], stateDirectory: string): ChildProcess {
+  const child = fork(entry, [...args], {
+    detached: true,
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+    execArgv: [],
+  });
+  try {
+    writeFileSync(startingRecord(stateDirectory), JSON.stringify({ pid: child.pid }), {
+      mode: 0o600,
+    });
+  } catch {
+    // An unusable state directory is reported by the runtime's own startup failure.
+  }
+  return child;
+}
+
+async function awaitReady(child: ChildProcess, stateDirectory: string): Promise<void> {
+  try {
+    await new Promise<void>((accept, reject) => {
+      const timer = setTimeout(() => {
+        child.kill("SIGTERM");
+        reject(new Error("Runtime startup timed out"));
+      }, READY_TIMEOUT_MS);
+      child.once("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.once("close", (code) => {
+        clearTimeout(timer);
+        reject(new Error(`Runtime startup failed: exit ${code ?? "signal"}`));
+      });
+      child.once("message", (message) => {
+        clearTimeout(timer);
+        const kind: unknown =
+          message !== null && typeof message === "object" && Reflect.get(message, "kind");
+        const failure: unknown =
+          kind === "runtime-failed" && Reflect.get(message as object, "message");
+        if (typeof failure === "string") {
+          child.kill("SIGTERM");
+          reject(new Error(`Runtime startup failed: ${failure.slice(0, 500)}`));
+        } else if (kind === "runtime-ready") accept();
+        else reject(new Error("Invalid runtime startup receipt"));
+      });
+    });
+  } finally {
+    child.unref();
+    rmSync(startingRecord(stateDirectory), { force: true });
+  }
+}
+
+/**
+ * Attach to the runtime serving this state directory, or start one. The runtime owns its own
+ * session, so closing the terminal cannot kill admitted work. One launcher at a time starts a
+ * runtime per state directory; concurrent launchers wait and attach.
+ */
+export async function attachOrStartRuntime(
+  stateDirectory: string,
+  workspaceDirectory: string,
+  runtimeArgs: readonly string[],
+  entry: URL = findRuntimeEntry(),
+): Promise<RuntimeEndpoint> {
+  const socketPath = resolve(stateDirectory, "runtime.sock");
+  const endpoint = {
+    socketPath,
+    userCredentialPath: resolve(stateDirectory, "runtime-user.token"),
+  };
+  const attachLive = async (): Promise<RuntimeEndpoint | undefined> => {
+    const socket = await lstat(socketPath).catch((error: unknown) => {
+      if (
+        error !== null &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ) {
+        return undefined;
+      }
+      throw error;
+    });
+    if (!socket || !(await listening(socketPath))) return undefined;
+    const served = runtimeWorkspace(stateDirectory);
+    if (served === undefined) {
+      throw new Error(
+        `A SyPi runtime that does not report its workspace is using ${stateDirectory}; quit it or choose another --state-directory`,
+      );
+    }
+    if (served !== realpathSync(workspaceDirectory)) {
+      throw new Error(
+        `The SyPi runtime using ${stateDirectory} serves ${served}; quit that session or choose another --state-directory`,
+      );
+    }
+    return endpoint;
+  };
+  const deadline = Date.now() + LAUNCH_WAIT_MS;
+  let lease: PrivateFileLease | undefined;
+  for (;;) {
+    const live = await attachLive();
+    if (live) return live;
+    if (!runtimeAlive(stateDirectory)) {
+      try {
+        lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
+        break;
+      } catch (error) {
+        if (!(error instanceof PrivateFileBusyError)) break;
+      }
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `Another SyPi launcher or runtime did not finish starting in ${stateDirectory}; quit it or choose another --state-directory`,
+      );
+    }
+    await delay(50);
+  }
+  try {
+    const live = lease ? await attachLive() : undefined;
+    if (live) return live;
+    await awaitReady(forkRuntime(entry, runtimeArgs, stateDirectory), stateDirectory);
+  } finally {
+    lease?.release();
+  }
+  return endpoint;
+}

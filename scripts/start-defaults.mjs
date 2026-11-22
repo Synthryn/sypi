@@ -1,4 +1,4 @@
-// The defaults `npm run start` adds to the TUI command line (see start.mjs).
+// The defaults `pnpm run start` adds to the TUI command line (see start.mjs).
 import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ensureHome, resolveHome } from "./sypi-home.mjs";
@@ -22,7 +22,7 @@ export function startArguments(args, { env, home, cwd }) {
       if (!statSync(workspace).isDirectory()) throw new Error("not a directory");
     } catch {
       throw new Error(
-        `sypi start: the directory npm was started from (${origin}) no longer exists; ` +
+        `sypi start: the directory pnpm was started from (${origin}) no longer exists; ` +
           "run from an existing directory or pass --workspace",
       );
     }

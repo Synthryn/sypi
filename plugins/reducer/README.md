@@ -4,12 +4,12 @@
 `read`, `search`, and `command` results on user-admitted turns. It does not select
 another loop/provider, execute user code, summarize with a model, or retry tasks.
 
-Build the canonical host first (`npm run build`), then in `plugins/reducer`:
+Build the canonical host first (`pnpm run build`), then in `plugins/reducer`:
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund --package-lock=false
-npm run build
-npm run pack
+pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
+pnpm run build
+pnpm run pack
 ```
 
 Review and install `sypi-reducer-0.1.0.tgz` through the trusted plugin installer.

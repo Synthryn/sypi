@@ -7,9 +7,9 @@ TypeScript dependency. Installation does not select tools or grant invocation.
 
 ## Build and install
 
-Build core first (`npm run build` at the repository root). In this directory run
-`npm install --ignore-scripts --no-audit --no-fund --package-lock=false`, then
-`npm run build` and `npm run pack`. Review the resulting
+Build core first (`pnpm run build` at the repository root). In this directory run
+`pnpm install --ignore-workspace --ignore-scripts --lockfile=false`, then
+`pnpm run build` and `pnpm run pack`. Review the resulting
 `sypi-code-intelligence-0.1.0.tgz` with the ordinary user plugin installer.
 Enable it and select the desired tools in the profile.
 

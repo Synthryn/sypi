@@ -38,15 +38,16 @@
     "build": "node scripts/build.mjs",
     "start": "node scripts/start.mjs",
     "hooks:install": "node scripts/install-git-hooks.mjs",
-    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/root.tsbuildinfo",
-    "lint": "oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern packages apps/tui/src bench test tests/helpers scripts plugins tests/integration tests/consumer",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/root.tsbuildinfo && tsc -p apps/sypi/tsconfig.json --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/sypi.tsbuildinfo",
+    "lint": "oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern packages apps/tui/src apps/sypi/src bench test tests/helpers scripts plugins tests/integration tests/consumer",
     "lint:tests": "node scripts/test-lint/run.mjs",
     "format:check": "oxfmt --check .",
     "test": "node scripts/test.mjs",
     "test:native": "node scripts/native-sweep.mjs",
     "test:unit": "node scripts/test-unit.mjs",
     "check:fast": "node scripts/check-changed.mjs",
-    "check": "npm run typecheck && npm run lint && npm run format:check"
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check",
+    "start:next": "node scripts/start.mjs --next"
   },
   "dependencies": {
     "@sytui/controllers": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-controllers-0.0.0.tgz",
@@ -68,14 +69,14 @@
   },
   "devDependencies": {
     "@sytui/testing": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-testing-0.0.0.tgz",
-    "@types/node": "^26.1.1",
+    "@types/node": "26.1.1",
     "@types/react": "19.3.0",
     "csstype": "3.2.3",
-    "oxfmt": "^0.59.0",
-    "oxlint": "^1.73",
+    "oxfmt": "0.59.0",
+    "oxlint": "1.73.0",
     "oxlint-tsgolint": "7.0.2001",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.10"
+    "vitest": "4.1.10"
   },
   "bundleDependencies": [
     "@sytui/controllers",
@@ -95,14 +96,8 @@
     "tar",
     "yaml"
   ],
-  "overrides": {
-    "brace-expansion": "^5.0.9",
-    "fast-uri": "^3.1.5",
-    "nanoid": "^3.3.17",
-    "postcss": "^8.5.26",
-    "tar": "7.5.22"
-  },
   "engines": {
     "node": ">=22.23.2 <23"
-  }
+  },
+  "packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0"
 }

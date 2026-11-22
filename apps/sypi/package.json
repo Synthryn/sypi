@@ -1,0 +1,25 @@
+{
+  "name": "sypi-next",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The SyTUI client for the SyPi headless runtime; replaces apps/tui at cutover",
+  "bin": {
+    "sypi-next": "./dist/apps/sypi/src/main.js"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "react": "19.3.0",
+    "sytui": "file:../../.cache/sytui/36ffca6e5d8d772bdfca3be8cd1cd40efe255b9f/packages/sytui-0.0.0.tgz"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0"
+  },
+  "engines": {
+    "node": ">=22.23.2 <23"
+  }
+}

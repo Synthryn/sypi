@@ -125,7 +125,7 @@ quit without forced termination, restore terminal modes and reap their PTY clien
 This does not qualify live provider interoperability or the separate live command
 collision disclosure blocked by SYTUI-3129.
 
-Prepare with `npm run build`, then run the same Node runner as CI:
+Prepare with `pnpm run build`, then run the same Node runner as CI:
 
 ```sh
 npm_execpath=/path/to/node/lib/node_modules/npm/bin/npm-cli.js \
@@ -162,12 +162,12 @@ dependency closure, and run its canonical build/pack:
 ```sh
 git worktree add --detach .cache/forward-baseline 09cdada3560616cfba65757387430641b2076729
 # In that worktree, prepare .cache/sytui from the matching admitted SDK bundle.
-npm ci --offline --ignore-scripts --no-audit --no-fund
-npm run build
+pnpm install --frozen-lockfile --offline --ignore-scripts
+pnpm run build
 ```
 
 Use prepared Node 22.23.2 for both builds. Build the candidate separately with
-`npm run build`; each archive is emitted at `.cache/package/sypi-0.5.0.tgz`
+`pnpm run build`; each archive is emitted at `.cache/package/sypi-0.5.0.tgz`
 inside its own worktree. Supply canonical absolute paths and actual SHA-256
 identities (`shasum -a 256 <archive>`):
 

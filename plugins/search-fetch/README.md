@@ -15,9 +15,9 @@ login or keys belong in SyPi’s first-party authentication experience.
 
 ## Build and install
 
-Build core first (`npm run build`), then in this directory run
-`npm install --offline --ignore-scripts --no-audit --no-fund --package-lock=false`
-and `npm run build`. Build dependencies are TypeScript, esbuild, Node types and the
+Build core first (`pnpm run build`), then in this directory run
+`pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false`
+and `pnpm run build`. Build dependencies are TypeScript, esbuild, Node types and the
 packed SyPi SDK; the installed process has only the Node runtime dependency.
 
 The same unsigned package archive works for every profile. It contains no
@@ -51,7 +51,7 @@ SearXNG-compatible GET API: `q=<query>&format=json`, returning
 `{"results":[{"url":"https://example.org/","title":"Title","content":"Excerpt"}]}`.
 Only ten bounded excerpts are returned. Truncated JSON is rejected, not retried.
 
-Run `npm run pack`, then follow [managed installation](../../docs/plugin-installation.md)
+Run `pnpm run pack`, then follow [managed installation](../../docs/plugin-installation.md)
 with `sypi-search-fetch-0.1.0.tgz`. Select each tool explicitly in the profile's
 plugin tool selections. Enable/disable/remove use the ordinary live lifecycle.
 The package requires `host.configuration.v1`; an older host refuses negotiation.

@@ -37,10 +37,7 @@ function packPath() {
 }
 
 function pack() {
-  const args = ["pack", "--pack-destination", ".cache/package", "--ignore-scripts"];
-  const npmCli = process.env["npm_execpath"];
-  if (npmCli) run(process.execPath, [npmCli, ...args]);
-  else run("npm", args);
+  run("pnpm", ["pack", "--pack-destination", ".cache/package", "--ignore-scripts"]);
 }
 
 try {
@@ -52,6 +49,7 @@ try {
   mkdirSync(PACKAGE_DESTINATION, { recursive: true });
   run("tsc", ["-p", "tsconfig.build.json"]);
   run("tsc", ["-p", "tsconfig.sdk.json"]);
+  run("tsc", ["-p", "apps/sypi/tsconfig.build.json"]);
   rewriteWorkerUrl();
   mkdirSync(join(DIST, "catalog"), { recursive: true });
   writeFileSync(
@@ -60,7 +58,7 @@ try {
   );
   pack();
   const archive = packPath();
-  if (!existsSync(archive)) throw new Error(`npm pack did not create ${archive}`);
+  if (!existsSync(archive)) throw new Error(`pnpm pack did not create ${archive}`);
   console.log(`build: ${resolve(archive)}`);
 } catch (error) {
   console.error(`build: ${error instanceof Error ? error.message : String(error)}`);

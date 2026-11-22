@@ -4,13 +4,13 @@ Optional, separately installed `@sypi/plan`; absent from the core artifact and s
 
 ## Build and install
 
-From a prepared SyPi checkout, run the canonical `npm run build` first. Then:
+From a prepared SyPi checkout, run the canonical `pnpm run build` first. Then:
 
 ```sh
 cd plugins/plan
-npm install --offline --ignore-scripts --no-audit --no-fund --package-lock=false
-npm run build
-npm run pack
+pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
+pnpm run build
+pnpm run pack
 ```
 
 In SyPi's trusted plugin manager review and approve the absolute path to `sypi-plan-0.1.0.tgz` and its SHA-256 digest. Review the declared runtime, capabilities and impact before installation. Enable for the desired profile; installation is not a permission grant. No restart is required for install or removal.

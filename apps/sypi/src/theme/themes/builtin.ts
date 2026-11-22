@@ -1,0 +1,65 @@
+import type { ThemeSpec } from "../tokens.ts";
+
+/** Synthryn Dark and Paper author all nine appearance roles (plan 6.1); the rest derive the rest. */
+export const BUILTIN_THEMES: readonly ThemeSpec[] = [
+  {
+    id: "synthryn",
+    name: "Synthryn Dark",
+    scheme: "dark",
+    colors: {
+      canvas: "#191919",
+      surface: "#232323",
+      raised: "#2c2c2c",
+      ink: "#ededed",
+      muted: "#9a9a9a",
+      border: "#ffffff1a",
+      accent: "#f16a46",
+      focus: "#a6a0f5",
+      mist: "#ffffff0d",
+    },
+  },
+  {
+    id: "paper",
+    name: "Synthryn Paper",
+    extends: "synthryn",
+    scheme: "light",
+    colors: {
+      canvas: "#f5f2ec",
+      surface: "#fffdfa",
+      raised: "#ffffff",
+      ink: "#1d1b18",
+      muted: "#6d675e",
+      border: "#1d1b181a",
+      accent: "#b8482b",
+      focus: "#6659b8",
+      mist: "#1d1b180d",
+    },
+  },
+  {
+    id: "midnight",
+    name: "Midnight",
+    colors: { canvas: "#191b22", surface: "#222630", accent: "#625ac5", focus: "#a6afbe" },
+  },
+  {
+    id: "mono",
+    name: "Monochrome",
+    colors: { canvas: "#151515", surface: "#252525", accent: "#dedede", focus: "#bfbfbf" },
+  },
+  {
+    id: "forest",
+    name: "Forest",
+    colors: { canvas: "#18211d", surface: "#202d25", accent: "#d4a06b", focus: "#a9cc9f" },
+  },
+  {
+    id: "ember",
+    name: "Ember",
+    colors: { canvas: "#211b19", surface: "#2d2521", accent: "#efa77a", focus: "#dfb597" },
+  },
+  {
+    id: "slate",
+    name: "Slate",
+    colors: { canvas: "#161c24", surface: "#202b37", accent: "#82b9c9", focus: "#b4c8e3" },
+  },
+];
+
+export const DEFAULT_THEME_ID = "synthryn";

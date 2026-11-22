@@ -1,6 +1,6 @@
 # Profile memory
 
-Optional Alpha package; not a core dependency. Build core first with `npm run build`, then in `plugins/memory` run `npm install --offline --ignore-scripts --no-audit --no-fund --package-lock=false`, `npm run build`, and `npm run pack`. Install `sypi-memory-0.1.0.tgz` from the Plugins page after reviewing its digest, tools and permissions. This package requires Node 22.23.2.
+Optional Alpha package; not a core dependency. Build core first with `pnpm run build`, then in `plugins/memory` run `pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false`, `pnpm run build`, and `pnpm run pack`. Install `sypi-memory-0.1.0.tgz` from the Plugins page after reviewing its digest, tools and permissions. This package requires Node 22.23.2.
 
 Enable the package and explicitly select its tools in the profile editor. Installation alone adds no model tools. Unselected/disabled tools add no schemas, descriptions or prompts to provider requests. No embeddings, network calls, extra model requests, runtime dependencies or static instructions are added.
 

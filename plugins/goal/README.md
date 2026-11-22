@@ -4,12 +4,12 @@ Independent optional package for SyPi Alpha 0.1.0 / SDK 0.5.0, host protocol 1.1
 
 ## Build and install
 
-From a prepared SyPi checkout, run the canonical `npm run build`, then in `plugins/goal`:
+From a prepared SyPi checkout, run the canonical `pnpm run build`, then in `plugins/goal`:
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund --package-lock=false
-npm run build
-npm run pack
+pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
+pnpm run build
+pnpm run pack
 ```
 
 Use the Plugins page to review and install `sypi-goal-0.1.0.tgz`, then enable its command and portable session-panel view. The manifest digest is an unsigned development placeholder; installation review binds the actual archive hash. Removal withdraws command, view and model tool without deleting core conversations or package state.

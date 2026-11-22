@@ -21,21 +21,34 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MANIFEST_SHA256 = "ffd03ca2381b72b06d93e8856145d9699c96ec3525f7e1190fbdae31cbebdac7";
-const SOURCE_REVISION = "ede88d3de1f5995e142fdbc54bcb124ee4b2a627";
-const MATERIALIZED = new Set([
-  "sytui",
-  "@sytui/controllers",
-  "@sytui/core",
-  "@sytui/extension-host",
-  "@sytui/extension-sdk",
-  "@sytui/host-node",
-  "@sytui/jsx",
-  "@sytui/react",
-  "@sytui/spec",
-  "@sytui/testing",
-  "@sytui/ui",
-]);
+// Each pin is one qualified SyTUI archive set: the exact source commit and the digest of the
+// manifest that lists every archive hash. The legacy set serves the retired client until its
+// deletion; the single-package set serves apps/sypi.
+export const PINS = [
+  {
+    revision: "ede88d3de1f5995e142fdbc54bcb124ee4b2a627",
+    manifestSha256: "ffd03ca2381b72b06d93e8856145d9699c96ec3525f7e1190fbdae31cbebdac7",
+    packages: new Set([
+      "sytui",
+      "@sytui/controllers",
+      "@sytui/core",
+      "@sytui/extension-host",
+      "@sytui/extension-sdk",
+      "@sytui/host-node",
+      "@sytui/jsx",
+      "@sytui/react",
+      "@sytui/spec",
+      "@sytui/testing",
+      "@sytui/ui",
+    ]),
+  },
+  {
+    // sytui-0.0.0.tgz sha256 cfcad96223e290611558f3ad28366de09d40fb41dd0aa8b40ee8041d1aa6ea56
+    revision: "36ffca6e5d8d772bdfca3be8cd1cd40efe255b9f",
+    manifestSha256: "378ca577e87c45719393275b69dd193e2f2fcd65bc87d3b562747dfb44423e6b",
+    packages: new Set(["sytui"]),
+  },
+];
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 function fail(message) {
@@ -87,7 +100,7 @@ function checkRuntime() {
 
 function bundleArgument(args) {
   if (args.length !== 2 || args[0] !== "--sytui-bundle") {
-    fail("usage: npm run setup -- --sytui-bundle <qualified-archive-directory>");
+    fail("usage: pnpm run setup -- --sytui-bundle <qualified-archive-directory>");
   }
   return resolve(args[1]);
 }
@@ -95,18 +108,20 @@ function bundleArgument(args) {
 function verifyBundle(bundle) {
   const manifestPath = join(bundle, "manifest.json");
   const manifestBytes = readSetupInput(manifestPath);
-  if (sha256(manifestBytes) !== MANIFEST_SHA256) fail("manifest.json SHA-256 does not match pin");
+  const pin = PINS.find((candidate) => candidate.manifestSha256 === sha256(manifestBytes));
+  if (!pin) fail("manifest.json SHA-256 does not match any pin");
+  const { manifestSha256, revision, packages } = pin;
   if (
-    readSetupInput(`${manifestPath}.sha256`, "utf8").trim() !== `${MANIFEST_SHA256}  manifest.json`
+    readSetupInput(`${manifestPath}.sha256`, "utf8").trim() !== `${manifestSha256}  manifest.json`
   ) {
     fail("manifest.json.sha256 does not match pin");
   }
 
   const manifest = JSON.parse(manifestBytes.toString("utf8"));
-  if (manifest.schemaVersion !== "0.1" || manifest.sourceRevision !== SOURCE_REVISION) {
+  if (manifest.schemaVersion !== "0.1" || manifest.sourceRevision !== revision) {
     fail("SyTUI manifest source revision or schema does not match pin");
   }
-  if (!Array.isArray(manifest.packages) || manifest.packages.length !== 11) {
+  if (!Array.isArray(manifest.packages) || manifest.packages.length !== packages.size) {
     fail("SyTUI manifest package set does not match pin");
   }
 
@@ -137,20 +152,20 @@ function verifyBundle(bundle) {
       fail(`SyTUI package identity does not match manifest: ${entry.archive}`);
     }
   }
-  for (const name of MATERIALIZED) {
+  for (const name of packages) {
     if (!seen.has(name)) fail(`required SyTUI package missing from manifest: ${name}`);
   }
-  if (seen.size !== MATERIALIZED.size) {
+  if (seen.size !== packages.size) {
     fail("SyTUI archive set does not match the qualified input bundle");
   }
-  return manifest;
+  return { manifest, pin };
 }
 
-export function materialize(bundle, manifest) {
-  const target = join(ROOT, ".cache", "sytui", SOURCE_REVISION, "packages");
+export function materialize(bundle, manifest, pin = PINS[0]) {
+  const target = join(ROOT, ".cache", "sytui", pin.revision, "packages");
   mkdirSync(target, { recursive: true });
   for (const entry of manifest.packages) {
-    if (!MATERIALIZED.has(entry.name)) continue;
+    if (!pin.packages.has(entry.name)) continue;
     const source = join(bundle, entry.archive);
     const destination = join(target, entry.archive.slice("packages/".length));
     if (existsSync(destination)) {
@@ -187,10 +202,10 @@ if (isSetupMain()) {
   try {
     checkRuntime();
     const bundle = bundleArgument(process.argv.slice(2));
-    const manifest = verifyBundle(bundle);
-    const target = materialize(bundle, manifest);
+    const { manifest, pin } = verifyBundle(bundle);
+    const target = materialize(bundle, manifest, pin);
     console.log(
-      `setup: verified SyTUI ${SOURCE_REVISION}; prepared ${MATERIALIZED.size} pinned archives`,
+      `setup: verified SyTUI ${pin.revision}; prepared ${pin.packages.size} pinned archives`,
     );
     console.log(`setup: ${resolve(target)}`);
   } catch (error) {

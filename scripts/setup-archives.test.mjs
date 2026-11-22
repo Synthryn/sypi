@@ -27,7 +27,7 @@ async function withArchive(run) {
     mkdirSync(join(bundle, "packages"), { recursive: true });
     const setup = join(scripts, "setup.mjs");
     copyFileSync(new URL("./setup.mjs", import.meta.url), setup);
-    const { materialize } = await import(pathToFileURL(setup).href);
+    const { materialize, PINS } = await import(pathToFileURL(setup).href);
     const bytes = Buffer.from("verified archive payload");
     const entry = {
       name: "sytui",
@@ -37,8 +37,8 @@ async function withArchive(run) {
     };
     const source = join(bundle, entry.archive);
     writeFileSync(source, bytes);
-    const prepare = () => materialize(bundle, { packages: [entry] });
-    await run({ root, source, bytes, prepare });
+    const prepare = (pin) => materialize(bundle, { packages: [entry] }, pin);
+    await run({ root, source, bytes, prepare, PINS });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -147,5 +147,18 @@ void test("materialization leaves a concurrently published destination untouched
       ),
       false,
     );
+  });
+});
+
+void test("each pinned SyTUI set lands under its own source revision and only its own packages", async () => {
+  await withArchive(({ bytes, prepare, PINS }) => {
+    const single = PINS.find((pin) => pin.packages.size === 1);
+    const legacy = PINS.find((pin) => pin.packages.size > 1);
+    assert.notEqual(single.revision, legacy.revision);
+    const target = prepare(single);
+    assert.ok(target.endsWith(join(".cache", "sytui", single.revision, "packages")), target);
+    assert.deepEqual(readFileSync(join(target, "sytui-test.tgz")), bytes);
+    const other = { ...single, revision: "f".repeat(40), packages: new Set(["@sytui/core"]) };
+    assert.deepEqual(readdirSync(prepare(other)), []);
   });
 });

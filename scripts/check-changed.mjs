@@ -187,7 +187,7 @@ function planFor(paths) {
     commands,
     reasons,
     broaderQualificationRequired: broad,
-    integrationCommand: "npm run check",
+    integrationCommand: "pnpm run check",
     outcome: "not-run",
     typecheckConstraint: "One monolithic existing TypeScript project; root check retained.",
   };

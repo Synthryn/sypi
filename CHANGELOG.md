@@ -2,9 +2,19 @@
 
 ## Unreleased
 
+### Tooling and the next client
+
+- The repository uses pnpm (`packageManager` pin, `pnpm-workspace.yaml`, `pnpm-lock.yaml`);
+  `package-lock.json` is gone. Setup, build, CI and the docs use `pnpm run ...`.
+- `pnpm run setup` accepts a second SyTUI bundle: the single `sytui` package from source
+  revision `36ffca6e5d8d772bdfca3be8cd1cd40efe255b9f`, cached under `.cache/sytui/<commit>/`.
+- `apps/sypi` (`sypi-next`, `pnpm run start:next`) is the new SyTUI client: Full shell with
+  gem header, seven design-system themes (extendable, loadable from a directory, switchable
+  at run time) and configuration for theme, density, gem and labels.
+
 ### Launch
 
-- `npm run start` runs the built TUI in the current directory with a private
+- `pnpm run start` runs the built TUI in the current directory with a private
   per-user state directory; options after `--` pass through.
 - Relaunching after the TUI was killed (kill -9, SIGHUP on window close) attaches to the
   runtime that outlived it, including one still starting, instead of failing with
@@ -17,7 +27,7 @@
   parses the arguments first with the client's own parser (never for `import-history`,
   attach mode or rejected arguments), claims that runtime launch, and stops it if the client
   then rejects the command line (such as a conflicting shortcut).
-- `npm run start` keeps all state in one private home, `~/.sypi/` (`SYPI_HOME` overrides),
+- `pnpm run start` keeps all state in one private home, `~/.sypi/` (`SYPI_HOME` overrides),
   and offers an explicit, verified, non-destructive migration from the old XDG state directory
   (`--migrate-state`, `--dry-run` previews).
 

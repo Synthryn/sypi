@@ -1,0 +1,148 @@
+import {
+  contrast,
+  ensureContrast,
+  flatten,
+  isHexColor,
+  mix,
+  readableOn,
+  withAlpha,
+} from "./color.ts";
+import {
+  BASE_DESIGN,
+  COLOR_ROLES,
+  type ColorRole,
+  type ColorScheme,
+  type Density,
+  type Theme,
+  type ThemeSpec,
+} from "./tokens.ts";
+
+/** Body text and secondary text must reach WCAG AA on every surface they sit on. */
+export const MINIMUM_TEXT_CONTRAST = 4.5;
+
+const SEMANTIC_HUES = {
+  success: "#3fb950",
+  warning: "#d29922",
+  danger: "#f85149",
+  info: "#58a6ff",
+} as const;
+
+const INK = { dark: "#ededed", light: "#1d1b18" } as const;
+
+/** The specs from `id` back to its root, root first; throws on a missing parent or a cycle. */
+function chain(id: string, specs: ReadonlyMap<string, ThemeSpec>): ThemeSpec[] {
+  const out: ThemeSpec[] = [];
+  const seen = new Set<string>();
+  for (let next: string | undefined = id; next !== undefined;) {
+    if (seen.has(next)) throw new Error(`theme "${id}" extends itself through "${next}"`);
+    seen.add(next);
+    const spec = specs.get(next);
+    if (spec === undefined) throw new Error(`theme "${id}" extends unknown theme "${next}"`);
+    out.unshift(spec);
+    next = spec.extends;
+  }
+  return out;
+}
+
+function pick<T extends object>(base: T, layers: readonly (Partial<T> | undefined)[]): T {
+  return Object.assign({}, base, ...layers) as T;
+}
+
+/**
+ * Resolve a theme: merge its `extends` chain over the base design, then derive every colour
+ * role the authors left out so each role pair keeps its contrast. Authored roles are never
+ * altered; `auditContrast` reports an authored pair that falls short.
+ */
+export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>): Theme {
+  const layers = chain(id, specs);
+  const own = layers.at(-1) as ThemeSpec;
+  const authored: Partial<Record<ColorRole, string>> = Object.assign(
+    {},
+    ...layers.map((spec) => spec.colors),
+  );
+  const { canvas, surface, accent } = authored;
+  if (canvas === undefined || surface === undefined || accent === undefined) {
+    throw new Error(`theme "${id}" needs canvas, surface and accent (itself or through extends)`);
+  }
+  const scheme: ColorScheme =
+    layers.findLast((spec) => spec.scheme !== undefined)?.scheme ??
+    (contrast(canvas, "#ffffff") > contrast(canvas, "#000000") ? "dark" : "light");
+  const ink = authored.ink ?? INK[scheme];
+  const raised = authored.raised ?? mix(ink, surface, 0.05);
+  const grounds = [canvas, surface, raised].map((c) => flatten(c, canvas));
+  const muted =
+    authored.muted ?? ensureContrast(mix(ink, surface, 0.62), grounds, MINIMUM_TEXT_CONTRAST);
+  const colors: Partial<Record<ColorRole, string>> = {
+    ...authored,
+    ink,
+    raised,
+    muted,
+    border: authored.border ?? withAlpha(ink, 0.1),
+    mist: authored.mist ?? withAlpha(ink, 0.05),
+    focus: authored.focus ?? accent,
+    onAccent: authored.onAccent ?? readableOn(accent, "#ffffff", "#111111"),
+  };
+  for (const [role, hue] of Object.entries(SEMANTIC_HUES)) {
+    const color =
+      authored[role as keyof typeof SEMANTIC_HUES] ??
+      ensureContrast(hue, grounds, MINIMUM_TEXT_CONTRAST);
+    const soft = `${role}Soft` as ColorRole;
+    colors[role as ColorRole] = color;
+    colors[soft] = authored[soft] ?? mix(color, surface, 0.14);
+  }
+  const complete = Object.fromEntries(COLOR_ROLES.map((role) => [role, colors[role] as string]));
+  const density = (d: Density) =>
+    pick(
+      BASE_DESIGN.spacing[d],
+      layers.map((spec) => spec.spacing?.[d]),
+    );
+  return {
+    id,
+    name: own.name,
+    scheme,
+    colors: complete as Theme["colors"],
+    typography: pick(
+      BASE_DESIGN.typography,
+      layers.map((spec) => spec.typography),
+    ),
+    spacing: { comfortable: density("comfortable"), compact: density("compact") },
+    radius: pick(
+      BASE_DESIGN.radius,
+      layers.map((spec) => spec.radius),
+    ),
+    elevation: pick(
+      BASE_DESIGN.elevation,
+      layers.map((spec) => spec.elevation),
+    ),
+    motion: pick(
+      BASE_DESIGN.motion,
+      layers.map((spec) => spec.motion),
+    ),
+    icons: pick(
+      BASE_DESIGN.icons,
+      layers.map((spec) => spec.icons),
+    ) as Theme["icons"],
+  };
+}
+
+/** Every text pair that falls below AA, as readable lines; empty when the theme is sound. */
+export function auditContrast(theme: Theme): string[] {
+  const { colors } = theme;
+  const flat = (role: ColorRole, ground = colors.canvas): string => flatten(colors[role], ground);
+  const grounds = ["canvas", "surface", "raised"] as const;
+  const pairs: [string, string, string][] = [];
+  for (const text of ["ink", "muted", "success", "warning", "danger", "info"] as const) {
+    for (const ground of grounds) {
+      pairs.push([`${text} on ${ground}`, flat(text), flat(ground)]);
+    }
+  }
+  pairs.push(["onAccent on accent", flat("onAccent"), flat("accent")]);
+  for (const soft of ["successSoft", "warningSoft", "dangerSoft", "infoSoft"] as const) {
+    pairs.push([`ink on ${soft}`, flat("ink"), flat(soft)]);
+  }
+  return pairs
+    .filter(([, fg, bg]) => isHexColor(fg) && contrast(fg, bg) < MINIMUM_TEXT_CONTRAST)
+    .map(
+      ([label, fg, bg]) => `${label}: ${contrast(fg, bg).toFixed(2)} < ${MINIMUM_TEXT_CONTRAST}`,
+    );
+}

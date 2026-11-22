@@ -2,7 +2,7 @@
 // Dry-run release candidates for the first-party optional packages, plus the core-closure gate.
 //
 //   node scripts/plugin-release.mjs --dry-run [--package <id>]   (needs `node scripts/catalog.mjs` first)
-//   node scripts/plugin-release.mjs --check-closure              (needs `npm run build` first)
+//   node scripts/plugin-release.mjs --check-closure              (needs `pnpm run build` first)
 //
 // There is deliberately no publish mode: publication needs the owner's explicit authorization
 // and a final license/provenance review.
@@ -31,7 +31,7 @@ if (args.length === 1 && args[0] === "--check-closure") {
       .filter((entry) => entry.isFile())
       .map((entry) => join(entry.parentPath, entry.name).slice(root.length + 1));
   } catch {
-    fail("No dist/ found; run `npm run build` first.", 2);
+    fail("No dist/ found; run `pnpm run build` first.", 2);
   }
   const problems = coreClosureViolations({
     rootPackage,

@@ -231,12 +231,10 @@ function fixtureAssets(directory) {
  * same way CI's "prepare the ... local SDK and archive" steps do; skipped when already present.
  */
 function preparePlugins() {
-  const npmCli = process.env["npm_execpath"];
-  const npm = (cwd, ...args) => {
-    const [command, prefix] = npmCli ? [process.execPath, [npmCli]] : ["npm", []];
-    const result = spawnSync(command, [...prefix, ...args], { cwd, stdio: "inherit" });
+  const pnpm = (cwd, ...args) => {
+    const result = spawnSync("pnpm", args, { cwd, stdio: "inherit" });
     if (result.status !== 0) {
-      console.error(`native-sweep: npm ${args.join(" ")} failed in ${relative(ROOT, cwd)}`);
+      console.error(`native-sweep: pnpm ${args.join(" ")} failed in ${relative(ROOT, cwd)}`);
       process.exit(result.status ?? 1);
     }
   };
@@ -244,17 +242,16 @@ function preparePlugins() {
     const cwd = join(ROOT, "plugins", id);
     if (existsSync(join(cwd, `sypi-${id}-0.1.0.tgz`))) continue;
     console.log(`native-sweep: building plugins/${id} archive`);
-    npm(
+    pnpm(
       cwd,
       "install",
+      "--ignore-workspace",
       "--ignore-scripts",
-      "--no-audit",
-      "--no-fund",
-      "--package-lock=false",
+      "--lockfile=false",
       "--prefer-offline",
     );
-    npm(cwd, "run", "build");
-    npm(cwd, "run", "pack");
+    pnpm(cwd, "run", "build");
+    pnpm(cwd, "run", "pack");
   }
 }
 

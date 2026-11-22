@@ -7,13 +7,13 @@ calls, runtime downloads, lifecycle scripts or runtime npm dependencies.
 
 ## Build and pack
 
-Build the core archive first with the repository's canonical `npm run build`.
+Build the core archive first with the repository's canonical `pnpm run build`.
 Then in this directory, using prepared Node 22.23.2:
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund --package-lock=false
-npm run build
-npm run pack
+pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
+pnpm run build
+pnpm run pack
 ```
 
 The build typechecks and bundles only the used public `sypi/sdk/*` exports from
@@ -26,7 +26,7 @@ The manifest digest is declarative identity metadata, not the archive checksum;
 review the actual `.tgz` SHA-256 and origin in the install receipt. Unsigned does
 not mean publisher authenticated.
 
-`npm run pack` creates the flat, allowlisted tar archive required by the current
+`pnpm run pack` creates the flat, allowlisted tar archive required by the current
 installer; ordinary `npm pack` adds a `package/` prefix and is not installable
 through that route.
 

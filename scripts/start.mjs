@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// `npm run start [-- <tui options>]`: launches the built TUI with a private per-user state
-// directory and the directory npm was invoked from as the workspace. Explicit options win.
+// `pnpm run start [-- <tui options>]`: launches the built TUI with a private per-user state
+// directory and the directory pnpm was invoked from as the workspace. Explicit options win.
+// `pnpm run start:next [-- <options>]` (`--next`) launches the new client, which applies the
+// same defaults itself.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -16,9 +18,12 @@ import {
 } from "./sypi-home.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const entry = join(root, "dist", "apps", "tui", "src", "bin.js");
+const next = process.argv[2] === "--next";
+const entry = next
+  ? join(root, "apps", "sypi", "dist", "apps", "sypi", "src", "main.js")
+  : join(root, "dist", "apps", "tui", "src", "bin.js");
 if (!existsSync(entry)) {
-  console.error("sypi start: dist is missing; run npm run build first");
+  console.error("sypi start: dist is missing; run pnpm run build first");
   process.exit(1);
 }
 
@@ -58,7 +63,7 @@ try {
           const report = applyMigration(plan, sypiHome);
           console.log(`Migrated and verified ${report.copied.length} file(s).`);
         }
-      } else console.log("Run `npm run start -- --migrate-state` to copy it.");
+      } else console.log("Run `pnpm run start -- --migrate-state` to copy it.");
     }
   }
 } catch (error) {
@@ -77,11 +82,14 @@ function planMigrationQuietly() {
 
 let launch;
 try {
-  launch = startArguments(forwarded, {
-    env: process.env,
-    home: homedir(),
-    cwd: process.cwd(),
-  });
+  const options = forwarded.filter((arg) => arg !== "--next");
+  launch = next
+    ? options
+    : startArguments(options, {
+        env: process.env,
+        home: homedir(),
+        cwd: process.cwd(),
+      });
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);

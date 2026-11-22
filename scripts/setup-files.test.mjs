@@ -47,7 +47,7 @@ void test("setup CLI rejects invalid arguments through both real and symlink pat
     assert.equal(direct.status, 1, direct.stderr);
     assert.equal(viaSymlink.status, direct.status, viaSymlink.stderr);
     assert.equal(viaSymlink.stderr, direct.stderr);
-    assert.match(direct.stderr, /usage: npm run setup/u);
+    assert.match(direct.stderr, /usage: pnpm run setup/u);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

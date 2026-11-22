@@ -1,5 +1,5 @@
 // Explicit contributor command: arm the versioned hooks in scripts/git-hooks.
-// Keep this out of npm lifecycle hooks, which can run during installs.
+// Keep this out of package-manager lifecycle hooks, which can run during installs.
 import { spawnSync } from "node:child_process";
 import { chmodSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

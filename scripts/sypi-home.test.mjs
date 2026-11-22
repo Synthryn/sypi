@@ -22,6 +22,8 @@ import {
   planMigration,
 } from "./sypi-home.mjs";
 
+const byName = (a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
+
 function sandbox(action) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-home-")));
   try {
@@ -77,7 +79,7 @@ void test("the preview lists paths and writes nothing", () =>
 void test("copy and verify yields identical bytes and leaves the old directory untouched", () =>
   sandbox((root) => {
     const legacy = legacyFixture(root);
-    const before = readdirSync(legacy, { recursive: true }).toSorted();
+    const before = readdirSync(legacy, { recursive: true }).toSorted(byName);
     const home = join(root, "h");
     const report = applyMigration(planMigration({ legacy, home }), home);
     assert.deepEqual(
@@ -85,7 +87,7 @@ void test("copy and verify yields identical bytes and leaves the old directory u
       readFileSync(join(legacy, "journal.sqlite")),
     );
     assert.equal(mode(join(home, "state", "journal.sqlite")), 0o600);
-    assert.deepEqual(readdirSync(legacy, { recursive: true }).toSorted(), before);
+    assert.deepEqual(readdirSync(legacy, { recursive: true }).toSorted(byName), before);
     assert.deepEqual(
       report.left.map((entry) => entry.path),
       ["runtime.sock.lock"],

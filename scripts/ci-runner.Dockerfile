@@ -5,4 +5,6 @@ FROM --platform=linux/amd64 node:22.23.2-bookworm-slim@sha256:43aeff40f4afc22e83
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git python3 \
     && rm -rf /var/lib/apt/lists/*
+# pnpm comes from Corepack at the exact version package.json pins in `packageManager`.
+RUN corepack enable pnpm
 ENV CARGO_BUILD_JOBS=1 npm_config_jobs=1

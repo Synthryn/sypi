@@ -111,7 +111,7 @@
     },
     {
       // Clients use public package entries, never private or built-file paths.
-      "files": ["**/apps/tui/src/**"],
+      "files": ["**/apps/tui/src/**", "**/apps/sypi/src/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -124,6 +124,13 @@
             ]
           }
         ]
+      }
+    },
+    {
+      // The TypeScript twin of SyTUI's Rust line cap: no god files in the new client.
+      "files": ["**/apps/sypi/src/**"],
+      "rules": {
+        "max-lines": ["error", { "max": 400, "skipBlankLines": false, "skipComments": false }]
       }
     }
   ],

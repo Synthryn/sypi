@@ -6,7 +6,7 @@ artifact: the packed `sypi` package ships `dist` and `README.md` only, and conta
 optional package code or dependency.
 
 ```
-npm run build
+pnpm run build
 node scripts/catalog.mjs                       # archives in .cache/catalog
 node scripts/plugin-release.mjs --dry-run      # one bundle per package (or --package <id>)
 node scripts/plugin-release.mjs --check-closure
