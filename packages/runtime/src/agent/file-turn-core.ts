@@ -38,7 +38,7 @@ import {
   runToolsFor,
   type TodoToolResult,
 } from "./run-tools.ts";
-import { parseTodoArguments, type TodoArguments } from "../tools/todo.ts";
+import { parseTodoArguments, todoSessionKey, type TodoArguments } from "../tools/todo.ts";
 export { withSessionTools } from "./session-tool-definitions.ts";
 export type { SelectedModelTool } from "../plugins/tools.ts";
 
@@ -1172,11 +1172,7 @@ function snapshotFileTurnScope(scope: JournalScope): JournalScope {
 }
 
 function sessionKey(scope: JournalScope): string {
-  return JSON.stringify([
-    scope.identity.runtimeId,
-    scope.identity.historyId,
-    scope.identity.sessionId,
-  ]);
+  return todoSessionKey(scope.identity);
 }
 
 function sameSignature(left: readonly unknown[], right: readonly unknown[]): boolean {

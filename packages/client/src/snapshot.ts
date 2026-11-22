@@ -1,4 +1,4 @@
-import type { EventProjection } from "../../protocol/src/event-contract.ts";
+import type { EventProjection, TodoPhase } from "../../protocol/src/event-contract.ts";
 import type { PrivateRuntimeSnapshot } from "../../runtime/src/service/application.ts";
 
 /** One streamed transcript entry, independent of any UI toolkit. */
@@ -44,5 +44,7 @@ export interface RuntimeClientSnapshot {
   readonly projection: EventProjection;
   readonly transcript: readonly RuntimeTranscriptEntry[];
   readonly selectionRevision?: string;
+  /** The todo list at snapshot time; later `todo.updated` events replace it. */
+  readonly todos?: readonly TodoPhase[];
   readonly queue?: NonNullable<PrivateRuntimeSnapshot["queue"]>;
 }

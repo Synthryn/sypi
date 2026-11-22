@@ -16,7 +16,7 @@ import {
 } from "./model.ts";
 
 /** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
-export const COMPOSER_SEND = "composer.send";
+export const COMPOSER_SEND = "session.send";
 export const RUN_STOP = "run.stop";
 
 export interface ComposerProps {
@@ -83,7 +83,11 @@ export function Composer({ context, memory }: ComposerProps): ReactElement {
 
   const submit = async (): Promise<void> => {
     const text = expandPastes(draft, remembered.pastes).trimEnd();
-    if (text.trim() === "") return;
+    if (text.trim() === "") {
+      // Enter on an empty composer is how a stopped run is continued; the send action decides.
+      await actions.run(COMPOSER_SEND);
+      return;
+    }
     const slash = parseSlash(text);
     const command =
       slash === undefined ? undefined : actions.list().find((a) => a.slash?.includes(slash.name));

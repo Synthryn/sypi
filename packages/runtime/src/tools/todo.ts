@@ -1,6 +1,11 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { TodoItem, TodoPhase, TodoStatus } from "../../../protocol/src/event-contract.ts";
+import type {
+  EventHistoryIdentity,
+  TodoItem,
+  TodoPhase,
+  TodoStatus,
+} from "../../../protocol/src/event-contract.ts";
 
 export type { TodoItem, TodoPhase, TodoStatus };
 
@@ -217,6 +222,11 @@ function validPhases(value: unknown): value is readonly TodoPhase[] {
         ),
     )
   );
+}
+
+/** The key one conversation's todo list is stored under. */
+export function todoSessionKey(identity: EventHistoryIdentity): string {
+  return JSON.stringify([identity.runtimeId, identity.historyId, identity.sessionId]);
 }
 
 /**

@@ -1,0 +1,199 @@
+import { render } from "sytui/testing";
+import { describe, expect, it } from "vitest";
+import { createActionRegistry } from "../../actions/registry.ts";
+import { configFrom, type SypiConfig } from "../../config/schema.ts";
+import type { ControlResult, RuntimeControl } from "../../runtime/control.ts";
+import { createSlotRegistry } from "../../slots/registry.ts";
+import { Slot, SlotsProvider } from "../../slots/slot.tsx";
+import { createAppStore } from "../../state/app-state.ts";
+import { createClientStore } from "../../state/client-store.ts";
+import type { UiEvent } from "../../state/events.ts";
+import { createStore } from "../../state/store.ts";
+import { testConfig, testSettings } from "../../testing/settings.ts";
+import { EnvironmentProvider } from "../../theme/context.tsx";
+import { tailwindThemeCss } from "../../theme/css.ts";
+import { buildCatalog } from "../../theme/registry.ts";
+import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { installFeatures } from "../index.ts";
+import { runControlFeature } from "./index.ts";
+
+const SESSION = "s1";
+
+type Draft<E> = E extends UiEvent ? Omit<E, "sessionId" | "seq"> : never;
+
+class FakeControl implements RuntimeControl {
+  readonly sent: string[] = [];
+  stops = 0;
+  sendResult: ControlResult = { ok: true };
+  stopResult: ControlResult = { ok: true };
+  send(text: string): Promise<ControlResult> {
+    this.sent.push(text);
+    return Promise.resolve(this.sendResult);
+  }
+  stop(): Promise<ControlResult> {
+    this.stops += 1;
+    return Promise.resolve(this.stopResult);
+  }
+}
+
+function setup(config: SypiConfig = testConfig()) {
+  const client = createClientStore({ schedule: () => () => undefined });
+  const control = new FakeControl();
+  const configStore = createStore(config);
+  const { feature, run } = runControlFeature({ client, control, config: configStore });
+  let seq = 0;
+  const push = (event: Draft<UiEvent>) => {
+    client.push({ ...event, sessionId: SESSION, seq: ++seq } as UiEvent);
+    client.flush();
+  };
+  push({ type: "session.opened", title: "Work" });
+  client.switchSession(SESSION);
+  return { client, control, run, feature, push, configStore };
+}
+
+const startRun = (push: ReturnType<typeof setup>["push"]) =>
+  push({ type: "run.started", runId: "r1" });
+const finish = (push: ReturnType<typeof setup>["push"], status: "done" | "failed" | "cancelled") =>
+  push({ type: "run.finished", runId: "r1", status });
+
+describe("send", () => {
+  it("submits the active session's draft through the runtime and clears it", async () => {
+    const { client, control, run } = setup();
+    client.setDraft(SESSION, "hello there");
+    expect(await run.handlers["session.send"]()).toEqual({ ok: true });
+    expect(control.sent).toEqual(["hello there"]);
+    expect(client.get().ui[SESSION]?.draft).toBe("");
+  });
+
+  it("keeps the draft when the runtime refuses it", async () => {
+    const { client, control, run } = setup();
+    control.sendResult = { ok: false, reason: "no provider" };
+    client.setDraft(SESSION, "hello");
+    expect(await run.handlers["session.send"]()).toEqual({ ok: false, reason: "no provider" });
+    expect(client.get().ui[SESSION]?.draft).toBe("hello");
+  });
+
+  it("sends nothing for a blank draft", async () => {
+    const { client, control, run } = setup();
+    client.setDraft(SESSION, "   ");
+    expect((await run.handlers["session.send"]())?.ok).toBe(false);
+    expect(control.sent).toEqual([]);
+  });
+});
+
+describe("stop", () => {
+  it("shows stopping after the request and stopped only once the runtime reports the cancellation", async () => {
+    const { control, run, push } = setup();
+    startRun(push);
+    expect(run.view().phase).toBe("running");
+    expect(await run.handlers["run.stop"]()).toEqual({ ok: true });
+    expect(control.stops).toBe(1);
+    // The request was acknowledged, the run has not ended: still stopping.
+    expect(run.view().phase).toBe("stopping");
+    expect(await run.handlers["run.stop"]()).toEqual({ ok: false, reason: "already stopping" });
+    expect(control.stops).toBe(1);
+    finish(push, "cancelled");
+    expect(run.view().phase).toBe("stopped");
+  });
+
+  it("does not claim a stop when the run finished by itself first", async () => {
+    const { run, push } = setup();
+    startRun(push);
+    await run.handlers["run.stop"]();
+    finish(push, "done");
+    expect(run.view().phase).toBe("idle");
+  });
+
+  it("says why a refused stop failed and lets Esc try again", async () => {
+    const { control, run, push } = setup();
+    startRun(push);
+    control.stopResult = { ok: false, reason: "stale runtime execution" };
+    await run.handlers["run.stop"]();
+    expect(run.view()).toMatchObject({ phase: "stopFailed", reason: "stale runtime execution" });
+    control.stopResult = { ok: true };
+    await run.handlers["run.stop"]();
+    expect(control.stops).toBe(2);
+    expect(run.view().phase).toBe("stopping");
+  });
+
+  it("offers continue on a second Esc or on Enter, and Enter again continues", async () => {
+    const { control, run, push } = setup();
+    startRun(push);
+    await run.handlers["run.stop"]();
+    finish(push, "cancelled");
+    expect(run.view().continueOffered).toBe(false);
+    await run.handlers["run.stop"]();
+    expect(run.view().continueOffered).toBe(true);
+    expect(control.sent).toEqual([]);
+    await run.handlers["session.send"]();
+    expect(control.sent).toEqual(["Continue."]);
+    expect(run.view().continueOffered).toBe(false);
+  });
+
+  it("Enter on an empty composer after a stop offers before it sends", async () => {
+    const { control, run, push } = setup();
+    startRun(push);
+    await run.handlers["run.stop"]();
+    finish(push, "cancelled");
+    await run.handlers["session.send"]();
+    expect(run.view().continueOffered).toBe(true);
+    expect(control.sent).toEqual([]);
+  });
+
+  it("a new run clears the offer", async () => {
+    const { run, push } = setup();
+    startRun(push);
+    finish(push, "cancelled");
+    await run.handlers["run.stop"]();
+    push({ type: "run.started", runId: "r2" });
+    expect(run.view()).toMatchObject({ phase: "running", continueOffered: false });
+  });
+});
+
+describe("stop slot", () => {
+  const catalog = buildCatalog(BUILTIN_THEMES);
+
+  async function mount(harness: ReturnType<typeof setup>) {
+    const { client, feature, configStore } = harness;
+    const slots = createSlotRegistry();
+    const actions = createActionRegistry();
+    const app = createAppStore({ themeId: "synthryn", runtime: undefined });
+    installFeatures({ slots, client, app, config: configStore, actions }, [feature]);
+    const theme = catalog.get("synthryn");
+    if (theme === undefined) throw new Error("theme missing");
+    const view = await render(
+      <SlotsProvider value={slots}>
+        <EnvironmentProvider value={{ theme, config: configStore.get(), actions, graphics: false }}>
+          <Slot id="stop" />
+        </EnvironmentProvider>
+      </SlotsProvider>,
+      { columns: 60, rows: 4, tailwind: { theme: tailwindThemeCss(theme) } },
+    );
+    return view;
+  }
+
+  it("draws what the runtime has confirmed, in the user's words", async () => {
+    const harness = setup(
+      configFrom(
+        testSettings({ runControl: { stop: "Press Esc", stopping: "Winding down" } }),
+        "/nonexistent-sypi-home",
+      ),
+    );
+    const view = await mount(harness);
+    try {
+      expect(view.frame()).not.toContain("Press Esc");
+      startRun(harness.push);
+      await view.user.advanceTime(50);
+      expect(view.frame()).toContain("Press Esc");
+      await harness.run.handlers["run.stop"]();
+      await view.user.advanceTime(50);
+      expect(view.frame()).toContain("Winding down");
+      expect(view.frame()).not.toContain("Stopped");
+      finish(harness.push, "cancelled");
+      await view.user.advanceTime(50);
+      expect(view.frame()).toContain("Stopped");
+    } finally {
+      await view.unmount();
+    }
+  });
+});

@@ -1,7 +1,7 @@
 import { defaultConfig, type SypiConfig } from "../config/schema.ts";
 import type { AppStore } from "../state/app-state.ts";
 import type { ThemeCatalog } from "../theme/registry.ts";
-import { buildCatalog, NO_OVERRIDES, type ActionCatalog, type ActionOverrides } from "./catalog.ts";
+import { buildCatalog, type ActionCatalog, type ActionOverrides } from "./catalog.ts";
 import type { ActionMeta, ActionRegistry, ActionResult } from "./registry.ts";
 
 export interface ActionDeps {
@@ -10,7 +10,13 @@ export interface ActionDeps {
   readonly exit: () => void;
   /** The user's key settings; the shipped defaults when omitted. */
   readonly keys?: SypiConfig["keys"];
+  /** Behaviour supplied by the runtime wiring (`session.send`, `run.stop`...); the rest stay as shipped. */
+  readonly handlers?: Readonly<Record<string, ActionHandler>>;
 }
+
+export type ActionHandler = (
+  argument?: string,
+) => ActionResult | void | Promise<ActionResult | void>;
 
 /** The ids of the shipped actions that have a default key, keyed by their `keys` setting. */
 export const KEYED_ACTIONS = { themeNext: "theme.next", quit: "app.quit" } as const;
@@ -100,7 +106,7 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
     if (catalog.get(id) === undefined) throw new Error(`unknown theme: ${id}`);
     store.set((state) => ({ ...state, themeId: id }));
   };
-  const handlers: Record<string, (argument?: string) => ActionResult | void> = {
+  const handlers: Record<string, ActionHandler> = {
     "theme.set"(id) {
       if (id === undefined) throw new Error("theme.set needs a theme id");
       select(id);
@@ -112,6 +118,7 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
       if (next !== undefined) select(next);
     },
     [KEYED_ACTIONS.quit]: deps.exit,
+    ...deps.handlers,
   };
   for (const meta of defaultMeta(deps.keys ?? defaultConfig("").keys)) {
     registry.register({ ...meta, run: handlers[meta.id] ?? stub(meta.title) });
@@ -121,17 +128,19 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
 /** The settled catalog of shipped actions under the user's key settings and overrides. */
 export function defaultCatalog(
   config: SypiConfig,
-  overrides: ActionOverrides = NO_OVERRIDES,
+  overrides: ActionOverrides = config.actions,
 ): ActionCatalog {
   return buildCatalog(defaultMeta(config.keys), overrides);
 }
 
-/** The global keymap entries: every bound action whose chords are not scoped to one region. */
+/** The global keymap entries: every bound action whose chords are not scoped to one region (session-wide keys are global). */
 export function keyBindings(
   config: SypiConfig,
-  overrides: ActionOverrides = NO_OVERRIDES,
+  overrides: ActionOverrides = config.actions,
 ): { id: string; title: string; keys: readonly string[] }[] {
   return defaultCatalog(config, overrides)
-    .actions.filter((a) => a.keys.length > 0 && a.keyScope === undefined)
+    .actions.filter(
+      (a) => a.keys.length > 0 && (a.keyScope === undefined || a.keyScope === "session"),
+    )
     .map((a) => ({ id: a.id, title: a.title, keys: a.keys }));
 }

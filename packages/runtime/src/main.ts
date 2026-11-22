@@ -42,6 +42,7 @@ interface RuntimeCommandOptions {
   readonly lastUserDetach?: "continue" | "stop";
   readonly lastUserDetachGraceMs?: number;
   readonly idleTimeoutMs?: number;
+  readonly toolHeartbeatMs?: number;
   readonly grantDirectory?: string;
   readonly writeDirectory?: string;
   readonly selectedSkillIds?: readonly string[];
@@ -92,6 +93,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   let lastUserDetach: "continue" | "stop" | undefined;
   let lastUserDetachGraceMs: number | undefined;
   let idleTimeoutMs: number | undefined;
+  let toolHeartbeatMs: number | undefined;
   let grantDirectory: string | undefined;
   let writeDirectory: string | undefined;
   const selectedSkillIds: string[] = [];
@@ -142,6 +144,11 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
         idleTimeoutMs > 2_147_483_647
       )
         throw new Error("--idle-timeout-ms must be an integer from 0 to 2147483647 ms");
+      index++;
+    } else if (option === "--tool-heartbeat-ms" && value && !value.startsWith("--")) {
+      toolHeartbeatMs = Number(value);
+      if (!Number.isSafeInteger(toolHeartbeatMs) || toolHeartbeatMs < 0)
+        throw new Error("--tool-heartbeat-ms must be a non-negative integer (0 disables)");
       index++;
     } else if (option === "--allow-files" && value && !value.startsWith("--")) {
       if (!validGrantDirectory(value))
@@ -203,7 +210,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       index++;
     } else {
       throw new Error(
-        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--skills-settings-root-directory <owner-only-dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--idle-timeout-ms <0..2147483647>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--no-skills | repeat --skill <id>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
+        "usage: node dist/packages/runtime/src/main.js --state-directory <pre-created-private-dir> [--workspace <dir>] [--skills-settings-root-directory <owner-only-dir>] [--last-user-detach continue|stop] [--last-user-detach-grace-ms <0..60000>] [--idle-timeout-ms <0..2147483647>] [--tool-heartbeat-ms <0..>] [--allow-files <relative-dir>] [--allow-file-writes <relative-dir>] [--no-skills | repeat --skill <id>] [--allow-command <absolute-executable>] [--command-approval always-ask|auto-approve|approve-all] [--command-reviewer-provider <provider> --command-reviewer-model <model> --command-reviewer-credential <reference> [--command-reviewer-maximum-risk low|moderate|high|critical]] [--fixture-provider] [repeat --provider-kind <kind> --provider-account <id> --provider-model <model> --provider-credential-reference <ref> --provider-model-reference <ref> --provider-label <label> [--provider-key-env <name>] [--provider-options <JSON>]]",
       );
     }
   }
@@ -268,6 +275,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     ...(lastUserDetach === undefined ? {} : { lastUserDetach }),
     ...(lastUserDetachGraceMs === undefined ? {} : { lastUserDetachGraceMs }),
     ...(idleTimeoutMs === undefined ? {} : { idleTimeoutMs }),
+    ...(toolHeartbeatMs === undefined ? {} : { toolHeartbeatMs }),
     ...(grantDirectory === undefined ? {} : { grantDirectory }),
     ...(writeDirectory === undefined ? {} : { writeDirectory }),
     ...(skillSelectionSpecified
@@ -377,6 +385,7 @@ async function main(): Promise<void> {
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
     ...(parsed.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: parsed.idleTimeoutMs }),
+    ...(parsed.toolHeartbeatMs === undefined ? {} : { toolHeartbeatMs: parsed.toolHeartbeatMs }),
     ...(parsed.skillsSettingsRootDirectory === undefined
       ? {}
       : { skillsSettingsRootDirectory: parsed.skillsSettingsRootDirectory }),

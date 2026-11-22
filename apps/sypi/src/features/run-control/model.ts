@@ -1,0 +1,141 @@
+import type { ActionHandler } from "../../actions/defaults.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import type { RuntimeControl } from "../../runtime/control.ts";
+import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { createStore, type Store } from "../../state/store.ts";
+
+/**
+ * What the stop surface says. `stopping` lasts until the runtime reports the run ended; it turns
+ * into `stopped` only when that report is a cancellation, and into `idle` when the run finished
+ * or failed on its own first.
+ */
+export type RunPhase = "idle" | "running" | "stopping" | "stopFailed" | "stopped";
+
+/** Client-side memory of what was asked, keyed by the run it was asked about. */
+export interface RunUi {
+  readonly stopRequestedFor: string | undefined;
+  readonly stopFailure: { readonly runId: string; readonly reason: string } | undefined;
+  readonly continueOfferedFor: string | undefined;
+}
+
+export interface RunView {
+  readonly phase: RunPhase;
+  readonly runId: string | undefined;
+  readonly reason: string | undefined;
+  readonly continueOffered: boolean;
+}
+
+const IDLE: RunView = {
+  phase: "idle",
+  runId: undefined,
+  reason: undefined,
+  continueOffered: false,
+};
+
+/** The latest run of the active session, and what the user did to it. */
+export function selectRunView(state: ClientState, ui: RunUi): RunView {
+  const sessionId = state.activeSessionId;
+  const runId =
+    sessionId === undefined ? undefined : state.entities.sessions[sessionId]?.runIds.at(-1);
+  const run = runId === undefined ? undefined : state.entities.runs[runId];
+  if (runId === undefined || run === undefined) return IDLE;
+  if (run.status === "running") {
+    const failure = ui.stopFailure?.runId === runId ? ui.stopFailure.reason : undefined;
+    const phase =
+      ui.stopRequestedFor === runId ? "stopping" : failure === undefined ? "running" : "stopFailed";
+    return { phase, runId, reason: failure, continueOffered: false };
+  }
+  if (run.status === "cancelled") {
+    return {
+      phase: "stopped",
+      runId,
+      reason: undefined,
+      continueOffered: ui.continueOfferedFor === runId,
+    };
+  }
+  return { ...IDLE, runId };
+}
+
+export interface RunControl {
+  readonly ui: Store<RunUi>;
+  view(): RunView;
+  /** `session.send` and `run.stop`: the actions the composer, the keymap and the palette run. */
+  readonly handlers: Readonly<Record<"session.send" | "run.stop", ActionHandler>>;
+}
+
+export function createRunControl(deps: {
+  readonly client: ClientStore;
+  readonly control: RuntimeControl;
+  readonly config: Store<SypiConfig>;
+}): RunControl {
+  const { client, control, config } = deps;
+  const ui = createStore<RunUi>({
+    stopRequestedFor: undefined,
+    stopFailure: undefined,
+    continueOfferedFor: undefined,
+  });
+  const view = (): RunView => selectRunView(client.get(), ui.get());
+  let sending = false;
+
+  async function send(text: string, sessionId: string): Promise<ReturnType<ActionHandler>> {
+    if (sending) return { ok: false, reason: "the previous message is still being sent" };
+    sending = true;
+    try {
+      const result = await control.send(text);
+      if (!result.ok) return result;
+      client.setDraft(sessionId, "");
+      ui.set((current) => ({ ...current, continueOfferedFor: undefined }));
+      return { ok: true };
+    } finally {
+      sending = false;
+    }
+  }
+
+  return {
+    ui,
+    view,
+    handlers: {
+      // The composer passes the text it shows expanded (pasted chips included); other callers send the draft.
+      async "session.send"(text?: string) {
+        const sessionId = client.get().activeSessionId;
+        if (sessionId === undefined) return { ok: false, reason: "no session is open" };
+        const draft = text ?? client.get().ui[sessionId]?.draft ?? "";
+        if (draft.trim() !== "") return send(draft, sessionId);
+        const current = view();
+        if (current.phase !== "stopped") return { ok: false, reason: "nothing to send" };
+        // Enter on an empty composer after a stop first offers to continue, then continues.
+        if (!current.continueOffered) {
+          ui.set((state) => ({ ...state, continueOfferedFor: current.runId }));
+          return { ok: true };
+        }
+        return send(config.get().runtime.continueText, sessionId);
+      },
+      async "run.stop"() {
+        const current = view();
+        switch (current.phase) {
+          case "running":
+          case "stopFailed": {
+            const runId = current.runId as string;
+            ui.set((state) => ({ ...state, stopRequestedFor: runId, stopFailure: undefined }));
+            const result = await control.stop();
+            if (!result.ok) {
+              ui.set((state) => ({
+                ...state,
+                stopRequestedFor: undefined,
+                stopFailure: { runId, reason: result.reason },
+              }));
+            }
+            return result;
+          }
+          case "stopping":
+            return { ok: false, reason: "already stopping" };
+          case "stopped":
+            ui.set((state) => ({ ...state, continueOfferedFor: current.runId }));
+            return { ok: true };
+          case "idle":
+            return { ok: false, reason: "nothing is running" };
+        }
+      },
+    },
+  };
+}

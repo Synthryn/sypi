@@ -225,3 +225,26 @@ it("client projection folds todos, intent and tool timing from activity events",
   ]);
   expect(session.activity.tools[0]).toMatchObject({ elapsedMs: 2600, outcome: "completed" });
 });
+
+it("a client that attaches mid-run starts from the snapshot's todos and later events replace them", () => {
+  const seen: unknown[] = [];
+  const session = createClientSession(
+    () => undefined,
+    () => undefined,
+    (activity) => seen.push(activity),
+  );
+  const base = snapshotFrame();
+  const todos = [{ name: "P", items: [{ content: "a", status: "in_progress" as const }] }];
+  session.replaceSnapshot(base, { ...runtimeSnapshot(base, "Work", "answer"), todos });
+  expect(session.activity.todos).toEqual(todos);
+  expect(session.snapshot?.todos).toEqual(todos);
+
+  const replaced = [{ name: "P", items: [{ content: "a", status: "done" }] }];
+  session.receiveEventFrames([eventFrame("1", { kind: "todo.updated", phases: replaced })]);
+  expect(session.activity.todos).toEqual(replaced);
+
+  // A re-snapshot of a list the runtime has since emptied clears the stale one.
+  session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  expect(session.activity.todos).toEqual([]);
+  expect(seen).toHaveLength(3);
+});

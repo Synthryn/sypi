@@ -4,6 +4,15 @@ import {
   composition,
   condenseRows,
   composer,
+  actionsCommands,
+  actionsKeymap,
+  continueText,
+  labelContinue,
+  labelStop,
+  labelStopFailed,
+  labelStopped,
+  labelStopping,
+  toolHeartbeatMs,
   density,
   leftSidebarMinColumns,
   leftSidebarWidth,
@@ -39,7 +48,9 @@ import {
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
+import { actionOverrides } from "./domains/runtime.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
+import type { ActionOverrides } from "../actions/catalog.ts";
 import type { SettingDefinition } from "./registry.ts";
 import { Settings } from "./settings.ts";
 import type { Density } from "../theme/tokens.ts";
@@ -119,6 +130,19 @@ export interface SypiConfig {
     readonly jumpLabel: string;
     readonly codeLineNumbers: boolean;
   };
+  /** The user's `actions.keymap` and `actions.commands` edits, parsed. */
+  readonly actions: ActionOverrides;
+  readonly runtime: {
+    readonly toolHeartbeatMs: number;
+    readonly continueText: string;
+  };
+  readonly runControl: {
+    readonly stop: string;
+    readonly stopping: string;
+    readonly stopped: string;
+    readonly continue: string;
+    readonly stopFailed: string;
+  };
 }
 
 /** The views' configuration, read from the applied settings; `home` places the default theme folder. */
@@ -183,6 +207,15 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       thinkingClosedGlyph: get(transcriptThinkingClosedGlyph),
       jumpLabel: get(transcriptJumpLabel),
       codeLineNumbers: get(transcriptCodeLineNumbers),
+    },
+    actions: actionOverrides(get(actionsKeymap), get(actionsCommands)),
+    runtime: { toolHeartbeatMs: get(toolHeartbeatMs), continueText: get(continueText) },
+    runControl: {
+      stop: get(labelStop),
+      stopping: get(labelStopping),
+      stopped: get(labelStopped),
+      continue: get(labelContinue),
+      stopFailed: get(labelStopFailed),
     },
   };
 }

@@ -1,0 +1,146 @@
+import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import type { ClientStore } from "../state/client-store.ts";
+import type { UiEvent } from "../state/events.ts";
+
+/** A transcript row in the shape both the real client and the fixture produce. */
+export interface RuntimeEntry {
+  readonly id: string;
+  readonly kind: "user" | "assistant" | "reasoning" | "tool" | "system";
+  readonly status: "queued" | "running" | "completed" | "failed" | "cancelled" | "unknown";
+  readonly title?: string;
+  readonly content: string;
+  readonly tool?: string;
+}
+
+/** What one runtime attachment knows; `RuntimeClientSnapshot` and the fixture snapshot both fit. */
+export interface RuntimeView {
+  readonly profile: { readonly label: string };
+  readonly projection: EventProjection;
+  readonly transcript: readonly RuntimeEntry[];
+}
+
+/**
+ * The runtime keeps one pre-admitted `ready-` submission open so the next prompt has an execution
+ * to run in. It is the idle composer's slot, not work, so it is neither a run nor stoppable.
+ */
+export const isPromptSlot = (submissionId: string): boolean => submissionId.startsWith("ready-");
+
+type Draft<E> = E extends UiEvent ? Omit<E, "sessionId" | "seq"> : never;
+
+/**
+ * Turns the runtime's state into `UiEvent`s. Every pass compares the view with what the store
+ * already holds, so redelivering a snapshot, reattaching or resyncing emits nothing twice: IDs come
+ * from the runtime (entry and submission IDs) and `seq` continues from the session's cursor.
+ */
+export function createRuntimeAdapter(client: ClientStore): { ingest(view: RuntimeView): void } {
+  return {
+    ingest(view) {
+      // Queued events are not in the entities yet; the diff must see them.
+      client.flush();
+      const { entities } = client.get();
+      const sessionId = view.projection.identity.sessionId;
+      let seq = entities.sessions[sessionId]?.cursor ?? 0;
+      const out: UiEvent[] = [];
+      const emit = (event: Draft<UiEvent>): void => {
+        out.push({ ...event, sessionId, seq: ++seq } as UiEvent);
+      };
+
+      const title = view.profile.label;
+      if (entities.sessions[sessionId]?.title !== title) emit({ type: "session.opened", title });
+
+      for (const entry of view.transcript) {
+        const messageId = entry.id;
+        if (entities.messages[messageId] === undefined) {
+          emit({
+            type: "message.started",
+            messageId,
+            role: entry.kind === "user" ? "user" : entry.kind === "system" ? "system" : "assistant",
+          });
+        }
+        if (entry.kind === "tool") {
+          const call = entities.toolCalls[messageId];
+          if (call === undefined) {
+            emit({
+              type: "toolcall.started",
+              messageId,
+              toolCallId: messageId,
+              name: entry.tool ?? "tool",
+              input: entry.title ?? "",
+            });
+          }
+          const delta = appended(call?.output ?? "", entry.content);
+          if (delta !== "") emit({ type: "toolcall.output", toolCallId: messageId, text: delta });
+          const finished = entry.status !== "running" && entry.status !== "queued";
+          if (finished && (call === undefined || call.status === "running")) {
+            emit({
+              type: "toolcall.finished",
+              toolCallId: messageId,
+              ok: entry.status === "completed" || entry.status === "unknown",
+            });
+          }
+          continue;
+        }
+        const kind = entry.kind === "reasoning" ? "thinking" : "text";
+        const blockId = `${messageId}:${kind}`;
+        const delta = appended(entities.blocks[blockId]?.text ?? "", entry.content);
+        if (delta !== "") emit({ type: "block.delta", messageId, blockId, kind, text: delta });
+      }
+
+      const { submissions, waitingApprovals, recent } = view.projection;
+      for (const submission of submissions) {
+        if (isPromptSlot(submission.submissionId)) continue;
+        const runId = submission.submissionId;
+        const known = entities.runs[runId];
+        if (known === undefined && submission.disposition === "started") {
+          emit({ type: "run.started", runId });
+        }
+        if (submission.terminal !== null && (known === undefined || known.status === "running")) {
+          if (known === undefined && submission.disposition !== "started") continue;
+          emit({
+            type: "run.finished",
+            runId,
+            status: submission.terminal === "completed" ? "done" : submission.terminal,
+          });
+        }
+      }
+
+      const waiting = new Set(waitingApprovals.map((approval) => approval.approvalId));
+      const runningTool = view.transcript.findLast(
+        (entry) => entry.kind === "tool" && entry.status === "running",
+      );
+      for (const approvalId of waiting) {
+        if (entities.approvals[approvalId] !== undefined) continue;
+        emit({
+          type: "approval.requested",
+          approvalId,
+          ...(runningTool === undefined ? {} : { toolCallId: runningTool.id }),
+          prompt: runningTool?.title ?? approvalId,
+        });
+      }
+      for (const approval of Object.values(entities.approvals)) {
+        if (approval.sessionId !== sessionId || approval.status !== "pending") continue;
+        if (waiting.has(approval.id)) continue;
+        const decided = recent.find(
+          (frame) =>
+            frame.event.kind === "approval.resolved" && frame.event.approvalId === approval.id,
+        )?.event;
+        emit({
+          type: "approval.resolved",
+          approvalId: approval.id,
+          approved: decided?.kind === "approval.resolved" && decided.decision === "approved",
+        });
+      }
+
+      if (out.length === 0) return;
+      client.push(...out);
+      if (client.get().activeSessionId === undefined) client.switchSession(sessionId);
+    },
+  };
+}
+
+/** The part of `next` after `previous`; empty when `next` is not a continuation of it. */
+function appended(previous: string, next: string): string {
+  return next.length > previous.length && next.startsWith(previous)
+    ? next.slice(previous.length)
+    : "";
+}

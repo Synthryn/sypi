@@ -64,10 +64,13 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
     exit: () => undefined,
   });
   const sent: string[] = [];
-  registry.register({
+  registry.provide({
     id: COMPOSER_SEND,
     title: "Send",
-    run: (text) => void sent.push(text ?? ""),
+    run: (text) => {
+      // An empty Enter asks to continue a stopped run; there is nothing to record.
+      if (text !== undefined) sent.push(text);
+    },
   });
   const slots = createSlotRegistry();
   composerFeature.install({

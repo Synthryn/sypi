@@ -20,6 +20,17 @@ import {
   rightSidebarMinColumns,
   rightSidebarWidth,
 } from "./domains/layout.ts";
+import {
+  actionsCommands,
+  actionsKeymap,
+  continueText,
+  labelContinue,
+  labelStop,
+  labelStopFailed,
+  labelStopped,
+  labelStopping,
+  toolHeartbeatMs,
+} from "./domains/runtime.ts";
 import { themeDirectory, themeId, themeOverrides } from "./domains/theme.ts";
 import {
   transcriptAssistantLabel,
@@ -42,6 +53,15 @@ export {
   compactHeaderColumns,
   composition,
   condenseRows,
+  actionsCommands,
+  actionsKeymap,
+  continueText,
+  labelContinue,
+  labelStop,
+  labelStopFailed,
+  labelStopped,
+  labelStopping,
+  toolHeartbeatMs,
   density,
   leftSidebarMinColumns,
   leftSidebarWidth,
@@ -113,4 +133,13 @@ export const SETTINGS = createRegistry([
   transcriptThinkingLabel,
   transcriptThinkingOpenGlyph,
   transcriptUserLabel,
+  actionsKeymap,
+  actionsCommands,
+  toolHeartbeatMs,
+  continueText,
+  labelStop,
+  labelStopping,
+  labelStopped,
+  labelContinue,
+  labelStopFailed,
 ]);

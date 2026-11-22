@@ -376,6 +376,11 @@ function todoPhases(value: ControlValue | undefined): readonly TodoPhase[] | und
   return phases;
 }
 
+/** Validates a todo list received outside an event frame, e.g. in a session snapshot. */
+export function parseTodoPhases(value: ControlValue | undefined): readonly TodoPhase[] | undefined {
+  return todoPhases(value);
+}
+
 function activityEvent(
   kind: ControlValue | undefined,
   fields: ControlObject,

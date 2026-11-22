@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { replayEventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { createClientStore } from "../state/client-store.ts";
+import {
+  attachFixture,
+  createFixtureRuntime,
+  FIXTURE_SCRIPTS,
+  manualClock,
+  type FixtureScriptName,
+} from "../testing/fixture/index.ts";
+import { prose } from "../testing/fixture/scripts.ts";
+import { createRuntimeAdapter, type RuntimeView } from "./adapter.ts";
+
+const SESSION = "fixture-session";
+
+/** Plays a script to its end and returns the client store the adapter filled plus the last view. */
+async function play(name: FixtureScriptName) {
+  const clock = manualClock();
+  const runtime = createFixtureRuntime({
+    script: FIXTURE_SCRIPTS[name],
+    clock,
+    autoApprove: { afterMs: 100, decision: "approved" },
+  });
+  const attached = attachFixture(runtime);
+  const client = createClientStore({ schedule: () => () => undefined });
+  const adapter = createRuntimeAdapter(client);
+  const view = (): RuntimeView => attached.snapshot.get();
+  attached.snapshot.subscribe(() => adapter.ingest(view()));
+  adapter.ingest(view());
+  const done = runtime.run();
+  await clock.drain();
+  await done;
+  client.flush();
+  return { client, adapter, view, runtime };
+}
+
+describe("runtime adapter", () => {
+  it("turns an answer into a user message, an assistant text block and a finished run", async () => {
+    const { client } = await play("answer");
+    const { entities, activeSessionId } = client.get();
+    expect(activeSessionId).toBe(SESSION);
+    const session = entities.sessions[SESSION];
+    expect(session?.title).toBe("Fixture");
+    expect(session?.messageIds).toEqual(["user-1", "assistant-1"]);
+    expect(entities.messages["user-1"]?.role).toBe("user");
+    expect(entities.blocks["user-1:text"]?.text).toBe("Explain how the fixture works.");
+    expect(entities.messages["assistant-1"]?.role).toBe("assistant");
+    expect(entities.blocks["assistant-1:text"]?.text).toBe(`${prose(40)}.`);
+    expect(Object.values(entities.runs).map((run) => run.status)).toEqual(["done"]);
+  });
+
+  it("keeps thinking apart from the answer", async () => {
+    const { client } = await play("thinking");
+    const { blocks } = client.get().entities;
+    expect(blocks["thinking-1:thinking"]?.kind).toBe("thinking");
+    expect(blocks["thinking-1:thinking"]?.text).toBe(`${prose(30, 3)}.`);
+    expect(blocks["assistant-1:text"]?.kind).toBe("text");
+  });
+
+  it("maps tools, their output and the approval decision", async () => {
+    const { client } = await play("tools");
+    const { toolCalls, approvals } = client.get().entities;
+    expect(toolCalls["tool-read-1"]).toMatchObject({ name: "read", status: "done" });
+    expect(toolCalls["tool-read-1"]?.output.split("\n").filter(Boolean)).toHaveLength(12);
+    expect(toolCalls["tool-edit-1"]?.status).toBe("done");
+    expect(toolCalls["tool-bash-1"]?.output.split("\n").filter(Boolean)).toHaveLength(400);
+    expect(approvals["approval-1"]?.status).toBe("approved");
+  });
+
+  it("reports a stopped run as cancelled and its open tool or text as not ok", async () => {
+    const { client } = await play("cancellation");
+    const { runs, blocks } = client.get().entities;
+    expect(Object.values(runs).map((run) => run.status)).toEqual(["cancelled"]);
+    expect(blocks["assistant-1:text"]?.text.length).toBeGreaterThan(0);
+  });
+
+  it("replaying the same view changes nothing, even through a new adapter after a reattach", async () => {
+    const { client, adapter, view } = await play("tools");
+    const before = client.get();
+    adapter.ingest(view());
+    adapter.ingest(view());
+    createRuntimeAdapter(client).ingest(view());
+    client.flush();
+    expect(client.get().entities).toBe(before.entities);
+    expect(before.entities.sessions[SESSION]?.cursor).toBeGreaterThan(0);
+  });
+
+  it("a late attach to a finished run sees the whole transcript at once", async () => {
+    const { view } = await play("tools");
+    const late = createClientStore({ schedule: () => () => undefined });
+    createRuntimeAdapter(late).ingest(view());
+    late.flush();
+    const { toolCalls, runs } = late.get().entities;
+    expect(toolCalls["tool-bash-1"]?.status).toBe("done");
+    expect(Object.values(runs).map((run) => run.status)).toEqual(["done"]);
+  });
+
+  it("does not call the runtime's idle prompt slot a run", () => {
+    const execution = {
+      profileId: "p",
+      runId: "r",
+      generation: "g",
+      configRevision: "c",
+    };
+    const frame = new TextEncoder().encode(
+      `${JSON.stringify({
+        kind: "snapshot",
+        version: { major: 1, minor: 0 },
+        identity: { runtimeId: "rt", historyId: "h", sessionId: "s" },
+        cursor: "0",
+        state: {
+          submissions: [
+            {
+              clientId: "c",
+              submissionId: "ready-1",
+              disposition: "started",
+              execution,
+              terminal: null,
+            },
+          ],
+          completedStreams: [],
+          waitingApprovals: [],
+          runtime: "active",
+        },
+        recent: [],
+      })}\n`,
+    );
+    const replay = replayEventProjection(frame, []);
+    if (replay.status !== "applied") throw new Error("test snapshot must be valid");
+    const client = createClientStore({ schedule: () => () => undefined });
+    createRuntimeAdapter(client).ingest({
+      profile: { label: "Default" },
+      projection: replay.projection,
+      transcript: [],
+    });
+    client.flush();
+    expect(client.get().entities.runs).toEqual({});
+  });
+});

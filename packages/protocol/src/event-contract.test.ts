@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  parseTodoPhases,
   replayEventProjection,
   type LifecycleEvent,
   type EventProjectionSnapshot,
@@ -651,4 +652,13 @@ it.each([
     status: "rejected",
     reason: "invalid-event",
   });
+});
+
+it("validates a todo list carried outside an event frame with the same rules as the event", () => {
+  const phases = [{ name: "P", items: [{ content: "a", status: "pending" }] }];
+  expect(parseTodoPhases(phases)).toEqual(phases);
+  expect(parseTodoPhases([{ name: "P", items: [{ content: "a", status: "blocked" }] }])).toBe(
+    undefined,
+  );
+  expect(parseTodoPhases("P")).toBe(undefined);
 });

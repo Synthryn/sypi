@@ -134,13 +134,18 @@ import { encodeRpcRequest, parseRpcEnvelope } from "../../protocol/src/rpc-envel
 import {
   replayEventProjection,
   type EventHistoryIdentity,
+  parseTodoPhases,
 } from "../../protocol/src/event-contract.ts";
 import {
   isDisplayableProviderModelIdentifier,
   parsePrivateNextDestination,
   type PrivateNextDestination,
 } from "../../protocol/src/provider-destination.ts";
-import { parseControlValue, type ControlObject } from "../../protocol/src/session-contract.ts";
+import {
+  parseControlValue,
+  type ControlObject,
+  type ControlValue,
+} from "../../protocol/src/session-contract.ts";
 import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
@@ -2956,12 +2961,19 @@ export function createRemoteProfilePeer(
     const replay = replayEventProjection(snapshotFrame, []);
     if (replay.status !== "applied" || replay.projection.identity.sessionId !== profile["id"])
       throw new Error("private runtime returned an invalid session projection");
+    const todos =
+      snapshot["todos"] === undefined
+        ? undefined
+        : parseTodoPhases(snapshot["todos"] as ControlValue);
+    if (snapshot["todos"] !== undefined && todos === undefined)
+      throw new Error("private runtime returned an invalid todo list");
     const runtime: RuntimeClientSnapshot = {
       connection: "connected",
       profile: { id: profile["id"], label: profile["label"] },
       projection: replay.projection,
       transcript: transcriptEntries(snapshot["transcript"]),
       ...(snapshot["queue"] === undefined ? {} : { queue: privateRuntimeQueue(snapshot["queue"]) }),
+      ...(todos === undefined ? {} : { todos }),
       ...(text(snapshot["selectionRevision"])
         ? { selectionRevision: snapshot["selectionRevision"] }
         : {}),

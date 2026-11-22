@@ -59,7 +59,7 @@ import {
 } from "../permissions/grants.ts";
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { configureRunTools, RunTools, runToolsFor } from "../agent/run-tools.ts";
-import { TodoStore } from "../tools/todo.ts";
+import { TodoStore, todoSessionKey } from "../tools/todo.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
 import { PrivateNetworkDestinations } from "../plugins/backends/destinations.ts";
 import { consentMcpTools, type McpConsentTarget } from "../mcp/tool-consent.ts";
@@ -146,6 +146,7 @@ import {
   type EventProjection,
   type EventEnvelope,
   type LifecycleEvent,
+  type TodoPhase,
 } from "../../../protocol/src/event-contract.ts";
 import {
   isDisplayableProviderModelIdentifier,
@@ -486,6 +487,8 @@ export interface PrivateRuntimeSnapshot {
     }[];
   };
   readonly frame: string;
+  /** The conversation's current todo list, so a client attaching mid-run starts from it. */
+  readonly todos?: readonly TodoPhase[];
   readonly profile: { readonly id: string; readonly label: string };
   readonly profiles: readonly PrivateRuntimeProfileSummary[];
   readonly transcript: readonly {
@@ -2174,8 +2177,10 @@ export async function startPrivateRuntimeApplication(
       assistantText,
       userText,
     );
+    const todos = runToolsFor(journal)?.todos.read(todoSessionKey(session.identity));
     return {
       ...snapshot,
+      ...(todos === undefined || todos.length === 0 ? {} : { todos }),
       // Saved publications have their own bound and cannot evict the conversation window.
       transcript: [
         ...viewStore
