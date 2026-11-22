@@ -64,8 +64,8 @@ export const searchCopyLabel = text(
 export const searchCopiedLabel = text(
   "copiedLabel",
   "Copied text",
-  "copied",
-  "Shown after an address was copied.",
+  "sent to clipboard",
+  "Shown after an address was sent to the clipboard; a terminal cannot confirm that it arrived, so the default does not claim it.",
 );
 export const fetchShowUrl = boolSetting({
   id: "search.fetchShowUrl",

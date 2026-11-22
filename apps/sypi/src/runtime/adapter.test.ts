@@ -15,6 +15,14 @@ import { testConfig } from "../testing/settings.ts";
 
 const SESSION = "fixture-session";
 
+const toolEntry = (id: string, status: "completed" | "failed" | "unknown") => ({
+  id,
+  kind: "tool" as const,
+  status,
+  tool: "bash",
+  content: "",
+});
+
 /** Plays a script to its end and returns the client store the adapter filled plus the last view. */
 async function play(name: FixtureScriptName) {
   const clock = manualClock();
@@ -318,6 +326,27 @@ describe("runtime adapter", () => {
       client.flush();
       expect(client.get().entities.approvals["ap-1"]?.status).toBe("denied");
     });
+  });
+
+  it("keeps an unconfirmed tool outcome apart from a success and from a confirmed failure", () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    const adapter = createRuntimeAdapter(client);
+    adapter.ingest({
+      profile: { label: "P" },
+      projection: emptyProjection(),
+      transcript: [
+        toolEntry("t-ok", "completed"),
+        toolEntry("t-bad", "failed"),
+        toolEntry("t-?", "unknown"),
+      ],
+    });
+    client.flush();
+    const calls = client.get().entities.toolCalls;
+    expect([calls["t-ok"]?.status, calls["t-bad"]?.status, calls["t-?"]?.status]).toEqual([
+      "done",
+      "failed",
+      "unknown",
+    ]);
   });
 
   describe("compaction markers the runtime keeps in its transcript", () => {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { copySink } from "./copy.ts";
 import { mount, rowWith, unmountCards } from "./harness.tsx";
 
 afterEach(unmountCards);
@@ -41,5 +42,71 @@ describe("edit cards", () => {
     };
     const m = await mount([edit], { tools: { diffMode: "split" } });
     expect(rowWith(m.view.frame(), "const a = 1;")).toContain("const a = 2;");
+  });
+});
+
+describe("secret masking in cards", () => {
+  const edit = {
+    id: "c1",
+    name: "edit",
+    input: JSON.stringify({
+      path: ".env",
+      oldText: "TOKEN=old-secret-value",
+      newText: "TOKEN=new-secret-value",
+    }),
+    ok: true,
+  };
+
+  it("masks a credential in the drawn diff with the user's mask and leaves the other lines", async () => {
+    const m = await mount([edit], { approvals: { redactMask: "<hidden>" } });
+    const frame = m.view.frame();
+    expect(frame).toContain("- TOKEN=<hidden>");
+    expect(frame).toContain("+ TOKEN=<hidden>");
+    expect(frame).not.toContain("secret-value");
+  });
+
+  it("masks a credential in a command line and its output", async () => {
+    const m = await mount([
+      {
+        id: "c2",
+        name: "bash",
+        input: JSON.stringify({ command: "echo TOKEN=cli-secret-value" }),
+        output: "Authorization: Bearer abcdefgh12345\nplain line",
+        ok: true,
+      },
+    ]);
+    const frame = m.view.frame();
+    expect(frame).not.toContain("cli-secret-value");
+    expect(frame).not.toContain("abcdefgh12345");
+    expect(frame).toContain("plain line");
+  });
+
+  it("shows the text as written when the display surface is switched off", async () => {
+    const m = await mount([edit], { redaction: { display: false } });
+    expect(m.view.frame()).toContain("+ TOKEN=new-secret-value");
+  });
+});
+
+describe("copying a diff", () => {
+  const copied: string[] = [];
+  copySink.current = (text) => void copied.push(text);
+  const edit = {
+    id: "c1",
+    name: "edit",
+    input: JSON.stringify({ path: "a.ts", oldText: "const a = 1;", newText: "const a = 2;" }),
+    ok: true,
+  };
+
+  it("copies the whole patch from the button, under the user's label", async () => {
+    copied.length = 0;
+    const m = await mount([edit], { diff: { copyLabel: "yank patch" } });
+    await m.view.user.press(m.view.getByRole("button", { name: "yank patch" }));
+    expect(copied).toEqual(["-const a = 1;\n+const a = 2;"]);
+  });
+
+  it("leaves the button out when the label is empty", async () => {
+    const m = await mount([edit], { diff: { copyLabel: "" } });
+    expect(m.view.frame()).not.toContain("copy diff");
+    expect(m.view.queryByRole("button", { name: /copy|yank/u })).toBeNull();
   });
 });

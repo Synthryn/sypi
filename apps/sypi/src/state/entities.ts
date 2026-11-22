@@ -31,7 +31,7 @@ export interface ToolCallEntity {
   readonly name: string;
   readonly input: string;
   readonly output: string;
-  readonly status: "running" | "done" | "failed";
+  readonly status: "running" | "done" | "failed" | "unknown";
   /** A command's exit code, when the runtime reported one. */
   readonly exitCode?: number;
 }

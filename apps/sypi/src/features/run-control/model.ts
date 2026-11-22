@@ -80,10 +80,12 @@ export function createRunControl(deps: {
   async function send(text: string, sessionId: string): Promise<ReturnType<ActionHandler>> {
     if (sending) return { ok: false, reason: "the previous message is still being sent" };
     sending = true;
+    const sentDraft = client.get().ui[sessionId]?.draft ?? "";
     try {
       const result = await control.send(text);
       if (!result.ok) return result;
-      client.setDraft(sessionId, "");
+      // Text typed while the send was in flight is the next message, not the one just sent.
+      if ((client.get().ui[sessionId]?.draft ?? "") === sentDraft) client.setDraft(sessionId, "");
       ui.set((current) => ({ ...current, continueOfferedFor: undefined }));
       return { ok: true };
     } finally {

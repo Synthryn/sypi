@@ -95,7 +95,8 @@ export function createRuntimeAdapter(
             emit({
               type: "toolcall.finished",
               toolCallId: messageId,
-              ok: entry.status === "completed" || entry.status === "unknown",
+              ok: entry.status === "completed",
+              ...(entry.status === "unknown" ? { unknown: true } : {}),
               ...(entry.exitCode === undefined ? {} : { exitCode: entry.exitCode }),
             });
             const timing = entities.toolTimings[messageId];

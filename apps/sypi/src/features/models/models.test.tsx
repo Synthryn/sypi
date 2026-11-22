@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ModelsSource } from "../../runtime/models.ts";
+import type { ModelEntry, ModelsSource } from "../../runtime/models.ts";
+import { inMemoryModels } from "../../runtime/models-memory.ts";
 import { ALPHA_ONE, GROQ_LARGE, GROQ_SMALL, mountModels, seededSource } from "./harness.tsx";
 
 const open = async (source: ModelsSource, settings = {}) => {
@@ -126,6 +127,44 @@ describe("model picker", () => {
     expect(m.app.get().runtime?.model).toBe("groq-large");
     await m.press(/Close/u);
     expect(m.frame()).not.toContain("the account was signed out");
+  });
+
+  it("reaches a model far beyond the visible rows by typing its name, whole long identity included", async () => {
+    const many: ModelEntry[] = Array.from({ length: 80 }, (_, i) => ({
+      ...GROQ_SMALL,
+      key: `credential-groq/m${i}`,
+      model: i === 77 ? "provider-family/very-long-model-identifier-2026-11-22-preview" : `m${i}`,
+      name:
+        i === 77 ? "provider-family/very-long-model-identifier-2026-11-22-preview" : `Model ${i}`,
+    }));
+    const source = inMemoryModels({
+      models: many,
+      providers: [
+        {
+          id: "groq",
+          flow: "api-key",
+          label: "Groq",
+          requires: [],
+          secretOptional: false,
+          accounts: [
+            {
+              credentialId: "credential-groq",
+              accountId: "default",
+              model: "m0",
+              billing: "API billing",
+            },
+          ],
+        },
+      ],
+      current: many[0]?.key ?? "",
+      refuse: {},
+    });
+    const m = await open(source);
+    expect(m.frame()).not.toContain("very-long-model-identifier");
+    await m.keys("very-long-model-identifier-2026-11-22-preview");
+    expect(m.frame()).toContain("provider-family/very-long-model-identifier-2026-11-22-preview");
+    await m.keys("{Enter}");
+    expect(source.selected[0]?.entry.key).toBe("credential-groq/m77");
   });
 
   it("refuses to open, with the runtime's reason, when the models cannot be read", async () => {

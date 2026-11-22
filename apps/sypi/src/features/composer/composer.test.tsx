@@ -148,6 +148,22 @@ describe("composer", () => {
     }
   });
 
+  it("a large Unicode paste stays literal: CJK, emoji and combining marks are sent byte for byte", async () => {
+    const { view, sent } = await mount();
+    try {
+      const text = Array.from(
+        { length: 12 },
+        (_, i) => `行${i + 1} 😀 e\u0301 \u{1F468}\u200D\u{1F469}`,
+      ).join("\n");
+      await view.user.keyboard(paste(text));
+      expect(view.frame()).toContain("[pasted 12 lines]");
+      await view.user.keyboard("{Enter}");
+      expect(sent).toEqual([text]);
+    } finally {
+      await view.unmount();
+    }
+  });
+
   it("a short paste stays as typed", async () => {
     const { view } = await mount();
     try {

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 import type { ToolKind } from "../../config/domains/tools.ts";
+import { maskForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessage, selectSessionUi, selectToolCall } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
@@ -61,7 +62,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
       ? { glyph: spinner, color: "text-accent" }
       : call.status === "done"
         ? { glyph: theme.icons.success, color: "text-success" }
-        : { glyph: theme.icons.danger, color: "text-danger" };
+        : call.status === "unknown"
+          ? { glyph: theme.icons.warning, color: "text-warning" }
+          : { glyph: theme.icons.danger, color: "text-danger" };
   const { gap, padCard } = theme.spacing[config.density];
   const editorLabel = config.panes.openInEditorLabel;
   const editable =
@@ -79,7 +82,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         <span className={`${theme.typography.strong} text-ink`}>
           {t.titles[kind] === "" ? call.name : t.titles[kind]}
         </span>
-        <span className="flex-1 min-w-0 truncate text-subtle">{summarize(kind, parsed)}</span>
+        <span className="flex-1 min-w-0 truncate text-subtle">
+          {maskForDisplay(summarize(kind, parsed), config)}
+        </span>
         {t.showElapsed && timing !== undefined && (
           <span className="text-subtle">{formatElapsed(timing.elapsedMs, config.intent)}</span>
         )}

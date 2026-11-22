@@ -39,6 +39,8 @@ export type UiEvent =
       readonly type: "toolcall.finished";
       readonly toolCallId: string;
       readonly ok: boolean;
+      /** The runtime could not confirm how the call ended: neither a success nor a confirmed failure. */
+      readonly unknown?: boolean;
       /** A command's exit code, when the runtime reported one. */
       readonly exitCode?: number;
     })
@@ -193,7 +195,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       case "toolcall.finished": {
         const call = edit("toolCalls", event.toolCallId);
         if (call !== undefined) {
-          call.status = event.ok ? "done" : "failed";
+          call.status = event.unknown === true ? "unknown" : event.ok ? "done" : "failed";
           if (event.exitCode !== undefined) call.exitCode = event.exitCode;
         }
         break;

@@ -57,6 +57,13 @@ function setup(config: SypiConfig = testConfig()) {
   return { client, control, run, feature, push, configStore };
 }
 
+/** A promise settled from outside; the app's TS lib predates Promise.withResolvers. */
+function deferred(): { promise: Promise<ControlResult>; settle: (result: ControlResult) => void } {
+  const gate: { promise?: Promise<ControlResult>; settle?: (result: ControlResult) => void } = {};
+  gate.promise = new Promise<ControlResult>((resolve) => (gate.settle = resolve));
+  return gate as ReturnType<typeof deferred>;
+}
+
 const startRun = (push: ReturnType<typeof setup>["push"]) =>
   push({ type: "run.started", runId: "r1" });
 const finish = (push: ReturnType<typeof setup>["push"], status: "done" | "failed" | "cancelled") =>
@@ -84,6 +91,30 @@ describe("send", () => {
     client.setDraft(SESSION, "   ");
     expect((await run.handlers["session.send"]())?.ok).toBe(false);
     expect(control.sent).toEqual([]);
+  });
+
+  it("keeps text typed while the send is in flight and still clears an untouched draft", async () => {
+    const { client, control, run } = setup();
+    const gate = deferred();
+    control.send = () => gate.promise;
+    client.setDraft(SESSION, "first");
+    const sending = run.handlers["session.send"]();
+    client.setDraft(SESSION, "second, typed meanwhile");
+    gate.settle({ ok: true });
+    await sending;
+    expect(client.get().ui[SESSION]?.draft).toBe("second, typed meanwhile");
+    control.send = () => Promise.resolve({ ok: true });
+    await run.handlers["session.send"]();
+    expect(client.get().ui[SESSION]?.draft).toBe("");
+  });
+
+  it("adds no message of its own: the transcript shows the user's message once the runtime reports it", async () => {
+    const { client, run, push } = setup();
+    client.setDraft(SESSION, "hello");
+    await run.handlers["session.send"]();
+    expect(Object.keys(client.get().entities.messages)).toEqual([]);
+    push({ type: "message.started", messageId: "m1", role: "user" });
+    expect(Object.keys(client.get().entities.messages)).toEqual(["m1"]);
   });
 });
 

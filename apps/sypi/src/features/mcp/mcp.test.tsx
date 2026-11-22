@@ -152,6 +152,19 @@ describe("MCP settings", () => {
     expect(m.source.secrets.get("web")).toBe("s3cret");
   });
 
+  it("forgets a typed secret when the form is cancelled, so reopening never restores or sends it", async () => {
+    const m = await mount(inMemoryMcp([{ ...WEB, hasSecret: false }]));
+    await press(m, /^Edit$/u);
+    await next(m, 4);
+    await type(m, "s3cret");
+    expect(m.view.frame()).toContain("\u2022\u2022\u2022\u2022\u2022\u2022");
+    await press(m, /^Cancel$/u);
+    await press(m, /^Edit$/u);
+    expect(m.view.frame()).not.toContain("\u2022");
+    await press(m, /^Save$/u);
+    expect(m.source.secrets.has("web")).toBe(false);
+  });
+
   it("follows its settings: labels, mask and where a new server is saved", async () => {
     const m = await mount(inMemoryMcp(), { mcp: { addLabel: "New", newScope: "project" } });
     expect(m.view.frame()).toContain("New");

@@ -42,6 +42,15 @@ export const diffSplitLabel = textSetting({
   ui: ui("Text", "Split button"),
 });
 
+export const diffCopyLabel = textSetting({
+  id: "diff.copyLabel",
+  default: "copy diff",
+  description:
+    "Button under an edit's diff that copies the whole patch to the clipboard; empty leaves the button out.",
+  empty: true,
+  ui: ui("Text", "Copy button"),
+});
+
 export const DIFF_SETTINGS = [
   diffModalLines,
   diffSummary,
@@ -49,6 +58,7 @@ export const DIFF_SETTINGS = [
   diffCloseLabel,
   diffUnifiedLabel,
   diffSplitLabel,
+  diffCopyLabel,
 ] as const;
 
 export interface DiffConfig {
@@ -58,6 +68,7 @@ export interface DiffConfig {
   readonly closeLabel: string;
   readonly unifiedLabel: string;
   readonly splitLabel: string;
+  readonly copyLabel: string;
 }
 
 export function diffConfig(get: <T>(definition: SettingDefinition<T>) => T): DiffConfig {
@@ -68,5 +79,6 @@ export function diffConfig(get: <T>(definition: SettingDefinition<T>) => T): Dif
     closeLabel: get(diffCloseLabel),
     unifiedLabel: get(diffUnifiedLabel),
     splitLabel: get(diffSplitLabel),
+    copyLabel: get(diffCopyLabel),
   };
 }

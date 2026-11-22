@@ -56,7 +56,8 @@ describe("web search card", () => {
     await m.view.user.press(m.view.getByRole("button", { name: /example\.org\/b/u }));
     await m.settle();
     expect(copied).toEqual(["https://example.org/b"]);
-    expect(m.view.frame()).toContain("copied");
+    expect(m.view.frame()).toContain("sent to clipboard");
+    expect(m.view.frame()).not.toMatch(/\bcopied\b/u);
   });
 
   it("also reads a result wrapped in the tool's envelope", async () => {

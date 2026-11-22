@@ -1,11 +1,13 @@
 import type { ReactElement, ReactNode } from "react";
 import { CodeBlock } from "sytui";
 import type { ToolKind } from "../../config/domains/tools.ts";
+import { maskForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { pictureOf } from "../images/results.tsx";
+import { useCopy } from "./copy.ts";
 import { DiffBody } from "./diff-body.tsx";
 import { LargeDiff } from "./large-diff.tsx";
 import { hasWebResult, WebBody } from "./web-body.tsx";
@@ -69,6 +71,19 @@ function Rows({
   );
 }
 
+/** Copies the patch as drawn, secrets masked; the label is a setting and an empty one hides the button. */
+function CopyDiff({ patch }: { readonly patch: string }): ReactElement {
+  const { config } = useEnvironment();
+  const copy = useCopy();
+  const label = config.diff.copyLabel;
+  if (label === "" || patch === "") return <></>;
+  return (
+    <button className="text-accent self-start" onClick={() => copy(patch)}>
+      {label}
+    </button>
+  );
+}
+
 const plain = (text: string): ReactElement => <p className="text-ink break-words">{text}</p>;
 
 export interface BodyProps {
@@ -90,8 +105,11 @@ const code =
 
 /** The expanded part of a card: what the call did, drawn per kind. */
 export function Body(props: BodyProps): ReactElement | null {
-  const { client, sessionId, cardId, kind, call, output } = props;
+  const { client, sessionId, cardId, kind, call } = props;
   const { config } = useEnvironment();
+  // Secrets in a call's text are masked as drawn; the call the runtime ran is untouched.
+  const mask = (text: string): string => maskForDisplay(text, config);
+  const output = mask(props.output);
   const rows = (lines: readonly string[], render: RowsProps["render"], tail = false) => (
     <Rows
       client={client}
@@ -126,7 +144,7 @@ export function Body(props: BodyProps): ReactElement | null {
       );
     }
     case "write": {
-      const content = str(args, "content", "text") || output;
+      const content = mask(str(args, "content", "text")) || output;
       const path = str(args, "path", "file", "filePath", "file_path") || call.text;
       const mode = str(args, "mode");
       return (
@@ -137,16 +155,25 @@ export function Body(props: BodyProps): ReactElement | null {
       );
     }
     case "edit": {
-      const lines = linesOf(diffOf(call, output));
+      const lines = linesOf(mask(diffOf(call, output)));
       const { modalLines } = config.diff;
-      if (modalLines > 0 && lines.length > modalLines) return <LargeDiff diff={lines.join("\n")} />;
-      return rows(lines, (text) => <DiffBody diff={text} />);
+      const whole = lines.join("\n");
+      return (
+        <div className="flex flex-col">
+          {modalLines > 0 && lines.length > modalLines ? (
+            <LargeDiff diff={whole} />
+          ) : (
+            rows(lines, (text) => <DiffBody diff={text} />)
+          )}
+          <CopyDiff patch={whole} />
+        </div>
+      );
     }
     case "bash": {
       const status = props.exitCode ?? exitCode(output);
       return (
         <div className="flex flex-col">
-          <span className="text-ink">{`$ ${commandLine(call)}`}</span>
+          <span className="text-ink">{`$ ${mask(commandLine(call))}`}</span>
           {rows(linesOf(output), plain, true)}
           {status !== undefined && (
             <span className={status === 0 ? "text-success" : "text-danger"}>
@@ -160,7 +187,9 @@ export function Body(props: BodyProps): ReactElement | null {
       return rows(linesOf(output), plain);
     case "mcp": {
       const result = prettyJson(output);
-      const input = Object.keys(args).length === 0 ? call.text : JSON.stringify(args, null, 2);
+      const input = mask(
+        Object.keys(args).length === 0 ? call.text : JSON.stringify(args, null, 2),
+      );
       return (
         <div className="flex flex-col">
           <span className="text-subtle">{mcpParts(call.name).tool}</span>
@@ -172,7 +201,7 @@ export function Body(props: BodyProps): ReactElement | null {
     case "web":
     case "skill":
     case "other": {
-      const input = Object.keys(args).length === 0 ? "" : JSON.stringify(args, null, 2);
+      const input = mask(Object.keys(args).length === 0 ? "" : JSON.stringify(args, null, 2));
       return (
         <div className="flex flex-col">
           {kind === "other" && input !== "" && <CodeBlock code={input} language="json" />}

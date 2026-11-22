@@ -1,10 +1,23 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { configWith } from "../testing.tsx";
-import { mount, numbered, toggle, unmountCards } from "./harness.tsx";
+import { mount, numbered, rowWith, toggle, unmountCards } from "./harness.tsx";
 
 afterEach(unmountCards);
 
 describe("tool cards", () => {
+  it("draws an unconfirmed outcome with the warning mark, not the success or failure one", async () => {
+    const m = await mount([
+      { id: "c1", name: "bash", input: "run a", output: "x", ok: true },
+      { id: "c2", name: "bash", input: "run b", output: "y", ok: false },
+      { id: "c3", name: "bash", input: "run c", output: "z", ok: false, unknown: true },
+    ]);
+    const frame = m.view.frame();
+    expect(rowWith(frame, "run a")).toContain("\u2713");
+    expect(rowWith(frame, "run b")).toContain("\u2717");
+    expect(rowWith(frame, "run c")).toContain("\u25B2");
+    expect(rowWith(frame, "run c")).not.toMatch(/\u2713|\u2717/u);
+  });
+
   it("starts a read collapsed, opens on press and closes again", async () => {
     const m = await mount([
       {

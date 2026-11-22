@@ -17,6 +17,8 @@ export interface Tool {
   readonly input: string;
   readonly output?: string;
   readonly ok?: boolean;
+  /** The runtime could not confirm the outcome. */
+  readonly unknown?: boolean;
   readonly exitCode?: number;
 }
 
@@ -69,6 +71,7 @@ export async function mount(
         seq: ++seq,
         toolCallId: tool.id,
         ok: tool.ok,
+        ...(tool.unknown === true ? { unknown: true } : {}),
         ...(tool.exitCode === undefined ? {} : { exitCode: tool.exitCode }),
       });
     }
