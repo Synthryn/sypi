@@ -10,13 +10,13 @@ export const lmStudioProvider = defineChatProvider({
   modelsUrl: "http://127.0.0.1:1234/v1/models",
   options: {
     service: "local",
-    local: { endpoint: ENDPOINT, capabilities: "functions", responseMode: "sse" },
+    local: { endpoint: ENDPOINT, capabilities: "functions", responseMode: "sse", usage: true },
   },
   auth: { envKeys: [], key: "none" },
   models: [builtInModel("llama-3-8b", { name: "Llama 3 8B" })],
   quirks: [
     "loopback only (explicit port and path); requests carry no Authorization header and omit credentials",
-    "named tool choice is not used; no stream_options are sent, so streamed answers may not report usage",
+    "named tool choice is not used; the final usage chunk is requested with stream_options",
     "the loaded model comes from the listing; the built-in id is only a starting point",
   ],
 });

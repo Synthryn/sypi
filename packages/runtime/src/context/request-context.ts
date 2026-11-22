@@ -1,3 +1,4 @@
+import { SIMPLE_CHAT_SERVICES } from "../providers/_dialects/simple-services.ts";
 import { projectToolResult } from "../plugins/result-projection.ts";
 import { derivedContextItem } from "./compaction.ts";
 import type { CompactionCheckpoint } from "../storage/compaction.ts";
@@ -166,38 +167,99 @@ const PROVIDER_INTENT_KINDS: Readonly<Record<NativeProviderFamily, string>> = Ob
   "chat-completions": "chat-completions-file-turn",
   "bedrock-converse": "bedrock-converse-file-turn",
 });
-const OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID = "openrouter-chat-completions";
-const OPENROUTER_BINDING_ID_PREFIX = `${OPENROUTER_CHAT_COMPLETIONS_PROVIDER_ID}:`;
-const VENICE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "venice-chat-completions:";
-const COREWEAVE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "coreweave-chat-completions:";
-const NOVITA_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "novita-chat-completions:";
-const MOONSHOT_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "moonshot-chat-completions:";
-const LOCAL_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX = "local-chat-completions:";
-const DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID = "deepseek-chat-completions";
-const STEPFUN_CHAT_COMPLETIONS_PROVIDER_ID = "stepfun-chat-completions";
-const GMI_CLOUD_CHAT_COMPLETIONS_PROVIDER_ID = "gmi-cloud-chat-completions";
-const MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID = "mistral-chat-completions";
-const NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID = "nvidia-chat-completions";
-const DEEPINFRA_CHAT_COMPLETIONS_PROVIDER_ID = "deepinfra-chat-completions";
-const TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID = "together-chat-completions";
-const CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID = "cerebras-chat-completions";
-const GROQ_CHAT_COMPLETIONS_PROVIDER_ID = "groq-chat-completions";
-const FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID = "fireworks-chat-completions";
-const SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID = "siliconflow-cn-chat-completions";
-const CHAT_COMPLETIONS_PROVIDER_IDS: ReadonlySet<string> = new Set([
-  PROVIDER_IDS["chat-completions"],
-  SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID,
-  DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID,
-  STEPFUN_CHAT_COMPLETIONS_PROVIDER_ID,
-  GMI_CLOUD_CHAT_COMPLETIONS_PROVIDER_ID,
-  MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID,
-  NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID,
-  DEEPINFRA_CHAT_COMPLETIONS_PROVIDER_ID,
-  TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID,
-  CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID,
-  GROQ_CHAT_COMPLETIONS_PROVIDER_ID,
-  FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID,
+/** Services whose binding id carries a fingerprint of the settings that change what is sent. */
+const FINGERPRINTED_CHAT_SERVICES: ReadonlySet<string> = new Set([
+  "local",
+  "openrouter",
+  "venice",
+  "coreweave",
+  "novita",
+  "moonshot",
 ]);
+/** Every Chat Completions service: the fixed list plus each host the simple-service table serves. */
+const CHAT_COMPLETIONS_SERVICES: ReadonlySet<string> = new Set([
+  ...FINGERPRINTED_CHAT_SERVICES,
+  "openai",
+  "siliconflow-cn",
+  "deepseek",
+  "stepfun",
+  "gmi-cloud",
+  "mistral",
+  "nvidia",
+  "deepinfra",
+  "together",
+  "cerebras",
+  "groq",
+  "fireworks",
+  ...Object.keys(SIMPLE_CHAT_SERVICES),
+]);
+const CHAT_COMPLETIONS_ID = /^(.+)-chat-completions(?::[a-f0-9]{64})?$/u;
+
+function isChatCompletionsProviderId(id: string): boolean {
+  const service = CHAT_COMPLETIONS_ID.exec(id)?.[1];
+  return (
+    service !== undefined &&
+    CHAT_COMPLETIONS_SERVICES.has(service) &&
+    FINGERPRINTED_CHAT_SERVICES.has(service) === id.includes(":")
+  );
+}
+
+/** The settings that make two bindings of one service different; undefined for a fixed id. */
+function chatBindingParts(
+  service: ChatCompletionsService,
+  model: string | undefined,
+  options: CapturedChatCompletionsOptions | undefined,
+): unknown[] | undefined {
+  if (!FINGERPRINTED_CHAT_SERVICES.has(service)) return undefined;
+  if (!model || options?.service !== service) throw contextUnavailable();
+  switch (options.service) {
+    case "local":
+      return [
+        model,
+        options.local.endpoint,
+        options.local.capabilities,
+        options.local.responseMode,
+        // Added settings join the fingerprint only when set, so existing accounts keep their id.
+        ...(options.local.keyed === true ? ["keyed"] : []),
+        ...(options.local.usage === true ? ["usage"] : []),
+      ];
+    case "openrouter":
+      return [
+        model,
+        options.openrouter.only,
+        options.openrouter.dataCollection,
+        options.openrouter.allowFallbacks,
+      ];
+    case "venice":
+      return [model, options.venice.includeSystemPrompt];
+    case "coreweave":
+      return [model, options.coreweave.team, options.coreweave.project];
+    case "novita":
+      return [model, options.novita.maxOutputTokens];
+    case "moonshot":
+      return [
+        model,
+        options.moonshot.reasoningEffort ?? null,
+        options.moonshot.thinking ?? null,
+        options.moonshot.maxCompletionTokens,
+        options.moonshot.responseMode,
+        options.moonshot.cacheWriteTtl,
+      ];
+    default:
+      throw contextUnavailable();
+  }
+}
+
+export function chatProviderIdFor(
+  service: ChatCompletionsService,
+  model: string | undefined,
+  options: CapturedChatCompletionsOptions | undefined,
+): string {
+  const parts = chatBindingParts(service, model, options);
+  if (parts === undefined) return `${service}-chat-completions`;
+  const fingerprint = createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+  return `${service}-chat-completions:${fingerprint}`;
+}
 
 function providerIdFor(
   provider: NativeProviderFamily,
@@ -266,79 +328,7 @@ function providerIdFor(
   }
   if (provider === "xai-responses") return PROVIDER_IDS[provider];
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
-  if (service === "local") {
-    if (!model || options?.service !== "local") throw contextUnavailable();
-    const fingerprint = createHash("sha256")
-      .update(
-        JSON.stringify([
-          model,
-          options.local.endpoint,
-          options.local.capabilities,
-          options.local.responseMode,
-        ]),
-      )
-      .digest("hex");
-    return `${LOCAL_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
-  }
-  if (service === "openrouter") {
-    if (!model || options?.service !== "openrouter") throw contextUnavailable();
-    const settings = options.openrouter;
-    const fingerprint = createHash("sha256")
-      .update(
-        JSON.stringify([model, settings.only, settings.dataCollection, settings.allowFallbacks]),
-      )
-      .digest("hex");
-    return `${OPENROUTER_BINDING_ID_PREFIX}${fingerprint}`;
-  }
-  if (service === "venice") {
-    if (!model || options?.service !== "venice") throw contextUnavailable();
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify([model, options.venice.includeSystemPrompt]))
-      .digest("hex");
-    return `${VENICE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
-  }
-  if (service === "coreweave") {
-    if (!model || options?.service !== "coreweave") throw contextUnavailable();
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify([model, options.coreweave.team, options.coreweave.project]))
-      .digest("hex");
-    return `${COREWEAVE_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
-  }
-  if (service === "novita") {
-    if (!model || options?.service !== "novita") throw contextUnavailable();
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify([model, options.novita.maxOutputTokens]))
-      .digest("hex");
-    return `${NOVITA_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
-  }
-  if (service === "moonshot") {
-    if (!model || options?.service !== "moonshot") throw contextUnavailable();
-    const settings = options.moonshot;
-    const fingerprint = createHash("sha256")
-      .update(
-        JSON.stringify([
-          model,
-          settings.reasoningEffort ?? null,
-          settings.thinking ?? null,
-          settings.maxCompletionTokens,
-          settings.responseMode,
-          settings.cacheWriteTtl,
-        ]),
-      )
-      .digest("hex");
-    return `${MOONSHOT_CHAT_COMPLETIONS_PROVIDER_ID_PREFIX}${fingerprint}`;
-  }
-  if (service === "siliconflow-cn") return SILICONFLOW_CN_CHAT_COMPLETIONS_PROVIDER_ID;
-  if (service === "deepseek") return DEEPSEEK_CHAT_COMPLETIONS_PROVIDER_ID;
-  if (service === "stepfun") return STEPFUN_CHAT_COMPLETIONS_PROVIDER_ID;
-  if (service === "gmi-cloud") return GMI_CLOUD_CHAT_COMPLETIONS_PROVIDER_ID;
-  if (service === "mistral") return MISTRAL_CHAT_COMPLETIONS_PROVIDER_ID;
-  if (service === "nvidia") return NVIDIA_CHAT_COMPLETIONS_PROVIDER_ID;
-  if (service === "deepinfra") return DEEPINFRA_CHAT_COMPLETIONS_PROVIDER_ID;
-  if (service === "together") return TOGETHER_CHAT_COMPLETIONS_PROVIDER_ID;
-  if (service === "cerebras") return CEREBRAS_CHAT_COMPLETIONS_PROVIDER_ID;
-  if (service === "groq") return GROQ_CHAT_COMPLETIONS_PROVIDER_ID;
-  if (service === "fireworks") return FIREWORKS_CHAT_COMPLETIONS_PROVIDER_ID;
+  if (service !== undefined) return chatProviderIdFor(service, model, options);
   return PROVIDER_IDS[provider];
 }
 
@@ -598,13 +588,7 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
           ? messagesPlaintext(opaque)
           : binding.providerId === PROVIDER_IDS["generate-content"]
             ? generateContentPlaintext(opaque)
-            : CHAT_COMPLETIONS_PROVIDER_IDS.has(binding.providerId) ||
-                /^openrouter-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-                /^venice-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-                /^coreweave-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-                /^novita-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-                /^moonshot-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId) ||
-                /^local-chat-completions:[a-f0-9]{64}$/u.test(binding.providerId)
+            : isChatCompletionsProviderId(binding.providerId)
               ? chatCompletionsPlaintext(opaque)
               : undefined;
   return text !== undefined && text === recordText(record);

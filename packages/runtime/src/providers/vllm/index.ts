@@ -2,7 +2,7 @@ import { builtInModel, defineChatProvider } from "../_shared/chat-provider.ts";
 
 const ENDPOINT = "http://127.0.0.1:8000/v1/chat/completions";
 
-/** vLLM through the loopback-only `local` service: no credential is sent, so keyed servers are not reachable. */
+/** vLLM through the loopback-only `local` service; the key is optional. */
 export const vllmProvider = defineChatProvider({
   id: "vllm",
   label: "vLLM (local)",
@@ -10,13 +10,19 @@ export const vllmProvider = defineChatProvider({
   modelsUrl: "http://127.0.0.1:8000/v1/models",
   options: {
     service: "local",
-    local: { endpoint: ENDPOINT, capabilities: "functions", responseMode: "sse" },
+    local: {
+      endpoint: ENDPOINT,
+      capabilities: "functions",
+      responseMode: "sse",
+      keyed: true,
+      usage: true,
+    },
   },
-  auth: { envKeys: [], key: "none" },
+  auth: { envKeys: ["VLLM_API_KEY"], key: "optional" },
   models: [builtInModel("gpt-oss-20b", { name: "GPT-OSS 20B" })],
   quirks: [
-    "loopback only (explicit port and path); a server started with --api-key is not supported",
+    "loopback only (explicit port and path); a key is optional and sent as a bearer token only when set (servers started with --api-key)",
     "max_model_len from the listing is reported as the context window",
-    "no stream_options are sent, so streamed answers may not report usage",
+    "the final usage chunk is requested with stream_options",
   ],
 });

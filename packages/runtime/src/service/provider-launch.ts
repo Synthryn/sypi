@@ -357,7 +357,7 @@ function prepareProviderConfiguration(group: ProviderLaunchGroup): ProviderConfi
       return {
         ...metadata,
         kind: metadata.kind,
-        anonymousLocal: chatOptions.service === "local",
+        anonymousLocal: chatOptions.service === "local" && chatOptions.local.keyed !== true,
         chatOptions,
       };
     }

@@ -60,7 +60,7 @@ function optionsOf(descriptor: ChatProviderDescriptor): ChatCompletionsOptions {
   return options;
 }
 const keyOf = (descriptor: ChatProviderDescriptor) =>
-  descriptor.auth.key === "none" ? "" : `synthetic-${descriptor.id}-key-0123`;
+  descriptor.auth.key !== "required" ? "" : `synthetic-${descriptor.id}-key-0123`;
 const modelOf = (descriptor: ChatProviderDescriptor) => descriptor.models[0]?.id ?? "";
 function bodyOf(descriptor: ChatProviderDescriptor): ControlObject {
   return {
@@ -227,7 +227,7 @@ describe.each(CHAT)("$id chat route", (descriptor) => {
     expect(call?.init.method).toBe("POST");
     expect(call?.init.redirect).toBe("manual");
     expect(headersOf(call as Seen).get("authorization")).toBe(
-      descriptor.auth.key === "none" ? null : `Bearer ${keyOf(descriptor)}`,
+      keyOf(descriptor) === "" ? null : `Bearer ${keyOf(descriptor)}`,
     );
     expect(headersOf(call as Seen).get("accept")).toBe(
       descriptor.transport === "json" ? "application/json" : "text/event-stream",
@@ -406,7 +406,7 @@ describe("model listings", () => {
       const models = await listChatProviderModels(descriptor, keyOf(descriptor), fetcher);
       expect(seen[0]?.url).toBe(descriptor.modelsUrl);
       expect(headersOf(seen[0] as Seen).get("authorization")).toBe(
-        descriptor.auth.key === "none" ? null : `Bearer ${keyOf(descriptor)}`,
+        keyOf(descriptor) === "" ? null : `Bearer ${keyOf(descriptor)}`,
       );
       expect(models).toHaveLength(1);
       expect(models[0]).toMatchObject({
@@ -606,33 +606,52 @@ describe("host-specific request quirks", () => {
     }
   });
 
-  it.each(["ollama", "lm-studio", "vllm"])(
-    "%s is loopback-only and sends no credential",
-    async (id) => {
-      const local = byId(id);
-      const { seen, fetcher } = recorder(() => answerFor(local));
-      const result = await requestChatCompletions(requestOf(local), fetcher);
-      expect(result.status).toBe("completed");
-      expect(headersOf(seen[0] as Seen).has("authorization")).toBe(false);
-      expect(seen[0]?.init.credentials).toBe("omit");
-      expect(new URL(seen[0]?.url ?? "").hostname).toBe("127.0.0.1");
-      await expect(
-        requestChatCompletions(
-          requestOf(local, { selection: { accountId: "a", apiKey: "secret-key", model: "m" } }),
-          fetcher,
-        ),
-      ).rejects.toThrow(/must not use an API key/u);
-      await expect(
-        requestChatCompletions(
-          requestOf(local, {
-            local: {
-              endpoint: "http://example.com:11434/v1/chat/completions",
-              capabilities: "functions",
-            },
-          }),
-          fetcher,
-        ),
-      ).rejects.toThrow(/loopback/u);
-    },
-  );
+  it("vllm sends a bearer key only when one is set, and still omits browser credentials", async () => {
+    const vllm = byId("vllm");
+    const { seen, fetcher } = recorder(() => answerFor(vllm));
+    await requestChatCompletions(
+      requestOf(vllm, { selection: { accountId: "a", apiKey: "vllm-secret-key", model: "m" } }),
+      fetcher,
+    );
+    expect(headersOf(seen[0] as Seen).get("authorization")).toBe("Bearer vllm-secret-key");
+    expect(seen[0]?.init.credentials).toBe("omit");
+    await requestChatCompletions(requestOf(vllm), fetcher);
+    expect(headersOf(seen[1] as Seen).has("authorization")).toBe(false);
+  });
+
+  it.each(["ollama", "lm-studio", "vllm"])("%s asks for the final usage chunk", async (id) => {
+    const local = byId(id);
+    const { seen, fetcher } = recorder(() => answerFor(local));
+    await requestChatCompletions(requestOf(local), fetcher);
+    expect(JSON.parse(seen[0]?.init.body as string)["stream_options"]).toEqual({
+      include_usage: true,
+    });
+  });
+
+  it.each(["ollama", "lm-studio"])("%s is loopback-only and sends no credential", async (id) => {
+    const local = byId(id);
+    const { seen, fetcher } = recorder(() => answerFor(local));
+    const result = await requestChatCompletions(requestOf(local), fetcher);
+    expect(result.status).toBe("completed");
+    expect(headersOf(seen[0] as Seen).has("authorization")).toBe(false);
+    expect(seen[0]?.init.credentials).toBe("omit");
+    expect(new URL(seen[0]?.url ?? "").hostname).toBe("127.0.0.1");
+    await expect(
+      requestChatCompletions(
+        requestOf(local, { selection: { accountId: "a", apiKey: "secret-key", model: "m" } }),
+        fetcher,
+      ),
+    ).rejects.toThrow(/must not use an API key/u);
+    await expect(
+      requestChatCompletions(
+        requestOf(local, {
+          local: {
+            endpoint: "http://example.com:11434/v1/chat/completions",
+            capabilities: "functions",
+          },
+        }),
+        fetcher,
+      ),
+    ).rejects.toThrow(/loopback/u);
+  });
 });

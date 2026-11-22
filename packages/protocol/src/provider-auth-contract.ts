@@ -18,9 +18,25 @@ export interface ProviderAccountStatus {
   model: string;
   billing: "subscription" | "API billing";
 }
+/** One host a login picker can offer; additive to `providers`, never carries a secret. */
+export interface ProviderCatalogueEntry {
+  id: string;
+  label: string;
+  /** `keyless` needs no key, `optional-key` accepts one (a keyed local server). */
+  auth: "api-key" | "keyless" | "optional-key";
+  /** Environment variables an account can take its key from, in order. */
+  envKeys: string[];
+  /** `offline-tested`: checked against fixtures only; `live-verified`: confirmed against the host. */
+  status: "offline-tested" | "live-verified";
+  quirks: string[];
+  routable: boolean;
+  /** Present when `routable` is false: why an account cannot be created yet. */
+  refusal?: string;
+}
 export interface ProviderAuthResult {
   accounts: ProviderAccountStatus[];
   providers: readonly string[];
+  catalogue?: ProviderCatalogueEntry[];
   challenge?: { loginId: string; url: string; callbackListening: boolean };
   /** Where secrets live; `warning` is present exactly when no OS secret store protects them. */
   storage?: { kind: "macos-keychain" | "libsecret" | "file"; warning?: string };
@@ -87,6 +103,23 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
     )
   )
     throw new Error("Invalid account status");
+  if (
+    result.catalogue !== undefined &&
+    (!Array.isArray(result.catalogue) ||
+      result.catalogue.length > 256 ||
+      result.catalogue.some(
+        (entry) =>
+          !entry ||
+          typeof entry.id !== "string" ||
+          typeof entry.label !== "string" ||
+          !["api-key", "keyless", "optional-key"].includes(entry.auth) ||
+          !["offline-tested", "live-verified"].includes(entry.status) ||
+          typeof entry.routable !== "boolean" ||
+          !Array.isArray(entry.envKeys) ||
+          !Array.isArray(entry.quirks),
+      ))
+  )
+    throw new Error("Invalid provider catalogue");
   if (
     result.storage !== undefined &&
     (!["macos-keychain", "libsecret", "file"].includes(result.storage.kind) ||

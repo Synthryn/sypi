@@ -234,6 +234,7 @@ function protocolError(reason: string): never {
 function pinSelection(
   selection: ChatCompletionsSelection,
   service: ChatCompletionsService,
+  keyedLocal: boolean,
 ): PinnedSelection {
   if (
     selection === null ||
@@ -256,9 +257,15 @@ function pinSelection(
   };
   const rawApiKey = selected("apiKey");
   const apiKey = service === "local" && rawApiKey === "" ? "" : text(rawApiKey, "API key", 8192);
-  if (service === "local" ? apiKey !== "" : !/^[\x21-\x7e]+$/u.test(apiKey)) {
+  if (
+    service === "local" && !keyedLocal
+      ? apiKey !== ""
+      : apiKey === ""
+        ? service !== "local"
+        : !/^[\x21-\x7e]+$/u.test(apiKey)
+  ) {
     throw new TypeError(
-      service === "local"
+      service === "local" && !keyedLocal
         ? "local Chat Completions must not use an API key"
         : "API key must be an ASCII bearer token",
     );
@@ -1365,7 +1372,11 @@ export async function requestChatCompletions(
     ...(request.novita === undefined ? {} : { novita: request.novita }),
     ...(request.moonshot === undefined ? {} : { moonshot: request.moonshot }),
   });
-  const selection = pinSelection(request.selection, options.service);
+  const selection = pinSelection(
+    request.selection,
+    options.service,
+    options.service === "local" && options.local.keyed === true,
+  );
   validateChatCompletionsOptionsForModel(selection.model, options);
   const body = requestBody(request.body, selection, options);
   const signal = request.signal;
@@ -1435,7 +1446,9 @@ export async function requestChatCompletions(
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
-        ...(options.service === "local" ? {} : { authorization: `Bearer ${selection.apiKey}` }),
+        ...(options.service === "local" && selection.apiKey === ""
+          ? {}
+          : { authorization: `Bearer ${selection.apiKey}` }),
         accept:
           options.service === "moonshot"
             ? options.moonshot.responseMode === "json"

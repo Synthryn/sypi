@@ -10,7 +10,7 @@ export const ollamaProvider = defineChatProvider({
   modelsUrl: "http://127.0.0.1:11434/v1/models",
   options: {
     service: "local",
-    local: { endpoint: ENDPOINT, capabilities: "functions", responseMode: "sse" },
+    local: { endpoint: ENDPOINT, capabilities: "functions", responseMode: "sse", usage: true },
   },
   auth: { envKeys: [], key: "none" },
   models: [
@@ -21,7 +21,7 @@ export const ollamaProvider = defineChatProvider({
   ],
   quirks: [
     "loopback only (explicit port and path); requests carry no Authorization header and omit credentials",
-    "no stream_options are sent, so streamed answers may not report usage",
+    "the final usage chunk is requested with stream_options",
     "installed models come from the listing; the built-in id is only a starting point",
   ],
 });

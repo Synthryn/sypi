@@ -26,7 +26,7 @@ import { RuntimeChildWork } from "../sessions/child-work.ts";
 import { ProviderPermits } from "../sessions/provider-permits.ts";
 import { resolveChildWork } from "../profiles/child-work.ts";
 import { openQuitSettings } from "./quit-settings.ts";
-import { ProviderAccounts, API_KEY_PROVIDERS } from "./provider-accounts.ts";
+import { ProviderAccounts, API_KEY_PROVIDERS, chatProviderCatalogue } from "./provider-accounts.ts";
 import { parseProviderAuthRequest } from "../../../protocol/src/provider-auth-contract.ts";
 import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
 import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
@@ -665,7 +665,10 @@ function captureProvider(
     ...(metaOptions === undefined ? {} : { metaOptions }),
     ...(azureResourceHost === undefined ? {} : { azureResourceHost }),
   });
-  const anonymousLocal = provider.kind === "chat-completions" && provider.service === "local";
+  const anonymousLocal =
+    provider.kind === "chat-completions" &&
+    provider.service === "local" &&
+    provider.local?.keyed !== true;
   const base = {
     label: provider.label,
     credentialReference: provider.credentialReference,
@@ -774,9 +777,10 @@ function captureProvider(
       },
       selection.model,
     );
-    if (settings.service === "local" ? selection.apiKey !== "" : selection.apiKey === "") {
+    const keyless = settings.service === "local" && settings.local.keyed !== true;
+    if (keyless ? selection.apiKey !== "" : selection.apiKey === "") {
       throw new TypeError(
-        settings.service === "local"
+        keyless
           ? "local Chat Completions must not use an API key"
           : "only local Chat Completions may omit an API key",
       );
@@ -6721,6 +6725,7 @@ export async function startPrivateRuntimeApplication(
             return response(call, {
               accounts: accounts.auth.accounts(),
               providers: API_KEY_PROVIDERS,
+              catalogue: chatProviderCatalogue(),
               storage: {
                 kind: accounts.auth.store.protection.storage,
                 ...(accounts.auth.store.protection.warning === undefined

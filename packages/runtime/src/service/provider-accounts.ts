@@ -16,6 +16,16 @@ import { openrouterKeyRequest, parseOpenRouterKey } from "../providers/openroute
 import { openrouterModelsRequest, parseOpenRouterModels } from "../providers/openrouter/models.ts";
 import { openrouterOptionsJson } from "../providers/openrouter/routing.ts";
 import { createHash, randomUUID } from "node:crypto";
+import type {
+  ChatCompletionsOptions,
+  ChatCompletionsService,
+} from "../providers/_dialects/chat-completions-request.ts";
+import type { ProviderCatalogueEntry } from "../../../protocol/src/provider-auth-contract.ts";
+import {
+  listChatProviderModels,
+  type ChatProviderDescriptor,
+} from "../providers/_shared/chat-provider.ts";
+import { CHAT_PROVIDERS, chatProvider } from "../providers/registry.ts";
 import { registerTransportSecrets } from "../providers/_shared/safe-progress.ts";
 import {
   anthropicSubscription,
@@ -42,7 +52,8 @@ import {
   secretValues,
 } from "../providers/_shared/credentials.ts";
 
-export const API_KEY_PROVIDERS = [
+/** Providers with their own native family or a hand-written Chat Completions service. */
+const NATIVE_API_KEY_PROVIDERS = [
   "responses",
   "messages",
   "generate-content",
@@ -51,23 +62,63 @@ export const API_KEY_PROVIDERS = [
   "azure-responses",
   "bedrock-converse",
   "openai",
-  "siliconflow-cn",
-  "mistral",
-  "nvidia",
   "deepinfra",
-  "together",
-  "deepseek",
-  "cerebras",
-  "groq",
-  "fireworks",
   "openrouter",
-  "venice",
-  "coreweave",
-  "novita",
-  "moonshot",
   "gmi-cloud",
   "stepfun",
 ] as const;
+/** Chat Completions hosts of the registry that can be routed today. */
+const routable = (provider: ChatProviderDescriptor): boolean =>
+  provider.wire === "chat-completions";
+/** Every provider id an API-key (or keyless local) account can be created for. */
+export const API_KEY_PROVIDERS: readonly string[] = [
+  ...NATIVE_API_KEY_PROVIDERS,
+  ...CHAT_PROVIDERS.filter(routable).map((provider) => provider.id),
+];
+const NATIVE_KINDS: readonly string[] = NATIVE_API_KEY_PROVIDERS.slice(0, 7);
+
+/** The dialect service an account of this provider must select. */
+function expectedService(provider: string): string {
+  return chatProvider(provider)?.options?.service ?? provider;
+}
+
+/** A keyless account sends no credential; its stored secret is an unused placeholder. */
+function isKeyless(binding: CredentialBinding): boolean {
+  const descriptor = chatProvider(binding.provider);
+  if (descriptor === undefined || descriptor.auth.key === "required") return false;
+  if (descriptor.auth.key === "none") return true;
+  try {
+    const parsed = JSON.parse(binding.optionsJson ?? "{}") as {
+      "chat-completions"?: { local?: { keyed?: unknown } };
+    };
+    return parsed["chat-completions"]?.local?.keyed !== true;
+  } catch {
+    return true;
+  }
+}
+
+/** What a client needs to draw a login picker; nothing here is a secret. */
+export function chatProviderCatalogue(): ProviderCatalogueEntry[] {
+  return CHAT_PROVIDERS.map((provider) => ({
+    id: provider.id,
+    label: provider.label,
+    auth:
+      provider.auth.key === "required"
+        ? "api-key"
+        : provider.auth.key === "optional"
+          ? "optional-key"
+          : "keyless",
+    envKeys: [...provider.auth.envKeys],
+    status: provider.status,
+    quirks: [...provider.quirks],
+    routable: routable(provider),
+    ...(routable(provider)
+      ? {}
+      : {
+          refusal: `${provider.label} is served over the Responses wire, which is not routable yet`,
+        }),
+  }));
+}
 export interface AccountInput {
   provider: string;
   accountId: string;
@@ -78,6 +129,7 @@ export class ProviderAccounts {
   readonly auth: ProviderAuth;
   readonly cloud: CloudCredentials;
   private readonly fetcher: typeof fetch;
+  private readonly env: NodeJS.ProcessEnv;
   private readonly limitListeners = new Set<(event: ProviderLimitsEvent) => void>();
   private readonly latestLimits = new Map<string, string>();
   constructor(
@@ -85,14 +137,22 @@ export class ProviderAccounts {
     workspaceDirectory: string,
     fetcher: typeof fetch = fetch,
     cloud: CloudCredentials = new CloudCredentials({ fetcher }),
+    env: NodeJS.ProcessEnv = process.env,
   ) {
+    this.env = env;
     this.fetcher = fetcher;
     this.cloud = cloud;
     this.auth = new ProviderAuth(new CredentialStore(stateDirectory, workspaceDirectory), fetcher);
   }
-  binding(input: AccountInput): CredentialBinding {
+  /** `keyed`: whether the account will hold a key (only an optional-key local server cares). */
+  binding(input: AccountInput, keyed = true): CredentialBinding {
     const subscription = input.provider === "anthropic" || input.provider === "openai-codex";
-    if (!subscription && !API_KEY_PROVIDERS.some((provider) => provider === input.provider))
+    const descriptor = chatProvider(input.provider);
+    if (descriptor !== undefined && !routable(descriptor))
+      throw new Error(
+        `${descriptor.label} is served over the Responses wire, which is not routable yet`,
+      );
+    if (!subscription && !API_KEY_PROVIDERS.includes(input.provider))
       throw new Error("Unsupported provider");
     if (
       ![input.accountId, input.model].every(
@@ -107,7 +167,7 @@ export class ProviderAccounts {
         ? "messages"
         : input.provider === "openai-codex"
           ? "responses"
-          : API_KEY_PROVIDERS.slice(0, 7).some((provider) => provider === input.provider)
+          : NATIVE_KINDS.includes(input.provider)
             ? input.provider
             : "chat-completions";
     let optionsJson = input.optionsJson || undefined;
@@ -120,8 +180,21 @@ export class ProviderAccounts {
     }
     if (!optionsJson && (kind === "messages" || kind === "generate-content"))
       optionsJson = JSON.stringify({ [kind]: { maxOutputTokens: 4096 } });
-    if (!optionsJson && kind === "chat-completions")
-      optionsJson = JSON.stringify({ "chat-completions": { service: input.provider } });
+    if (!optionsJson && kind === "chat-completions") {
+      if (descriptor !== undefined && descriptor.options === null)
+        throw new Error(
+          `${descriptor.label} needs account settings: ${descriptor.requires.join(", ")}`,
+        );
+      const defaults: ChatCompletionsOptions = descriptor?.options ?? {
+        service: input.provider as ChatCompletionsService,
+      };
+      optionsJson = JSON.stringify({
+        "chat-completions":
+          keyed || defaults.local === undefined
+            ? defaults
+            : { ...defaults, local: { ...defaults.local, keyed: false } },
+      });
+    }
     const binding = {
       provider: input.provider,
       accountId: input.accountId,
@@ -137,10 +210,26 @@ export class ProviderAccounts {
     });
     return binding;
   }
-  /** Save a pasted API key, or a cloud credential JSON for the Bedrock/Vertex/Azure kinds. */
+  /**
+   * Save a pasted API key, or a cloud credential JSON for the Bedrock/Vertex/Azure kinds. An empty
+   * text takes the provider's environment variable, or makes a keyless local account.
+   */
   saveCredential(input: AccountInput, text: string): CredentialRecord {
-    const binding = this.binding(input);
-    const secret = parseCloudCredential(binding.kind, text) ?? { type: "api-key", apiKey: text };
+    const descriptor = chatProvider(input.provider);
+    const key =
+      text === "" && descriptor !== undefined
+        ? (descriptor.auth.envKeys.map((name) => this.env[name]).find((value) => value) ?? "")
+        : text;
+    const binding = this.binding(input, key !== "");
+    if (descriptor !== undefined && isKeyless(binding) !== (key === ""))
+      throw new Error(
+        key === ""
+          ? `${descriptor.label} needs an API key: paste one or set ${descriptor.auth.envKeys.join(" or ")}`
+          : `${descriptor.label} does not take an API key`,
+      );
+    const secret = isKeyless(binding)
+      ? { type: "api-key" as const, apiKey: randomUUID() }
+      : (parseCloudCredential(binding.kind, key) ?? { type: "api-key" as const, apiKey: key });
     assertCloudBinding(binding, secret, splitCloudOptions(binding.optionsJson).vertex);
     return this.auth.store.save(binding, secret);
   }
@@ -248,6 +337,18 @@ export class ProviderAccounts {
         (await this.probe(id, signal, (_, key) => openrouterModelsRequest(key))).json,
         parseOpenRouterModels,
       );
+    const descriptor = chatProvider(provider);
+    if (descriptor !== undefined) {
+      const record = await this.auth.credential(id);
+      return [
+        ...(await listChatProviderModels(
+          descriptor,
+          isKeyless(record.binding) ? "" : (bearerToken(record.secret) ?? ""),
+          this.fetcher,
+          signal,
+        )),
+      ];
+    }
     throw new Error("Model listing is not available for this provider");
   }
   providers(): PrivateRuntimeProvider[] {
@@ -285,8 +386,7 @@ export class ProviderAccounts {
       accountModelReference(record),
       "--provider-label",
       `${binding.provider} · ${record.secret.type === "oauth" ? "subscription" : "API billing"}`,
-      "--provider-key-env",
-      "SYPI_ACCOUNT_KEY",
+      ...(isKeyless(binding) ? [] : ["--provider-key-env", "SYPI_ACCOUNT_KEY"]),
     ];
     const { providerOptionsJson } = splitCloudOptions(binding.optionsJson);
     if (providerOptionsJson !== undefined) args.push("--provider-options", providerOptionsJson);
@@ -410,7 +510,10 @@ export class ProviderAccounts {
       transport,
     ).provider;
     if (!provider) throw new Error("Provider binding unavailable");
-    if (provider.kind === "chat-completions" && (provider.service ?? "openai") !== binding.provider)
+    if (
+      provider.kind === "chat-completions" &&
+      (provider.service ?? "openai") !== expectedService(binding.provider)
+    )
       throw new Error("Provider service conflicts with account provider");
     return { ...provider, subscriptionUsage: () => subscriptionUsage };
   }

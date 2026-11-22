@@ -31,8 +31,8 @@ export interface ChatProviderDescriptor {
   readonly auth: {
     /** Environment variables tried in order. */
     readonly envKeys: readonly string[];
-    /** `none`: the route never sends a credential (loopback servers). */
-    readonly key: "required" | "none";
+    /** `none`: the route never sends a credential; `optional`: a loopback server that may be keyed. */
+    readonly key: "required" | "none" | "optional";
   };
   /** Built-in defaults, used when no live listing is available. */
   readonly models: readonly ProviderModelInfo[];
@@ -77,7 +77,9 @@ export function modelsRequest(
     url: descriptor.modelsUrl,
     headers: {
       accept: "application/json",
-      ...(descriptor.auth.key === "none" ? {} : { authorization: `Bearer ${apiKey}` }),
+      ...(descriptor.auth.key === "none" || apiKey === ""
+        ? {}
+        : { authorization: `Bearer ${apiKey}` }),
       ...extraHeaders,
     },
   };

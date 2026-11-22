@@ -134,6 +134,10 @@ export interface LocalChatCompletionsSettings {
   readonly endpoint: string;
   readonly capabilities: "functions" | "none";
   readonly responseMode?: "json" | "sse";
+  /** The server may require a bearer key (for example vLLM with --api-key); an empty key sends none. */
+  readonly keyed?: boolean;
+  /** Ask for the final usage chunk of a streamed answer; only for servers that support it. */
+  readonly usage?: boolean;
 }
 
 export type CapturedChatCompletionsOptions =
@@ -143,6 +147,8 @@ export type CapturedChatCompletionsOptions =
         readonly endpoint: string;
         readonly capabilities: "functions" | "none";
         readonly responseMode: "json" | "sse";
+        readonly keyed?: true;
+        readonly usage?: true;
       };
     }
   | { readonly service: "stepfun" }
@@ -615,7 +621,12 @@ export function captureChatCompletionsOptions(
     const localKeys = Reflect.ownKeys(rawLocal);
     if (
       localKeys.some(
-        (key) => key !== "endpoint" && key !== "capabilities" && key !== "responseMode",
+        (key) =>
+          key !== "endpoint" &&
+          key !== "capabilities" &&
+          key !== "responseMode" &&
+          key !== "keyed" &&
+          key !== "usage",
       ) ||
       !["endpoint", "capabilities"].every((key) => localKeys.includes(key))
     ) {
@@ -638,9 +649,18 @@ export function captureChatCompletionsOptions(
     if (responseMode !== "json" && responseMode !== "sse") {
       throw new TypeError("local Chat Completions responseMode must be json or sse");
     }
+    for (const flag of ["keyed", "usage"] as const)
+      if (localKeys.includes(flag) && typeof values.get(flag) !== "boolean")
+        throw new TypeError(`local Chat Completions ${flag} must be a boolean`);
     return Object.freeze({
       service,
-      local: Object.freeze({ endpoint, capabilities, responseMode }),
+      local: Object.freeze({
+        endpoint,
+        capabilities,
+        responseMode,
+        ...(values.get("keyed") === true ? { keyed: true as const } : {}),
+        ...(values.get("usage") === true ? { usage: true as const } : {}),
+      }),
     });
   }
   if (service === "moonshot") {
@@ -1396,6 +1416,11 @@ export function serializeChatCompletionsRequestBody(
                     options.service === "novita"
                   ? {}
                   : { stream_options: { include_usage: true } }),
+    ...(options.service === "local" &&
+    options.local.usage === true &&
+    options.local.responseMode === "sse"
+      ? { stream_options: { include_usage: true } }
+      : {}),
     ...(options.service === "deepseek"
       ? {
           thinking: { type: options.thinking.enabled ? "enabled" : "disabled" },
