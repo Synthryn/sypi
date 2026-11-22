@@ -125,7 +125,7 @@ export const BASE_DESIGN = {
     gem: "\u25C6",
     session: "\u25CB",
     user: "\u203A",
-    assistant: "\u2726",
+    assistant: "\u25C7",
     tool: "\u25B8",
     success: "\u2713",
     warning: "\u25B2",
