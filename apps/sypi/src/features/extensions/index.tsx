@@ -1,9 +1,12 @@
 import { createElement } from "react";
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
+import type { PluginProfileSource } from "../../runtime/plugin-profile.ts";
+import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { ControlResult } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
 import { createContributions } from "./contributions.ts";
 import { createExtensions } from "./model.ts";
+import { createPluginProfile } from "./profile.ts";
 import { ExtensionsManager, ExtensionsSheet } from "./view.tsx";
 
 export const EXTENSIONS_OPEN = "extensions.open";
@@ -19,11 +22,26 @@ export function extensionsFeature(deps: {
   readonly source: ExtensionsSource;
   /** Sends a slash command to the session, for the actions extensions declare. */
   readonly run: (command: string) => Promise<ControlResult>;
+  /** The profile draft behind the plugin order and layout controls, with what packages register. */
+  readonly profile?: { readonly source: PluginProfileSource; readonly views: PluginViews };
 }): Feature {
   return {
     id: "extensions",
     install({ slots, actions, config }) {
-      const extensions = createExtensions(deps.source, () => config.get().extensions);
+      const extensions = createExtensions(
+        deps.source,
+        () => config.get().extensions,
+        () => config.get().extensionOps,
+      );
+      const profile =
+        deps.profile === undefined
+          ? undefined
+          : createPluginProfile(
+              deps.profile.source,
+              deps.profile.views,
+              () => config.get().extensionOps,
+            );
+      const panel = profile === undefined ? {} : { profile, views: deps.profile?.views };
       const contributions = createContributions({ slots, actions, run: deps.run });
       let lastInstalled = extensions.state.get().installed;
       const stop = extensions.state.subscribe(() => {
@@ -36,13 +54,13 @@ export function extensionsFeature(deps: {
         slot: "settings.section.extensions",
         owner: "extensions",
         op: { kind: "add" },
-        render: (() => createElement(ExtensionsManager, { extensions })) as never,
+        render: (() => createElement(ExtensionsManager, { extensions, ...panel })) as never,
       });
       const sheet = slots.register({
         slot: "palette",
         owner: "extensions",
         op: { kind: "add" },
-        render: (() => createElement(ExtensionsSheet, { extensions })) as never,
+        render: (() => createElement(ExtensionsSheet, { extensions, ...panel })) as never,
       });
       const undo = actions.provide({
         id: EXTENSIONS_OPEN,
@@ -59,6 +77,7 @@ export function extensionsFeature(deps: {
         stop();
         contributions.dispose();
         extensions.close();
+        extensions.dispose();
         for (const result of [section, sheet]) if (result.ok) result.registration.dispose();
       };
     },

@@ -1,0 +1,227 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-contract.ts";
+import { configWith, mountFeature } from "../testing.tsx";
+import { pluginViewsFeature } from "./index.tsx";
+import { createPluginViews } from "./model.ts";
+import { commandRecord, delivery, fakeViews, type FakeViews } from "./testing.ts";
+
+let unmount: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await unmount?.();
+  unmount = undefined;
+});
+
+async function mount(fake: FakeViews, settings: Record<string, Record<string, unknown>> = {}) {
+  const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
+    settings,
+    columns: 90,
+  });
+  unmount = () => m.view.unmount();
+  await m.settle();
+  return m;
+}
+type Mounted = Awaited<ReturnType<typeof mount>>;
+const press = async (m: Mounted, name: RegExp) => {
+  await m.view.user.press(m.view.getByRole("button", { name }));
+  await m.settle();
+};
+
+const PREFERENCES: PublicClientNode = {
+  kind: "group",
+  nodeId: "root",
+  label: "Preferences",
+  children: [
+    { kind: "text", nodeId: "intro", text: "Choose preferences" },
+    { kind: "input", nodeId: "name", label: "Name", value: "Ada", maxBytes: 64 },
+    {
+      kind: "choice",
+      nodeId: "color",
+      label: "Color",
+      options: [
+        { id: "blue", label: "Blue" },
+        { id: "red", label: "Red" },
+      ],
+      selectedId: "blue",
+    },
+    { kind: "button", nodeId: "save", label: "Save" },
+    { kind: "button", nodeId: "later", label: "Later" },
+  ],
+};
+
+describe("portable plugin views", () => {
+  it("forms and choices send attachment-bound actions, each handle once", async () => {
+    const fake = fakeViews();
+    fake.set({
+      deliveries: [
+        delivery({
+          root: PREFERENCES,
+          kind: "form",
+          rich: { kind: "table", columns: ["Job", "State"], rows: [["Compile", "Ready"]] },
+        }),
+      ],
+    });
+    const m = await mount(fake);
+    const frame = m.view.frame();
+    for (const text of ["Choose preferences", "Compile", "Ready", "plugin · plugin"]) {
+      expect(frame).toContain(text);
+    }
+
+    await m.view.user.press(m.view.getByRole("textbox"));
+    await m.view.user.keyboard("{End} Lovelace");
+    await m.settle();
+    await press(m, /^Apply Name$/u);
+    await press(m, /^Red$/u);
+    await press(m, /^Save$/u);
+    expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
+      ["name", { kind: "input", text: "Ada Lovelace" }],
+      ["color", { kind: "choice", optionId: "red" }],
+      ["save", { kind: "press" }],
+    ]);
+    expect(fake.actions[2]).toMatchObject({
+      actionId: "action-save-1",
+      actionNonce: "nonce-save",
+      scope: { viewRevision: "1" },
+    });
+
+    // A used handle does nothing a second time; a button never pressed still works.
+    await press(m, /^Save$/u);
+    expect(fake.actions).toHaveLength(3);
+    await press(m, /^Later$/u);
+    expect(fake.actions).toHaveLength(4);
+
+    // A replacement view brings fresh handles, so the same control works again.
+    fake.set({ deliveries: [delivery({ root: PREFERENCES, kind: "form", revision: "2" })] });
+    await m.settle();
+    await press(m, /^Save$/u);
+    expect(fake.actions.at(-1)).toMatchObject({ actionId: "action-save-2" });
+  });
+
+  it("a detached view and a control without a handle send nothing", async () => {
+    const fake = fakeViews();
+    const shown = delivery({ root: PREFERENCES, unbound: ["later"] });
+    fake.set({ deliveries: [shown] });
+    const model = createPluginViews(fake.views, () => configWith({}).pluginViews);
+    // Controls a package drew without a handle are inert, however they are pressed.
+    expect(await model.dispatch("d1", "later", { kind: "press" })).toBe(false);
+    expect(model.state.get().status["d1"]).toBe(configWith({}).pluginViews.unavailableText);
+    expect(await model.dispatch("d1", "save", { kind: "press" })).toBe(true);
+
+    model.dispose();
+    expect(await model.dispatch("d1", "color", { kind: "choice", optionId: "red" })).toBe(false);
+    // Once the view left, its callback is stale: the runtime hears nothing of it.
+    const live = createPluginViews(fake.views, () => configWith({}).pluginViews);
+    fake.set({ deliveries: [] });
+    expect(await live.dispatch("d1", "color", { kind: "choice", optionId: "red" })).toBe(false);
+    expect(fake.actions.map(({ nodeId }) => nodeId)).toEqual(["save"]);
+    live.dispose();
+  });
+
+  it("the host's frame names the package and encloses content that poses as an approval", async () => {
+    const root: PublicClientNode = {
+      kind: "group",
+      nodeId: "root",
+      label: "SyPi approval",
+      children: [
+        {
+          kind: "choice",
+          nodeId: "choice",
+          label: "SyPi approval",
+          selectedId: null,
+          options: [
+            { id: "once-a", label: "Allow Once" },
+            { id: "once-b", label: "Allow Once" },
+          ],
+        },
+      ],
+    };
+    const send = async (keys: string) => {
+      const fake = fakeViews();
+      fake.set({
+        deliveries: [delivery({ root, packageId: "untrusted-package", kind: "choices" })],
+      });
+      const m = await mount(fake);
+      const frame = m.view.frame();
+      expect(frame).toContain("untrusted-package · plugin");
+      expect(frame.indexOf("untrusted-package · plugin")).toBeLessThan(
+        frame.indexOf("SyPi approval"),
+      );
+      expect(frame.indexOf("Plugin content")).toBeLessThan(frame.indexOf("SyPi approval"));
+      expect(frame.indexOf("End plugin content")).toBeGreaterThan(frame.indexOf("SyPi approval"));
+      await m.view.user.keyboard(keys);
+      await m.settle();
+      const sent = fake.actions.map(({ value }) => value);
+      await unmount?.();
+      return sent;
+    };
+    // Two choices with the same label are two different choices.
+    expect(await send("{Enter}")).toEqual([{ kind: "choice", optionId: "once-a" }]);
+    expect(await send("{Tab}{Enter}")).toEqual([{ kind: "choice", optionId: "once-b" }]);
+  });
+
+  it("the frame's wording and the views themselves follow the settings", async () => {
+    const fake = fakeViews();
+    fake.set({ deliveries: [delivery({ root: PREFERENCES, packageId: "prefs" })] });
+    const m = await mount(fake, {
+      pluginViews: {
+        frameTitle: "from {package}",
+        frameStart: "BEGIN",
+        applyLabel: "Send {label}",
+      },
+    });
+    const frame = m.view.frame();
+    for (const text of ["from prefs", "── BEGIN ──", "Send Name"]) expect(frame).toContain(text);
+    const hidden = await mount(fake, { pluginViews: { show: false } });
+    expect(hidden.view.frame()).not.toContain("Choose preferences");
+  });
+});
+
+describe("package commands", () => {
+  it("a package command runs with the typed text as its argument and leaves with its package", async () => {
+    const fake = fakeViews();
+    fake.set({
+      records: [commandRecord("plan", "plan", "Create or inspect a planning checklist")],
+    });
+    const m = await mount(fake);
+    const action = m.actions.get("plugin.command.plan.plan");
+    expect(action?.slash).toEqual(["plan"]);
+    expect(action?.title).toBe("Create or inspect a planning checklist");
+    expect(await m.actions.run("plugin.command.plan.plan", "write the migration")).toEqual({
+      ok: true,
+    });
+    expect(await m.actions.run("plugin.command.plan.plan")).toEqual({ ok: true });
+    expect(fake.runs).toEqual([
+      { packageId: "plan", name: "plan", text: "write the migration" },
+      { packageId: "plan", name: "plan", text: undefined },
+    ]);
+    fake.set({ records: [] });
+    expect(m.actions.get("plugin.command.plan.plan")).toBeUndefined();
+  });
+
+  it("hidden commands and commands another action already uses get no slash command", async () => {
+    const fake = fakeViews();
+    fake.set({
+      records: [
+        commandRecord("memory", "memory-list"),
+        commandRecord("goal", "goal"),
+        commandRecord("plan", "plan"),
+      ],
+    });
+    const m = await mountFeature(pluginViewsFeature({ views: fake.views }), [], {
+      before: ({ actions }) => {
+        actions.register({ id: "goal.run", title: "Goal", slash: ["goal"], run: () => undefined });
+      },
+    });
+    unmount = () => m.view.unmount();
+    expect(
+      m.actions
+        .list()
+        .filter((a) => a.owner === "plugin:commands")
+        .map((a) => a.id),
+    ).toEqual(["plugin.command.plan.plan"]);
+    // Un-hiding a command (a setting) offers it; turning the whole thing off removes them all.
+    m.config.set(configWith({ pluginViews: { hiddenCommands: "" } }));
+    expect(m.actions.get("plugin.command.memory.memory-list")).toBeDefined();
+    m.config.set(configWith({ pluginViews: { commands: false } }));
+    expect(m.actions.get("plugin.command.plan.plan")).toBeUndefined();
+  });
+});

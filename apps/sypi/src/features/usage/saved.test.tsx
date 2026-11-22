@@ -96,6 +96,19 @@ describe("saved request list", () => {
     await m.settle();
     expect(saved.receiptCalls).toEqual(["sub-2", "sub-1"]);
   });
+
+  it("keeps reading keys after a pointer press", async () => {
+    const saved = new FakeSaved();
+    saved.receipts = { "sub-1": () => Promise.resolve(receipt([call("effect-one")])) };
+    const m = await mountSaved(saved);
+    await m.open();
+    await m.keys("r");
+    await m.view.user.press(m.view.getByText(/sub-1/u));
+    await m.settle();
+    expect(m.frame()).toContain("effect-one");
+    await m.keys("{Escape}");
+    expect(m.frame()).not.toContain("effect-one");
+  });
 });
 
 describe("saved request receipts", () => {

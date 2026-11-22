@@ -19,6 +19,7 @@ export const FIXED_SLOTS = [
   "search",
   "stop",
   "session.dock",
+  "plugin.views",
   "restore-default-layout",
 ] as const;
 

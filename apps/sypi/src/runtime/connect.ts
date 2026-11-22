@@ -26,7 +26,7 @@ import { portableContributionMode } from "../../../../packages/protocol/src/plug
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import { openPluginSurface } from "./plugins.ts";
 import { unavailableMemory } from "./memory.ts";
-import { peerMcp } from "./mcp-peer.ts";
+import { pluginPeers } from "./session-peers.ts";
 import { peerExtensions, type ExtensionsOptions } from "./extensions-peer.ts";
 import { unavailableExtensions } from "./extensions.ts";
 import { peerSkills } from "./skill-settings.ts";
@@ -353,7 +353,7 @@ export async function connectRuntime(
       queue,
       exit: peerQuit(createExitPeer(connection)),
       memory: plugins?.memory ?? unavailableMemory(),
-      mcp: peerMcp(peer, () => session.snapshot?.profile.id),
+      ...pluginPeers(peer, () => session.snapshot?.profile.id, plugins?.views),
       extensions:
         plugins === undefined || extensions === undefined
           ? unavailableExtensions()

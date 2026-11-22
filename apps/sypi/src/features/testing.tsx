@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { ThemeProvider } from "sytui";
 import { render } from "sytui/testing";
-import { createActionRegistry } from "../actions/registry.ts";
+import { createActionRegistry, type ActionRegistry } from "../actions/registry.ts";
 import type { SypiConfig } from "../config/schema.ts";
 import { createSlotRegistry, type SlotRegistry } from "../slots/registry.ts";
 import { Slot, SlotsProvider } from "../slots/slot.tsx";
@@ -32,7 +32,10 @@ export async function mountFeature(
     /** Use this store (kept in step with real settings by the test) instead of a fresh one. */
     readonly config?: Store<SypiConfig>;
     /** Runs before the feature installs, to declare other surfaces. */
-    readonly before?: (context: { readonly slots: SlotRegistry }) => void;
+    readonly before?: (context: {
+      readonly slots: SlotRegistry;
+      readonly actions: ActionRegistry;
+    }) => void;
   } = {},
 ) {
   const config = options.config ?? createStore<SypiConfig>(testConfig(options.settings));
@@ -43,7 +46,7 @@ export async function mountFeature(
     runtime: { profile: "Default", workspace: "/work/project" },
   });
   const actions = createActionRegistry();
-  options.before?.({ slots });
+  options.before?.({ slots, actions });
   feature.install({ slots, client, app, config, actions });
   const base = catalog.get(config.get().theme.id);
   if (base === undefined) throw new Error("theme missing");

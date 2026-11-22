@@ -1,0 +1,193 @@
+import type {
+  ContributionDelivery,
+  ContributionRecord,
+} from "../../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
+import type { PluginSlotSelection } from "../../../../../packages/protocol/src/plugin-customization-contract.ts";
+import type {
+  PublicClientNode,
+  PublicParams,
+  PublicView,
+  PublicViewBinding,
+} from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { ControlResult } from "../../runtime/control.ts";
+import type { PluginViews, ViewDelivery } from "../../runtime/plugin-views.ts";
+
+type Sent = Omit<PublicParams<"client.view.action">, "attachmentId">;
+
+export interface FakeViews {
+  readonly views: PluginViews;
+  /** Replace what the packages publish; every subscriber is told. */
+  set(next: {
+    records?: readonly ContributionRecord[];
+    deliveries?: readonly ViewDelivery[];
+    layout?: readonly PluginSlotSelection[];
+  }): void;
+  readonly actions: Sent[];
+  readonly runs: { packageId: string; name: string; text: string | undefined }[];
+}
+
+/** Plugin views held in this process: the test decides what is published and sees what is sent. */
+export function fakeViews(): FakeViews {
+  let records: readonly ContributionRecord[] = [];
+  let deliveries: readonly ViewDelivery[] = [];
+  let layout: readonly PluginSlotSelection[] = [];
+  const listeners = new Set<() => void>();
+  const actions: Sent[] = [];
+  const runs: FakeViews["runs"] = [];
+  const ok: Promise<ControlResult> = Promise.resolve({ ok: true });
+  return {
+    actions,
+    runs,
+    set(next) {
+      records = next.records ?? records;
+      deliveries = next.deliveries ?? deliveries;
+      layout = next.layout ?? layout;
+      for (const listener of listeners) listener();
+    },
+    views: {
+      records: () => records,
+      deliveries: () => deliveries,
+      layout: () => layout,
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+      action(request) {
+        actions.push(request);
+        return ok;
+      },
+      run(packageId, name, text) {
+        runs.push({ packageId, name, text });
+        return ok;
+      },
+    },
+  };
+}
+
+const PACKAGE = (id: string) => ({
+  origin: "fixture",
+  id,
+  digest: "digest",
+  version: { major: 1, minor: 0, patch: 0 },
+});
+
+const record = (
+  packageId: string,
+  contributionId: string,
+  descriptor: ContributionRecord["descriptor"],
+  state: ContributionRecord["state"] = "eligible",
+): ContributionRecord => ({
+  key: { origin: "fixture", packageId, contributionId, generation: "generation-1" },
+  package: PACKAGE(packageId),
+  registrationId: `${packageId}-${contributionId}`,
+  revision: "1",
+  state,
+  descriptor,
+});
+
+export const commandRecord = (
+  packageId: string,
+  name: string,
+  description = "",
+): ContributionRecord =>
+  record(packageId, name, {
+    kind: "command",
+    contributionId: name,
+    name,
+    description,
+    placement: { surface: "command-palette", position: 0 },
+    handler: { id: name, inputContract: "json-v1", outputContract: "json-v1" },
+  });
+
+export const componentRecord = (
+  packageId: string,
+  contributionId: string,
+  text: string,
+): ContributionRecord =>
+  record(packageId, contributionId, {
+    kind: "component",
+    contributionId,
+    placement: { slot: "left", position: 0 },
+    requiredInteractions: ["text"],
+    fallback: { kind: "text", text },
+    root: { kind: "text", nodeId: `${contributionId}-text`, text },
+  });
+
+export const layoutRecord = (
+  packageId: string,
+  contributionId: string,
+  components: readonly string[],
+  slot: "left" | "right" = "left",
+  position = 0,
+): ContributionRecord =>
+  record(packageId, contributionId, {
+    kind: "layout",
+    contributionId,
+    placement: { slot, position },
+    style: { direction: "column", gap: 0 },
+    components: [...components],
+    fallback: { kind: "text", text: "Unavailable" },
+  });
+
+/** A form or choice list as a package publishes it, with a live handle for every control. */
+export function delivery(options: {
+  readonly deliveryId?: string;
+  readonly packageId?: string;
+  readonly revision?: string;
+  readonly root: PublicClientNode;
+  readonly kind?: "panel" | "form" | "choices";
+  readonly choiceNodeId?: string;
+  /** Controls drawn without a handle (a package cannot make its own live). */
+  readonly unbound?: readonly string[];
+  readonly rich?: PublicView["rich"];
+}): ViewDelivery {
+  const view: PublicView = {
+    target: {
+      identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+      operationId: "operation",
+    },
+    execution: {
+      profileId: "profile",
+      runId: "run",
+      generation: "generation",
+      configRevision: "config",
+    },
+    scope: {
+      pluginId: options.packageId ?? "plugin",
+      pluginGeneration: "generation",
+      viewId: "view",
+      viewRevision: options.revision ?? "1",
+    },
+    requiredInteractions: ["group", "text", "input", "choice", "button"],
+    fallback: { kind: "text", text: "fallback" },
+    ...(options.rich === undefined ? {} : { rich: options.rich }),
+    root: options.root,
+  };
+  const controls: string[] = [];
+  const walk = (node: PublicClientNode): void => {
+    if (node.kind === "group") node.children.forEach(walk);
+    else if (node.kind !== "text") controls.push(node.nodeId);
+  };
+  walk(options.root);
+  const binding: PublicViewBinding = {
+    target: view.target,
+    execution: view.execution,
+    scope: view.scope,
+    actions: controls.map((nodeId) => ({
+      nodeId,
+      handle: options.unbound?.includes(nodeId)
+        ? null
+        : {
+            actionId: `action-${nodeId}-${view.scope.viewRevision}`,
+            actionNonce: `nonce-${nodeId}`,
+          },
+    })),
+  };
+  const shown: ContributionDelivery =
+    options.kind === "choices"
+      ? { kind: "choices", view, choiceNodeId: options.choiceNodeId ?? "choice" }
+      : options.kind === "form"
+        ? { kind: "form", view, fieldNodeIds: [], submitNodeId: "save" }
+        : { kind: "panel", view };
+  return { deliveryId: options.deliveryId ?? "d1", delivery: shown, binding };
+}

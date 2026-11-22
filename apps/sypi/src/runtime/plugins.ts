@@ -11,12 +11,14 @@ import type { ContributionFeed } from "./extensions-peer.ts";
 import { failure, type ControlResult, type GoalControl, type GoalView } from "./control.ts";
 import { unavailableMemory, type MemoryItem, type MemorySource } from "./memory.ts";
 import { createOutcomeTracker, type PluginFailure } from "./plugin-outcomes.ts";
+import { bindingOf, noPluginViews, type PluginViews } from "./plugin-views.ts";
 
 /** The part of the plugin client the surface needs; the real client and a test double both fit. */
 export type PluginPort = Pick<
   PluginContributionClient,
   "subscribeContributions" | "invokePluginCommand" | "onCommandOutcome"
->;
+> &
+  Partial<Pick<PluginContributionClient, "pluginViewAction">>;
 
 type Replacement = PublicResult<"client.contributions.snapshot">;
 
@@ -83,6 +85,8 @@ export interface PluginSurface {
   readonly memory: MemorySource;
   /** The live records of what installed packages contribute. */
   readonly contributions: ContributionFeed;
+  /** What they publish: views with live controls, layouts and commands. */
+  readonly views: PluginViews;
   /** Re-attach to the session the connection now serves, so goal and panels are its own. */
   follow(identity: PublicIdentity): Promise<void>;
   /** Called for every admitted command that then failed or was refused. Returns the unsubscribe. */
@@ -147,6 +151,7 @@ export async function openPluginSurface(
       goal: undefined,
       memory: unavailableMemory(),
       contributions: { records: () => [], subscribe: () => NOOP },
+      views: noPluginViews,
       follow: () => Promise.resolve(),
       onFailure: () => NOOP,
       close: () => Promise.resolve(),
@@ -303,16 +308,44 @@ export async function openPluginSurface(
     stop: () => invoke("goal", "goal", { text: "stop" }),
   };
 
+  const contributions: ContributionFeed = {
+    records: () => current?.snapshot.records ?? [],
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  const views: PluginViews = {
+    ...contributions,
+    deliveries: () =>
+      current === undefined
+        ? []
+        : current.snapshot.deliveries.map(({ deliveryId, delivery }) => ({
+            deliveryId,
+            delivery,
+            binding:
+              delivery.kind === "notification"
+                ? undefined
+                : bindingOf(delivery.view, current?.viewBindings ?? []),
+          })),
+    layout: () => current?.snapshot.layout ?? [],
+    async action(request) {
+      if (port.pluginViewAction === undefined) return { ok: false, reason: "no plugin views" };
+      try {
+        await port.pluginViewAction({ ...request, attachmentId });
+        return { ok: true };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    run: (pkg, name, text) => invoke(pkg, name, text === undefined ? null : { text }),
+  };
+
   return {
     goal,
     memory,
-    contributions: {
-      records: () => current?.snapshot.records ?? [],
-      subscribe(listener) {
-        listeners.add(listener);
-        return () => void listeners.delete(listener);
-      },
-    },
+    contributions,
+    views,
     async follow(to) {
       try {
         await attach(to);

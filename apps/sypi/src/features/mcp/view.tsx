@@ -6,6 +6,7 @@ import { graphemes } from "../../text/graphemes.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Field, fill, Heading, Row } from "../extensions/kit.tsx";
+import type { McpContext } from "./context.ts";
 import { joinArgs, type Mcp, type McpForm } from "./model.ts";
 
 const statusText = (server: McpServerView, labels: McpConfig): string =>
@@ -146,11 +147,14 @@ function Server({
   server,
   confirming,
   testing,
+  onBrowse,
 }: {
   readonly mcp: Mcp;
   readonly server: McpServerView;
   readonly confirming: boolean;
   readonly testing: boolean;
+  /** Opens the server's resources and prompts; absent without MCP context. */
+  readonly onBrowse: (() => void) | undefined;
 }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.mcp;
@@ -202,6 +206,9 @@ function Server({
       ) : (
         <Row>
           <Btn label={labels.testLabel} onClick={() => void mcp.test(server.id)} />
+          {onBrowse !== undefined && server.enabled && (
+            <Btn label={config.mcpContext.browseLabel} onClick={onBrowse} />
+          )}
           <Btn
             label={server.enabled ? labels.disableLabel : labels.enableLabel}
             onClick={() => void mcp.setEnabled(server.id, !server.enabled)}
@@ -217,9 +224,11 @@ function Server({
 /** The MCP server list with its add/edit form, tools and test-connect. */
 export function McpManager({
   mcp,
+  context,
   onClose,
 }: {
   readonly mcp: Mcp;
+  readonly context?: McpContext | undefined;
   readonly onClose?: () => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
@@ -256,20 +265,27 @@ export function McpManager({
           server={server}
           confirming={state.confirming === server.id}
           testing={state.testing === server.id}
+          onBrowse={context === undefined ? undefined : () => context.open(server.id)}
         />
       ))}
     </div>
   );
 }
 
-export function McpSheet({ mcp }: { readonly mcp: Mcp }): ReactElement | null {
+export function McpSheet({
+  mcp,
+  context,
+}: {
+  readonly mcp: Mcp;
+  readonly context?: McpContext | undefined;
+}): ReactElement | null {
   const open = useStore(mcp.state, (s) => s.open);
   if (!open) return null;
   return (
     <ModalOverlay isOpen onOpenChange={(next) => !next && mcp.close()}>
       <Modal className="w-full h-full bg-canvas">
         <Dialog aria-label="MCP servers" className="flex flex-col h-full w-full overflow-y-auto">
-          <McpManager mcp={mcp} onClose={mcp.close} />
+          <McpManager mcp={mcp} context={context} onClose={mcp.close} />
         </Dialog>
       </Modal>
     </ModalOverlay>

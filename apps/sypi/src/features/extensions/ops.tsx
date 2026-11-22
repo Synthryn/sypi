@@ -1,0 +1,174 @@
+import { useEffect, useSyncExternalStore, type ReactElement } from "react";
+import type { PluginSlotSelection } from "../../../../../packages/protocol/src/plugin-customization-contract.ts";
+import type { ExtensionOpsConfig } from "../../config/domains/extension-ops.ts";
+import type { ExtensionData, ExtensionUpdateProgress } from "../../runtime/extensions.ts";
+import type { PluginViews } from "../../runtime/plugin-views.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import type { LayoutAction } from "../plugin-views/layout.ts";
+import { Btn, Card, fill, Heading, Row } from "./kit.tsx";
+import { orderLabel, type PluginProfile } from "./profile.ts";
+
+/** An update that is settling or has settled, with the two ways to end the old version's work. */
+export function UpdateProgress({
+  progress,
+  onSettle,
+}: {
+  readonly progress: ExtensionUpdateProgress;
+  readonly onSettle: (mode: "drain" | "cancel") => void;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const ops: ExtensionOpsConfig = config.extensionOps;
+  const open = !["done", "refused"].includes(progress.state);
+  return (
+    <div className="flex flex-col">
+      <span className="text-warning break-words">
+        {fill(ops.updateProgress, {
+          state: progress.state,
+          runs: progress.runs,
+          writers: progress.writers,
+        })}
+      </span>
+      {progress.reason !== undefined && (
+        <span className="text-subtle break-words">
+          {fill(progress.state === "refused" ? ops.refusedNote : ops.cleanupNote, {
+            reason: progress.reason,
+          })}
+        </span>
+      )}
+      {open && (
+        <Row>
+          <Btn label={ops.drainLabel} onClick={() => onSettle("drain")} />
+          <Btn label={ops.cancelWorkLabel} onClick={() => onSettle("cancel")} />
+        </Row>
+      )}
+    </div>
+  );
+}
+
+/** Where the package keeps data, shown before a removal that deletes it. */
+export function DataDisclosure({ data }: { readonly data: ExtensionData }): ReactElement {
+  const ops = useEnvironment().config.extensionOps;
+  return (
+    <div className="flex flex-col">
+      <Heading>{ops.dataHeading}</Heading>
+      {data.namespaces.map((entry) => (
+        <span key={`${entry.profile}/${entry.namespace}`} className="text-ink break-words">
+          {fill(ops.dataLine, { profile: entry.profile, namespace: entry.namespace })}
+        </span>
+      ))}
+      {data.unattributed && <span className="text-warning">{ops.dataUnattributed}</span>}
+    </div>
+  );
+}
+
+const useLayouts = (views: PluginViews): readonly PluginSlotSelection["contents"][number][] => {
+  const records = useSyncExternalStore(
+    (listener) => views.subscribe(listener),
+    () => views.records(),
+  );
+  return records.flatMap((record) =>
+    record.state === "eligible" && record.descriptor.kind === "layout"
+      ? [
+          {
+            origin: record.key.origin,
+            packageId: record.key.packageId,
+            contributionId: record.key.contributionId,
+          },
+        ]
+      : [],
+  );
+};
+
+const LAYOUT_BUTTONS: readonly (readonly [LayoutAction, keyof ExtensionOpsConfig])[] = [
+  ["left", "layoutLeft"],
+  ["right", "layoutRight"],
+  ["earlier", "layoutEarlier"],
+  ["later", "layoutLater"],
+  ["remove", "layoutRemove"],
+  ["expand", "layoutExpand"],
+  ["collapse", "layoutCollapse"],
+];
+
+/** Plugin order and layout: edits go to the profile draft, which only Save publishes. */
+export function PluginProfilePanel({
+  profile,
+  views,
+}: {
+  readonly profile: PluginProfile;
+  readonly views: PluginViews;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const ops = config.extensionOps;
+  const state = useStore(profile.state, (s) => s);
+  const layouts = useLayouts(views);
+  useEffect(() => {
+    void profile.load();
+  }, [profile]);
+  const placement = (selector: PluginSlotSelection["contents"][number]): string => {
+    const slot = state.layout.find((entry) =>
+      entry.contents.some(
+        (item) =>
+          item.origin === selector.origin &&
+          item.packageId === selector.packageId &&
+          item.contributionId === selector.contributionId,
+      ),
+    );
+    return slot === undefined ? ops.layoutUnplaced : fill(ops.layoutPlaced, { slot: slot.slot });
+  };
+  return (
+    <Card>
+      <Heading>{ops.orderHeading}</Heading>
+      {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
+      {state.conflicts.length === 0 ? (
+        <span className="text-subtle">{ops.orderNoConflicts}</span>
+      ) : (
+        state.conflicts.map((line) => (
+          <span key={line} className="text-warning break-words">
+            {line}
+          </span>
+        ))
+      )}
+      {state.working?.length === 0 ? (
+        <span className="text-subtle">{ops.orderNone}</span>
+      ) : (
+        <span className="text-ink break-words">
+          {fill(ops.orderResolved, { order: (state.working ?? []).map(orderLabel).join(" → ") })}
+        </span>
+      )}
+      {(state.working ?? []).map((entry, at) => (
+        <Row key={orderLabel(entry)}>
+          <span className="text-ink">{orderLabel(entry)}</span>
+          <Btn label={ops.orderEarlier} onClick={() => profile.move(at, -1)} />
+          <Btn label={ops.orderLater} onClick={() => profile.move(at, 1)} />
+        </Row>
+      ))}
+      <Btn label={ops.orderApply} onClick={() => void profile.applyOrder()} />
+      <Heading>{ops.layoutHeading}</Heading>
+      {layouts.length === 0 && <span className="text-subtle">{ops.layoutNone}</span>}
+      {layouts.map((selector) => (
+        <div
+          key={`${selector.origin}/${selector.packageId}/${selector.contributionId}`}
+          className="flex flex-col"
+        >
+          <Row>
+            <span className="text-ink">{`${selector.packageId}/${selector.contributionId}`}</span>
+            <span className="text-subtle">{placement(selector)}</span>
+          </Row>
+          <Row>
+            {LAYOUT_BUTTONS.map(([action, key]) => (
+              <Btn
+                key={action}
+                label={String(ops[key])}
+                onClick={() => void profile.place(selector, action)}
+              />
+            ))}
+          </Row>
+        </div>
+      ))}
+      {state.message !== undefined && <span className="text-success">{state.message}</span>}
+      {state.dirty && <span className="text-warning">{ops.draftKept}</span>}
+      <Btn accent label={ops.orderSave} onClick={() => void profile.save()} />
+    </Card>
+  );
+}

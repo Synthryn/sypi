@@ -1,3 +1,4 @@
+import type { ExtensionOpsConfig } from "../../config/domains/extension-ops.ts";
 import type { ExtensionsConfig } from "../../config/domains/extensions.ts";
 import type {
   ExtensionOffer,
@@ -21,6 +22,10 @@ export interface ExtensionsState {
   readonly review: ExtensionReview | undefined;
   /** The extension whose removal waits for a yes. */
   readonly confirming: string | undefined;
+  /** The extension whose removal together with its data waits for an explicit yes. */
+  readonly purging: string | undefined;
+  /** What the last removal did, for the person to read. */
+  readonly notice: string | undefined;
 }
 
 const START: ExtensionsState = {
@@ -32,6 +37,8 @@ const START: ExtensionsState = {
   path: "",
   review: undefined,
   confirming: undefined,
+  purging: undefined,
+  notice: undefined,
 };
 
 export interface Extensions {
@@ -48,17 +55,31 @@ export interface Extensions {
   readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
   /** Removes `id`, after a yes when `confirmRemove` is on. */
   readonly remove: (id: string) => Promise<void>;
+  /** Removes `id` and deletes its stored data; always asks, whatever `confirmRemove` says. */
+  readonly removeWithData: (id: string) => Promise<void>;
   readonly cancelRemove: () => void;
+  /** Settle an update's old work: wait for it or cancel it. */
+  readonly settleUpdate: (id: string, mode: "drain" | "cancel") => Promise<void>;
+  /** Stops reading update progress. */
+  readonly dispose: () => void;
 }
 
 /** The extension manager's state over the source: every change goes to the source, then the list is read again. */
+const settling = (extension: InstalledExtension): boolean =>
+  extension.update !== undefined && !["done", "refused"].includes(extension.update.state);
+
 export function createExtensions(
   source: ExtensionsSource,
   config: () => ExtensionsConfig,
+  /** The wording and the interval of the update and removal parts. */
+  ops: () => ExtensionOpsConfig,
 ): Extensions {
   const state = createStore<ExtensionsState>(START);
   const patch = (next: Partial<ExtensionsState>): void => state.set((s) => ({ ...s, ...next }));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
   const refresh = async (): Promise<void> => {
+    clearTimeout(timer);
     patch({ status: "loading" });
     const listing = await source.list();
     if (listing.ok) {
@@ -68,6 +89,10 @@ export function createExtensions(
         offers: listing.offers,
         error: undefined,
       });
+      // An update that is still settling is read again until it is done.
+      if (!disposed && ops().pollMs > 0 && listing.installed.some(settling)) {
+        timer = setTimeout(() => void refresh(), ops().pollMs);
+      }
     } else patch({ status: "failed", error: listing.reason });
   };
   const change = async (
@@ -76,7 +101,7 @@ export function createExtensions(
   ): Promise<void> => {
     const result = await done;
     if (result.ok) {
-      patch({ confirming: undefined, error: undefined, ...after });
+      patch({ confirming: undefined, purging: undefined, error: undefined, ...after });
       await refresh();
     } else patch({ error: result.reason ?? "the runtime refused" });
   };
@@ -92,7 +117,14 @@ export function createExtensions(
       patch({ open: true });
       await refresh();
     },
-    close: () => patch({ open: false, review: undefined, confirming: undefined }),
+    close: () =>
+      patch({
+        open: false,
+        review: undefined,
+        confirming: undefined,
+        purging: undefined,
+        notice: undefined,
+      }),
     setPath: (path) => patch({ path: path.replaceAll("\n", "") }),
     reviewTarget,
     async reviewUpdate(id) {
@@ -109,11 +141,26 @@ export function createExtensions(
     setEnabled: (id, enabled) => change(source.setEnabled(id, enabled)),
     async remove(id) {
       if (config().confirmRemove && state.get().confirming !== id) {
-        patch({ confirming: id });
+        patch({ confirming: id, purging: undefined });
         return;
       }
-      await change(source.remove(id));
+      await change(source.remove(id), { notice: ops().removedKept });
     },
-    cancelRemove: () => patch({ confirming: undefined }),
+    async removeWithData(id) {
+      if (state.get().purging !== id) {
+        patch({ purging: id, confirming: undefined });
+        return;
+      }
+      await change(source.remove(id, { purge: true }), { notice: ops().removedPurged });
+    },
+    cancelRemove: () => patch({ confirming: undefined, purging: undefined }),
+    async settleUpdate(id, mode) {
+      if (source.settleUpdate === undefined) return;
+      await change(source.settleUpdate(id, mode));
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(timer);
+    },
   };
 }

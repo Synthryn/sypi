@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Plugin views, MCP context and extension manager (sypi-next)
+
+- Packages' forms, choices, tables and notices draw natively in slot `plugin.views` inside a frame the
+  host owns (`pluginViews.*` wording): a control without a live handle is inert, each handle is good
+  once, and equal labels stay distinct choices. A package's layouts are sidebar modules with a fold
+  of their own that survives the package being turned off and on (`pluginViews.sidebar`,
+  `defaultSide`, `defaultExpanded`). Package commands (such as `/plan <text>`) are slash commands.
+- MCP servers get a Browse view: advertised resources and prompts are listed without reading
+  anything, each read asks for an exact consent of its own and the output is stored (never sent to
+  the model). Mapped prompts become slash commands whose result lands in the composer; an unknown
+  slash message is held while mappings load or failed (`mcpContext.*`).
+- The extension manager shows update progress with drain and cancel, removes a package with or
+  without its data (namespaces disclosed, explicit confirmation), discloses live command collisions
+  in the review, and edits plugin execution order and sidebar layout in the profile draft
+  (`extensionOps.*`).
+
 ### Edit formats and HAR captures
 
 - The edit tool takes the change in the format that suits the model: `whole` (the new file),

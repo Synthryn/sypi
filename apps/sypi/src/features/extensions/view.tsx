@@ -10,6 +10,9 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, Card, fill, Field, Heading, Row } from "./kit.tsx";
+import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
+import type { PluginProfile } from "./profile.ts";
+import type { PluginViews } from "../../runtime/plugin-views.ts";
 
 function Permissions({
   details,
@@ -107,6 +110,16 @@ function Review({
         />
       )}
       <Listed
+        heading={config.extensionOps.collisionHeading}
+        lines={(review.collisions ?? []).map((collision) =>
+          fill(config.extensionOps.collisionLine, {
+            profile: collision.profile,
+            name: collision.name,
+            owners: collision.owners.join(", "),
+          }),
+        )}
+      />
+      <Listed
         heading={labels.commandsLabel}
         lines={details.commands.map((c) => `/${c.name}  ${c.description}`)}
       />
@@ -142,10 +155,12 @@ function ExtensionCard({
   extensions,
   extension,
   confirming,
+  purging,
 }: {
   readonly extensions: Extensions;
   readonly extension: InstalledExtension;
   readonly confirming: boolean;
+  readonly purging: boolean;
 }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.extensions;
@@ -172,7 +187,28 @@ function ExtensionCard({
             ? labels.noPermissionsLabel
             : `${labels.permissionsLabel}: ${permissions.capabilities.join(", ")}`}
       </span>
-      {confirming ? (
+      {extension.update !== undefined && (
+        <UpdateProgress
+          progress={extension.update}
+          onSettle={(mode) => void extensions.settleUpdate(extension.id, mode)}
+        />
+      )}
+      {purging ? (
+        <>
+          {extension.data !== undefined && <DataDisclosure data={extension.data} />}
+          <Row>
+            <span className="text-warning">
+              {fill(labels.removeQuestion, { name: extension.name })}
+            </span>
+            <Btn
+              accent
+              label={fill(config.extensionOps.confirmDelete, { mode: labels.settleMode })}
+              onClick={() => void extensions.removeWithData(extension.id)}
+            />
+            <Btn label={labels.cancelLabel} onClick={extensions.cancelRemove} />
+          </Row>
+        </>
+      ) : confirming ? (
         <Row>
           <span className="text-warning">
             {fill(labels.removeQuestion, { name: extension.name })}
@@ -195,6 +231,10 @@ function ExtensionCard({
             onClick={() => void extensions.reviewUpdate(extension.id)}
           />
           <Btn label={labels.removeLabel} onClick={() => void extensions.remove(extension.id)} />
+          <Btn
+            label={config.extensionOps.removeDeleteLabel}
+            onClick={() => void extensions.removeWithData(extension.id)}
+          />
         </Row>
       )}
     </Card>
@@ -205,9 +245,14 @@ function ExtensionCard({
 export function ExtensionsManager({
   extensions,
   onClose,
+  profile,
+  views,
   autoFocus = false,
 }: {
   readonly extensions: Extensions;
+  /** The plugin order and layout controls; absent when the runtime keeps no profile draft. */
+  readonly profile?: PluginProfile | undefined;
+  readonly views?: PluginViews | undefined;
   readonly onClose?: () => void;
   /** Focus the path field on open; the settings section leaves focus with the settings list. */
   readonly autoFocus?: boolean;
@@ -232,6 +277,7 @@ export function ExtensionsManager({
         {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
       </Row>
       {state.error !== undefined && <span className="text-danger">{state.error}</span>}
+      {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
       {state.review !== undefined ? (
         <Review extensions={extensions} review={state.review} />
       ) : (
@@ -261,6 +307,7 @@ export function ExtensionsManager({
               extensions={extensions}
               extension={extension}
               confirming={state.confirming === extension.id}
+              purging={state.purging === extension.id}
             />
           ))}
           {labels.showCatalog && offers.length > 0 && (
@@ -286,6 +333,9 @@ export function ExtensionsManager({
               ))}
             </>
           )}
+          {profile !== undefined && views !== undefined && (
+            <PluginProfilePanel profile={profile} views={views} />
+          )}
         </>
       )}
     </div>
@@ -295,8 +345,12 @@ export function ExtensionsManager({
 /** The manager as a full-size sheet over the app, behind `extensions.open`. */
 export function ExtensionsSheet({
   extensions,
+  profile,
+  views,
 }: {
   readonly extensions: Extensions;
+  readonly profile?: PluginProfile | undefined;
+  readonly views?: PluginViews | undefined;
 }): ReactElement | null {
   const open = useStore(extensions.state, (s) => s.open);
   if (!open) return null;
@@ -304,7 +358,13 @@ export function ExtensionsSheet({
     <ModalOverlay isOpen onOpenChange={(next) => !next && extensions.close()}>
       <Modal className="w-full h-full bg-canvas">
         <Dialog aria-label="Extensions" className="flex flex-col h-full w-full overflow-y-auto">
-          <ExtensionsManager autoFocus extensions={extensions} onClose={extensions.close} />
+          <ExtensionsManager
+            autoFocus
+            extensions={extensions}
+            profile={profile}
+            views={views}
+            onClose={extensions.close}
+          />
         </Dialog>
       </Modal>
     </ModalOverlay>

@@ -1,0 +1,132 @@
+import {
+  matchPublicAction,
+  type PublicActionValue,
+  type PublicParams,
+} from "../../../../../packages/protocol/src/public-session-contract.ts";
+import type { PluginViewsConfig } from "../../config/domains/plugin-views.ts";
+import type { PluginViews, ViewDelivery } from "../../runtime/plugin-views.ts";
+import { createStore, type Store } from "../../state/store.ts";
+
+export interface ViewsState {
+  readonly deliveries: readonly ViewDelivery[];
+  /** Text typed in a field, by `<deliveryId>/<nodeId>`; dropped with the view it was typed in. */
+  readonly fields: Readonly<Record<string, string>>;
+  /** Handles already sent: each is good once, until a replacement view brings new ones. */
+  readonly used: readonly string[];
+  /** What happened to the last action of a delivery. */
+  readonly status: Readonly<Record<string, string>>;
+}
+
+export interface PluginViewsModel {
+  readonly state: Store<ViewsState>;
+  readonly setField: (deliveryId: string, nodeId: string, text: string) => void;
+  /** Send `value` for the control `nodeId` of the view shown as `deliveryId`; refused when stale. */
+  readonly dispatch: (
+    deliveryId: string,
+    nodeId: string,
+    value: PublicActionValue,
+  ) => Promise<boolean>;
+  readonly dispose: () => void;
+}
+
+/** What identifies one drawn view: a replacement has another revision, so everything of it resets. */
+const identityOf = (delivery: ViewDelivery): string =>
+  delivery.delivery.kind === "notification"
+    ? delivery.deliveryId
+    : `${delivery.deliveryId}/${delivery.delivery.view.scope.viewRevision}`;
+
+export function createPluginViews(
+  views: PluginViews,
+  config: () => PluginViewsConfig,
+): PluginViewsModel {
+  const state = createStore<ViewsState>({
+    deliveries: views.deliveries(),
+    fields: {},
+    used: [],
+    status: {},
+  });
+  let disposed = false;
+  const patch = (next: Partial<ViewsState>): void => state.set((s) => ({ ...s, ...next }));
+  const stop = views.subscribe(() => {
+    const deliveries = views.deliveries();
+    const live = new Set(deliveries.map(identityOf));
+    const before = state.get();
+    const gone = new Set(
+      before.deliveries.map(identityOf).filter((identity) => !live.has(identity)),
+    );
+    const survivesDelivery = (id: string): boolean => !gone.has(id);
+    const handles = new Set(
+      deliveries.flatMap(
+        ({ binding }) =>
+          binding?.actions.flatMap((a) => (a.handle === null ? [] : [a.handle.actionId])) ?? [],
+      ),
+    );
+    state.set({
+      deliveries,
+      // A replaced view is a new view: its fields start from what the package published.
+      fields: Object.fromEntries(
+        Object.entries(before.fields).filter(([key]) =>
+          before.deliveries.some(
+            (d) => key.startsWith(`${d.deliveryId}/`) && survivesDelivery(identityOf(d)),
+          ),
+        ),
+      ),
+      used: before.used.filter((id) => handles.has(id)),
+      status: Object.fromEntries(
+        Object.entries(before.status).filter(([id]) =>
+          deliveries.some((d) => d.deliveryId === id && live.has(identityOf(d))),
+        ),
+      ),
+    });
+  });
+  const say = (deliveryId: string, text: string): void =>
+    patch({ status: { ...state.get().status, [deliveryId]: text } });
+
+  return {
+    state,
+    setField: (deliveryId, nodeId, text) =>
+      patch({ fields: { ...state.get().fields, [`${deliveryId}/${nodeId}`]: text } }),
+    async dispatch(deliveryId, nodeId, value) {
+      const labels = config();
+      const found = state.get().deliveries.find((d) => d.deliveryId === deliveryId);
+      const { delivery, binding } = found ?? {};
+      const handle = binding?.actions.find((action) => action.nodeId === nodeId)?.handle;
+      if (
+        disposed ||
+        delivery === undefined ||
+        delivery.kind === "notification" ||
+        binding === undefined ||
+        handle === undefined ||
+        handle === null ||
+        state.get().used.includes(handle.actionId)
+      ) {
+        say(deliveryId, labels.unavailableText);
+        return false;
+      }
+      const request = {
+        target: delivery.view.target,
+        execution: delivery.view.execution,
+        scope: delivery.view.scope,
+        nodeId,
+        ...handle,
+        value,
+      } satisfies Omit<PublicParams<"client.view.action">, "attachmentId">;
+      try {
+        // Correspondence only: the runtime still decides whether the handle is current.
+        matchPublicAction({ attachmentId: "local", ...request }, "local", delivery.view, binding);
+      } catch {
+        say(deliveryId, labels.unavailableText);
+        return false;
+      }
+      patch({ used: [...state.get().used, handle.actionId] });
+      say(deliveryId, labels.sentText);
+      const result = await views.action(request);
+      if (!result.ok) say(deliveryId, labels.unknownText);
+      return result.ok;
+    },
+    dispose() {
+      disposed = true;
+      stop();
+    },
+  };
+}

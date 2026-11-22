@@ -7,6 +7,7 @@ import { failure, type ControlResult } from "./control.ts";
 import { archiveOf, type Checkout } from "./extensions-artifact.ts";
 import type {
   ExtensionDetails,
+  RemoveOptions,
   ExtensionListing,
   ExtensionReview,
   ExtensionReviewResult,
@@ -150,6 +151,14 @@ export function peerExtensions(
             surfaces: surfacesOf(records, identity.origin, identity.id),
             enabled: item.enabled,
             ...(entry === undefined ? {} : { source: { kind: "catalog", id: entry.id } as const }),
+            ...(item.update === undefined ? {} : { update: item.update }),
+            data: {
+              namespaces: item.stateData.namespaces.map(({ profileId, namespace }) => ({
+                profile: profileId,
+                namespace,
+              })),
+              unattributed: item.stateData.unattributed,
+            },
             ...(problem === undefined ? {} : { problem }),
           };
         });
@@ -196,6 +205,15 @@ export function peerExtensions(
             trust: reviewed.label,
           },
           installedVersion,
+          ...(reviewed.registry.status === "observed"
+            ? {
+                collisions: reviewed.registry.collisions.map(({ profileId, name, owners }) => ({
+                  profile: profileId,
+                  name,
+                  owners: owners.map((o) => `${o.origin}/${o.packageId}:${o.contributionId}`),
+                })),
+              }
+            : {}),
           fetch: {
             from: archive.path,
             sha256: archive.sha256,
@@ -229,7 +247,12 @@ export function peerExtensions(
         const { origin } = binding.manifest.identity;
         await plugins.setPluginEnabled(origin, id, deps.policy().enableScope, enabled);
       }),
-    remove: (id) =>
+    settleUpdate: (id, mode) =>
+      guard(async () => {
+        const { binding } = await find(id);
+        await plugins.settlePluginUpdate(binding.manifest.identity.origin, id, mode);
+      }),
+    remove: (id, options?: RemoveOptions) =>
       guard(async () => {
         const { binding } = await find(id);
         const { settleMode, purgeOnRemove } = deps.policy();
@@ -238,7 +261,7 @@ export function peerExtensions(
           id,
           settleMode,
           true,
-          purgeOnRemove,
+          options?.purge ?? purgeOnRemove,
         );
         if (result.status !== "removed") {
           throw new Error(`removal is incomplete: ${result.remaining.join(", ")}`);

@@ -43,6 +43,9 @@ import { PALETTE_SETTINGS } from "./domains/palette.ts";
 import { MEMORY_SETTINGS } from "./domains/memory.ts";
 import { EXTENSIONS_SETTINGS } from "./domains/extensions.ts";
 import { MCP_SETTINGS } from "./domains/mcp.ts";
+import { MCP_CONTEXT_SETTINGS } from "./domains/mcp-context.ts";
+import { PLUGIN_VIEWS_SETTINGS } from "./domains/plugin-views.ts";
+import { EXTENSION_OPS_SETTINGS } from "./domains/extension-ops.ts";
 import { SKILLS_SETTINGS } from "./domains/skills.ts";
 import { MODELS_SETTINGS } from "./domains/models.ts";
 import { SEARCH_SETTINGS } from "./domains/search.ts";
@@ -199,6 +202,9 @@ export const SETTINGS = createRegistry([
   ...MEMORY_SETTINGS,
   ...EXTENSIONS_SETTINGS,
   ...MCP_SETTINGS,
+  ...MCP_CONTEXT_SETTINGS,
+  ...PLUGIN_VIEWS_SETTINGS,
+  ...EXTENSION_OPS_SETTINGS,
   ...SKILLS_SETTINGS,
   ...MODELS_SETTINGS,
   ...SEARCH_SETTINGS,

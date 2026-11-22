@@ -42,6 +42,7 @@ import { memoryFeature } from "./features/memory/index.ts";
 import { extensionsFeature } from "./features/extensions/index.tsx";
 import { findCheckout } from "./runtime/extensions-artifact.ts";
 import { mcpFeature } from "./features/mcp/index.tsx";
+import { pluginViewsFeature } from "./features/plugin-views/index.tsx";
 import { skillsFeature } from "./features/skills/index.tsx";
 import { listSkills } from "./runtime/skills.ts";
 import { skillRoots } from "./features/composer/shell.ts";
@@ -291,8 +292,17 @@ async function main(): Promise<void> {
       extensionsFeature({
         source: session.extensions,
         run: (command) => control.send(`/${command}`),
+        ...(session.pluginProfile === undefined || session.pluginViews === undefined
+          ? {}
+          : { profile: { source: session.pluginProfile, views: session.pluginViews } }),
       }),
-      mcpFeature({ source: session.mcp }),
+      mcpFeature({
+        source: session.mcp,
+        ...(session.mcpContext === undefined ? {} : { context: session.mcpContext }),
+      }),
+      ...(session.pluginViews === undefined
+        ? []
+        : [pluginViewsFeature({ views: session.pluginViews })]),
       skillsFeature({
         source: session.skills(() =>
           listSkills(session.status.workspace, skillRoots(configStore.get().composer.skillRoots)),

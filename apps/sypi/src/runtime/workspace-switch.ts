@@ -5,6 +5,9 @@ import { createStore } from "../state/store.ts";
 import type { SubscriptionSource } from "./subscription.ts";
 import type { SubagentSource } from "./subagents.ts";
 import type { QueueSource } from "./queue.ts";
+import { unavailableMcpContext } from "./mcp-context.ts";
+import { unavailablePluginProfile } from "./plugin-profile.ts";
+import { noPluginViews } from "./plugin-views.ts";
 
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -91,8 +94,11 @@ export function withWorkspaceSwitch(options: {
   };
   const extensionListeners = new Set<() => void>();
   let unsubscribeExtensions = current.extensions.onChanged?.(() => fireAll(extensionListeners));
+  const viewListeners = new Set<() => void>();
+  let unsubscribeViews = current.pluginViews?.subscribe(() => fireAll(viewListeners));
   const attach = (next: RuntimeSession): void => {
     unsubscribe?.();
+    unsubscribeViews?.();
     unsubscribeFailures?.();
     unsubscribeExtensions?.();
     current = next;
@@ -100,9 +106,11 @@ export function withWorkspaceSwitch(options: {
     unsubscribe = next.control.onContextChanged?.(fire);
     unsubscribeFailures = next.control.onPluginFailure?.(fireFailure);
     unsubscribeExtensions = next.extensions.onChanged?.(() => fireAll(extensionListeners));
+    unsubscribeViews = next.pluginViews?.subscribe(() => fireAll(viewListeners));
     // What the sources list belongs to the new runtime: whoever shows it reads again.
     fire();
     fireAll(extensionListeners);
+    fireAll(viewListeners);
   };
 
   async function changeDirectory(directory: string): Promise<DirectoryResult> {
@@ -179,6 +187,14 @@ export function withWorkspaceSwitch(options: {
         return () => void extensionListeners.delete(listener);
       },
     }),
+    mcpContext: follow(() => current.mcpContext ?? unavailableMcpContext()),
+    pluginProfile: follow(() => current.pluginProfile ?? unavailablePluginProfile()),
+    pluginViews: follow(() => current.pluginViews ?? noPluginViews, {
+      subscribe: (listener: () => void) => {
+        viewListeners.add(listener);
+        return () => void viewListeners.delete(listener);
+      },
+    }),
     skills: (files) => follow(() => current.skills(files)),
     models: follow(() => current.models),
     setPolicy: (policy) => current.setPolicy(policy),
@@ -187,6 +203,7 @@ export function withWorkspaceSwitch(options: {
       unsubscribe?.();
       unsubscribeFailures?.();
       unsubscribeExtensions?.();
+      unsubscribeViews?.();
       return current.close();
     },
   };

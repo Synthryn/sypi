@@ -33,8 +33,26 @@ export interface ExtensionDetails {
   readonly trust?: string;
 }
 
+/** How an update settles the old version's work; the runtime reports it while it does. */
+export interface ExtensionUpdateProgress {
+  readonly state: "staged" | "activating" | "draining" | "done" | "refused";
+  /** Runs of the old version still going. */
+  readonly runs: number;
+  readonly writers: number;
+  readonly reason?: string;
+}
+
+/** Where a package keeps data of its own: removal can delete it too. */
+export interface ExtensionData {
+  readonly namespaces: readonly { readonly profile: string; readonly namespace: string }[];
+  /** Some data belongs to no profile. */
+  readonly unattributed: boolean;
+}
+
 export interface InstalledExtension extends ExtensionDetails {
   readonly enabled: boolean;
+  readonly update?: ExtensionUpdateProgress;
+  readonly data?: ExtensionData;
   /** Where it came from, to review an update; unknown after a restart for a package from a path. */
   readonly source?: ExtensionTarget;
   /** Why the runtime does not run it, when it is on but not running. */
@@ -68,6 +86,18 @@ export interface ExtensionReview {
   readonly details: ExtensionDetails;
   /** Set when the package replaces an installed version. */
   readonly installedVersion: string | undefined;
+  /** Commands the package shares a name with an active package of the same profile; empty when none. */
+  readonly collisions?: readonly {
+    readonly profile: string;
+    readonly name: string;
+    /** `<origin>/<package>:<command>` of every owner already active. */
+    readonly owners: readonly string[];
+  }[];
+}
+
+/** How a removal goes: whether the package's data goes too, and how work of the package ends. */
+export interface RemoveOptions {
+  readonly purge: boolean;
 }
 
 export type ExtensionListing =
@@ -90,7 +120,10 @@ export interface ExtensionsSource {
   /** Install exactly what the review with this token showed (an update when already installed). */
   install(token: string): Promise<ControlResult>;
   setEnabled(id: string, enabled: boolean): Promise<ControlResult>;
-  remove(id: string): Promise<ControlResult>;
+  /** Without `options` the person's default (`extensions.purgeOnRemove`) applies. */
+  remove(id: string, options?: RemoveOptions): Promise<ControlResult>;
+  /** Settle the old version's work of an update by waiting for it or cancelling it. */
+  settleUpdate?(id: string, mode: "drain" | "cancel"): Promise<ControlResult>;
   /** Calls `listener` when what the runtime runs changes by itself; returns the way to stop. */
   onChanged?(listener: () => void): () => void;
 }

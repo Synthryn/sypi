@@ -7,16 +7,24 @@ export function Btn({
   label,
   onClick,
   accent = false,
+  disabled = false,
 }: {
   readonly label: string;
   readonly onClick: () => void;
   readonly accent?: boolean;
+  /** Drawn quiet and inert: pressing it does nothing. */
+  readonly disabled?: boolean;
 }): ReactElement {
   const { theme } = useEnvironment();
+  const look = disabled
+    ? "bg-raised text-subtle"
+    : accent
+      ? "bg-accent text-on-accent"
+      : "bg-raised text-ink";
   return (
     <button
-      className={`px-2 ${theme.radius.control} ${accent ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
-      onClick={onClick}
+      className={`px-2 ${theme.radius.control} ${look}`}
+      onClick={disabled ? () => undefined : onClick}
     >
       {label}
     </button>
