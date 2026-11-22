@@ -1,0 +1,25 @@
+import { Redactor } from "../../../packages/runtime/src/redaction/redactor.ts";
+import type { SypiConfig } from "./config/schema.ts";
+
+let cached: { readonly key: string; readonly redactor: Redactor } | undefined;
+
+/**
+ * `text` with secrets masked for this client's panels, by the same service and patterns the
+ * runtime uses for transcripts and logs. The mask, the on/off switch and the extra patterns are
+ * the user's settings; the text a tool receives is never passed through here.
+ */
+export function maskForDisplay(text: string, config: SypiConfig): string {
+  const { redaction, approvals } = config;
+  const key = JSON.stringify([approvals.redactMask, redaction.display, redaction.patterns]);
+  if (cached?.key !== key) {
+    cached = {
+      key,
+      redactor: new Redactor({
+        mask: approvals.redactMask,
+        surfaces: { display: redaction.display },
+        patterns: redaction.patterns,
+      }),
+    };
+  }
+  return cached.redactor.text("display", text);
+}

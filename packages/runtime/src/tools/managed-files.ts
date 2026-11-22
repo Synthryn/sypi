@@ -6,7 +6,7 @@ import type { ControlObject, ControlValue } from "../../../protocol/src/session-
 import type { AuthoritySnapshot } from "../permissions/grants.ts";
 import type { GrantClaim, GrantEnforcement } from "../service/grants.ts";
 import { isExpiredOriginal, type OriginalStore } from "../artifacts/originals.ts";
-import { redactSensitiveText } from "../commands/command-review.ts";
+import { redactStructured } from "../redaction/structured.ts";
 import {
   JournalConflictError,
   matchesJournalOperation,
@@ -2491,11 +2491,12 @@ export async function createManagedFileTools(input: {
               const removed = oldEnd - prefix;
               const added = newEnd - prefix;
               // Detect multiline secrets before unchanged delimiters leave the hunk.
-              const safeOldLines = redactSensitiveText(
-                latest.bytes.toString("utf8"),
-                true,
-              ).value.split("\n");
-              const safeNewLines = redactSensitiveText(replacement.text, true).value.split("\n");
+              const safeOldLines = redactStructured(latest.bytes.toString("utf8"), {
+                preserveLines: true,
+              }).value.split("\n");
+              const safeNewLines = redactStructured(replacement.text, {
+                preserveLines: true,
+              }).value.split("\n");
               const diff = [
                 `--- ${resource.relativePath}`,
                 `+++ ${resource.relativePath}`,
@@ -2510,7 +2511,7 @@ export async function createManagedFileTools(input: {
                     status: "completed",
                     operation: "edit",
                     revision: replaced.revision,
-                    diff: redactSensitiveText(diff).value,
+                    diff: redactStructured(diff).value,
                     files: [resource.relativePath],
                     added,
                     removed,

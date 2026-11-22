@@ -67,6 +67,20 @@ function runtimeAlive(stateDirectory: string): boolean {
   );
 }
 
+/** Resolves once the runtime serving this state directory has exited; rejects after `timeoutMs`. */
+export async function waitForRuntimeExit(
+  stateDirectory: string,
+  timeoutMs = 10_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (runtimeAlive(stateDirectory)) {
+    if (Date.now() >= deadline) {
+      throw new Error(`the SyPi runtime in ${stateDirectory} did not exit in ${timeoutMs} ms`);
+    }
+    await delay(50);
+  }
+}
+
 function forkRuntime(entry: URL, args: readonly string[], stateDirectory: string): ChildProcess {
   const child = fork(entry, [...args], {
     detached: true,

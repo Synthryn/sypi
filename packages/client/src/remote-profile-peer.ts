@@ -39,6 +39,7 @@ import {
 } from "../../runtime/src/profiles/plugin-packages.ts";
 import { parseContextReadback } from "./context.ts";
 import type { ContextReadback, CompactionChoice } from "../../runtime/src/context/compaction.ts";
+import type { SideAnswer } from "../../runtime/src/service/side-question.ts";
 import type { ContextDecisionTarget } from "../../runtime/src/service/context-control.ts";
 import { modelContextLimits } from "../../runtime/src/context/capacity.ts";
 import {
@@ -730,6 +731,20 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   ): Promise<ResolvedProfile>;
   getContextState(profileId: string): Promise<ContextReadback | null>;
   decideContextConsent(target: ContextDecisionTarget, choice: CompactionChoice): Promise<void>;
+  /**
+   * Compact the profile's conversation before its next request, following `instructions`; the
+   * person's explicit ask, so no consent prompt follows. `cancel` withdraws a request not yet used.
+   */
+  requestCompaction(
+    profileId: string,
+    request: { readonly instructions?: string; readonly cancel?: boolean },
+  ): Promise<boolean>;
+  /**
+   * One question to the profile's selected model on a thread of its own: nothing is read from or
+   * written to the conversation. Resolves once answered, refused or cancelled with `cancelSide`.
+   */
+  askSide(profileId: string, askId: string, question: string): Promise<SideAnswer>;
+  cancelSide(askId: string): Promise<boolean>;
   setAppearanceSettings(
     profileId: string,
     patch: {
@@ -3593,6 +3608,30 @@ export function createRemoteProfilePeer(
         throw new Error("invalid Context decision");
       const result = resultObject(await call("client.context.consent.decide", { target, choice }));
       if (result["choice"] !== choice) throw new Error("invalid Context decision receipt");
+    },
+    async requestCompaction(profileId, request) {
+      const result = resultObject(
+        await call("client.context.compact.request", {
+          profileId,
+          ...(request.instructions === undefined ? {} : { instructions: request.instructions }),
+          ...(request.cancel === true ? { cancel: true } : {}),
+        }),
+      );
+      if (typeof result["staged"] !== "boolean") throw new Error("invalid compaction receipt");
+      return result["staged"];
+    },
+    async askSide(profileId, askId, question) {
+      const result = resultObject(await call("client.side.ask", { profileId, askId, question }));
+      if (result["status"] === "answered" && typeof result["text"] === "string")
+        return { status: "answered", text: result["text"] };
+      if (result["status"] === "cancelled") return { status: "cancelled" };
+      if (result["status"] === "failed" && typeof result["reason"] === "string")
+        return { status: "failed", reason: result["reason"] };
+      throw new Error("invalid side answer");
+    },
+    async cancelSide(askId) {
+      const result = resultObject(await call("client.side.cancel", { askId }));
+      return result["cancelled"] === true;
     },
     async providerAuth(request) {
       return parseProviderAuthResult(await call("client.provider.auth", request));

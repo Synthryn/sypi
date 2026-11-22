@@ -87,6 +87,7 @@ export function Shell(): ReactElement {
           {todos && <Slot id="todos" />}
           {show.dock && <Slot id="intent" />}
           <Slot id="stop" />
+          <Slot id="session.dock" />
           <Slot id="approval" />
           <Slot id="composer" />
         </div>

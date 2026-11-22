@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import type { ActivityEvent, ToolOutcome } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
+import { Redactor } from "../redaction/redactor.ts";
 import {
   applyTodoOperation,
   summarizeTodos,
@@ -18,17 +19,21 @@ export interface RunToolsOptions {
   readonly todos: TodoStore;
   /** Interval between `tool.elapsed` events for a running tool; 0 disables heartbeats. */
   readonly heartbeatMs?: number;
+  readonly redactor?: Redactor;
 }
 
 /** Runtime-owned services the tool loop reads per journal; set once at startup. */
 export class RunTools {
   readonly todos: TodoStore;
   readonly heartbeatMs: number;
+  /** Masks what leaves a tool call as activity; the call itself always runs with the real values. */
+  readonly redactor: Redactor;
   readonly #sinks = new Map<string, ActivitySink>();
 
   constructor(options: RunToolsOptions) {
     this.todos = options.todos;
     this.heartbeatMs = options.heartbeatMs ?? DEFAULT_TOOL_HEARTBEAT_MS;
+    this.redactor = options.redactor ?? new Redactor();
     if (!Number.isSafeInteger(this.heartbeatMs) || this.heartbeatMs < 0)
       throw new RangeError("heartbeatMs must be a non-negative integer");
   }
@@ -140,6 +145,7 @@ export class BatchActivity {
   readonly #sink: ActivitySink;
   readonly #scope: JournalScope;
   readonly #heartbeatMs: number;
+  readonly #redactor: Redactor;
   readonly #running = new Map<string, RunningTool>();
   readonly #tools = new Map<string, string>();
 
@@ -147,6 +153,7 @@ export class BatchActivity {
     this.#sink = sink;
     this.#scope = scope;
     this.#heartbeatMs = tools.heartbeatMs;
+    this.#redactor = tools.redactor;
     const results: { callId: string; result: ToolResultLike }[] = [];
     const push = results.push.bind(results);
     results.push = (...items) => {
@@ -165,7 +172,7 @@ export class BatchActivity {
     this.#sink({
       kind: "run.intent",
       ...this.#ids(callId),
-      text: given ?? derivedIntent(call),
+      text: this.#redactor.text("transcript", given ?? derivedIntent(call)),
       source: given === undefined ? "derived" : "model",
     });
   }

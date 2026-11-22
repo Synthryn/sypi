@@ -47,8 +47,15 @@ import {
 } from "./definitions.ts";
 import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
+import { sessionConfig, type SessionConfig } from "./domains/session.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
+import {
+  redactionConfig,
+  subscriptionConfig,
+  type RedactionConfig,
+  type SubscriptionConfig,
+} from "./domains/subscription.ts";
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
 import { actionOverrides } from "./domains/runtime.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
@@ -103,6 +110,9 @@ export interface SypiConfig {
   readonly todos: TodosConfig;
   readonly tools: ToolsConfig;
   readonly approvals: ApprovalsConfig;
+  readonly subscription: SubscriptionConfig;
+  readonly redaction: RedactionConfig;
+  readonly session: SessionConfig;
   readonly composer: {
     readonly minRows: number;
     readonly maxRows: number;
@@ -204,6 +214,9 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     todos: todosConfig(get),
     tools: toolsConfig(get),
     approvals: approvalsConfig(get),
+    subscription: subscriptionConfig(get),
+    redaction: redactionConfig(get),
+    session: sessionConfig(get),
     composer: {
       minRows: get(composer.composerMinRows),
       maxRows: get(composer.composerMaxRows),

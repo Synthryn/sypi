@@ -1,0 +1,101 @@
+import { type ControlResult, type DirectoryResult, type RuntimeControl } from "./control.ts";
+import type { RuntimeSession } from "./connect.ts";
+
+const message = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * A runtime serves one directory. Moving a session therefore means leaving that runtime (it exits
+ * once this client is gone) and attaching to one that serves the new directory. Everything that
+ * holds the returned session keeps working across the move: the control and the status always
+ * speak for the runtime currently attached.
+ *
+ * When the new directory cannot be opened the previous one is reopened, so a failed move never
+ * leaves the client without a runtime.
+ */
+export function withWorkspaceSwitch(options: {
+  readonly initial: RuntimeSession;
+  /** Attach to (starting if needed) the runtime serving `workspace`. */
+  readonly open: (workspace: string) => Promise<RuntimeSession>;
+  /** Resolves once the runtime that was left has exited. */
+  readonly released: () => Promise<void>;
+}): RuntimeSession {
+  let current = options.initial;
+  let moving = false;
+  const listeners = new Set<() => void>();
+  const fire = (): void => {
+    for (const listener of listeners) listener();
+  };
+  let unsubscribe = current.control.onContextChanged?.(fire);
+  const attach = (next: RuntimeSession): void => {
+    unsubscribe?.();
+    current = next;
+    unsubscribe = next.control.onContextChanged?.(fire);
+  };
+
+  async function changeDirectory(directory: string): Promise<DirectoryResult> {
+    if (moving) return { ok: false, reason: "a move is already in progress" };
+    moving = true;
+    try {
+      const from = current.status.workspace;
+      const left = await current.detach();
+      if (!left.ok) return left;
+      try {
+        await options.released();
+        attach(await options.open(directory));
+        return {
+          ok: true,
+          workspace: current.status.workspace,
+          profile: current.status.profile,
+          sessionId: current.sessionId,
+        };
+      } catch (error) {
+        const reason = message(error);
+        try {
+          await options.released();
+          attach(await options.open(from));
+        } catch (restore) {
+          return {
+            ok: false,
+            reason: `${reason}; ${from} could not be reopened either: ${message(restore)}`,
+          };
+        }
+        return { ok: false, reason };
+      }
+    } finally {
+      moving = false;
+    }
+  }
+
+  const control = new Proxy({} as RuntimeControl, {
+    get(_target, key) {
+      if (key === "changeDirectory") return changeDirectory;
+      if (key === "onContextChanged") {
+        return (listener: () => void) => {
+          listeners.add(listener);
+          return () => void listeners.delete(listener);
+        };
+      }
+      const value: unknown = Reflect.get(current.control, key);
+      return typeof value === "function" ? value.bind(current.control) : value;
+    },
+  });
+
+  return {
+    get status() {
+      return current.status;
+    },
+    get sessionId() {
+      return current.sessionId;
+    },
+    control,
+    // The source of the runtime attached at launch; pauses of a runtime moved to later are not followed yet.
+    subscription: current.subscription,
+    setPolicy: (policy) => current.setPolicy(policy),
+    detach: (): Promise<ControlResult> => current.detach(),
+    close: () => {
+      unsubscribe?.();
+      return current.close();
+    },
+  };
+}

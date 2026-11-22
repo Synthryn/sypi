@@ -32,6 +32,7 @@ import { isPluginSlotSelections } from "../../../protocol/src/plugin-customizati
 import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
 import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
 import { createContextControl } from "./context-control.ts";
+import { askSide } from "./side-question.ts";
 import { modelContextLimits, type ModelContextLimits } from "../context/capacity.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../profiles/context-settings.ts";
 import { selectPluginTools, type SelectedModelTool } from "../plugins/tools.ts";
@@ -59,6 +60,7 @@ import {
 } from "../permissions/grants.ts";
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
 import { configureRunTools, RunTools, runToolsFor } from "../agent/run-tools.ts";
+import { Redactor } from "../redaction/redactor.ts";
 import { TodoStore, todoSessionKey } from "../tools/todo.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
 import { PrivateNetworkDestinations } from "../plugins/backends/destinations.ts";
@@ -1880,6 +1882,9 @@ export async function startPrivateRuntimeApplication(
   const bootstrapProviders = [...providers];
   const accounts = new ProviderAccounts(stateDirectory, workspaceDirectory);
   providers.push(...accounts.providers());
+  // Redaction masks copies for transcripts and logs; tools always run with the real values.
+  const redactor = new Redactor();
+  accounts.pause.onChange((event) => notify(fanout, "runtime.subscription.pause", event));
   assertUniqueProviderBindings(providers);
   const workspaceIdentity = canonicalSkillProjectIdentity(workspaceDirectory);
   const cliSkillSelection =
@@ -2005,6 +2010,7 @@ export async function startPrivateRuntimeApplication(
     journal,
     new RunTools({
       todos: new TodoStore(join(stateDirectory, "todos")),
+      redactor,
       ...(options.toolHeartbeatMs === undefined ? {} : { heartbeatMs: options.toolHeartbeatMs }),
     }),
   );
@@ -2210,7 +2216,11 @@ export async function startPrivateRuntimeApplication(
             return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
           })
           .slice(-MAX_HISTORY_ENTRIES),
-      ],
+      ].map((entry) =>
+        entry.kind === "user"
+          ? entry
+          : { ...entry, content: redactor.text("transcript", entry.content) },
+      ),
       ...(onboarding ? { onboarding } : {}),
       ...(snapshot.savedSidebar.state.status !== "unavailable" &&
       catalog.loadProfile(session.profile.id)?.status === "available"
@@ -2225,6 +2235,7 @@ export async function startPrivateRuntimeApplication(
   }
   const activeDispatches = new Set<Promise<void>>();
   const activeTurns = new Map<string, ActiveTurn>();
+  const sideAsks = new Map<string, AbortController>();
   const sessions = new Map<string, SessionContext>();
   const clientInstances = new Map<string, string>();
   const queue = new Map<
@@ -3813,6 +3824,8 @@ export async function startPrivateRuntimeApplication(
   const attachedClients = new Set<string>();
   let idleTimer: NodeJS.Timeout | undefined;
   let idleWait: { timeoutMs: number; resolve(): void } | undefined;
+  /** Set by a user's retire request: the runtime exits as soon as nothing is attached or running. */
+  let retiring = false;
   function updateIdle() {
     clearTimeout(idleTimer);
     idleTimer = undefined;
@@ -3827,11 +3840,14 @@ export async function startPrivateRuntimeApplication(
       return;
     if (!queuePaused)
       for (const entry of queue.values()) if (entry.receipt.state === "queued") return;
-    idleTimer = setTimeout(() => {
-      idleTimer = undefined;
-      idleWait?.resolve();
-      idleWait = undefined;
-    }, idleWait.timeoutMs);
+    idleTimer = setTimeout(
+      () => {
+        idleTimer = undefined;
+        idleWait?.resolve();
+        idleWait = undefined;
+      },
+      retiring ? 0 : idleWait.timeoutMs,
+    );
   }
   let detachTimer: ReturnType<typeof setTimeout> | undefined;
   let detachGeneration = 0;
@@ -4689,6 +4705,7 @@ export async function startPrivateRuntimeApplication(
       "client.runtime.quitState",
       "client.runtime.quitChoice.set",
       "client.runtime.quit",
+      "client.runtime.retire",
       "client.runtime.open",
       "client.command.grant.migrate",
       "client.command.invoke",
@@ -4730,6 +4747,9 @@ export async function startPrivateRuntimeApplication(
       "client.profile.context.settings.set",
       "client.context.state.get",
       "client.context.consent.decide",
+      "client.context.compact.request",
+      "client.side.ask",
+      "client.side.cancel",
       "client.profile.authReferences.follow",
       "client.profile.authReferences.freeze",
       "client.profile.authReferences.detach",
@@ -4766,6 +4786,10 @@ export async function startPrivateRuntimeApplication(
       "client.session.submit",
       "client.session.stop",
       "client.session.stopAndContinue",
+      "client.subscription.state",
+      "client.subscription.resume",
+      "client.subscription.cancel",
+      "client.runtime.policy.set",
       "client.queue.snapshot",
       "client.queue.read",
       "client.queue.follow",
@@ -4814,6 +4838,84 @@ export async function startPrivateRuntimeApplication(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid Context profile");
       return response(call, { context: contextControl.state(params["profileId"]) });
+    }
+    if (call.method === "client.context.compact.request") {
+      const params = objectParamsWithOptional(
+        call.params,
+        ["profileId"],
+        ["instructions", "cancel"],
+      );
+      const instructions = params?.["instructions"] ?? "";
+      if (
+        !params ||
+        !identifier(params["profileId"]) ||
+        typeof instructions !== "string" ||
+        Buffer.byteLength(instructions) > 4096 ||
+        (params["cancel"] !== undefined && params["cancel"] !== true) ||
+        profileCatalog.loadProfile(params["profileId"])?.status !== "available"
+      )
+        return rpcError(call, -32602, "invalid manual compaction request");
+      if (params["cancel"] === true)
+        return response(call, { staged: contextControl.unstageManual(params["profileId"]) });
+      contextControl.stageManual(params["profileId"], instructions.trim());
+      return response(call, { staged: true });
+    }
+    if (call.method === "client.side.ask") {
+      const params = objectParams(call.params, ["profileId", "askId", "question"]);
+      if (
+        !params ||
+        !identifier(params["profileId"]) ||
+        !identifier(params["askId"]) ||
+        typeof params["question"] !== "string" ||
+        params["question"].trim() === "" ||
+        Buffer.byteLength(params["question"]) > 16_384 ||
+        sideAsks.has(params["askId"])
+      )
+        return rpcError(call, -32602, "invalid side question");
+      const admission = profileCatalog.admit(connectionId, params["profileId"]);
+      const selected =
+        admission.status === "admitted"
+          ? providerBindingFor(admission.snapshot.profile, providers)
+          : undefined;
+      const peer = selectionFor(selected);
+      if (!selected || !peer)
+        return response(call, { status: "failed", reason: "no model is selected" });
+      if (
+        selected.kind === "xai-responses" ||
+        selected.kind === "meta-responses" ||
+        selected.kind === "azure-responses"
+      )
+        return response(call, {
+          status: "failed",
+          reason: "side questions are not available for this provider",
+        });
+      const { provider: family, selection, ...rest } = peer;
+      const controller = new AbortController();
+      sideAsks.set(params["askId"], controller);
+      try {
+        const answer = await askSide({
+          provider: family,
+          selection,
+          question: params["question"],
+          fetcher: selected.fetcher,
+          signal: controller.signal,
+          ...("maxOutputTokens" in rest ? { maxOutputTokens: rest.maxOutputTokens } : {}),
+          ...(family === "chat-completions"
+            ? { chat: rest as NonNullable<Parameters<typeof askSide>[0]["chat"]> }
+            : {}),
+        });
+        return response(call, answer as unknown as ControlValue);
+      } finally {
+        sideAsks.delete(params["askId"]);
+      }
+    }
+    if (call.method === "client.side.cancel") {
+      const params = objectParams(call.params, ["askId"]);
+      if (!params || !identifier(params["askId"]))
+        return rpcError(call, -32602, "invalid side question");
+      const pending = sideAsks.get(params["askId"]);
+      pending?.abort();
+      return response(call, { cancelled: pending !== undefined });
     }
     if (call.method === "client.context.consent.decide") {
       const params = objectParams(call.params, ["target", "choice"]);
@@ -5380,6 +5482,19 @@ export async function startPrivateRuntimeApplication(
           quitSettings.write(choice);
           return response(call, { choice });
         }
+        case "client.runtime.retire": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          const busy =
+            activeTurns.size > 0 ||
+            [...queue.values()].some((entry) => entry.receipt.state === "queued")
+              ? "a run is active or queued"
+              : controllingUsers.size > 1
+                ? "another client is attached to this runtime"
+                : undefined;
+          if (busy !== undefined) return response(call, { status: "busy", reason: busy });
+          retiring = true;
+          return response(call, { status: "retiring" });
+        }
         case "client.runtime.quit": {
           const params = objectParams(call.params, ["behavior"]);
           const behavior = params?.["behavior"];
@@ -5877,6 +5992,48 @@ export async function startPrivateRuntimeApplication(
         case "client.queue.snapshot": {
           if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
           return response(call, queueSnapshot());
+        }
+        case "client.subscription.state": {
+          if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
+          return response(call, { pauses: accounts.pause.pauses() });
+        }
+        case "client.subscription.resume":
+        case "client.subscription.cancel": {
+          const params = objectParams(call.params, ["key"]);
+          const key = params?.["key"];
+          if (typeof key !== "string") return rpcError(call, -32602, "invalid parameters");
+          const done =
+            call.method === "client.subscription.resume"
+              ? accounts.pause.resume(key)
+              : accounts.pause.cancel(key);
+          return done
+            ? response(call, { status: "ok" })
+            : rpcError(call, -32008, "that subscription is no longer paused");
+        }
+        case "client.runtime.policy.set": {
+          const params = objectParams(call.params, ["resumeJitterSeconds", "redaction"]);
+          const rules = params?.["redaction"];
+          const seconds = params?.["resumeJitterSeconds"];
+          if (
+            !isRecord(rules) ||
+            !exactKeys(rules, ["transcript", "log", "patterns"]) ||
+            typeof rules["transcript"] !== "boolean" ||
+            typeof rules["log"] !== "boolean" ||
+            !Array.isArray(rules["patterns"]) ||
+            rules["patterns"].length > 32 ||
+            !rules["patterns"].every((pattern) => typeof pattern === "string") ||
+            typeof seconds !== "number" ||
+            !Number.isInteger(seconds) ||
+            seconds < 0 ||
+            seconds > 600
+          )
+            return rpcError(call, -32602, "invalid parameters");
+          accounts.pause.setJitter(seconds * 1000);
+          redactor.configure({
+            surfaces: { transcript: rules["transcript"], log: rules["log"] },
+            patterns: rules["patterns"] as string[],
+          });
+          return response(call, { invalidPatterns: redactor.invalidPatterns });
         }
         case "client.queue.read": {
           const params = objectParams(call.params, ["scope"]);

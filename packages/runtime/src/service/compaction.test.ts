@@ -912,3 +912,60 @@ for (const family of [
     }
   });
 }
+
+it("a manual compaction runs before the next request with the person's instructions and no consent prompt", async () => {
+  const f = await fixture({ settings: { warningThreshold: 100 } });
+  try {
+    expect(
+      await f.peer.requestCompaction(f.profileId, { instructions: "Keep the API names." }),
+    ).toBe(true);
+    const terminal = await f.submit("Continue after the manual compaction.");
+    expect(terminal.params).toMatchObject({ status: "completed" });
+    expect(f.requests).toHaveLength(3);
+    expect(JSON.stringify(f.requests[1])).toContain(customPrompt);
+    expect(JSON.stringify(f.requests[1])).toContain("Keep the API names.");
+    expect(JSON.stringify(f.requests[2])).toContain("A concise task handoff.");
+    expect(JSON.stringify(f.requests[2])).not.toContain(older);
+    expect(await f.peer.getContextState(f.profileId)).toMatchObject({
+      state: "committed",
+      summary: "A concise task handoff.",
+    });
+    // It was one ask: the next message compacts nothing.
+    await f.submit("A later message.");
+    expect(f.requests).toHaveLength(4);
+  } finally {
+    await f.close();
+  }
+});
+
+it("a withdrawn manual compaction leaves the next request alone", async () => {
+  const f = await fixture({ settings: { warningThreshold: 100 } });
+  try {
+    await f.peer.requestCompaction(f.profileId, {});
+    expect(await f.peer.requestCompaction(f.profileId, { cancel: true })).toBe(true);
+    expect(await f.peer.requestCompaction(f.profileId, { cancel: true })).toBe(false);
+    await f.submit("Plain message.");
+    expect(f.requests).toHaveLength(2);
+    expect(JSON.stringify(f.requests[1])).toContain(older);
+  } finally {
+    await f.close();
+  }
+});
+
+it("a side question reaches the selected model alone and never enters the conversation", async () => {
+  const f = await fixture({ settings: { warningThreshold: 100 } });
+  try {
+    const answer = await f.peer.askSide(f.profileId, "ask-1", "What does ECONNRESET mean?");
+    expect(answer).toEqual({ status: "answered", text: "Continued." });
+    const side = JSON.stringify(f.requests[1]);
+    expect(side).toContain("ECONNRESET");
+    expect(side).not.toContain(older);
+    expect(f.requests[1]?.["tools"]).toBeUndefined();
+    await f.submit("The next real message.");
+    expect(JSON.stringify(f.requests[2])).not.toContain("ECONNRESET");
+    expect(JSON.stringify(f.requests[2])).toContain(older);
+    expect(f.sentinelCalls()).toBe(0);
+  } finally {
+    await f.close();
+  }
+});

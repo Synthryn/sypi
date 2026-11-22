@@ -1,0 +1,191 @@
+import type { ReactElement } from "react";
+import { Markdown } from "sytui";
+import type { ActionRegistry } from "../../actions/registry.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { fill, SESSION_ACTIONS, type SessionActionId, type SessionCommands } from "./model.ts";
+
+function useRun(actions: ActionRegistry): (id: SessionActionId) => void {
+  return (id) => void actions.run(id);
+}
+
+function Button({
+  label,
+  tone,
+  onClick,
+}: {
+  label: string;
+  tone: string;
+  onClick: () => void;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  return (
+    <button className={`px-2 ${tone} ${theme.radius.control}`} onClick={onClick}>
+      {label}
+    </button>
+  );
+}
+
+const PRIMARY = "bg-accent text-on-accent";
+const SECONDARY = "bg-raised text-ink";
+
+function MovePanel({ commands, actions }: Props): ReactElement | null {
+  const { theme, config } = useEnvironment();
+  const move = useStore(commands.ui, (state) => state.move);
+  const run = useRun(actions);
+  const settings = config.session.cd;
+  const { gap, padCard } = theme.spacing[config.density];
+  if (move.phase === "idle") return null;
+  if (move.phase === "failed") {
+    return (
+      <div className={`flex flex-row ${gap} ${theme.typography.chrome}`}>
+        <span className="text-danger flex-1">{`${settings.failed}: ${move.reason}`}</span>
+        <Button
+          label={settings.cancelLabel}
+          tone={SECONDARY}
+          onClick={() => run(SESSION_ACTIONS.cdCancel)}
+        />
+      </div>
+    );
+  }
+  if (move.phase === "moving") {
+    return (
+      <span className={`${theme.typography.chrome} text-muted`}>
+        {fill(settings.moving, { to: move.to, from: move.from })}
+      </span>
+    );
+  }
+  return (
+    <div
+      className={`flex flex-col border border-warning bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
+    >
+      <span className={`${theme.typography.strong} text-warning`}>{settings.title}</span>
+      <span className="text-ink">{fill(settings.warning, { from: move.from, to: move.to })}</span>
+      <div className={`flex flex-row items-center ${gap}`}>
+        <Button
+          label={settings.confirmLabel}
+          tone={PRIMARY}
+          onClick={() => run(SESSION_ACTIONS.cdConfirm)}
+        />
+        <Button
+          label={settings.cancelLabel}
+          tone={SECONDARY}
+          onClick={() => run(SESSION_ACTIONS.cdCancel)}
+        />
+      </div>
+    </div>
+  );
+}
+
+function CompactPanel({ commands, actions }: Props): ReactElement | null {
+  const { theme, config } = useEnvironment();
+  const compact = useStore(commands.ui, (state) => state.compact);
+  const run = useRun(actions);
+  const labels = config.session.compact;
+  const { gap } = theme.spacing[config.density];
+  switch (compact.phase) {
+    case "idle":
+      return null;
+    case "queued":
+    case "autoQueued":
+      return (
+        <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
+          <span className="text-muted flex-1">
+            {compact.phase === "queued"
+              ? labels.queued
+              : fill(labels.autoQueued, { percent: compact.percent })}
+          </span>
+          <Button
+            label={labels.cancel}
+            tone={SECONDARY}
+            onClick={() => run(SESSION_ACTIONS.compactCancel)}
+          />
+        </div>
+      );
+    case "running":
+      return <span className={`${theme.typography.chrome} text-accent`}>{labels.running}</span>;
+    case "awaiting":
+      return (
+        <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
+          <span className="text-warning flex-1">{labels.awaiting}</span>
+          <Button
+            label={labels.allow}
+            tone={PRIMARY}
+            onClick={() => run(SESSION_ACTIONS.compactAllow)}
+          />
+          <Button
+            label={labels.decline}
+            tone={SECONDARY}
+            onClick={() => run(SESSION_ACTIONS.compactDecline)}
+          />
+        </div>
+      );
+    case "failed":
+      return (
+        <span className={`${theme.typography.chrome} text-danger`}>
+          {`${labels.failed}: ${compact.reason}`}
+        </span>
+      );
+  }
+}
+
+function SidePanel({ commands, actions }: Props): ReactElement | null {
+  const { theme, config } = useEnvironment();
+  const side = useStore(commands.ui, (state) => state.side);
+  const run = useRun(actions);
+  const settings = config.session.side;
+  const { gap, padCard } = theme.spacing[config.density];
+  if (side === undefined) return null;
+  const lines = side.text.split("\n");
+  const shown = lines.slice(0, settings.maxLines).join("\n");
+  const cut = lines.length > settings.maxLines;
+  return (
+    <div
+      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
+    >
+      <div className="flex flex-row">
+        <span className={`${theme.typography.strong} text-accent flex-1`}>{settings.title}</span>
+        <span className="text-muted">{settings.note}</span>
+      </div>
+      <span className="text-muted">{side.question}</span>
+      {side.phase === "asking" && <span className="text-muted">{settings.asking}</span>}
+      {side.phase === "answered" && (
+        <Markdown source={cut ? `${shown}\n\u2026` : shown} streaming={false} />
+      )}
+      {side.phase === "failed" && (
+        <span className="text-danger">{`${settings.failed}: ${side.text}`}</span>
+      )}
+      {side.phase === "cancelled" && <span className="text-muted">{settings.cancelled}</span>}
+      <div className={`flex flex-row items-center ${gap}`}>
+        {side.phase === "asking" && (
+          <Button
+            label={settings.stop}
+            tone={SECONDARY}
+            onClick={() => run(SESSION_ACTIONS.sideStop)}
+          />
+        )}
+        <Button
+          label={settings.dismiss}
+          tone={SECONDARY}
+          onClick={() => run(SESSION_ACTIONS.sideDismiss)}
+        />
+      </div>
+    </div>
+  );
+}
+
+interface Props {
+  readonly commands: SessionCommands;
+  readonly actions: ActionRegistry;
+}
+
+/** The default `session.dock` slot: the move confirmation, the compaction state and the side thread, each shown only while it has something to say. */
+export function SessionDock(props: Props): ReactElement {
+  return (
+    <div className="flex flex-col">
+      <MovePanel {...props} />
+      <CompactPanel {...props} />
+      <SidePanel {...props} />
+    </div>
+  );
+}

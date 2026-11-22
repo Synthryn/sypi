@@ -14,12 +14,15 @@ import { SETTINGS, themeId } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { configFrom, type SypiConfig } from "./config/schema.ts";
 import { formatProblem, Settings } from "./config/settings.ts";
-import { attachOrStartRuntime } from "./runtime/attach.ts";
+import { attachOrStartRuntime, waitForRuntimeExit } from "./runtime/attach.ts";
+import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
 import { connectRuntime, type RuntimeSession } from "./runtime/connect.ts";
 import { fixtureSession } from "./runtime/fixture.ts";
 import { FEATURES, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
+import { subscriptionFeature } from "./features/subscription/index.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
+import { sessionCommandsFeature } from "./features/session-commands/index.ts";
 import { createAppStore } from "./state/app-state.ts";
 import { createClientStore, type ClientStore } from "./state/client-store.ts";
 import { createStore } from "./state/store.ts";
@@ -76,6 +79,13 @@ function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
   return join(sypiHome(env), "state");
 }
 
+/** The private state directory, created; the runtime refuses symlinked paths (macOS /tmp, /var), so it is the physical one. */
+function stateDirectoryFor(args: Arguments): string {
+  const state = resolve(args.stateDirectory ?? defaultStateDirectory(process.env));
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+  return realpathSync(state);
+}
+
 /** The real runtime: the private state directory is shared with `pnpm run start`. */
 async function connectRuntimeFor(
   args: Arguments,
@@ -83,10 +93,7 @@ async function connectRuntimeFor(
   client: ClientStore,
   toolHeartbeatMs: number,
 ): Promise<RuntimeSession> {
-  const state = resolve(args.stateDirectory ?? defaultStateDirectory(process.env));
-  mkdirSync(state, { recursive: true, mode: 0o700 });
-  // The runtime refuses symlinked state paths (macOS /tmp, /var); pass the physical path.
-  const stateDirectory = realpathSync(state);
+  const stateDirectory = stateDirectoryFor(args);
   const endpoint = await attachOrStartRuntime(stateDirectory, workspace, [
     "--state-directory",
     stateDirectory,
@@ -142,9 +149,15 @@ async function main(): Promise<void> {
   buildKeymap(config); // a bad key setting stops the launch with its reason
 
   const client = createClientStore();
+  const open = (target: string): Promise<RuntimeSession> =>
+    connectRuntimeFor(args, target, client, config.runtime.toolHeartbeatMs);
   const session =
     fixture === undefined
-      ? await connectRuntimeFor(args, workspace, client, config.runtime.toolHeartbeatMs)
+      ? withWorkspaceSwitch({
+          initial: await open(workspace),
+          open,
+          released: () => waitForRuntimeExit(stateDirectoryFor(args)),
+        })
       : fixtureSession(fixture, workspace, client, {
           autoApproveMs: args.fixtureApproval === "manual" ? false : 1500,
           onError: (error) => process.stderr.write(`sypi-next: fixture failed: ${String(error)}\n`),
@@ -156,6 +169,27 @@ async function main(): Promise<void> {
     settings.start();
     const runControl = runControlFeature({ client, control: session.control, config: configStore });
     const approvals = approvalsFeature({ client, control: session.control });
+    const subscription = subscriptionFeature({ source: session.subscription });
+    // The runtime masks and resumes by the user's settings, so it hears about them now and on change.
+    let sentPolicy = "";
+    const pushPolicy = (): void => {
+      const { subscription: pause, redaction } = configStore.get();
+      const policy = {
+        resumeJitterSeconds: pause.resumeJitterSeconds,
+        redaction: {
+          transcript: redaction.transcript,
+          log: redaction.log,
+          patterns: redaction.patterns,
+        },
+      };
+      const key = JSON.stringify(policy);
+      if (key === sentPolicy) return;
+      sentPolicy = key;
+      void session.setPolicy(policy);
+    };
+    pushPolicy();
+    const stopPolicy = configStore.subscribe(pushPolicy);
+    const sessionCommands = sessionCommandsFeature({ client, control: session.control });
     const actions = createActionRegistry(() => {
       const phase = runControl.run.view().phase;
       return {
@@ -176,6 +210,8 @@ async function main(): Promise<void> {
       ...FEATURES,
       runControl.feature,
       approvals.feature,
+      subscription.feature,
+      sessionCommands,
     ]);
     const mount = (): SytuiHandle => {
       const current = configStore.get();
@@ -219,6 +255,7 @@ async function main(): Promise<void> {
       handle = mount();
     }
     stopRebinding();
+    stopPolicy();
     uninstall();
     client.dispose();
     unbind();

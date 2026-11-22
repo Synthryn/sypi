@@ -1,0 +1,142 @@
+import { BUILTIN_PATTERNS, compilePatterns, type SecretPattern } from "./patterns.ts";
+import { DEFAULT_MASK, redactStructured, type Mask } from "./structured.ts";
+
+/**
+ * Where redacted text is shown or kept. `transcript` is what clients receive as activity and
+ * history, `log` is runtime diagnostics, `display` is client panels (permission arguments...).
+ *
+ * The rule: redaction produces a copy for people and files. A tool always runs with the real
+ * value, so nothing in a tool's input or its result is ever replaced in place. When text that went
+ * through `SecretVault.conceal` (a model reply, a transcript line) has to drive a tool again, it
+ * passes through `SecretVault.reveal` first; a bare `[redacted]` is never executed.
+ */
+export type RedactionSurface = "transcript" | "log" | "display";
+export const REDACTION_SURFACES: readonly RedactionSurface[] = ["transcript", "log", "display"];
+
+export interface RedactionOptions {
+  /** Surfaces to redact; omitted ones keep their current setting (all on at the start). */
+  readonly surfaces?: Partial<Record<RedactionSurface, boolean>>;
+  /** Text that replaces a secret. */
+  readonly mask?: string;
+  /** User-added regular expressions (`source` or `/source/flags`) beside the built-in registry. */
+  readonly patterns?: readonly string[];
+}
+
+const PLACEHOLDER = /\[redacted:(\d+)\]/gu;
+
+export class Redactor {
+  #surfaces: Record<RedactionSurface, boolean> = { transcript: true, log: true, display: true };
+  #mask = DEFAULT_MASK;
+  #extra: readonly SecretPattern[] = [];
+  #invalid: readonly string[] = [];
+
+  constructor(options: RedactionOptions = {}) {
+    this.configure(options);
+  }
+
+  /** Applies new settings at once; used when the user changes them while the runtime runs. */
+  configure(options: RedactionOptions): void {
+    this.#surfaces = { ...this.#surfaces, ...options.surfaces };
+    if (options.mask !== undefined && options.mask !== "") this.#mask = options.mask;
+    if (options.patterns !== undefined) {
+      const { patterns, invalid } = compilePatterns(options.patterns);
+      this.#extra = patterns;
+      this.#invalid = invalid;
+    }
+  }
+
+  /** User patterns that did not compile (invalid, too long, or matching the empty string). */
+  get invalidPatterns(): readonly string[] {
+    return this.#invalid;
+  }
+
+  /** Ids of every active pattern, built-in first. */
+  get patternIds(): readonly string[] {
+    return [...BUILTIN_PATTERNS, ...this.#extra].map((pattern) => pattern.id);
+  }
+
+  enabled(surface: RedactionSurface): boolean {
+    return this.#surfaces[surface];
+  }
+
+  /** `value` with every secret hidden, or `value` itself when `surface` is switched off. */
+  text(surface: RedactionSurface, value: string): string {
+    return this.#surfaces[surface] ? this.run(value, this.maskText) : value;
+  }
+
+  /** The same for every string inside a JSON-like value; keys, numbers and shape are kept. */
+  data<T>(surface: RedactionSurface, value: T): T {
+    return this.#surfaces[surface]
+      ? (walk(value, (text) => this.run(text, this.maskText)) as T)
+      : value;
+  }
+
+  /** A per-conversation vault for text that must be shown masked yet stay executable. */
+  vault(): SecretVault {
+    return new SecretVault((text, mask) => this.run(text, mask));
+  }
+
+  private readonly maskText: Mask = (secret) => (secret.includes(this.#mask) ? secret : this.#mask);
+
+  private run(value: string, mask: Mask): string {
+    let text = redactStructured(value, { mask }).value;
+    for (const { pattern } of [...BUILTIN_PATTERNS, ...this.#extra]) {
+      text = text.replace(pattern, (...args: unknown[]) => {
+        const match = args[0] as string;
+        const last = args.at(-1);
+        const groups =
+          typeof last === "object" && last !== null ? (last as Record<string, string>) : {};
+        const { pre, secret } = groups;
+        return secret !== undefined && `${pre ?? ""}${secret}` === match
+          ? `${pre ?? ""}${mask(secret)}`
+          : mask(match);
+      });
+    }
+    return text;
+  }
+}
+
+function walk(value: unknown, change: (text: string) => string): unknown {
+  if (typeof value === "string") return change(value);
+  if (Array.isArray(value)) return value.map((item) => walk(item, change));
+  if (typeof value === "object" && value !== null)
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, walk(item, change)]),
+    );
+  return value;
+}
+
+/**
+ * Remembers which secret each placeholder stands for, in memory only: it is never persisted,
+ * logged or sent anywhere. The same secret always gets the same `[redacted:N]`.
+ */
+export class SecretVault {
+  readonly #secrets: string[] = [];
+  readonly #ids = new Map<string, number>();
+  readonly #run: (text: string, mask: Mask) => string;
+
+  constructor(run: (text: string, mask: Mask) => string) {
+    this.#run = run;
+  }
+
+  /** `text` with each secret replaced by a placeholder `reveal` can undo. */
+  conceal(text: string): string {
+    return this.#run(text, (secret) => {
+      if (secret.replace(PLACEHOLDER, "") === "") return secret;
+      let id = this.#ids.get(secret);
+      if (id === undefined) {
+        id = this.#secrets.push(secret);
+        this.#ids.set(secret, id);
+      }
+      return `[redacted:${id}]`;
+    });
+  }
+
+  /** Restores every placeholder this vault issued; unknown ones stay as they are. */
+  reveal(text: string): string {
+    return text.replace(
+      PLACEHOLDER,
+      (placeholder, id: string) => this.#secrets[Number(id) - 1] ?? placeholder,
+    );
+  }
+}

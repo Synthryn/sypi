@@ -7,6 +7,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fitSegments, type Placed } from "./layout.ts";
 import { latestRun, type SegmentData, type SegmentRender } from "./segments.ts";
+import { useNow } from "../subscription/clock.ts";
 
 /** Cells the bar's own horizontal padding (`px-2`) takes. */
 const PADDING = 4;
@@ -42,7 +43,8 @@ export function StatusLine({
   const run = useStore(client, latestRun);
   const { viewport } = useRenderContext();
   const host = useHost();
-  const data: SegmentData = { app: appState, run, host, theme, config };
+  const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
+  const data: SegmentData = { app: appState, run, host, theme, config, now };
   const place = (id: string): Placed | undefined => {
     const parts = slots
       .resolve(`statusline.segment.${id}`)

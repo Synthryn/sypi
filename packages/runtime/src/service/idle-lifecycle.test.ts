@@ -100,3 +100,42 @@ test("the default idle deadline reclaims only after 30 seconds", async () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("retire refuses while another client is attached, then exits the runtime as soon as the last one detaches", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-retire-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "work");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const runtime = await startPrivateRuntimeApplication({ stateDirectory, workspaceDirectory });
+  const connect = () =>
+    connectPrivateLocalService({
+      socketPath: runtime.socketPath,
+      credentialPath: runtime.credentialPaths.user,
+    });
+  const first = await connect();
+  const second = await connect();
+  let idle = false;
+  const idlePromise = runtime.waitForIdle().then(() => {
+    idle = true;
+    return null;
+  });
+  try {
+    const busy = await createExitPeer(first).retire();
+    assert.equal(busy.status, "busy");
+    await second.close();
+    assert.deepEqual(await createExitPeer(first).retire(), { status: "retiring" });
+    await delay(20);
+    assert.equal(idle, false, "an attached client keeps the runtime until it detaches");
+    await first.close();
+    // The production idle deadline is 30 seconds; retire must not wait for it.
+    await idlePromise;
+    assert.equal(idle, true);
+  } finally {
+    await first.close();
+    await second.close();
+    await runtime.waitForActiveDispatches();
+    await runtime.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 10_000);

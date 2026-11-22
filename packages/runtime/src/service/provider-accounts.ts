@@ -33,6 +33,7 @@ import {
 } from "../providers/anthropic/subscription.ts";
 import { openaiSubscription } from "../providers/openai/subscription.ts";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
+import { SubscriptionPause } from "./subscription-pause.ts";
 import type { PrivateRuntimeProvider } from "./application.ts";
 import { ProviderAuth } from "../providers/_shared/provider-auth.ts";
 import {
@@ -131,6 +132,8 @@ export class ProviderAccounts {
   private readonly fetcher: typeof fetch;
   private readonly env: NodeJS.ProcessEnv;
   private readonly limitListeners = new Set<(event: ProviderLimitsEvent) => void>();
+  /** Holds requests for an account whose provider-stated usage window is exhausted. */
+  readonly pause = new SubscriptionPause();
   private readonly latestLimits = new Map<string, string>();
   constructor(
     stateDirectory: string,
@@ -240,6 +243,7 @@ export class ProviderAccounts {
   }
   private observe(limits: ProviderLimits | undefined): void {
     if (!limits) return;
+    this.pause.observe(limits);
     const key = `${limits.provider}\u0000${limits.accountId}`;
     const fingerprint = JSON.stringify({ ...limits, observedAt: "" });
     if (this.latestLimits.get(key) === fingerprint) return;
@@ -392,6 +396,11 @@ export class ProviderAccounts {
     if (providerOptionsJson !== undefined) args.push("--provider-options", providerOptionsJson);
     let subscriptionUsage: SubscriptionUsage | undefined;
     const transport: typeof fetch = async (input, init) => {
+      await this.pause.gate(
+        binding.provider,
+        binding.accountId,
+        init?.signal ?? (input instanceof Request ? input.signal : undefined),
+      );
       const captured = await this.auth.credential(id);
       const token = bearerToken(captured.secret);
       const send = async (credential: CredentialRecord) => {

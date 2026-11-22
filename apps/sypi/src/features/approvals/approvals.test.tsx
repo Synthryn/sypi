@@ -17,7 +17,7 @@ import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
 import { applyOverrides, buildCatalog } from "../../theme/registry.ts";
 import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
 import { approvalsFeature } from "./index.ts";
-import { redact } from "./redact.ts";
+import { maskForDisplay } from "../../redaction.ts";
 
 const SESSION = "s1";
 type Draft<E> = E extends UiEvent ? Omit<E, "sessionId" | "seq"> : never;
@@ -206,12 +206,32 @@ describe("approval dock", () => {
   });
 });
 
-describe("redact", () => {
-  it("masks secret-looking values and leaves the rest", () => {
+describe("secret masking in the panel", () => {
+  it("masks secret-looking values with the configured mask and leaves the rest", () => {
     const text =
       'url: https://x.dev\n"password": "hunter2"\nAuthorization: Bearer abcdefgh12345\nTOKEN=zz';
-    expect(redact(text, "***")).toBe(
+    expect(maskForDisplay(text, testConfig({ approvals: { redactMask: "***" } }))).toBe(
       'url: https://x.dev\n"password": ***\nAuthorization: ***\nTOKEN=***',
     );
+  });
+
+  it("shows the value when the surface is switched off", async () => {
+    const t = await mount({ redaction: { display: false } });
+    try {
+      await t.ask("a1");
+      expect(t.view.frame()).toContain("api_key: sk-live-1234");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("masks the user's extra patterns too", async () => {
+    const t = await mount({ redaction: { patterns: ["src/[a-z]+\\.ts"] } });
+    try {
+      await t.ask("a1");
+      expect(t.view.frame()).toContain("path: [redacted]");
+    } finally {
+      await t.view.unmount();
+    }
   });
 });

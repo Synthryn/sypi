@@ -14,7 +14,70 @@ export interface RuntimeControl {
    * runtime no longer has that approval pending (it was resolved elsewhere or the run ended).
    */
   approve(approvalId: string, choice: ApprovalChoice): Promise<ControlResult>;
+  /** What the runtime says about the context window; `undefined` before any request measured it. */
+  context?(): Promise<ContextView | undefined>;
+  /** Called whenever the runtime reports a change in the context readback. Returns the unsubscribe. */
+  onContextChanged?(listener: () => void): () => void;
+  /**
+   * Compact the conversation before the next request (`instructions` steer the summary), or with
+   * `cancel` withdraw one not yet started. Resolves `ok` once the runtime has staged or withdrawn it.
+   */
+  compact?(request: {
+    readonly instructions?: string;
+    readonly cancel?: boolean;
+  }): Promise<ControlResult>;
+  /** Answer the compaction consent the runtime is waiting for. */
+  decideCompaction?(choice: "once" | "decline"): Promise<ControlResult>;
+  /** One question on a thread of its own that reads and writes nothing of the conversation. */
+  side?: {
+    ask(askId: string, question: string): Promise<SideOutcome>;
+    cancel(askId: string): Promise<ControlResult>;
+  };
+  /** Move the session to another directory: the runtime restarts there and a session of its own opens. */
+  changeDirectory?(directory: string): Promise<DirectoryResult>;
 }
+
+/** The runtime's compaction states, as the readback names them. */
+export type ContextPhase =
+  | "ready"
+  | "awaiting-consent"
+  | "preparing"
+  | "committed"
+  | "declined"
+  | "failed"
+  | "cancelled"
+  | "blocked";
+
+/** The context readback of the latest request, reduced to what the surfaces show. */
+export interface ContextView {
+  readonly phase: ContextPhase;
+  /** Share of the window the request used (1 = full); `null` when the model's limits are unknown. */
+  readonly ratio: number | null;
+  /** The runtime's own words for the state. */
+  readonly reason: string;
+  /** Identifies the request the readback is about, so one compaction is reported once. */
+  readonly requestId: string;
+  /** Text of the checkpoint a committed compaction installed. */
+  readonly summary: string | undefined;
+  /** How many records that compaction replaced. */
+  readonly replaced: number | undefined;
+}
+
+export type SideOutcome =
+  | { readonly status: "answered"; readonly text: string }
+  | { readonly status: "cancelled" }
+  | { readonly status: "failed"; readonly reason: string };
+
+export type DirectoryResult =
+  | {
+      readonly ok: true;
+      /** The directory now served, as the runtime resolved it. */
+      readonly workspace: string;
+      readonly profile: string;
+      /** The session the new runtime opened, to show next. */
+      readonly sessionId: string | undefined;
+    }
+  | { readonly ok: false; readonly reason: string };
 
 export const failure = (error: unknown): ControlResult => ({
   ok: false,

@@ -5,7 +5,7 @@ import { isAlias, isCollection, isPair, parseAllDocuments, visit as visitYaml } 
 import { parseMcpServerSetting, type McpServerSetting } from "../mcp/settings.ts";
 import { parseSkillInstructions } from "../skills/discovery.ts";
 import { parsePortableCoreProfile, type PortableCoreProfile } from "./import-export.ts";
-import { redactSensitiveText } from "../commands/command-review.ts";
+import { redactStructured } from "../redaction/structured.ts";
 
 export interface ExternalImportPreview {
   readonly document: PortableCoreProfile;
@@ -15,8 +15,8 @@ export interface ExternalImportPreview {
   readonly secretReferences: readonly string[];
 }
 const secretKey = /(?:key|token|secret|password|authorization|credential)/iu;
-const secretText = { test: (text: string) => redactSensitiveText(text).changed };
-const sourceLabel = (field: string) => redactSensitiveText(field).value;
+const secretText = { test: (text: string) => redactStructured(text).changed };
+const sourceLabel = (field: string) => redactStructured(field).value;
 const normalizeSecret = (value: string) => value.trim().replace(/\s+/gu, " ");
 function record(value: unknown, field: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -110,7 +110,7 @@ function scrubSecrets(
     if (normalizeSecret(text) === secret.value) text = "[credential omitted]";
     else if (secretMatches(text, secret))
       text = text.replaceAll(secret.value, "[credential omitted]");
-  return reference ? text : redactSensitiveText(text).value;
+  return reference ? text : redactStructured(text).value;
 }
 
 function containsSecret(value: unknown, secrets: readonly CollectedSecret[]): boolean {

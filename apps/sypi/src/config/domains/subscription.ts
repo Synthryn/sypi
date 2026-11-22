@@ -1,0 +1,196 @@
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  objectSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
+
+const TEXT_TAB = "Text";
+
+const text = (key: string, value: string, description: string, label: string, empty = false) =>
+  textSetting({
+    id: `subscription.${key}`,
+    default: value,
+    empty,
+    description,
+    ui: { tab: TEXT_TAB, group: "Subscription", label },
+  });
+
+export const subscriptionEnabled = boolSetting({
+  id: "subscription.enabled",
+  default: true,
+  description: "Show the subscription status segment and the pause banner.",
+  ui: { tab: "Appearance", group: "Subscription", label: "Show subscription status" },
+});
+export const subscriptionBanner = boolSetting({
+  id: "subscription.banner",
+  default: true,
+  description: "Show the banner above the composer while a subscription is paused.",
+  ui: { tab: "Appearance", group: "Subscription", label: "Show pause banner" },
+});
+export const subscriptionCountdownFormat = choiceSetting({
+  id: "subscription.countdownFormat",
+  default: "compact",
+  options: ["compact", "clock", "long"] as const,
+  description:
+    "How the time until resume reads: compact (1h 05m), clock (01:05:00) or long (1 hour 5 minutes).",
+  ui: { tab: "Appearance", group: "Subscription", label: "Countdown format" },
+});
+export const subscriptionTickMs = intSetting({
+  id: "subscription.tickMs",
+  default: 1000,
+  min: 250,
+  max: 60_000,
+  description: "Milliseconds between countdown updates.",
+  ui: { tab: "Appearance", group: "Subscription", label: "Countdown refresh" },
+});
+export const subscriptionResumeJitterSeconds = intSetting({
+  id: "subscription.resumeJitterSeconds",
+  default: 15,
+  min: 0,
+  max: 600,
+  description:
+    "Largest random delay after the provider's reset time before the runtime resumes by itself.",
+  ui: { tab: "Runtime", group: "Subscription", label: "Resume jitter (seconds)" },
+});
+export const subscriptionSegment = text(
+  "segment",
+  "paused {window} \u00b7 {countdown}",
+  "Status segment while paused; {window}, {provider}, {plan} and {countdown} are filled in.",
+  "Segment text",
+);
+export const subscriptionResuming = text(
+  "resuming",
+  "resuming\u2026",
+  "Status segment and banner once the reset time has passed and the runtime is about to resume.",
+  "Resuming text",
+);
+export const subscriptionBannerText = text(
+  "bannerText",
+  "{provider} {window} limit reached. Resuming in {countdown}.",
+  "Banner while paused; {window}, {provider}, {plan} and {countdown} are filled in.",
+  "Banner text",
+);
+export const subscriptionResumeLabel = text(
+  "resumeLabel",
+  "Resume now",
+  "Button that lets the waiting requests go before the reset.",
+  "Resume button",
+);
+export const subscriptionCancelLabel = text(
+  "cancelLabel",
+  "Cancel",
+  "Button that fails the waiting requests instead of waiting.",
+  "Cancel button",
+);
+export const subscriptionFailed = text(
+  "failed",
+  "Not sent",
+  "Prefix before the reason when the runtime refuses a resume or cancel.",
+  "Failure prefix",
+);
+
+const strings = (value: unknown): { value: string[] } | { error: string } =>
+  Array.isArray(value) && value.length <= 32 && value.every((item) => typeof item === "string")
+    ? { value: [...(value as string[])] }
+    : { error: "must be a list of at most 32 regular expressions" };
+
+const surface = (key: "transcript" | "log" | "display", description: string, label: string) =>
+  boolSetting({
+    id: `redaction.${key}`,
+    default: true,
+    description,
+    ui: { tab: "Runtime", group: "Secret masking", label },
+  });
+
+export const redactionTranscript = surface(
+  "transcript",
+  "Mask secrets in the activity and tool results the runtime sends to the transcript.",
+  "Mask in transcript",
+);
+export const redactionLog = surface(
+  "log",
+  "Mask secrets in runtime logs and failure messages.",
+  "Mask in logs",
+);
+export const redactionDisplay = surface(
+  "display",
+  "Mask secrets in this client's panels, such as permission arguments.",
+  "Mask in panels",
+);
+export const redactionPatterns = objectSetting<readonly string[]>({
+  id: "redaction.patterns",
+  default: [],
+  description:
+    "Extra regular expressions whose matches are masked, beside the built-in key, token and password shapes.",
+  ui: { tab: "Runtime", group: "Secret masking", label: "Extra patterns" },
+  parse: strings,
+});
+
+export const SUBSCRIPTION_SETTINGS: readonly SettingDefinition[] = [
+  subscriptionEnabled,
+  subscriptionBanner,
+  subscriptionCountdownFormat,
+  subscriptionTickMs,
+  subscriptionResumeJitterSeconds,
+  subscriptionSegment,
+  subscriptionResuming,
+  subscriptionBannerText,
+  subscriptionResumeLabel,
+  subscriptionCancelLabel,
+  subscriptionFailed,
+  redactionTranscript,
+  redactionLog,
+  redactionDisplay,
+  redactionPatterns,
+];
+
+export interface SubscriptionConfig {
+  readonly enabled: boolean;
+  readonly banner: boolean;
+  readonly countdownFormat: "compact" | "clock" | "long";
+  readonly tickMs: number;
+  readonly resumeJitterSeconds: number;
+  readonly segment: string;
+  readonly resuming: string;
+  readonly bannerText: string;
+  readonly resumeLabel: string;
+  readonly cancelLabel: string;
+  readonly failed: string;
+}
+
+export interface RedactionConfig {
+  readonly transcript: boolean;
+  readonly log: boolean;
+  readonly display: boolean;
+  readonly patterns: readonly string[];
+}
+
+type Get = <T>(definition: SettingDefinition<T>) => T;
+
+export function subscriptionConfig(get: Get): SubscriptionConfig {
+  return {
+    enabled: get(subscriptionEnabled),
+    banner: get(subscriptionBanner),
+    countdownFormat: get(subscriptionCountdownFormat),
+    tickMs: get(subscriptionTickMs),
+    resumeJitterSeconds: get(subscriptionResumeJitterSeconds),
+    segment: get(subscriptionSegment),
+    resuming: get(subscriptionResuming),
+    bannerText: get(subscriptionBannerText),
+    resumeLabel: get(subscriptionResumeLabel),
+    cancelLabel: get(subscriptionCancelLabel),
+    failed: get(subscriptionFailed),
+  };
+}
+
+export function redactionConfig(get: Get): RedactionConfig {
+  return {
+    transcript: get(redactionTranscript),
+    log: get(redactionLog),
+    display: get(redactionDisplay),
+    patterns: get(redactionPatterns),
+  };
+}

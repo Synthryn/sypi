@@ -11,6 +11,15 @@
 - `apps/sypi` (`sypi-next`, `pnpm run start:next`) is the new SyTUI client: Full shell with
   gem header, seven design-system themes (extendable, loadable from a directory, switchable
   at run time) and configuration for theme, density, gem and labels.
+- Session commands in `sypi-next`: `/cd` (`/move`) moves the session to another directory after
+  a confirmation (the runtime serves one directory, so it exits and a runtime for the new one
+  attaches; refused while a run is active or another client is attached), `/compact [instructions]`
+  compacts before the next message and shows a marker with the summary in the transcript,
+  auto-compaction at a configurable context share, context use in the status line, and
+  `/side <question>` (`/btw`) asks the selected model on a side thread that never enters the
+  conversation. New runtime requests: `client.context.compact.request`, `client.side.ask`,
+  `client.side.cancel`, `client.runtime.retire`; the context readback gains an optional
+  `summary`. Settings live under `session.*`.
 
 ### Provider routes
 

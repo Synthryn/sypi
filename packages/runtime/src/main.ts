@@ -11,6 +11,7 @@ import {
   type PrivateRuntimeProvider,
 } from "./service/application.ts";
 import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
+import { Redactor } from "./redaction/redactor.ts";
 import type { CommandApprovalMode, RuntimeCommandPolicy } from "./sessions/command-execution.ts";
 import type { CommandRisk, CommandReviewerSelection } from "./commands/command-review.ts";
 
@@ -439,7 +440,10 @@ function isMainModule(): boolean {
 if (isMainModule()) {
   silenceSqliteExperimentalWarning();
   void main().catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = new Redactor().text(
+      "log",
+      error instanceof Error ? error.message : String(error),
+    );
     process.stderr.write(`${message}\n`);
     process.exitCode = 1;
     // A launching terminal discards this process's stderr; give it the reason instead.

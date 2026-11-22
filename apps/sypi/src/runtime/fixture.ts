@@ -7,6 +7,7 @@ import {
 import type { ClientStore } from "../state/client-store.ts";
 import { createRuntimeAdapter } from "./adapter.ts";
 import type { RuntimeSession } from "./connect.ts";
+import { createSubscriptionSource } from "./subscription.ts";
 
 /** No provider and no runtime process: a script plays its turn and feeds the same adapter the real runtime does. */
 export function fixtureSession(
@@ -36,6 +37,10 @@ export function fixtureSession(
   runtime.run().catch((error: unknown) => options.onError?.(error));
   return {
     status: { profile: `Fixture ${name}`, workspace },
+    subscription: createSubscriptionSource(),
+    setPolicy: () => Promise.resolve({ ok: true }),
+    sessionId: attached.snapshot.get().projection.identity.sessionId,
+    detach: () => Promise.resolve({ ok: false, reason: "the fixture has no runtime to leave" }),
     control: {
       send: () =>
         Promise.resolve({

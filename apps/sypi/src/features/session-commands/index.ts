@@ -1,0 +1,68 @@
+import { createElement } from "react";
+import type { RuntimeControl } from "../../runtime/control.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import type { Feature } from "../feature.ts";
+import type { SegmentRender } from "../statusline/segments.ts";
+import { createSessionCommands, fill, SESSION_ACTIONS, type SessionActionId } from "./model.ts";
+import { SessionDock } from "./view.tsx";
+
+const usage: SegmentRender = ({ app: appState, config: settings }) =>
+  settings.session.contextShow && appState.context !== undefined
+    ? fill(settings.session.contextLabel, { percent: appState.context.percent })
+    : null;
+
+/** Actions that are buttons of the dock, not things to search the palette for. */
+const BUTTONS: ReadonlySet<SessionActionId> = new Set([
+  SESSION_ACTIONS.cdConfirm,
+  SESSION_ACTIONS.cdCancel,
+  SESSION_ACTIONS.compactCancel,
+  SESSION_ACTIONS.compactAllow,
+  SESSION_ACTIONS.compactDecline,
+  SESSION_ACTIONS.sideStop,
+  SESSION_ACTIONS.sideDismiss,
+]);
+
+const TITLES: Readonly<Record<SessionActionId, string>> = {
+  [SESSION_ACTIONS.cd]: "Change working directory",
+  [SESSION_ACTIONS.cdConfirm]: "Confirm moving the session",
+  [SESSION_ACTIONS.cdCancel]: "Cancel moving the session",
+  [SESSION_ACTIONS.compact]: "Compact context",
+  [SESSION_ACTIONS.compactCancel]: "Cancel queued compaction",
+  [SESSION_ACTIONS.compactAllow]: "Allow compaction",
+  [SESSION_ACTIONS.compactDecline]: "Decline compaction",
+  [SESSION_ACTIONS.side]: "Side question",
+  [SESSION_ACTIONS.sideStop]: "Stop side question",
+  [SESSION_ACTIONS.sideDismiss]: "Dismiss side panel",
+};
+
+/**
+ * `/cd`, `/compact` and `/side`, the context usage in the status line, and the dock that shows
+ * their state. Like run-control it needs the runtime's control, so it is built per client and
+ * installed beside `FEATURES`.
+ */
+export function sessionCommandsFeature(deps: {
+  readonly client: ClientStore;
+  readonly control: RuntimeControl;
+}): Feature {
+  return {
+    id: "session-commands",
+    install: ({ slots, actions, app, config }) => {
+      const commands = createSessionCommands({ ...deps, app, config });
+      slots.declare("session.dock", () => createElement(SessionDock, { commands, actions }));
+      slots.declare("statusline.segment.context", usage as never);
+      const undo = (Object.values(SESSION_ACTIONS) as SessionActionId[]).map((id) =>
+        actions.provide({
+          id,
+          title: TITLES[id],
+          run: commands.handlers[id],
+          ...(BUTTONS.has(id) ? { palette: false } : {}),
+        }),
+      );
+      const stop = commands.watch();
+      return () => {
+        stop();
+        for (const step of undo.toReversed()) step();
+      };
+    },
+  };
+}

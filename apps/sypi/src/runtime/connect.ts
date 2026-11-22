@@ -16,7 +16,11 @@ import type { ClientStore } from "../state/client-store.ts";
 import { createRuntimeAdapter, isPromptSlot } from "./adapter.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type { RuntimeEndpoint } from "./attach.ts";
-import { failure, type ControlResult, type RuntimeControl } from "./control.ts";
+import { parseSubscriptionPauses } from "../../../../packages/protocol/src/subscription-pause.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { createSubscriptionSource, type SubscriptionSource } from "./subscription.ts";
+import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
+import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 
 /** What a file approval asks for, in the words the approval dock shows. */
 function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
@@ -33,9 +37,29 @@ function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
   };
 }
 
+export interface RuntimePolicy {
+  readonly resumeJitterSeconds: number;
+  readonly redaction: {
+    readonly transcript: boolean;
+    readonly log: boolean;
+    readonly patterns: readonly string[];
+  };
+}
+
 export interface RuntimeSession {
   readonly status: RuntimeStatus;
   readonly control: RuntimeControl;
+  /** Accounts the runtime holds back while a provider usage window is used up. */
+  readonly subscription: SubscriptionSource;
+  /** Tells the runtime the user's redaction and resume settings; applies at once. */
+  setPolicy(policy: RuntimePolicy): Promise<ControlResult>;
+  /** The session this attachment opened; `undefined` when the runtime reported none. */
+  readonly sessionId: string | undefined;
+  /**
+   * Leave this runtime for good so another can serve a different directory: it exits once this
+   * client is gone. Refuses, with the reason, while a run is active or queued or another client is attached.
+   */
+  detach(): Promise<ControlResult>;
   close(): Promise<void>;
 }
 
@@ -110,13 +134,41 @@ export async function connectRuntime(
         }
       }
     };
+    const request = async (method: string, params: ControlObject): Promise<unknown> => {
+      const reply = parseRpcEnvelope(
+        await connection.sendFrame(encodeRpcRequest(method, `sypi-${randomUUID()}`, params)),
+      );
+      if (reply.kind !== "response") throw new Error("no reply from the runtime");
+      if ("error" in reply) throw new Error(reply.error.message);
+      return reply.result;
+    };
+    const call = async (method: string, params: ControlObject): Promise<ControlResult> => {
+      try {
+        await request(method, params);
+        return { ok: true };
+      } catch (error) {
+        return failure(error);
+      }
+    };
+    const subscription = createSubscriptionSource(call);
 
     const opened = await peer.openWorkspace();
     if (opened.runtime.selectionRevision !== undefined) {
       await peer.loadDraft(opened.runtime.profile.id);
     }
     session.setConnection("connected");
+    const contextListeners = new Set<() => void>();
     apply(opened);
+    void (async () => {
+      try {
+        const pauses = parseSubscriptionPauses(
+          record(await request("client.subscription.state", {}))?.["pauses"],
+        );
+        if (pauses !== undefined) subscription.pauses.set(pauses);
+      } catch {
+        // A runtime without subscription support answers with an error: nothing is paused then.
+      }
+    })();
 
     const stopListening = connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
@@ -127,6 +179,11 @@ export async function connectRuntime(
       } else if (envelope.method === "runtime.session.terminal") {
         // Tool results arrive with the journal readback, not the event stream.
         void resync();
+      } else if (envelope.method === "runtime.subscription.pause") {
+        const pauses = parseSubscriptionPauses(params?.["pauses"]);
+        if (pauses !== undefined) subscription.pauses.set(pauses);
+      } else if (envelope.method.startsWith("runtime.context.")) {
+        for (const listener of contextListeners) listener();
       }
     });
     const stopOnDisconnect = connection.onDisconnect?.(() => session.setConnection("disconnected"));
@@ -223,11 +280,99 @@ export async function connectRuntime(
           return failure(error);
         }
       },
+      async context(): Promise<ContextView | undefined> {
+        const profileId = session.snapshot?.profile.id;
+        const state = profileId === undefined ? null : await peer.getContextState(profileId);
+        return state === null
+          ? undefined
+          : {
+              phase: state.state,
+              ratio: state.capacity.ratio,
+              reason: state.reason,
+              requestId: state.requestId,
+              summary: state.summary,
+              replaced: state.offer?.plan.sourceSequences.length,
+            };
+      },
+      onContextChanged(listener) {
+        contextListeners.add(listener);
+        return () => void contextListeners.delete(listener);
+      },
+      async compact(compaction): Promise<ControlResult> {
+        const profileId = session.snapshot?.profile.id;
+        if (profileId === undefined) return { ok: false, reason: "no profile is open" };
+        try {
+          const staged = await peer.requestCompaction(profileId, compaction);
+          return staged || compaction.cancel === true
+            ? { ok: true }
+            : { ok: false, reason: "the runtime did not stage the compaction" };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+      async decideCompaction(choice): Promise<ControlResult> {
+        const profileId = session.snapshot?.profile.id;
+        try {
+          const state = profileId === undefined ? null : await peer.getContextState(profileId);
+          if (state === null || state.offer === null || state.state !== "awaiting-consent") {
+            return { ok: false, reason: "the runtime is not waiting for a compaction decision" };
+          }
+          await peer.decideContextConsent(
+            {
+              planId: state.offer.plan.id,
+              profileId: state.profileId,
+              runId: state.runId,
+              requestId: state.requestId,
+            },
+            choice,
+          );
+          return { ok: true };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+      side: {
+        async ask(askId, question) {
+          const profileId = session.snapshot?.profile.id;
+          if (profileId === undefined) return { status: "failed", reason: "no profile is open" };
+          try {
+            return await peer.askSide(profileId, askId, question);
+          } catch (error) {
+            return {
+              status: "failed",
+              reason: error instanceof Error ? error.message : String(error),
+            };
+          }
+        },
+        async cancel(askId): Promise<ControlResult> {
+          try {
+            await peer.cancelSide(askId);
+            return { ok: true };
+          } catch (error) {
+            return failure(error);
+          }
+        },
+      },
     };
 
     return {
       status: { profile: opened.runtime.profile.label, workspace },
       control,
+      subscription,
+      setPolicy: (policy) => call("client.runtime.policy.set", policy as unknown as ControlObject),
+      sessionId: session.snapshot?.projection.identity.sessionId,
+      async detach(): Promise<ControlResult> {
+        try {
+          const retired = await createExitPeer(connection).retire();
+          if (retired.status === "busy") return { ok: false, reason: retired.reason };
+          stopListening();
+          stopOnDisconnect?.();
+          await connection.close();
+          return { ok: true };
+        } catch (error) {
+          return failure(error);
+        }
+      },
       close: () => {
         stopListening();
         stopOnDisconnect?.();

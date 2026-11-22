@@ -9,8 +9,10 @@ import {
 } from "./domains/labels.ts";
 import { APPROVALS_SETTINGS } from "./domains/approvals.ts";
 import { INTENT_SETTINGS } from "./domains/intent.ts";
+import { SESSION_SETTINGS } from "./domains/session.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
+import { SUBSCRIPTION_SETTINGS } from "./domains/subscription.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
 import {
   compactHeaderColumns,
@@ -124,6 +126,8 @@ export const SETTINGS = createRegistry([
   ...TODOS_SETTINGS,
   ...TOOLS_SETTINGS,
   ...APPROVALS_SETTINGS,
+  ...SUBSCRIPTION_SETTINGS,
+  ...SESSION_SETTINGS,
   ...Object.values(composer),
   transcriptAssistantLabel,
   transcriptBubbleWidth,

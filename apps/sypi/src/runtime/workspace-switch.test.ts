@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import type { RuntimeSession } from "./connect.ts";
+import type { ControlResult, RuntimeControl } from "./control.ts";
+import { withWorkspaceSwitch } from "./workspace-switch.ts";
+import { createSubscriptionSource } from "./subscription.ts";
+
+/** A session that remembers how it was used; `detachResult` decides whether it lets go. */
+function fakeSession(workspace: string, sessionId: string) {
+  const sent: string[] = [];
+  const listeners = new Set<() => void>();
+  const log = { sent, closed: false, detached: false, detachResult: { ok: true } as ControlResult };
+  const control: RuntimeControl = {
+    send: (text) => {
+      sent.push(text);
+      return Promise.resolve({ ok: true });
+    },
+    stop: () => Promise.resolve({ ok: true }),
+    approve: () => Promise.resolve({ ok: true }),
+    onContextChanged: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  const session: RuntimeSession = {
+    status: { profile: `profile of ${workspace}`, workspace },
+    sessionId,
+    control,
+    subscription: createSubscriptionSource(),
+    setPolicy: () => Promise.resolve({ ok: true }),
+    detach: () => {
+      log.detached = log.detachResult.ok;
+      return Promise.resolve(log.detachResult);
+    },
+    close: () => {
+      log.closed = true;
+      return Promise.resolve();
+    },
+  };
+  return { session, log, notify: () => listeners.forEach((listener) => listener()) };
+}
+
+function setup(failOpen?: string) {
+  const first = fakeSession("/a", "sa");
+  const opened: string[] = [];
+  const made = new Map<string, ReturnType<typeof fakeSession>>();
+  let released = 0;
+  const switched = withWorkspaceSwitch({
+    initial: first.session,
+    open: (workspace) => {
+      opened.push(workspace);
+      if (workspace === failOpen) return Promise.reject(new Error(`cannot open ${workspace}`));
+      const next = fakeSession(workspace, `s-${workspace}`);
+      made.set(workspace, next);
+      return Promise.resolve(next.session);
+    },
+    released: () => {
+      released += 1;
+      return Promise.resolve();
+    },
+  });
+  return { first, switched, opened, made, released: () => released };
+}
+
+describe("withWorkspaceSwitch", () => {
+  it("sends later messages to the runtime of the new directory and reports its status and session", async () => {
+    const t = setup();
+    const result = await t.switched.control.changeDirectory?.("/b");
+    expect(result).toEqual({
+      ok: true,
+      workspace: "/b",
+      profile: "profile of /b",
+      sessionId: "s-/b",
+    });
+    await t.switched.control.send("hello");
+    expect(t.made.get("/b")?.log.sent).toEqual(["hello"]);
+    expect(t.first.log.sent).toEqual([]);
+    expect(t.switched.status.workspace).toBe("/b");
+    expect(t.released()).toBe(1);
+  });
+
+  it("leaves the old runtime before opening the new one, and refuses while it is busy", async () => {
+    const t = setup();
+    t.first.log.detachResult = { ok: false, reason: "a run is active or queued" };
+    expect(await t.switched.control.changeDirectory?.("/b")).toEqual({
+      ok: false,
+      reason: "a run is active or queued",
+    });
+    expect(t.opened).toEqual([]);
+    expect(t.switched.status.workspace).toBe("/a");
+    await t.switched.control.send("still here");
+    expect(t.first.log.sent).toEqual(["still here"]);
+  });
+
+  it("reopens the previous directory when the new one cannot be opened", async () => {
+    const t = setup("/bad");
+    const result = await t.switched.control.changeDirectory?.("/bad");
+    expect(result).toEqual({ ok: false, reason: "cannot open /bad" });
+    expect(t.opened).toEqual(["/bad", "/a"]);
+    expect(t.switched.status.workspace).toBe("/a");
+    await t.switched.control.send("hi");
+    expect(t.made.get("/a")?.log.sent).toEqual(["hi"]);
+  });
+
+  it("says so when even the previous directory cannot be reopened", async () => {
+    const first = fakeSession("/a", "sa");
+    const switched = withWorkspaceSwitch({
+      initial: first.session,
+      open: () => Promise.reject(new Error("socket gone")),
+      released: () => Promise.resolve(),
+    });
+    const result = await switched.control.changeDirectory?.("/b");
+    expect(result).toMatchObject({ ok: false });
+    expect(JSON.stringify(result)).toContain("/a could not be reopened");
+  });
+
+  it("keeps context listeners across a move and drops the old runtime's", async () => {
+    const t = setup();
+    let notices = 0;
+    t.switched.control.onContextChanged?.(() => (notices += 1));
+    t.first.notify();
+    expect(notices).toBe(1);
+    await t.switched.control.changeDirectory?.("/b");
+    t.first.notify();
+    expect(notices).toBe(1);
+    t.made.get("/b")?.notify();
+    expect(notices).toBe(2);
+  });
+
+  it("closes the runtime it currently holds", async () => {
+    const t = setup();
+    await t.switched.control.changeDirectory?.("/b");
+    await t.switched.close();
+    expect(t.made.get("/b")?.log.closed).toBe(true);
+  });
+});

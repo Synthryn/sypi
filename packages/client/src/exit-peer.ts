@@ -10,6 +10,13 @@ export interface ExitPeer {
   state(): Promise<{ active: boolean; choice: QuitChoice }>;
   remember(choice: QuitChoice): Promise<void>;
   quit(behavior: Exclude<QuitChoice, null>): Promise<void>;
+  /**
+   * Ask the runtime to exit once this client detaches, so another can serve a different workspace.
+   * Refused, with the reason, while a run is active or queued or another client is attached.
+   */
+  retire(): Promise<
+    { readonly status: "retiring" } | { readonly status: "busy"; readonly reason: string }
+  >;
 }
 
 export function createExitPeer(connection: PrivateLocalConnection): ExitPeer {
@@ -46,6 +53,15 @@ export function createExitPeer(connection: PrivateLocalConnection): ExitPeer {
     },
     async quit(behavior) {
       await call("client.runtime.quit", { behavior });
+    },
+    async retire() {
+      const result: unknown = await call("client.runtime.retire", {});
+      if (result === null || typeof result !== "object") throw new Error("Invalid retire receipt");
+      if (Reflect.get(result, "status") === "retiring") return { status: "retiring" };
+      const reason: unknown = Reflect.get(result, "reason");
+      if (Reflect.get(result, "status") === "busy" && typeof reason === "string")
+        return { status: "busy", reason };
+      throw new Error("Invalid retire receipt");
     },
   };
 }

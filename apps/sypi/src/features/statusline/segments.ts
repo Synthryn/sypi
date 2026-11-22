@@ -11,6 +11,8 @@ export interface SegmentData {
   /** Host facts worth showing, e.g. `["ssh", "tmux"]`; empty on a plain local terminal. */
   readonly host: readonly string[];
   readonly theme: Theme;
+  /** Epoch milliseconds when the bar was drawn; segments that count down read it. */
+  readonly now: number;
   readonly config: SypiConfig;
 }
 

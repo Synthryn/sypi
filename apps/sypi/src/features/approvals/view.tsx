@@ -11,7 +11,7 @@ import {
   withCount,
   type Approvals,
 } from "./model.ts";
-import { redact } from "./redact.ts";
+import { maskForDisplay } from "../../redaction.ts";
 
 const CHOICES = [
   ["once", "bg-accent text-on-accent"],
@@ -44,7 +44,7 @@ export function ApprovalDock({
   const lines =
     detail === undefined || !settings.showArguments
       ? []
-      : redact(detail.arguments, settings.redactMask).split("\n");
+      : maskForDisplay(detail.arguments, config).split("\n");
   const shown = lines.slice(0, settings.maxArgumentLines);
   const hidden = lines.length - shown.length;
   const failure = ui.failure?.approvalId === current.id ? ui.failure.reason : undefined;

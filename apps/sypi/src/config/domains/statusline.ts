@@ -30,13 +30,13 @@ export const statuslineLeft = ids(
 );
 export const statuslineRight = ids(
   "right",
-  "run,theme,host",
+  "subscription,context,run,theme,host",
   "Segments in the right group, in order. A segment left out of both groups is hidden.",
   "Right segments",
 );
 export const statuslinePriority = ids(
   "priority",
-  "runtime,run,model,profile,workspace,theme,host",
+  "runtime,subscription,run,context,model,profile,workspace,theme,host",
   "Segments from most to least important; on a narrow terminal the last ones drop first.",
   "Truncation priority",
 );

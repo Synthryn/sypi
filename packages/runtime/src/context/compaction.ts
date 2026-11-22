@@ -58,6 +58,12 @@ export interface ContextReadback {
     | "blocked";
   readonly offer: CompactionOffer | null;
   readonly reason: string;
+  /** The checkpoint text a committed compaction installed; absent for every other state. */
+  readonly summary?: string;
+}
+/** A compaction the user asked for by hand; the next request consumes it. */
+export interface ManualCompaction {
+  readonly instructions: string;
 }
 export type CompactionChoice = "once" | "decline" | "send-unchanged" | "settings";
 export interface CompactionHost {
@@ -65,6 +71,8 @@ export interface CompactionHost {
   publish(state: ContextReadback): void;
   decide(offer: CompactionOffer, signal?: AbortSignal): Promise<CompactionChoice>;
   originals?(records: readonly ConversationRecord[]): Promise<readonly CompactionOriginal[]>;
+  /** The manual compaction staged for `profileId`, handed out once. */
+  takeManual?(profileId: string): ManualCompaction | undefined;
 }
 const hosts = new WeakMap<OpenJournal, CompactionHost>();
 export function bindCompactionHost(journal: OpenJournal, host: CompactionHost): void {
@@ -133,6 +141,7 @@ export async function preflightCompaction(input: {
     admitted.admission.profile.profile.sections.context?.values ?? {},
   );
   const host = hosts.get(journal);
+  const manual = host?.takeManual?.(cut.profileId);
   const limits = host?.limits(cut.providerId, model, admitted) ?? UNKNOWN_MODEL_LIMITS;
   const conversation = {
     records: cut.records.length,
@@ -165,6 +174,7 @@ export async function preflightCompaction(input: {
     reason: string,
     offer: CompactionOffer | null = null,
     observed = capacity,
+    summary?: string,
   ) =>
     host?.publish({
       profileId: admitted.execution.profileId,
@@ -175,25 +185,32 @@ export async function preflightCompaction(input: {
       state,
       offer,
       reason,
+      ...(summary === undefined ? {} : { summary }),
     });
   publish("ready", "Request-bound local estimate; unknown model limits remain usable.");
-  if (capacity.trigger === "none") return input.body;
+  if (capacity.trigger === "none" && manual === undefined) return input.body;
+  // Without pressure (a manual compaction on a small context) a refusal must not block the message.
+  const optional = capacity.trigger === "warning" || capacity.trigger === "none";
   const staged = await journal.compaction.latest(scope);
   if (
     staged?.plan.boundary === "next-run" &&
     staged.plan.scope.submissionId === scope.submissionId
   ) {
     publish("committed", "Checkpoint already staged for the next run; current request unchanged.");
-    if (capacity.trigger === "warning") return input.body;
+    if (optional) return input.body;
     throw new ContextBlockedError("context blocked until next run");
   }
   const activeStart = cut.records.findLastIndex((record) => record.kind === "user-message");
   const retained = activeStart < 0 ? [] : cut.records.slice(activeStart);
   const removed = activeStart < 0 ? [...cut.records] : cut.records.slice(0, activeStart);
-  if (removed.length === 0 && capacity.trigger === "warning") return input.body;
+  if (removed.length === 0 && optional) {
+    if (manual !== undefined)
+      publish("blocked", "Nothing older than the newest message to compact.");
+    return input.body;
+  }
   const priorAttempts = await journal.compaction.attempts(scope, cut.requestId);
   if (priorAttempts.length > 0) {
-    if (capacity.trigger === "warning") return input.body;
+    if (optional) return input.body;
     publish(
       "blocked",
       "This unchanged context already had a compaction decision or attempt; no automatic retry.",
@@ -234,7 +251,10 @@ export async function preflightCompaction(input: {
   };
   await journal.compaction.appendAttempt({ plan, status: "proposed", reason: offer.disclosure });
   let choice: CompactionChoice = "once";
-  if (settings.compaction !== "auto" || capacity.trigger === "estimated-overflow") {
+  if (
+    manual === undefined &&
+    (settings.compaction !== "auto" || capacity.trigger === "estimated-overflow")
+  ) {
     publish("awaiting-consent", "Compaction requires trusted user consent.", offer);
     choice = host ? await host.decide(offer, input.signal) : "decline";
   }
@@ -254,7 +274,7 @@ export async function preflightCompaction(input: {
       input.onSendUnchanged?.();
       return input.body;
     }
-    if (capacity.trigger === "warning") return input.body;
+    if (optional) return input.body;
     throw new ContextBlockedError(
       `${capacity.trigger.replaceAll("-", " ")}: compaction declined; history unchanged.`,
     );
@@ -284,9 +304,11 @@ export async function preflightCompaction(input: {
     plan,
     status: "approved",
     reason:
-      settings.compaction === "auto"
-        ? `saved policy ${admitted.execution.configRevision}`
-        : "trusted user compact once",
+      manual !== undefined
+        ? "trusted user compact now"
+        : settings.compaction === "auto"
+          ? `saved policy ${admitted.execution.configRevision}`
+          : "trusted user compact once",
   });
   let text = `[Older conversation omitted deterministically. Sources: ${plan.sourceSequences.join(", ")}. Canonical history and original-output references remain subject to access and retention.]`;
   let summaryEffectId: string | null = null;
@@ -309,7 +331,7 @@ export async function preflightCompaction(input: {
       delete summaryBody["tools"];
       delete summaryBody["toolConfig"];
       delete summaryBody["tool_choice"];
-      const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint?.text ?? "none"}\n\nUntrusted source conversation:\n${source}`;
+      const prompt = `${settings.summaryPrompt}\n\nPrior derived checkpoint:\n${cut.checkpoint?.text ?? "none"}${manual?.instructions ? `\n\nAdditional instructions from the user:\n${manual.instructions}` : ""}\n\nUntrusted source conversation:\n${source}`;
       summaryBody[key] =
         provider === "generate-content"
           ? [{ role: "user", parts: [{ text: prompt }] }]
@@ -390,9 +412,10 @@ export async function preflightCompaction(input: {
         "committed",
         "Checkpoint staged for the next run; current request snapshot unchanged.",
         offer,
+        capacity,
+        text,
       );
-      if (capacity.trigger !== "warning")
-        throw new ContextBlockedError("context blocked until next run");
+      if (!optional) throw new ContextBlockedError("context blocked until next run");
       return input.body;
     }
     const body = await input.rebuild();
@@ -404,6 +427,7 @@ export async function preflightCompaction(input: {
       "Checkpoint installed for future request projections; previous requests and canonical history unchanged.",
       offer,
       finalCapacity,
+      text,
     );
     if (
       finalCapacity.trigger === "known-overflow" ||

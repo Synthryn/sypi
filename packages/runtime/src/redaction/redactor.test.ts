@@ -1,0 +1,100 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { BatchActivity, RunTools } from "../agent/run-tools.ts";
+import type { ActivityEvent } from "../../../protocol/src/event-contract.ts";
+import type { JournalScope } from "../storage/journal.ts";
+import { TodoStore } from "../tools/todo.ts";
+import { Redactor } from "./redactor.ts";
+
+const SLACK = "xoxb-123456789012-abcdefghijkl";
+const NPM = `npm_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`;
+const PEM = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\n-----END PRIVATE KEY-----";
+
+describe("Redactor", () => {
+  it("masks provider keys, bearer tokens, private keys and .env assignments and keeps the rest", () => {
+    const redactor = new Redactor();
+    const text = [
+      `slack ${SLACK} and ${NPM}`,
+      "Authorization: Bearer abcdefgh12345678",
+      PEM,
+      "OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx",
+      "SECRET_KEY_BASE=hunter2hunter2",
+      "ordinary line: src/app.ts",
+    ].join("\n");
+    const masked = redactor.text("transcript", text);
+    for (const secret of [SLACK, NPM, "abcdefgh12345678", "MIIEvQIBADANBgkq", "hunter2hunter2"])
+      expect(masked).not.toContain(secret);
+    expect(masked).not.toContain("sk-proj-");
+    expect(masked).toContain("SECRET_KEY_BASE=[redacted]");
+    expect(masked).toContain("ordinary line: src/app.ts");
+  });
+
+  it("applies user patterns and reports the ones that cannot compile", () => {
+    const redactor = new Redactor({ patterns: ["ACME-[0-9]{6}", "(", "/internal-[a-z]+/i", "a*"] });
+    expect(redactor.text("log", "ticket ACME-123456 host INTERNAL-box")).toBe(
+      "ticket [redacted] host [redacted]",
+    );
+    expect(redactor.invalidPatterns).toEqual(["(", "a*"]);
+  });
+
+  it("leaves a surface alone when it is switched off, and uses the configured mask", () => {
+    const redactor = new Redactor({ surfaces: { log: false }, mask: "***" });
+    expect(redactor.text("log", `key ${SLACK}`)).toContain(SLACK);
+    expect(redactor.text("display", `key ${SLACK}`)).toBe("key ***");
+    redactor.configure({ surfaces: { log: true } });
+    expect(redactor.text("log", `key ${SLACK}`)).toBe("key ***");
+  });
+
+  it("masks every string of a JSON value and keeps its shape", () => {
+    const value = { a: [SLACK, 3, null], b: { token: "plain-token-value", n: true } };
+    expect(new Redactor().data("transcript", value)).toEqual({
+      a: ["[redacted]", 3, null],
+      b: { token: "plain-token-value", n: true },
+    });
+  });
+
+  it("gives the model and logs placeholders while the executing tool gets the real value back", () => {
+    const vault = new Redactor().vault();
+    const command = `curl -H "Authorization: Bearer abcdefgh12345678" ${SLACK}`;
+    const shown = vault.conceal(command);
+    expect(shown).not.toContain(SLACK);
+    expect(shown).not.toContain("abcdefgh12345678");
+    expect(vault.conceal(command)).toBe(shown);
+    expect(vault.conceal(shown)).toBe(shown);
+    expect(vault.reveal(shown)).toContain(SLACK);
+    expect(vault.reveal(shown)).toContain("abcdefgh12345678");
+    expect(vault.reveal("[redacted:99]")).toBe("[redacted:99]");
+  });
+});
+
+describe("tool activity", () => {
+  const directories: string[] = [];
+  afterEach(() => {
+    for (const directory of directories.splice(0)) rmSync(directory, { recursive: true });
+  });
+
+  it("masks the transcript intent while the call keeps the real arguments", () => {
+    const directory = mkdtempSync(join(tmpdir(), "redaction-"));
+    directories.push(directory);
+    const events: ActivityEvent[] = [];
+    const scope = { clientId: "c", submissionId: "s" } as unknown as JournalScope;
+    const tools = new RunTools({ todos: new TodoStore(directory), heartbeatMs: 0 });
+    const activity = new BatchActivity(tools, scope, (event) => events.push(event));
+    const call = {
+      kind: "command",
+      executable: "/usr/bin/curl",
+      argv: ["-u", `x:${SLACK}`, SLACK],
+    };
+    activity.intent("call-1", call, undefined);
+    const intent = events.find((event) => event.kind === "run.intent");
+    expect(intent?.kind === "run.intent" ? intent.text : "").not.toContain("xoxb-123456789012");
+    expect(call.argv).toContain(SLACK);
+
+    tools.redactor.configure({ surfaces: { transcript: false } });
+    activity.intent("call-2", call, undefined);
+    const second = events.filter((event) => event.kind === "run.intent")[1];
+    expect(second?.kind === "run.intent" ? second.text : "").toContain("xoxb-123456789012");
+  });
+});

@@ -1,0 +1,70 @@
+/** Hides the secret part of a match; `secret` is exactly the text being hidden. */
+export type Mask = (secret: string) => string;
+
+export const DEFAULT_MASK = "[redacted]";
+
+const PRIVATE_KEY =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu;
+const VALUE = String.raw`(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|[^\s,;&"']+)`;
+const AUTHORIZATION = new RegExp(
+  String.raw`\b(authorization)\b(["']?\s*[:=]\s*)(?:Bearer\s+)?${VALUE}`,
+  "giu",
+);
+const ASSIGNED = new RegExp(
+  String.raw`\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|token|password|passwd|secret|credential|credentials))\b(["']?\s*[:=]\s*)${VALUE}`,
+  "giu",
+);
+const FLAG = new RegExp(
+  String.raw`((?:--|/)(?:access[-_]token|api[-_]key|api[-_]token|auth(?:[-_]token)?|authorization|bearer|client[-_]secret|credential|credentials|oauth2[-_]bearer|password(?:[-_]file)?|passwd|private[-_]key|refresh[-_]token|secret|token(?:[-_]file)?)(?:=\s*|\s+))${VALUE}`,
+  "giu",
+);
+const BEARER = /\bBearer\s+[A-Za-z0-9._~+/-]+=*/giu;
+const URL_CREDENTIAL = /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/[^:/@\s]+:)[^@\s]+@/giu;
+const KEY_PREFIXES =
+  /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|AIza[A-Za-z0-9_-]{20,})\b/gu;
+const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/gu;
+const LONG_HEX = /\b[A-Fa-f0-9]{48,}\b/gu;
+
+/**
+ * The structural pass: private keys, `Authorization`, secret-named assignments and flags, bearer
+ * tokens, URL credentials and the best-known key shapes. With `preserveLines` every replacement
+ * keeps the line count of what it hides, so diffs stay aligned.
+ */
+export function redactStructured(
+  input: string,
+  options: { readonly preserveLines?: boolean; readonly mask?: Mask } = {},
+): { readonly value: string; readonly changed: boolean } {
+  const { preserveLines = false, mask = () => DEFAULT_MASK } = options;
+  let changed = false;
+  /** `keep` stays, the text between `keep` and `tail` is hidden; `shown` replaces `keep` when given. */
+  const hide = (match: string, keep = "", tail = "", shown = keep): string => {
+    changed = true;
+    const masked = shown + mask(match.slice(keep.length, match.length - tail.length)) + tail;
+    return preserveLines
+      ? masked.replace(/\n/gu, "") + (match.match(/\n/gu)?.join("") ?? "")
+      : masked;
+  };
+
+  let value = input.replace(PRIVATE_KEY, (match) => {
+    changed = true;
+    return preserveLines
+      ? match
+          .split("\n")
+          .map((line) => mask(line))
+          .join("\n")
+      : mask(match);
+  });
+  for (const pattern of [AUTHORIZATION, ASSIGNED]) {
+    value = value.replace(pattern, (match, key: string, separator: string) =>
+      hide(match, key + separator),
+    );
+  }
+  value = value.replace(FLAG, (match, prefix: string) => hide(match, prefix));
+  value = value.replace(BEARER, (match) =>
+    hide(match, /^Bearer\s+/iu.exec(match)?.[0] ?? "", "", "Bearer "),
+  );
+  value = value.replace(URL_CREDENTIAL, (match, prefix: string) => hide(match, prefix, "@"));
+  for (const pattern of [KEY_PREFIXES, JWT, LONG_HEX])
+    value = value.replace(pattern, (match) => hide(match));
+  return { value, changed };
+}

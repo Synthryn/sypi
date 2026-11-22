@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { redactStructured } from "../redaction/structured.ts";
 import type { ReviewerAccounting } from "../usage/reviewer.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 
@@ -417,74 +418,6 @@ function escapeControls(value: string): string {
   return escaped;
 }
 
-export function redactSensitiveText(
-  value: string,
-  preserveLines = false,
-): {
-  readonly value: string;
-  readonly changed: boolean;
-} {
-  let changed = false;
-  const redacted = (match: string, replacement = SECRET_VALUE): string =>
-    preserveLines
-      ? replacement.replace(/\n/gu, "") + (match.match(/\n/gu)?.join("") ?? "")
-      : replacement;
-  const replace = (pattern: RegExp, replacement: string): void => {
-    value = value.replace(pattern, (match) => {
-      changed = true;
-      return redacted(match, replacement);
-    });
-  };
-  value = value.replace(
-    /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu,
-    (match) => {
-      changed = true;
-      return preserveLines
-        ? match
-            .split("\n")
-            .map(() => SECRET_VALUE)
-            .join("\n")
-        : SECRET_VALUE;
-    },
-  );
-  value = value.replace(
-    /\b(authorization)\b(["']?\s*[:=]\s*)(?:Bearer\s+)?(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|[^\s,;&"']+)/giu,
-    (match, key: string, separator: string) => {
-      changed = true;
-      return redacted(match, `${key}${separator}${SECRET_VALUE}`);
-    },
-  );
-  value = value.replace(
-    /\b((?:[a-z][a-z0-9]*[_-])*(?:api[_-]?key|token|password|passwd|secret|credential|credentials))\b(["']?\s*[:=]\s*)(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|[^\s,;&"']+)/giu,
-    (match, key: string, separator: string) => {
-      changed = true;
-      return redacted(match, `${key}${separator}${SECRET_VALUE}`);
-    },
-  );
-  value = value.replace(
-    /((?:--|\/)(?:access[-_]token|api[-_]key|api[-_]token|auth(?:[-_]token)?|authorization|bearer|client[-_]secret|credential|credentials|oauth2[-_]bearer|password(?:[-_]file)?|passwd|private[-_]key|refresh[-_]token|secret|token(?:[-_]file)?)(?:=\s*|\s+))(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|[^\s,;&"']+)/giu,
-    (match, prefix: string) => {
-      changed = true;
-      return redacted(match, `${prefix}${SECRET_VALUE}`);
-    },
-  );
-  replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/giu, `Bearer ${SECRET_VALUE}`);
-  value = value.replace(
-    /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/[^:/@\s]+:)[^@\s]+@/giu,
-    (match, prefix: string) => {
-      changed = true;
-      return redacted(match, `${prefix}${SECRET_VALUE}@`);
-    },
-  );
-  replace(
-    /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|AIza[A-Za-z0-9_-]{20,})\b/gu,
-    SECRET_VALUE,
-  );
-  replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/gu, SECRET_VALUE);
-  replace(/\b[A-Fa-f0-9]{48,}\b/gu, SECRET_VALUE);
-  return { value, changed };
-}
-
 function boundedText(
   value: unknown,
   label: string,
@@ -495,7 +428,7 @@ function boundedText(
   readonly truncated: boolean;
 } {
   const valid = text(value, label, Number.MAX_SAFE_INTEGER);
-  const sanitized = redactSensitiveText(valid);
+  const sanitized = redactStructured(valid);
   const visible = escapeControls(sanitized.value);
   const bytes = Buffer.from(visible, "utf8");
   if (bytes.length <= maxBytes) {

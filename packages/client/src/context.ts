@@ -128,6 +128,8 @@ export function parseContextReadback(value: unknown): ContextReadback | null {
     ].includes(String(value["state"]))
   )
     throw new Error("invalid Context readback");
+  if (value["summary"] !== undefined && typeof value["summary"] !== "string")
+    throw new Error("invalid Context readback");
   const parsedOffer = offer(value["offer"]);
   if (
     parsedOffer &&

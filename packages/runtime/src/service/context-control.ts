@@ -7,6 +7,7 @@ import {
   type CompactionOffer,
   type ContextReadback,
   type CompactionOriginal,
+  type ManualCompaction,
 } from "../context/compaction.ts";
 import { UNKNOWN_MODEL_LIMITS } from "../context/capacity.ts";
 import type { OpenJournal } from "../storage/journal.ts";
@@ -38,6 +39,7 @@ export function createContextControl(input: {
   readonly retentionDays: () => number;
 }) {
   const states = new Map<string, ContextReadback>();
+  const manual = new Map<string, ManualCompaction>();
   const pending = new Map<
     string,
     {
@@ -98,6 +100,11 @@ export function createContextControl(input: {
       }
       return originals;
     },
+    takeManual: (profileId) => {
+      const staged = manual.get(profileId);
+      manual.delete(profileId);
+      return staged;
+    },
     publish: (state) => {
       states.set(state.profileId, state);
       input.publish("runtime.context.changed", state as unknown as ControlValue);
@@ -127,6 +134,11 @@ export function createContextControl(input: {
   });
   return {
     state: (profileId: string) => states.get(profileId) ?? null,
+    /** Compact the profile's conversation at its next request; one pending ask per profile. */
+    stageManual(profileId: string, instructions: string): void {
+      manual.set(profileId, { instructions });
+    },
+    unstageManual: (profileId: string): boolean => manual.delete(profileId),
     decide(target: unknown, choice: unknown): CompactionChoice {
       if (target === null || typeof target !== "object" || Array.isArray(target))
         throw new TypeError("invalid context decision target");

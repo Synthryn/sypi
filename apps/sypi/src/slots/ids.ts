@@ -15,6 +15,7 @@ export const FIXED_SLOTS = [
   "palette",
   "search",
   "stop",
+  "session.dock",
   "restore-default-layout",
 ] as const;
 
