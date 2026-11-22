@@ -48,8 +48,48 @@ export const BUILTIN_PATTERNS: readonly SecretPattern[] = [
 const MAX_USER_PATTERN = 500;
 
 /**
+ * Whether a pattern can backtrack exponentially: a quantified group that itself holds a quantifier
+ * (`(a+)+`, `(\w*\s?)*`) or a backreference. Redaction runs on every streamed chunk, so one
+ * such pattern would freeze the runtime on ordinary text.
+ */
+export function isCatastrophic(body: string): boolean {
+  if (/\\[1-9]|\\k</u.test(body)) return true;
+  const quantified: boolean[] = [false];
+  let inClass = false;
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index];
+    if (char === "\\") {
+      index += 1;
+      continue;
+    }
+    if (inClass) {
+      inClass = char !== "]";
+      continue;
+    }
+    if (char === "[") inClass = true;
+    else if (char === "(") {
+      quantified.push(false);
+      // Skip a group prefix (`?:`, `?=`, `?<name>`...): its `?` is not a quantifier.
+      const prefix = /^\?(?:<[A-Za-z_]\w*>|<=|<!|[:=!])/u.exec(body.slice(index + 1));
+      index += prefix?.[0].length ?? 0;
+    } else if (char === ")") {
+      const inner = quantified.pop() ?? false;
+      const next = body[index + 1];
+      const repeats =
+        next === "*" || next === "+" || (next === "{" && /^\{\d*,/u.test(body.slice(index + 1)));
+      if (inner && repeats) return true;
+      if (inner || repeats) quantified[quantified.length - 1] = true;
+    } else if (char === "*" || char === "+" || char === "?" || char === "{") {
+      quantified[quantified.length - 1] = true;
+    }
+  }
+  return false;
+}
+
+/**
  * Compiles user-added patterns written as a regular expression source, or `/source/flags`.
- * Invalid ones, and ones that match the empty string (they would mask everything), come back in
+ * Invalid ones, ones that match the empty string (they would mask everything) and ones that can
+ * backtrack catastrophically (`isCatastrophic`) come back in
  * `invalid` untouched instead of throwing.
  */
 export function compilePatterns(sources: readonly string[]): {
@@ -63,7 +103,8 @@ export function compilePatterns(sources: readonly string[]): {
     const body = slashed?.[1] ?? source;
     const flags = [...new Set(`${slashed?.[2] ?? ""}gu`)].join("");
     try {
-      if (body.length === 0 || body.length > MAX_USER_PATTERN) throw new RangeError(source);
+      if (body.length === 0 || body.length > MAX_USER_PATTERN || isCatastrophic(body))
+        throw new RangeError(source);
       const pattern = new RegExp(body, flags);
       if (pattern.test("")) throw new RangeError(source);
       patterns.push({ id: `user-${index + 1}`, description: "User-added pattern", pattern });
