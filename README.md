@@ -162,8 +162,8 @@ state shows the same preview and asks before copying.
 `apps/sypi` is the new SyTUI client that will replace `apps/tui`. It depends on the single
 `sytui` package packed from SyTUI source revision `128b0f1b46ee3125aa96cb0e3e2341049d5bde73`
 (archive `sytui-0.0.0.tgz`, SHA-256
-`cfcad96223e290611558f3ad28366de09d40fb41dd0aa8b40ee8041d1aa6ea56`, manifest SHA-256
-`378ca577e87c45719393275b69dd193e2f2fcd65bc87d3b562747dfb44423e6b`; the archive embeds the
+`e32e3430bbba0ccac9e0d513f13d1d9e20358d714fb73074bd08816dfbd32980`, manifest SHA-256
+`4c073b4903c6ba94572d4d37dc0d269b62d380aa4c590fbeead31cf7a141139b`; the archive embeds the
 darwin-arm64 native addon, so another platform needs a bundle built there and its own pin).
 Prepare it next to the legacy bundle with the same loader, then build and start:
 
@@ -182,6 +182,14 @@ per theme, each may `extend` another), `theme.overrides` (any typography, spacin
 elevation, motion, icon or colour token), `density`, `gem.{enabled,rows,glyph,seam}`, `labels.*`
 and `keys.*`. Ctrl+T cycles themes at run time; `theme.set` selects one by id. The app's tests
 run with `pnpm --filter sypi-next run test`.
+
+Panes: `panes.lazygit.open` (Alt+G) and `panes.nvim.open` (Alt+V, or `edit` tool cards' open
+button; the file is the argument, else the latest read, edit or write) run lazygit and Neovim on
+a terminal surface beside the conversation, in the session's workspace. `pane.escape` (Ctrl+\)
+returns focus to the composer; closing a pane, switching session, `/cd` or quitting ends the
+program's whole process group. Placement, size, commands, arguments, titles, labels and the
+install hint are `panes.*` settings; the `panes.fullscreen` setting and action cover the
+conversation with the pane.
 
 `setup` verifies the bundle and copies only the pinned runtime and consumer-test
 archives into ignored `.cache/`; it does not install or build anything. Setup

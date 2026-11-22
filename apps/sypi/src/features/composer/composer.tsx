@@ -62,11 +62,24 @@ export function Composer({ context, memory, sources }: ComposerProps): ReactElem
   const [notice, setNotice] = useState<string | undefined>(undefined);
   const cursor = useRef(0);
   const field = useRef<DirectHandle>(null);
+  const input = useRef<DirectHandle>(null);
   // The host reports geometry after a commit; read it back so soft wraps count toward the height.
   useEffect(() => {
     const measured = field.current?.getRect()?.width;
     if (measured !== undefined && measured !== width) setWidth(measured);
   });
+
+  // Panes and pages that held focus hand it back through this action.
+  useEffect(
+    () =>
+      actions.provide({
+        id: "composer.focus",
+        title: "Focus the composer",
+        palette: false,
+        run: () => input.current?.focus(),
+      }),
+    [actions],
+  );
 
   const rows = Math.min(
     Math.max(config.minRows, config.maxRows),
@@ -301,6 +314,7 @@ export function Composer({ context, memory, sources }: ComposerProps): ReactElem
           <span className="text-accent">{theme.icons.prompt} </span>
           <div className="flex-1" style={{ height: `${rows}rem` }} ref={field}>
             <TextArea
+              ref={input}
               autoFocus={config.autoFocus}
               className={`h-full w-full ${theme.typography.body} text-ink`}
               placeholder={app.labels.composerPlaceholder}

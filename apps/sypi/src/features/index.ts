@@ -2,6 +2,7 @@ import { composerFeature } from "./composer/index.ts";
 import type { Feature, FeatureContext } from "./feature.ts";
 import { notificationsFeature } from "./notifications/index.tsx";
 import { paletteFeature } from "./palette/index.tsx";
+import { panesFeature } from "./panes/index.tsx";
 import { intent } from "./intent/index.tsx";
 import { promptsFeature } from "./prompts/index.tsx";
 import { statusline } from "./statusline/index.tsx";
@@ -21,6 +22,7 @@ export const FEATURES: readonly Feature[] = [
   paletteFeature,
   notificationsFeature,
   promptsFeature,
+  panesFeature,
 ];
 
 /** Installs every built-in feature; the result uninstalls them in reverse order. */

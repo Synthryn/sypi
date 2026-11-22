@@ -6,7 +6,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { Body } from "./body.tsx";
-import { kindOf, parseCall, summarize } from "./model.ts";
+import { filePathOf, kindOf, parseCall, summarize } from "./model.ts";
 
 /** What `tool.card.<kind>` receives from the transcript. */
 export interface ToolCardProps {
@@ -32,7 +32,7 @@ interface CardProps extends ToolCardProps {
 }
 
 export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactElement {
-  const { theme, config } = useEnvironment();
+  const { theme, config, actions } = useEnvironment();
   const t = config.tools;
   const call = useStore(client, (s) => selectToolCall(s, toolCallId));
   const timing = useStore(client, (s) => s.entities.toolTimings[toolCallId]);
@@ -58,6 +58,10 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         ? { glyph: theme.icons.success, color: "text-success" }
         : { glyph: theme.icons.danger, color: "text-danger" };
   const { gap, padCard } = theme.spacing[config.density];
+  const file = filePathOf(kind, parsed);
+  const editorLabel = config.panes.openInEditorLabel;
+  const editable =
+    file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
     <div className={`flex flex-col bg-raised ${theme.radius.card} ${padCard}`}>
       <button
@@ -77,6 +81,14 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         )}
         <span className={status.color}>{status.glyph}</span>
       </button>
+      {open && editable && (
+        <button
+          className={`text-accent self-start ${theme.typography.chrome}`}
+          onClick={() => void actions.run("panes.nvim.open", file)}
+        >
+          {editorLabel}
+        </button>
+      )}
       {open && (
         <Body
           client={client}

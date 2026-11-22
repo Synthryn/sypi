@@ -25,6 +25,8 @@ export interface AppState {
   readonly subscription?: readonly SubscriptionPauseView[];
   /** Absent until the runtime has measured a request. */
   readonly context?: ContextUsage | undefined;
+  /** A pane fills the conversation area; kept by the panes feature, read by the shell. */
+  readonly paneFullscreen?: boolean;
 }
 
 export type AppStore = Store<AppState>;

@@ -72,7 +72,7 @@ export function App({
           {keyBindings(config).map((binding) => (
             <KeyBinding key={binding.id} id={binding.id} actions={actions} />
           ))}
-          <Shell />
+          <Shell app={store} />
         </EnvironmentProvider>
       </SlotsProvider>
     </ThemeProvider>

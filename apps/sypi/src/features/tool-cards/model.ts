@@ -76,6 +76,13 @@ export function str(args: Args, ...keys: string[]): string {
   return "";
 }
 
+/** The file a read, edit or write call is about; empty for any other call. */
+export function filePathOf(kind: ToolKind, call: Call): string {
+  return kind === "read" || kind === "edit" || kind === "write"
+    ? str(call.args, "path", "file", "filePath", "file_path") || call.text
+    : "";
+}
+
 const num = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
 

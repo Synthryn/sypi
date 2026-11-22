@@ -10,4 +10,17 @@ const key = (id: string, value: string, description: string, name: string) =>
   });
 
 export const keyThemeNext = key("themeNext", "ctrl+t", "Switch to the next theme.", "Next theme");
+export const keyLazygit = key("lazygit", "alt+g", "Open the lazygit pane.", "Lazygit pane");
+export const keyNvim = key(
+  "nvim",
+  "alt+v",
+  "Open the Neovim pane on the latest file touched.",
+  "Neovim pane",
+);
+export const keyPaneFullscreen = key(
+  "paneFullscreen",
+  "alt+f",
+  "Make the open pane fill the conversation area, or put it back.",
+  "Pane full screen",
+);
 export const keyQuit = key("quit", "ctrl+q", "Quit the client.", "Quit");

@@ -28,6 +28,9 @@ import {
   gemGlyph,
   gemRows,
   gemSeam,
+  keyLazygit,
+  keyNvim,
+  keyPaneFullscreen,
   keyQuit,
   keyThemeNext,
   labelComposerPlaceholder,
@@ -72,6 +75,7 @@ import {
 import { environmentConfig, type EnvironmentConfig } from "./domains/environment.ts";
 import { notificationsConfig, type NotificationsConfig } from "./domains/notifications.ts";
 import { paletteConfig, type PaletteConfig } from "./domains/palette.ts";
+import { panesConfig, type PanesConfig } from "./domains/panes.ts";
 import { memoryConfig, type MemoryConfig } from "./domains/memory.ts";
 import { extensionsConfig, type ExtensionsConfig } from "./domains/extensions.ts";
 import { mcpConfig, type McpConfig } from "./domains/mcp.ts";
@@ -140,6 +144,9 @@ export interface SypiConfig {
   readonly keys: {
     readonly themeNext: string;
     readonly quit: string;
+    readonly lazygit: string;
+    readonly nvim: string;
+    readonly paneFullscreen: string;
   };
   readonly statusline: StatuslineConfig;
   readonly appearance: AppearanceConfig;
@@ -150,6 +157,7 @@ export interface SypiConfig {
   readonly tools: ToolsConfig;
   readonly diff: DiffConfig;
   readonly palette: PaletteConfig;
+  readonly panes: PanesConfig;
   readonly memory: MemoryConfig;
   readonly extensions: ExtensionsConfig;
   readonly mcp: McpConfig;
@@ -271,7 +279,13 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       composerPlaceholder: get(labelComposerPlaceholder),
       statusPlaceholder: get(labelStatusPlaceholder),
     },
-    keys: { themeNext: get(keyThemeNext), quit: get(keyQuit) },
+    keys: {
+      themeNext: get(keyThemeNext),
+      quit: get(keyQuit),
+      lazygit: get(keyLazygit),
+      nvim: get(keyNvim),
+      paneFullscreen: get(keyPaneFullscreen),
+    },
     statusline: statuslineConfig(get),
     appearance: appearanceConfig(get),
     editors: editorsConfig(get),
@@ -281,6 +295,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     tools: toolsConfig(get),
     diff: diffConfig(get),
     palette: paletteConfig(get),
+    panes: panesConfig(get),
     memory: memoryConfig(get),
     extensions: extensionsConfig(get),
     mcp: mcpConfig(get),

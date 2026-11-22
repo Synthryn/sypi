@@ -1,0 +1,205 @@
+import { accessSync, constants, statSync } from "node:fs";
+import { basename, delimiter, isAbsolute, join, resolve } from "node:path";
+import type { ActionRegistry, ActionResult } from "../../actions/registry.ts";
+import type { PaneKind } from "../../config/domains/panes.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import type { AppStore } from "../../state/app-state.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import { createStore, type Store } from "../../state/store.ts";
+import { fill } from "../session-commands/model.ts";
+import { filePathOf, kindOf, parseCall } from "../tool-cards/model.ts";
+
+export interface PaneExit {
+  readonly code: number | null;
+  readonly signal: number | null;
+}
+
+/** One open pane: the program it runs and how it ended. */
+export interface PaneInstance {
+  /** `lazygit`, `nvim` or `nvim:<path>`: opening the same one again focuses it. */
+  readonly id: string;
+  readonly kind: PaneKind;
+  readonly title: string;
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly cwd: string;
+  /** Counts launches of this id, so a reopened pane starts a fresh child. */
+  readonly run: number;
+  /** Set instead of running anything when the executable cannot be found. */
+  readonly unavailable: string | undefined;
+  readonly exit: PaneExit | undefined;
+}
+
+export interface PaneState {
+  readonly panes: readonly PaneInstance[];
+  readonly active: string | undefined;
+  /** Bumps whenever a pane should take focus. */
+  readonly focusSeq: number;
+}
+
+export const PANES_FULLSCREEN = "panes.fullscreen";
+export const PANES_LAZYGIT = "panes.lazygit.open";
+export const PANES_NVIM = "panes.nvim.open";
+export const PANES_NEXT = "panes.next";
+export const PANES_CLOSE = "panes.close";
+export const PANE_ESCAPE = "pane.escape";
+export const COMPOSER_FOCUS = "composer.focus";
+
+/** `PATH` lookup (or the path itself when it has a slash) of an executable file. */
+export function findExecutable(command: string, cwd: string, path = process.env["PATH"]): boolean {
+  const candidates = command.includes("/")
+    ? [resolve(cwd, command)]
+    : (path ?? "")
+        .split(delimiter)
+        .filter((dir) => dir !== "")
+        .map((dir) => join(isAbsolute(dir) ? dir : resolve(cwd, dir), command));
+  return candidates.some((file) => {
+    try {
+      accessSync(file, constants.X_OK);
+      return statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Settings text holding arguments: split on spaces, `"` or `'` keeping words together. */
+export function splitArguments(text: string): string[] {
+  return [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/gu)].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
+}
+
+export interface PaneHost {
+  readonly store: Store<PaneState>;
+  open(kind: PaneKind, path?: string): ActionResult;
+  close(id: string): void;
+  closeAll(): void;
+  activate(id: string): void;
+  next(): void;
+  exited(id: string, run: number, exit: PaneExit): void;
+  /** Gives focus back to the composer, leaving full screen first (the composer is hidden under it). */
+  leave(): void;
+  toggleFullscreen(): void;
+}
+
+const EMPTY: PaneState = { panes: [], active: undefined, focusSeq: 0 };
+
+/** The file the latest read, edit or write call of the active session is about. */
+export function currentFile(client: ClientStore): string | undefined {
+  const state = client.get();
+  const session = state.entities.sessions[state.activeSessionId ?? ""];
+  for (const messageId of session?.messageIds.toReversed() ?? []) {
+    for (const id of state.entities.messages[messageId]?.toolCallIds.toReversed() ?? []) {
+      const call = state.entities.toolCalls[id];
+      if (call === undefined) continue;
+      const path = filePathOf(kindOf(call.name), parseCall(call.name, call.input));
+      if (path !== "") return path;
+    }
+  }
+  return undefined;
+}
+
+export function createPaneHost(deps: {
+  readonly app: AppStore;
+  readonly config: Store<SypiConfig>;
+  readonly actions: ActionRegistry;
+}): PaneHost {
+  const { app, config, actions } = deps;
+  const store = createStore<PaneState>(EMPTY);
+  const fullscreen = (on: boolean): void =>
+    app.set((state) => (state.paneFullscreen === on ? state : { ...state, paneFullscreen: on }));
+  const focus = (): void => store.set((state) => ({ ...state, focusSeq: state.focusSeq + 1 }));
+  const runs = new Map<string, number>();
+  // The composer registers it while it is drawn; there is nothing to focus without it.
+  const focusComposer = (): void => void actions.get(COMPOSER_FOCUS)?.run();
+
+  const host: PaneHost = {
+    store,
+    open(kind, path) {
+      const { panes } = config.get();
+      const cfg = panes.kinds[kind];
+      const workspace = app.get().runtime?.workspace ?? process.cwd();
+      const cwd = cfg.cwd === "" ? workspace : resolve(workspace, cfg.cwd);
+      const id = path === undefined ? kind : `${kind}:${path}`;
+      const known = store.get().panes.find((pane) => pane.id === id);
+      if (known !== undefined && known.exit === undefined && known.unavailable === undefined) {
+        store.set((state) => ({ ...state, active: id, focusSeq: state.focusSeq + 1 }));
+        return { ok: true };
+      }
+      const run = (runs.get(id) ?? 0) + 1;
+      runs.set(id, run);
+      const unavailable = findExecutable(cfg.command, cwd)
+        ? undefined
+        : `${fill(panes.unavailable, { command: cfg.command })} ${cfg.installHint}`.trim();
+      const title = fill(cfg.title, { path: path === undefined ? "" : basename(path) }).trim();
+      const pane: PaneInstance = {
+        id,
+        kind,
+        title: title === "" ? kind : title,
+        command: cfg.command,
+        args: [...splitArguments(cfg.args), ...(path === undefined ? [] : [path])],
+        cwd,
+        run,
+        unavailable,
+        exit: undefined,
+      };
+      if (store.get().panes.length === 0) fullscreen(panes.fullscreen);
+      store.set((state) => ({
+        panes: [...state.panes.filter((other) => other.id !== id), pane],
+        active: id,
+        focusSeq: state.focusSeq + 1,
+      }));
+      return unavailable === undefined ? { ok: true } : { ok: false, reason: unavailable };
+    },
+    close(id) {
+      const state = store.get();
+      const left = state.panes.filter((pane) => pane.id !== id);
+      if (left.length === state.panes.length) return;
+      if (left.length === 0) fullscreen(false);
+      store.set({
+        panes: left,
+        active: state.active === id ? left.at(-1)?.id : state.active,
+        focusSeq: state.focusSeq,
+      });
+      if (left.length > 0 && state.active === id) focus();
+      else if (state.active === id) focusComposer();
+    },
+    closeAll() {
+      if (store.get().panes.length === 0) return;
+      fullscreen(false);
+      store.set((state) => ({ ...EMPTY, focusSeq: state.focusSeq }));
+    },
+    activate(id) {
+      store.set((state) =>
+        state.panes.some((pane) => pane.id === id)
+          ? { ...state, active: id, focusSeq: state.focusSeq + 1 }
+          : state,
+      );
+    },
+    next() {
+      const { panes, active } = store.get();
+      const at = panes.findIndex((pane) => pane.id === active);
+      const target = panes[(at + 1) % Math.max(1, panes.length)];
+      if (target !== undefined) host.activate(target.id);
+    },
+    exited(id, run, exit) {
+      store.set((state) => ({
+        ...state,
+        panes: state.panes.map((pane) =>
+          pane.id === id && pane.run === run ? { ...pane, exit } : pane,
+        ),
+      }));
+    },
+    leave() {
+      if (app.get().paneFullscreen === true) {
+        fullscreen(false);
+        // The composer was hidden under the pane; it needs a frame to be placed before it can focus.
+        setTimeout(() => focusComposer(), 50);
+      } else focusComposer();
+    },
+    toggleFullscreen() {
+      if (store.get().panes.length === 0) return;
+      fullscreen(app.get().paneFullscreen !== true);
+    },
+  };
+  return host;
+}

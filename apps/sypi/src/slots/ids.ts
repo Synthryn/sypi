@@ -13,6 +13,7 @@ export const FIXED_SLOTS = [
   "sidebar.left",
   "sidebar.right",
   "palette",
+  "panes",
   "search",
   "stop",
   "session.dock",
