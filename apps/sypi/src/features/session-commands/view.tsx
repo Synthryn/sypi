@@ -50,7 +50,7 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
   }
   if (move.phase === "moving") {
     return (
-      <span className={`${theme.typography.chrome} text-muted`}>
+      <span className={`${theme.typography.chrome} text-subtle`}>
         {fill(settings.moving, { to: move.to, from: move.from })}
       </span>
     );
@@ -90,7 +90,7 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
     case "autoQueued":
       return (
         <div className={`flex flex-row items-center ${gap} ${theme.typography.chrome}`}>
-          <span className="text-muted flex-1">
+          <span className="text-subtle flex-1">
             {compact.phase === "queued"
               ? labels.queued
               : fill(labels.autoQueued, { percent: compact.percent })}
@@ -145,17 +145,17 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
     >
       <div className="flex flex-row">
         <span className={`${theme.typography.strong} text-accent flex-1`}>{settings.title}</span>
-        <span className="text-muted">{settings.note}</span>
+        <span className="text-subtle">{settings.note}</span>
       </div>
-      <span className="text-muted">{side.question}</span>
-      {side.phase === "asking" && <span className="text-muted">{settings.asking}</span>}
+      <span className="text-subtle">{side.question}</span>
+      {side.phase === "asking" && <span className="text-subtle">{settings.asking}</span>}
       {side.phase === "answered" && (
         <Markdown source={cut ? `${shown}\n\u2026` : shown} streaming={false} />
       )}
       {side.phase === "failed" && (
         <span className="text-danger">{`${settings.failed}: ${side.text}`}</span>
       )}
-      {side.phase === "cancelled" && <span className="text-muted">{settings.cancelled}</span>}
+      {side.phase === "cancelled" && <span className="text-subtle">{settings.cancelled}</span>}
       <div className={`flex flex-row items-center ${gap}`}>
         {side.phase === "asking" && (
           <Button

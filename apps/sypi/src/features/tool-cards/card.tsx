@@ -64,16 +64,16 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         className={`flex flex-row ${gap} ${theme.typography.chrome}`}
         onClick={() => client.toggleExpanded(sessionId, toolCallId)}
       >
-        <span className="text-muted">{open ? t.openGlyph : t.closedGlyph}</span>
+        <span className="text-subtle">{open ? t.openGlyph : t.closedGlyph}</span>
         <span className="text-accent">
           {t.icons[kind] === "" ? theme.icons.tool : t.icons[kind]}
         </span>
         <span className={`${theme.typography.strong} text-ink`}>
           {t.titles[kind] === "" ? call.name : t.titles[kind]}
         </span>
-        <span className="flex-1 min-w-0 truncate text-muted">{summarize(kind, parsed)}</span>
+        <span className="flex-1 min-w-0 truncate text-subtle">{summarize(kind, parsed)}</span>
         {t.showElapsed && timing !== undefined && (
-          <span className="text-muted">{formatElapsed(timing.elapsedMs, config.intent)}</span>
+          <span className="text-subtle">{formatElapsed(timing.elapsedMs, config.intent)}</span>
         )}
         <span className={status.color}>{status.glyph}</span>
       </button>

@@ -2,6 +2,14 @@ import { boolSetting, choiceSetting, intSetting, textSetting } from "../registry
 
 const ui = (group: string, label: string) => ({ tab: "Composer", group, label });
 
+export const composerAutoFocus = boolSetting({
+  id: "composer.autoFocus",
+  default: true,
+  description:
+    "Put the cursor in the composer when SyPi starts, so typing goes straight to the message.",
+  ui: ui("Behaviour", "Focus on start"),
+});
+
 export const composerMinRows = intSetting({
   id: "composer.minRows",
   default: 3,

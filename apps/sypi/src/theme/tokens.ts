@@ -5,7 +5,7 @@ export const COLOR_ROLES = [
   "surface",
   "raised",
   "ink",
-  "muted",
+  "subtle",
   "border",
   "accent",
   "onAccent",
@@ -81,7 +81,7 @@ export interface ThemeSpec {
   readonly name: string;
   readonly extends?: string;
   readonly scheme?: ColorScheme;
-  /** Authored roles; derived roles (`raised`, `ink`, `muted`, semantic colours...) may be omitted. */
+  /** Authored roles; derived roles (`raised`, `ink`, `subtle`, semantic colours...) may be omitted. */
   readonly colors?: Partial<Record<ColorRole, string>>;
   readonly typography?: Partial<Typography>;
   readonly spacing?: Partial<Record<Density, Partial<SpacingSet>>>;

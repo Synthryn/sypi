@@ -70,13 +70,13 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
   const ink = authored.ink ?? INK[scheme];
   const raised = authored.raised ?? mix(ink, surface, 0.05);
   const grounds = [canvas, surface, raised].map((c) => flatten(c, canvas));
-  const muted =
-    authored.muted ?? ensureContrast(mix(ink, surface, 0.62), grounds, MINIMUM_TEXT_CONTRAST);
+  const subtle =
+    authored.subtle ?? ensureContrast(mix(ink, surface, 0.62), grounds, MINIMUM_TEXT_CONTRAST);
   const colors: Partial<Record<ColorRole, string>> = {
     ...authored,
     ink,
     raised,
-    muted,
+    subtle,
     border: authored.border ?? withAlpha(ink, 0.1),
     mist: authored.mist ?? withAlpha(ink, 0.05),
     focus: authored.focus ?? accent,
@@ -131,7 +131,7 @@ export function auditContrast(theme: Theme): string[] {
   const flat = (role: ColorRole, ground = colors.canvas): string => flatten(colors[role], ground);
   const grounds = ["canvas", "surface", "raised"] as const;
   const pairs: [string, string, string][] = [];
-  for (const text of ["ink", "muted", "success", "warning", "danger", "info"] as const) {
+  for (const text of ["ink", "subtle", "success", "warning", "danger", "info"] as const) {
     for (const ground of grounds) {
       pairs.push([`${text} on ${ground}`, flat(text), flat(ground)]);
     }

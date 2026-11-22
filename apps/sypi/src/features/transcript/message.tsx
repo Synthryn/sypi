@@ -68,7 +68,7 @@ function Frame({
   const heading = t.roleLabels && (
     <div className={`flex flex-row ${gap}`}>
       {marker}
-      <span className={`${theme.typography.chrome} ${theme.typography.strong} text-muted`}>
+      <span className={`${theme.typography.chrome} ${theme.typography.strong} text-subtle`}>
         {name}
       </span>
     </div>
@@ -215,7 +215,7 @@ export function thinkingBlock(client: ClientStore): (props: ThinkingProps) => Re
     return (
       <div className="flex flex-col">
         <button
-          className={`flex flex-row gap-1 ${theme.typography.chrome} text-muted`}
+          className={`flex flex-row gap-1 ${theme.typography.chrome} text-subtle`}
           onClick={() => client.toggleExpanded(sessionId, blockId)}
         >
           <span>{open ? t.thinkingOpenGlyph : t.thinkingClosedGlyph}</span>
@@ -223,7 +223,7 @@ export function thinkingBlock(client: ClientStore): (props: ThinkingProps) => Re
           {!open && <span className="truncate">{summaryOf(block.text)}</span>}
         </button>
         {open && (
-          <div className="text-muted">
+          <div className="text-subtle">
             <Markdown source={block.text} streaming={false} />
           </div>
         )}
@@ -234,7 +234,7 @@ export function thinkingBlock(client: ClientStore): (props: ThinkingProps) => Re
 
 function SystemText({ client, messageId }: MessageItemProps): ReactElement {
   const text = useStore(client, (s) => joinBlocks(s, messageId));
-  return <span className="text-muted">{text}</span>;
+  return <span className="text-subtle">{text}</span>;
 }
 
 export const MessageItem = memo(function MessageItem({

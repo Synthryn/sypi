@@ -15,7 +15,7 @@
   "dependencies": {
     "react": "19.3.0",
     "smol-toml": "1.9.1",
-    "sytui": "file:../../.cache/sytui/fcb595eceb3ac21ac46a80dd019888a937939b62/packages/sytui-0.0.0.tgz"
+    "sytui": "file:../../.cache/sytui/2d75f08ecfb953a6535158597afff579ce050be0/packages/sytui-0.0.0.tgz"
   },
   "devDependencies": {
     "@types/react": "19.3.0"

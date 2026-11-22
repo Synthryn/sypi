@@ -17,7 +17,7 @@ import { elapsedOf, formatElapsed, isActive, visibleAgents, type Subagents } fro
 
 const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
   ink: "text-ink",
-  muted: "text-muted",
+  subtle: "text-subtle",
   accent: "text-accent",
   success: "text-success",
   warning: "text-warning",
@@ -56,19 +56,19 @@ export function AgentTray({ source, subagents }: Props): ReactElement | null {
               <span className="text-ink">{agent.name}</span>
               <div className="flex-1" />
               {settings.showElapsed && elapsed !== undefined && (
-                <span className="text-muted">{` ${formatElapsed(elapsed)}`}</span>
+                <span className="text-subtle">{` ${formatElapsed(elapsed)}`}</span>
               )}
             </button>
             {settings.showModel && agent.model !== "" && (
-              <span className="truncate text-muted">{`  ${agent.model}`}</span>
+              <span className="truncate text-subtle">{`  ${agent.model}`}</span>
             )}
             {settings.showIntent && isActive(agent) && agent.intent !== undefined && (
-              <span className="truncate text-muted">{`  ${agent.intent}`}</span>
+              <span className="truncate text-subtle">{`  ${agent.intent}`}</span>
             )}
           </div>
         );
       })}
-      {hidden > 0 && <span className="text-muted">{`+${hidden}`}</span>}
+      {hidden > 0 && <span className="text-subtle">{`+${hidden}`}</span>}
     </div>
   );
 }
@@ -86,7 +86,7 @@ function Message({ client, id }: { client: ClientStore; id: string }): ReactElem
     <div className="flex flex-col">
       {blocks.map((block) =>
         block === undefined ? null : block.kind === "thinking" ? (
-          <span key={block.id} className="text-muted">
+          <span key={block.id} className="text-subtle">
             {block.text}
           </span>
         ) : (
@@ -105,7 +105,7 @@ function ModelLine({ agent }: { agent: SubagentView }): ReactElement | null {
   const settings = config.subagents;
   const passed = agent.served?.fellBackFrom ?? [];
   return (
-    <div className="flex flex-col text-muted">
+    <div className="flex flex-col text-subtle">
       {agent.model !== "" && <span>{`${settings.servedBy} ${agent.model}`}</span>}
       {passed.length > 0 && (
         <span className="text-warning">
@@ -122,7 +122,7 @@ function ModelLine({ agent }: { agent: SubagentView }): ReactElement | null {
 function Entries({ client, agentId }: { client: ClientStore; agentId: string }): ReactElement {
   const { config } = useEnvironment();
   const ids = useStore(client, (state) => selectMessageIds(state, agentId));
-  if (ids.length === 0) return <span className="text-muted">{config.subagents.emptyView}</span>;
+  if (ids.length === 0) return <span className="text-subtle">{config.subagents.emptyView}</span>;
   return (
     <>
       {ids.slice(-config.subagents.viewMessages).map((id) => (
@@ -170,7 +170,7 @@ export function AgentViewer({ source, subagents }: Props): ReactElement | null {
       <ModelLine agent={agent} />
       {ui.failure !== undefined && <span className="text-danger">{ui.failure}</span>}
       {client === undefined ? (
-        <span className="text-muted">{settings.emptyView}</span>
+        <span className="text-subtle">{settings.emptyView}</span>
       ) : (
         <Entries client={client} agentId={agent.id} />
       )}

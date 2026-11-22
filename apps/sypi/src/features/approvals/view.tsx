@@ -56,20 +56,20 @@ export function ApprovalDock({
     >
       <div className="flex flex-row">
         <span className={`${theme.typography.strong} text-warning flex-1`}>{settings.title}</span>
-        {queued > 0 && <span className="text-muted">{withCount(settings.queue, queued)}</span>}
+        {queued > 0 && <span className="text-subtle">{withCount(settings.queue, queued)}</span>}
       </div>
       <span className={`${theme.typography.strong} text-ink`}>
         {detail?.tool ?? current.prompt}
       </span>
       {detail !== undefined && (
-        <span className="text-muted">{`${settings.scopeLabel}: ${detail.scope}`}</span>
+        <span className="text-subtle">{`${settings.scopeLabel}: ${detail.scope}`}</span>
       )}
       {shown.map((line, index) => (
         <span key={index} className={`${theme.typography.mono} text-ink`}>
           {line}
         </span>
       ))}
-      {hidden > 0 && <span className="text-muted">{withCount(settings.overflow, hidden)}</span>}
+      {hidden > 0 && <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>}
       <div className={`flex flex-row items-center ${gap}`}>
         {CHOICES.map(([choice, tone]) => {
           const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
@@ -86,7 +86,7 @@ export function ApprovalDock({
           );
         })}
       </div>
-      {sending && <span className="text-muted">{settings.sending}</span>}
+      {sending && <span className="text-subtle">{settings.sending}</span>}
       {failure !== undefined && (
         <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
       )}

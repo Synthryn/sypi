@@ -124,6 +124,7 @@ export interface SypiConfig {
   readonly session: SessionConfig;
   readonly subagents: SubagentsConfig;
   readonly composer: {
+    readonly autoFocus: boolean;
     readonly minRows: number;
     readonly maxRows: number;
     /** Extra newline chord besides Shift+Enter; empty for none. */
@@ -233,6 +234,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     session: sessionConfig(get),
     subagents: subagentsConfig(get),
     composer: {
+      autoFocus: get(composer.composerAutoFocus),
       minRows: get(composer.composerMinRows),
       maxRows: get(composer.composerMaxRows),
       newlineKey: get(composer.composerNewlineKey),

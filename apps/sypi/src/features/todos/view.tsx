@@ -13,7 +13,7 @@ const NONE: readonly TodoPhase[] = [];
 
 const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
   ink: "text-ink",
-  muted: "text-muted",
+  subtle: "text-subtle",
   accent: "text-accent",
   success: "text-success",
   warning: "text-warning",
@@ -61,7 +61,7 @@ export function TodoList({ client }: { readonly client: ClientStore }): ReactEle
         ? null
         : phases.map((phase) => (
             <div key={phase.name} className="flex flex-col">
-              <span className="text-muted">{phase.name}</span>
+              <span className="text-subtle">{phase.name}</span>
               {phase.items.map((item, index) => (
                 <div key={`${index}:${item.content}`} className="flex flex-row">
                   <span className={color[item.status]}>{`${glyph[item.status]} `}</span>

@@ -27,7 +27,7 @@ describe("theme token derivation", () => {
     (_id, theme) => {
       const c = theme.colors;
       for (const ground of [c.canvas, c.surface, c.raised]) {
-        for (const text of [c.ink, c.muted, c.success, c.warning, c.danger, c.info]) {
+        for (const text of [c.ink, c.subtle, c.success, c.warning, c.danger, c.info]) {
           expect(contrast(flatten(text, ground), ground)).toBeGreaterThanOrEqual(AA);
         }
       }

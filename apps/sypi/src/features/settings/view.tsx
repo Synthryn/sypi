@@ -54,10 +54,10 @@ function SettingRow({
         {pending !== undefined && <span className="text-warning">{ui.unsaved}</span>}
         {!definition.hot && <span className="text-warning">{ui.restart}</span>}
       </div>
-      <span className="text-muted">
+      <span className="text-subtle">
         {ui.descriptions ? `${definition.id}: ${definition.description}` : definition.id}
       </span>
-      <span className="text-muted">{detail}</span>
+      <span className="text-subtle">{detail}</span>
     </div>
   );
 }
@@ -72,14 +72,14 @@ function Tabs({ page }: { readonly page: SettingsPage }): ReactElement {
         page.tabs.map((name) => (
           <button
             key={name}
-            className={`px-1 ${name === tab ? "bg-accent text-on-accent" : "text-muted"}`}
+            className={`px-1 ${name === tab ? "bg-accent text-on-accent" : "text-subtle"}`}
             onClick={() => page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab))}
           >
             {name}
           </button>
         ))
       ) : (
-        <span className="text-muted">{`${count} / ${page.definitions.length}  ${config.settingsUi.placeholder}`}</span>
+        <span className="text-subtle">{`${count} / ${page.definitions.length}  ${config.settingsUi.placeholder}`}</span>
       )}
     </div>
   );
@@ -176,7 +176,7 @@ export function SettingsView({ page }: { readonly page: SettingsPage }): ReactEl
       {editing && error !== undefined && <span className="px-2 text-danger">{error}</span>}
       <Tabs page={page} />
       <div className="flex flex-col flex-1 min-h-0">
-        {list.length === 0 && <span className="px-2 text-muted">{ui.noMatches}</span>}
+        {list.length === 0 && <span className="px-2 text-subtle">{ui.noMatches}</span>}
         {shown.map((definition, offset) => {
           const previous = list[first + offset - 1];
           const heading = previous?.ui.group !== definition.ui.group || offset === 0;
@@ -198,7 +198,7 @@ export function SettingsView({ page }: { readonly page: SettingsPage }): ReactEl
         )}
       </div>
       <div className="flex flex-row gap-2 px-2 bg-surface">
-        <span className={`flex-1 ${state.confirmDiscard ? "text-warning" : "text-muted"}`}>
+        <span className={`flex-1 ${state.confirmDiscard ? "text-warning" : "text-subtle"}`}>
           {state.confirmDiscard ? ui.discard : (state.notice ?? ui.hints)}
         </span>
         <button

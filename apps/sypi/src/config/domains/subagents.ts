@@ -38,12 +38,12 @@ const GLYPHS: Record<SubagentState, string> = {
   unknown: "?",
 };
 const COLORS: Record<SubagentState, TodoColor> = {
-  queued: "muted",
+  queued: "subtle",
   running: "accent",
   stopping: "warning",
   completed: "success",
   failed: "danger",
-  stopped: "muted",
+  stopped: "subtle",
   unknown: "warning",
 };
 const REASON_TEXT: Record<FallbackReason, string> = {

@@ -108,7 +108,7 @@ export function Body(props: BodyProps): ReactElement | null {
       return (
         <div className="flex flex-col">
           {bytes !== undefined && (
-            <span className="text-muted">{`bytes ${bytes.from}-${bytes.to}`}</span>
+            <span className="text-subtle">{`bytes ${bytes.from}-${bytes.to}`}</span>
           )}
           {rows(lines, code(languageOf(path), first))}
         </div>
@@ -120,7 +120,7 @@ export function Body(props: BodyProps): ReactElement | null {
       const mode = str(args, "mode");
       return (
         <div className="flex flex-col">
-          {mode !== "" && <span className="text-muted">{mode}</span>}
+          {mode !== "" && <span className="text-subtle">{mode}</span>}
           {rows(linesOf(content), code(languageOf(path)))}
         </div>
       );
@@ -148,7 +148,7 @@ export function Body(props: BodyProps): ReactElement | null {
       const input = Object.keys(args).length === 0 ? call.text : JSON.stringify(args, null, 2);
       return (
         <div className="flex flex-col">
-          <span className="text-muted">{mcpParts(call.name).tool}</span>
+          <span className="text-subtle">{mcpParts(call.name).tool}</span>
           {input !== "" && <CodeBlock code={input} language="json" />}
           {rows(linesOf(result.text), code(result.json ? "json" : "", 0))}
         </div>

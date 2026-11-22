@@ -54,7 +54,7 @@ export function StatusLine({
   );
   const join = (items: readonly Placed[]): string => items.map((item) => item.text).join(separator);
   return (
-    <div className={`flex flex-row bg-surface px-2 ${theme.typography.chrome} text-muted`}>
+    <div className={`flex flex-row bg-surface px-2 ${theme.typography.chrome} text-subtle`}>
       <span>{join(fit.left)}</span>
       <div className="flex-1" />
       <span>{join(fit.right)}</span>

@@ -2,7 +2,7 @@ import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from 
 
 export const TODO_COLORS = [
   "ink",
-  "muted",
+  "subtle",
   "accent",
   "success",
   "warning",
@@ -46,10 +46,10 @@ export const todosGlyphPending = glyph("glyphPending", "\u25cb", "Pending");
 export const todosGlyphProgress = glyph("glyphInProgress", "\u25d0", "In progress");
 export const todosGlyphDone = glyph("glyphDone", "\u25cf", "Done");
 export const todosGlyphDropped = glyph("glyphDropped", "\u2715", "Dropped");
-export const todosColorPending = color("colorPending", "muted", "Pending");
+export const todosColorPending = color("colorPending", "subtle", "Pending");
 export const todosColorProgress = color("colorInProgress", "accent", "In progress");
 export const todosColorDone = color("colorDone", "success", "Done");
-export const todosColorDropped = color("colorDropped", "muted", "Dropped");
+export const todosColorDropped = color("colorDropped", "subtle", "Dropped");
 
 export const TODOS_SETTINGS = [
   todosEnabled,

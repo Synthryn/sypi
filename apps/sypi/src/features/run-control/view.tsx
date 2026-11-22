@@ -36,7 +36,7 @@ export function StopLine({
     view.phase === "stopFailed"
       ? "text-danger"
       : view.phase === "running"
-        ? "text-muted"
+        ? "text-subtle"
         : "text-accent";
   const { pad } = theme.spacing[config.density];
   return (

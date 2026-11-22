@@ -299,6 +299,7 @@ export function Composer({ context, memory, sources }: ComposerProps): ReactElem
           <span className="text-accent">{theme.icons.prompt} </span>
           <div className="flex-1" style={{ height: `${rows}rem` }} ref={field}>
             <TextArea
+              autoFocus={config.autoFocus}
               className={`h-full w-full ${theme.typography.body} text-ink`}
               placeholder={app.labels.composerPlaceholder}
               value={draft}
@@ -317,7 +318,7 @@ export function Composer({ context, memory, sources }: ComposerProps): ReactElem
           {chips.map((paste) => (
             <button
               key={paste.token}
-              className={`bg-surface text-muted px-1 ${theme.radius.control}`}
+              className={`bg-surface text-subtle px-1 ${theme.radius.control}`}
               onClick={() => expand(paste.token)}
             >
               {paste.token}

@@ -129,7 +129,7 @@ export function Transcript({
       <div
         className={`flex flex-1 flex-col items-center justify-center ${theme.spacing[config.density].pad}`}
       >
-        <span className={`${theme.typography.body} text-muted`}>
+        <span className={`${theme.typography.body} text-subtle`}>
           {config.labels.emptyTranscript}
         </span>
       </div>

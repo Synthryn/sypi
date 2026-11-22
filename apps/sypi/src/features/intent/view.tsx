@@ -19,7 +19,7 @@ export function IntentLine({ client }: { readonly client: ClientStore }): ReactE
   if (!config.intent.enabled || model === undefined) return null;
   const glyph = spinner.length === 0 ? "" : `${spinner[frame % spinner.length]} `;
   return (
-    <div className={`flex flex-row px-2 ${theme.typography.chrome} text-muted`}>
+    <div className={`flex flex-row px-2 ${theme.typography.chrome} text-subtle`}>
       <span className="text-accent">{glyph}</span>
       <span>{intentText(model, config.intent)}</span>
     </div>
