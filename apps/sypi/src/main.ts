@@ -166,7 +166,7 @@ async function main(): Promise<void> {
     );
   }
   for (const problem of [...settings.problems.map(formatProblem), ...catalog.problems]) {
-    process.stderr.write(`sypi-next: ${problem}\n`);
+    process.stderr.write(`sypi: ${problem}\n`);
   }
   buildKeymap(config); // a bad key setting stops the launch with its reason
 
@@ -197,7 +197,7 @@ async function main(): Promise<void> {
         })
       : fixtureSession(fixture, workspace, client, {
           autoApproveMs: args.fixtureApproval === "manual" ? false : 1500,
-          onError: (error) => process.stderr.write(`sypi-next: fixture failed: ${String(error)}\n`),
+          onError: (error) => process.stderr.write(`sypi: fixture failed: ${String(error)}\n`),
         });
   try {
     const store = createAppStore({ themeId: config.theme.id, runtime: session.status });
@@ -379,6 +379,6 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   cancelEarlyLaunch();
-  process.stderr.write(`sypi-next: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
 });

@@ -290,7 +290,7 @@ export class Settings {
     try {
       call();
     } catch (error) {
-      (this.#options.onError ?? ((e) => process.stderr.write(`sypi-next: ${String(e)}\n`)))(error);
+      (this.#options.onError ?? ((e) => process.stderr.write(`sypi: ${String(e)}\n`)))(error);
     }
   }
 

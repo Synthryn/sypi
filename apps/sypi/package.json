@@ -1,5 +1,5 @@
 {
-  "name": "sypi-next",
+  "name": "sypi-app",
   "version": "0.0.0",
   "private": true,
   "description": "The SyTUI client for the SyPi headless runtime; built and packaged by the root package",

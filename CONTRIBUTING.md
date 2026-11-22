@@ -225,7 +225,7 @@ use Node's built-in `node:test`, not the Vitest runner. Run one with
 `node --test --test-concurrency=1 --test-name-pattern <exact name> <file>` after
 `pnpm run build`; do not use Vitest's `--import node` path. The client's own tests
 (`apps/sypi`, mounted with SyTUI's public testing API) run with
-`pnpm --filter sypi-next run test`.
+`pnpm --filter sypi-app run test`.
 
 `pnpm run test:unit` (`scripts/test-unit.mjs`) runs every Vitest file once on the
 local machine. It sets `TMPDIR` to the canonical `/tmp` (macOS `/private/tmp`):

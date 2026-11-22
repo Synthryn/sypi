@@ -87,4 +87,4 @@ where. A page loads when you are `history.trigger` messages (1) from the edge. `
 on demand; End or `transcript.jumpTail` returns to the live end, and scrolling away from it stops
 the feed following new output. The session library (`/sessions`) opens stored sessions and searches
 the saved messages of all of them. Frame-time budgets for these paths run with
-`pnpm --filter sypi-next run test:perf`.
+`pnpm --filter sypi-app run test:perf`.

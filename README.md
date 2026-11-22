@@ -116,4 +116,4 @@ Runtime and package reference:
 
 For development see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). The client's
 tests run with `cd apps/sypi && pnpm exec vitest run`; timing budgets run with
-`pnpm --filter sypi-next run test:perf`.
+`pnpm --filter sypi-app run test:perf`.
