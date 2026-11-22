@@ -39,3 +39,31 @@ it("appending to a 10,000-message session at the tail stays fast and keeps follo
   expect(t.view.frame()).not.toContain("Jump to live");
   expect(mean).toBeLessThan(100);
 });
+
+it("a 10,000-message session mounts and scrolls within frame budget", async () => {
+  const started = performance.now();
+  const t = await mountFeature(transcriptFeature, ["transcript"], { columns: 100 });
+  mounted = t;
+  t.client.switchSession("s1");
+  const events: UiEvent[] = [];
+  for (let i = 0; i < 10_000; i++) events.push(...message(`m${i}`, `message number ${i}`));
+  t.client.push(...events);
+  t.client.flush();
+  await t.settle();
+  const mountMs = performance.now() - started;
+  expect(t.view.frame()).toContain("message number 9999");
+  const target = t.view.getByText("message number 9999");
+  const times: number[] = [];
+  for (let i = 0; i < 20; i++) {
+    const t0 = performance.now();
+    await t.view.user.scroll(target, -5);
+    times.push(performance.now() - t0);
+  }
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
+  // oxlint-disable-next-line no-console -- the measured frame time is the deliverable
+  console.log(
+    `transcript 10k: mount+first frame ${mountMs.toFixed(0)} ms, scroll mean ${mean.toFixed(1)} ms`,
+  );
+  expect(mountMs).toBeLessThan(5000);
+  expect(mean).toBeLessThan(100);
+});
