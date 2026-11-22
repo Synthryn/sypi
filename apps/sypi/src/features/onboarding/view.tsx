@@ -1,0 +1,125 @@
+import { useEffect, useRef, type ReactElement } from "react";
+import { TextArea, type DirectHandle } from "sytui";
+import { defaultCatalog } from "../../actions/defaults.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { fill } from "../session-commands/model.ts";
+import type { OnboardingPage } from "./page.ts";
+
+interface KeyEvent {
+  readonly key: string;
+  readonly modifiers: readonly string[];
+  preventDefault(): void;
+  stopPropagation(): void;
+}
+
+const ACTION_STEPS = { provider: "providerAction", model: "modelAction" } as const;
+
+/** The full-page first-run flow: one step at a time, every step skippable. */
+export function OnboardingView({
+  page,
+  current,
+}: {
+  readonly page: OnboardingPage;
+  /** The theme id in use now, so the theme step can mark it. */
+  readonly current: string;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const text = config.onboarding.text;
+  const { step, steps, notice } = useStore(page.state, (s) => s);
+  const id = steps[step] ?? "";
+  const last = step === steps.length - 1;
+  const field = useRef<DirectHandle>(null);
+  useEffect(() => field.current?.focus(), [step]);
+  const actionKey = id === "provider" || id === "model" ? ACTION_STEPS[id] : undefined;
+  const action = actionKey === undefined ? undefined : text[actionKey];
+
+  const onKeyDown = (event: KeyEvent): void => {
+    if (event.modifiers.length > 0) return;
+    const run: Record<string, (() => void) | undefined> = {
+      Escape: () => page.skipAll(),
+      ArrowRight: () => page.next(),
+      Enter: () => page.next(),
+      ArrowLeft: () => page.back(),
+      s: () => page.skipStep(),
+      a: () => (action === undefined ? undefined : void page.act(action)),
+      ArrowDown: () => (id === "theme" ? page.moveTheme(1) : undefined),
+      ArrowUp: () => (id === "theme" ? page.moveTheme(-1) : undefined),
+    };
+    const handler = run[event.key];
+    if (handler === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    handler();
+  };
+
+  const keys = defaultCatalog(config).actions.filter((a) =>
+    config.onboarding.keyActions.includes(a.id),
+  );
+  const button = `px-2 bg-raised text-ink ${theme.radius.control}`;
+  const primary = `px-2 bg-accent text-on-accent ${theme.radius.control}`;
+  return (
+    <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
+      <div className="flex flex-row gap-2 px-2 bg-surface">
+        <span className="flex-1 text-subtle">
+          {fill(text["stepCount"] ?? "", { n: step + 1, total: steps.length })}
+        </span>
+        <button className={button} onClick={() => page.skipAll()}>
+          {text["skipAll"]}
+        </button>
+      </div>
+      <div className="flex flex-col flex-1 min-h-0 gap-1 px-4 py-1">
+        <span className={`${theme.typography.title} ${theme.typography.strong} text-accent`}>
+          {text[`${id}Title`] ?? id}
+        </span>
+        <span className="text-ink">{text[`${id}Body`] ?? ""}</span>
+        {action !== undefined && actionKey !== undefined && (
+          <div className="flex flex-row">
+            <button className={primary} onClick={() => void page.act(action)}>
+              {text[id === "provider" ? "providerButton" : "modelButton"]}
+            </button>
+          </div>
+        )}
+        {id === "theme" &&
+          page.themes().map((name) => (
+            <div
+              key={name}
+              className={`flex flex-row gap-2 ${name === current ? "bg-raised" : ""}`}
+            >
+              <span className="text-accent">{name === current ? theme.icons.prompt : " "}</span>
+              <span className={name === current ? "text-accent" : "text-ink"}>{name}</span>
+            </div>
+          ))}
+        {id === "keys" &&
+          keys.map((a) => (
+            <div key={a.id} className="flex flex-row gap-2">
+              <span className="text-ink w-32">{a.title}</span>
+              <span className="text-accent">{a.keys[0] ?? `/${a.slash[0] ?? ""}`}</span>
+            </div>
+          ))}
+        {notice !== undefined && <span className="text-warning">{notice}</span>}
+      </div>
+      <div className="flex flex-row gap-2 px-2 bg-surface">
+        <div className="flex-1" style={{ height: "1rem" }}>
+          <TextArea
+            ref={field}
+            className="h-full w-full text-subtle"
+            placeholder={text["hints"] ?? ""}
+            value=""
+            onChange={() => undefined}
+            onKeyDown={onKeyDown}
+          />
+        </div>
+        <button className={button} onClick={() => page.back()}>
+          {text["back"]}
+        </button>
+        <button className={button} onClick={() => page.skipStep()}>
+          {text["skip"]}
+        </button>
+        <button className={primary} onClick={() => page.next()}>
+          {last ? text["finish"] : text["next"]}
+        </button>
+      </div>
+    </div>
+  );
+}

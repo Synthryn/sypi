@@ -1,0 +1,82 @@
+import { createElement } from "react";
+import { useStore } from "../../state/store.ts";
+import type { AppStore } from "../../state/app-state.ts";
+import type { Settings } from "../../config/settings.ts";
+import type { SlotRegistry } from "../../slots/registry.ts";
+import type { Feature } from "../feature.ts";
+import { createOnboardingPage, type OnboardingPage } from "./page.ts";
+import { OnboardingView } from "./view.tsx";
+
+export const ONBOARDING_RUN = "onboarding.run";
+const OWNER = "onboarding";
+const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
+
+function Current({ page, app }: { readonly page: OnboardingPage; readonly app: AppStore }) {
+  const current = useStore(app, (s) => s.themeId);
+  return createElement(OnboardingView, { page, current });
+}
+
+/**
+ * The first-run flow: a full page over the transcript until it is finished or skipped, then never
+ * again (`onboarding.done`); `onboarding.run` in the palette starts it again.
+ */
+export function onboardingFeature(deps: {
+  readonly settings: Settings;
+  /** Every theme id the app offers. */
+  readonly themes: () => readonly string[];
+  /** Open on install when `onboarding.done` is false; false for fixtures and scripted runs. */
+  readonly auto: boolean;
+}): Feature {
+  return {
+    id: "onboarding",
+    install({ slots, actions, config, app }) {
+      const page = createOnboardingPage({
+        settings: deps.settings,
+        app,
+        actions,
+        config: () => config.get(),
+        themes: deps.themes,
+      });
+      let shown: (() => void) | undefined;
+      const show = (slotsOf: SlotRegistry): (() => void) => {
+        const held = [
+          slotsOf.register({
+            slot: "transcript",
+            owner: OWNER,
+            op: { kind: "replace" },
+            priority: 1100,
+            render: () => createElement(Current, { page, app }),
+          }),
+          ...HIDDEN.map((slot) =>
+            slotsOf.register({ slot, owner: OWNER, op: { kind: "remove" }, priority: 1100 }),
+          ),
+        ];
+        return () => {
+          for (const result of held) if (result.ok) result.registration.dispose();
+        };
+      };
+      const sync = (): void => {
+        const open = page.state.get().open;
+        if (open && shown === undefined) shown = show(slots);
+        else if (!open && shown !== undefined) {
+          shown();
+          shown = undefined;
+        }
+      };
+      const stop = page.state.subscribe(sync);
+      const undo = actions.provide({
+        id: ONBOARDING_RUN,
+        title: config.get().onboarding.text["runTitle"] ?? "Run onboarding",
+        slash: ["onboarding"],
+        run: () => page.open(),
+      });
+      if (deps.auto && !config.get().onboarding.done) page.open();
+      return () => {
+        undo();
+        stop();
+        shown?.();
+        shown = undefined;
+      };
+    },
+  };
+}

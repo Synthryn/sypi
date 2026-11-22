@@ -1,0 +1,171 @@
+import { useEffect, useRef, type ReactElement } from "react";
+import { TextArea, type DirectHandle } from "sytui";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { show } from "../settings/model.ts";
+import { fill } from "../session-commands/model.ts";
+import type { ProfilesPage } from "./page.ts";
+import type { ProfileStore } from "./store.ts";
+
+interface KeyEvent {
+  readonly key: string;
+  readonly modifiers: readonly string[];
+  preventDefault(): void;
+  stopPropagation(): void;
+}
+
+/** The full-screen Profiles page: the profiles with their chains, and the selected one's settings. */
+export function ProfilesView({
+  page,
+  store,
+}: {
+  readonly page: ProfilesPage;
+  readonly store: ProfileStore;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const text = config.profiles;
+  const state = useStore(page.state, (s) => s);
+  const field = useRef<DirectHandle>(null);
+  const creating = state.creating !== undefined;
+  useEffect(() => field.current?.focus(), [creating]);
+  const active = page.active();
+  const rows = page.rows();
+  const label = (name: string): string => (name === "" ? text.none : name);
+  const chainOf = (name: string): string =>
+    name === "" ? text.none : store.chain(name).join(text.chainSeparator);
+
+  const onKeyDown = (event: KeyEvent): void => {
+    const plain = event.modifiers.length === 0;
+    const consume = (): void => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    if (event.key === "Escape") {
+      consume();
+      if (creating) page.cancelCreate();
+      else page.close();
+    } else if (event.key === "Enter") {
+      consume();
+      if (creating) page.confirmCreate();
+      else page.switchTo();
+    } else if (creating || !plain) return;
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      consume();
+      page.move(event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Tab") {
+      consume();
+      page.toggleFocus();
+    } else if (event.key === "n") {
+      consume();
+      page.startCreate();
+    } else if (event.key === "f" || event.key === "z" || event.key === "d") {
+      consume();
+      page.link(
+        { f: "follow", z: "freeze", d: "detach" }[event.key] as "follow" | "freeze" | "detach",
+      );
+    } else if (event.key === "k") {
+      consume();
+      page.link("freeze");
+    } else if (event.key === "t") {
+      consume();
+      page.link("follow");
+    }
+  };
+
+  const button = "px-2 bg-raised text-ink " + theme.radius.control;
+  return (
+    <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
+      <div className="flex flex-row gap-2 px-2 bg-surface">
+        <span className={`${theme.typography.title} ${theme.typography.strong}`}>{text.title}</span>
+        <span className="text-accent">{theme.icons.prompt}</span>
+        <div className="flex-1" style={{ height: "1rem" }}>
+          <TextArea
+            key={creating ? "name" : "keys"}
+            ref={field}
+            className="h-full w-full text-ink"
+            placeholder={creating ? text.namePlaceholder : text.hints}
+            value={state.creating ?? ""}
+            onChange={(value) => creating && page.setName(value)}
+            onKeyDown={onKeyDown}
+          />
+        </div>
+      </div>
+      {creating && (
+        <span className="px-2 text-subtle">
+          {state.selected === ""
+            ? text.newLabel
+            : fill(text.inheritsLabel, { parent: state.selected })}
+        </span>
+      )}
+      <div className="flex flex-col px-2">
+        {page.names().map((name) => (
+          <div
+            key={name}
+            className={`flex flex-row gap-2 ${name === state.selected ? "bg-raised" : ""}`}
+            onClick={() => page.state.set((s) => ({ ...s, selected: name, row: 0 }))}
+          >
+            <span className="text-accent">
+              {name === state.selected && state.focus === "profiles" ? theme.icons.prompt : " "}
+            </span>
+            <span
+              className={`${theme.typography.strong} ${name === state.selected ? "text-accent" : "text-ink"}`}
+            >
+              {label(name)}
+            </span>
+            <span className="text-subtle flex-1">{name === "" ? "" : chainOf(name)}</span>
+            {name === active && <span className="text-success">{text.activeMark}</span>}
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-col flex-1 min-h-0 px-2">
+        {rows.length === 0 && <span className="text-subtle">{text.noRows}</span>}
+        {rows.map((row, index) => {
+          const selected = state.focus === "rows" && index === state.row;
+          return (
+            <div key={row.id} className="flex flex-col">
+              <div
+                className={`flex flex-row gap-2 ${selected ? "bg-raised" : ""}`}
+                onClick={() => page.state.set((s) => ({ ...s, focus: "rows", row: index }))}
+              >
+                <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
+                <span className="text-ink">{row.id}</span>
+                <span className="text-ink flex-1">{show(row.value)}</span>
+                <span className={row.conflict === undefined ? "text-subtle" : "text-warning"}>
+                  {text[row.link]}
+                </span>
+              </div>
+              {row.conflict !== undefined && (
+                <div className="flex flex-row gap-2 pl-4">
+                  <span className="text-warning flex-1">
+                    {fill(text.conflict, {
+                      parent: show(row.conflict.parent),
+                      frozen: show(row.conflict.frozen),
+                    })}
+                  </span>
+                  <button className={button} onClick={() => page.link("freeze")}>
+                    {text.keepLabel}
+                  </button>
+                  <button className={button} onClick={() => page.link("follow")}>
+                    {text.takeLabel}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex flex-row gap-2 px-2 bg-surface">
+        <span className="flex-1 text-subtle">{state.notice ?? ""}</span>
+        <button className={button} onClick={() => page.startCreate()}>
+          {text.newLabel}
+        </button>
+        <button className={button} onClick={() => page.switchTo()}>
+          {text.switchLabel}
+        </button>
+        <button className={button} onClick={() => page.close()}>
+          {text.closeLabel}
+        </button>
+      </div>
+    </div>
+  );
+}

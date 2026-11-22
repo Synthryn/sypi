@@ -76,7 +76,7 @@ export interface SettingsOptions {
 }
 
 export class Settings {
-  readonly #options: SettingsOptions;
+  #options: SettingsOptions;
   readonly #registry: SettingsRegistry;
   /** Last valid entries per file: a file that turns invalid keeps contributing these. */
   readonly #files = new Map<FileScope, Map<string, Map<string, Entry>>>();
@@ -100,6 +100,20 @@ export class Settings {
 
   get problems(): readonly Problem[] {
     return this.#problems;
+  }
+
+  /** The profile whose folder is the profile layer, if any. */
+  get profile(): string | undefined {
+    return this.#options.profile;
+  }
+
+  /** Make another profile's folder the profile layer; the changed values apply live. */
+  useProfile(name: string | undefined): ChangeSet {
+    if (name === this.#options.profile)
+      return { changed: [], restart: [], problems: this.#problems };
+    const { profile: _previous, ...rest } = this.#options;
+    this.#options = name === undefined ? rest : { ...rest, profile: name };
+    return this.reload();
   }
 
   /** Ids with a changed value waiting for a restart. */

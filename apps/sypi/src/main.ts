@@ -10,7 +10,7 @@ import { App } from "./app.tsx";
 import { createSlotRegistry } from "./slots/registry.ts";
 import { GraphicsProvider } from "./shell/graphics.tsx";
 import { bindSettings } from "./config/bind.ts";
-import { SETTINGS, themeId } from "./config/definitions.ts";
+import { SETTINGS, profilesActive, themeId } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { configFrom, type SypiConfig } from "./config/schema.ts";
 import { formatProblem, Settings } from "./config/settings.ts";
@@ -22,6 +22,8 @@ import { FEATURES, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
 import { settingsFeature } from "./features/settings/index.tsx";
+import { profilesFeature } from "./features/profiles/index.tsx";
+import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
 import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
@@ -137,6 +139,7 @@ async function main(): Promise<void> {
     workspace,
     ...(args.config === undefined ? {} : { globalFile: resolve(args.config) }),
   });
+  settings.useProfile(settings.get(profilesActive) || undefined);
   if (args.theme !== undefined) {
     const result = settings.set(themeId, args.theme);
     if (!result.ok) throw new Error(result.message);
@@ -239,6 +242,12 @@ async function main(): Promise<void> {
       goalFeature({ control }),
       subagents.feature,
       settingsFeature({ settings }),
+      profilesFeature({ settings, home }),
+      onboardingFeature({
+        settings,
+        themes: () => catalog.themes.map((t) => t.id),
+        auto: fixture === undefined,
+      }),
     ]);
     const mount = (): SytuiHandle => {
       const current = configStore.get();

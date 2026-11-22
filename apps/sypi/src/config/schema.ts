@@ -70,6 +70,8 @@ import { paletteConfig, type PaletteConfig } from "./domains/palette.ts";
 import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.ts";
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
 import { diffConfig, type DiffConfig } from "./domains/diff.ts";
+import { onboardingConfig, type OnboardingConfig } from "./domains/onboarding.ts";
+import { profilesConfig, type ProfilesConfig } from "./domains/profiles.ts";
 import { actionOverrides } from "./domains/runtime.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
 import type { ActionOverrides } from "../actions/catalog.ts";
@@ -136,6 +138,8 @@ export interface SypiConfig {
   readonly diff: DiffConfig;
   readonly palette: PaletteConfig;
   readonly settingsUi: SettingsUiConfig;
+  readonly profiles: ProfilesConfig;
+  readonly onboarding: OnboardingConfig;
   readonly approvals: ApprovalsConfig;
   readonly subscription: SubscriptionConfig;
   readonly notifications: NotificationsConfig;
@@ -254,6 +258,8 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     diff: diffConfig(get),
     palette: paletteConfig(get),
     settingsUi: settingsUiConfig(get),
+    profiles: profilesConfig(get),
+    onboarding: onboardingConfig(get),
     approvals: approvalsConfig(get),
     subscription: subscriptionConfig(get),
     notifications: notificationsConfig(get),

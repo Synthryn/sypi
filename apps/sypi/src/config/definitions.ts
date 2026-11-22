@@ -21,6 +21,8 @@ import { PALETTE_SETTINGS } from "./domains/palette.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
 import { DIFF_SETTINGS } from "./domains/diff.ts";
+import { ONBOARDING_SETTINGS, onboardingDone } from "./domains/onboarding.ts";
+import { PROFILES_SETTINGS, profilesActive } from "./domains/profiles.ts";
 import {
   compactHeaderColumns,
   composition,
@@ -65,6 +67,7 @@ import {
 } from "./domains/transcript.ts";
 import { createRegistry } from "./registry.ts";
 
+export { onboardingDone, profilesActive };
 export { composer };
 export {
   compactHeaderColumns,
@@ -160,6 +163,8 @@ export const SETTINGS = createRegistry([
   ...ENVIRONMENT_SETTINGS,
   ...SESSION_SETTINGS,
   ...SUBAGENTS_SETTINGS,
+  ...PROFILES_SETTINGS,
+  ...ONBOARDING_SETTINGS,
   ...Object.values(composer),
   transcriptAssistantLabel,
   transcriptBubbleWidth,
