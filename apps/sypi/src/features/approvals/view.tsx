@@ -16,7 +16,7 @@ import { redact } from "./redact.ts";
 const CHOICES = [
   ["once", "bg-accent text-on-accent"],
   ["always", "bg-raised text-ink"],
-  ["deny", "bg-dangerSoft text-danger"],
+  ["deny", "bg-danger-soft text-danger"],
 ] as const satisfies readonly (readonly [ApprovalChoice, string])[];
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
