@@ -7,8 +7,10 @@ import {
   createSubagents,
   nextExpiry,
   segmentText,
+  visibleAgents,
   type Subagents,
 } from "./model.ts";
+import type { Registration } from "../../slots/registry.ts";
 import { AgentTray, AgentViewer } from "./view.tsx";
 
 /**
@@ -27,12 +29,25 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
     id: "subagents",
     install: ({ slots, app, actions, config }) => {
       const props = { source: deps.source, subagents };
-      const tray = slots.register({
-        slot: "sidebar.right",
-        owner: "subagents",
-        op: { kind: "add" },
-        render: (() => createElement(AgentTray, props)) as never,
-      });
+      // The tray takes sidebar room only while it has agents to list, so an idle sidebar stays closed.
+      let tray: Registration | undefined;
+      const offerTray = (): void => {
+        const want =
+          visibleAgents(deps.source.agents.get(), Date.now(), config.get().subagents).length > 0;
+        if (want && tray?.active !== true) {
+          const result = slots.register({
+            slot: "sidebar.right",
+            owner: "subagents",
+            op: { kind: "add" },
+            render: (() => createElement(AgentTray, props)) as never,
+          });
+          tray = result.ok ? result.registration : undefined;
+        } else if (!want) {
+          tray?.dispose();
+          tray = undefined;
+        }
+      };
+      offerTray();
       const viewer = slots.register({
         slot: "session.dock",
         owner: "subagents",
@@ -52,7 +67,12 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
         // A fresh list redraws the tray and (through the mirror) the status line.
         expiry = setTimeout(() => deps.source.agents.set((list) => [...list]), due);
       };
-      const stopRearming = [deps.source.agents.subscribe(rearm), config.subscribe(rearm)];
+      const stopRearming = [
+        deps.source.agents.subscribe(rearm),
+        config.subscribe(rearm),
+        deps.source.agents.subscribe(offerTray),
+        config.subscribe(offerTray),
+      ];
       rearm();
       const stopWatching = subagents.watch();
       const undo = [
@@ -79,7 +99,7 @@ export function subagentsFeature(deps: { readonly source: SubagentSource }): {
         for (const stop of stopRearming) stop();
         clearTimeout(expiry);
         if (viewer.ok) viewer.registration.dispose();
-        if (tray.ok) tray.registration.dispose();
+        tray?.dispose();
       };
     },
   };

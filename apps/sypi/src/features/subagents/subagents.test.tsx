@@ -10,10 +10,13 @@ describe("agents tray", () => {
   it("is hidden with no agents and lists name, model, running time and intent as they change", async () => {
     const t = await mount();
     expect(t.frame()).not.toContain("Agents");
+    // With nothing to list the tray takes no sidebar room, so an idle right sidebar stays closed.
+    expect(t.slots.resolve("sidebar.right")).toHaveLength(0);
     await t.set(
       agent(),
       agent({ id: "run-2", name: "Planner", model: "big-model", intent: "Drafting" }),
     );
+    expect(t.slots.resolve("sidebar.right")).toHaveLength(1);
     for (const text of [
       "Agents",
       "Reviewer",
