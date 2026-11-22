@@ -1,0 +1,61 @@
+/**
+ * OpenAI-compatible hosts the Chat Completions dialect serves with no per-host request settings:
+ * a bearer key, a fixed endpoint, streamed SSE with a final usage chunk. `reasoningFields` lists the
+ * delta fields the host streams its chain of thought in (first entry is the one echoed back in
+ * history); a host that reports none gets its reasoning refused as an unsupported field.
+ */
+export const SIMPLE_CHAT_SERVICES = {
+  xai: {
+    endpoint: "https://api.x.ai/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  siliconflow: {
+    endpoint: "https://api.siliconflow.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  baseten: {
+    endpoint: "https://inference.baseten.co/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  huggingface: {
+    endpoint: "https://router.huggingface.co/v1/chat/completions",
+    reasoningFields: ["reasoning_content", "reasoning"],
+  },
+  minimax: {
+    endpoint: "https://api.minimax.io/v1/chat/completions",
+    reasoningFields: [],
+  },
+  qianfan: {
+    endpoint: "https://qianfan.baidubce.com/v2/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  aimlapi: {
+    endpoint: "https://api.aimlapi.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  nanogpt: {
+    endpoint: "https://nano-gpt.com/api/v1/chat/completions",
+    reasoningFields: ["reasoning_content", "reasoning"],
+  },
+  aiand: {
+    endpoint: "https://api.aiand.com/v1/chat/completions",
+    reasoningFields: ["reasoning_content", "reasoning"],
+  },
+  "wafer-serverless": {
+    endpoint: "https://pass.wafer.ai/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
+  "ollama-cloud": {
+    endpoint: "https://ollama.com/v1/chat/completions",
+    reasoningFields: ["reasoning"],
+  },
+} as const satisfies Record<
+  string,
+  { readonly endpoint: string; readonly reasoningFields: readonly string[] }
+>;
+
+export type SimpleChatService = keyof typeof SIMPLE_CHAT_SERVICES;
+
+export function isSimpleChatService(service: string): service is SimpleChatService {
+  return Object.hasOwn(SIMPLE_CHAT_SERVICES, service);
+}

@@ -3,6 +3,19 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
+import {
+  isSimpleChatService,
+  SIMPLE_CHAT_SERVICES,
+  type SimpleChatService,
+} from "./simple-services.ts";
+
+/** Delta fields a service streams its reasoning in; the first is the one replayed in history. */
+export function reasoningFieldsFor(service: ChatCompletionsService): readonly string[] {
+  if (service === "deepseek" || service === "fireworks" || service === "moonshot")
+    return ["reasoning_content"];
+  if (service === "stepfun" || service === "cerebras" || service === "groq") return ["reasoning"];
+  return isSimpleChatService(service) ? SIMPLE_CHAT_SERVICES[service].reasoningFields : [];
+}
 
 export const MAX_TOOL_CALLS = 128;
 
@@ -30,7 +43,8 @@ export type ChatCompletionsService =
   | "novita"
   | "moonshot"
   | "gmi-cloud"
-  | "stepfun";
+  | "stepfun"
+  | SimpleChatService;
 export type DeepSeekReasoningEffort = "low" | "high" | "max";
 export type MoonshotReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
@@ -139,6 +153,7 @@ export type CapturedChatCompletionsOptions =
       readonly openrouter: OpenRouterChatCompletionsSettings;
     }
   | { readonly service: "siliconflow-cn" }
+  | { readonly service: SimpleChatService }
   | { readonly service: "mistral" }
   | { readonly service: "nvidia" }
   | { readonly service: "deepinfra" }
@@ -327,7 +342,8 @@ export function captureChatCompletionsOptions(
     service !== "coreweave" &&
     service !== "novita" &&
     service !== "moonshot" &&
-    service !== "openrouter"
+    service !== "openrouter" &&
+    !isSimpleChatService(service)
   ) {
     throw new TypeError("chat completions service is unsupported");
   }
@@ -645,7 +661,8 @@ export function captureChatCompletionsOptions(
     service === "siliconflow-cn" ||
     service === "together" ||
     service === "mistral" ||
-    service === "nvidia"
+    service === "nvidia" ||
+    isSimpleChatService(service)
   ) {
     if (
       options.thinking !== undefined ||
@@ -1278,7 +1295,8 @@ export function serializeChatCompletionsRequestBody(
       options.service === "moonshot" ||
       options.service === "groq" ||
       options.service === "venice" ||
-      options.service === "coreweave")
+      options.service === "coreweave" ||
+      isSimpleChatService(options.service))
       ? toolsWithoutStrict(tools)
       : Array.isArray(tools) && options.service === "cerebras" && selectedModel === "qwen-3.8-27b"
         ? cerebrasQwenStrictTools(tools)
@@ -1412,12 +1430,7 @@ function supportedMessage(
   }
   if (role === "assistant") {
     const keys = Object.keys(value);
-    const reasoningField =
-      service === "deepseek" || service === "fireworks" || service === "moonshot"
-        ? "reasoning_content"
-        : service === "stepfun" || service === "cerebras" || service === "groq"
-          ? "reasoning"
-          : undefined;
+    const reasoningField = reasoningFieldsFor(service)[0];
     const hasReasoning = reasoningField !== undefined && Object.hasOwn(value, reasoningField);
     const hasReasoningDetails =
       service === "openrouter" && Object.hasOwn(value, "reasoning_details");

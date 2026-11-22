@@ -9,6 +9,7 @@ import { createSafeProgress, reflectsSelectedCredential } from "../_shared/safe-
 import {
   captureChatCompletionsOptions,
   cerebrasDefaultReasoning,
+  reasoningFieldsFor,
   isObject,
   MAX_TOOL_CALLS,
   moonshotReasoningRequired,
@@ -31,6 +32,12 @@ import {
   type NovitaChatCompletionsSettings,
   type OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
+
+import {
+  isSimpleChatService,
+  SIMPLE_CHAT_SERVICES,
+  type SimpleChatService,
+} from "./simple-services.ts";
 
 export {
   captureChatCompletionsOptions,
@@ -150,7 +157,8 @@ interface ResultBase {
     | "venice-chat-completions"
     | "coreweave-chat-completions"
     | "novita-chat-completions"
-    | "moonshot-chat-completions";
+    | "moonshot-chat-completions"
+    | `${SimpleChatService}-chat-completions`;
   readonly accountId: string;
   readonly model: string;
   readonly text: string;
@@ -369,7 +377,9 @@ function base(
                                       ? "moonshot-chat-completions"
                                       : state.options.service === "local"
                                         ? "local-chat-completions"
-                                        : "openai-chat-completions",
+                                        : isSimpleChatService(state.options.service)
+                                          ? `${state.options.service}-chat-completions`
+                                          : "openai-chat-completions",
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),
@@ -537,12 +547,7 @@ function appendReasoningDelta(state: StreamState, value: unknown): void {
     return;
   }
   if (
-    (state.options.service !== "stepfun" &&
-      state.options.service !== "deepseek" &&
-      state.options.service !== "moonshot" &&
-      state.options.service !== "cerebras" &&
-      state.options.service !== "groq" &&
-      state.options.service !== "fireworks") ||
+    reasoningFieldsFor(state.options.service).length === 0 ||
     (state.options.service === "deepseek" && !state.options.thinking.enabled) ||
     (state.options.service === "moonshot" &&
       !moonshotThinkingEnabled(state.selection.model, state.options.moonshot)) ||
@@ -867,18 +872,7 @@ function processEvent(
         key !== "role" &&
         key !== "content" &&
         key !== "tool_calls" &&
-        !(
-          key === "reasoning_content" &&
-          (state.options.service === "deepseek" ||
-            state.options.service === "fireworks" ||
-            state.options.service === "moonshot")
-        ) &&
-        !(
-          key === "reasoning" &&
-          (state.options.service === "stepfun" ||
-            state.options.service === "cerebras" ||
-            state.options.service === "groq")
-        ) &&
+        !(typeof key === "string" && reasoningFieldsFor(state.options.service).includes(key)) &&
         !(
           state.options.service === "mistral" &&
           typeof key === "string" &&
@@ -912,20 +906,9 @@ function processEvent(
   if (state.options.service === "moonshot" && content === null) {
     protocolError("unsupported-message-content");
   }
-  const reasoningField =
-    state.options.service === "deepseek" ||
-    state.options.service === "fireworks" ||
-    state.options.service === "moonshot"
-      ? "reasoning_content"
-      : state.options.service === "stepfun" ||
-          state.options.service === "cerebras" ||
-          state.options.service === "groq"
-        ? "reasoning"
-        : undefined;
-  appendReasoningDelta(
-    state,
-    reasoningField === undefined ? undefined : acceptedDelta[reasoningField],
-  );
+  for (const field of reasoningFieldsFor(state.options.service)) {
+    appendReasoningDelta(state, acceptedDelta[field]);
+  }
   const toolCalls = acceptedDelta["tool_calls"];
   if (
     toolCalls !== undefined &&
@@ -1446,7 +1429,9 @@ export async function requestChatCompletions(
                                       ? MOONSHOT_ENDPOINT
                                       : options.service === "local"
                                         ? options.local.endpoint
-                                        : OPENAI_ENDPOINT;
+                                        : isSimpleChatService(options.service)
+                                          ? SIMPLE_CHAT_SERVICES[options.service].endpoint
+                                          : OPENAI_ENDPOINT;
     response = await fetcher(endpoint, {
       method: "POST",
       headers: {
