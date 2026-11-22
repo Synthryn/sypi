@@ -57,6 +57,7 @@ import { sessionConfig, type SessionConfig } from "./domains/session.ts";
 import { subagentsConfig, type SubagentsConfig } from "./domains/subagents.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
+import { goalConfig, type GoalConfig } from "./domains/goal.ts";
 import {
   redactionConfig,
   subscriptionConfig,
@@ -130,6 +131,7 @@ export interface SypiConfig {
   readonly statusline: StatuslineConfig;
   readonly intent: IntentConfig;
   readonly todos: TodosConfig;
+  readonly goal: GoalConfig;
   readonly tools: ToolsConfig;
   readonly diff: DiffConfig;
   readonly palette: PaletteConfig;
@@ -247,6 +249,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     statusline: statuslineConfig(get),
     intent: intentConfig(get),
     todos: todosConfig(get),
+    goal: goalConfig(get),
     tools: toolsConfig(get),
     diff: diffConfig(get),
     palette: paletteConfig(get),

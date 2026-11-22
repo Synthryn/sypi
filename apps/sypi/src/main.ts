@@ -26,6 +26,7 @@ import { createComposerFeature, withMentions } from "./features/composer/index.t
 import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
 import { sessionCommandsFeature } from "./features/session-commands/index.ts";
+import { goalFeature } from "./features/goal/index.tsx";
 import { subagentsFeature } from "./features/subagents/index.ts";
 import { createAppStore } from "./state/app-state.ts";
 import { createClientStore, type ClientStore } from "./state/client-store.ts";
@@ -235,6 +236,7 @@ async function main(): Promise<void> {
       approvals.feature,
       subscription.feature,
       sessionCommands,
+      goalFeature({ control }),
       subagents.feature,
       settingsFeature({ settings }),
     ]);

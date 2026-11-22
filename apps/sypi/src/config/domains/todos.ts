@@ -1,4 +1,10 @@
-import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 
 export const TODO_COLORS = [
   "ink",
@@ -51,6 +57,54 @@ export const todosColorProgress = color("colorInProgress", "accent", "In progres
 export const todosColorDone = color("colorDone", "success", "Done");
 export const todosColorDropped = color("colorDropped", "subtle", "Dropped");
 
+const label = (key: string, value: string, name: string) =>
+  textSetting({
+    id: `todos.${key}`,
+    default: value,
+    empty: true,
+    description: `Word the transcript card uses for the "${name.toLowerCase()}" operation.`,
+    ui: { tab: "Text", group: "Todo card", label: name },
+  });
+export const todosPhaseCount = textSetting({
+  id: "todos.phaseCount",
+  default: "{done}/{total}",
+  empty: true,
+  description: "Progress after each phase name; {done} and {total} are replaced. Empty hides it.",
+  ui: { tab: "Text", group: "Todos", label: "Phase progress" },
+});
+export const todosCollapseDone = boolSetting({
+  id: "todos.collapseDonePhases",
+  default: false,
+  description: "Draw a phase with every task done or dropped as its heading only.",
+  ui: { tab: "Appearance", group: "Todos", label: "Collapse finished phases" },
+});
+export const todosCardEnabled = boolSetting({
+  id: "todos.cardEnabled",
+  default: true,
+  description: "Show a compact card in the transcript for each todo update.",
+  ui: { tab: "Appearance", group: "Todo card", label: "Show update cards" },
+});
+export const todosCardMaxTasks = intSetting({
+  id: "todos.cardMaxTasks",
+  default: 6,
+  min: 1,
+  max: 50,
+  description: "Tasks a todo update card lists before it says how many more there are.",
+  ui: { tab: "Appearance", group: "Todo card", label: "Tasks listed" },
+});
+export const todosCardMore = textSetting({
+  id: "todos.cardMore",
+  default: "+{count} more",
+  empty: true,
+  description: "Line that closes a card with more tasks than it lists; {count} is replaced.",
+  ui: { tab: "Text", group: "Todo card", label: "More tasks" },
+});
+export const todosCardInit = label("cardInit", "Planned", "Plan");
+export const todosCardStart = label("cardStart", "Started", "Start");
+export const todosCardDone = label("cardDone", "Completed", "Done");
+export const todosCardDrop = label("cardDrop", "Dropped", "Drop");
+export const todosCardAppend = label("cardAppend", "Added", "Add");
+
 export const TODOS_SETTINGS = [
   todosEnabled,
   todosTitle,
@@ -64,6 +118,16 @@ export const TODOS_SETTINGS = [
   todosColorProgress,
   todosColorDone,
   todosColorDropped,
+  todosPhaseCount,
+  todosCollapseDone,
+  todosCardEnabled,
+  todosCardMaxTasks,
+  todosCardMore,
+  todosCardInit,
+  todosCardStart,
+  todosCardDone,
+  todosCardDrop,
+  todosCardAppend,
 ] as const;
 
 export type TodoColor = (typeof TODO_COLORS)[number];
@@ -85,6 +149,19 @@ export interface TodosConfig {
     readonly done: TodoColor;
     readonly dropped: TodoColor;
   };
+  readonly phase: { readonly count: string; readonly collapseDone: boolean };
+  readonly card: {
+    readonly enabled: boolean;
+    readonly maxTasks: number;
+    readonly more: string;
+    readonly labels: {
+      readonly init: string;
+      readonly start: string;
+      readonly done: string;
+      readonly drop: string;
+      readonly append: string;
+    };
+  };
 }
 
 export function todosConfig(get: <T>(definition: SettingDefinition<T>) => T): TodosConfig {
@@ -104,6 +181,19 @@ export function todosConfig(get: <T>(definition: SettingDefinition<T>) => T): To
       inProgress: get(todosColorProgress),
       done: get(todosColorDone),
       dropped: get(todosColorDropped),
+    },
+    phase: { count: get(todosPhaseCount), collapseDone: get(todosCollapseDone) },
+    card: {
+      enabled: get(todosCardEnabled),
+      maxTasks: get(todosCardMaxTasks),
+      more: get(todosCardMore),
+      labels: {
+        init: get(todosCardInit),
+        start: get(todosCardStart),
+        done: get(todosCardDone),
+        drop: get(todosCardDrop),
+        append: get(todosCardAppend),
+      },
     },
   };
 }

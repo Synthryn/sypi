@@ -90,6 +90,12 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     { id: "session.switch", title: "Switch session", keys: ["ctrl+o"], slash: ["sessions"] },
     { id: "settings.open", title: "Settings", keys: ["ctrl+,"], slash: ["settings"] },
     { id: "tool.expandLast", title: "Expand last tool card", keys: ["ctrl+e"] },
+    { id: "todos.toggle", title: "Collapse or expand the todo list", keys: ["alt+t"] },
+    {
+      id: "todos.togglePhase",
+      title: "Collapse or expand the current todo phase",
+      keys: ["alt+shift+t"],
+    },
     {
       id: "transcript.jumpTail",
       title: "Jump to live tail",

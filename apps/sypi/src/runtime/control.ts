@@ -56,6 +56,31 @@ export interface RuntimeControl {
   };
   /** Move the session to another directory: the runtime restarts there and a session of its own opens. */
   changeDirectory?(directory: string): Promise<DirectoryResult>;
+  /** Present only when the goal package is installed: the session's durable goal. */
+  goal?: GoalControl;
+}
+
+/** The session's goal as the goal package reports it. */
+export interface GoalView {
+  readonly objective: string;
+  readonly status: "active" | "paused" | "complete";
+  /** Steps recorded so far. */
+  readonly step: number;
+  /** Planned steps, when the goal knows them. */
+  readonly total?: number;
+  /** The latest progress note. */
+  readonly note?: string;
+}
+
+export interface GoalControl {
+  /** The current goal; `undefined` while the session has none. */
+  state(): Promise<GoalView | undefined>;
+  /** Called whenever the goal changes. Returns the unsubscribe. */
+  onChanged(listener: () => void): () => void;
+  start(objective: string): Promise<ControlResult>;
+  resume(): Promise<ControlResult>;
+  /** Pause: no further steps start until resumed. */
+  stop(): Promise<ControlResult>;
 }
 
 /** The runtime's compaction states, as the readback names them. */

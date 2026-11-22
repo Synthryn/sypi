@@ -13,6 +13,7 @@ import { SESSION_SETTINGS } from "./domains/session.ts";
 import { SUBAGENTS_SETTINGS } from "./domains/subagents.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
+import { GOAL_SETTINGS } from "./domains/goal.ts";
 import { SUBSCRIPTION_SETTINGS } from "./domains/subscription.ts";
 import { ENVIRONMENT_SETTINGS } from "./domains/environment.ts";
 import { NOTIFICATION_SETTINGS } from "./domains/notifications.ts";
@@ -148,6 +149,7 @@ export const SETTINGS = createRegistry([
   ...STATUSLINE_SETTINGS,
   ...INTENT_SETTINGS,
   ...TODOS_SETTINGS,
+  ...GOAL_SETTINGS,
   ...TOOLS_SETTINGS,
   ...DIFF_SETTINGS,
   ...PALETTE_SETTINGS,

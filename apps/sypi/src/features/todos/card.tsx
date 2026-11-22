@@ -1,0 +1,60 @@
+import type { ReactElement } from "react";
+import type { ClientStore } from "../../state/client-store.ts";
+import { selectToolCall } from "../../state/selectors.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { parseCall } from "../tool-cards/model.ts";
+import { ToolCard } from "../tool-cards/card.tsx";
+import { COLOR_CLASS } from "./view.tsx";
+import { changesOf, fill } from "./model.ts";
+
+/** `tool.card.todo`: what one todo update changed, as a short list of the tasks it touched. */
+export function TodoUpdateCard({
+  client,
+  toolCallId,
+}: {
+  readonly client: ClientStore;
+  readonly toolCallId: string;
+}): ReactElement {
+  const { theme, config } = useEnvironment();
+  const call = useStore(client, (state) => selectToolCall(state, toolCallId));
+  const { todos } = config;
+  if (call === undefined) return <></>;
+  if (!todos.card.enabled)
+    return <ToolCard client={client} kind={undefined} toolCallId={toolCallId} />;
+  const { op, changes } = changesOf(parseCall(call.name, call.input).args);
+  const glyph = {
+    pending: todos.glyphs.pending,
+    in_progress: todos.glyphs.inProgress,
+    done: todos.glyphs.done,
+    dropped: todos.glyphs.dropped,
+  };
+  const color = {
+    pending: COLOR_CLASS[todos.colors.pending],
+    in_progress: COLOR_CLASS[todos.colors.inProgress],
+    done: COLOR_CLASS[todos.colors.done],
+    dropped: COLOR_CLASS[todos.colors.dropped],
+  };
+  const shown = changes.slice(0, todos.card.maxTasks);
+  const hidden = changes.length - shown.length;
+  const { gap, padCard } = theme.spacing[config.density];
+  const failed = call.status === "failed";
+  return (
+    <div className={`flex flex-col bg-raised ${theme.radius.card} ${padCard}`}>
+      <div className={`flex flex-row ${gap} ${theme.typography.chrome}`}>
+        <span className={`${theme.typography.strong} text-ink`}>{todos.title}</span>
+        <span className="flex-1 min-w-0 truncate text-subtle">{todos.card.labels[op]}</span>
+        {failed && <span className="text-danger">{theme.icons.danger}</span>}
+      </div>
+      {shown.map((change, index) => (
+        <div key={`${index}:${change.content}`} className="flex flex-row">
+          <span className={color[change.status]}>{`${glyph[change.status]} `}</span>
+          <span className="text-ink">{change.content}</span>
+        </div>
+      ))}
+      {hidden > 0 && todos.card.more !== "" && (
+        <span className="text-subtle">{fill(todos.card.more, { count: hidden })}</span>
+      )}
+    </div>
+  );
+}

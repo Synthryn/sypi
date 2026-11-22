@@ -1,6 +1,8 @@
 import type { Registration } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
-import { COLLAPSED, countTodos, selectPhases, TodoList } from "./view.tsx";
+import { TodoUpdateCard } from "./card.tsx";
+import { COLLAPSED, currentPhase, flipDrawer, phaseKey } from "./model.ts";
+import { countTodos, selectPhases, TodoList } from "./view.tsx";
 
 /**
  * The agent's plan: phases of items, collapsible, hidden while empty. It is drawn above the
@@ -31,21 +33,33 @@ export const todos: Feature = {
     };
     sync();
     const stops = [client.subscribe(sync), config.subscribe(sync)];
-    const undo = actions.register({
-      id: "todos.toggle",
-      title: "Collapse or expand the todo list",
-      run() {
-        const sessionId = client.get().activeSessionId;
-        if (sessionId === undefined) return { ok: false, reason: "No active session." };
-        const open = COLLAPSED in (client.get().ui[sessionId]?.drawers ?? {});
-        client.setDrawer(sessionId, COLLAPSED, !open);
-        return undefined;
-      },
-    });
+    const undo = [
+      actions.provide({
+        id: "todos.toggle",
+        title: "Collapse or expand the todo list",
+        run: () =>
+          flipDrawer(client, COLLAPSED) ? undefined : { ok: false, reason: "No active session." },
+      }),
+      actions.provide({
+        id: "todos.togglePhase",
+        title: "Collapse or expand the current todo phase",
+        run(name) {
+          const phases = selectPhases(client.get());
+          const phase =
+            name === undefined ? currentPhase(phases) : phases.find((p) => p.name === name);
+          if (phase === undefined) return { ok: false, reason: "No todo phase to toggle." };
+          flipDrawer(client, phaseKey(phase.name));
+          return undefined;
+        },
+      }),
+    ];
+    slots.declare("tool.card.todo", ({ toolCallId }) => (
+      <TodoUpdateCard client={client} toolCallId={toolCallId} />
+    ));
     return () => {
       for (const stop of stops) stop();
       offered?.dispose();
-      undo();
+      for (const step of undo.toReversed()) step();
     };
   },
 };

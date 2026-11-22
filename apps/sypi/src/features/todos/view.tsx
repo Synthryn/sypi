@@ -6,13 +6,12 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-
-/** Drawer name under which a session remembers that its todo list is collapsed. */
-export const COLLAPSED = "todos.collapsed";
+import { COLLAPSED, fill, flipDrawer, phaseCollapsed, phaseDone, phaseKey } from "./model.ts";
 
 const NONE: readonly TodoPhase[] = [];
+const NO_DRAWERS: Readonly<Record<string, true>> = {};
 
-const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
+export const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
   ink: "text-ink",
   subtle: "text-subtle",
   accent: "text-accent",
@@ -47,11 +46,12 @@ export function TodoList({
   const { theme, config } = useEnvironment();
   const { columns } = useRenderContext().viewport;
   const phases = useStore(client, selectPhases);
-  const collapsed = useStore(client, (state) =>
+  const drawers = useStore(client, (state) =>
     state.activeSessionId === undefined
-      ? false
-      : COLLAPSED in selectSessionUi(state, state.activeSessionId).drawers,
+      ? NO_DRAWERS
+      : selectSessionUi(state, state.activeSessionId).drawers,
   );
+  const collapsed = COLLAPSED in drawers;
   const { todos } = config;
   const total = countTodos(phases);
   if (!todos.enabled || total === 0) return null;
@@ -86,20 +86,40 @@ export function TodoList({
   }
   return (
     <div className={`flex flex-col px-2 ${theme.typography.chrome}`}>
-      <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
+      <button
+        className={`${theme.typography.strong} text-ink text-left`}
+        onClick={() => flipDrawer(client, COLLAPSED)}
+      >
+        {heading}
+      </button>
       {collapsed
         ? null
-        : phases.map((phase) => (
-            <div key={phase.name} className="flex flex-col">
-              <span className="text-subtle">{phase.name}</span>
-              {phase.items.map((item, index) => (
-                <div key={`${index}:${item.content}`} className="flex flex-row">
-                  <span className={color[item.status]}>{`${glyph[item.status]} `}</span>
-                  <span className="text-ink">{item.content}</span>
-                </div>
-              ))}
-            </div>
-          ))}
+        : phases.map((phase) => {
+            const shut = phaseCollapsed(phase, phaseKey(phase.name) in drawers, todos);
+            const count = fill(todos.phase.count, {
+              done: phaseDone(phase),
+              total: phase.items.length,
+            });
+            const name = `${shut ? todos.glyphs.closed : todos.glyphs.open} ${phase.name}`;
+            return (
+              <div key={phase.name} className="flex flex-col">
+                <button
+                  className="text-subtle text-left"
+                  onClick={() => flipDrawer(client, phaseKey(phase.name))}
+                >
+                  {count === "" ? name : `${name} ${count}`}
+                </button>
+                {shut
+                  ? null
+                  : phase.items.map((item, index) => (
+                      <div key={`${index}:${item.content}`} className="flex flex-row pl-2">
+                        <span className={color[item.status]}>{`${glyph[item.status]} `}</span>
+                        <span className="text-ink">{item.content}</span>
+                      </div>
+                    ))}
+              </div>
+            );
+          })}
     </div>
   );
 }
