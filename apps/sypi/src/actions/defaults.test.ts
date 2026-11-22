@@ -18,19 +18,19 @@ function setup() {
 }
 
 describe("theme actions", () => {
-  it("theme.set switches the live theme and refuses an unknown one", () => {
+  it("theme.set switches the live theme and refuses an unknown one", async () => {
     const { store, registry } = setup();
-    registry.run("theme.set", "ember");
+    await registry.run("theme.set", "ember");
     expect(store.get().themeId).toBe("ember");
     expect(() => registry.run("theme.set", "nope")).toThrow(/unknown theme/u);
     expect(store.get().themeId).toBe("ember");
   });
 
-  it("theme.next walks the catalog in order and wraps around", () => {
+  it("theme.next walks the catalog in order and wraps around", async () => {
     const { store, registry } = setup();
     const seen: string[] = [];
     for (let i = 0; i < 8; i++) {
-      registry.run("theme.next");
+      await registry.run("theme.next");
       seen.push(store.get().themeId);
     }
     expect(seen).toEqual([
