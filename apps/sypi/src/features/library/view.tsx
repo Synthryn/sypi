@@ -5,6 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { fill } from "../session-commands/model.ts";
+import { SavedList, previewRows } from "./saved-view.tsx";
 import type { Library } from "./state.ts";
 
 interface KeyEvent {
@@ -21,10 +22,13 @@ function Row({
   library,
   session,
   selected,
+  marked,
 }: {
   readonly library: Library;
   readonly session: LibrarySession;
   readonly selected: boolean;
+  /** Set while sessions are marked: whether this one is. */
+  readonly marked: boolean | undefined;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.library;
@@ -37,6 +41,11 @@ function Row({
       onClick={() => library.select(session.id)}
     >
       <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
+      {marked !== undefined && (
+        <span className={marked ? "text-accent" : "text-subtle"}>
+          {marked ? ui.marked : ui.unmarked}
+        </span>
+      )}
       <span
         className={`flex-1 ${selected ? `${theme.typography.strong} text-accent` : "text-ink"}`}
       >
@@ -60,6 +69,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
   const state = useStore(library.state, (s) => s);
   const list = library.visible(state);
   const renaming = state.renaming !== undefined;
+  const saved = state.saved;
   const field = useRef<DirectHandle>(null);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => field.current?.focus(), [renaming]);
@@ -70,6 +80,25 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       event.stopPropagation();
     };
     const plain = event.modifiers.length === 0;
+    if (saved !== undefined) {
+      if (plain && event.key === "Escape") {
+        consume();
+        library.back();
+      } else if (plain && event.key === "Enter") {
+        consume();
+        void library.activate();
+      } else if (plain && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        consume();
+        library.move(event.key === "ArrowDown" ? 1 : -1);
+      } else if (plain && event.key === "PageDown") {
+        consume();
+        void library.moreSaved();
+      } else if (ui.keyPreview !== "" && matchesChord(event, ui.keyPreview)) {
+        consume();
+        void library.previewSaved();
+      }
+      return;
+    }
     if (renaming) {
       if (plain && (event.key === "Escape" || event.key === "Enter")) {
         consume();
@@ -83,6 +112,10 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       [ui.keyArchive, () => void library.toggleArchive()],
       [ui.keyRename, () => library.startRename()],
       [ui.keySort, () => library.toggleOrder()],
+      [ui.keyMark, () => library.toggleMark()],
+      [ui.keyMarkAll, () => library.markAll()],
+      [ui.keyAdmissions, () => void library.openAdmissions()],
+      [ui.keySearch, () => library.startSearch()],
     ];
     const chord = chords.find(([keys]) => keys !== "" && matchesChord(event, keys));
     if (chord !== undefined) {
@@ -107,7 +140,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
   };
 
   // Only the rows that fit are drawn, so a long library costs no more than a short one.
-  const fit = Math.max(1, rows - CHROME_ROWS);
+  const fit = Math.max(1, rows - CHROME_ROWS - (saved === undefined ? 0 : previewRows(saved)));
   const at = Math.max(
     0,
     list.findIndex((session) => session.id === state.selected),
@@ -121,8 +154,10 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
     view: viewName,
     order: state.order === "recent" ? ui.recent : ui.byTitle,
   });
-  const empty =
-    state.status === "loading"
+  const notice = state.notice ?? saved?.notice;
+  const empty = state.filtering
+    ? ui.filtering
+    : state.status === "loading"
       ? ui.loading
       : state.status === "unavailable"
         ? ui.unavailable
@@ -134,37 +169,60 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
           {ui.title}
         </span>
+        {saved !== undefined && (
+          <span className={`${theme.typography.strong} text-ink`}>{library.savedHeading()}</span>
+        )}
         <span className="text-accent">{renaming ? ui.renaming : theme.icons.prompt}</span>
         <div className="flex-1" style={{ height: "1rem" }}>
           <TextArea
-            key={renaming ? "rename" : "search"}
+            key={renaming ? "rename" : saved === undefined ? "search" : saved.kind}
             ref={field}
             className="h-full w-full text-ink"
-            placeholder={renaming ? "" : ui.placeholder}
-            value={renaming ? (state.renaming ?? "") : state.query}
+            placeholder={
+              renaming || saved?.kind === "admissions"
+                ? ""
+                : saved?.kind === "messages"
+                  ? ui.searchPlaceholder
+                  : ui.placeholder
+            }
+            value={
+              renaming ? (state.renaming ?? "") : saved === undefined ? state.query : saved.query
+            }
             onChange={(value) =>
-              renaming ? library.setRenameText(value) : library.setQuery(value)
+              renaming
+                ? library.setRenameText(value)
+                : saved?.kind === "admissions"
+                  ? undefined
+                  : library.setQuery(value)
             }
             onKeyDown={onKeyDown}
           />
         </div>
       </div>
-      <span className="px-2 text-subtle">{summary}</span>
-      <div className="flex flex-col flex-1 min-h-0">
-        {shown.length === 0 && <span className="px-2 text-subtle">{empty}</span>}
-        {shown.map((session) => (
-          <Row
-            key={session.id}
-            library={library}
-            session={session}
-            selected={session.id === state.selected}
-          />
-        ))}
-      </div>
-      <span
-        className={`px-2 bg-surface ${state.notice === undefined ? "text-subtle" : "text-danger"}`}
-      >
-        {state.notice ?? ui.hints}
+      {saved === undefined && <span className="px-2 text-subtle">{summary}</span>}
+      {saved === undefined ? (
+        <div className="flex flex-col flex-1 min-h-0">
+          {shown.length === 0 && <span className="px-2 text-subtle">{empty}</span>}
+          {shown.map((session) => (
+            <Row
+              key={session.id}
+              library={library}
+              session={session}
+              selected={session.id === state.selected}
+              marked={state.marked.size === 0 ? undefined : state.marked.has(session.id)}
+            />
+          ))}
+        </div>
+      ) : (
+        <SavedList view={saved} fit={fit} />
+      )}
+      <span className={`px-2 bg-surface ${notice === undefined ? "text-subtle" : "text-danger"}`}>
+        {notice ??
+          (saved !== undefined
+            ? ui.hintsRecorded
+            : state.marked.size > 0
+              ? fill(ui.hintsMarked, { count: state.marked.size })
+              : ui.hints)}
       </span>
     </div>
   );

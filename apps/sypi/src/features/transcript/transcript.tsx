@@ -6,12 +6,15 @@ import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MessageItem } from "./message.tsx";
+import type { HistoryPaging } from "./paging.ts";
 
 export const JUMP_ACTION = "transcript.jumpTail";
 
 /** Lets the jump action reach the mounted feed; set by the view while it is mounted. */
 export interface TailControl {
   jump: () => void;
+  /** Scrolls the message `id` to the top of the feed; does nothing while it is not in the list. */
+  reveal: (id: string) => void;
 }
 
 interface FeedKeyEvent {
@@ -34,12 +37,14 @@ function Feed({
   ids,
   actions,
   control,
+  paging,
 }: {
   client: ClientStore;
   sessionId: string;
   ids: readonly string[];
   actions: ActionRegistry;
   control: TailControl;
+  paging: HistoryPaging | undefined;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const handle = useRef<VirtualFeedHandle>(null);
@@ -60,10 +65,15 @@ function Feed({
 
   useEffect(() => {
     control.jump = () => handle.current?.jumpToTail();
+    control.reveal = (id) => {
+      const at = idsRef.current.indexOf(id);
+      if (at >= 0) handle.current?.scrollToIndex(at, "start");
+    };
     const index = idsRef.current.indexOf(savedAnchor.current?.messageId ?? "");
     if (index >= 0) handle.current?.scrollToIndex(index, "start");
     return () => {
       control.jump = () => undefined;
+      control.reveal = () => undefined;
     };
   }, [control]);
 
@@ -84,13 +94,17 @@ function Feed({
         renderItem={(id) => <MessageItem client={client} messageId={id} />}
         initialPosition={savedAnchor.current === undefined ? "tail" : "head"}
         onTailChange={(tail) => {
+          // Back at the live end: a page still on its way is no longer wanted.
+          if (tail && !atTailRef.current) paging?.cancel();
           atTailRef.current = tail;
           setAtTail(tail);
           remember();
         }}
         onVisibleRangeChange={(range) => {
           first.current = range.first;
-          if (!atTailRef.current) remember();
+          if (atTailRef.current) return;
+          remember();
+          paging?.onRange(idsRef.current, range);
         }}
         aria-label="Transcript"
       />
@@ -114,10 +128,12 @@ export function Transcript({
   client,
   actions,
   control,
+  paging,
 }: {
   client: ClientStore;
   actions: ActionRegistry;
   control: TailControl;
+  paging?: HistoryPaging;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const sessionId = useStore(client, (s) => s.activeSessionId);
@@ -143,6 +159,7 @@ export function Transcript({
       ids={ids}
       actions={actions}
       control={control}
+      paging={paging}
     />
   );
 }

@@ -34,6 +34,9 @@ import { approvalsFeature } from "./features/approvals/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
 import { settingsFeature } from "./features/settings/index.tsx";
 import { profilesFeature } from "./features/profiles/index.tsx";
+import { ProfileStore } from "./features/profiles/store.ts";
+import { createPaletteFeature } from "./features/palette/index.tsx";
+import { createTranscriptFeature } from "./features/transcript/index.ts";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { memoryFeature } from "./features/memory/index.ts";
 import { extensionsFeature } from "./features/extensions/index.tsx";
@@ -245,6 +248,7 @@ async function main(): Promise<void> {
         running: phase === "running" || phase === "stopping" || phase === "stopFailed",
       };
     });
+    const profileStore = new ProfileStore(home, SETTINGS);
     let handle!: SytuiHandle;
     // Defaults first: features then give declared actions their handlers with `provide`.
     registerDefaultActions(actions, {
@@ -255,7 +259,16 @@ async function main(): Promise<void> {
     });
     const slots = createSlotRegistry();
     const uninstall = installFeatures({ slots, client, app: store, config: configStore, actions }, [
-      ...FEATURES.map((feature) => (feature.id === "composer" ? composer : feature)),
+      ...FEATURES.map((feature) => {
+        if (feature.id === "composer") return composer;
+        if (feature.id === "transcript") {
+          return createTranscriptFeature({ history: () => control.history });
+        }
+        if (feature.id === "palette") {
+          return createPaletteFeature({ profiles: () => profileStore.list() });
+        }
+        return feature;
+      }),
       imagesFeature(intake),
       harFeature(hars),
       runControl.feature,

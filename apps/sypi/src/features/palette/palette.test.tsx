@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { mountFeature } from "../testing.tsx";
-import { PALETTE_OPEN, paletteFeature } from "./index.tsx";
+import type { UiEvent } from "../../state/events.ts";
+import { PALETTE_OPEN, createPaletteFeature, paletteFeature, type PaletteDeps } from "./index.tsx";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -8,8 +9,12 @@ afterEach(async () => {
   unmount = undefined;
 });
 
-async function mount(settings: Record<string, Record<string, unknown>> = {}) {
-  const m = await mountFeature(paletteFeature, ["palette"], { settings });
+async function mount(settings: Record<string, Record<string, unknown>> = {}, deps?: PaletteDeps) {
+  const m = await mountFeature(
+    deps === undefined ? paletteFeature : createPaletteFeature(deps),
+    ["palette"],
+    { settings },
+  );
   unmount = () => m.view.unmount();
   const ran: string[] = [];
   m.actions.register({
@@ -60,5 +65,106 @@ describe("command palette", () => {
     await m.settle();
     expect(m.view.frame()).not.toContain("Command palette / Most results");
     expect(m.view.frame()).not.toContain("Interface / Command palette");
+  });
+});
+
+let seq = 0;
+const said = (id: string, role: "user" | "assistant", text: string): UiEvent[] => [
+  { type: "message.started", sessionId: "s1", seq: ++seq, messageId: id, role },
+  { type: "block.delta", sessionId: "s1", seq: ++seq, messageId: id, blockId: `${id}:t`, text },
+];
+
+async function ask(m: Awaited<ReturnType<typeof mount>>, text: string): Promise<string> {
+  await m.actions.run(PALETTE_OPEN);
+  await m.settle();
+  await m.view.user.keyboard(text);
+  await m.settle();
+  return m.view.frame();
+}
+
+describe("scoped search", () => {
+  it("@sessions lists sessions only and opening one continues it", async () => {
+    const m = await mount();
+    m.emit({ type: "session.opened", sessionId: "s1", seq: ++seq, title: "Parser rewrite" });
+    m.actions.register({
+      id: "session.resume",
+      title: "x",
+      palette: false,
+      run: (id) => void m.ran.push(`resume:${id}`),
+    });
+    const frame = await ask(m, "@sessions ");
+    expect(frame).toContain("Parser rewrite");
+    expect(frame).not.toContain("Choose model");
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(m.ran).toEqual(["resume:s1"]);
+  });
+
+  it("@profiles lists the profiles and choosing one switches to it", async () => {
+    const m = await mount({}, { profiles: () => ["work", "play"] });
+    m.actions.register({
+      id: "profile.pick",
+      title: "Choose profile",
+      run: (name) => void m.ran.push(`profile:${name}`),
+    });
+    const frame = await ask(m, "@profiles pla");
+    expect(frame).toContain("play");
+    expect(frame).not.toContain("work");
+    expect(frame).not.toContain("Choose model");
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(m.ran).toEqual(["profile:play"]);
+  });
+
+  it("never reads profiles when the setting turns that scope off", async () => {
+    let reads = 0;
+    const profiles = () => {
+      reads++;
+      return ["work"];
+    };
+    const off = await mount({ palette: { profiles: false } }, { profiles });
+    await ask(off, "@profiles ");
+    expect(reads).toBe(0);
+    expect(off.view.frame()).not.toContain("work");
+  });
+
+  it("@messages finds the assistant's captured messages and shows the original", async () => {
+    const m = await mount();
+    m.client.switchSession("s1");
+    m.emit(
+      ...said("u1", "user", "needle in my own question"),
+      ...said("a1", "assistant", "an answer with the needle inside it"),
+      ...said("a2", "assistant", "another reply about something else"),
+    );
+    m.actions.register({
+      id: "transcript.reveal",
+      title: "Show message",
+      palette: false,
+      run: (id) => void m.ran.push(`reveal:${id}`),
+    });
+    const frame = await ask(m, "@messages needle");
+    expect(frame).toContain("an answer with the needle");
+    expect(frame).not.toContain("my own question");
+    expect(frame).not.toContain("another reply");
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(m.ran).toEqual(["reveal:a1"]);
+  });
+
+  it("an unscoped query leaves the assistant's messages alone", async () => {
+    const m = await mount();
+    m.client.switchSession("s1");
+    m.emit(...said("a1", "assistant", "zebra crossing notes"));
+    expect(await ask(m, "zebra")).not.toContain("zebra crossing");
+  });
+
+  it("follows the scope word, the message toggle and the excerpt length settings", async () => {
+    const m = await mount({ palette: { scopeMessages: "@say", messageExcerpt: 12 } });
+    m.client.switchSession("s1");
+    m.emit(...said("a1", "assistant", "the quick brown fox jumps over the lazy dog"));
+    const frame = await ask(m, "@say fox");
+    expect(frame).toContain("fox jumps");
+    expect(frame).not.toContain("lazy dog");
+    expect(frame).toContain("@say");
   });
 });

@@ -4,14 +4,19 @@ import { instructionPreviewControl } from "./instructions.ts";
 import { originalsControl } from "./originals.ts";
 import { savedRequestsControl } from "./saved-requests.ts";
 import { usageControl } from "./catalog.ts";
+import { historyControl } from "./history.ts";
 import type { RuntimeControl } from "./control.ts";
 
-/** The stored-evidence readbacks of a runtime: usage, saved requests, original outputs, instruction preview. */
+/** The stored-evidence readbacks of a runtime: older history pages, usage, saved requests, original outputs, instruction preview. */
 export function readbackControls(
   peer: RemoteProfilePeerWithProviderBindings,
   snapshot: () => RuntimeClientSnapshot | undefined,
-): Pick<RuntimeControl, "usage" | "savedRequests" | "originals" | "instructionPreview"> {
+): Pick<
+  RuntimeControl,
+  "history" | "usage" | "savedRequests" | "originals" | "instructionPreview"
+> {
   return {
+    history: historyControl(peer, snapshot),
     usage: usageControl(peer, () => snapshot()?.profile.id),
     savedRequests: savedRequestsControl(peer, () => {
       const current = snapshot();

@@ -1,5 +1,6 @@
 import { EMPTY_ENTITIES, type Entities } from "./entities.ts";
 import { applyEvents, type UiEvent } from "./events.ts";
+import { withHistory, type HistoryMessage } from "./history.ts";
 import { createStore, type Store } from "./store.ts";
 
 export interface ScrollAnchor {
@@ -46,6 +47,11 @@ export interface ClientStore extends Store<ClientState> {
   flush(): void;
   dispose(): void;
   switchSession(sessionId: string | undefined): void;
+  /**
+   * Makes `messages` (oldest first) the saved history ahead of the session's live messages,
+   * replacing whatever history it held. Live messages and their order are untouched.
+   */
+  setHistory(sessionId: string, messages: readonly HistoryMessage[]): void;
   setDraft(sessionId: string, draft: string): void;
   setScrollAnchor(sessionId: string, anchor: ScrollAnchor | undefined): void;
   toggleExpanded(sessionId: string, id: string): void;
@@ -115,6 +121,11 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
       store.set((state) =>
         state.activeSessionId === sessionId ? state : { ...state, activeSessionId: sessionId },
       ),
+    setHistory: (sessionId, messages) =>
+      store.set((state) => {
+        const entities = withHistory(state.entities, sessionId, messages);
+        return entities === state.entities ? state : { ...state, entities };
+      }),
     setDraft: (sessionId, draft) =>
       patchUi(sessionId, (ui) => (ui.draft === draft ? ui : { ...ui, draft })),
     setScrollAnchor: (sessionId, scrollAnchor) =>

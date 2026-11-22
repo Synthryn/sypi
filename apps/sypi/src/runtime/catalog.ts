@@ -1,4 +1,5 @@
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import {
   DEFAULT_SESSION_CATALOG_QUERY,
   type SessionCatalogRow,
@@ -11,6 +12,7 @@ import type {
   Measured,
   RuntimeControl,
 } from "./control.ts";
+import { recordedControl } from "./recorded.ts";
 import { summarizeUsage } from "./usage.ts";
 
 /** The runtime's context readback reduced to what the surfaces show, certainty included. */
@@ -48,13 +50,15 @@ const sessionOf = (row: SessionCatalogRow): LibrarySession => ({
 /** The session catalogue over the peer; `undefined` when the peer has none. */
 export function libraryControl(
   peer: RemoteProfilePeer,
-  resume?: LibraryControl["resume"],
+  resume: LibraryControl["resume"],
+  identity: () => EventHistoryIdentity | undefined,
 ): RuntimeControl["library"] {
   const pageSessionCatalog = peer.pageSessionCatalog?.bind(peer);
   const updateSessionMetadata = peer.updateSessionMetadata?.bind(peer);
   if (pageSessionCatalog === undefined || updateSessionMetadata === undefined) return undefined;
   return {
     ...(resume === undefined ? {} : { resume }),
+    recorded: recordedControl(peer, identity),
     async list() {
       const query = { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" as const };
       const sessions: LibrarySession[] = [];

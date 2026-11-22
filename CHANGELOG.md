@@ -16,6 +16,22 @@
   headers and secrets in URLs and bodies are masked. `sypi-next` draws a HAR card and an attach chip
   (`[har]` settings).
 
+### Search, saved history and long sessions in the next client
+
+- The palette takes scope words (`@commands`, `@sessions`, `@settings`, `@profiles`, `@messages`, all
+  `palette.scope*` settings): a query starting with one searches that group alone. `@messages` finds
+  the assistant's messages of the open session and scrolls the transcript to the chosen one; nothing
+  is replayed. `palette.profiles`, `palette.messages` and `palette.messageExcerpt` switch and size it.
+- The session library marks several sessions (`library.keyMark`, `library.keyMarkAll`) and pins,
+  archives or names them together; each session is its own update, a refusal is reported with the
+  counts and only the refused ones stay marked. It also browses a session's saved admissions
+  (`keyAdmissions`, with a metadata preview on `keyPreview`), searches saved messages across sessions
+  (`keySearch`) and filters by `profile:`, `state:` and `is:pinned` words, all read-only and spelled
+  by `library.*` settings.
+- Scrolling to the top of a long session loads older saved messages page by page
+  (`history.pageSize`, `history.maxPages`, `history.trigger`); pages far from the reader are dropped
+  and fetched again by cursor, and the reader keeps their place. `/older` loads a page on request.
+
 ### Tooling and the next client
 
 - The repository uses pnpm (`packageManager` pin, `pnpm-workspace.yaml`, `pnpm-lock.yaml`);

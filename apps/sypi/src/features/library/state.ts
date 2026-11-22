@@ -7,6 +7,11 @@ import type {
   LibrarySession,
 } from "../../runtime/control.ts";
 import { createStore, type Store } from "../../state/store.ts";
+import { fill } from "../session-commands/model.ts";
+import { changeEach } from "./bulk.ts";
+import { parseFilter, remoteKey } from "./filter.ts";
+import type { SavedItem, SavedView } from "./recorded.ts";
+import { createSaved } from "./saved.ts";
 
 export type LibraryOrder = LibraryConfig["order"];
 export type LibraryView = LibraryConfig["view"];
@@ -24,6 +29,16 @@ export interface LibraryState {
   readonly renaming: string | undefined;
   /** The last refusal or failure, until the next change. */
   readonly notice: string | undefined;
+  /** Ids of the sessions marked for a change to several at once. */
+  readonly marked: ReadonlySet<string>;
+  /** The saved admission browser or saved-message search while one is open. */
+  readonly saved: SavedView | undefined;
+  /** Sessions the runtime found under the profile and state words of the search; see `matchingFor`. */
+  readonly matching: ReadonlySet<string> | undefined;
+  /** The profile and state words `matching` answers; a different search makes it stale. */
+  readonly matchingFor: string | undefined;
+  /** The runtime is still answering the profile and state words. */
+  readonly filtering: boolean;
 }
 
 export interface Library {
@@ -45,6 +60,22 @@ export interface Library {
   cancelRename(): void;
   /** The selected session, opened by `onOpen`; the library closes once it opened, else shows why not. */
   activate(): Promise<void>;
+  /** Marks or unmarks the selected session for a change to several. */
+  toggleMark(): void;
+  /** Marks every listed session, or clears the marks when they all are. */
+  markAll(): void;
+  /** Lists the saved admissions of the selected session. */
+  openAdmissions(): Promise<void>;
+  /** Starts searching the saved messages of every session. */
+  startSearch(): void;
+  /** Shows or hides the selected saved admission's metadata. */
+  previewSaved(): Promise<void>;
+  /** Reads the next page of the saved list. */
+  moreSaved(): Promise<void>;
+  /** Leaves the saved list for the sessions. */
+  back(): void;
+  /** What the saved view is called. */
+  savedHeading(): string;
 }
 
 const VIEWS: readonly LibraryView[] = ["active", "archived", "all"];
@@ -73,6 +104,8 @@ export function createLibrary(deps: {
   readonly config: () => LibraryConfig;
   /** Opens a session; a refusal keeps the library open with the reason. */
   readonly onOpen: (session: LibrarySession) => Promise<ControlResult>;
+  /** Shows one saved admission's messages in place of the live transcript, read-only. */
+  readonly onShow: (item: SavedItem, title: string) => Promise<ControlResult>;
 }): Library {
   const state = createStore<LibraryState>({
     open: false,
@@ -84,6 +117,11 @@ export function createLibrary(deps: {
     selected: undefined,
     renaming: undefined,
     notice: undefined,
+    marked: new Set(),
+    saved: undefined,
+    matching: undefined,
+    matchingFor: undefined,
+    filtering: false,
   });
   const patch = (next: Partial<LibraryState>): void => state.set((s) => ({ ...s, ...next }));
   const titleOf = (session: LibrarySession): string => session.title ?? deps.config().untitled;
@@ -91,12 +129,27 @@ export function createLibrary(deps: {
   // One sort per change of the inputs: moving the selection reuses it.
   let cache: { key: readonly unknown[]; list: readonly LibrarySession[] } | undefined;
   const visible = (s: LibraryState = state.get()): readonly LibrarySession[] => {
-    const key = [s.sessions, s.query, s.order, s.view, deps.config().untitled];
+    const key = [
+      s.sessions,
+      s.query,
+      s.order,
+      s.view,
+      deps.config().untitled,
+      s.matching,
+      s.matchingFor,
+      deps.config().filterProfile,
+      deps.config().filterState,
+      deps.config().filterPinned,
+    ];
     if (cache !== undefined && key.every((part, at) => part === cache?.key[at])) return cache.list;
-    const query = sessionTitleKey(s.query.trim());
+    const filter = parseFilter(s.query, deps.config());
+    const remote = remoteKey(filter);
+    const query = sessionTitleKey(filter.text);
     const shown = s.sessions.filter(
       (session) =>
         (s.view === "all" || session.archived === (s.view === "archived")) &&
+        (!filter.pinned || session.pinned) &&
+        (remote === undefined || (s.matchingFor === remote && s.matching?.has(session.id))) &&
         (query === "" ||
           sessionTitleKey(titleOf(session)).includes(query) ||
           session.id.includes(query)),
@@ -104,37 +157,135 @@ export function createLibrary(deps: {
     cache = { key, list: sortSessions(shown, s.order, titleOf) };
     return cache.list;
   };
-  /** Keeps the selection on a listed session, the first one when it fell out. */
+  /** Keeps the selection and the marks on listed sessions, the selection on the first when it fell out. */
   const reselect = (): void => {
     const list = visible();
-    const selected = state.get().selected;
+    const { selected, marked } = state.get();
     if (!list.some((session) => session.id === selected)) patch({ selected: list[0]?.id });
+    const listed = new Set(list.map((session) => session.id));
+    if ([...marked].some((id) => !listed.has(id))) {
+      patch({ marked: new Set([...marked].filter((id) => listed.has(id))) });
+    }
   };
   const current = (): LibrarySession | undefined =>
     state.get().sessions.find((session) => session.id === state.get().selected);
+  /** Bumped when the library opens or closes: a change still on its way then lands nowhere. */
+  let epoch = 0;
 
-  async function change(edit: (session: LibrarySession) => LibraryChange): Promise<void> {
-    const session = current();
-    const control = deps.control();
-    if (session === undefined || control === undefined) return;
-    const result = await control.update(session, edit(session));
-    if (!result.ok) {
-      patch({ notice: result.reason });
-      return;
+  /** The marked sessions, in list order; the selected one when none is marked. */
+  const targets = (): readonly LibrarySession[] => {
+    const { marked } = state.get();
+    if (marked.size === 0) {
+      const one = current();
+      return one === undefined ? [] : [one];
     }
+    return visible().filter((session) => marked.has(session.id));
+  };
+
+  async function change(
+    edit: (targets: readonly LibrarySession[]) => LibraryChange,
+  ): Promise<void> {
+    const control = deps.control();
+    const chosen = targets();
+    if (chosen.length === 0 || control === undefined) return;
+    const several = state.get().marked.size > 0;
+    const mine = epoch;
+    const wanted = edit(chosen);
+    const done = await changeEach(
+      control,
+      chosen,
+      () => wanted,
+      () => mine === epoch,
+    );
+    if (mine !== epoch) return;
+    const ui = deps.config();
+    const first = done.failed[0];
+    const notice =
+      first === undefined
+        ? undefined
+        : several
+          ? `${fill(ui.bulkResult, { done: done.updated.size, failed: done.failed.length })}  ${fill(
+              ui.bulkFailure,
+              { title: titleOf(first.session), reason: first.reason },
+            )}`
+          : first.reason;
     state.set((s) => ({
       ...s,
-      notice: undefined,
-      sessions: s.sessions.map((item) => (item.id === session.id ? result.session : item)),
+      notice,
+      sessions: s.sessions.map((item) => done.updated.get(item.id) ?? item),
+      // Only what did not change stays marked, so the next change is for the rest.
+      marked: several ? new Set(done.failed.map((failure) => failure.session.id)) : s.marked,
     }));
+    if (done.failed.length > 0 && several) {
+      // The refused ones changed elsewhere; read what is current before they are tried again.
+      const fresh = await control.list().catch(() => undefined);
+      if (mine === epoch && fresh !== undefined) patch({ sessions: fresh });
+    }
     reselect();
   }
+
+  /** Asks the runtime for the sessions under the search's profile and state words. */
+  let matchTicket = 0;
+  async function syncMatching(): Promise<void> {
+    const filter = parseFilter(state.get().query, deps.config());
+    const remote = remoteKey(filter);
+    if (remote === state.get().matchingFor) return;
+    const mine = ++matchTicket;
+    if (remote === undefined) {
+      patch({ matching: undefined, matchingFor: undefined, filtering: false });
+      return;
+    }
+    patch({ matching: undefined, matchingFor: remote, filtering: true });
+    const recorded = deps.control()?.recorded;
+    try {
+      if (recorded === undefined) throw new Error("this runtime cannot filter saved sessions");
+      const ids = await recorded.matching({
+        profileId: filter.profileId ?? null,
+        state: filter.state ?? null,
+      });
+      if (mine === matchTicket) patch({ matching: ids, filtering: false });
+    } catch (error) {
+      if (mine !== matchTicket) return;
+      const text = error instanceof Error ? error.message : String(error);
+      patch({
+        matching: new Set(),
+        filtering: false,
+        notice: fill(deps.config().filterFailed, { reason: text }),
+      });
+    }
+    reselect();
+  }
+
+  const saved = createSaved({
+    view: () => state.get().saved,
+    set: (view) => patch({ saved: view }),
+    recorded: () => deps.control()?.recorded,
+    config: deps.config,
+    sessions: () => state.get().sessions,
+    selectedSession: current,
+    async show(item, title) {
+      const result = await deps.onShow(item, title);
+      if (result.ok) {
+        const listed = state.get().sessions.some((session) => session.id === item.sessionId);
+        patch({
+          open: false,
+          saved: undefined,
+          notice: undefined,
+          ...(listed ? { selected: item.sessionId } : {}),
+        });
+      }
+      return result;
+    },
+  });
 
   return {
     state,
     visible,
     async open() {
       const config = deps.config();
+      epoch++;
+      matchTicket++;
+      saved.close();
       patch({
         open: true,
         query: "",
@@ -142,6 +293,10 @@ export function createLibrary(deps: {
         view: config.view,
         renaming: undefined,
         notice: undefined,
+        marked: new Set(),
+        matching: undefined,
+        matchingFor: undefined,
+        filtering: false,
       });
       const control = deps.control();
       if (control === undefined) {
@@ -156,12 +311,25 @@ export function createLibrary(deps: {
       }
       reselect();
     },
-    close: () => patch({ open: false, renaming: undefined }),
+    close() {
+      epoch++;
+      saved.close();
+      patch({ open: false, renaming: undefined, marked: new Set() });
+    },
     setQuery(query) {
+      if (state.get().saved?.kind === "messages") {
+        void saved.setQuery(query);
+        return;
+      }
       patch({ query, notice: undefined });
       reselect();
+      void syncMatching();
     },
     move(delta) {
+      if (state.get().saved !== undefined) {
+        void saved.move(delta);
+        return;
+      }
       const list = visible();
       if (list.length === 0) return;
       const at = list.findIndex((session) => session.id === state.get().selected);
@@ -175,11 +343,16 @@ export function createLibrary(deps: {
       reselect();
     },
     toggleOrder: () => patch({ order: state.get().order === "recent" ? "title" : "recent" }),
-    togglePin: () => change((session) => ({ pinned: !session.pinned })),
-    toggleArchive: () => change((session) => ({ archived: !session.archived })),
+    // One answer for the whole set: they all get pinned unless they all already are.
+    togglePin: () => change((chosen) => ({ pinned: !chosen.every((session) => session.pinned) })),
+    toggleArchive: () =>
+      change((chosen) => ({ archived: !chosen.every((session) => session.archived) })),
     startRename() {
       const session = current();
-      if (session !== undefined) patch({ renaming: session.title ?? "", notice: undefined });
+      const several = state.get().marked.size > 0;
+      if (session !== undefined) {
+        patch({ renaming: several ? "" : (session.title ?? ""), notice: undefined });
+      }
     },
     setRenameText: (text) => patch({ renaming: text }),
     async commitRename() {
@@ -190,7 +363,30 @@ export function createLibrary(deps: {
       await change(() => ({ title: title === "" ? null : title }));
     },
     cancelRename: () => patch({ renaming: undefined }),
+    toggleMark() {
+      const session = current();
+      if (session === undefined) return;
+      const marked = new Set(state.get().marked);
+      if (!marked.delete(session.id)) marked.add(session.id);
+      patch({ marked });
+    },
+    markAll() {
+      const list = visible();
+      const { marked } = state.get();
+      const all = list.length > 0 && list.every((session) => marked.has(session.id));
+      patch({ marked: all ? new Set() : new Set(list.map((session) => session.id)) });
+    },
+    openAdmissions: () => saved.admissions(),
+    startSearch: () => saved.startSearch(),
+    previewSaved: () => saved.preview(),
+    moreSaved: () => saved.more(),
+    back: () => saved.close(),
+    savedHeading: () => saved.heading(),
     async activate() {
+      if (state.get().saved !== undefined) {
+        await saved.open();
+        return;
+      }
       const session = current();
       if (session === undefined) return;
       const result = await deps.onOpen(session);

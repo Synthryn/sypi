@@ -1,4 +1,5 @@
 import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (label: string) => ({ tab: "Interface", group: "Command palette", label });
 
@@ -53,7 +54,60 @@ export const paletteSettingsTitle = textSetting({
   ui: ui("Settings heading"),
 });
 
+export const paletteProfiles = boolSetting({
+  id: "palette.profiles",
+  default: true,
+  description: "List profiles in the palette; choosing one switches to it.",
+  ui: ui("Show profiles"),
+});
+export const paletteMessages = boolSetting({
+  id: "palette.messages",
+  default: true,
+  description: "Let the palette search the assistant's messages of the open session.",
+  ui: ui("Search assistant messages"),
+});
+export const paletteMessageExcerpt = intSetting({
+  id: "palette.messageExcerpt",
+  default: 80,
+  min: 10,
+  max: 400,
+  description: "Characters of a matching assistant message the palette shows.",
+  ui: ui("Message excerpt length"),
+});
+
+const PALETTE_TEXT = textTable(
+  "palette",
+  { tab: "Interface", group: "Command palette" },
+  {
+    scopeCommands: ["@commands", "Commands scope", "Typed first, narrows the search to commands."],
+    scopeSessions: ["@sessions", "Sessions scope", "Typed first, narrows the search to sessions."],
+    scopeSettings: ["@settings", "Settings scope", "Typed first, narrows the search to settings."],
+    scopeProfiles: ["@profiles", "Profiles scope", "Typed first, narrows the search to profiles."],
+    scopeMessages: [
+      "@messages",
+      "Messages scope",
+      "Typed first, searches the assistant's messages of the open session.",
+    ],
+    profilesTitle: ["Profiles", "Profiles heading", "Group heading of profiles."],
+    messagesTitle: [
+      "Assistant messages",
+      "Messages heading",
+      "Group heading of assistant messages.",
+    ],
+    emptyLabel: ["No matches", "Empty text", "Shown when the search finds nothing."],
+    hints: [
+      "Narrow with {scopes}  |  Enter run  |  Esc close",
+      "Hints",
+      "Line under the results; {scopes} lists the scope words.",
+    ],
+  },
+);
+
 export const PALETTE_SETTINGS = [
+  ...Object.values(PALETTE_TEXT),
+  paletteProfiles,
+  paletteMessages,
+  paletteMessageExcerpt,
   paletteTitle,
   palettePlaceholder,
   paletteMaxResults,
@@ -64,7 +118,7 @@ export const PALETTE_SETTINGS = [
   paletteSettingsTitle,
 ] as const;
 
-export interface PaletteConfig {
+export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly title: string;
   readonly placeholder: string;
   readonly maxResults: number;
@@ -73,10 +127,17 @@ export interface PaletteConfig {
   readonly commandsTitle: string;
   readonly sessionsTitle: string;
   readonly settingsTitle: string;
-}
+  readonly profiles: boolean;
+  readonly messages: boolean;
+  readonly messageExcerpt: number;
+};
 
 export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): PaletteConfig {
   return {
+    ...textValues(PALETTE_TEXT, get),
+    profiles: get(paletteProfiles),
+    messages: get(paletteMessages),
+    messageExcerpt: get(paletteMessageExcerpt),
     title: get(paletteTitle),
     placeholder: get(palettePlaceholder),
     maxResults: get(paletteMaxResults),

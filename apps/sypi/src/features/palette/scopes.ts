@@ -1,0 +1,98 @@
+import type { SypiConfig } from "../../config/schema.ts";
+import type { ClientState } from "../../state/client-store.ts";
+
+export const SCOPE_IDS = ["commands", "sessions", "settings", "profiles", "messages"] as const;
+export type ScopeId = (typeof SCOPE_IDS)[number];
+
+/** The scope words, as settings spell them. */
+export const scopeWords = (config: SypiConfig): Readonly<Record<ScopeId, string>> => ({
+  commands: config.palette.scopeCommands,
+  sessions: config.palette.scopeSessions,
+  settings: config.palette.scopeSettings,
+  profiles: config.palette.scopeProfiles,
+  messages: config.palette.scopeMessages,
+});
+
+/** A query's scope (its first word, when that is a scope word) and the text left to search for. */
+export function parseQuery(
+  query: string,
+  config: SypiConfig,
+): { readonly scope: ScopeId | undefined; readonly text: string } {
+  const word = /^\S+/u.exec(query.trimStart())?.[0]?.toLowerCase();
+  const words = scopeWords(config);
+  const scope = SCOPE_IDS.find((id) => words[id] !== "" && words[id].toLowerCase() === word);
+  return scope === undefined
+    ? { scope, text: query.trim() }
+    : {
+        scope,
+        text: query
+          .trimStart()
+          .slice(word?.length ?? 0)
+          .trim(),
+      };
+}
+
+/** Lower is better; `undefined` when `needle` is neither inside `haystack` nor spread over it in order. */
+function score(haystack: string, needle: string): number | undefined {
+  const at = haystack.indexOf(needle);
+  if (at >= 0) return at;
+  let found = 0;
+  for (const letter of haystack) {
+    if (letter === needle[found]) found++;
+    if (found === needle.length) return 1000;
+  }
+  return undefined;
+}
+
+/** `items` that match `text`, best first; all of them, in order, for empty text. */
+export function rank<T extends { readonly label: string; readonly keywords?: string }>(
+  items: readonly T[],
+  text: string,
+): readonly T[] {
+  const needle = text.toLowerCase();
+  if (needle === "") return items;
+  const scored: { item: T; score: number }[] = [];
+  for (const item of items) {
+    const own = score(item.label.toLowerCase(), needle);
+    const extra =
+      item.keywords === undefined ? undefined : score(item.keywords.toLowerCase(), needle);
+    const best = own ?? (extra === undefined ? undefined : extra + 2000);
+    if (best !== undefined) scored.push({ item, score: best });
+  }
+  return scored.toSorted((a, b) => a.score - b.score).map((entry) => entry.item);
+}
+
+/** The text of an assistant message: its text blocks, in order, thinking left out. */
+function textOf(state: ClientState, messageId: string): string {
+  const message = state.entities.messages[messageId];
+  if (message === undefined) return "";
+  return message.blockIds
+    .map((id) => state.entities.blocks[id])
+    .filter((block) => block?.kind === "text")
+    .map((block) => block?.text ?? "")
+    .join("\n");
+}
+
+export interface Captured {
+  readonly id: string;
+  readonly text: string;
+}
+
+/** The assistant messages the open session holds, newest first. */
+export function capturedMessages(state: ClientState): readonly Captured[] {
+  const sessionId = state.activeSessionId;
+  const ids = sessionId === undefined ? [] : (state.entities.sessions[sessionId]?.messageIds ?? []);
+  return ids
+    .filter((id) => state.entities.messages[id]?.role === "assistant")
+    .map((id) => ({ id, text: textOf(state, id) }))
+    .filter((message) => message.text !== "")
+    .toReversed();
+}
+
+/** About `size` characters of `text` around the first `needle` in it, on one line. */
+export function excerpt(text: string, needle: string, size: number): string {
+  const line = text.replace(/\s+/gu, " ").trim();
+  const at = needle === "" ? 0 : Math.max(0, line.toLowerCase().indexOf(needle.toLowerCase()));
+  const start = Math.max(0, at - Math.floor(size / 4));
+  return line.slice(start, start + size);
+}

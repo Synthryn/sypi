@@ -1,11 +1,13 @@
 import type { ActionResult } from "../../actions/registry.ts";
-import type { LibrarySession, RuntimeControl } from "../../runtime/control.ts";
+import type { ControlResult, LibrarySession, RuntimeControl } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
+import { recordedEvents } from "../../runtime/recorded.ts";
 import { postNotice } from "../../state/notice.ts";
 import type { SwitchingConfig } from "../../config/domains/switching.ts";
 import { fill } from "../todos/model.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
+import type { SavedItem } from "./recorded.ts";
 import { createLibrary } from "./state.ts";
 import { LibraryView } from "./view.tsx";
 
@@ -36,6 +38,33 @@ export async function resumeSession(
   return { ok: true };
 }
 
+/** The stored view of one admission is a client session of its own: `<session>#<admission>`. */
+export const admissionViewId = (item: Pick<SavedItem, "sessionId" | "submissionId">): string =>
+  `${item.sessionId}#${item.submissionId}`;
+
+/**
+ * Shows one saved admission's stored messages as a read-only transcript. Reading it again later
+ * shows what was loaded; nothing is replayed and the runtime keeps serving the session it served.
+ */
+export async function showAdmission(
+  control: RuntimeControl,
+  client: ClientStore,
+  item: SavedItem,
+  title: string,
+): Promise<ControlResult> {
+  const viewId = admissionViewId(item);
+  if ((client.get().entities.sessions[viewId]?.messageIds.length ?? 0) === 0) {
+    const stored = await control.library?.recorded?.messages(item.sessionId, item.submissionId);
+    if (stored === undefined)
+      return { ok: false, reason: "this runtime cannot read saved admissions" };
+    if (!stored.ok) return stored;
+    client.push(...recordedEvents(viewId, `${title} #${item.sequence}`, stored.messages));
+    client.flush();
+  }
+  client.switchSession(viewId);
+  return { ok: true };
+}
+
 /**
  * The full-screen session library over the runtime's session catalogue, plus the actions that
  * switch sessions (`/new`, and the palette's session entries). It needs the runtime control, so it
@@ -51,6 +80,7 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
         control: () => control.library,
         config: () => config.get().library,
         onOpen: (session) => resumeSession(control, client, session),
+        onShow: (item, title) => showAdmission(control, client, item, title),
       });
       const unbind = bindPage(slots, "library", library.state, () => (
         <LibraryView library={library} />

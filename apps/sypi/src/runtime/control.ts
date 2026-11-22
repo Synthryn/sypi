@@ -89,6 +89,8 @@ export interface RuntimeControl {
   newSession?: (name: string) => Promise<SessionSwitch>;
   /** Called when a plugin command the runtime admitted failed or was refused; returns the unsubscribe. */
   onPluginFailure?: (listener: (failure: PluginFailure) => void) => () => void;
+  /** Older saved messages of the active session; absent when the runtime keeps none. */
+  history?: HistoryControl | undefined;
   /** Token and cost totals of the active session's requests; `undefined` with no session open. */
   usage?: (() => Promise<SessionUsage | undefined>) | undefined;
   /** The saved requests of the active session and their provider receipts. */
@@ -133,6 +135,90 @@ export interface LibraryControl {
    * switch sessions.
    */
   resume?: (session: Pick<LibrarySession, "id" | "title">) => Promise<SessionSwitch>;
+  /** Saved admissions, saved-message search and session filters; absent when the runtime has none. */
+  recorded?: RecordedControl | undefined;
+}
+
+/** One page of a saved list; `next` continues it, `undefined` at the end. */
+export interface Paged<T> {
+  readonly items: readonly T[];
+  readonly next: string | undefined;
+}
+
+/** A saved admission: one prompt of a session and how it ended. */
+export interface AdmissionRow {
+  readonly submissionId: string;
+  readonly profileId: string;
+  /** Decimal string; larger is more recent. */
+  readonly sequence: string;
+  readonly completed: boolean;
+}
+
+/** A saved message that matched a search. */
+export interface SavedMessageHit {
+  readonly sessionId: string;
+  readonly submissionId: string;
+  readonly sequence: string;
+  readonly kind: "user" | "assistant";
+  readonly excerpt: string;
+}
+
+/** The runtime's recovery state of a saved session. */
+export const RECOVERY_STATES = ["pending", "outcome-unknown", "completed", "terminal"] as const;
+export type RecoveryName = (typeof RECOVERY_STATES)[number];
+
+/** A stored message as read back, one per sequence number. */
+export interface StoredMessage {
+  readonly sequence: string;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
+export interface RecordedControl {
+  /** The admissions of one stored session, newest first. */
+  admissions(sessionId: string, cursor?: string): Promise<Paged<AdmissionRow>>;
+  /** The runtime's metadata of one admission as `name: value` lines; `undefined` when it has none. */
+  preview(submissionId: string): Promise<readonly string[] | undefined>;
+  /** Saved messages containing `query`, across every session. */
+  search(query: string, cursor?: string): Promise<Paged<SavedMessageHit>>;
+  /** Ids of every session recorded under `profileId` and in `state`; `null` leaves that open. */
+  matching(filter: {
+    readonly profileId: string | null;
+    readonly state: RecoveryName | null;
+  }): Promise<ReadonlySet<string>>;
+  /** The stored messages of one admission, or of the latest one when `submissionId` is absent. */
+  messages(
+    sessionId: string,
+    submissionId?: string,
+  ): Promise<
+    | { readonly ok: true; readonly messages: readonly StoredMessage[] }
+    | { readonly ok: false; readonly reason: string }
+  >;
+}
+
+/** One saved message of the active session, as a page of older history returns it. */
+export interface HistoryEntry {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
+export interface HistoryPage {
+  readonly cursor: string;
+  /** `null` when nothing older is saved. */
+  readonly next: string | null;
+  /** Oldest first. */
+  readonly entries: readonly HistoryEntry[];
+}
+
+export interface HistoryControl {
+  /** Names the session and profile pages come from; changes when either does. */
+  owner(): string | undefined;
+  /**
+   * The page at `cursor`, or the newest page older than what the transcript already shows when
+   * `cursor` is absent. Rejects when the runtime cannot return it.
+   */
+  page(cursor: string | undefined, limit: number): Promise<HistoryPage>;
 }
 
 /** The runtime's compaction states, as the readback names them. */

@@ -5,6 +5,8 @@ export interface SessionEntity {
   readonly id: string;
   readonly title: string;
   readonly messageIds: readonly string[];
+  /** The leading `messageIds` that are saved history (loaded in pages), not live work. */
+  readonly historyIds?: readonly string[];
   readonly runIds: readonly string[];
   /** Highest event sequence applied; anything at or below it is a replayed duplicate. */
   readonly cursor: number;
