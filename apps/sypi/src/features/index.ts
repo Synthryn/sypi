@@ -3,6 +3,7 @@ import type { Feature, FeatureContext } from "./feature.ts";
 import { intent } from "./intent/index.tsx";
 import { statusline } from "./statusline/index.tsx";
 import { todos } from "./todos/index.tsx";
+import { toolCards } from "./tool-cards/index.tsx";
 
 import { transcriptFeature } from "./transcript/index.ts";
 
@@ -13,6 +14,7 @@ export const FEATURES: readonly Feature[] = [
   intent,
   todos,
   composerFeature,
+  toolCards,
 ];
 
 /** Installs every built-in feature; the result uninstalls them in reverse order. */

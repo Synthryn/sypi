@@ -1,0 +1,242 @@
+import type { ToolKind } from "../../config/domains/tools.ts";
+
+/** The slot id suffix of a tool: lower case, anything a slot id does not allow becomes `-`. */
+export function slug(name: string): string {
+  const kind = name
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/gu, "-")
+    .replace(/^[^a-z]+/u, "");
+  return kind === "" ? "tool" : kind;
+}
+
+/** Tool slugs a built-in card draws; everything else is the generic card (or MCP by prefix). */
+export const KIND_SLUGS: Readonly<Record<string, ToolKind>> = {
+  read: "read",
+  "read-file": "read",
+  view: "read",
+  grep: "search",
+  find: "search",
+  glob: "search",
+  search: "search",
+  "workspace-search": "search",
+  edit: "edit",
+  "multi-edit": "edit",
+  "apply-patch": "edit",
+  write: "write",
+  "write-file": "write",
+  bash: "bash",
+  command: "bash",
+  shell: "bash",
+  fetch: "web",
+  "web-fetch": "web",
+  "web-search": "web",
+  skill: "skill",
+  "read-skill-resource": "skill",
+};
+
+export function kindOf(name: string): ToolKind {
+  const id = slug(name);
+  return KIND_SLUGS[id] ?? (/^mcp(-|$)/u.test(id) ? "mcp" : "other");
+}
+
+export type Args = Readonly<Record<string, unknown>>;
+
+export interface Call {
+  readonly name: string;
+  /** The tool input as an object; empty when the runtime only sent a one-line title. */
+  readonly args: Args;
+  /** The one-line title without the leading tool name (`read src/app.ts` -> `src/app.ts`). */
+  readonly text: string;
+}
+
+/** The runtime sends either the call's JSON arguments or a one-line title; accept both. */
+export function parseCall(name: string, input: string): Call {
+  const trimmed = input.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const value: unknown = JSON.parse(trimmed);
+      if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+        return { name, args: value as Args, text: "" };
+      }
+    } catch {
+      // Not JSON after all: a title that happens to start with a brace.
+    }
+  }
+  const [first = "", ...rest] = trimmed.split(/\s+/u);
+  const named = slug(first) === slug(name) || first.toLowerCase() === name.toLowerCase();
+  return { name, args: {}, text: named ? rest.join(" ") : trimmed };
+}
+
+/** The first of `keys` that holds a non-empty string. */
+export function str(args: Args, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = args[key];
+    if (typeof value === "string" && value !== "") return value;
+  }
+  return "";
+}
+
+const num = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
+
+/** `path:lines` or `path bytes a-b`, as the argument summary of a read. */
+export function readRange(args: Args): { first: number; last: number | undefined } | undefined {
+  const first = num(args["startLine"]) ?? num(args["start"]) ?? num(args["line"]);
+  const last = num(args["endLine"]) ?? num(args["end"]);
+  if (first !== undefined) return { first, last };
+  const offset = num(args["offset"]);
+  const limit = num(args["limit"]);
+  if (offset !== undefined && limit !== undefined)
+    return { first: offset + 1, last: offset + limit };
+  return undefined;
+}
+
+export function byteRange(args: Args): { from: number; to: number } | undefined {
+  const range = args["range"];
+  if (typeof range !== "object" || range === null) return undefined;
+  const { offset, length } = range as Record<string, unknown>;
+  const from = num(offset);
+  const size = num(length);
+  return from === undefined || size === undefined ? undefined : { from, to: from + size };
+}
+
+export function commandLine(call: Call): string {
+  const direct = str(call.args, "command", "cmd");
+  if (direct !== "") return direct;
+  const executable = str(call.args, "executable");
+  const argv = call.args["argv"];
+  if (executable !== "") {
+    const rest = Array.isArray(argv) ? argv.filter((a): a is string => typeof a === "string") : [];
+    return [executable, ...rest].join(" ");
+  }
+  return call.text;
+}
+
+/** MCP tool names are `mcp__server__tool` (or `mcp-server-tool` once slugged). */
+export function mcpParts(name: string): { server: string; tool: string } {
+  const parts = name.split(/__+/u);
+  if (parts.length >= 3 && parts[0]?.toLowerCase() === "mcp") {
+    return { server: parts[1] ?? "", tool: parts.slice(2).join("__") };
+  }
+  const dotted = name.replace(/^mcp[-_.:/]+/iu, "");
+  const at = dotted.search(/[.:/]/u);
+  return at < 0
+    ? { server: "", tool: dotted }
+    : { server: dotted.slice(0, at), tool: dotted.slice(at + 1) };
+}
+
+/** One line for the collapsed header: what the call is about. */
+export function summarize(kind: ToolKind, call: Call): string {
+  const { args, text } = call;
+  switch (kind) {
+    case "read": {
+      const path = str(args, "path", "file", "filePath", "file_path") || text;
+      const lines = readRange(args);
+      if (lines !== undefined)
+        return `${path}:${lines.first}${lines.last === undefined ? "" : `-${lines.last}`}`;
+      const bytes = byteRange(args);
+      return bytes === undefined ? path : `${path} [${bytes.from}-${bytes.to}]`;
+    }
+    case "search": {
+      const pattern = str(args, "pattern", "query", "glob", "regex") || text;
+      const where = str(args, "path", "directory", "dir");
+      return where === "" ? pattern : `${pattern} in ${where}`;
+    }
+    case "edit":
+    case "write":
+      return str(args, "path", "file", "filePath", "file_path") || text;
+    case "bash":
+      return commandLine(call);
+    case "mcp": {
+      const { server, tool } = mcpParts(call.name);
+      return server === "" ? tool : `${server}/${tool}`;
+    }
+    case "web":
+      return str(args, "url", "query") || text;
+    case "skill":
+      return str(args, "skill", "skillId", "name", "path") || text;
+    case "other":
+      return text !== "" ? text : Object.keys(args).length === 0 ? "" : JSON.stringify(args);
+  }
+}
+
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  ts: "ts",
+  tsx: "tsx",
+  mts: "ts",
+  cts: "ts",
+  js: "js",
+  jsx: "jsx",
+  mjs: "js",
+  cjs: "js",
+  json: "json",
+  md: "markdown",
+  py: "python",
+  rs: "rust",
+  go: "go",
+  sh: "sh",
+  bash: "sh",
+  zsh: "sh",
+  toml: "toml",
+  yml: "yaml",
+  yaml: "yaml",
+  css: "css",
+  html: "html",
+  c: "c",
+  h: "c",
+  cpp: "cpp",
+  java: "java",
+  rb: "ruby",
+  sql: "sql",
+};
+
+/** Language for a code block, from the file extension; empty draws plain text. */
+export function languageOf(path: string): string {
+  const dot = path.lastIndexOf(".");
+  return dot < 0 ? "" : (EXTENSIONS[path.slice(dot + 1).toLowerCase()] ?? "");
+}
+
+/** Lines of a text without the trailing newline's empty last line. */
+export function linesOf(text: string): string[] {
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
+/** A unified-diff body for an edit: explicit diff, old/new pair, a diff-shaped output, or the new text. */
+export function diffOf(call: Call, output: string): string {
+  const { args } = call;
+  const diff = str(args, "diff", "patch");
+  if (diff !== "") return diff;
+  const before = str(args, "oldText", "old_string", "oldString", "old");
+  const after = str(args, "newText", "new_string", "newString", "new");
+  if (before !== "" || after !== "") {
+    const mark = (prefix: string, text: string) =>
+      text === "" ? [] : linesOf(text).map((line) => `${prefix}${line}`);
+    return [...mark("-", before), ...mark("+", after)].join("\n");
+  }
+  if (linesOf(output).some((line) => /^[+-]/u.test(line))) return output;
+  const replacement = str(args, "replacement");
+  return replacement === ""
+    ? output
+    : linesOf(replacement)
+        .map((line) => `+${line}`)
+        .join("\n");
+}
+
+/** Exit code a command reported at the end of its output, if any. */
+export function exitCode(output: string): number | undefined {
+  const match = /\bexit(?:ed)?(?: with)?(?: status| code)?[: ]+(-?\d+)\s*$/iu.exec(
+    output.trimEnd(),
+  );
+  return match?.[1] === undefined ? undefined : Number(match[1]);
+}
+
+/** Pretty JSON when the text is JSON, else the text unchanged. */
+export function prettyJson(text: string): { text: string; json: boolean } {
+  try {
+    return { text: JSON.stringify(JSON.parse(text), null, 2), json: true };
+  } catch {
+    return { text, json: false };
+  }
+}

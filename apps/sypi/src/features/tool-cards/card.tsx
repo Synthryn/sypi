@@ -1,0 +1,92 @@
+import { useEffect, useState, type ReactElement } from "react";
+import type { ToolKind } from "../../config/domains/tools.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import { selectMessage, selectSessionUi, selectToolCall } from "../../state/selectors.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { formatElapsed } from "../intent/model.ts";
+import { Body } from "./body.tsx";
+import { kindOf, parseCall, summarize } from "./model.ts";
+
+/** What `tool.card.<kind>` receives from the transcript. */
+export interface ToolCardProps {
+  readonly toolCallId: string;
+}
+
+/** Cycles through `tools.spinnerFrames` while `active`. */
+function useSpinner(active: boolean, frames: string, ms: number): string {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!active) return undefined;
+    const timer = setInterval(() => setTick((n) => n + 1), ms);
+    return () => clearInterval(timer);
+  }, [active, ms]);
+  const glyphs = Array.from(new Intl.Segmenter().segment(frames), (part) => part.segment);
+  return glyphs[tick % Math.max(1, glyphs.length)] ?? "";
+}
+
+interface CardProps extends ToolCardProps {
+  readonly client: ClientStore;
+  /** Fixed by the slot the card was declared for; the generic family card derives it from the name. */
+  readonly kind: ToolKind | undefined;
+}
+
+export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactElement {
+  const { theme, config } = useEnvironment();
+  const t = config.tools;
+  const call = useStore(client, (s) => selectToolCall(s, toolCallId));
+  const timing = useStore(client, (s) => s.entities.toolTimings[toolCallId]);
+  const sessionId = useStore(
+    client,
+    (s) => selectMessage(s, call?.messageId ?? "")?.sessionId ?? s.activeSessionId,
+  );
+  const toggled = useStore(
+    client,
+    (s) => sessionId !== undefined && toolCallId in selectSessionUi(s, sessionId).expanded,
+  );
+  const running = call?.status === "running";
+  const spinner = useSpinner(running, t.spinnerFrames, t.spinnerMs);
+  if (call === undefined || sessionId === undefined) return <></>;
+
+  const kind = fixed ?? kindOf(call.name);
+  const parsed = parseCall(call.name, call.input);
+  const open = t.collapsed[kind] === toggled;
+  const status =
+    call.status === "running"
+      ? { glyph: spinner, color: "text-accent" }
+      : call.status === "done"
+        ? { glyph: theme.icons.success, color: "text-success" }
+        : { glyph: theme.icons.danger, color: "text-danger" };
+  const { gap, padCard } = theme.spacing[config.density];
+  return (
+    <div className={`flex flex-col bg-raised ${theme.radius.card} ${padCard}`}>
+      <button
+        className={`flex flex-row ${gap} ${theme.typography.chrome}`}
+        onClick={() => client.toggleExpanded(sessionId, toolCallId)}
+      >
+        <span className="text-muted">{open ? t.openGlyph : t.closedGlyph}</span>
+        <span className="text-accent">
+          {t.icons[kind] === "" ? theme.icons.tool : t.icons[kind]}
+        </span>
+        <span className={`${theme.typography.strong} text-ink`}>
+          {t.titles[kind] === "" ? call.name : t.titles[kind]}
+        </span>
+        <span className="flex-1 min-w-0 truncate text-muted">{summarize(kind, parsed)}</span>
+        {t.showElapsed && timing !== undefined && (
+          <span className="text-muted">{formatElapsed(timing.elapsedMs, config.intent)}</span>
+        )}
+        <span className={status.color}>{status.glyph}</span>
+      </button>
+      {open && (
+        <Body
+          client={client}
+          sessionId={sessionId}
+          cardId={toolCallId}
+          kind={kind}
+          call={parsed}
+          output={call.output}
+        />
+      )}
+    </div>
+  );
+}

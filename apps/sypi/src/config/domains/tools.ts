@@ -1,0 +1,173 @@
+import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+
+/** The card families; every tool name maps to one of them. */
+export const TOOL_KINDS = [
+  "read",
+  "search",
+  "edit",
+  "write",
+  "bash",
+  "mcp",
+  "web",
+  "skill",
+  "other",
+] as const;
+export type ToolKind = (typeof TOOL_KINDS)[number];
+
+const WORD: Record<ToolKind, string> = {
+  read: "Read",
+  search: "Search",
+  edit: "Edit",
+  write: "Write",
+  bash: "Command",
+  mcp: "MCP",
+  web: "Web",
+  skill: "Skill",
+  other: "Other tool",
+};
+const START_OPEN: ReadonlySet<ToolKind> = new Set(["edit", "bash"]);
+const ui = (group: string, label: string) => ({ tab: "Appearance", group, label });
+const cap = (kind: ToolKind): string => kind.charAt(0).toUpperCase() + kind.slice(1);
+
+const perKind = <T>(make: (kind: ToolKind) => SettingDefinition<T>) =>
+  Object.fromEntries(TOOL_KINDS.map((kind) => [kind, make(kind)])) as Record<
+    ToolKind,
+    SettingDefinition<T>
+  >;
+
+const collapsed = perKind((kind) =>
+  boolSetting({
+    id: `tools.collapsed${cap(kind)}`,
+    default: !START_OPEN.has(kind),
+    description: `${WORD[kind]} cards start collapsed to their header line.`,
+    ui: ui("Tool cards", `Collapse ${WORD[kind].toLowerCase()} cards`),
+  }),
+);
+const titles = perKind((kind) =>
+  textSetting({
+    id: `tools.title${cap(kind)}`,
+    default: kind === "other" ? "" : kind,
+    empty: true,
+    description: `Title of a ${WORD[kind].toLowerCase()} card; empty shows the tool's own name.`,
+    ui: { tab: "Text", group: "Tool cards", label: `${WORD[kind]} title` },
+  }),
+);
+const icons = perKind((kind) =>
+  textSetting({
+    id: `tools.icon${cap(kind)}`,
+    default: "",
+    empty: true,
+    description: `Marker of a ${WORD[kind].toLowerCase()} card; empty uses the theme's tool icon.`,
+    ui: ui("Tool cards", `${WORD[kind]} icon`),
+  }),
+);
+
+export const toolsBodyRows = intSetting({
+  id: "tools.bodyRows",
+  default: 12,
+  min: 1,
+  max: 500,
+  description: "Most rows of a tool card body before 'show more'.",
+  ui: ui("Tool cards", "Body rows"),
+});
+export const toolsShowElapsed = boolSetting({
+  id: "tools.showElapsed",
+  default: true,
+  description: "Show how long each tool call took.",
+  ui: ui("Tool cards", "Show elapsed time"),
+});
+export const toolsOpenGlyph = textSetting({
+  id: "tools.openGlyph",
+  default: "\u2212",
+  empty: true,
+  description: "Marker of an expanded tool card.",
+  ui: ui("Tool cards", "Open marker"),
+});
+export const toolsClosedGlyph = textSetting({
+  id: "tools.closedGlyph",
+  default: "+",
+  empty: true,
+  description: "Marker of a collapsed tool card.",
+  ui: ui("Tool cards", "Closed marker"),
+});
+export const toolsSpinnerFrames = textSetting({
+  id: "tools.spinnerFrames",
+  default: "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f",
+  description: "Characters a running tool cycles through, one per frame.",
+  ui: ui("Tool cards", "Spinner frames"),
+});
+export const toolsSpinnerMs = intSetting({
+  id: "tools.spinnerMs",
+  default: 100,
+  min: 40,
+  max: 2000,
+  description: "Milliseconds per spinner frame.",
+  ui: ui("Tool cards", "Spinner speed"),
+});
+export const toolsMoreLabel = textSetting({
+  id: "tools.moreLabel",
+  default: "show {n} more rows",
+  description: "Button under a truncated body; {n} is the number of hidden rows.",
+  ui: { tab: "Text", group: "Tool cards", label: "Show more" },
+});
+export const toolsLessLabel = textSetting({
+  id: "tools.lessLabel",
+  default: "show less",
+  description: "Button that shortens a fully shown body again.",
+  ui: { tab: "Text", group: "Tool cards", label: "Show less" },
+});
+export const toolsExitLabel = textSetting({
+  id: "tools.exitLabel",
+  default: "exit {code}",
+  description: "Exit status of a command; {code} is its exit code.",
+  ui: { tab: "Text", group: "Tool cards", label: "Exit status" },
+});
+
+export const TOOLS_SETTINGS = [
+  ...Object.values(collapsed),
+  ...Object.values(titles),
+  ...Object.values(icons),
+  toolsBodyRows,
+  toolsShowElapsed,
+  toolsOpenGlyph,
+  toolsClosedGlyph,
+  toolsSpinnerFrames,
+  toolsSpinnerMs,
+  toolsMoreLabel,
+  toolsLessLabel,
+  toolsExitLabel,
+] as const;
+
+export interface ToolsConfig {
+  readonly collapsed: Readonly<Record<ToolKind, boolean>>;
+  readonly titles: Readonly<Record<ToolKind, string>>;
+  readonly icons: Readonly<Record<ToolKind, string>>;
+  readonly bodyRows: number;
+  readonly showElapsed: boolean;
+  readonly openGlyph: string;
+  readonly closedGlyph: string;
+  readonly spinnerFrames: string;
+  readonly spinnerMs: number;
+  readonly moreLabel: string;
+  readonly lessLabel: string;
+  readonly exitLabel: string;
+}
+
+export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): ToolsConfig {
+  const read = <T>(table: Record<ToolKind, SettingDefinition<T>>) =>
+    Object.fromEntries(TOOL_KINDS.map((kind) => [kind, get(table[kind])])) as Record<ToolKind, T>;
+  return {
+    collapsed: read(collapsed),
+    titles: read(titles),
+    icons: read(icons),
+    bodyRows: get(toolsBodyRows),
+    showElapsed: get(toolsShowElapsed),
+    openGlyph: get(toolsOpenGlyph),
+    closedGlyph: get(toolsClosedGlyph),
+    spinnerFrames: get(toolsSpinnerFrames),
+    spinnerMs: get(toolsSpinnerMs),
+    moreLabel: get(toolsMoreLabel),
+    lessLabel: get(toolsLessLabel),
+    exitLabel: get(toolsExitLabel),
+  };
+}

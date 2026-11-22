@@ -10,6 +10,7 @@ import {
 import { INTENT_SETTINGS } from "./domains/intent.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
+import { TOOLS_SETTINGS } from "./domains/tools.ts";
 import {
   compactHeaderColumns,
   composition,
@@ -120,6 +121,7 @@ export const SETTINGS = createRegistry([
   ...STATUSLINE_SETTINGS,
   ...INTENT_SETTINGS,
   ...TODOS_SETTINGS,
+  ...TOOLS_SETTINGS,
   ...Object.values(composer),
   transcriptAssistantLabel,
   transcriptBubbleWidth,

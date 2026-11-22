@@ -48,6 +48,7 @@ import {
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
+import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
 import { actionOverrides } from "./domains/runtime.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
 import type { ActionOverrides } from "../actions/catalog.ts";
@@ -99,6 +100,7 @@ export interface SypiConfig {
   readonly statusline: StatuslineConfig;
   readonly intent: IntentConfig;
   readonly todos: TodosConfig;
+  readonly tools: ToolsConfig;
   readonly composer: {
     readonly minRows: number;
     readonly maxRows: number;
@@ -181,6 +183,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     statusline: statuslineConfig(get),
     intent: intentConfig(get),
     todos: todosConfig(get),
+    tools: toolsConfig(get),
     composer: {
       minRows: get(composer.composerMinRows),
       maxRows: get(composer.composerMaxRows),

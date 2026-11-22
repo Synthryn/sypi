@@ -1,0 +1,167 @@
+import type { ReactElement, ReactNode } from "react";
+import { CodeBlock } from "sytui";
+import type { ToolKind } from "../../config/domains/tools.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import { selectSessionUi } from "../../state/selectors.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { DiffBody } from "./diff-body.tsx";
+import {
+  byteRange,
+  commandLine,
+  diffOf,
+  exitCode,
+  languageOf,
+  linesOf,
+  mcpParts,
+  prettyJson,
+  readRange,
+  str,
+  type Call,
+} from "./model.ts";
+
+interface RowsProps {
+  readonly client: ClientStore;
+  readonly sessionId: string;
+  /** Key under which the session remembers that this body is shown in full. */
+  readonly stateKey: string;
+  readonly lines: readonly string[];
+  /** Keep the end instead of the start (command output: the tail is what matters). */
+  readonly tail?: boolean;
+  readonly render: (text: string) => ReactNode;
+}
+
+/** At most `tools.bodyRows` rows, with a button to show every row and one to shorten again. */
+function Rows({
+  client,
+  sessionId,
+  stateKey,
+  lines,
+  tail = false,
+  render,
+}: RowsProps): ReactElement {
+  const { config, theme } = useEnvironment();
+  const t = config.tools;
+  const all = useStore(client, (s) => stateKey in selectSessionUi(s, sessionId).expanded);
+  if (lines.length === 0) return <></>;
+  const hidden = Math.max(0, lines.length - t.bodyRows);
+  const shown =
+    all || hidden === 0 ? lines : tail ? lines.slice(hidden) : lines.slice(0, t.bodyRows);
+  const toggle =
+    hidden === 0 ? null : (
+      <button
+        className={`${theme.typography.chrome} text-accent`}
+        onClick={() => client.toggleExpanded(sessionId, stateKey)}
+      >
+        {all ? t.lessLabel : t.moreLabel.replace("{n}", String(hidden))}
+      </button>
+    );
+  return (
+    <div className="flex flex-col">
+      {tail && toggle}
+      {render(shown.join("\n"))}
+      {!tail && toggle}
+    </div>
+  );
+}
+
+const plain = (text: string): ReactElement => <p className="text-ink break-words">{text}</p>;
+
+export interface BodyProps {
+  readonly client: ClientStore;
+  readonly sessionId: string;
+  readonly cardId: string;
+  readonly kind: ToolKind;
+  readonly call: Call;
+  readonly output: string;
+}
+
+const code =
+  (language: string, first = 1) =>
+  (text: string) => (
+    <CodeBlock code={text} language={language} lineNumbers={first > 0} firstLineNumber={first} />
+  );
+
+/** The expanded part of a card: what the call did, drawn per kind. */
+export function Body(props: BodyProps): ReactElement | null {
+  const { client, sessionId, cardId, kind, call, output } = props;
+  const { config } = useEnvironment();
+  const rows = (lines: readonly string[], render: RowsProps["render"], tail = false) => (
+    <Rows
+      client={client}
+      sessionId={sessionId}
+      stateKey={`${cardId}:all`}
+      lines={lines}
+      tail={tail}
+      render={render}
+    />
+  );
+  const { args } = call;
+  switch (kind) {
+    case "read": {
+      const path = str(args, "path", "file", "filePath", "file_path") || call.text;
+      const first = readRange(args)?.first ?? 1;
+      const bytes = byteRange(args);
+      const lines = linesOf(output);
+      return (
+        <div className="flex flex-col">
+          {bytes !== undefined && (
+            <span className="text-muted">{`bytes ${bytes.from}-${bytes.to}`}</span>
+          )}
+          {rows(lines, code(languageOf(path), first))}
+        </div>
+      );
+    }
+    case "write": {
+      const content = str(args, "content", "text") || output;
+      const path = str(args, "path", "file", "filePath", "file_path") || call.text;
+      const mode = str(args, "mode");
+      return (
+        <div className="flex flex-col">
+          {mode !== "" && <span className="text-muted">{mode}</span>}
+          {rows(linesOf(content), code(languageOf(path)))}
+        </div>
+      );
+    }
+    case "edit":
+      return rows(linesOf(diffOf(call, output)), (text) => <DiffBody diff={text} />);
+    case "bash": {
+      const status = exitCode(output);
+      return (
+        <div className="flex flex-col">
+          <span className="text-ink">{`$ ${commandLine(call)}`}</span>
+          {rows(linesOf(output), plain, true)}
+          {status !== undefined && (
+            <span className={status === 0 ? "text-success" : "text-danger"}>
+              {config.tools.exitLabel.replace("{code}", String(status))}
+            </span>
+          )}
+        </div>
+      );
+    }
+    case "search":
+      return rows(linesOf(output), plain);
+    case "mcp": {
+      const result = prettyJson(output);
+      const input = Object.keys(args).length === 0 ? call.text : JSON.stringify(args, null, 2);
+      return (
+        <div className="flex flex-col">
+          <span className="text-muted">{mcpParts(call.name).tool}</span>
+          {input !== "" && <CodeBlock code={input} language="json" />}
+          {rows(linesOf(result.text), code(result.json ? "json" : "", 0))}
+        </div>
+      );
+    }
+    case "web":
+    case "skill":
+    case "other": {
+      const input = Object.keys(args).length === 0 ? "" : JSON.stringify(args, null, 2);
+      return (
+        <div className="flex flex-col">
+          {kind === "other" && input !== "" && <CodeBlock code={input} language="json" />}
+          {rows(linesOf(output), plain)}
+        </div>
+      );
+    }
+  }
+}
