@@ -9,6 +9,7 @@ describe("gem mark", () => {
       expect(layout.rows).toBe(rows);
       for (const shape of layout.shapes) {
         const commands = shape.path as readonly (readonly [string, ...number[]])[];
+        expect(commands.length).toBeGreaterThan(2);
         for (const [letter, x = 0, y = 0] of commands) {
           if (letter === "Z") continue;
           expect(x).toBeGreaterThanOrEqual(0);
@@ -21,7 +22,9 @@ describe("gem mark", () => {
   });
 
   it("strokes the seams in the brand colour unless the user chooses another", () => {
-    expect(gemLayout(5).shapes.every((shape) => shape.stroke === GEM_SEAM_COLOR)).toBe(true);
-    expect(gemLayout(5, "#112233").shapes.every((shape) => shape.stroke === "#112233")).toBe(true);
+    expect(gemLayout(5).shapes.map((shape) => shape.stroke)).toEqual(Array(6).fill(GEM_SEAM_COLOR));
+    expect(gemLayout(5, "#112233").shapes.map((shape) => shape.stroke)).toEqual(
+      Array(6).fill("#112233"),
+    );
   });
 });

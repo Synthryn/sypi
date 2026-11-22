@@ -1,0 +1,48 @@
+import type { EventProjection } from "../../protocol/src/event-contract.ts";
+import type { PrivateRuntimeSnapshot } from "../../runtime/src/service/application.ts";
+
+/** One streamed transcript entry, independent of any UI toolkit. */
+export interface StreamEntry {
+  readonly id: string;
+  readonly kind: "assistant" | "tool" | "reasoning" | "system";
+  readonly status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  readonly title?: string;
+  readonly content: string;
+  readonly tool?: string;
+  readonly error?: string;
+}
+
+/** The client view of the runtime: connection, active profile, event projection and transcript. */
+export type RuntimeTranscriptEntry = (
+  | StreamEntry
+  | {
+      readonly id: string;
+      readonly kind: "assistant" | "tool";
+      readonly status: "unknown";
+      readonly title?: string;
+      readonly content: string;
+      readonly error?: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "user";
+      readonly status: "completed";
+      readonly title?: string;
+      readonly content: string;
+    }
+) & {
+  readonly canonicalMessage?: true;
+  readonly original?: {
+    readonly submissionId: string;
+    readonly effectId: string;
+  };
+};
+
+export interface RuntimeClientSnapshot {
+  readonly connection: "connected" | "disconnected";
+  readonly profile: { readonly id: string; readonly label: string };
+  readonly projection: EventProjection;
+  readonly transcript: readonly RuntimeTranscriptEntry[];
+  readonly selectionRevision?: string;
+  readonly queue?: NonNullable<PrivateRuntimeSnapshot["queue"]>;
+}

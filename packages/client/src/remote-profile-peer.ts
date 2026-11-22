@@ -191,7 +191,7 @@ import {
 } from "../../runtime/src/profiles/appearance-settings.ts";
 import type { ProfileDefinition, ResolvedProfile } from "../../runtime/src/profiles/resolve.ts";
 import type { PrivateLocalConnection } from "./local-connection.ts";
-import type { RuntimeClientSnapshot } from "../../../apps/tui/src/shell/shell.tsx";
+import type { RuntimeClientSnapshot } from "./snapshot.ts";
 import { pluginManagementMethods, type PluginManagementPeer } from "./plugins.ts";
 export type McpApproval = McpConsentTarget["target"];
 export function parseMcpApprovalPending(value: unknown): McpApproval {

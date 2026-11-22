@@ -1,4 +1,4 @@
-import type { RuntimeClientSnapshot } from "../../../apps/tui/src/shell/shell.tsx";
+import type { RuntimeClientSnapshot } from "./snapshot.ts";
 import {
   replayEventProjection,
   type EventHistoryIdentity,

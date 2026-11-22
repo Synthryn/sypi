@@ -8,10 +8,10 @@ import {
   TextInputController,
   cx,
   createScrollBarModel,
-  type AgentStreamProps,
   type TextProps,
   type PanelProps,
 } from "sytui/ui";
+import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
@@ -44,39 +44,10 @@ import {
   type PresentationPalette,
 } from "../presentation/select.ts";
 
-export type RuntimeTranscriptEntry = (
-  | NonNullable<AgentStreamProps["entries"]>[number]
-  | {
-      readonly id: string;
-      readonly kind: "assistant" | "tool";
-      readonly status: "unknown";
-      readonly title?: string;
-      readonly content: string;
-      readonly error?: string;
-    }
-  | {
-      readonly id: string;
-      readonly kind: "user";
-      readonly status: "completed";
-      readonly title?: string;
-      readonly content: string;
-    }
-) & {
-  readonly canonicalMessage?: true;
-  readonly original?: {
-    readonly submissionId: string;
-    readonly effectId: string;
-  };
-};
-
-export interface RuntimeClientSnapshot {
-  readonly connection: "connected" | "disconnected";
-  readonly profile: { readonly id: string; readonly label: string };
-  readonly projection: EventProjection;
-  readonly transcript: readonly RuntimeTranscriptEntry[];
-  readonly selectionRevision?: string;
-  readonly queue?: NonNullable<PrivateRuntimeSnapshot["queue"]>;
-}
+export type {
+  RuntimeClientSnapshot,
+  RuntimeTranscriptEntry,
+} from "../../../../packages/client/src/snapshot.ts";
 
 /** The runtime accepted this exact submitted text for the captured profile and session. */
 export interface RuntimeUserAdmission {
