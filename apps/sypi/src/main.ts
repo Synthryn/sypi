@@ -37,6 +37,8 @@ import { listSkills } from "./runtime/skills.ts";
 import { skillRoots } from "./features/composer/shell.ts";
 import { modelsFeature } from "./features/models/index.tsx";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
+import { runtimePolicy } from "./runtime/policy.ts";
+import { createHarIntake, harFeature, withHars } from "./features/har/index.tsx";
 import { isRemote } from "./features/environment/host.ts";
 import {
   createImageIntake,
@@ -225,7 +227,8 @@ async function main(): Promise<void> {
       source: localImageSource,
       remoteHost: () => (isRemote(environment) ? hostname() : undefined),
     });
-    const withPictures = withImages(session.control, {
+    const hars = createHarIntake({ config: configStore });
+    const withPictures = withImages(withHars(session.control, { client, intake: hars }), {
       client,
       config: configStore,
       intake,
@@ -243,6 +246,7 @@ async function main(): Promise<void> {
         shell: (command, options) => control.shell(command, options.addToContext),
       },
       intake,
+      hars,
     );
     const runControl = runControlFeature({ client, control, config: configStore });
     const approvals = approvalsFeature({ client, control });
@@ -250,25 +254,7 @@ async function main(): Promise<void> {
     // The runtime masks and resumes by the user's settings, so it hears about them now and on change.
     let sentPolicy = "";
     const pushPolicy = (): void => {
-      const { subscription: pause, redaction, subagents } = configStore.get();
-      const policy = {
-        resumeJitterSeconds: pause.resumeJitterSeconds,
-        unstatedBackoffSeconds: pause.unstatedBackoffSeconds,
-        redaction: {
-          transcript: redaction.transcript,
-          log: redaction.log,
-          patterns: redaction.patterns,
-        },
-        childFallbacks: Object.fromEntries(
-          Object.entries(subagents.fallbacks).map(([role, chain]) => [
-            role,
-            chain.map((step) => ({
-              credentialReference: step.credential,
-              modelReference: step.model,
-            })),
-          ]),
-        ),
-      };
+      const policy = runtimePolicy(configStore.get());
       const key = JSON.stringify(policy);
       if (key === sentPolicy) return;
       sentPolicy = key;
@@ -297,6 +283,7 @@ async function main(): Promise<void> {
     const uninstall = installFeatures({ slots, client, app: store, config: configStore, actions }, [
       ...FEATURES.map((feature) => (feature.id === "composer" ? composer : feature)),
       imagesFeature(intake),
+      harFeature(hars),
       runControl.feature,
       approvals.feature,
       subscription.feature,

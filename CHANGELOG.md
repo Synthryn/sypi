@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Edit formats and HAR captures
+
+- The edit tool takes the change in the format that suits the model: `whole` (the new file),
+  `patch` (unified diff), `hashline` (line-anchored edits; reads show `NUMBER#HASH|text` and an
+  edit whose anchor no longer matches is refused) or `replace` (SEARCH/REPLACE blocks). A stale or
+  ambiguous change is refused with the reason. The built-in table picks a format by model family;
+  `edits.profileFormats` and `edits.modelFormats` (settings, pushed in `client.runtime.policy.set`
+  as `editFormats`) override it, the model entry first. Without a table entry a model gets `whole`.
+- Dropping, pasting or `@`-mentioning a `.har` file attaches it as a capture, not as text. The new
+  `har` tool lists entries (URL/method/status/type filters), reads one request and response (text
+  bodies, base64 decoded, size-limited) and summarises timings; Authorization, cookies, token-named
+  headers and secrets in URLs and bodies are masked. `sypi-next` draws a HAR card and an attach chip
+  (`[har]` settings).
+
 ### Tooling and the next client
 
 - The repository uses pnpm (`packageManager` pin, `pnpm-workspace.yaml`, `pnpm-lock.yaml`);

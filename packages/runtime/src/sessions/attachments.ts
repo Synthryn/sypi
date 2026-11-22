@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { open, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { fileBlock } from "./user-context.ts";
+import { fileBlock, harBlock } from "./user-context.ts";
 
 /** A file the user mentioned: a workspace path and optional 1-based inclusive line range. */
 export interface AttachmentRef {
@@ -23,6 +23,11 @@ export const MAX_ATTACHED_BYTES = 256 * 1024;
 /** A line range is cut from at most this much of the file. */
 const MAX_RANGE_SOURCE_BYTES = 4 * 1024 * 1024;
 const MAX_PATH_LENGTH = 4096;
+/** A HAR capture is read whole to be queried; it never reaches the model as raw text. */
+export const MAX_HAR_BYTES = 64 * 1024 * 1024;
+
+/** Keeps a HAR capture for the `har` tool: its entry count, or why it is not a usable capture. */
+export type HarAttacher = (path: string, text: string) => { readonly entries: number } | string;
 
 const git = promisify(execFile);
 
@@ -103,6 +108,7 @@ async function resolveOne(
   root: string,
   ref: AttachmentRef,
   budget: number,
+  attachHar: HarAttacher | undefined,
 ): Promise<{ ok: true; block: string; bytes: number } | { ok: false; reason: string }> {
   const label = ref.path;
   let real: string;
@@ -119,6 +125,23 @@ async function resolveOne(
     return { ok: false, reason: `${label}: not available to attach` };
   if (await gitIgnored(root, slash))
     return { ok: false, reason: `${label}: ignored by the workspace's ignore rules` };
+
+  if (attachHar && slash.toLowerCase().endsWith(".har")) {
+    if (ref.from !== undefined)
+      return { ok: false, reason: `${label}: a HAR file has no line ranges` };
+    let whole: { buffer: Buffer; more: boolean };
+    try {
+      whole = await readHead(real, MAX_HAR_BYTES);
+    } catch {
+      return { ok: false, reason: `${label}: not a readable file` };
+    }
+    if (whole.more) return { ok: false, reason: `${label}: HAR file too large` };
+    const decodedHar = decodeUtf8(whole.buffer, false);
+    if (decodedHar === undefined) return { ok: false, reason: `${label}: not UTF-8 text` };
+    const kept = attachHar(slash, decodedHar);
+    if (typeof kept === "string") return { ok: false, reason: `${label}: ${kept}` };
+    return { ok: true, bytes: 0, block: harBlock({ path: slash, entries: kept.entries }) };
+  }
 
   const ranged = ref.from !== undefined;
   let raw: { buffer: Buffer; more: boolean };
@@ -166,12 +189,13 @@ async function resolveOne(
 export async function resolveAttachments(
   workspaceRoot: string,
   refs: readonly AttachmentRef[],
+  attachHar?: HarAttacher,
 ): Promise<AttachmentResult> {
   const root = await realpath(workspaceRoot);
   const blocks: string[] = [];
   let budget = MAX_ATTACHED_BYTES;
   for (const ref of refs) {
-    const one = await resolveOne(root, ref, budget);
+    const one = await resolveOne(root, ref, budget, attachHar);
     if (!one.ok) return one;
     budget -= one.bytes;
     blocks.push(one.block);

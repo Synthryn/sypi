@@ -37,6 +37,7 @@ export const KIND_SLUGS: Readonly<Record<string, ToolKind>> = {
   "browser-close": "web",
   skill: "skill",
   "read-skill-resource": "skill",
+  har: "har",
 };
 
 export function kindOf(name: string): ToolKind {
@@ -167,6 +168,18 @@ export function summarize(kind: ToolKind, call: Call): string {
       return str(args, "url", "query") || text;
     case "skill":
       return str(args, "skill", "skillId", "name", "path") || text;
+    case "har": {
+      const filters = ["url", "method", "status", "mime"].flatMap((key) => {
+        const value = str(args, key);
+        return value === "" ? [] : [`${key}=${value}`];
+      });
+      const index = num(args["index"]);
+      const target = index === undefined ? filters : [`#${index}`];
+      return (
+        [str(args, "op"), str(args, "source"), ...target].filter((part) => part !== "").join(" ") ||
+        text
+      );
+    }
     case "other":
       return text !== "" ? text : Object.keys(args).length === 0 ? "" : JSON.stringify(args);
   }
@@ -215,6 +228,29 @@ export function linesOf(text: string): string[] {
   return lines;
 }
 
+/**
+ * The change an edit call states in one of the runtime's edit formats, as diff lines: a unified diff
+ * as it is, search/replace blocks as removed and added text, line-anchored edits as the lines they
+ * replace (by anchor) and add. `undefined` for a whole-file replacement.
+ */
+export function formatDiff(payload: string): string | undefined {
+  if (/^@@ -\d/mu.test(payload)) return payload;
+  const blocks = [
+    ...payload.matchAll(/<{7} SEARCH\n([\s\S]*?)\n={7}\n([\s\S]*?)\n?>{7} REPLACE/gu),
+  ];
+  if (blocks.length > 0) {
+    const mark = (prefix: string, body = "") =>
+      body === "" ? [] : linesOf(body).map((l) => `${prefix}${l}`);
+    return blocks.flatMap((b) => [...mark("-", b[1]), ...mark("+", b[2])]).join("\n");
+  }
+  const lines = payload.split("\n");
+  if (!lines.some((line) => /^(replace|delete) \d+#[0-9a-f]+/u.test(line))) return undefined;
+  return lines
+    .filter((line) => line.trim() !== "")
+    .map((line) => (line.startsWith("+") ? line : `-${line}`))
+    .join("\n");
+}
+
 /** A unified-diff body for an edit: explicit diff, old/new pair, a diff-shaped output, or the new text. */
 export function diffOf(call: Call, output: string): string {
   const { args } = call;
@@ -229,6 +265,8 @@ export function diffOf(call: Call, output: string): string {
   }
   if (linesOf(output).some((line) => /^[+-]/u.test(line))) return output;
   const replacement = str(args, "replacement");
+  const stated = replacement === "" ? undefined : formatDiff(replacement);
+  if (stated !== undefined) return stated;
   return replacement === ""
     ? output
     : linesOf(replacement)

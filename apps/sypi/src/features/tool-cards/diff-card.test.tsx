@@ -43,6 +43,26 @@ describe("edit cards", () => {
     const m = await mount([edit], { tools: { diffMode: "split" } });
     expect(rowWith(m.view.frame(), "const a = 1;")).toContain("const a = 2;");
   });
+
+  it.each([
+    ["a unified diff", "@@ -1,1 +1,1 @@\n-const a = 1;\n+const a = 2;\n"],
+    [
+      "search/replace blocks",
+      "<<<<<<< SEARCH\nconst a = 1;\n=======\nconst a = 2;\n>>>>>>> REPLACE",
+    ],
+    ["anchored line edits", "replace 1#abc\n+const a = 2;"],
+  ])("draws the change an edit states as %s", async (_format, replacement) => {
+    const m = await mount([
+      {
+        id: "c1",
+        name: "edit",
+        input: JSON.stringify({ path: "a.ts", expectedRevision: "sha256:x", replacement }),
+        ok: true,
+      },
+    ]);
+    expect(m.view.frame()).toContain("+ const a = 2;");
+    expect(m.view.frame()).not.toContain("<<<<<<<");
+  });
 });
 
 describe("secret masking in cards", () => {

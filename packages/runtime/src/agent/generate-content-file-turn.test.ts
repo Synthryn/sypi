@@ -291,6 +291,7 @@ it("admitted GenerateContent writes use scoped create approval", async () => {
       "write",
       "workspace_search",
       "todo",
+      "har",
     ]);
     const contents = requestBodies[1]?.["contents"] as readonly ControlValue[] | undefined;
     const resultParts = list(record(contents?.[2])["parts"]);
@@ -538,6 +539,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
               required: ["op", "phases", "phase", "task", "items", "intent"],
             },
           },
+          { name: "har" },
         ],
       },
     ]);
@@ -1549,6 +1551,7 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
               "builtin-tool-v1:edit",
               "builtin-tool-v1:workspace_search",
               "builtin-tool-v1:todo",
+              "builtin-tool-v1:har",
             ],
       );
       expect(JSON.stringify(requests)).not.toContain("synthetic-mcp-key");

@@ -3,6 +3,8 @@ import type { ActivityEvent, ToolOutcome } from "../../../protocol/src/event-con
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import { Redactor } from "../redaction/redactor.ts";
+import { builtinRedact } from "../tools/har/query.ts";
+import { HarSources } from "../tools/har/tool.ts";
 import {
   applyTodoOperation,
   summarizeTodos,
@@ -28,12 +30,15 @@ export class RunTools {
   readonly heartbeatMs: number;
   /** Masks what leaves a tool call as activity; the call itself always runs with the real values. */
   readonly redactor: Redactor;
+  /** HAR captures the user attached, queried by the `har` tool; secrets are masked before the model sees them. */
+  readonly hars: HarSources;
   readonly #sinks = new Map<string, ActivitySink>();
 
   constructor(options: RunToolsOptions) {
     this.todos = options.todos;
     this.heartbeatMs = options.heartbeatMs ?? DEFAULT_TOOL_HEARTBEAT_MS;
     this.redactor = options.redactor ?? new Redactor();
+    this.hars = new HarSources((text) => this.redactor.text("transcript", builtinRedact(text)));
     if (!Number.isSafeInteger(this.heartbeatMs) || this.heartbeatMs < 0)
       throw new RangeError("heartbeatMs must be a non-negative integer");
   }
@@ -92,7 +97,7 @@ interface IntentSubject {
   readonly alias?: string;
   readonly binding?: { readonly alias?: string };
   readonly input?: { readonly query?: string };
-  readonly args?: TodoArguments;
+  readonly args?: { readonly op?: string };
 }
 
 const clip = (value: string): string => (value.length > 80 ? `${value.slice(0, 79)}…` : value);
@@ -118,6 +123,8 @@ export function derivedIntent(call: IntentSubject): string {
       return `Call ${call.binding?.alias ?? "tool"}`;
     case "todo":
       return `Update the todo list (${call.args?.op})`;
+    case "har":
+      return `Inspect the HAR capture (${call.args?.op})`;
     default:
       return `Run ${call.kind}`;
   }

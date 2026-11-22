@@ -88,6 +88,8 @@ import { searchConfig, type SearchConfig } from "./domains/search.ts";
 import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.ts";
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
 import { diffConfig, type DiffConfig } from "./domains/diff.ts";
+import { editsConfig, type EditsConfig } from "./domains/edits.ts";
+import { harConfig, type HarConfig } from "./domains/har.ts";
 import { onboardingConfig, type OnboardingConfig } from "./domains/onboarding.ts";
 import { profilesConfig, type ProfilesConfig } from "./domains/profiles.ts";
 import { actionOverrides } from "./domains/runtime.ts";
@@ -160,6 +162,8 @@ export interface SypiConfig {
   readonly goal: GoalConfig;
   readonly tools: ToolsConfig;
   readonly diff: DiffConfig;
+  readonly edits: EditsConfig;
+  readonly har: HarConfig;
   readonly palette: PaletteConfig;
   readonly panes: PanesConfig;
   readonly images: ImagesConfig;
@@ -301,6 +305,8 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     goal: goalConfig(get),
     tools: toolsConfig(get),
     diff: diffConfig(get),
+    edits: editsConfig(get),
+    har: harConfig(get),
     palette: paletteConfig(get),
     panes: panesConfig(get),
     images: imagesConfig(get),

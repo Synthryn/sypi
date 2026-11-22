@@ -9,6 +9,7 @@ export const FIXED_SLOTS = [
   "approval",
   "composer",
   "composer.attachments",
+  "composer.attachments.har",
   "intent",
   "statusline",
   "sidebar.left",

@@ -1,4 +1,5 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import { HAR_OPERATIONS } from "../tools/har/tool.ts";
 import { TODO_OPERATIONS } from "../tools/todo.ts";
 
 export type ToolProvider =
@@ -13,6 +14,9 @@ export const INTENT_DESCRIPTION =
 
 const TODO_DESCRIPTION =
   "Keep a phased todo list for multi-step work. Operations: init (replace the list with phases of items), start (make one task the active one), done and drop (finish or abandon tasks), append (add items to a phase). Name tasks by their exact text. Only one task is in progress; call todo alongside your next real tool call, not on its own.";
+
+const HAR_DESCRIPTION =
+  "Query a HAR capture the user attached (a .har file). list: entries matching the filters, each with an index; entry: one request/response by index (headers, cookies, text bodies up to maxBytes; secrets are hidden); timings: totals, percentiles and the slowest requests for the matching entries. Name the file as source when several are attached.";
 
 const nullable = (schema: ControlObject): ControlObject => ({
   ...schema,
@@ -56,24 +60,92 @@ const TODO_SCHEMA: ControlObject = {
   additionalProperties: false,
 };
 
-function wrapTodo(provider: ToolProvider): ControlObject {
-  const base = { name: "todo", description: TODO_DESCRIPTION };
+const HAR_SCHEMA: ControlObject = {
+  type: "object",
+  properties: {
+    op: { type: "string", enum: [...HAR_OPERATIONS] },
+    source: nullable({
+      type: "string",
+      description: "The attached file's path; optional when only one is attached.",
+    }),
+    url: nullable({ type: "string", description: "Keep entries whose URL contains this text." }),
+    method: nullable({ type: "string", description: "Keep entries with this HTTP method." }),
+    status: nullable({
+      type: "string",
+      description: "Keep entries with this status code (404) or class (4xx).",
+    }),
+    mime: nullable({
+      type: "string",
+      description: "Keep entries whose response type contains this text.",
+    }),
+    limit: nullable({
+      type: "integer",
+      minimum: 1,
+      maximum: 200,
+      description: "list: most entries to return.",
+    }),
+    index: nullable({
+      type: "integer",
+      minimum: 0,
+      description: "entry: the entry's index from list.",
+    }),
+    part: nullable({
+      type: "string",
+      enum: ["request", "response", "both"],
+      description: "entry: which side to show (default both).",
+    }),
+    maxBytes: nullable({
+      type: "integer",
+      minimum: 1,
+      maximum: 65536,
+      description: "entry: most body bytes per side.",
+    }),
+    intent: { type: ["string", "null"], description: INTENT_DESCRIPTION },
+  },
+  required: [
+    "op",
+    "source",
+    "url",
+    "method",
+    "status",
+    "mime",
+    "limit",
+    "index",
+    "part",
+    "maxBytes",
+    "intent",
+  ],
+  additionalProperties: false,
+};
+
+function wrapNamed(
+  provider: ToolProvider,
+  name: string,
+  description: string,
+  schema: ControlObject,
+): ControlObject {
+  const base = { name, description };
   switch (provider) {
     case "responses":
-      return { type: "function", ...base, parameters: TODO_SCHEMA, strict: true };
+      return { type: "function", ...base, parameters: schema, strict: true };
     case "chat-completions":
       return {
         type: "function",
-        function: { ...base, parameters: TODO_SCHEMA, strict: true },
+        function: { ...base, parameters: schema, strict: true },
       };
     case "messages":
-      return { ...base, input_schema: TODO_SCHEMA };
+      return { ...base, input_schema: schema };
     case "generate-content":
-      return { ...base, parametersJsonSchema: TODO_SCHEMA };
+      return { ...base, parametersJsonSchema: schema };
     case "bedrock-converse":
-      return { toolSpec: { ...base, inputSchema: { json: TODO_SCHEMA } } };
+      return { toolSpec: { ...base, inputSchema: { json: schema } } };
   }
 }
+
+const sessionTools = (provider: ToolProvider): ControlObject[] => [
+  wrapNamed(provider, "todo", TODO_DESCRIPTION, TODO_SCHEMA),
+  wrapNamed(provider, "har", HAR_DESCRIPTION, HAR_SCHEMA),
+];
 
 function isObject(value: ControlValue | undefined): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -138,14 +210,14 @@ export function withSessionTools(
           ...group["functionDeclarations"].map((tool) =>
             isObject(tool) ? withIntent(provider, tool) : tool,
           ),
-          wrapTodo(provider),
+          ...sessionTools(provider),
         ],
       };
     });
   }
   return [
     ...definitions.map((tool) => (isObject(tool) ? withIntent(provider, tool) : tool)),
-    wrapTodo(provider),
+    ...sessionTools(provider),
   ];
 }
 

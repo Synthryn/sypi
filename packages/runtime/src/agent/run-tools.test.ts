@@ -162,7 +162,7 @@ it.each([
               };
   const text = JSON.stringify(withSessionTools(provider, [read]));
   expect(text).toContain('"todo"');
-  expect(text.match(/"intent":\{/gu)?.length).toBe(2);
+  expect(text.match(/"intent":\{/gu)?.length).toBe(3);
 });
 
 const identity = { runtimeId: "runtime-run-tools", historyId: "history-run-tools" };
@@ -230,7 +230,9 @@ function messages(blocks: readonly ControlObject[]): Response {
     { type: "message_stop" },
   ];
   return new Response(
-    events.map((e) => `event: ${String(e["type"])}\ndata: ${JSON.stringify(e)}\n\n`).join(""),
+    events
+      .map((e) => `event: ${(e as { type: string }).type}\ndata: ${JSON.stringify(e)}\n\n`)
+      .join(""),
     { headers: { "content-type": "text/event-stream" } },
   );
 }

@@ -14,6 +14,11 @@ import {
   type JournalEffect,
   type JournalScope,
 } from "../storage/journal.ts";
+import { runToolsFor } from "../agent/run-tools.ts";
+import { modelFileView, runEditFormat } from "./edit-formats/index.ts";
+import { executeHar, type HarCallResult } from "./har/execute.ts";
+import type { HarArguments } from "./har/tool.ts";
+import { resolveEdit } from "./edit-formats/resolve.ts";
 import {
   MAX_FILE_READ_BYTES,
   readFileRange,
@@ -160,6 +165,11 @@ export interface ManagedFileToolPort {
     readonly expectedRevision: string;
     readonly replacement: string;
   }): Promise<ManagedFileToolResult>;
+  /** Queries a HAR capture the user attached; absent where the run may not (child runs). */
+  readonly har?: (input: {
+    readonly callId: string;
+    readonly args: HarArguments;
+  }) => Promise<HarCallResult>;
   readonly write?: (input: {
     readonly callId: string;
     readonly path: string;
@@ -219,6 +229,7 @@ type ManagedFileResult =
         }
     ))
   | { readonly status: "completed"; readonly operation: "edit"; readonly revision: string }
+  | { readonly status: "rejected"; readonly reason: string }
   | {
       readonly status: "completed";
       readonly operation: "write";
@@ -2192,12 +2203,30 @@ export async function createManagedFileTools(input: {
   };
   return Object.freeze({
     ...(skillResources ? { skillResources } : {}),
-    read: (readInput: {
+    read: async (readInput: {
       readonly callId: string;
       readonly path: string;
       readonly range?: FileReadRange;
-    }) => read(readInput),
+    }) => {
+      const result = await read(readInput);
+      return result.status === "completed" && result.operation === "read"
+        ? { ...result, text: modelFileView(runEditFormat(execution.runId), result.text) }
+        : result;
+    },
     search,
+    har: async ({ callId, args }: { readonly callId: string; readonly args: HarArguments }) => {
+      const sources = runToolsFor(options.journal)?.hars;
+      return sources
+        ? executeHar({
+            journal: options.journal,
+            scope,
+            originals: options.originalStore,
+            sources,
+            callId,
+            args,
+          })
+        : ({ status: "denied", reason: "policy" } as const);
+    },
     workspaceSearch: async (
       request: WorkspaceSearchInput,
       signal?: AbortSignal,
@@ -2303,12 +2332,40 @@ export async function createManagedFileTools(input: {
       if (typeof expectedRevision !== "string" || !REVISION.test(expectedRevision)) {
         throw new TypeError("expected revision must be a SHA-256 file revision");
       }
-      const replacement = checkText(args["replacement"]);
+      const format = runEditFormat(execution.runId);
+      const payload = args["replacement"];
+      if (typeof payload !== "string") throw new TypeError("replacement must be text");
+      let pending = format === "whole" ? checkText(payload) : undefined;
       const grant = grantFor("edit", resource.path, callId);
       if (!grant) return { status: "denied", reason: "policy" } as const;
       if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
       const identity = await identifyResource(root, resource.path);
       if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
+      if (pending === undefined) {
+        let current: FileSnapshot;
+        try {
+          current = await readSnapshot(root, resource.path);
+        } catch {
+          return { status: "rejected", reason: "the file could not be read" } as const;
+        }
+        const resolved = resolveEdit({
+          format,
+          current: current.bytes,
+          currentRevision: current.revision,
+          expectedRevision,
+          payload,
+        });
+        if (resolved.status !== "resolved") return resolved;
+        try {
+          pending = checkText(resolved.text);
+        } catch {
+          return {
+            status: "rejected",
+            reason: "the edited file is too large or not valid text",
+          } as const;
+        }
+      }
+      const replacement = pending;
       const replacementDigest = digest(replacement.bytes);
       const signature = digest(
         Buffer.from(

@@ -49,6 +49,11 @@ export interface RuntimePolicy {
     readonly log: boolean;
     readonly patterns: readonly string[];
   };
+  /** The user's edit formats: by profile id and by model-id fragment; the runtime's table covers the rest. */
+  readonly editFormats: {
+    readonly profiles: Readonly<Record<string, string>>;
+    readonly models: Readonly<Record<string, string>>;
+  };
   /** Models each agent role falls back to, in order, by the runtime's references. */
   readonly childFallbacks: Readonly<
     Record<

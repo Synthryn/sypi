@@ -41,6 +41,9 @@ afterEach(async () => {
   cleanup = undefined;
 });
 
+/** Every request body the provider received, so a test can read what the model was offered. */
+const requests: string[] = [];
+
 async function start() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-policy-"));
   const workspace = join(root, "workspace");
@@ -55,7 +58,10 @@ async function start() {
       credentialReference: "fixture-credential",
       modelReference: "fixture-model",
       selection: { accountId: "fixture-account", apiKey: "synthetic-key", model: "fixture-model" },
-      fetcher: async () => finalReply(),
+      fetcher: async (_url, init) => {
+        requests.push(typeof init?.body === "string" ? init.body : "");
+        return finalReply();
+      },
     },
   });
   const client = await connectPrivateLocalService({
@@ -170,5 +176,40 @@ it("reports no paused subscriptions and refuses to resume or cancel one that is 
       error: { code: -32008 },
     });
     expect(await run.call(method, { key: 7 })).toMatchObject({ error: { code: -32602 } });
+  }
+});
+
+const editDescription = (body: string): string => {
+  const tools = (JSON.parse(body) as { tools: { name: string; description: string }[] }).tools;
+  return tools.find((tool) => tool.name === "edit")?.description ?? "";
+};
+
+it("the edit format it sets decides what the model is told the edit tool takes, per model and per profile", async () => {
+  const run = await start();
+  const ask = async (formats: ControlObject | undefined) => {
+    await run.call(
+      "client.runtime.policy.set",
+      policy(formats === undefined ? {} : { editFormats: formats }),
+    );
+    requests.length = 0;
+    await run.say();
+    return editDescription(requests[0] ?? "{}");
+  };
+  expect(await ask(undefined)).toContain("Replace an authorized text file");
+  expect(await ask({ profiles: {}, models: { fixture: "patch" } })).toContain("unified diff");
+  expect(await ask({ profiles: {}, models: { fixture: "hashline" } })).toContain("NUMBER#HASH");
+  expect(await ask({ profiles: {}, models: { fixture: "replace" } })).toContain("SEARCH");
+  expect(await ask({ profiles: {}, models: {} })).toContain("Replace an authorized text file");
+});
+
+it("refuses an edit format policy that is not a table of known formats", async () => {
+  const run = await start();
+  for (const editFormats of [{ profiles: {}, models: { x: "diff" } }, { profiles: {} }, "patch"]) {
+    expect(
+      await run.call(
+        "client.runtime.policy.set",
+        policy({ editFormats: editFormats as ControlObject }),
+      ),
+    ).toMatchObject({ error: { code: -32602 } });
   }
 });

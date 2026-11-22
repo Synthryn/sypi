@@ -7,6 +7,7 @@ import { Slot } from "../../slots/slot.tsx";
 import { selectDraft } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake, PasteOutcome } from "../images/intake.ts";
 import {
   collapsePaste,
@@ -41,12 +42,14 @@ export interface ComposerProps {
   readonly sources: ComposerSources;
   /** Where pasted image paths are attached; without it a pasted path is text. */
   readonly intake?: ImageIntake | undefined;
+  /** Where pasted `.har` paths are attached; without it a pasted path is text. */
+  readonly hars?: HarIntake | undefined;
 }
 
 const NO_MODIFIERS = (modifiers: readonly string[]): boolean => modifiers.length === 0;
 
 /** The default of the `composer` slot: a growing multi-line input with paste chips, history and slash completion. */
-export function Composer({ context, memory, sources, intake }: ComposerProps): ReactElement {
+export function Composer({ context, memory, sources, intake, hars }: ComposerProps): ReactElement {
   const { theme, config: app, actions } = useEnvironment();
   const config = app.composer;
   const { client } = context;
@@ -340,11 +343,10 @@ export function Composer({ context, memory, sources, intake }: ComposerProps): R
               value={draft}
               onChange={(value) => {
                 remembered.position = undefined;
-                const dropped = intake?.paste(
-                  sessionId,
-                  workspace,
-                  diffEdit(draft, value).inserted,
-                );
+                const inserted = diffEdit(draft, value).inserted;
+                const dropped =
+                  intake?.paste(sessionId, workspace, inserted) ??
+                  hars?.paste(sessionId, workspace, inserted);
                 setDraft(collapsePaste(draft, value, remembered.pastes, config));
                 if (dropped !== undefined) void dropped.then(attachDropped);
               }}
@@ -356,6 +358,7 @@ export function Composer({ context, memory, sources, intake }: ComposerProps): R
           </div>
         </div>
         <Slot id="composer.attachments" />
+        <Slot id="composer.attachments.har" />
         <div className={`flex flex-row items-center ${gap}`}>
           {chips.map((paste) => (
             <button

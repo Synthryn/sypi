@@ -265,6 +265,14 @@ import {
 } from "../sessions/client-submit.ts";
 import { resolveAttachments } from "../sessions/attachments.ts";
 import { displayText } from "../sessions/user-context.ts";
+import {
+  clearRunEditFormat,
+  editToolDescription,
+  type EditFormatPolicy,
+  parseEditFormatPolicy,
+  resolveEditFormat,
+  setRunEditFormat,
+} from "../tools/edit-formats/index.ts";
 import { MAX_SHELL_COMMAND, placeUserCommands, UserShellLog } from "../sessions/user-shell.ts";
 import { readableOutput, retainedCall, type RetainedCall } from "../sessions/retained-call.ts";
 import {
@@ -4337,6 +4345,7 @@ export async function startPrivateRuntimeApplication(
   });
   const providerPermits = new ProviderPermits(2);
   let childFallbacks: HostChildWork["fallbacks"];
+  let editFormats: EditFormatPolicy | undefined;
   const childWork = new RuntimeChildWork({
     fallbacks: () => childFallbacks,
     runtime,
@@ -4830,7 +4839,21 @@ export async function startPrivateRuntimeApplication(
       }
       return appendEvent(current, event, sendFrame);
     });
-    const turnPeer = createRuntimeClientPeer({ ...peerOptions, ...selection });
+    const editFormat = resolveEditFormat({
+      model: selection.selection.model,
+      profileId: admitted.execution.profileId,
+      policy: editFormats,
+    });
+    setRunEditFormat(admitted.execution.runId, editFormat);
+    const editDescription = editToolDescription(editFormat);
+    const turnPeer = createRuntimeClientPeer({
+      ...peerOptions,
+      ...selection,
+      toolDescriptions: Object.freeze({
+        ...selectedProvider.toolDescriptions,
+        ...(editDescription === undefined ? {} : { edit: editDescription }),
+      }),
+    });
     const root = admitted.admission.receipt.queue?.enqueue.child === undefined;
     try {
       if (root) {
@@ -4967,6 +4990,7 @@ export async function startPrivateRuntimeApplication(
     } finally {
       releaseActivity?.();
       turnPeer.dispose();
+      clearRunEditFormat(admitted.execution.runId);
       if (root) {
         childWork.stop(actualExecution.runId);
         try {
@@ -6476,7 +6500,7 @@ export async function startPrivateRuntimeApplication(
           const params = objectParamsWithOptional(
             call.params,
             ["resumeJitterSeconds", "redaction"],
-            ["childFallbacks", "unstatedBackoffSeconds"],
+            ["childFallbacks", "unstatedBackoffSeconds", "editFormats"],
           );
           const backoff = params?.["unstatedBackoffSeconds"];
           const rules = params?.["redaction"];
@@ -6486,6 +6510,12 @@ export async function startPrivateRuntimeApplication(
             fallbacks = resolveFallbacks(params?.["childFallbacks"]);
           } catch {
             return rpcError(call, -32602, "invalid child fallbacks");
+          }
+          let formats: EditFormatPolicy | undefined;
+          try {
+            formats = parseEditFormatPolicy(params?.["editFormats"]);
+          } catch {
+            return rpcError(call, -32602, "invalid edit formats");
           }
           if (
             !isRecord(rules) ||
@@ -6508,6 +6538,7 @@ export async function startPrivateRuntimeApplication(
           }
           accounts.pause.setJitter(seconds * 1000);
           childFallbacks = fallbacks;
+          editFormats = formats;
           redactor.configure({
             surfaces: { transcript: rules["transcript"], log: rules["log"] },
             patterns: rules["patterns"] as string[],
@@ -9577,7 +9608,16 @@ export async function startPrivateRuntimeApplication(
                   ? { captured: delegation.captured }
                   : {
                       resolveContext: async (attachments) => {
-                        const files = await resolveAttachments(workspaceDirectory, attachments);
+                        const files = await resolveAttachments(
+                          workspaceDirectory,
+                          attachments,
+                          (path, text) =>
+                            runToolsFor(journal)?.hars.attach(
+                              current.identity.sessionId,
+                              path,
+                              text,
+                            ) ?? "HAR queries are unavailable",
+                        );
                         if (!files.ok) return files;
                         const shell = userShell.pendingContext(current.identity.sessionId);
                         return {

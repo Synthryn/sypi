@@ -9,6 +9,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { pictureOf } from "../images/results.tsx";
 import { useCopy } from "./copy.ts";
 import { DiffBody } from "./diff-body.tsx";
+import { harLines } from "./har-model.ts";
 import { LargeDiff } from "./large-diff.tsx";
 import { hasWebResult, WebBody } from "./web-body.tsx";
 import {
@@ -197,6 +198,10 @@ export function Body(props: BodyProps): ReactElement | null {
           {rows(linesOf(result.text), code(result.json ? "json" : "", 0))}
         </div>
       );
+    }
+    case "har": {
+      const lines = harLines(output, config.har);
+      return rows(lines ?? linesOf(output), plain);
     }
     case "web":
     case "skill":

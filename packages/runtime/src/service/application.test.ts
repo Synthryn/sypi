@@ -2076,6 +2076,7 @@ function assertRequests(format: Format, requests: readonly CapturedRequest[]): v
         name: "todo",
         description: expect.stringContaining("phased todo list"),
       },
+      { name: "har", description: expect.stringContaining("HAR capture") },
     ]),
   );
 }

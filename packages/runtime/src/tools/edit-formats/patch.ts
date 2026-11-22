@@ -1,0 +1,111 @@
+import { type EditOutcome, joinLines, payloadLines, refuse, splitLines } from "./lines.ts";
+
+interface Hunk {
+  readonly start: number;
+  readonly before: string[];
+  readonly after: string[];
+}
+
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/u;
+
+function parseHunks(payload: string): Hunk[] | string {
+  const hunks: Hunk[] = [];
+  let open: { start: number; before: string[]; after: string[] } | undefined;
+  for (const raw of payloadLines(payload)) {
+    const header = HUNK_HEADER.exec(raw);
+    if (header) {
+      open = { start: Number(header[1]), before: [], after: [] };
+      hunks.push(open);
+      continue;
+    }
+    if (!open) {
+      // File headers before the first hunk are tolerated; anything else is not a diff.
+      if (
+        raw === "" ||
+        raw.startsWith("--- ") ||
+        raw.startsWith("+++ ") ||
+        raw.startsWith("diff ") ||
+        raw.startsWith("index ")
+      )
+        continue;
+      return `expected a hunk header like "@@ -1,3 +1,4 @@", got: ${raw.slice(0, 60)}`;
+    }
+    if (raw.startsWith("\\")) continue;
+    const mark = raw[0];
+    const line = raw.slice(1);
+    if (mark === "+") open.after.push(line);
+    else if (mark === "-") open.before.push(line);
+    else if (mark === " ") {
+      open.before.push(line);
+      open.after.push(line);
+    } else if (raw === "") {
+      // A blank context line whose leading space was trimmed in transit.
+      open.before.push("");
+      open.after.push("");
+    } else return `hunk line must start with ' ', '+' or '-': ${raw.slice(0, 60)}`;
+  }
+  // A trailing newline in the payload leaves one phantom blank context line on the last hunk.
+  const last = hunks.at(-1);
+  if (last && payload.endsWith("\n") && last.before.at(-1) === "" && last.after.at(-1) === "") {
+    last.before.pop();
+    last.after.pop();
+  }
+  return hunks.length === 0 ? "no hunks found" : hunks;
+}
+
+const matchesAt = (lines: readonly string[], at: number, block: readonly string[]): boolean =>
+  at >= 0 &&
+  at + block.length <= lines.length &&
+  block.every((line, i) => lines[at + i]?.trimEnd() === line.trimEnd());
+
+/** Applies a unified diff; each hunk's old side must be found exactly, or the whole patch is refused. */
+export function applyPatch(text: string, payload: string): EditOutcome {
+  const source = splitLines(text);
+  const hunks = parseHunks(payload);
+  if (typeof hunks === "string") return refuse(hunks);
+  const placed: { at: number; hunk: Hunk }[] = [];
+  for (const [index, hunk] of hunks.entries()) {
+    const label = `hunk ${index + 1}`;
+    if (hunk.before.length === 0) {
+      // Pure insertion: the header's old start is the line it goes after.
+      if (hunk.start > source.lines.length)
+        return refuse(`${label} inserts past the end of the file`);
+      placed.push({ at: hunk.start, hunk });
+      continue;
+    }
+    const found: number[] = [];
+    for (let at = 0; at + hunk.before.length <= source.lines.length; at++) {
+      if (matchesAt(source.lines, at, hunk.before)) found.push(at);
+    }
+    const declared = hunk.start - 1;
+    const exact = found.includes(declared) ? declared : undefined;
+    if (found.length === 0)
+      return refuse(
+        `${label} does not apply: its context and removed lines are not in the file (it changed, or the diff is wrong)`,
+      );
+    if (exact === undefined && found.length > 1) {
+      return refuse(
+        `${label} is ambiguous: it matches ${found.length} places; add more context lines`,
+      );
+    }
+    placed.push({ at: exact ?? (found[0] as number), hunk });
+  }
+  const ordered = placed.toSorted((a, b) => a.at - b.at);
+  for (let i = 1; i < ordered.length; i++) {
+    const before = ordered[i - 1];
+    const here = ordered[i];
+    if (before && here && here.at < before.at + before.hunk.before.length) {
+      return refuse("hunks overlap; merge them into one");
+    }
+  }
+  const lines = [...source.lines];
+  for (const { at, hunk } of ordered.toReversed())
+    lines.splice(at, hunk.before.length, ...hunk.after);
+  return {
+    ok: true,
+    text: joinLines(
+      { ...source, finalNewline: source.finalNewline || source.lines.length === 0 },
+      lines,
+    ),
+  };
+}

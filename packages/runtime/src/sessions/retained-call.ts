@@ -2,6 +2,7 @@ import { relative } from "node:path";
 import { isExpiredOriginal } from "../artifacts/originals.ts";
 import { isRecord } from "../migration/history/model.ts";
 import { retainedFileEditOriginal, retainedFileReadOriginal } from "../tools/managed-files.ts";
+import { matchesJournalOperation } from "../storage/journal.ts";
 import type { RuntimeCommandExecutionOwner } from "./command-execution.ts";
 
 /**
@@ -13,7 +14,7 @@ export function readableOutput(text: string): string {
 }
 /** What a saved tool call shows a client: its arguments and, for a command, how it ended. */
 export interface RetainedCall {
-  readonly tool: "command" | "edit" | "read";
+  readonly tool: "command" | "edit" | "read" | "har";
   readonly input: Readonly<Record<string, unknown>>;
   readonly exitCode?: number;
   /** A command's captured output, when the original has not expired. */
@@ -51,6 +52,18 @@ export function retainedCall(
       ...(exitCode === undefined ? {} : { exitCode }),
       ...(live ? { output: readableOutput(`${text("stdout")}${text("stderr")}`) } : {}),
     };
+  }
+
+  const operation =
+    isRecord(value) && isRecord(value["operation"]) ? value["operation"] : undefined;
+  if (
+    live &&
+    operation?.["kind"] === "har" &&
+    result["operation"] === "har" &&
+    matchesJournalOperation(effect, operation)
+  ) {
+    const { kind: _kind, ...input } = operation;
+    return { tool: "har", input, output: JSON.stringify(result["value"]) };
   }
 
   const edit = retainedFileEditOriginal(original);

@@ -18,6 +18,7 @@ import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
 import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import { createHarIntake, harFeature } from "../har/index.tsx";
 import { createImageIntake, imagesFeature, localImageSource } from "../images/index.tsx";
 import type { ImageSource } from "../images/intake.ts";
 import {
@@ -65,6 +66,8 @@ interface MountOptions {
     readonly source?: ImageSource;
     readonly remoteHost?: () => string | undefined;
   };
+  /** Pasted `.har` paths attach through a HAR intake; also draws the chips. */
+  readonly hars?: boolean;
   readonly graphics?: boolean;
   readonly workspace?: string;
 }
@@ -108,10 +111,11 @@ export async function mount(
             ? {}
             : { remoteHost: options.images.remoteHost }),
         });
+  const hars = options.hars === true ? createHarIntake({ config: configStore }) : undefined;
   const feature =
-    options.sources === undefined && intake === undefined
+    options.sources === undefined && intake === undefined && hars === undefined
       ? composerFeature
-      : createComposerFeature(options.sources ?? localSources(), intake);
+      : createComposerFeature(options.sources ?? localSources(), intake, hars);
   const context = {
     slots,
     client,
@@ -127,6 +131,7 @@ export async function mount(
   };
   feature.install(context);
   if (intake !== undefined) imagesFeature(intake).install(context);
+  if (hars !== undefined) harFeature(hars).install(context);
   const view = await render(
     <Root
       configStore={configStore}
@@ -137,7 +142,7 @@ export async function mount(
     { columns: 50, rows: 34, tailwind: { theme: tailwindThemeCss(theme) } },
   );
   const settle = () => view.user.advanceTime(0);
-  return { view, client, actions, configStore, sent, stops, settle, intake };
+  return { view, client, actions, configStore, sent, stops, settle, intake, hars };
 }
 
 export type Mounted = Awaited<ReturnType<typeof mount>>;

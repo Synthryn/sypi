@@ -1,0 +1,45 @@
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { editsModelFormats, editsProfileFormats } from "../config/domains/edits.ts";
+import { SETTINGS } from "../config/definitions.ts";
+import { configFrom } from "../config/schema.ts";
+import { Settings } from "../config/settings.ts";
+import { runtimePolicy } from "./policy.ts";
+
+let root = "";
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function open(globalToml = "") {
+  root = mkdtempSync(join(tmpdir(), "sypi-policy-"));
+  const home = join(root, "home");
+  const workspace = join(root, "work");
+  mkdirSync(join(home, "config"), { recursive: true });
+  mkdirSync(workspace);
+  if (globalToml !== "") writeFileSync(join(home, "config", "a.toml"), globalToml);
+  const settings = new Settings({ registry: SETTINGS, home, workspace, profile: "work" });
+  return { settings, policy: () => runtimePolicy(configFrom(settings, home)) };
+}
+
+it("starts with no edit format of its own, leaving the runtime's table to choose", () => {
+  expect(open().policy().editFormats).toEqual({ profiles: {}, models: {} });
+});
+
+it("sends the per-model and per-profile edit formats from the user's files", () => {
+  const { policy } = open(
+    '[edits.modelFormats]\ngpt = "patch"\nclaude = "hashline"\n[edits.profileFormats]\nwork = "replace"\n',
+  );
+  expect(policy().editFormats).toEqual({
+    profiles: { work: "replace" },
+    models: { gpt: "patch", claude: "hashline" },
+  });
+});
+
+it("a changed setting changes the policy, and an unknown format is refused", () => {
+  const { settings, policy } = open();
+  expect(settings.set(editsModelFormats, { kimi: "whole" })).toEqual({ ok: true });
+  expect(policy().editFormats.models).toEqual({ kimi: "whole" });
+  expect(settings.set(editsProfileFormats, { work: "diff" as never })).toMatchObject({ ok: false });
+  expect(policy().editFormats.profiles).toEqual({});
+});

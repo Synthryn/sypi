@@ -23,6 +23,11 @@ export function fileBlock(input: {
   return `<attachment path="${quote(input.path)}"${lines}${cut}>\n${escape(input.content)}\n</attachment>`;
 }
 
+/** A HAR capture is attached as a queryable source: only its size is shown, the `har` tool reads it. */
+export function harBlock(input: { readonly path: string; readonly entries: number }): string {
+  return `<attachment path="${quote(input.path)}" kind="har" entries="${input.entries}">\nHAR capture with ${input.entries} entries. Query it with the har tool (source "${escape(input.path)}"); it is not included as text.\n</attachment>`;
+}
+
 export function shellBlock(input: {
   readonly command: string;
   readonly exitCode: number | null;

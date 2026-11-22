@@ -443,6 +443,7 @@ it("admitted Messages writes use scoped create approval", async () => {
       "write",
       "workspace_search",
       "todo",
+      "har",
     ]);
     const continuation = requestBodies[1]?.["messages"] as readonly ControlValue[] | undefined;
     const results = record(continuation?.[2])["content"] as readonly ControlValue[] | undefined;
@@ -1045,9 +1046,10 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       "edit",
       "workspace_search",
       "todo",
+      "har",
       "selected_echo",
     ]);
-    expect(firstTools?.[4]).toEqual({
+    expect(firstTools?.[5]).toEqual({
       name: "selected_echo",
       description: "Echo approved input",
       input_schema: entry.descriptor["inputSchema"],
@@ -1131,7 +1133,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       });
       expect(
         (bodies[0]?.["tools"] as readonly ControlObject[] | undefined)?.map((tool) => tool["name"]),
-      ).toEqual(["read", "edit", "workspace_search", "todo"]);
+      ).toEqual(["read", "edit", "workspace_search", "todo", "har"]);
       expect(outcome).toMatchObject({ status: "invalid-tool-batch", reason: "unsupported-tool" });
       expect(calls).toHaveLength(callsBefore);
     }
@@ -1267,14 +1269,14 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
         (bodies[0]?.["tools"] as readonly ControlObject[] | undefined)?.map((tool) => tool["name"]),
       ).toEqual(
         change === "before-request"
-          ? ["read", "edit", "workspace_search", "todo"]
-          : ["read", "edit", "workspace_search", "todo", "selected_echo"],
+          ? ["read", "edit", "workspace_search", "todo", "har"]
+          : ["read", "edit", "workspace_search", "todo", "har", "selected_echo"],
       );
       expect(
         (bodies.at(-1)?.["tools"] as readonly ControlObject[] | undefined)?.map(
           (tool) => tool["name"],
         ),
-      ).toEqual(["read", "edit", "workspace_search", "todo"]);
+      ).toEqual(["read", "edit", "workspace_search", "todo", "har"]);
       expect(calls).toHaveLength(callsBefore);
       expect(replacementObservations).toEqual(change === "replacement" ? [true] : []);
       expect(outcome.toolResults).toMatchObject(
@@ -1361,7 +1363,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
         ),
       ).toEqual(
         change === "intent-control"
-          ? [["read", "edit", "workspace_search", "todo", "selected_echo"]]
+          ? [["read", "edit", "workspace_search", "todo", "har", "selected_echo"]]
           : [],
       );
       expect(recordedIntents).toMatchObject([
@@ -1372,6 +1374,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
               { name: "edit" },
               { name: "workspace_search" },
               { name: "todo" },
+              { name: "har" },
               { name: "selected_echo" },
             ],
           },
