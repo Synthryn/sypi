@@ -384,7 +384,13 @@ function actionForCall(call: CommandToolCall, workspaceRoot: string): CommandAct
       executable,
       argv: Object.freeze([...call.argv]),
       cwd,
-      environment: Object.freeze(Object.assign(Object.create(null), call.environment)),
+      environment: Object.freeze(
+        Object.assign(
+          Object.create(null),
+          call.environment,
+          Object.fromEntries(Object.keys(call.secretEnvironment ?? {}).map((n) => [n, "[stored]"])),
+        ),
+      ),
     });
   } catch {
     return undefined;
@@ -941,6 +947,7 @@ export class RuntimeCommandExecutionOwner {
     const consent = input.grants;
     const authority = admitted.grantAuthority;
     const claims = new Map<string, { claim?: GrantClaim; readonly remembered: boolean }>();
+    const secrets = new Map<string, Readonly<Record<string, string>>>();
     const authorize = (call: {
       readonly callId: string;
       readonly execution: AdmittedSubmission["execution"];
@@ -1245,7 +1252,10 @@ export class RuntimeCommandExecutionOwner {
           executable: atSpawn.authorization.action.executable,
           argv: atSpawn.authorization.action.argv,
           cwd: atSpawn.authorization.action.cwd,
-          env: atSpawn.authorization.action.environment,
+          env: {
+            ...atSpawn.authorization.action.environment,
+            ...secrets.get(inputCommand.callId),
+          },
           signal,
           deadlineMs: this.#limits.deadlineMs,
           maxStdoutBytes: this.#limits.maxStdoutBytes,
@@ -1514,12 +1524,18 @@ export class RuntimeCommandExecutionOwner {
           ...(reviewBackends === undefined ? {} : { reviewBackends }),
           executeAuthorized: executeEffect,
         });
-        const result = await boundary.execute({
-          callId: call.callId,
-          execution,
-          action,
-          ...(signal === undefined ? {} : { signal }),
-        });
+        if (call.secretEnvironment !== undefined) secrets.set(call.callId, call.secretEnvironment);
+        let result;
+        try {
+          result = await boundary.execute({
+            callId: call.callId,
+            execution,
+            action,
+            ...(signal === undefined ? {} : { signal }),
+          });
+        } finally {
+          secrets.delete(call.callId);
+        }
         if (result.status === "executed") return result.result.value;
         if (result.status === "cancelled") {
           return { status: "reconcile", operation: "command", reason: "outcome-unknown" };

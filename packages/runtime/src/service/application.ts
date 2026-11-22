@@ -3954,7 +3954,7 @@ export async function startPrivateRuntimeApplication(
               callId: scope.submissionId,
               executable: server.transport.command,
               argv: server.transport.argv,
-              environment: mcpCredentials.readEnv(profileId, server),
+              secretEnvironment: mcpCredentials.readEnv(profileId, server),
               cwd: ".",
               why: message.text,
             },

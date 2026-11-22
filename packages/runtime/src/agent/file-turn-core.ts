@@ -209,6 +209,12 @@ export interface CommandToolCall {
   readonly cwd: string;
   /** Trusted launchers only (MCP stdio servers); model tool calls never carry one. */
   readonly environment?: Readonly<Record<string, string>>;
+  /**
+   * Stored secret values for trusted launchers. Reviews, approvals, the journal and events only
+   * ever see `NAME = [stored]`; the values reach the spawn alone and are bound by name, so
+   * rotating a stored value does not need a fresh approval.
+   */
+  readonly secretEnvironment?: Readonly<Record<string, string>>;
   readonly why: string;
 }
 
