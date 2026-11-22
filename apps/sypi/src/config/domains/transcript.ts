@@ -1,0 +1,97 @@
+import { boolSetting, choiceSetting, intSetting, textSetting } from "../registry.ts";
+
+const ui = (label: string) => ({ tab: "Appearance", group: "Transcript", label });
+
+export const transcriptStyle = choiceSetting({
+  id: "transcript.style",
+  default: "chat",
+  options: ["chat", "flat", "compact"] as const,
+  description:
+    "How messages are drawn: chat bubbles, flat full-width blocks, or compact single-gap lines.",
+  ui: ui("Message style"),
+});
+
+export const transcriptBubbleWidth = choiceSetting({
+  id: "transcript.bubbleWidth",
+  default: "4/5",
+  options: ["1/2", "2/3", "3/4", "4/5", "full"] as const,
+  description: "Widest a chat bubble grows, as a share of the transcript width.",
+  ui: ui("Bubble width"),
+});
+
+export const transcriptSpacing = intSetting({
+  id: "transcript.spacing",
+  default: 1,
+  min: 0,
+  max: 3,
+  description: "Empty rows between messages.",
+  ui: ui("Message spacing"),
+});
+
+export const transcriptRoleLabels = boolSetting({
+  id: "transcript.roleLabels",
+  default: true,
+  description: "Show the role marker and name above each message.",
+  ui: ui("Role labels"),
+});
+
+export const transcriptUserLabel = textSetting({
+  id: "transcript.userLabel",
+  default: "You",
+  empty: true,
+  description: "Name shown above your messages.",
+  ui: ui("User label"),
+});
+
+export const transcriptAssistantLabel = textSetting({
+  id: "transcript.assistantLabel",
+  default: "SyPi",
+  empty: true,
+  description: "Name shown above the assistant's messages.",
+  ui: ui("Assistant label"),
+});
+
+export const transcriptThinkingCollapsed = boolSetting({
+  id: "transcript.thinkingCollapsed",
+  default: true,
+  description: "Thinking blocks start collapsed to one summary line.",
+  ui: ui("Collapse thinking"),
+});
+
+export const transcriptThinkingLabel = textSetting({
+  id: "transcript.thinkingLabel",
+  default: "Thinking",
+  empty: true,
+  description: "Title of a thinking block.",
+  ui: ui("Thinking label"),
+});
+
+export const transcriptThinkingOpenGlyph = textSetting({
+  id: "transcript.thinkingOpenGlyph",
+  default: "\u25be",
+  empty: true,
+  description: "Marker of an expanded thinking block.",
+  ui: ui("Thinking open marker"),
+});
+
+export const transcriptThinkingClosedGlyph = textSetting({
+  id: "transcript.thinkingClosedGlyph",
+  default: "\u25b8",
+  empty: true,
+  description: "Marker of a collapsed thinking block.",
+  ui: ui("Thinking closed marker"),
+});
+
+export const transcriptJumpLabel = textSetting({
+  id: "transcript.jumpLabel",
+  default: "Jump to live",
+  description: "Text of the button that returns to the live end of the transcript.",
+  ui: ui("Jump to live label"),
+});
+
+export const transcriptCodeLineNumbers = boolSetting({
+  id: "transcript.codeLineNumbers",
+  default: false,
+  description: "Number the lines of fenced code in messages.",
+  ui: ui("Code line numbers"),
+});

@@ -21,6 +21,20 @@ import {
   rightSidebarWidth,
 } from "./domains/layout.ts";
 import { themeDirectory, themeId, themeOverrides } from "./domains/theme.ts";
+import {
+  transcriptAssistantLabel,
+  transcriptBubbleWidth,
+  transcriptCodeLineNumbers,
+  transcriptJumpLabel,
+  transcriptRoleLabels,
+  transcriptSpacing,
+  transcriptStyle,
+  transcriptThinkingClosedGlyph,
+  transcriptThinkingCollapsed,
+  transcriptThinkingLabel,
+  transcriptThinkingOpenGlyph,
+  transcriptUserLabel,
+} from "./domains/transcript.ts";
 import { createRegistry } from "./registry.ts";
 
 export { composer };
@@ -46,6 +60,18 @@ export {
   themeDirectory,
   themeId,
   themeOverrides,
+  transcriptAssistantLabel,
+  transcriptBubbleWidth,
+  transcriptCodeLineNumbers,
+  transcriptJumpLabel,
+  transcriptRoleLabels,
+  transcriptSpacing,
+  transcriptStyle,
+  transcriptThinkingClosedGlyph,
+  transcriptThinkingCollapsed,
+  transcriptThinkingLabel,
+  transcriptThinkingOpenGlyph,
+  transcriptUserLabel,
 };
 
 /** Every setting the client knows. A domain adds its definitions here. */
@@ -75,4 +101,16 @@ export const SETTINGS = createRegistry([
   ...INTENT_SETTINGS,
   ...TODOS_SETTINGS,
   ...Object.values(composer),
+  transcriptAssistantLabel,
+  transcriptBubbleWidth,
+  transcriptCodeLineNumbers,
+  transcriptJumpLabel,
+  transcriptRoleLabels,
+  transcriptSpacing,
+  transcriptStyle,
+  transcriptThinkingClosedGlyph,
+  transcriptThinkingCollapsed,
+  transcriptThinkingLabel,
+  transcriptThinkingOpenGlyph,
+  transcriptUserLabel,
 ]);

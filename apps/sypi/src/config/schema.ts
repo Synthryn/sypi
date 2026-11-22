@@ -22,6 +22,18 @@ import {
   themeDirectory,
   themeId,
   themeOverrides,
+  transcriptAssistantLabel,
+  transcriptBubbleWidth,
+  transcriptCodeLineNumbers,
+  transcriptJumpLabel,
+  transcriptRoleLabels,
+  transcriptSpacing,
+  transcriptStyle,
+  transcriptThinkingClosedGlyph,
+  transcriptThinkingCollapsed,
+  transcriptThinkingLabel,
+  transcriptThinkingOpenGlyph,
+  transcriptUserLabel,
   SETTINGS,
 } from "./definitions.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
@@ -91,6 +103,22 @@ export interface SypiConfig {
     readonly sendLabel: string;
     readonly stopLabel: string;
   };
+  readonly transcript: {
+    readonly style: "chat" | "flat" | "compact";
+    /** Widest chat bubble as a share of the transcript width. */
+    readonly bubbleWidth: "1/2" | "2/3" | "3/4" | "4/5" | "full";
+    /** Empty rows between messages. */
+    readonly spacing: number;
+    readonly roleLabels: boolean;
+    readonly userLabel: string;
+    readonly assistantLabel: string;
+    readonly thinkingCollapsed: boolean;
+    readonly thinkingLabel: string;
+    readonly thinkingOpenGlyph: string;
+    readonly thinkingClosedGlyph: string;
+    readonly jumpLabel: string;
+    readonly codeLineNumbers: boolean;
+  };
 }
 
 /** The views' configuration, read from the applied settings; `home` places the default theme folder. */
@@ -141,6 +169,20 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       completionMatch: get(composer.composerCompletionMatch),
       sendLabel: get(composer.composerSendLabel),
       stopLabel: get(composer.composerStopLabel),
+    },
+    transcript: {
+      style: get(transcriptStyle),
+      bubbleWidth: get(transcriptBubbleWidth),
+      spacing: get(transcriptSpacing),
+      roleLabels: get(transcriptRoleLabels),
+      userLabel: get(transcriptUserLabel),
+      assistantLabel: get(transcriptAssistantLabel),
+      thinkingCollapsed: get(transcriptThinkingCollapsed),
+      thinkingLabel: get(transcriptThinkingLabel),
+      thinkingOpenGlyph: get(transcriptThinkingOpenGlyph),
+      thinkingClosedGlyph: get(transcriptThinkingClosedGlyph),
+      jumpLabel: get(transcriptJumpLabel),
+      codeLineNumbers: get(transcriptCodeLineNumbers),
     },
   };
 }

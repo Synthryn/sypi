@@ -153,6 +153,9 @@ async function main(): Promise<void> {
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     const actions = createActionRegistry();
+    // Defaults first: features then give declared actions their handlers with `provide`.
+    let exitApp: (() => void) | undefined;
+    registerDefaultActions(actions, { store, catalog, exit: () => exitApp?.() });
     const slots = createSlotRegistry();
     const client = createClientStore();
     const uninstall = installFeatures({ slots, client, app: store, config: configStore, actions });
@@ -173,7 +176,7 @@ async function main(): Promise<void> {
         tailwind: { theme: tailwindThemeCss(applyOverrides(active, config.theme.overrides)) },
       },
     );
-    registerDefaultActions(actions, { store, catalog, exit: () => handle.exit() });
+    exitApp = () => handle.exit();
     await handle.waitUntilExit();
     uninstall();
     client.dispose();

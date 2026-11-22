@@ -1,0 +1,257 @@
+import { memo, type ReactElement, type ReactNode } from "react";
+import { Markdown } from "sytui";
+import { Slot } from "../../slots/slot.tsx";
+import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import {
+  selectBlock,
+  selectMessage,
+  selectSessionUi,
+  selectToolCall,
+} from "../../state/selectors.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+
+/** What the message slots receive: the entity to draw. */
+export interface MessageProps {
+  readonly messageId: string;
+}
+export interface ThinkingProps {
+  readonly blockId: string;
+}
+
+const BUBBLE_WIDTH = {
+  "1/2": "max-w-1/2",
+  "2/3": "max-w-2/3",
+  "3/4": "max-w-3/4",
+  "4/5": "max-w-4/5",
+  full: "max-w-full",
+} as const;
+
+/** Rows of padding under a message, by the `spacing` setting. */
+export const SPACING_CLASS = ["pb-0", "pb-1", "pb-2", "pb-3"] as const;
+
+interface MessageItemProps {
+  readonly client: ClientStore;
+  readonly messageId: string;
+}
+
+/** The text of every block of a message, one per line. */
+const joinBlocks = (state: ClientState, messageId: string): string =>
+  (selectMessage(state, messageId)?.blockIds ?? [])
+    .map((id) => selectBlock(state, id)?.text ?? "")
+    .join("\n");
+
+/** True while this message is the newest of its session and a run of that session is still going. */
+function isStreaming(state: ClientState, messageId: string): boolean {
+  const message = selectMessage(state, messageId);
+  const session = message === undefined ? undefined : state.entities.sessions[message.sessionId];
+  if (session === undefined || session.messageIds.at(-1) !== messageId) return false;
+  const run = state.entities.runs[session.runIds.at(-1) ?? ""];
+  return run?.status === "running";
+}
+
+/** The role marker and name; the bubble, flat block or compact line around the content is the style. */
+function Frame({
+  role,
+  children,
+}: {
+  role: "user" | "assistant";
+  children: ReactNode;
+}): ReactElement {
+  const { theme, config } = useEnvironment();
+  const t = config.transcript;
+  const { padCard, gap } = theme.spacing[config.density];
+  const marker = (
+    <span className={role === "user" ? "text-ink" : "text-accent"}>{theme.icons[role]}</span>
+  );
+  const name = role === "user" ? t.userLabel : t.assistantLabel;
+  const heading = t.roleLabels && (
+    <div className={`flex flex-row ${gap}`}>
+      {marker}
+      <span className={`${theme.typography.chrome} ${theme.typography.strong} text-muted`}>
+        {name}
+      </span>
+    </div>
+  );
+  if (t.style === "compact") {
+    return (
+      <div className={`flex flex-row ${gap}`}>
+        {t.roleLabels && <span className="shrink-0">{marker}</span>}
+        <div className="flex flex-1 flex-col min-w-0">{children}</div>
+      </div>
+    );
+  }
+  if (t.style === "flat") {
+    return (
+      <div className="flex flex-col w-full">
+        {heading}
+        {children}
+      </div>
+    );
+  }
+  const bubble = `flex flex-col ${BUBBLE_WIDTH[t.bubbleWidth]} ${theme.radius.card} ${padCard} ${
+    role === "user" ? "bg-raised" : "bg-surface"
+  }`;
+  return (
+    <div className={`flex flex-row ${role === "user" ? "justify-end" : "justify-start"}`}>
+      <div className={bubble}>
+        {heading}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function TextBlock({
+  client,
+  blockId,
+  streaming,
+}: {
+  client: ClientStore;
+  blockId: string;
+  streaming: boolean;
+}): ReactElement | null {
+  const { config } = useEnvironment();
+  const block = useStore(client, (s) => selectBlock(s, blockId));
+  if (block === undefined) return null;
+  return (
+    <Markdown
+      source={block.text}
+      streaming={streaming}
+      codeBlock={{ lineNumbers: config.transcript.codeLineNumbers }}
+    />
+  );
+}
+
+/** `tool.card.<kind>`: the kind is the tool name restricted to what a slot id allows. */
+function toolSlot(name: string): string {
+  const kind = name
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/gu, "-")
+    .replace(/^[^a-z]+/u, "");
+  return `tool.card.${kind === "" ? "tool" : kind}`;
+}
+
+function ToolCall({ client, id }: { client: ClientStore; id: string }): ReactElement | null {
+  const call = useStore(client, (s) => selectToolCall(s, id));
+  return call === undefined ? null : <Slot id={toolSlot(call.name)} props={{ toolCallId: id }} />;
+}
+
+/** The blocks of a message in order, then its tool calls. Thinking blocks go through their own slot. */
+function Body({ client, messageId }: { client: ClientStore; messageId: string }): ReactElement {
+  const message = useStore(client, (s) => selectMessage(s, messageId));
+  const streaming = useStore(client, (s) => isStreaming(s, messageId));
+  return (
+    <>
+      {message?.blockIds.map((blockId) => (
+        <Block key={blockId} client={client} blockId={blockId} streaming={streaming} />
+      ))}
+      {message?.toolCallIds.map((id) => (
+        <ToolCall key={id} client={client} id={id} />
+      ))}
+    </>
+  );
+}
+
+function Block({
+  client,
+  blockId,
+  streaming,
+}: {
+  client: ClientStore;
+  blockId: string;
+  streaming: boolean;
+}): ReactElement | null {
+  const kind = useStore(client, (s) => selectBlock(s, blockId)?.kind);
+  if (kind === "thinking") return <Slot id="message.thinking" props={{ blockId }} />;
+  return kind === undefined ? null : (
+    <TextBlock client={client} blockId={blockId} streaming={streaming} />
+  );
+}
+
+export function userMessage(client: ClientStore): (props: MessageProps) => ReactElement {
+  return function UserMessage({ messageId }) {
+    const message = useStore(client, (s) => selectMessage(s, messageId));
+    const text = useStore(client, (s) => joinBlocks(s, messageId));
+    return message === undefined ? (
+      <></>
+    ) : (
+      <Frame role="user">
+        <p className="break-words text-ink">{text}</p>
+      </Frame>
+    );
+  };
+}
+
+export function assistantMessage(client: ClientStore): (props: MessageProps) => ReactElement {
+  return function AssistantMessage({ messageId }) {
+    return (
+      <Frame role="assistant">
+        <Body client={client} messageId={messageId} />
+      </Frame>
+    );
+  };
+}
+
+/** First non-empty line of a thinking block: the collapsed summary. */
+const summaryOf = (text: string): string =>
+  text
+    .split("\n")
+    .find((line) => line.trim() !== "")
+    ?.trim() ?? "";
+
+export function thinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactElement {
+  return function ThinkingBlock({ blockId }) {
+    const { theme, config } = useEnvironment();
+    const t = config.transcript;
+    const block = useStore(client, (s) => selectBlock(s, blockId));
+    const sessionId = useStore(client, (s) => selectMessage(s, block?.messageId ?? "")?.sessionId);
+    const toggled = useStore(
+      client,
+      (s) => sessionId !== undefined && blockId in selectSessionUi(s, sessionId).expanded,
+    );
+    if (block === undefined || sessionId === undefined) return <></>;
+    const open = t.thinkingCollapsed === toggled;
+    return (
+      <div className="flex flex-col">
+        <button
+          className={`flex flex-row gap-1 ${theme.typography.chrome} text-muted`}
+          onClick={() => client.toggleExpanded(sessionId, blockId)}
+        >
+          <span>{open ? t.thinkingOpenGlyph : t.thinkingClosedGlyph}</span>
+          <span className="italic">{t.thinkingLabel}</span>
+          {!open && <span className="truncate">{summaryOf(block.text)}</span>}
+        </button>
+        {open && (
+          <div className="text-muted">
+            <Markdown source={block.text} streaming={false} />
+          </div>
+        )}
+      </div>
+    );
+  };
+}
+
+function SystemText({ client, messageId }: MessageItemProps): ReactElement {
+  const text = useStore(client, (s) => joinBlocks(s, messageId));
+  return <span className="text-muted">{text}</span>;
+}
+
+export const MessageItem = memo(function MessageItem({
+  client,
+  messageId,
+}: MessageItemProps): ReactElement {
+  const { config } = useEnvironment();
+  const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
+  const slot =
+    role === "user" ? "message.user" : role === "assistant" ? "message.assistant" : undefined;
+  return (
+    <div className={SPACING_CLASS[config.transcript.spacing] ?? ""}>
+      {slot === undefined ? (
+        <SystemText client={client} messageId={messageId} />
+      ) : (
+        <Slot id={slot} props={{ messageId }} />
+      )}
+    </div>
+  );
+});

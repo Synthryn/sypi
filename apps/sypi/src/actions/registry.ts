@@ -45,6 +45,11 @@ export interface ActionMeta {
 export interface ActionRegistry {
   /** Add an action; the returned function removes it. Duplicate ids throw. */
   register(action: ActionSpec): () => void;
+  /**
+   * Give an action its handler: a declared action keeps its title, keys and slash names and gains
+   * `action.run`; an unknown one is registered whole. The returned function undoes exactly that.
+   */
+  provide(action: ActionSpec): () => void;
   /** Remove every action a plugin registered; returns how many went. */
   unregisterOwner(owner: ActionOwner): number;
   get(id: string): ActionSpec | undefined;
@@ -66,6 +71,16 @@ export function createActionRegistry(getContext: () => ActionContext = () => ({}
       if (actions.has(action.id)) throw new Error(`action already registered: ${action.id}`);
       actions.set(action.id, action);
       return () => void (actions.get(action.id) === action && actions.delete(action.id));
+    },
+    provide(action) {
+      const declared = actions.get(action.id);
+      if (declared === undefined) {
+        actions.set(action.id, action);
+        return () => void (actions.get(action.id) === action && actions.delete(action.id));
+      }
+      const provided: ActionSpec = { ...declared, run: action.run };
+      actions.set(action.id, provided);
+      return () => void (actions.get(action.id) === provided && actions.set(action.id, declared));
     },
     unregisterOwner(owner) {
       let removed = 0;

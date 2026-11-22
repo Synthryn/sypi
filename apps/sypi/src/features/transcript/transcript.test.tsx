@@ -1,0 +1,374 @@
+import { useEffect } from "react";
+import { ThemeProvider } from "sytui";
+import { render } from "sytui/testing";
+import { describe, expect, it } from "vitest";
+import { createActionRegistry } from "../../actions/registry.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import { createSlotRegistry } from "../../slots/registry.ts";
+import { Slot, SlotsProvider } from "../../slots/slot.tsx";
+import { createAppStore } from "../../state/app-state.ts";
+import { createClientStore, type ClientStore } from "../../state/client-store.ts";
+import type { UiEvent } from "../../state/events.ts";
+import { createStore, useStore, type Store } from "../../state/store.ts";
+import { testConfig } from "../../testing/settings.ts";
+import { EnvironmentProvider } from "../../theme/context.tsx";
+import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
+import type { Theme } from "../../theme/tokens.ts";
+import { buildCatalog } from "../../theme/registry.ts";
+import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { installFeatures } from "../index.ts";
+import { transcriptFeature } from "./index.ts";
+
+const S = "s1";
+const found = buildCatalog(BUILTIN_THEMES).themes[0];
+if (found === undefined) throw new Error("no theme");
+const theme: Theme = found;
+
+let seq = 0;
+const message = (messageId: string, role: "user" | "assistant", text: string): UiEvent[] => [
+  { sessionId: S, seq: ++seq, type: "message.started", messageId, role },
+  { sessionId: S, seq: ++seq, type: "block.delta", messageId, blockId: `${messageId}-b`, text },
+];
+const delta = (messageId: string, text: string): UiEvent => ({
+  sessionId: S,
+  seq: ++seq,
+  type: "block.delta",
+  messageId,
+  blockId: `${messageId}-b`,
+  text,
+});
+const thinking = (messageId: string, text: string): UiEvent => ({
+  sessionId: S,
+  seq: ++seq,
+  type: "block.delta",
+  messageId,
+  blockId: `${messageId}-t`,
+  kind: "thinking",
+  text,
+});
+
+function Surface({ config }: { config: Store<SypiConfig> }) {
+  const current = useStore(config, (c) => c);
+  const env = { theme, config: current, actions: createActionRegistry(), graphics: false };
+  return (
+    <EnvironmentProvider value={env}>
+      <Slot id="transcript" />
+    </EnvironmentProvider>
+  );
+}
+
+async function mount(
+  settings: Record<string, Record<string, unknown>> = {},
+  options: {
+    columns?: number;
+    rows?: number;
+    setup?: (client: ClientStore) => void;
+    /** Leave the client with no active session, as at startup before the runtime attaches. */
+    noSession?: boolean;
+  } = {},
+) {
+  const client = createClientStore({ schedule: () => () => undefined });
+  const config = createStore(testConfig(settings));
+  const slots = createSlotRegistry();
+  const actions = createActionRegistry();
+  const undo = installFeatures(
+    {
+      slots,
+      client,
+      app: createAppStore({ themeId: theme.id, runtime: undefined }),
+      config,
+      actions,
+    },
+    [transcriptFeature],
+  );
+  client.switchSession(options.noSession === true ? undefined : S);
+  options.setup?.(client);
+  client.flush();
+  const view = await render(
+    <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
+      <SlotsProvider value={slots}>
+        <Surface config={config} />
+      </SlotsProvider>
+    </ThemeProvider>,
+    {
+      columns: options.columns ?? 60,
+      rows: options.rows ?? 16,
+      tailwind: { theme: tailwindThemeCss(theme) },
+    },
+  );
+  const settle = async () => {
+    client.flush();
+    await view.user.advanceTime(16);
+  };
+  return {
+    view,
+    client,
+    config,
+    slots,
+    actions,
+    settle,
+    done: async () => {
+      undo();
+      await view.unmount();
+    },
+  };
+}
+
+const columnOf = (frame: string, text: string): number =>
+  frame
+    .split("\n")
+    .find((line) => line.includes(text))
+    ?.indexOf(text) ?? -1;
+
+describe("transcript feature", () => {
+  it("shows the empty label before any session is active", async () => {
+    const t = await mount({ labels: { emptyTranscript: "Say hi" } }, { noSession: true });
+    try {
+      expect(t.view.frame()).toContain("Say hi");
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("shows the empty label until a message arrives", async () => {
+    const t = await mount({ labels: { emptyTranscript: "Say hi" } });
+    try {
+      expect(t.view.frame()).toContain("Say hi");
+      t.client.push(...message("m1", "user", "hello there"));
+      await t.settle();
+      expect(t.view.frame()).not.toContain("Say hi");
+      expect(t.view.frame()).toContain("hello there");
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("renders messages in order and streams deltas without remounting earlier messages", async () => {
+    let mounts = 0;
+    const t = await mount(
+      {},
+      {
+        setup: (client) => client.push(...message("m1", "user", "first question")),
+      },
+    );
+    try {
+      t.slots.register({
+        slot: "message.user",
+        owner: "spy",
+        op: { kind: "replace" },
+        render: () => {
+          useEffect(() => void (mounts += 1), []);
+          return <span>first question</span>;
+        },
+      });
+      await t.settle();
+      t.client.push(...message("m2", "assistant", "answer one"));
+      await t.settle();
+      const before = mounts;
+      expect(before).toBe(1);
+      t.client.push(delta("m2", " and more"));
+      await t.settle();
+      const frame = t.view.frame();
+      expect(frame).toContain("answer one and more");
+      expect(columnOf(frame, "first question")).toBeGreaterThanOrEqual(0);
+      expect(frame.indexOf("first question")).toBeLessThan(frame.indexOf("answer one"));
+      expect(mounts).toBe(before);
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("collapses thinking to a summary line and expands it on press", async () => {
+    const t = await mount(
+      {},
+      {
+        setup: (client) => {
+          client.push(...message("m1", "assistant", "the answer"));
+          client.push(thinking("m1", "weighing options\nsecret second line"));
+        },
+      },
+    );
+    try {
+      let frame = t.view.frame();
+      expect(frame).toContain("Thinking");
+      expect(frame).toContain("weighing options");
+      expect(frame).not.toContain("secret second line");
+      await t.view.user.press(t.view.getByText(/Thinking/u));
+      frame = t.view.frame();
+      expect(frame).toContain("secret second line");
+      await t.view.user.press(t.view.getByText(/Thinking/u));
+      expect(t.view.frame()).not.toContain("secret second line");
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("thinkingCollapsed=false opens blocks by default", async () => {
+    const t = await mount(
+      { transcript: { thinkingCollapsed: false, thinkingLabel: "Pondering" } },
+      {
+        setup: (client) => {
+          client.push(...message("m1", "assistant", "the answer"));
+          client.push(thinking("m1", "weighing options\nsecret second line"));
+        },
+      },
+    );
+    try {
+      expect(t.view.frame()).toContain("Pondering");
+      expect(t.view.frame()).toContain("secret second line");
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("stops following when scrolled up, shows jump to live, and the pill returns to the tail", async () => {
+    const t = await mount(
+      {},
+      {
+        rows: 12,
+        setup: (client) => {
+          for (let i = 0; i < 40; i++) client.push(...message(`m${i}`, "user", `note ${i}`));
+        },
+      },
+    );
+    try {
+      expect(t.view.frame()).toContain("note 39");
+      expect(t.view.frame()).not.toContain("Jump to live");
+      await t.view.user.scroll(t.view.getByText("note 39"), -60);
+      await t.settle();
+      expect(t.view.frame()).not.toContain("note 39");
+      await t.view.findByText("Jump to live");
+      expect(t.client.get().ui[S]?.scrollAnchor?.messageId).toBeDefined();
+      t.client.push(...message("late", "assistant", "late arrival"));
+      await t.settle();
+      expect(t.view.frame()).not.toContain("late arrival");
+      await t.view.user.press(t.view.getByText("Jump to live"));
+      await t.settle();
+      expect(t.view.frame()).toContain("late arrival");
+      expect(t.view.frame()).not.toContain("Jump to live");
+      expect(t.client.get().ui[S]?.scrollAnchor).toBeUndefined();
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("keeps the tail pinned while streaming grows the last message", async () => {
+    const t = await mount(
+      {},
+      {
+        rows: 10,
+        setup: (client) => {
+          for (let i = 0; i < 10; i++) client.push(...message(`m${i}`, "user", `note ${i}`));
+        },
+      },
+    );
+    try {
+      for (let i = 0; i < 6; i++) {
+        t.client.push(delta("m9", `\n\nline ${i}`));
+        await t.settle();
+      }
+      expect(t.view.frame()).toContain("line 5");
+      expect(t.view.frame()).not.toContain("Jump to live");
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("the jump action runs from the jump key and returns to the tail", async () => {
+    const t = await mount(
+      {},
+      {
+        rows: 12,
+        setup: (client) => {
+          for (let i = 0; i < 40; i++) client.push(...message(`m${i}`, "user", `note ${i}`));
+        },
+      },
+    );
+    try {
+      await t.view.user.scroll(t.view.getByText("note 39"), -60);
+      await t.settle();
+      await t.view.findByText("Jump to live");
+      await t.actions.run("transcript.jumpTail");
+      await t.settle();
+      expect(t.view.frame()).toContain("note 39");
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("changing transcript.style live changes the layout", async () => {
+    const t = await mount(
+      {},
+      { setup: (client) => client.push(...message("m1", "user", "hello there")) },
+    );
+    try {
+      const chat = columnOf(t.view.frame(), "hello there");
+      t.config.set((c) => ({ ...c, transcript: { ...c.transcript, style: "flat" } }));
+      await t.settle();
+      const flat = columnOf(t.view.frame(), "hello there");
+      expect(chat).toBeGreaterThan(flat);
+      t.config.set((c) => ({ ...c, transcript: { ...c.transcript, roleLabels: false } }));
+      await t.settle();
+      expect(t.view.frame()).not.toContain("You");
+    } finally {
+      await t.done();
+    }
+  });
+
+  it("bubbleWidth limits how far left a long chat bubble starts", async () => {
+    const long = Array.from({ length: 16 }, (_, i) => `word${i}`).join(" ");
+    const startColumn = async (width: string) => {
+      const t = await mount(
+        { transcript: { bubbleWidth: width } },
+        { setup: (client) => client.push(...message("m1", "user", long)) },
+      );
+      try {
+        return columnOf(t.view.frame(), "word0");
+      } finally {
+        await t.done();
+      }
+    };
+    expect(await startColumn("1/2")).toBeGreaterThan(await startColumn("full"));
+  });
+
+  it("a 10,000-message session mounts and scrolls within frame budget", async () => {
+    const started = performance.now();
+    const t = await mount(
+      {},
+      {
+        columns: 100,
+        rows: 36,
+        setup: (client) => {
+          const events: UiEvent[] = [];
+          for (let i = 0; i < 10_000; i++) {
+            events.push(
+              ...message(`p${i}`, i % 2 === 0 ? "user" : "assistant", `message number ${i}`),
+            );
+          }
+          client.push(...events);
+        },
+      },
+    );
+    try {
+      const mountMs = performance.now() - started;
+      expect(t.view.frame()).toContain("message number 9999");
+      const target = t.view.getByText("message number 9999");
+      const times: number[] = [];
+      for (let i = 0; i < 20; i++) {
+        const t0 = performance.now();
+        await t.view.user.scroll(target, -5);
+        times.push(performance.now() - t0);
+      }
+      const mean = times.reduce((a, b) => a + b, 0) / times.length;
+      const worst = Math.max(...times);
+      // oxlint-disable-next-line no-console -- the measured frame time is the deliverable
+      console.log(
+        `transcript 10k: mount+first frame ${mountMs.toFixed(0)} ms, scroll step mean ${mean.toFixed(1)} ms, worst ${worst.toFixed(1)} ms`,
+      );
+      expect(mountMs).toBeLessThan(5000);
+      expect(mean).toBeLessThan(100);
+    } finally {
+      await t.done();
+    }
+  });
+});
