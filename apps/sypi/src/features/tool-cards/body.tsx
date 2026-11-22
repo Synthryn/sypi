@@ -185,8 +185,10 @@ export function Body(props: BodyProps): ReactElement | null {
           ) : (
             rows(lines, (text) => <DiffBody diff={text} />)
           )}
-          <CopyDiff patch={whole} />
-          <CopyHunks patch={whole} />
+          <div className="flex flex-row flex-wrap gap-x-2">
+            <CopyDiff patch={whole} />
+            <CopyHunks patch={whole} />
+          </div>
         </div>
       );
     }

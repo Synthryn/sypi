@@ -27,6 +27,8 @@ export async function mountFeature(
   options: {
     readonly settings?: Values;
     readonly columns?: number;
+    /** Keeps a header row above and a status row below the slots, as the shell does. */
+    readonly shellRows?: boolean;
     /** Draw as a graphics terminal does (pictures as pixels); default false. */
     readonly graphics?: boolean;
     /** Use this store (kept in step with real settings by the test) instead of a fresh one. */
@@ -61,9 +63,11 @@ export async function mountFeature(
             value={{ theme, config: current, actions, graphics: options.graphics ?? false }}
           >
             <div className="flex flex-col h-full w-full bg-canvas text-ink">
+              {options.shellRows === true && <span>HEADER</span>}
               {slotIds.map((id) => (
                 <Slot key={id} id={id} />
               ))}
+              {options.shellRows === true && <span>STATUS</span>}
             </div>
           </EnvironmentProvider>
         </SlotsProvider>

@@ -1,4 +1,11 @@
-import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 
@@ -60,6 +67,31 @@ export function HeaderRows({ rows }: { readonly rows: readonly HeaderLine[] }): 
   );
 }
 
+/** Rows the shell keeps around a full-screen page: its header and its status line. */
+export const SHELL_ROWS = 2;
+
+const Refocus = createContext<() => void>(() => undefined);
+
+/** A button of a page: pressing it runs `onClick`, then gives the focus back so keys keep reaching the page. */
+export function PageButton(props: {
+  readonly className: string;
+  readonly onClick: () => void;
+  readonly children: ReactNode;
+}): ReactElement {
+  const refocus = useContext(Refocus);
+  return (
+    <button
+      className={props.className}
+      onClick={() => {
+        props.onClick();
+        refocus();
+      }}
+    >
+      {props.children}
+    </button>
+  );
+}
+
 /** The keys a full-screen page reads while its field holds the focus. */
 export interface PageShellProps {
   readonly title: string;
@@ -88,35 +120,37 @@ export function PageShell(props: PageShellProps): ReactElement {
   // The page replaced the composer: the field takes its focus, again after a mode switch.
   useEffect(() => field.current?.focus(), [editing]);
   return (
-    <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-      <div className="flex flex-row gap-2 px-2 bg-surface">
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-          {props.title}
-        </span>
-        {props.prompt !== undefined && <span className="text-accent">{props.prompt}</span>}
-        <div className="flex-1" style={{ height: "1rem" }}>
-          <TextArea
-            key={editing ? "edit" : "keys"}
-            ref={field}
-            className="h-full w-full text-ink"
-            value={props.field?.value ?? ""}
-            onChange={(value) => props.field?.onChange(value)}
-            onKeyDown={(event) => {
-              if (!props.onKey(event)) return;
-              event.preventDefault();
-              event.stopPropagation();
-            }}
-          />
+    <Refocus.Provider value={() => field.current?.focus()}>
+      <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
+        <div className="flex flex-row gap-2 px-2 bg-surface">
+          <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+            {props.title}
+          </span>
+          {props.prompt !== undefined && <span className="text-accent">{props.prompt}</span>}
+          <div className="flex-1" style={{ height: "1rem" }}>
+            <TextArea
+              key={editing ? "edit" : "keys"}
+              ref={field}
+              className="h-full w-full text-ink"
+              value={props.field?.value ?? ""}
+              onChange={(value) => props.field?.onChange(value)}
+              onKeyDown={(event) => {
+                if (!props.onKey(event)) return;
+                event.preventDefault();
+                event.stopPropagation();
+              }}
+            />
+          </div>
+          {props.close !== undefined && props.close.label !== "" && (
+            <PageButton className="text-accent" onClick={props.close.run}>
+              {props.close.label}
+            </PageButton>
+          )}
         </div>
-        {props.close !== undefined && props.close.label !== "" && (
-          <button className="text-accent" onClick={props.close.run}>
-            {props.close.label}
-          </button>
-        )}
+        <div className="flex flex-col flex-1 min-h-0">{props.children}</div>
+        {props.notice !== undefined && <span className="px-2 text-danger">{props.notice}</span>}
+        <span className="px-2 bg-surface text-subtle">{props.hints}</span>
       </div>
-      <div className="flex flex-col flex-1 min-h-0">{props.children}</div>
-      {props.notice !== undefined && <span className="px-2 text-danger">{props.notice}</span>}
-      <span className="px-2 bg-surface text-subtle">{props.hints}</span>
-    </div>
+    </Refocus.Provider>
   );
 }

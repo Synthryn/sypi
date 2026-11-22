@@ -28,12 +28,13 @@ const ready = (
 
 async function mountPreview(
   preview: InstructionPreviewControl | undefined,
-  options: { readonly columns?: number } = {},
+  options: { readonly columns?: number; readonly shellRows?: boolean } = {},
 ) {
   const send = vi.fn<() => void>();
   const control = { instructionPreview: preview, send } as unknown as RuntimeControl;
   const m = await mountFeature(instructionsFeature({ control }), ["transcript", "composer"], {
     columns: options.columns ?? 100,
+    shellRows: options.shellRows ?? false,
     before: ({ slots }) => {
       slots.declare("transcript", () => <span>TRANSCRIPT</span>);
       slots.declare("composer", () => <span>COMPOSER</span>);
@@ -56,6 +57,15 @@ async function mountPreview(
 }
 
 describe("instruction preview", () => {
+  it("scrolls to the last line between the shell header and status line", async () => {
+    const text = Array.from({ length: 60 }, (_, at) => `rule ${at + 1}`).join("\n");
+    const m = await mountPreview(() => Promise.resolve(ready(text)), { shellRows: true });
+    await m.open();
+    await m.keys("{PageDown}{PageDown}{PageDown}{PageDown}{PageDown}");
+    expect(m.frame()).toContain("rule 60");
+    expect(m.frame()).toContain("Esc close");
+  });
+
   it("reads when opened, says what it is and admits nothing", async () => {
     const reads = vi.fn<() => Promise<InstructionPreview>>(() =>
       Promise.resolve(ready("Be careful.\nUse tests.")),

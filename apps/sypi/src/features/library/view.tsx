@@ -4,6 +4,7 @@ import type { LibrarySession } from "../../runtime/control.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
+import { SHELL_ROWS, wrapRows } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";
 import { SavedList, previewRows } from "./saved-view.tsx";
 import type { Library } from "./state.ts";
@@ -15,8 +16,8 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
-/** Rows around the list: title and search, summary, notice, hints. */
-const CHROME_ROWS = 4;
+/** Rows around the list besides the footer line(s): title and search, summary. */
+const CHROME_ROWS = 2;
 
 function Row({
   library,
@@ -65,11 +66,21 @@ function Row({
 export function LibraryView({ library }: { readonly library: Library }): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.library;
-  const { rows } = useRenderContext().viewport;
+  const { rows: screenRows, columns } = useRenderContext().viewport;
   const state = useStore(library.state, (s) => s);
   const list = library.visible(state);
   const renaming = state.renaming !== undefined;
   const saved = state.saved;
+  const notice = state.notice ?? saved?.notice;
+  const footer =
+    notice ??
+    (saved !== undefined
+      ? ui.hintsRecorded
+      : state.marked.size > 0
+        ? fill(ui.hintsMarked, { count: state.marked.size })
+        : ui.hints);
+  // What is left of the screen for the list: the shell keeps its header and status line.
+  const rows = screenRows - SHELL_ROWS - wrapRows(footer, columns - 2).length;
   const field = useRef<DirectHandle>(null);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => field.current?.focus(), [renaming]);
@@ -154,7 +165,6 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
     view: viewName,
     order: state.order === "recent" ? ui.recent : ui.byTitle,
   });
-  const notice = state.notice ?? saved?.notice;
   const empty = state.filtering
     ? ui.filtering
     : state.status === "loading"
@@ -217,12 +227,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         <SavedList view={saved} fit={fit} />
       )}
       <span className={`px-2 bg-surface ${notice === undefined ? "text-subtle" : "text-danger"}`}>
-        {notice ??
-          (saved !== undefined
-            ? ui.hintsRecorded
-            : state.marked.size > 0
-              ? fill(ui.hintsMarked, { count: state.marked.size })
-              : ui.hints)}
+        {footer}
       </span>
     </div>
   );

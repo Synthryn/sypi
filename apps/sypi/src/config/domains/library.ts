@@ -26,7 +26,7 @@ const LIBRARY_TEXT = textTable("library", UI, {
   ],
   renaming: ["Rename", "Rename prompt", "Shown before the field while renaming a session."],
   hints: [
-    "Enter open  ctrl+t pin  ctrl+d archive  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  Tab view  Esc",
+    "Enter open  ctrl+t pin  ctrl+d archive  ctrl+r rename  ctrl+s sort  ctrl+b mark  ctrl+o admissions  ctrl+f find  Tab view  Esc close",
     "Hints",
     "Key hints at the bottom of the library.",
   ],

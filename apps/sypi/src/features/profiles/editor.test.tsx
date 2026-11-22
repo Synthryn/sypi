@@ -31,6 +31,12 @@ const COMPACTION = 6;
 const WARNING = 7;
 
 describe("runtime profile editor", () => {
+  it("wraps the key hints instead of cutting them at the screen edge", async () => {
+    const m = await mountProfiles(testAdmin(), { columns: 60 });
+    await openPage(m);
+    expect(m.frame().replaceAll(/\s+/gu, " ")).toContain("v client settings Esc close");
+  });
+
   it("a rename stays a draft until saved, and discard drops it", async () => {
     const m = await mountProfiles();
     await openPage(m);

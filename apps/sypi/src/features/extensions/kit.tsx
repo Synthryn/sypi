@@ -23,7 +23,7 @@ export function Btn({
       : "bg-raised text-ink";
   return (
     <button
-      className={`px-2 ${theme.radius.control} ${look}`}
+      className={`px-2 shrink-0 ${theme.radius.control} ${look}`}
       onClick={disabled ? () => undefined : onClick}
     >
       {label}
@@ -72,7 +72,7 @@ export function Card({ children }: { readonly children: ReactNode }): ReactEleme
 export function Row({ children }: { readonly children: ReactNode }): ReactElement {
   const { config, theme } = useEnvironment();
   return (
-    <div className={`flex flex-row items-center ${theme.spacing[config.density].gap}`}>
+    <div className={`flex flex-row flex-wrap items-center ${theme.spacing[config.density].gap}`}>
       {children}
     </div>
   );

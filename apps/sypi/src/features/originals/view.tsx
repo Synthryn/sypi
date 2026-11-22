@@ -8,7 +8,9 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import {
   HeaderRows,
+  PageButton,
   PageShell,
+  SHELL_ROWS,
   headerRows,
   wrapRows,
   type HeaderLine,
@@ -86,7 +88,7 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
   const titleRows = wrapRows(`${ui.title} ${ui.close}`, columns - 2).length;
   const hints = editing ? ui.hintsRetention : ui.hints;
   const hintRows = wrapRows(hints, columns - 2).length;
-  const fit = Math.max(1, rows - titleRows - hintRows - top.length - buttonRows);
+  const fit = Math.max(1, rows - SHELL_ROWS - titleRows - hintRows - top.length - buttonRows);
   const lines = wrapRows(maskForDisplay(state.text, config), width);
   const max = Math.max(0, lines.length - fit);
   const first = Math.min(state.scroll, max);
@@ -127,24 +129,24 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
       <HeaderRows rows={top} />
       <div className="flex flex-row gap-2 px-2">
         {state.pinned !== undefined && (
-          <button className="text-accent" onClick={() => void page.togglePin()}>
+          <PageButton className="text-accent" onClick={() => void page.togglePin()}>
             {state.pinned ? ui.unpinLabel : ui.pinLabel}
-          </button>
+          </PageButton>
         )}
         {window !== undefined && (
           <>
-            <button
+            <PageButton
               className={window.start === 0 ? "text-subtle" : "text-accent"}
               onClick={() => void page.move(-1)}
             >
               {ui.previous}
-            </button>
-            <button
+            </PageButton>
+            <PageButton
               className={window.end >= window.total ? "text-subtle" : "text-accent"}
               onClick={() => void page.move(1)}
             >
               {ui.next}
-            </button>
+            </PageButton>
           </>
         )}
       </div>

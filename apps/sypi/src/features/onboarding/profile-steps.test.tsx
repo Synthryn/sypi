@@ -141,7 +141,7 @@ describe("onboarding import", () => {
     await m.keys("{Backspace}".repeat("/no/such/file.md".length));
     await m.view.user.keyboard(path);
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("Nothing committed");
+    await until(m, "Nothing committed");
   });
 
   it("an empty path goes on to the next step, and the profile name an import makes is a setting", async () => {

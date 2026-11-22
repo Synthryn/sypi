@@ -98,7 +98,11 @@ export async function unmountSaved(): Promise<void> {
 /** Mounts the usage feature with `saved` as the runtime's saved request control (or none). */
 export async function mountSaved(
   saved: SavedRequestsControl | undefined,
-  options: { readonly columns?: number; readonly now?: () => number } = {},
+  options: {
+    readonly columns?: number;
+    readonly now?: () => number;
+    readonly shellRows?: boolean;
+  } = {},
 ) {
   const control = { savedRequests: saved } as unknown as RuntimeControl;
   const m = await mountFeature(
@@ -106,6 +110,7 @@ export async function mountSaved(
     ["transcript", "composer"],
     {
       columns: options.columns ?? 120,
+      shellRows: options.shellRows ?? false,
       before: ({ slots }) => {
         slots.declare("transcript", () => <span>TRANSCRIPT</span>);
         slots.declare("composer", () => <span>COMPOSER</span>);

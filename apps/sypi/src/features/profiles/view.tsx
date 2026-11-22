@@ -94,13 +94,14 @@ export function ProfilesView({
             ref={field}
             autoFocus
             className="h-full w-full text-ink"
-            placeholder={creating ? text.namePlaceholder : text.hints}
+            placeholder={creating ? text.namePlaceholder : ""}
             value={state.creating ?? ""}
             onChange={(value) => creating && page.setName(value)}
             onKeyDown={onKeyDown}
           />
         </div>
       </div>
+      {!creating && <span className="px-2 text-subtle break-words">{text.hints}</span>}
       {creating && (
         <span className="px-2 text-subtle">
           {state.selected === ""
@@ -153,10 +154,22 @@ export function ProfilesView({
                       frozen: show(row.conflict.frozen),
                     })}
                   </span>
-                  <button className={button} onClick={() => page.link("freeze")}>
+                  <button
+                    className={button}
+                    onClick={() => {
+                      page.link("freeze");
+                      field.current?.focus();
+                    }}
+                  >
                     {text.keepLabel}
                   </button>
-                  <button className={button} onClick={() => page.link("follow")}>
+                  <button
+                    className={button}
+                    onClick={() => {
+                      page.link("follow");
+                      field.current?.focus();
+                    }}
+                  >
                     {text.takeLabel}
                   </button>
                 </div>
@@ -165,7 +178,7 @@ export function ProfilesView({
           );
         })}
       </div>
-      <div className="flex flex-row gap-2 px-2 bg-surface">
+      <div className="flex flex-row flex-wrap gap-x-2 px-2 bg-surface">
         <span className="flex-1 text-subtle">{state.notice ?? ""}</span>
         <button className={button} onClick={() => page.startCreate()}>
           {text.newLabel}

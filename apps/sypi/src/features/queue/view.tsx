@@ -22,7 +22,7 @@ export function QueuePanel({
   const narrow = columns < settings.collapseBelowColumns;
   const open = !narrow || ui.expanded;
   const { gap, padCard } = theme.spacing[config.density];
-  const button = `px-2 ${theme.radius.control}`;
+  const button = `px-2 shrink-0 ${theme.radius.control}`;
   return (
     <div
       className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
@@ -30,7 +30,7 @@ export function QueuePanel({
       <span className={view.paused ? "text-warning" : "text-subtle"}>
         {titleLine(settings, view)}
       </span>
-      <div className={`flex flex-row items-center ${gap}`}>
+      <div className={`flex flex-row flex-wrap items-center ${gap}`}>
         {view.paused && (
           <button
             className={`${button} bg-accent text-on-accent`}
@@ -56,7 +56,9 @@ export function QueuePanel({
       {open &&
         view.rows.map((row, index) => (
           <div key={row.id} className={`flex flex-row items-center ${gap}`}>
-            <span className="text-ink">{rowLine(settings, row, index, view.paused)}</span>
+            <span className="text-ink flex-1 min-w-0 break-words">
+              {rowLine(settings, row, index, view.paused)}
+            </span>
             {row.state === "suspended" && (
               <button
                 className={`${button} bg-accent text-on-accent`}

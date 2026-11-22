@@ -1,9 +1,10 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { TextArea, type DirectHandle } from "sytui";
+import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { describeSelector } from "../grants/describe.ts";
+import { wrapRows } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";
 import type { OnboardingPage } from "./page.ts";
 
@@ -74,6 +75,21 @@ export function OnboardingView({
     handler();
   };
 
+  const { rows: screenRows, columns } = useRenderContext().viewport;
+  const starters = page.starters();
+  // Chrome: header, top bar, padding, title, body gap, footer and status line; a list that does
+  // not fit shows only the highlighted starter's summary.
+  const chrome =
+    8 +
+    wrapRows(text[`${id}Body`] ?? "", columns - 6).length +
+    wrapRows(text["hints"] ?? "", columns - 2).length;
+  const starterRows = starters.reduce((sum, starter) => {
+    const key = starter === "none" ? "None" : starter;
+    const label = text[`starter${key}Label`] ?? "";
+    const summary = text[`starter${key}Summary`] ?? "";
+    return sum + wrapRows(summary, Math.max(1, columns - 10 - label.length)).length;
+  }, 0);
+  const compact = chrome + starterRows > screenRows;
   const keys = defaultCatalog(config).actions.filter((a) =>
     config.onboarding.keyActions.includes(a.id),
   );
@@ -89,11 +105,13 @@ export function OnboardingView({
           {text["skipAll"]}
         </button>
       </div>
-      <div className="flex flex-col flex-1 min-h-0 gap-1 px-4 py-1">
+      <div className="flex flex-col flex-1 min-h-0 overflow-y-auto px-4 py-1">
         <span className={`${theme.typography.title} ${theme.typography.strong} text-accent`}>
           {text[`${id}Title`] ?? id}
         </span>
-        <span className="text-ink">{text[`${id}Body`] ?? ""}</span>
+        <div className="pb-1">
+          <span className="text-ink">{text[`${id}Body`] ?? ""}</span>
+        </div>
         {action !== undefined && actionKey !== undefined && (
           <div className="flex flex-row">
             <button className={primary} onClick={() => void page.act(action)}>
@@ -119,7 +137,7 @@ export function OnboardingView({
             </div>
           ))}
         {id === "starter" &&
-          page.starters().map((starter, at) => {
+          starters.map((starter, at) => {
             const key = starter === "none" ? "None" : starter;
             return (
               <div
@@ -130,7 +148,9 @@ export function OnboardingView({
                 <span className={at === flow.choice ? "text-accent shrink-0" : "text-ink shrink-0"}>
                   {text[`starter${key}Label`]}
                 </span>
-                <span className="text-subtle flex-1">{text[`starter${key}Summary`]}</span>
+                {(!compact || at === flow.choice) && (
+                  <span className="text-subtle flex-1">{text[`starter${key}Summary`]}</span>
+                )}
               </div>
             );
           })}
@@ -213,14 +233,13 @@ export function OnboardingView({
         )}
         {notice !== undefined && <span className="text-warning">{notice}</span>}
       </div>
+      {id !== "import" && <span className="px-2 text-subtle break-words">{text["hints"]}</span>}
       <div className="flex flex-row gap-2 px-2 bg-surface">
-        <div className="flex-1" style={{ height: "1rem" }}>
+        <div className="flex-1 min-w-0" style={{ height: "1rem" }}>
           <TextArea
             ref={field}
             className="h-full w-full text-subtle"
-            placeholder={
-              id === "import" ? (text["importPlaceholder"] ?? "") : (text["hints"] ?? "")
-            }
+            placeholder={id === "import" ? (text["importPlaceholder"] ?? "") : ""}
             value={id === "import" ? flow.path : ""}
             onChange={(value) => id === "import" && page.setPath(value.replaceAll("\n", ""))}
             onKeyDown={onKeyDown}

@@ -36,6 +36,29 @@ describe("original output page", () => {
     expect(m.frame()).toContain("Original unpinned; normal retention applies.");
   });
 
+  it("keeps reading keys after a button press", async () => {
+    const originals = new FakeOriginals();
+    const m = await mountOriginals(originals);
+    await m.open();
+    await m.view.user.press(m.view.getByText("Pin original"));
+    await m.settle();
+    await m.keys("p");
+    expect(originals.pins).toEqual([true, false]);
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("TRANSCRIPT");
+  });
+
+  it("scrolls to the last line between the shell header and status line", async () => {
+    const originals = new FakeOriginals();
+    const text = Array.from({ length: 60 }, (_, at) => `line ${at + 1}`).join("\n");
+    originals.onRead = () => Promise.resolve({ ...partial(text, 100, false), pinned: false });
+    const m = await mountOriginals(originals, { shellRows: true });
+    await m.open();
+    await m.keys("{PageDown}{PageDown}{PageDown}{PageDown}");
+    expect(m.frame()).toContain("line 60");
+    expect(m.frame()).toContain("Esc close");
+  });
+
   it("says an expired original is gone but history and receipts remain, and offers no pin", async () => {
     const originals = new FakeOriginals();
     originals.onRead = () => Promise.resolve({ status: "expired", capture: undefined });

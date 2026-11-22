@@ -60,11 +60,12 @@ export async function unmountOriginals(): Promise<void> {
 
 export async function mountOriginals(
   originals: OriginalsControl | undefined,
-  options: { readonly columns?: number } = {},
+  options: { readonly columns?: number; readonly shellRows?: boolean } = {},
 ) {
   const control = { originals } as unknown as RuntimeControl;
   const m = await mountFeature(originalsFeature({ control }), ["transcript", "composer"], {
     columns: options.columns ?? 120,
+    shellRows: options.shellRows ?? false,
     before: ({ slots }) => {
       slots.declare("transcript", () => <span>TRANSCRIPT</span>);
       slots.declare("composer", () => <span>COMPOSER</span>);

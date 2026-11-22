@@ -8,6 +8,7 @@ import { matchesChord } from "../composer/model.ts";
 import {
   HeaderRows,
   PageShell,
+  SHELL_ROWS,
   headerRows,
   wrapRows,
   type HeaderLine,
@@ -79,7 +80,7 @@ export function InstructionsView({ page }: { readonly page: Instructions }): Rea
   const top = headerRows(header(ui, state), width);
   const titleRows = wrapRows(`${ui.title} ${ui.close}`, columns - 2).length;
   const hintRows = wrapRows(ui.hints, columns - 2).length;
-  const fit = Math.max(1, rows - titleRows - hintRows - top.length);
+  const fit = Math.max(1, rows - SHELL_ROWS - titleRows - hintRows - top.length);
   const lines = wrapRows(maskForDisplay(state.preview?.text ?? "", config), width);
   const max = Math.max(0, lines.length - fit);
   const first = Math.min(state.scroll, max);

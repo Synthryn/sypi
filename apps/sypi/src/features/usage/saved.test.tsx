@@ -97,6 +97,23 @@ describe("saved request list", () => {
     expect(saved.receiptCalls).toEqual(["sub-2", "sub-1"]);
   });
 
+  it("keeps the selected request on screen between the shell header and status line", async () => {
+    const saved = new FakeSaved();
+    saved.pages = {
+      "": {
+        requests: Array.from({ length: 40 }, (_, at) => request(40 - at)),
+        cursor: undefined,
+      },
+    };
+    const m = await mountSaved(saved, { shellRows: true });
+    await m.open();
+    await m.keys("r");
+    await m.keys("{ArrowDown}".repeat(30));
+    expect(m.frame()).toContain("❯");
+    expect(m.flat()).toContain("sub-10");
+    expect(m.frame()).toContain("Esc close");
+  });
+
   it("keeps reading keys after a pointer press", async () => {
     const saved = new FakeSaved();
     saved.receipts = { "sub-1": () => Promise.resolve(receipt([call("effect-one")])) };

@@ -5,6 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { EditorPage } from "./editor-model.ts";
 import { linkText, type Row, type Target } from "./editor-rows.ts";
+import { wrapRows } from "../page-shell.tsx";
 import { Tabs } from "./tabs.tsx";
 import { PreviewPanel } from "./transfer-view.tsx";
 
@@ -149,7 +150,9 @@ export function RuntimeProfilesView({
   const footer = Math.ceil(
     buttons.reduce((sum, label) => sum + label.length + 6, 0) / Math.max(1, columns),
   );
-  const chrome = 2 + state.profiles.length + 1 + footer;
+  const showHints = !typing && state.preview === undefined;
+  const hintRows = !showHints ? 0 : wrapRows(text.hints, columns - 2).length;
+  const chrome = 2 + state.profiles.length + 1 + footer + hintRows;
   const shown = Math.max(1, Math.min(text.visibleRows, screenRows - chrome));
   const start = Math.max(0, Math.min(state.row - shown + 1, rows.length - shown));
   const button = `px-2 bg-raised text-ink ${theme.radius.control}`;
@@ -165,9 +168,7 @@ export function RuntimeProfilesView({
             ref={field}
             autoFocus
             className="h-full w-full text-ink"
-            placeholder={
-              state.input === undefined ? text.hints : placeholder(state.input.target, text)
-            }
+            placeholder={state.input === undefined ? "" : placeholder(state.input.target, text)}
             value={state.input?.text ?? ""}
             onChange={(value) => typing && page.setInput(value.replaceAll("\n", ""))}
             onKeyDown={onKeyDown}
@@ -226,6 +227,7 @@ export function RuntimeProfilesView({
           ))}
         </div>
       )}
+      {showHints && <span className="px-2 text-subtle break-words">{text.hints}</span>}
       <span className="px-2 bg-surface text-subtle break-words">{state.notice ?? ""}</span>
       <div className="flex flex-row flex-wrap gap-x-2 px-2 bg-surface">
         <button
