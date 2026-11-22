@@ -1,0 +1,57 @@
+import type { NotificationChannel, NotificationEvent } from "../../config/domains/notifications.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import type { Store } from "../../state/store.ts";
+
+/** What a notification says. Built from settings text only, never from transcript or tool content. */
+export interface Notice {
+  readonly event: NotificationEvent;
+  readonly title: string;
+  readonly body: string;
+}
+
+export type Channel = (notice: Notice) => void | Promise<void>;
+export type Channels = Readonly<Record<NotificationChannel, Channel | undefined>>;
+
+const minutes = (clock: string): number => {
+  const [hours = "0", mins = "0"] = clock.split(":");
+  return Number(hours) * 60 + Number(mins);
+};
+
+/** Whether `at` falls in the quiet window; a start after the end means overnight, equal times mean never. */
+export function inQuietHours(at: Date, from: string, to: string): boolean {
+  const start = minutes(from);
+  const end = minutes(to);
+  const now = at.getHours() * 60 + at.getMinutes();
+  if (start === end) return false;
+  return start < end ? now >= start && now < end : now >= start || now < end;
+}
+
+export interface NotifierDeps {
+  readonly config: Store<SypiConfig>;
+  readonly channels: Channels;
+  /** Whether a desktop notification would land on another machine's screen. */
+  readonly remote: () => boolean;
+  readonly now?: () => Date;
+}
+
+/** Routes a notice to the channels the settings turn on; returns the channels it used. */
+export function createNotifier(deps: NotifierDeps): (notice: Notice) => NotificationChannel[] {
+  const now = deps.now ?? (() => new Date());
+  return (notice) => {
+    const { notifications } = deps.config.get();
+    if (!notifications.enabled || !notifications.events[notice.event]) return [];
+    const { quiet } = notifications;
+    if (quiet.enabled && inQuietHours(now(), quiet.from, quiet.to)) return [];
+    const used: NotificationChannel[] = [];
+    for (const name of ["terminal", "native", "ntfy"] as const) {
+      const channel = deps.channels[name];
+      if (channel === undefined || !notifications.channels[name]) continue;
+      if (name === "native" && deps.remote()) continue;
+      used.push(name);
+      void Promise.resolve()
+        .then(() => channel(notice))
+        .catch(() => undefined); // a failing channel must not break the others or the run
+    }
+    return used;
+  };
+}

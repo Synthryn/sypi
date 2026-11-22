@@ -1,5 +1,7 @@
 import { useSyncExternalStore, type ReactElement } from "react";
-import { detectEnvironment, useEnvironment as useTerminal, useRenderContext } from "sytui";
+import { hostname } from "node:os";
+import { useRenderContext } from "sytui";
+import { hostSegments, useTerminalEnvironment } from "../environment/host.ts";
 import { useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -11,20 +13,6 @@ import { useNow } from "../subscription/clock.ts";
 
 /** Cells the bar's own horizontal padding (`px-2`) takes. */
 const PADDING = 4;
-
-/** ssh / multiplexer facts. A tree mounted without a SyTUI app (unit tests) falls back to the process variables. */
-function useHost(): string[] {
-  let terminal;
-  try {
-    terminal = useTerminal();
-  } catch {
-    terminal = detectEnvironment();
-  }
-  const host: string[] = [];
-  if (terminal.ssh.value) host.push("ssh");
-  if (terminal.multiplexer.value !== null) host.push(terminal.multiplexer.value);
-  return host;
-}
 
 export function StatusLine({
   app,
@@ -42,8 +30,9 @@ export function StatusLine({
   const appState = useStore(app, (state) => state);
   const run = useStore(client, latestRun);
   const { viewport } = useRenderContext();
-  const host = useHost();
+  const terminal = useTerminalEnvironment();
   const now = useNow((appState.subscription?.length ?? 0) > 0, config.subscription.tickMs);
+  const host = hostSegments(terminal, hostname(), config.environment.sshLabel);
   const data: SegmentData = { app: appState, run, host, theme, config, now };
   const place = (id: string): Placed | undefined => {
     const parts = slots

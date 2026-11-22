@@ -107,7 +107,9 @@ async function connectRuntimeFor(
   return connectRuntime(endpoint, workspace, client);
 }
 
-const bindingsKey = (c: SypiConfig): string => JSON.stringify(keyBindings(c));
+/** What SyTUI reads once at start: the keymap and the copy-on-select policy; a change remounts. */
+const bindingsKey = (c: SypiConfig): string =>
+  JSON.stringify([keyBindings(c), c.environment.copyOnSelect]);
 
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
@@ -233,6 +235,7 @@ async function main(): Promise<void> {
         ),
         {
           keymap: buildKeymap(current),
+          copyOnSelect: current.environment.copyOnSelect,
           tailwind: { theme: tailwindThemeCss(applyOverrides(theme, current.theme.overrides)) },
         },
       );

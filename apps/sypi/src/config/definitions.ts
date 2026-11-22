@@ -13,6 +13,8 @@ import { SESSION_SETTINGS } from "./domains/session.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
 import { SUBSCRIPTION_SETTINGS } from "./domains/subscription.ts";
+import { ENVIRONMENT_SETTINGS } from "./domains/environment.ts";
+import { NOTIFICATION_SETTINGS } from "./domains/notifications.ts";
 import { PALETTE_SETTINGS } from "./domains/palette.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
 import {
@@ -129,6 +131,8 @@ export const SETTINGS = createRegistry([
   ...PALETTE_SETTINGS,
   ...APPROVALS_SETTINGS,
   ...SUBSCRIPTION_SETTINGS,
+  ...NOTIFICATION_SETTINGS,
+  ...ENVIRONMENT_SETTINGS,
   ...SESSION_SETTINGS,
   ...Object.values(composer),
   transcriptAssistantLabel,

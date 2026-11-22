@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest";
+import type { SubscriptionPauseView } from "../../../../../packages/protocol/src/subscription-pause.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+import { createAppStore } from "../../state/app-state.ts";
+import { createClientStore } from "../../state/client-store.ts";
+import type { UiEvent } from "../../state/events.ts";
+import { createStore } from "../../state/store.ts";
+import { testConfig } from "../../testing/settings.ts";
+import { ntfyRequest } from "./channels.ts";
+import { createNotifier, inQuietHours, type Notice } from "./notifier.ts";
+import { watchEvents } from "./watch.ts";
+
+type Draft = UiEvent extends infer E
+  ? E extends UiEvent
+    ? Omit<E, "seq" | "sessionId">
+    : never
+  : never;
+type Values = Record<string, Record<string, unknown>>;
+const NOTICE: Notice = {
+  event: "runFinished",
+  title: "SyPi: run finished",
+  body: "The agent is done.",
+};
+
+function rig(settings: Values, options: { remote?: boolean; at?: Date } = {}) {
+  const config = createStore<SypiConfig>(testConfig(settings));
+  const calls: string[] = [];
+  const channel = (name: string) => () => void calls.push(name);
+  const send = createNotifier({
+    config,
+    channels: { terminal: channel("terminal"), native: channel("native"), ntfy: channel("ntfy") },
+    remote: () => options.remote === true,
+    now: () => options.at ?? new Date(2026, 10, 22, 12, 0),
+  });
+  return { send, calls, config };
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("notification routing", () => {
+  it("uses only the channels the settings turn on", async () => {
+    const { send, calls } = rig({ notifications: { channelTerminal: false } });
+    expect(send(NOTICE)).toEqual(["native"]);
+    await settle();
+    expect(calls).toEqual(["native"]);
+  });
+
+  it("ntfy is off by default and used once enabled", () => {
+    expect(rig({}).send(NOTICE)).not.toContain("ntfy");
+    expect(rig({ notifications: { channelNtfy: true } }).send(NOTICE)).toContain("ntfy");
+  });
+
+  it("a switched-off event, or the master switch, sends nothing", () => {
+    expect(rig({ notifications: { onRunFinished: false } }).send(NOTICE)).toEqual([]);
+    expect(rig({ notifications: { enabled: false } }).send(NOTICE)).toEqual([]);
+  });
+
+  it("over SSH the desktop channel stays off but the terminal one is used", () => {
+    expect(rig({}, { remote: true }).send(NOTICE)).toEqual(["terminal"]);
+  });
+
+  it("holds notifications in quiet hours, including overnight windows", () => {
+    const quiet = { quietEnabled: true, quietFrom: "22:00", quietTo: "07:00" };
+    expect(
+      rig({ notifications: quiet }, { at: new Date(2026, 10, 22, 23, 30) }).send(NOTICE),
+    ).toEqual([]);
+    expect(
+      rig({ notifications: quiet }, { at: new Date(2026, 10, 22, 6, 59) }).send(NOTICE),
+    ).toEqual([]);
+    expect(
+      rig({ notifications: quiet }, { at: new Date(2026, 10, 22, 7, 0) }).send(NOTICE),
+    ).not.toEqual([]);
+    expect(inQuietHours(new Date(2026, 10, 22, 12, 0), "09:00", "17:00")).toBe(true);
+    expect(inQuietHours(new Date(2026, 10, 22, 12, 0), "09:00", "09:00")).toBe(false);
+  });
+
+  it("a failing channel does not break the others", async () => {
+    const config = createStore<SypiConfig>(testConfig());
+    const calls: string[] = [];
+    const send = createNotifier({
+      config,
+      remote: () => false,
+      channels: {
+        terminal: () => Promise.reject(new Error("no terminal")),
+        native: () => void calls.push("native"),
+        ntfy: undefined,
+      },
+    });
+    send(NOTICE);
+    await settle();
+    expect(calls).toEqual(["native"]);
+  });
+});
+
+describe("ntfy request", () => {
+  const settings = testConfig({
+    notifications: { ntfyUrl: "https://ntfy.example.com/my-topic", ntfyPriority: "high" },
+  }).notifications.ntfy;
+
+  it("posts the notice text to the server with the topic, and the token only as a header", () => {
+    const request = ntfyRequest(NOTICE, settings, "tk_secret");
+    expect(request?.url).toBe("https://ntfy.example.com");
+    expect(request?.init.headers["authorization"]).toBe("Bearer tk_secret");
+    expect(JSON.parse(request?.init.body ?? "")).toEqual({
+      topic: "my-topic",
+      title: NOTICE.title,
+      message: NOTICE.body,
+      priority: 4,
+    });
+    expect(request?.init.body).not.toContain("tk_secret");
+  });
+
+  it("sends no authorization without a token, and nothing without a topic URL", () => {
+    expect(ntfyRequest(NOTICE, settings, undefined)?.init.headers).not.toHaveProperty(
+      "authorization",
+    );
+    expect(ntfyRequest(NOTICE, { ...settings, url: "" }, "tk")).toBeUndefined();
+  });
+});
+
+function watched(settings: Values = {}) {
+  let clock = 0;
+  const config = createStore<SypiConfig>(testConfig(settings));
+  const client = createClientStore({ schedule: () => () => undefined });
+  const app = createAppStore({ themeId: "x", runtime: undefined });
+  const sent: Notice[] = [];
+  watchEvents({ client, app, config, send: (n) => void sent.push(n), now: () => clock });
+  let seq = 0;
+  const emit = (...events: Draft[]) => {
+    client.push(...events.map((e) => ({ ...e, sessionId: "s", seq: ++seq }) as UiEvent));
+    client.flush();
+  };
+  emit({ type: "session.opened", title: "t" });
+  return { sent, emit, app, advance: (ms: number) => void (clock += ms) };
+}
+
+describe("what triggers a notice", () => {
+  const PAUSE = { key: "k", provider: "p", accountId: "a" } as unknown as SubscriptionPauseView;
+
+  it("a run that finishes after the minimum duration notifies; a short one does not", () => {
+    const long = watched();
+    long.emit({ type: "run.started", runId: "r1" });
+    long.advance(20_000);
+    long.emit({ type: "run.finished", runId: "r1", status: "done" });
+    expect(long.sent.map((n) => n.event)).toEqual(["runFinished"]);
+
+    const short = watched();
+    short.emit({ type: "run.started", runId: "r1" });
+    short.advance(2_000);
+    short.emit({ type: "run.finished", runId: "r1", status: "done" });
+    expect(short.sent).toEqual([]);
+  });
+
+  it("a failed run notifies at once; a cancelled one does not", () => {
+    const { sent, emit } = watched();
+    emit({ type: "run.started", runId: "r1" });
+    emit({ type: "run.finished", runId: "r1", status: "failed" });
+    emit({ type: "run.started", runId: "r2" });
+    emit({ type: "run.finished", runId: "r2", status: "cancelled" });
+    expect(sent.map((n) => n.event)).toEqual(["error"]);
+  });
+
+  it("an approval request notifies once, with the configured text", () => {
+    const { sent, emit } = watched({
+      notifications: { textApprovalTitle: "Needs you" },
+    });
+    emit({ type: "approval.requested", approvalId: "a1", prompt: "rm -rf /" });
+    emit({ type: "approval.resolved", approvalId: "a1", approved: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.title).toBe("Needs you");
+    expect(JSON.stringify(sent)).not.toContain("rm -rf");
+  });
+
+  it("a subscription pausing and resuming notifies each way", () => {
+    const { sent, app } = watched();
+    app.set((state) => ({ ...state, subscription: [PAUSE] }));
+    app.set((state) => ({ ...state, subscription: [] }));
+    expect(sent.map((n) => n.title)).toEqual([
+      "SyPi: subscription paused",
+      "SyPi: subscription resumed",
+    ]);
+  });
+});
