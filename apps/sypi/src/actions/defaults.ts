@@ -1,16 +1,98 @@
-import type { SypiConfig } from "../config/schema.ts";
+import { defaultConfig, type SypiConfig } from "../config/schema.ts";
 import type { AppStore } from "../state/app-state.ts";
 import type { ThemeCatalog } from "../theme/registry.ts";
-import type { ActionRegistry } from "./registry.ts";
+import { buildCatalog, NO_OVERRIDES, type ActionCatalog, type ActionOverrides } from "./catalog.ts";
+import type { ActionMeta, ActionRegistry, ActionResult } from "./registry.ts";
 
 export interface ActionDeps {
   readonly store: AppStore;
   readonly catalog: ThemeCatalog;
   readonly exit: () => void;
+  /** The user's key settings; the shipped defaults when omitted. */
+  readonly keys?: SypiConfig["keys"];
 }
 
 /** The ids of the shipped actions that have a default key, keyed by their `keys` setting. */
 export const KEYED_ACTIONS = { themeNext: "theme.next", quit: "app.quit" } as const;
+
+/** Parity exceptions: actions whose key route has no palette twin, with the reason. */
+export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
+  "session.send": "pointer route is the composer's Send button, which is not a palette entry",
+  "composer.newline": "a typing key inside the composer; there is nothing to click",
+  "transcript.jumpTail": "pointer route is the transcript's jump-to-live pill",
+  "pane.escape": "only meaningful while a pane has focus; pointer focus moves by click",
+};
+
+/** Every shipped action without its behaviour: titles, default chords, slash names. */
+export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
+  return [
+    { id: KEYED_ACTIONS.themeNext, title: "Next theme", keys: [keys.themeNext] },
+    { id: "theme.set", title: "Switch theme", slash: ["theme"] },
+    { id: KEYED_ACTIONS.quit, title: "Quit", keys: [keys.quit] },
+    {
+      id: "session.send",
+      title: "Send message",
+      keys: ["enter"],
+      keyScope: "composer",
+      palette: false,
+    },
+    {
+      id: "composer.newline",
+      title: "Insert newline",
+      keys: ["shift+enter"],
+      keyScope: "composer",
+      palette: false,
+    },
+    {
+      id: "run.stop",
+      title: "Stop current task",
+      keys: ["escape"],
+      keyScope: "session",
+      slash: ["stop"],
+      when: (context) => context.overlayOpen !== true,
+      whyNot: "close the open overlay first",
+    },
+    {
+      id: "run.stopContinue",
+      title: "Stop and continue queue",
+      keys: ["shift+escape"],
+      keyScope: "session",
+    },
+    {
+      id: "palette.open",
+      title: "Command palette",
+      keys: ["ctrl+shift+p", "super+shift+p", "ctrl+p"],
+    },
+    { id: "sidebar.left.toggle", title: "Toggle left sidebar", keys: ["ctrl+b"] },
+    { id: "sidebar.right.toggle", title: "Toggle right sidebar", keys: ["ctrl+alt+b"] },
+    { id: "focus.next", title: "Focus next region", keys: ["f6"] },
+    { id: "focus.previous", title: "Focus previous region", keys: ["shift+f6"] },
+    { id: "session.new", title: "New session", keys: ["ctrl+n"], slash: ["new"] },
+    { id: "session.switch", title: "Switch session", keys: ["ctrl+o"], slash: ["sessions"] },
+    { id: "settings.open", title: "Settings", keys: ["ctrl+,"], slash: ["settings"] },
+    { id: "tool.expandLast", title: "Expand last tool card", keys: ["ctrl+e"] },
+    {
+      id: "transcript.jumpTail",
+      title: "Jump to live tail",
+      keys: ["end"],
+      keyScope: "transcript",
+    },
+    { id: "pane.escape", title: "Leave pane focus", keys: ["ctrl+\\"], keyScope: "pane" },
+    { id: "model.pick", title: "Choose model", slash: ["model"] },
+    { id: "profile.pick", title: "Choose profile", slash: ["profile"] },
+    { id: "workspace.cd", title: "Change working directory", slash: ["cd", "move"] },
+    { id: "session.side", title: "Side question", slash: ["side", "btw"] },
+    { id: "session.compact", title: "Compact context", slash: ["compact"] },
+    { id: "help.open", title: "Help", slash: ["help"] },
+  ];
+}
+
+const stub =
+  (title: string): (() => ActionResult) =>
+  () => ({
+    ok: false,
+    reason: `${title} is not available yet`,
+  });
 
 export function registerDefaultActions(registry: ActionRegistry, deps: ActionDeps): void {
   const { store, catalog } = deps;
@@ -18,31 +100,38 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
     if (catalog.get(id) === undefined) throw new Error(`unknown theme: ${id}`);
     store.set((state) => ({ ...state, themeId: id }));
   };
-  registry.register({
-    id: "theme.set",
-    title: "Switch theme",
-    run(id) {
+  const handlers: Record<string, (argument?: string) => ActionResult | void> = {
+    "theme.set"(id) {
       if (id === undefined) throw new Error("theme.set needs a theme id");
       select(id);
     },
-  });
-  registry.register({
-    id: KEYED_ACTIONS.themeNext,
-    title: "Next theme",
-    run() {
+    [KEYED_ACTIONS.themeNext]() {
       const ids = catalog.themes.map((theme) => theme.id);
       const at = ids.indexOf(store.get().themeId);
       const next = ids[(at + 1) % ids.length];
       if (next !== undefined) select(next);
     },
-  });
-  registry.register({ id: KEYED_ACTIONS.quit, title: "Quit", run: deps.exit });
+    [KEYED_ACTIONS.quit]: deps.exit,
+  };
+  for (const meta of defaultMeta(deps.keys ?? defaultConfig("").keys)) {
+    registry.register({ ...meta, run: handlers[meta.id] ?? stub(meta.title) });
+  }
 }
 
-/** The keymap entries: each keyed action bound to the key the user's `keys` setting names. */
-export function keyBindings(config: SypiConfig): { id: string; title: string; keys: string }[] {
-  return [
-    { id: KEYED_ACTIONS.themeNext, title: "Next theme", keys: config.keys.themeNext },
-    { id: KEYED_ACTIONS.quit, title: "Quit", keys: config.keys.quit },
-  ];
+/** The settled catalog of shipped actions under the user's key settings and overrides. */
+export function defaultCatalog(
+  config: SypiConfig,
+  overrides: ActionOverrides = NO_OVERRIDES,
+): ActionCatalog {
+  return buildCatalog(defaultMeta(config.keys), overrides);
+}
+
+/** The global keymap entries: every bound action whose chords are not scoped to one region. */
+export function keyBindings(
+  config: SypiConfig,
+  overrides: ActionOverrides = NO_OVERRIDES,
+): { id: string; title: string; keys: readonly string[] }[] {
+  return defaultCatalog(config, overrides)
+    .actions.filter((a) => a.keys.length > 0 && a.keyScope === undefined)
+    .map((a) => ({ id: a.id, title: a.title, keys: a.keys }));
 }

@@ -19,7 +19,7 @@ export interface AppProps {
 }
 
 function KeyBinding({ id, actions }: { id: string; actions: ActionRegistry }): null {
-  useAction(id, () => actions.run(id));
+  useAction(id, () => void actions.run(id));
   return null;
 }
 

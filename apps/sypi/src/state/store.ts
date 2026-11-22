@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 
 export interface Store<S> {
   get(): S;
@@ -25,9 +25,22 @@ export function createStore<S>(initial: S): Store<S> {
   };
 }
 
-export function useStore<S, T>(store: Store<S>, select: (state: S) => T): T {
+/** Subscribe to a slice; `equal` keeps the previous result when a recomputed slice is equivalent. */
+export function useStore<S, T>(
+  store: Store<S>,
+  select: (state: S) => T,
+  equal: (a: T, b: T) => boolean = Object.is,
+): T {
+  const last = useRef<{ readonly value: T } | undefined>(undefined);
   return useSyncExternalStore(
     (listener) => store.subscribe(listener),
-    () => select(store.get()),
+    () => {
+      const value = select(store.get());
+      if (last.current !== undefined && equal(last.current.value, value)) {
+        return last.current.value;
+      }
+      last.current = { value };
+      return value;
+    },
   );
 }

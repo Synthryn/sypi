@@ -1,0 +1,138 @@
+import { EMPTY_ENTITIES, type Entities } from "./entities.ts";
+import { applyEvents, type UiEvent } from "./events.ts";
+import { createStore, type Store } from "./store.ts";
+
+export interface ScrollAnchor {
+  readonly messageId: string;
+  /** Rows between the anchor's top edge and the viewport top. */
+  readonly offset: number;
+}
+
+/** Everything the client remembers about one session that the runtime does not: keyed by session ID. */
+export interface SessionUi {
+  readonly draft: string;
+  /** `undefined` follows the live tail. */
+  readonly scrollAnchor: ScrollAnchor | undefined;
+  /** Expanded cards by entity ID (tool calls, thinking blocks...). */
+  readonly expanded: Readonly<Record<string, true>>;
+  /** Open drawers by name. */
+  readonly drawers: Readonly<Record<string, true>>;
+}
+
+export const EMPTY_SESSION_UI: SessionUi = {
+  draft: "",
+  scrollAnchor: undefined,
+  expanded: {},
+  drawers: {},
+};
+
+export interface ClientState {
+  readonly entities: Entities;
+  readonly activeSessionId: string | undefined;
+  readonly ui: Readonly<Record<string, SessionUi>>;
+}
+
+export interface ClientStoreOptions {
+  /** Milliseconds between flushes of queued events; one frame at 60 Hz by default. */
+  readonly frameMs?: number;
+  /** Replaces the timer, e.g. to flush on the renderer's own frame signal. Returns a canceller. */
+  readonly schedule?: (flush: () => void) => () => void;
+}
+
+export interface ClientStore extends Store<ClientState> {
+  /** Queue runtime events; they are applied together, in order, at the next frame. */
+  push(...events: readonly UiEvent[]): void;
+  /** Apply queued events now, as one store update. */
+  flush(): void;
+  dispose(): void;
+  switchSession(sessionId: string | undefined): void;
+  setDraft(sessionId: string, draft: string): void;
+  setScrollAnchor(sessionId: string, anchor: ScrollAnchor | undefined): void;
+  toggleExpanded(sessionId: string, id: string): void;
+  setDrawer(sessionId: string, name: string, open: boolean): void;
+}
+
+function without<T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
+  const { [key]: _removed, ...rest } = record;
+  return rest;
+}
+
+export function createClientStore(options: ClientStoreOptions = {}): ClientStore {
+  const store = createStore<ClientState>({
+    entities: EMPTY_ENTITIES,
+    activeSessionId: undefined,
+    ui: {},
+  });
+  const schedule =
+    options.schedule ??
+    ((flush) => {
+      const timer = setTimeout(flush, options.frameMs ?? 16);
+      return () => clearTimeout(timer);
+    });
+  let queue: UiEvent[] = [];
+  let cancel: (() => void) | undefined;
+
+  const flush = (): void => {
+    cancel = undefined;
+    if (queue.length === 0) return;
+    const events = queue;
+    queue = [];
+    store.set((state) => {
+      const entities = applyEvents(state.entities, events);
+      return entities === state.entities ? state : { ...state, entities };
+    });
+  };
+  const patchUi = (sessionId: string, change: (ui: SessionUi) => SessionUi): void =>
+    store.set((state) => {
+      const current = state.ui[sessionId] ?? EMPTY_SESSION_UI;
+      const next = change(current);
+      return next === current ? state : { ...state, ui: { ...state.ui, [sessionId]: next } };
+    });
+  const toggle = (
+    record: Readonly<Record<string, true>>,
+    key: string,
+    on: boolean,
+  ): Readonly<Record<string, true>> =>
+    on === key in record ? record : on ? { ...record, [key]: true } : without(record, key);
+
+  return {
+    ...store,
+    push(...events) {
+      if (events.length === 0) return;
+      queue.push(...events);
+      cancel ??= schedule(flush);
+    },
+    flush() {
+      cancel?.();
+      flush();
+    },
+    dispose() {
+      cancel?.();
+      cancel = undefined;
+      queue = [];
+    },
+    switchSession: (sessionId) =>
+      store.set((state) =>
+        state.activeSessionId === sessionId ? state : { ...state, activeSessionId: sessionId },
+      ),
+    setDraft: (sessionId, draft) =>
+      patchUi(sessionId, (ui) => (ui.draft === draft ? ui : { ...ui, draft })),
+    setScrollAnchor: (sessionId, scrollAnchor) =>
+      patchUi(sessionId, (ui) =>
+        ui.scrollAnchor?.messageId === scrollAnchor?.messageId &&
+        ui.scrollAnchor?.offset === scrollAnchor?.offset
+          ? ui
+          : { ...ui, scrollAnchor },
+      ),
+    toggleExpanded: (sessionId, id) =>
+      patchUi(sessionId, (ui) => ({
+        ...ui,
+        expanded: toggle(ui.expanded, id, !(id in ui.expanded)),
+      })),
+    setDrawer: (sessionId, name, open) =>
+      patchUi(sessionId, (ui) => {
+        const drawers = toggle(ui.drawers, name, open);
+        return drawers === ui.drawers ? ui : { ...ui, drawers };
+      }),
+  };
+}

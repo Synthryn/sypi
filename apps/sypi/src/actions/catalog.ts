@@ -1,0 +1,253 @@
+import type { ActionMeta, ActionOwner } from "./registry.ts";
+
+/** User edits to one action, from `commands.<id>` in the config. */
+export interface CommandOverride {
+  readonly title?: string;
+  /** Replaces the canonical slash name; the old names stay as aliases. */
+  readonly rename?: string;
+  readonly aliases?: readonly string[];
+  readonly hidden?: boolean;
+  readonly priority?: number;
+}
+
+/** User rebinding of one action, from `keymap.<id>` in the config; `[]` unbinds. */
+export interface KeymapOverride {
+  readonly keys: readonly string[];
+  readonly priority?: number;
+}
+
+export interface ActionOverrides {
+  readonly keymap: Readonly<Record<string, KeymapOverride>>;
+  readonly commands: Readonly<Record<string, CommandOverride>>;
+}
+
+export const NO_OVERRIDES: ActionOverrides = { keymap: {}, commands: {} };
+
+export interface ResolvedAction {
+  readonly id: string;
+  readonly title: string;
+  readonly icon: string | undefined;
+  readonly owner: ActionOwner;
+  readonly keys: readonly string[];
+  /** Canonical first. Names that lost a conflict are not here. */
+  readonly slash: readonly string[];
+  readonly hidden: boolean;
+  readonly priority: number;
+  readonly palette: boolean;
+  readonly keyScope: string | undefined;
+}
+
+export interface Completion {
+  readonly name: string;
+  readonly title: string;
+  readonly id: string;
+}
+
+export interface ActionCatalog {
+  readonly actions: readonly ResolvedAction[];
+  /** One line per conflict, naming the winner. */
+  readonly diagnostics: readonly string[];
+  /** Action bound to the chord, if any. */
+  byKey(chord: string): ResolvedAction | undefined;
+  /** Action a typed slash name (canonical or alias) runs. */
+  bySlash(name: string): ResolvedAction | undefined;
+  /** Canonical names only, hidden actions absent, ordered by priority then name. */
+  complete(prefix: string): readonly Completion[];
+  /** Palette entries: not hidden, palette not switched off. */
+  palette(): readonly ResolvedAction[];
+}
+
+const MODIFIERS = ["ctrl", "alt", "shift", "super"];
+
+/** `Ctrl+Shift+P` and `shift+ctrl+p` are one chord. */
+export function normalizeChord(chord: string): string {
+  const parts = chord.trim().toLowerCase().split("+");
+  const key = parts.pop() ?? "";
+  const mods = MODIFIERS.filter((m) => parts.includes(m));
+  return [...mods, key].join("+");
+}
+
+const visible = (a: ResolvedAction): boolean => !a.hidden;
+
+const normalizeSlash = (name: string): string => name.trim().replace(/^\//u, "").toLowerCase();
+
+interface Claim {
+  readonly action: ResolvedAction;
+  readonly user: boolean;
+}
+
+/** Highest priority wins; then a user's own choice over a default; then core over plugin; then id. */
+function compare(a: Claim, b: Claim): number {
+  return (
+    b.action.priority - a.action.priority ||
+    Number(b.user) - Number(a.user) ||
+    Number(a.action.owner !== "core") - Number(b.action.owner !== "core") ||
+    (a.action.id < b.action.id ? -1 : a.action.id > b.action.id ? 1 : 0)
+  );
+}
+
+/** Lays the user's overrides over the specs and settles every key and slash-name conflict. */
+export function buildCatalog(
+  specs: readonly ActionMeta[],
+  overrides: ActionOverrides = NO_OVERRIDES,
+): ActionCatalog {
+  const diagnostics: string[] = [];
+  const drafts = specs.map((spec) => {
+    const command = overrides.commands[spec.id];
+    const keymap = overrides.keymap[spec.id];
+    const slash = [...(spec.slash ?? [])].map(normalizeSlash);
+    if (command?.rename !== undefined) {
+      slash.unshift(normalizeSlash(command.rename));
+    }
+    for (const alias of command?.aliases ?? []) slash.push(normalizeSlash(alias));
+    return {
+      claim: {
+        action: {
+          id: spec.id,
+          title: command?.title ?? spec.title,
+          icon: spec.icon,
+          owner: spec.owner ?? "core",
+          keys: [] as string[],
+          slash: [] as string[],
+          hidden: command?.hidden ?? false,
+          priority: keymap?.priority ?? command?.priority ?? 0,
+          palette: spec.palette ?? true,
+          keyScope: spec.keyScope,
+        },
+        user: false,
+      },
+      keys: (keymap?.keys ?? spec.keys ?? []).map(normalizeChord),
+      keysUser: keymap !== undefined,
+      slash: [...new Set(slash)],
+      slashUser: command?.rename !== undefined || command?.aliases !== undefined,
+    };
+  });
+
+  const settle = (
+    kind: "key" | "slash name",
+    claims: Map<string, Claim[]>,
+  ): Map<string, ResolvedAction> => {
+    const won = new Map<string, ResolvedAction>();
+    for (const [name, list] of claims) {
+      const ranked = list.toSorted(compare);
+      const [winner] = ranked;
+      if (winner === undefined) continue;
+      won.set(name, winner.action);
+      if (ranked.length > 1) {
+        const rest = ranked.slice(1).map((c) => c.action.id);
+        diagnostics.push(
+          `${kind} ${name} is claimed by ${ranked.map((c) => c.action.id).join(", ")}; ${winner.action.id} wins (priority ${winner.action.priority}), ${rest.join(", ")} lose it`,
+        );
+      }
+    }
+    return won;
+  };
+
+  const keyClaims = new Map<string, Claim[]>();
+  const slashClaims = new Map<string, Claim[]>();
+  for (const d of drafts) {
+    for (const key of d.keys) {
+      const list = keyClaims.get(key) ?? [];
+      if (!list.some((c) => c.action.id === d.claim.action.id)) {
+        list.push({ action: d.claim.action, user: d.keysUser });
+      }
+      keyClaims.set(key, list);
+    }
+    for (const name of d.slash) {
+      const list = slashClaims.get(name) ?? [];
+      list.push({ action: d.claim.action, user: d.slashUser });
+      slashClaims.set(name, list);
+    }
+  }
+  const keyOwner = settle("key", keyClaims);
+  const slashOwner = settle("slash name", slashClaims);
+  for (const d of drafts) {
+    const action = d.claim.action;
+    action.keys.push(
+      ...d.keys.filter((k, i) => d.keys.indexOf(k) === i && keyOwner.get(k) === action),
+    );
+    action.slash.push(...d.slash.filter((n) => slashOwner.get(n) === action));
+  }
+
+  const actions = drafts.map((d) => d.claim.action as ResolvedAction);
+  return {
+    actions,
+    diagnostics,
+    byKey: (chord) => keyOwner.get(normalizeChord(chord)),
+    bySlash: (name) => slashOwner.get(normalizeSlash(name)),
+    complete(prefix) {
+      const wanted = normalizeSlash(prefix);
+      return actions
+        .filter(visible)
+        .flatMap((a) => {
+          const name = a.slash[0];
+          return name !== undefined && name.startsWith(wanted)
+            ? [{ name, title: a.title, id: a.id, priority: a.priority }]
+            : [];
+        })
+        .toSorted((a, b) => b.priority - a.priority || a.name.localeCompare(b.name))
+        .map(({ name, title, id }) => ({ name, title, id }));
+    },
+    palette: () => actions.filter((a) => visible(a) && a.palette),
+  };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const strings = (v: unknown): readonly string[] | undefined =>
+  Array.isArray(v) && v.every((x) => typeof x === "string" && x.length > 0)
+    ? (v as string[])
+    : undefined;
+
+/** Reads `keymap` and `commands` config values; bad entries are reported and skipped. */
+export function parseOverrides(input: { keymap?: unknown; commands?: unknown }): {
+  overrides: ActionOverrides;
+  problems: string[];
+} {
+  const problems: string[] = [];
+  const keymap: Record<string, KeymapOverride> = {};
+  const commands: Record<string, CommandOverride> = {};
+  const section = (
+    name: "keymap" | "commands",
+    value: unknown,
+    apply: (id: string, entry: Record<string, unknown>) => void,
+  ) => {
+    if (value === undefined) return;
+    if (!isRecord(value)) return void problems.push(`${name} must be an object`);
+    for (const [id, entry] of Object.entries(value)) {
+      if (!isRecord(entry)) problems.push(`${name}.${id} must be an object`);
+      else apply(id, entry);
+    }
+  };
+  const priority = (path: string, v: unknown): number | undefined => {
+    if (v === undefined) return undefined;
+    if (typeof v === "number" && Number.isFinite(v)) return v;
+    problems.push(`${path}.priority must be a number`);
+    return undefined;
+  };
+  section("keymap", input.keymap, (id, entry) => {
+    const keys = strings(entry["keys"]);
+    if (keys === undefined)
+      return void problems.push(`keymap.${id}.keys must be a list of key names`);
+    const p = priority(`keymap.${id}`, entry["priority"]);
+    keymap[id] = p === undefined ? { keys } : { keys, priority: p };
+  });
+  section("commands", input.commands, (id, entry) => {
+    const out: { -readonly [K in keyof CommandOverride]: CommandOverride[K] } = {};
+    const { title, rename, aliases, hidden } = entry;
+    if (typeof title === "string" && title.length > 0) out.title = title;
+    else if (title !== undefined) problems.push(`commands.${id}.title must be a non-empty string`);
+    if (typeof rename === "string" && rename.length > 0) out.rename = rename;
+    else if (rename !== undefined)
+      problems.push(`commands.${id}.rename must be a non-empty string`);
+    const list = strings(aliases);
+    if (list !== undefined) out.aliases = list;
+    else if (aliases !== undefined) problems.push(`commands.${id}.aliases must be a list of names`);
+    if (typeof hidden === "boolean") out.hidden = hidden;
+    else if (hidden !== undefined) problems.push(`commands.${id}.hidden must be true or false`);
+    const p = priority(`commands.${id}`, entry["priority"]);
+    if (p !== undefined) out.priority = p;
+    commands[id] = out;
+  });
+  return { overrides: { keymap, commands }, problems };
+}

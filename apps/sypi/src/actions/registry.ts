@@ -1,29 +1,93 @@
+export type ActionOwner = "core" | `plugin:${string}`;
+
+export type ActionResult =
+  | { readonly ok: true; readonly message?: string }
+  | { readonly ok: false; readonly reason: string };
+
+/** What `when` may look at; the shell fills it in. Everything is optional so tests stay small. */
+export interface ActionContext {
+  readonly activeSessionId?: string | undefined;
+  readonly overlayOpen?: boolean;
+  readonly running?: boolean;
+}
+
 /** A named operation. Keyboard, palette and slash entry points all run through the registry. */
-export interface Action {
+export interface ActionSpec extends ActionMeta {
+  readonly run: (
+    argument?: string,
+    context?: ActionContext,
+  ) => ActionResult | void | Promise<ActionResult | void>;
+}
+
+/** Everything about an action except what it does; enough to build keymaps, menus and completion. */
+export interface ActionMeta {
   readonly id: string;
+  /** Palette label. */
   readonly title: string;
-  readonly run: (argument?: string) => void;
+  readonly icon?: string;
+  /** Default chords, e.g. `ctrl+n`; the user's keymap replaces them. */
+  readonly keys?: readonly string[];
+  /** Slash names without the slash; canonical first, aliases after. */
+  readonly slash?: readonly string[];
+  /** Availability; when false the action is listed but refuses to run, saying `whyNot`. */
+  readonly when?: (context: ActionContext) => boolean;
+  readonly whyNot?: string;
+  /**
+   * Set when the chords only make sense inside one region (composer, transcript...): the global
+   * keymap leaves them out and that region binds them. Conflicts still count across scopes.
+   */
+  readonly keyScope?: string;
+  readonly owner?: ActionOwner;
+  /** Listed in the palette (a pointer route). Default true. */
+  readonly palette?: boolean;
 }
 
 export interface ActionRegistry {
-  register(action: Action): void;
-  get(id: string): Action | undefined;
-  list(): readonly Action[];
-  run(id: string, argument?: string): void;
+  /** Add an action; the returned function removes it. Duplicate ids throw. */
+  register(action: ActionSpec): () => void;
+  /** Remove every action a plugin registered; returns how many went. */
+  unregisterOwner(owner: ActionOwner): number;
+  get(id: string): ActionSpec | undefined;
+  list(): readonly ActionSpec[];
+  /** Run by id; throws for an unknown id, resolves to a refusal when `when` says no. */
+  run(id: string, argument?: string): ActionResult | Promise<ActionResult>;
 }
 
-export function createActionRegistry(): ActionRegistry {
-  const actions = new Map<string, Action>();
+const OK: ActionResult = { ok: true };
+
+function normalize(result: ActionResult | void): ActionResult {
+  return result ?? OK;
+}
+
+export function createActionRegistry(getContext: () => ActionContext = () => ({})): ActionRegistry {
+  const actions = new Map<string, ActionSpec>();
   return {
     register(action) {
+      if (actions.has(action.id)) throw new Error(`action already registered: ${action.id}`);
       actions.set(action.id, action);
+      return () => void (actions.get(action.id) === action && actions.delete(action.id));
+    },
+    unregisterOwner(owner) {
+      let removed = 0;
+      for (const [id, action] of actions) {
+        if ((action.owner ?? "core") === owner) {
+          actions.delete(id);
+          removed += 1;
+        }
+      }
+      return removed;
     },
     get: (id) => actions.get(id),
     list: () => [...actions.values()],
     run(id, argument) {
       const action = actions.get(id);
       if (action === undefined) throw new Error(`unknown action: ${id}`);
-      action.run(argument);
+      const context = getContext();
+      if (action.when !== undefined && !action.when(context)) {
+        return { ok: false, reason: action.whyNot ?? `${action.title} is not available now` };
+      }
+      const result = action.run(argument, context);
+      return result instanceof Promise ? result.then(normalize) : normalize(result);
     },
   };
 }
