@@ -126,7 +126,7 @@ function FetchBody({ client, sessionId, cardId, call, output }: WebBodyProps): R
 
 const kindOfWeb = (call: Call): "search" | "fetch" | undefined => {
   const name = slug(call.name);
-  return /search/u.test(name) ? "search" : /fetch/u.test(name) ? "fetch" : undefined;
+  return /search/u.test(name) ? "search" : /fetch|^browser-read$/u.test(name) ? "fetch" : undefined;
 };
 
 /** Whether `output` is the result of the web search or fetch tool, so `WebBody` can draw it (an error message is not). */

@@ -704,6 +704,7 @@ export function createPluginRuntime(input: {
               ),
               SYPI_PLUGIN_PACKAGE: JSON.stringify(binding.instance.package),
               SYPI_PLUGIN_REGISTRY_REVISION: registry.revision,
+              SYPI_PLUGIN_WORKSPACE: workspaceId,
               ...(binding.instance.package.origin === "local:sypi-code-intelligence" &&
               binding.instance.package.id === "code-intelligence"
                 ? {

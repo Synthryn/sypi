@@ -118,6 +118,7 @@ function configFor(pathFromRoot) {
       "plugins/notifications/test/",
       "plugins/goal/test/",
       "plugins/plan/test/",
+      "plugins/browser/test/",
       "plugins/search-fetch/test/",
       "plugins/subagents/test/",
       "plugins/code-intelligence/test/",

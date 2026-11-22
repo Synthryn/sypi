@@ -30,6 +30,11 @@ export const KIND_SLUGS: Readonly<Record<string, ToolKind>> = {
   fetch: "web",
   "web-fetch": "web",
   "web-search": "web",
+  "browser-open": "web",
+  "browser-read": "web",
+  "browser-screenshot": "web",
+  "browser-har": "web",
+  "browser-close": "web",
   skill: "skill",
   "read-skill-resource": "skill",
 };

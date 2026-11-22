@@ -1,0 +1,105 @@
+type Params = Record<string, unknown>;
+type Listener = (params: Params, sessionId: string | undefined) => void;
+
+/** A DevTools protocol connection: request/response by id, events by method name. */
+export class Cdp {
+  private serial = 0;
+  private readonly pending = new Map<
+    number,
+    { resolve(value: Params): void; reject(error: Error): void; timer: NodeJS.Timeout }
+  >();
+  private readonly listeners = new Map<string, Set<Listener>>();
+  private closed = false;
+  private constructor(
+    private readonly socket: WebSocket,
+    private readonly timeoutMs: number,
+  ) {
+    socket.addEventListener("message", (event) => this.receive(String(event.data)));
+    socket.addEventListener("close", () => this.fail(new Error("Browser connection closed")));
+  }
+  static connect(url: string, timeoutMs: number): Promise<Cdp> {
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket(url);
+      const timer = setTimeout(() => {
+        socket.close();
+        reject(new Error("Browser did not accept the DevTools connection"));
+      }, timeoutMs);
+      socket.addEventListener("open", () => {
+        clearTimeout(timer);
+        resolve(new Cdp(socket, timeoutMs));
+      });
+      socket.addEventListener("error", () => {
+        clearTimeout(timer);
+        reject(new Error("Browser DevTools connection failed"));
+      });
+    });
+  }
+  get open(): boolean {
+    return !this.closed;
+  }
+  send(method: string, params: Params = {}, sessionId?: string): Promise<Params> {
+    if (this.closed) return Promise.reject(new Error("Browser connection closed"));
+    const id = ++this.serial;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`Browser did not answer ${method}`));
+      }, this.timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  }
+  on(method: string, listener: Listener): () => void {
+    const set = this.listeners.get(method) ?? new Set();
+    set.add(listener);
+    this.listeners.set(method, set);
+    return () => set.delete(listener);
+  }
+  /** Resolves with the next `method` event accepted by `match`. */
+  once(method: string, match: (params: Params) => boolean, timeoutMs: number): Promise<Params> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        off();
+        reject(new Error(`Timed out waiting for ${method}`));
+      }, timeoutMs);
+      const off = this.on(method, (params) => {
+        if (!match(params)) return;
+        clearTimeout(timer);
+        off();
+        resolve(params);
+      });
+    });
+  }
+  close(): void {
+    this.fail(new Error("Browser connection closed"));
+    this.socket.close();
+  }
+  private receive(text: string): void {
+    const message = JSON.parse(text) as {
+      id?: number;
+      result?: Params;
+      error?: { message?: string };
+      method?: string;
+      params?: Params;
+      sessionId?: string;
+    };
+    if (message.id !== undefined) {
+      const waiter = this.pending.get(message.id);
+      if (!waiter) return;
+      clearTimeout(waiter.timer);
+      this.pending.delete(message.id);
+      if (message.error) waiter.reject(new Error(message.error.message ?? "Browser refused"));
+      else waiter.resolve(message.result ?? {});
+    } else if (message.method)
+      for (const listener of this.listeners.get(message.method) ?? [])
+        listener(message.params ?? {}, message.sessionId);
+  }
+  private fail(error: Error): void {
+    this.closed = true;
+    for (const waiter of this.pending.values()) {
+      clearTimeout(waiter.timer);
+      waiter.reject(error);
+    }
+    this.pending.clear();
+  }
+}

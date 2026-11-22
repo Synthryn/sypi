@@ -20,6 +20,13 @@
   conversation. New runtime requests: `client.context.compact.request`, `client.side.ask`,
   `client.side.cancel`, `client.runtime.retire`; the context readback gains an optional
   `summary`. Settings live under `session.*`.
+- Optional `plugins/browser` package: `browser.open`, `browser.read` (Markdown plus links),
+  `browser.screenshot` (inline image), `browser.har` (`.sypi/har/*.har`, credential headers
+  redacted) and `browser.close`, driving a locally installed Chromium-family browser over the
+  DevTools protocol. The install review states the engine; nothing is ever downloaded and it
+  refuses when none is installed. Every destination host (redirects and frames included) needs
+  its own network-destination approval. Plugin processes now receive `SYPI_PLUGIN_WORKSPACE`.
+  Browser tool results draw as Markdown or inline images in `sypi-next`.
 - Images in `sypi-next`: image tool results (MCP image content, `data:image/...` addresses, a `read`
   of an image file) draw inline on a graphics terminal and as a placeholder card (name, size,
   open) elsewhere; a pasted or dropped path to an image, or an `@path` mention of one, attaches
