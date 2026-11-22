@@ -20,6 +20,14 @@
   conversation. New runtime requests: `client.context.compact.request`, `client.side.ask`,
   `client.side.cancel`, `client.runtime.retire`; the context readback gains an optional
   `summary`. Settings live under `session.*`.
+- Images in `sypi-next`: image tool results (MCP image content, `data:image/...` addresses, a `read`
+  of an image file) draw inline on a graphics terminal and as a placeholder card (name, size,
+  open) elsewhere; a pasted or dropped path to an image, or an `@path` mention of one, attaches
+  it with a thumbnail chip and sends it as an image part (all five provider families). A model
+  that reports no vision refuses the prompt. A path that does not exist on the host reached over
+  SSH says so and explains why. Settings live under `images.*`. The submit request gains an
+  optional `images` payload list (PNG, JPEG, GIF, WebP as base64; all images of a prompt together
+  stay under one control frame).
 
 ### Provider routes
 

@@ -27,6 +27,8 @@ export async function mountFeature(
   options: {
     readonly settings?: Values;
     readonly columns?: number;
+    /** Draw as a graphics terminal does (pictures as pixels); default false. */
+    readonly graphics?: boolean;
     /** Use this store (kept in step with real settings by the test) instead of a fresh one. */
     readonly config?: Store<SypiConfig>;
     /** Runs before the feature installs, to declare other surfaces. */
@@ -52,7 +54,9 @@ export async function mountFeature(
     return (
       <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
         <SlotsProvider value={slots}>
-          <EnvironmentProvider value={{ theme, config: current, actions, graphics: false }}>
+          <EnvironmentProvider
+            value={{ theme, config: current, actions, graphics: options.graphics ?? false }}
+          >
             <div className="flex flex-col h-full w-full bg-canvas text-ink">
               {slotIds.map((id) => (
                 <Slot key={id} id={id} />

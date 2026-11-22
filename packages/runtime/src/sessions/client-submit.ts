@@ -8,6 +8,7 @@ import {
 } from "../../../protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { parseAttachmentRefs, type AttachmentRef, type AttachmentResult } from "./attachments.ts";
+import { imageBlock, parsePromptImages, type PromptImage } from "./image-parts.ts";
 import { withContext } from "./user-context.ts";
 import type {
   CapturedSubmissionConfiguration,
@@ -39,6 +40,7 @@ interface ValidSubmission {
     readonly text: string;
     readonly admission?: "read-only";
     readonly attachments?: readonly AttachmentRef[];
+    readonly images?: readonly PromptImage[];
   };
   readonly selectionRevision: string;
 }
@@ -53,7 +55,7 @@ export type ResolveSubmissionContext = (
 
 type SubmissionParseResult =
   | { readonly status: "valid"; readonly submission: ValidSubmission }
-  | { readonly status: "invalid" };
+  | { readonly status: "invalid"; readonly reason?: string };
 
 function identifier(value: unknown): value is string {
   return (
@@ -135,12 +137,17 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
   const attachments = isRecord(payload)
     ? parseAttachmentRefs(payload["attachments"] ?? [])
     : undefined;
+  const images = isRecord(payload) ? parsePromptImages(payload["images"] ?? []) : undefined;
+  if (images?.ok === false) return { status: "invalid", reason: images.reason };
   if (
     !identifier(sequenceId) ||
     !identifier(selectionRevision) ||
     !isRecord(payload) ||
-    !Object.keys(payload).every((key) => ["text", "admission", "attachments"].includes(key)) ||
+    !Object.keys(payload).every((key) =>
+      ["text", "admission", "attachments", "images"].includes(key),
+    ) ||
     attachments === undefined ||
+    images === undefined ||
     (Object.hasOwn(payload, "admission") && payload["admission"] !== "read-only") ||
     typeof payload["text"] !== "string" ||
     payload["text"].length === 0 ||
@@ -157,6 +164,7 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
         text: payload["text"],
         ...(payload["admission"] === "read-only" ? { admission: "read-only" as const } : {}),
         ...(attachments.length === 0 ? {} : { attachments }),
+        ...(images.images.length === 0 ? {} : { images: images.images }),
       },
       selectionRevision,
     },
@@ -196,7 +204,7 @@ export function createClientSubmitHandler(input: {
 
     const parsedSubmission = parseSubmission(request.params);
     if (parsedSubmission.status === "invalid") {
-      return errorResponse(request.id, -32602, "invalid submission");
+      return errorResponse(request.id, -32602, parsedSubmission.reason ?? "invalid submission");
     }
     const { submission } = parsedSubmission;
 
@@ -219,7 +227,12 @@ export function createClientSubmitHandler(input: {
         {
           scope,
           profileId: trusted.execution.profileId,
-          message: { text: withContext(submission.payload.text, context.blocks) },
+          message: {
+            text: withContext(submission.payload.text, [
+              ...context.blocks,
+              ...(submission.payload.images ?? []).map(imageBlock),
+            ]),
+          },
           selectionRevision: submission.selectionRevision,
           currentSelectionRevision: trusted.selectionRevision,
           selectionReferences: {

@@ -30,8 +30,9 @@ export const rowWith = (frame: string, text: string): string =>
 export async function mount(
   tools: readonly Tool[],
   settings: Record<string, Record<string, unknown>> = {},
+  graphics = false,
 ) {
-  const m = await mountFeature(toolCards, ["stop"], { settings });
+  const m = await mountFeature(toolCards, ["stop"], { settings, graphics });
   mounted = m;
   m.client.switchSession("s1");
   let seq = 0;

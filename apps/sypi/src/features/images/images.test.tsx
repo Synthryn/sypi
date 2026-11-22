@@ -1,0 +1,150 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { samplePng } from "../../testing/fixture/png.ts";
+import { mount, toggle, unmountCards } from "../tool-cards/harness.tsx";
+import { fitBox } from "./view.tsx";
+
+afterEach(unmountCards);
+
+const png = samplePng(160, 100);
+const shot = JSON.stringify([
+  { type: "text", text: "login page" },
+  { type: "image", data: png.toString("base64"), mimeType: "image/png" },
+]);
+const tool = {
+  id: "t1",
+  name: "mcp__browser__screenshot",
+  input: "screenshot login",
+  output: shot,
+  ok: true,
+};
+
+async function open(
+  tools: Parameters<typeof mount>[0],
+  settings: Parameters<typeof mount>[1] = {},
+  graphics = false,
+) {
+  return mount(tools, settings, graphics);
+}
+
+/** Rows from the text above the picture to its caption (centred in the box): grows with the box. */
+const boxRows = (m: Awaited<ReturnType<typeof mount>>): number =>
+  (m.view.screen.getByText("image 1").row ?? 0) - (m.view.screen.getByText("login page").row ?? 0);
+
+describe("image tool results", () => {
+  it("draw an image node on a graphics route and a placeholder card on the cell route", async () => {
+    const drawn = await open([tool], {}, true);
+    expect(drawn.view.screen.queryByText("image 1")).not.toBeNull();
+    expect(drawn.view.screen.queryByRole("button", { name: "open" })).toBeNull();
+    expect(drawn.view.frame()).toContain("login page");
+    await unmountCards();
+
+    const cell = await open([tool], {}, false);
+    expect(cell.view.screen.queryByText("image 1")).toBeNull();
+    expect(cell.view.frame()).toMatch(/image 1\s+160x100\s+29\.\d KiB/u);
+    expect(cell.view.screen.queryByRole("button", { name: "open" })).not.toBeNull();
+  });
+
+  it("follow the settings: size limits, the off switch and the card's wording", async () => {
+    const wide = await open([tool], {}, true);
+    const tall = boxRows(wide);
+    await unmountCards();
+    const narrow = await open([tool], { images: { maxColumns: 16 } }, true);
+    expect(boxRows(narrow)).toBeLessThan(tall);
+    await unmountCards();
+    const short = await open([tool], { images: { maxRows: 4 } }, true);
+    expect(boxRows(short)).toBeLessThan(tall);
+    await unmountCards();
+
+    const off = await open([tool], { images: { enabled: false } }, true);
+    expect(off.view.screen.queryByText("image 1")).toBeNull();
+    expect(off.view.screen.queryByRole("button", { name: "open" })).not.toBeNull();
+    await unmountCards();
+
+    const worded = await open(
+      [tool],
+      { images: { placeholder: "picture {name} ({width} by {height})", openLabel: "view" } },
+      false,
+    );
+    expect(worded.view.frame()).toContain("picture image 1 (160 by 100)");
+    expect(worded.view.screen.queryByRole("button", { name: "view" })).not.toBeNull();
+  });
+
+  it("a picture a graphics terminal cannot draw falls back to the card with the reason", async () => {
+    const gif = Buffer.from("GIF89a\u0010\u0000\u0010\u0000", "latin1").toString("base64");
+    const output = JSON.stringify([{ type: "image", data: gif, mimeType: "image/gif" }]);
+    const m = await open([{ ...tool, output }], {}, true);
+    expect(m.view.screen.queryByText("image 1")).toBeNull();
+    expect(m.view.frame()).toContain("not drawn: only PNG and JPEG are drawn");
+  });
+
+  it("read of an image file draws that file; data addresses in plain output draw too", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-read-"));
+    try {
+      const path = join(dir, "logo.png");
+      writeFileSync(path, png);
+      const read = await open(
+        [{ id: "r1", name: "read", input: `read ${path}`, output: "binary", ok: true }],
+        {},
+        false,
+      );
+      await read.settle();
+      for (let attempt = 0; attempt < 50 && !read.view.frame().includes("logo.png"); attempt += 1) {
+        await new Promise((done) => setTimeout(done, 20));
+        await read.settle();
+      }
+      expect(read.view.frame()).toMatch(/logo\.png\s+160x100/u);
+      await unmountCards();
+
+      const url = `data:image/png;base64,${png.toString("base64")}`;
+      const inline = await open(
+        [{ ...tool, name: "browser", output: `captured ${url}` }],
+        {},
+        false,
+      );
+      expect(inline.view.frame()).toMatch(/image 1\s+160x100/u);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("other output stays a text body", async () => {
+    const m = await open(
+      [{ ...tool, output: "no pictures here, just an image of text" }],
+      {},
+      true,
+    );
+    await toggle(m, /screenshot/);
+    expect(m.view.frame()).toContain("no pictures here");
+    expect(m.view.screen.queryByText("image 1")).toBeNull();
+  });
+});
+
+describe("fitBox", () => {
+  const limits = { columns: 48, rows: 16, ratio: 2 };
+
+  it("keeps the aspect, within both limits", () => {
+    expect(fitBox({ width: 160, height: 100 }, limits)).toEqual({ columns: 48, rows: 15 });
+    expect(fitBox({ width: 100, height: 400 }, limits)).toEqual({ columns: 8, rows: 16 });
+    expect(fitBox({ width: 160, height: 100 }, { ...limits, ratio: 1 })).toEqual({
+      columns: 26,
+      rows: 16,
+    });
+  });
+
+  it("uses the whole box when the size is unknown", () => {
+    expect(fitBox({}, limits)).toEqual({ columns: 48, rows: 16 });
+  });
+});
+
+describe("image cards start open", () => {
+  it("opens a collapsed kind when it returned a picture, unless the setting says not to", async () => {
+    const started = await mount([tool], {}, false);
+    expect(started.view.frame()).toMatch(/image 1\s+160x100/u);
+    await unmountCards();
+    const shut = await mount([tool], { images: { startOpen: false } }, false);
+    expect(shut.view.frame()).not.toMatch(/160x100/u);
+  });
+});

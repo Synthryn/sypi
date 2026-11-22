@@ -18,6 +18,8 @@ import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
 import { buildCatalog } from "../../theme/registry.ts";
 import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import { createImageIntake, imagesFeature, localImageSource } from "../images/index.tsx";
+import type { ImageSource } from "../images/intake.ts";
 import {
   COMPOSER_SEND,
   composerFeature,
@@ -25,6 +27,7 @@ import {
   RUN_STOP,
   type ComposerSources,
 } from "./index.ts";
+import { localSources } from "./sources.ts";
 
 const never = (): never => {
   throw new Error("no theme");
@@ -36,14 +39,15 @@ interface RootProps {
   readonly configStore: ReturnType<typeof createStore<SypiConfig>>;
   readonly slots: SlotRegistry;
   readonly actions: ActionRegistry;
+  readonly graphics: boolean;
 }
 
-function Root({ configStore, slots, actions }: RootProps) {
+function Root({ configStore, slots, actions, graphics }: RootProps) {
   const config = useStore(configStore, (c) => c);
   return (
     <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
       <SlotsProvider value={slots}>
-        <EnvironmentProvider value={{ theme, config, actions, graphics: false }}>
+        <EnvironmentProvider value={{ theme, config, actions, graphics }}>
           <div className="flex flex-col h-full w-full bg-canvas text-ink">
             <div className="flex-1" />
             <Slot id="composer" />
@@ -56,6 +60,12 @@ function Root({ configStore, slots, actions }: RootProps) {
 
 interface MountOptions {
   readonly sources?: ComposerSources;
+  /** Pasted image paths attach through an intake built over this source; also draws the chips. */
+  readonly images?: {
+    readonly source?: ImageSource;
+    readonly remoteHost?: () => string | undefined;
+  };
+  readonly graphics?: boolean;
   readonly workspace?: string;
 }
 
@@ -88,9 +98,21 @@ export async function mount(
     },
   });
   const slots = createSlotRegistry();
+  const intake =
+    options.images === undefined
+      ? undefined
+      : createImageIntake({
+          config: configStore,
+          source: options.images.source ?? localImageSource,
+          ...(options.images.remoteHost === undefined
+            ? {}
+            : { remoteHost: options.images.remoteHost }),
+        });
   const feature =
-    options.sources === undefined ? composerFeature : createComposerFeature(options.sources);
-  feature.install({
+    options.sources === undefined && intake === undefined
+      ? composerFeature
+      : createComposerFeature(options.sources ?? localSources(), intake);
+  const context = {
     slots,
     client,
     app: createAppStore({
@@ -102,14 +124,20 @@ export async function mount(
     }),
     config: configStore,
     actions,
-  });
-  const view = await render(<Root configStore={configStore} slots={slots} actions={actions} />, {
-    columns: 50,
-    rows: 34,
-    tailwind: { theme: tailwindThemeCss(theme) },
-  });
+  };
+  feature.install(context);
+  if (intake !== undefined) imagesFeature(intake).install(context);
+  const view = await render(
+    <Root
+      configStore={configStore}
+      slots={slots}
+      actions={actions}
+      graphics={options.graphics ?? false}
+    />,
+    { columns: 50, rows: 34, tailwind: { theme: tailwindThemeCss(theme) } },
+  );
   const settle = () => view.user.advanceTime(0);
-  return { view, client, actions, configStore, sent, stops, settle };
+  return { view, client, actions, configStore, sent, stops, settle, intake };
 }
 
 export type Mounted = Awaited<ReturnType<typeof mount>>;

@@ -1,3 +1,4 @@
+import { imageParts, userContent } from "../sessions/image-parts.ts";
 import { SIMPLE_CHAT_SERVICES } from "../providers/_dialects/simple-services.ts";
 import { projectToolResult } from "../plugins/result-projection.ts";
 import { derivedContextItem } from "./compaction.ts";
@@ -689,7 +690,10 @@ function responsesHistory(
   const pendingCalls = new Set<string>();
   for (const record of records) {
     if (record.kind === "user-message") {
-      input.push({ role: "user", content: recordText(record) });
+      input.push({
+        role: "user",
+        content: userContent(recordText(record), imageParts.responses, () => recordText(record)),
+      });
       included?.(record);
       continue;
     }
@@ -812,7 +816,10 @@ function messagesHistory(
   const pendingCalls = new Set<string>();
   for (const record of records) {
     if (record.kind === "user-message") {
-      messages.push({ role: "user", content: recordText(record) });
+      messages.push({
+        role: "user",
+        content: userContent(recordText(record), imageParts.messages, () => recordText(record)),
+      });
       included?.(record);
       continue;
     }
@@ -885,7 +892,12 @@ function bedrockHistory(
   const pendingCalls = new Set<string>();
   for (const record of records) {
     if (record.kind === "user-message") {
-      messages.push({ role: "user", content: [{ text: recordText(record) }] });
+      messages.push({
+        role: "user",
+        content: userContent(recordText(record), imageParts.bedrock, () => [
+          { text: recordText(record) },
+        ]),
+      });
       included?.(record);
       continue;
     }
@@ -970,7 +982,12 @@ function generateContentHistory(
   const pendingCalls = new Map<string, number>();
   for (const record of records) {
     if (record.kind === "user-message") {
-      contents.push({ role: "user", parts: [{ text: recordText(record) }] });
+      contents.push({
+        role: "user",
+        parts: userContent(recordText(record), imageParts.generateContent, () => [
+          { text: recordText(record) },
+        ]),
+      });
       included?.(record);
       continue;
     }
@@ -1059,7 +1076,10 @@ function chatCompletionsHistory(
   const pendingCalls = new Set<string>();
   for (const record of records) {
     if (record.kind === "user-message") {
-      messages.push({ role: "user", content: recordText(record) });
+      messages.push({
+        role: "user",
+        content: userContent(recordText(record), imageParts.chat, () => recordText(record)),
+      });
       included?.(record);
       continue;
     }

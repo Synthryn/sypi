@@ -19,13 +19,25 @@ export interface FileRef {
   readonly to?: number;
 }
 
+/** A picture attached to a prompt: PNG, JPEG, GIF or WebP bytes as base64, which the model sees as an image part. */
+export interface ImagePart {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly data: string;
+}
+
 export interface RuntimeControl {
   /**
    * Submit `text` as a prompt to the active session; the runtime reads each of `attachments` inside
-   * the workspace and sends it to the model with the prompt. Resolves once the runtime admitted or
-   * refused it, and refuses the whole prompt when an attachment cannot be read.
+   * the workspace and sends it to the model with the prompt, along with the `images` themselves.
+   * Resolves once the runtime admitted or refused it, and refuses the whole prompt when an
+   * attachment cannot be read.
    */
-  send(text: string, attachments?: readonly FileRef[]): Promise<ControlResult>;
+  send(
+    text: string,
+    attachments?: readonly FileRef[],
+    images?: readonly ImagePart[],
+  ): Promise<ControlResult>;
   /**
    * Run `command` as the user's own shell command in the workspace. The runtime applies the same
    * grants and approvals as for the agent's commands and streams the output into the transcript;

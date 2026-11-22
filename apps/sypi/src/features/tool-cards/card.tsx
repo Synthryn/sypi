@@ -4,6 +4,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessage, selectSessionUi, selectToolCall } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { Body } from "./body.tsx";
 import { filePathOf, kindOf, parseCall, summarize } from "./model.ts";
@@ -50,7 +51,11 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
 
   const kind = fixed ?? kindOf(call.name);
   const parsed = parseCall(call.name, call.input);
-  const open = t.collapsed[kind] === toggled;
+  // A card that returned pictures starts open: the pictures are what the call is for.
+  const file = filePathOf(kind, parsed);
+  const pictured =
+    config.images.startOpen && hasPicture(config.images, kind === "read", file, call.output);
+  const open = (t.collapsed[kind] && !pictured) === toggled;
   const status =
     call.status === "running"
       ? { glyph: spinner, color: "text-accent" }
@@ -58,7 +63,6 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         ? { glyph: theme.icons.success, color: "text-success" }
         : { glyph: theme.icons.danger, color: "text-danger" };
   const { gap, padCard } = theme.spacing[config.density];
-  const file = filePathOf(kind, parsed);
   const editorLabel = config.panes.openInEditorLabel;
   const editable =
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;

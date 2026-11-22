@@ -9,7 +9,7 @@ const CLOSE = "\n</attached-context>";
 /** Keeps attached bytes from closing the block they sit in. */
 const escape = (text: string): string => text.replaceAll("</", "<\\/");
 
-const quote = (value: string): string => value.replaceAll('"', "&quot;");
+export const quote = (value: string): string => value.replaceAll('"', "&quot;");
 
 export function fileBlock(input: {
   readonly path: string;

@@ -1,0 +1,236 @@
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
+import { textTable, textValues, type TextValues } from "../text-table.ts";
+
+const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
+
+const imagesEnabled = boolSetting({
+  id: "images.enabled",
+  default: true,
+  description: "Draw images in tool results inline; off always shows the placeholder card.",
+  ui: ui("Images", "Inline images"),
+});
+const imagesStartOpen = boolSetting({
+  id: "images.startOpen",
+  default: true,
+  description:
+    "A tool card that returned pictures starts open even where its kind starts collapsed.",
+  ui: ui("Images", "Open cards with images"),
+});
+const imagesMaxColumns = intSetting({
+  id: "images.maxColumns",
+  default: 48,
+  min: 4,
+  max: 200,
+  description:
+    "Widest an image in the transcript is drawn, in cells; it shrinks to fit the bubble.",
+  ui: ui("Images", "Maximum columns"),
+});
+const imagesMaxRows = intSetting({
+  id: "images.maxRows",
+  default: 16,
+  min: 2,
+  max: 80,
+  description: "Tallest an image in the transcript is drawn, in rows.",
+  ui: ui("Images", "Maximum rows"),
+});
+const imagesCellRatio = intSetting({
+  id: "images.cellRatio",
+  default: 2,
+  min: 1,
+  max: 4,
+  description:
+    "How many times taller than wide a terminal cell is; sizes an image's box from its pixels.",
+  ui: ui("Images", "Cell height / width"),
+});
+const imagesChipColumns = intSetting({
+  id: "images.chipColumns",
+  default: 8,
+  min: 2,
+  max: 40,
+  description: "Width of the thumbnail on an attached image's chip, in cells.",
+  ui: ui("Attaching", "Thumbnail columns"),
+});
+const imagesChipRows = intSetting({
+  id: "images.chipRows",
+  default: 4,
+  min: 1,
+  max: 20,
+  description: "Height of the thumbnail on an attached image's chip, in rows.",
+  ui: ui("Attaching", "Thumbnail rows"),
+});
+const imagesMaxBytes = intSetting({
+  id: "images.maxBytes",
+  default: 600_000,
+  min: 1000,
+  max: 700_000,
+  description:
+    "Largest image file that can be attached, in bytes. All images of a prompt travel in one message of about 1 MiB, so the runtime refuses more than 675 000 bytes in total.",
+  ui: ui("Attaching", "Largest image"),
+});
+const imagesMaxPerPrompt = intSetting({
+  id: "images.maxPerPrompt",
+  default: 4,
+  min: 1,
+  max: 8,
+  description: "Most images one prompt takes.",
+  ui: ui("Attaching", "Images per prompt"),
+});
+const imagesAttachOnPaste = boolSetting({
+  id: "images.attachOnPaste",
+  default: true,
+  description:
+    "A pasted or dropped path to an image file attaches the image instead of inserting the path.",
+  ui: ui("Attaching", "Attach pasted paths"),
+});
+const imagesAttachMentions = boolSetting({
+  id: "images.attachMentions",
+  default: true,
+  description: "An @path to an image file in a prompt attaches the image when the prompt is sent.",
+  ui: ui("Attaching", "Attach @ mentions"),
+});
+const imagesExtensions = textSetting({
+  id: "images.extensions",
+  default: "png jpg jpeg gif webp",
+  description: "File extensions, space separated, that count as images.",
+  ui: ui("Attaching", "Image extensions"),
+});
+const imagesUnknownVision = choiceSetting({
+  id: "images.unknownVision",
+  default: "send",
+  options: ["send", "refuse"] as const,
+  description:
+    "What to do when the provider does not say whether the model reads images: send them anyway or refuse.",
+  ui: ui("Attaching", "Unknown vision support"),
+});
+
+const IMAGES_TEXT = textTable(
+  "images",
+  { tab: "Interface", group: "Image text" },
+  {
+    placeholder: [
+      "{name}  {width}x{height}  {size}",
+      "Placeholder card",
+      "The card drawn instead of an image; {name}, {width}, {height} and {size}.",
+    ],
+    unknownSize: [
+      "?",
+      "Unknown dimensions",
+      "Written for {width} and {height} when the image is not decoded.",
+    ],
+    openLabel: ["open", "Open button", "Button on the placeholder card that opens the image."],
+    openedLabel: ["opened", "Opened tag", "Shown after the image was handed to the system viewer."],
+    openFailed: [
+      "could not open {name}: {reason}",
+      "Open failure",
+      "Shown when the viewer could not be started.",
+    ],
+    alt: ["{name}", "Alternative text", "Accessible name of a drawn image; {name}."],
+    chip: ["{name} {width}x{height}", "Chip label", "Label of an attached image's chip."],
+    chipRemove: ["x", "Chip remove", "Button on a chip that detaches the image."],
+    notFound: [
+      "{path} does not exist on this machine.",
+      "Missing path",
+      "Shown when a pasted image path is not a file; {path}.",
+    ],
+    remoteMissing: [
+      "{path} is not on {host}. A file dragged from your own computer arrives as a path on that computer, which this session cannot read. Copy it over first (scp {path} {host}:) and paste the remote path; attaching straight from a terminal upload needs SyTUI's SSH upload, which is not available yet.",
+      "Missing over SSH",
+      "Shown when a pasted image path does not exist on the machine SyPi runs on, over SSH; {path} and {host}.",
+    ],
+    tooLarge: [
+      "{name} is {size}; the limit is {limit}.",
+      "Too large",
+      "Shown when an image is over the size limit; {name}, {size}, {limit}.",
+    ],
+    tooMany: [
+      "A prompt takes at most {count} images.",
+      "Too many",
+      "Shown past the image count; {count}.",
+    ],
+    unsupported: [
+      "{name} is not a readable image.",
+      "Unsupported file",
+      "Shown when a file with an image extension is not a PNG, JPEG, GIF or WebP.",
+    ],
+    resultName: [
+      "image",
+      "Result image name",
+      "Name of a picture a tool returned, followed by its number.",
+    ],
+    emptyPrompt: [
+      "Describe the attached image.",
+      "Prompt for images alone",
+      "The message sent when only images are attached and the box is empty.",
+    ],
+    noVision: [
+      "{model} does not read images. Pick a model with vision (/model) or remove the images.",
+      "No vision",
+      "Refusal when the model takes no images; {model}.",
+    ],
+    undrawable: [
+      "not drawn: {why}",
+      "Not drawn note",
+      "Added to the placeholder card of an image a graphics terminal cannot draw; {why} is the reason.",
+    ],
+    whyFormat: ["only PNG and JPEG are drawn", "Reason: format", "Why a GIF or WebP is not drawn."],
+    whySize: ["over {limit}", "Reason: size", "Why a large image is not drawn; {limit}."],
+  },
+);
+
+export const IMAGES_SETTINGS = [
+  imagesEnabled,
+  imagesStartOpen,
+  imagesMaxColumns,
+  imagesMaxRows,
+  imagesCellRatio,
+  imagesChipColumns,
+  imagesChipRows,
+  imagesMaxBytes,
+  imagesMaxPerPrompt,
+  imagesAttachOnPaste,
+  imagesAttachMentions,
+  imagesExtensions,
+  imagesUnknownVision,
+  ...Object.values(IMAGES_TEXT),
+];
+
+export interface ImagesConfig extends TextValues<typeof IMAGES_TEXT> {
+  readonly enabled: boolean;
+  readonly startOpen: boolean;
+  readonly maxColumns: number;
+  readonly maxRows: number;
+  readonly cellRatio: number;
+  readonly chipColumns: number;
+  readonly chipRows: number;
+  readonly maxBytes: number;
+  readonly maxPerPrompt: number;
+  readonly attachOnPaste: boolean;
+  readonly attachMentions: boolean;
+  readonly extensions: string;
+  readonly unknownVision: "send" | "refuse";
+}
+
+export function imagesConfig(get: <T>(definition: SettingDefinition<T>) => T): ImagesConfig {
+  return {
+    ...textValues(IMAGES_TEXT, get),
+    enabled: get(imagesEnabled),
+    startOpen: get(imagesStartOpen),
+    maxColumns: get(imagesMaxColumns),
+    maxRows: get(imagesMaxRows),
+    cellRatio: get(imagesCellRatio),
+    chipColumns: get(imagesChipColumns),
+    chipRows: get(imagesChipRows),
+    maxBytes: get(imagesMaxBytes),
+    maxPerPrompt: get(imagesMaxPerPrompt),
+    attachOnPaste: get(imagesAttachOnPaste),
+    attachMentions: get(imagesAttachMentions),
+    extensions: get(imagesExtensions),
+    unknownVision: get(imagesUnknownVision),
+  };
+}

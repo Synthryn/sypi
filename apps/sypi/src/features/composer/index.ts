@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import type { Feature } from "../feature.ts";
+import type { ImageIntake } from "../images/intake.ts";
 import { Composer, COMPOSER_SEND, RUN_STOP } from "./composer.tsx";
 import type { ComposerMemory } from "./model.ts";
 import { localSources, type ComposerSources } from "./sources.ts";
@@ -12,7 +13,7 @@ export type { ComposerSources };
  * The prompt box: draws the `composer` slot and owns the send and stop action ids. `sources`
  * feed the `@`, `$` and `!` prefixes; the default reads the workspace on disk and has no way to run commands.
  */
-export const createComposerFeature = (sources: ComposerSources): Feature => ({
+export const createComposerFeature = (sources: ComposerSources, intake?: ImageIntake): Feature => ({
   id: "composer",
   install(context) {
     const memory: ComposerMemory = new Map();
@@ -31,7 +32,9 @@ export const createComposerFeature = (sources: ComposerSources): Feature => ({
     };
     fallback(COMPOSER_SEND, "Send message");
     fallback(RUN_STOP, "Stop current task");
-    context.slots.declare("composer", () => createElement(Composer, { context, memory, sources }));
+    context.slots.declare("composer", () =>
+      createElement(Composer, { context, memory, sources, intake }),
+    );
     return () => {
       for (const step of undo.toReversed()) step();
     };

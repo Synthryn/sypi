@@ -3,11 +3,14 @@ import { TextArea, type DirectHandle } from "sytui";
 import { buildCatalog } from "../../actions/catalog.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { FeatureContext } from "../feature.ts";
+import { Slot } from "../../slots/slot.tsx";
 import { selectDraft } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import type { ImageIntake, PasteOutcome } from "../images/intake.ts";
 import {
   collapsePaste,
+  diffEdit,
   expandPastes,
   matchesChord,
   memoryOf,
@@ -36,12 +39,14 @@ export interface ComposerProps {
   readonly context: FeatureContext;
   readonly memory: ComposerMemory;
   readonly sources: ComposerSources;
+  /** Where pasted image paths are attached; without it a pasted path is text. */
+  readonly intake?: ImageIntake | undefined;
 }
 
 const NO_MODIFIERS = (modifiers: readonly string[]): boolean => modifiers.length === 0;
 
 /** The default of the `composer` slot: a growing multi-line input with paste chips, history and slash completion. */
-export function Composer({ context, memory, sources }: ComposerProps): ReactElement {
+export function Composer({ context, memory, sources, intake }: ComposerProps): ReactElement {
   const { theme, config: app, actions } = useEnvironment();
   const config = app.composer;
   const { client } = context;
@@ -159,7 +164,10 @@ export function Composer({ context, memory, sources }: ComposerProps): ReactElem
   };
 
   const submit = async (): Promise<void> => {
-    const text = expandPastes(draft, remembered.pastes).trimEnd();
+    const typed = expandPastes(draft, remembered.pastes).trimEnd();
+    // Images alone are a prompt too: the runtime needs some text to send them with.
+    const withImages = typed.trim() === "" && (intake?.drafts.get()[sessionId]?.length ?? 0) > 0;
+    const text = withImages ? app.images.emptyPrompt : typed;
     if (text.trim() === "") {
       // Enter on an empty composer is how a stopped run is continued; the send action decides.
       await actions.run(COMPOSER_SEND);
@@ -211,6 +219,17 @@ export function Composer({ context, memory, sources }: ComposerProps): ReactElem
     cursor.current = value.length;
     setDraft(value);
     return true;
+  };
+
+  /** A path dropped on the terminal arrives as a paste: attach the image, or say why not. */
+  const attachDropped = (outcome: PasteOutcome): void => {
+    if (outcome.strip !== undefined) {
+      const current = selectDraft(client.get(), sessionId);
+      const next = current.replace(outcome.strip, "");
+      cursor.current = Math.min(cursor.current, next.length);
+      setDraft(next);
+    }
+    if (outcome.notice !== undefined) setNotice(outcome.notice);
   };
 
   const expand = (token: string): void => {
@@ -321,7 +340,13 @@ export function Composer({ context, memory, sources }: ComposerProps): ReactElem
               value={draft}
               onChange={(value) => {
                 remembered.position = undefined;
+                const dropped = intake?.paste(
+                  sessionId,
+                  workspace,
+                  diffEdit(draft, value).inserted,
+                );
                 setDraft(collapsePaste(draft, value, remembered.pastes, config));
+                if (dropped !== undefined) void dropped.then(attachDropped);
               }}
               onSelectionChange={(event) => {
                 cursor.current = event.cursor;
@@ -330,6 +355,7 @@ export function Composer({ context, memory, sources }: ComposerProps): ReactElem
             />
           </div>
         </div>
+        <Slot id="composer.attachments" />
         <div className={`flex flex-row items-center ${gap}`}>
           {chips.map((paste) => (
             <button

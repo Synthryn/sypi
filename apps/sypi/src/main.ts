@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
-import { run, type SytuiHandle } from "sytui";
+import { detectEnvironment, run, type SytuiHandle } from "sytui";
+import { hostname } from "node:os";
 import { keyBindings, registerDefaultActions } from "./actions/defaults.ts";
 import { buildKeymap } from "./actions/keymap.ts";
 import { createActionRegistry } from "./actions/registry.ts";
@@ -36,6 +37,14 @@ import { listSkills } from "./runtime/skills.ts";
 import { skillRoots } from "./features/composer/shell.ts";
 import { modelsFeature } from "./features/models/index.tsx";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
+import { isRemote } from "./features/environment/host.ts";
+import {
+  createImageIntake,
+  imagesFeature,
+  localImageSource,
+  modelVision,
+  withImages,
+} from "./features/images/index.tsx";
 import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
 import { sessionCommandsFeature } from "./features/session-commands/index.ts";
@@ -209,11 +218,32 @@ async function main(): Promise<void> {
     settings.start();
     // File mentions in a prompt become attachments the runtime reads; `!` lines run in the runtime.
     const sources = localSources();
-    const control = withMentions(session.control, { config: configStore, workspace, sources });
-    const composer = createComposerFeature({
-      ...sources,
-      shell: (command, options) => control.shell(command, options.addToContext),
+    // Images attach to the next prompt: pasted paths and `@` mentions; a model without vision refuses them.
+    const environment = detectEnvironment();
+    const intake = createImageIntake({
+      config: configStore,
+      source: localImageSource,
+      remoteHost: () => (isRemote(environment) ? hostname() : undefined),
     });
+    const withPictures = withImages(session.control, {
+      client,
+      config: configStore,
+      intake,
+      model: () => modelVision(session.models),
+    });
+    const control = withMentions(withPictures, {
+      config: configStore,
+      workspace,
+      sources,
+      intake,
+    });
+    const composer = createComposerFeature(
+      {
+        ...sources,
+        shell: (command, options) => control.shell(command, options.addToContext),
+      },
+      intake,
+    );
     const runControl = runControlFeature({ client, control, config: configStore });
     const approvals = approvalsFeature({ client, control });
     const subscription = subscriptionFeature({ source: session.subscription });
@@ -266,6 +296,7 @@ async function main(): Promise<void> {
     const slots = createSlotRegistry();
     const uninstall = installFeatures({ slots, client, app: store, config: configStore, actions }, [
       ...FEATURES.map((feature) => (feature.id === "composer" ? composer : feature)),
+      imagesFeature(intake),
       runControl.feature,
       approvals.feature,
       subscription.feature,

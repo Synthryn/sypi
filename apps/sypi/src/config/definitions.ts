@@ -41,6 +41,7 @@ import { SEARCH_SETTINGS } from "./domains/search.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
 import { DIFF_SETTINGS } from "./domains/diff.ts";
+import { IMAGES_SETTINGS } from "./domains/images.ts";
 import { ONBOARDING_SETTINGS, onboardingDone } from "./domains/onboarding.ts";
 import { PROFILES_SETTINGS, profilesActive } from "./domains/profiles.ts";
 import {
@@ -201,6 +202,7 @@ export const SETTINGS = createRegistry([
   ...EDITORS_SETTINGS,
   ...SUBAGENTS_SETTINGS,
   ...PROFILES_SETTINGS,
+  ...IMAGES_SETTINGS,
   ...ONBOARDING_SETTINGS,
   ...LIBRARY_SETTINGS,
   ...SWITCHING_SETTINGS,

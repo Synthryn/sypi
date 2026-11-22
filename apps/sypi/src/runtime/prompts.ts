@@ -20,7 +20,7 @@ export interface PromptDeps {
 export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "shell"> {
   const { connection, peer } = deps;
   return {
-    async send(text, attachments): Promise<ControlResult> {
+    async send(text, attachments, images): Promise<ControlResult> {
       // The peer holds the freshest token: opening the profile draft re-issues it.
       const profileId = deps.profileId();
       const selectionRevision =
@@ -38,6 +38,9 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
                 ...(attachments === undefined || attachments.length === 0
                   ? {}
                   : { attachments: attachments.map((reference) => ({ ...reference })) }),
+                ...(images === undefined || images.length === 0
+                  ? {}
+                  : { images: images.map((image) => ({ ...image })) }),
               },
               selectionRevision,
             }),

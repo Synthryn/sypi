@@ -5,6 +5,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { pictureOf } from "../images/results.tsx";
 import { DiffBody } from "./diff-body.tsx";
 import { LargeDiff } from "./large-diff.tsx";
 import { hasWebResult, WebBody } from "./web-body.tsx";
@@ -13,6 +14,7 @@ import {
   commandLine,
   diffOf,
   exitCode,
+  filePathOf,
   languageOf,
   linesOf,
   mcpParts,
@@ -101,6 +103,8 @@ export function Body(props: BodyProps): ReactElement | null {
     />
   );
   const { args } = call;
+  const picture = pictureOf(config.images, kind === "read", filePathOf(kind, call), output);
+  if (picture !== undefined) return picture;
   if (kind === "web" && hasWebResult(call, output)) {
     return (
       <WebBody client={client} sessionId={sessionId} cardId={cardId} call={call} output={output} />

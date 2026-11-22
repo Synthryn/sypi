@@ -1,6 +1,8 @@
 import type { SypiConfig } from "../../config/schema.ts";
-import type { FileRef, RuntimeControl } from "../../runtime/control.ts";
+import type { FileRef, ImagePart, RuntimeControl } from "../../runtime/control.ts";
 import type { Store } from "../../state/store.ts";
+import { splitImageMentions } from "../images/control.ts";
+import type { ImageIntake } from "../images/intake.ts";
 import type { ComposerSources } from "./sources.ts";
 
 /** The runtime refuses more than this many files in one prompt. */
@@ -70,10 +72,16 @@ export function withMentions(
     readonly config: Store<SypiConfig>;
     readonly workspace: string;
     readonly sources: Pick<ComposerSources, "paths">;
+    /** Mentions of image files become images instead of text attachments. */
+    readonly intake?: Pick<ImageIntake, "isImage" | "load">;
   },
 ): RuntimeControl {
-  async function send(text: string, attachments?: readonly FileRef[]) {
-    if (attachments !== undefined) return control.send(text, attachments);
+  async function send(
+    text: string,
+    attachments?: readonly FileRef[],
+    images?: readonly ImagePart[],
+  ) {
+    if (attachments !== undefined) return control.send(text, attachments, images);
     const { fileEnabled, filePrefix } = deps.config.get().composer;
     let refs: FileRef[] = [];
     if (fileEnabled) {
@@ -85,7 +93,10 @@ export function withMentions(
         // No listing, no attachments: the mentions go as the text the user typed.
       }
     }
-    return control.send(text, refs);
+    if (deps.intake === undefined) return control.send(text, refs, images);
+    const split = await splitImageMentions(refs, { ...deps, intake: deps.intake });
+    if (!split.ok) return split;
+    return control.send(text, split.files, [...(images ?? []), ...split.images]);
   }
   // Everything but `send` (context, compaction, library...) passes through untouched.
   return new Proxy(control, {

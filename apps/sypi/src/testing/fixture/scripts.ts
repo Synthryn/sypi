@@ -1,3 +1,4 @@
+import { samplePng } from "./png.ts";
 import type { FixtureEntry, FixtureScript, FixtureTurn } from "./runtime.ts";
 
 const WORDS = (
@@ -64,6 +65,21 @@ const tools: FixtureScript = {
     }
     await turn.tool("tool-bash-1", "bash", "bash pnpm test", lines(400, "test"), undefined, 5);
     await turn.say("assistant-2", "assistant", `${prose(16, 2)}.`);
+  },
+};
+
+const images: FixtureScript = {
+  async run(turn) {
+    turn.begin("Screenshot the login page.");
+    await turn.say("assistant-1", "assistant", "Capturing the page. ");
+    const shot = [
+      { type: "text", text: "login page, 160x100" },
+      { type: "image", data: samplePng().toString("base64"), mimeType: "image/png" },
+    ];
+    await turn.tool("tool-shot-1", "mcp__browser__screenshot", "screenshot login", [
+      JSON.stringify(shot),
+    ]);
+    await turn.say("assistant-2", "assistant", `${prose(14, 2)}.`);
   },
 };
 
@@ -134,6 +150,7 @@ export const FIXTURE_SCRIPTS = {
   answer,
   thinking,
   tools,
+  images,
   parallel,
   failure,
   cancellation,

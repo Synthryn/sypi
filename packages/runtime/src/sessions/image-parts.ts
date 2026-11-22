@@ -1,0 +1,124 @@
+import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import { quote } from "./user-context.ts";
+
+/** An image the user attached to a prompt: the bytes as base64 and what they are. */
+export interface PromptImage {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly data: string;
+}
+
+export const IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+export const MAX_IMAGES = 8;
+/**
+ * Base64 characters of all images of one prompt. A control frame is 1 MiB, so the submit that
+ * carries the images must fit in it with the prompt text around them.
+ */
+export const MAX_IMAGE_DATA_CHARS = 900_000;
+const MAX_NAME_LENGTH = 256;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/u;
+
+/** The wire value as images, or a reason it is not a well-formed list. */
+export function parsePromptImages(
+  value: unknown,
+): { readonly ok: true; readonly images: PromptImage[] } | { readonly ok: false; reason: string } {
+  if (!Array.isArray(value) || value.length > MAX_IMAGES)
+    return { ok: false, reason: `a prompt takes at most ${MAX_IMAGES} images` };
+  const images: PromptImage[] = [];
+  let chars = 0;
+  for (const item of value) {
+    if (item === null || typeof item !== "object" || Array.isArray(item))
+      return { ok: false, reason: "invalid image" };
+    const { name, mimeType, data, ...extra } = item as Record<string, unknown>;
+    if (
+      Object.keys(extra).length > 0 ||
+      typeof name !== "string" ||
+      name === "" ||
+      name.length > MAX_NAME_LENGTH ||
+      ["\0", "\r", "\n"].some((control) => name.includes(control)) ||
+      typeof mimeType !== "string" ||
+      !(IMAGE_MIME_TYPES as readonly string[]).includes(mimeType) ||
+      typeof data !== "string" ||
+      !BASE64.test(data)
+    )
+      return { ok: false, reason: "invalid image" };
+    chars += data.length;
+    images.push({ name, mimeType, data });
+  }
+  if (chars > MAX_IMAGE_DATA_CHARS) return { ok: false, reason: "the images are too large" };
+  return { ok: true, images };
+}
+
+/** The image as a context block; the provider turn lifts it back out as an image part. */
+export function imageBlock(image: PromptImage): string {
+  return `<attachment-image name="${quote(image.name)}" mime="${image.mimeType}">${image.data}</attachment-image>`;
+}
+
+const BLOCK =
+  /<attachment-image name="([^"\n]*)" mime="(image\/(?:png|jpeg|gif|webp))">([A-Za-z0-9+/]+={0,2})<\/attachment-image>/gu;
+
+/** A user message split into its text and its images; `undefined` when it holds no image. */
+export function userImages(
+  text: string,
+): { readonly text: string; readonly images: readonly PromptImage[] } | undefined {
+  const images: PromptImage[] = [];
+  const stripped = text.replace(BLOCK, (_block, name: string, mimeType: string, data: string) => {
+    images.push({ name: name.replaceAll("&quot;", '"'), mimeType, data });
+    return `<attachment-image name="${name}"/>`;
+  });
+  return images.length === 0 ? undefined : { text: stripped, images };
+}
+
+type Json = ControlObject;
+
+interface PartFormat {
+  readonly text: (text: string) => Json;
+  readonly image: (image: PromptImage) => Json;
+}
+
+/** Content of one user message for a provider: `plain()` when it holds no image, else text plus image parts. */
+export function userContent(
+  text: string,
+  format: PartFormat,
+  plain: () => ControlValue,
+): ControlValue {
+  const split = userImages(text);
+  return split === undefined
+    ? plain()
+    : [format.text(split.text), ...split.images.map(format.image)];
+}
+
+const dataUrl = (image: PromptImage): string => `data:${image.mimeType};base64,${image.data}`;
+
+export const imageParts = {
+  responses: {
+    text: (text: string): Json => ({ type: "input_text", text }),
+    image: (image: PromptImage): Json => ({ type: "input_image", image_url: dataUrl(image) }),
+  },
+  messages: {
+    text: (text: string): Json => ({ type: "text", text }),
+    image: (image: PromptImage): Json => ({
+      type: "image",
+      source: { type: "base64", media_type: image.mimeType, data: image.data },
+    }),
+  },
+  bedrock: {
+    text: (text: string): Json => ({ text }),
+    image: (image: PromptImage): Json => ({
+      image: { format: image.mimeType.slice("image/".length), source: { bytes: image.data } },
+    }),
+  },
+  generateContent: {
+    text: (text: string): Json => ({ text }),
+    image: (image: PromptImage): Json => ({
+      inlineData: { mimeType: image.mimeType, data: image.data },
+    }),
+  },
+  chat: {
+    text: (text: string): Json => ({ type: "text", text }),
+    image: (image: PromptImage): Json => ({
+      type: "image_url",
+      image_url: { url: dataUrl(image) },
+    }),
+  },
+} as const;

@@ -77,6 +77,7 @@ import {
 import { environmentConfig, type EnvironmentConfig } from "./domains/environment.ts";
 import { notificationsConfig, type NotificationsConfig } from "./domains/notifications.ts";
 import { paletteConfig, type PaletteConfig } from "./domains/palette.ts";
+import { imagesConfig, type ImagesConfig } from "./domains/images.ts";
 import { panesConfig, type PanesConfig } from "./domains/panes.ts";
 import { memoryConfig, type MemoryConfig } from "./domains/memory.ts";
 import { extensionsConfig, type ExtensionsConfig } from "./domains/extensions.ts";
@@ -161,6 +162,7 @@ export interface SypiConfig {
   readonly diff: DiffConfig;
   readonly palette: PaletteConfig;
   readonly panes: PanesConfig;
+  readonly images: ImagesConfig;
   readonly memory: MemoryConfig;
   readonly extensions: ExtensionsConfig;
   readonly mcp: McpConfig;
@@ -301,6 +303,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     diff: diffConfig(get),
     palette: paletteConfig(get),
     panes: panesConfig(get),
+    images: imagesConfig(get),
     memory: memoryConfig(get),
     extensions: extensionsConfig(get),
     mcp: mcpConfig(get),
