@@ -76,12 +76,16 @@ export const tools = [
   outputSchema,
   consent: { family: "plugin" as const, capability: "tool.invoke" as const },
 }));
-const commands = ["list", "delete"].map((name, position) => ({
+const commands = ["list", "delete", "update"].map((name, position) => ({
   kind: "command" as const,
   contributionId: `memory-${name}`,
   name: `memory-${name}`,
   description:
-    name === "list" ? "List profile memories and provenance" : "Delete a profile memory by id",
+    name === "list"
+      ? "List profile memories and provenance"
+      : name === "delete"
+        ? "Delete a profile memory by id"
+        : "Replace the text of a profile memory ({ id, text }); provenance stays",
   handler: { id: `memory-${name}`, inputContract: "json-v1", outputContract: "json-v1" },
   placement: { surface: "command-palette" as const, position },
 }));
@@ -190,6 +194,7 @@ export class MemoryConsumer {
       arguments?: { text?: string };
     };
     let action: MemoryAction;
+    let kept: MemoryRecord["writtenBy"] | undefined;
     if (handlerId === "memory-list")
       action = { kind: "export", expectedRevision: null, afterId: null, limit: 32 };
     else if (handlerId === "memory.write")
@@ -205,7 +210,18 @@ export class MemoryConsumer {
     else if (handlerId === "memory.read") action = { kind: "read", id: args?.id as string };
     else if (handlerId === "memory.search")
       action = { kind: "retrieve", query: args?.query as string, limit: args?.limit as number };
-    else if (handlerId === "memory.delete" || handlerId === "memory-delete") {
+    else if (handlerId === "memory-update") {
+      const target = args?.arguments as { id?: unknown; text?: unknown } | undefined;
+      const existing = snapshot.records.find((record) => record.id === target?.id);
+      if (!existing || typeof target?.text !== "string")
+        return { result: JSON.stringify({ kind: "refused", reason: "No such memory to update" }) };
+      kept = existing.writtenBy;
+      action = {
+        kind: "write",
+        expectedRevision: snapshot.revision,
+        record: { id: existing.id, text: target.text, source: existing.source },
+      };
+    } else if (handlerId === "memory.delete" || handlerId === "memory-delete") {
       const memoryId = handlerId === "memory-delete" ? args?.arguments?.text?.trim() : args?.id;
       // Validate even when the store is empty.
       validateMemoryAction({ kind: "read", id: memoryId });
@@ -222,12 +238,14 @@ export class MemoryConsumer {
       if (action.kind === "write")
         records.push({
           ...action.record,
-          writtenBy: {
+          writtenBy: kept ?? {
             runId: scope.runId,
             operationId: scope.operationId,
             occurrenceId,
             packageDigest: this.instance.package.digest,
             generation: this.instance.generation,
+            writtenAt: Date.now(),
+            sessionId: scope.sessionId,
           },
         } as MemoryRecord);
       records.sort((a, b) => compareMemoryIds(a.id, b.id));
@@ -358,9 +376,22 @@ export class MemoryConsumer {
                   text: `Showing ${listed.length} of ${snapshot.records.length} memories${listed.length < snapshot.records.length ? " (truncated)" : ""}.`,
                 },
                 ...listed.map((record, index) => ({
-                  kind: "text" as const,
+                  kind: "group" as const,
                   nodeId: `record-${index}`,
-                  text: `${record.id}: ${record.text}\nSource (package-supplied): ${record.source.label}\nWritten by: ${JSON.stringify(record.writtenBy)}`,
+                  label: record.id,
+                  children: [
+                    { kind: "text" as const, nodeId: `record-${index}-text`, text: record.text },
+                    {
+                      kind: "text" as const,
+                      nodeId: `record-${index}-source`,
+                      text: `Source (package-supplied): ${record.source.label}`,
+                    },
+                    {
+                      kind: "text" as const,
+                      nodeId: `record-${index}-by`,
+                      text: `Written by: ${JSON.stringify(record.writtenBy)}`,
+                    },
+                  ],
                 })),
               ],
             },

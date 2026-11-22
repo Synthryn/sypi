@@ -8,7 +8,7 @@ import { startPrivateRuntimeApplication } from "../../../packages/runtime/src/se
 import { connectPrivateLocalService } from "../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
-import { portableContributionMode } from "../../../packages/runtime/src/plugins/runtime.ts";
+import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import {
   encodeRpcRequest,
@@ -18,6 +18,7 @@ import {
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import { tools } from "../host/consumer.ts";
+import { parseMemoryPanel } from "../../../apps/sypi/src/runtime/plugins.ts";
 import { replayEventProjection } from "../../../packages/protocol/src/event-contract.ts";
 import { PluginCommandDispatcher } from "../../../packages/runtime/src/plugins/dispatch.ts";
 
@@ -370,6 +371,50 @@ it("installed memory tools traverse application consent, isolate profiles and re
       expect(removed, JSON.stringify(removed)).toMatchObject({ status: "completed" });
       expect(await turn("memory.read", { id: "temporary" })).toMatchObject({
         value: { record: null },
+      });
+      const listed = (await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries
+        .flatMap(({ delivery }) =>
+          delivery.kind === "panel" && delivery.view.scope.viewId === "memory"
+            ? [delivery.view.root]
+            : [],
+        )
+        .at(-1);
+      if (!listed) throw new Error("Memory panel missing");
+      const favorite = parseMemoryPanel(listed).find((item) => item.id === "favorite");
+      expect(favorite).toMatchObject({ text: "green tea", source: "preference" });
+      expect(favorite?.learnedAt).toBeGreaterThan(0);
+      expect(favorite?.where).toBeTypeOf("string");
+      const update = snapshot.snapshot.records.find(
+        ({ descriptor }) => descriptor.contributionId === "memory-update",
+      );
+      if (!update) throw new Error("Memory update command missing");
+      const updateCall = {
+        attachmentId: "memory-panel",
+        command: { registrationId: update.registrationId, expectedRevision: update.revision },
+        profileId: "envelopes",
+        expectedConfigRevision: snapshot.snapshot.configRevision,
+        arguments: { id: "favorite", text: "oolong" },
+      };
+      await expect(
+        plugins.invokePluginCommand({
+          ...updateCall,
+          command: { ...updateCall.command, expectedRevision: "stale-revision" },
+          submissionId: "memory-update-stale",
+        }),
+      ).rejects.toThrow(/./u);
+      expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
+        value: { record: { text: "green tea" } },
+      });
+      expect(
+        await plugins.invokePluginCommand({ ...updateCall, submissionId: "memory-update" }),
+      ).toMatchObject({ status: "admitted" });
+      const updated = await invoked.mock.results.at(-1)?.value.completed;
+      expect(updated, JSON.stringify(updated)).toMatchObject({ status: "completed" });
+      const afterUpdate = await turn("memory.read", { id: "favorite" });
+      expect(afterUpdate.value.record).toMatchObject({
+        text: "oolong",
+        source: { label: "preference" },
+        writtenBy: { writtenAt: favorite?.learnedAt, sessionId: favorite?.where },
       });
     } finally {
       invoked.mockRestore();

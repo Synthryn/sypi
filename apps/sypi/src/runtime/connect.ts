@@ -15,22 +15,28 @@ import type {
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { ApprovalDetail } from "../state/entities.ts";
 import type { ClientStore } from "../state/client-store.ts";
-import { createRuntimeAdapter, isPromptSlot } from "./adapter.ts";
+import { createRuntimeAdapter } from "./adapter.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type { RuntimeEndpoint } from "./attach.ts";
 import { parseSubscriptionPauses } from "../../../../packages/protocol/src/subscription-pause.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { createSubscriptionSource } from "./subscription.ts";
+import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
+import { openPluginSurface } from "./plugins.ts";
 import { unavailableMemory } from "./memory.ts";
 import { peerMcp } from "./mcp-peer.ts";
 import { peerSkills } from "./skill-settings.ts";
+import { loadRecordedSession } from "./recorded.ts";
 import { agentsFromQueue, createSubagentSource } from "./subagents.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
+import { sideControl } from "./side-control.ts";
 import { contextViewOf, libraryControl, usageControl } from "./catalog.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import {
   answerApproval,
   describeApproval,
+  activeRunTarget,
   describeCommandApproval,
   record,
   type RuntimePolicy,
@@ -193,25 +199,17 @@ export async function connectRuntime(
     });
     const stopOnDisconnect = connection.onDisconnect?.(() => session.setConnection("disconnected"));
 
-    /** The run to stop: the one the projection reports as started and not yet terminal. */
-    const activeTarget = () => {
-      const projection = session.snapshot?.projection;
-      const submission = projection?.submissions.find(
-        (item) =>
-          item.disposition === "started" &&
-          item.terminal === null &&
-          item.execution !== null &&
-          !isPromptSlot(item.submissionId),
-      );
-      const execution = submission?.execution;
-      return projection === undefined || submission === undefined || !execution
+    const snapshot = session.snapshot;
+    const plugins =
+      snapshot === undefined
         ? undefined
-        : {
-            identity: projection.identity,
-            submissionId: submission.submissionId,
-            execution,
-          };
-    };
+        : await openPluginSurface(
+            createPluginClient(connection, portableContributionMode),
+            snapshot.projection.identity,
+            () => session.snapshot?.profile.id,
+          );
+
+    const activeTarget = () => activeRunTarget(session.snapshot?.projection);
 
     const control: RuntimeControl = {
       async send(text, attachments): Promise<ControlResult> {
@@ -297,7 +295,13 @@ export async function connectRuntime(
         const state = profileId === undefined ? null : await peer.getContextState(profileId);
         return state === null ? undefined : contextViewOf(state);
       },
-      library: libraryControl(peer),
+      library: libraryControl(peer, (stored) => {
+        const identity = session.snapshot?.projection.identity;
+        return identity === undefined
+          ? Promise.resolve<ControlResult>({ ok: false, reason: "no session is open" })
+          : loadRecordedSession(peer, client, identity, stored);
+      }),
+      ...(plugins?.goal === undefined ? {} : { goal: plugins.goal }),
       usage: usageControl(peer, () => session.snapshot?.profile.id),
       onContextChanged(listener) {
         contextListeners.add(listener);
@@ -336,28 +340,15 @@ export async function connectRuntime(
           return failure(error);
         }
       },
-      side: {
-        async ask(askId, question) {
+      side: sideControl(
+        (askId, question) => {
           const profileId = session.snapshot?.profile.id;
-          if (profileId === undefined) return { status: "failed", reason: "no profile is open" };
-          try {
-            return await peer.askSide(profileId, askId, question);
-          } catch (error) {
-            return {
-              status: "failed",
-              reason: error instanceof Error ? error.message : String(error),
-            };
-          }
+          return profileId === undefined
+            ? Promise.reject(new Error("no profile is open"))
+            : peer.askSide(profileId, askId, question);
         },
-        async cancel(askId): Promise<ControlResult> {
-          try {
-            await peer.cancelSide(askId);
-            return { ok: true };
-          } catch (error) {
-            return failure(error);
-          }
-        },
-      },
+        (askId) => peer.cancelSide(askId),
+      ),
     };
 
     return {
@@ -365,7 +356,7 @@ export async function connectRuntime(
       control,
       subscription,
       subagents,
-      memory: unavailableMemory(),
+      memory: plugins?.memory ?? unavailableMemory(),
       mcp: peerMcp(peer, () => session.snapshot?.profile.id),
       skills: (files) =>
         peerSkills(
@@ -380,6 +371,7 @@ export async function connectRuntime(
           const retired = await createExitPeer(connection).retire();
           if (retired.status === "busy") return { ok: false, reason: retired.reason };
           stopListening();
+          await plugins?.close();
           stopOnDisconnect?.();
           await connection.close();
           return { ok: true };
@@ -389,6 +381,7 @@ export async function connectRuntime(
       },
       close: () => {
         stopListening();
+        void plugins?.close();
         stopOnDisconnect?.();
         return connection.close();
       },

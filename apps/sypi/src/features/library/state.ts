@@ -1,6 +1,11 @@
 import { sessionTitleKey } from "../../../../../packages/protocol/src/session-catalog.ts";
 import type { LibraryConfig } from "../../config/domains/library.ts";
-import type { LibraryChange, LibraryControl, LibrarySession } from "../../runtime/control.ts";
+import type {
+  ControlResult,
+  LibraryChange,
+  LibraryControl,
+  LibrarySession,
+} from "../../runtime/control.ts";
 import { createStore, type Store } from "../../state/store.ts";
 
 export type LibraryOrder = LibraryConfig["order"];
@@ -38,8 +43,8 @@ export interface Library {
   setRenameText(text: string): void;
   commitRename(): Promise<void>;
   cancelRename(): void;
-  /** The selected session, opened by `onOpen`; the library closes. */
-  activate(): void;
+  /** The selected session, opened by `onOpen`; the library closes once it opened, else shows why not. */
+  activate(): Promise<void>;
 }
 
 const VIEWS: readonly LibraryView[] = ["active", "archived", "all"];
@@ -66,7 +71,8 @@ export function sortSessions(
 export function createLibrary(deps: {
   readonly control: () => LibraryControl | undefined;
   readonly config: () => LibraryConfig;
-  readonly onOpen: (sessionId: string) => void;
+  /** Opens a session; a refusal keeps the library open with the reason. */
+  readonly onOpen: (session: LibrarySession) => Promise<ControlResult>;
 }): Library {
   const state = createStore<LibraryState>({
     open: false,
@@ -184,11 +190,12 @@ export function createLibrary(deps: {
       await change(() => ({ title: title === "" ? null : title }));
     },
     cancelRename: () => patch({ renaming: undefined }),
-    activate() {
+    async activate() {
       const session = current();
       if (session === undefined) return;
-      patch({ open: false });
-      deps.onOpen(session.id);
+      const result = await deps.onOpen(session);
+      if (result.ok) patch({ open: false, notice: undefined });
+      else patch({ notice: result.reason });
     },
   };
 }

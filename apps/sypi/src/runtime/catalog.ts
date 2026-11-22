@@ -4,7 +4,13 @@ import {
   type SessionCatalogRow,
 } from "../../../../packages/protocol/src/session-catalog.ts";
 import type { ContextReadback } from "../../../../packages/runtime/src/context/compaction.ts";
-import type { ContextView, LibrarySession, Measured, RuntimeControl } from "./control.ts";
+import type {
+  ContextView,
+  ControlResult,
+  LibrarySession,
+  Measured,
+  RuntimeControl,
+} from "./control.ts";
 import { summarizeUsage } from "./usage.ts";
 
 /** The runtime's context readback reduced to what the surfaces show, certainty included. */
@@ -40,11 +46,15 @@ const sessionOf = (row: SessionCatalogRow): LibrarySession => ({
 });
 
 /** The session catalogue over the peer; `undefined` when the peer has none. */
-export function libraryControl(peer: RemoteProfilePeer): RuntimeControl["library"] {
+export function libraryControl(
+  peer: RemoteProfilePeer,
+  load?: (session: LibrarySession) => Promise<ControlResult>,
+): RuntimeControl["library"] {
   const pageSessionCatalog = peer.pageSessionCatalog?.bind(peer);
   const updateSessionMetadata = peer.updateSessionMetadata?.bind(peer);
   if (pageSessionCatalog === undefined || updateSessionMetadata === undefined) return undefined;
   return {
+    ...(load === undefined ? {} : { load }),
     async list() {
       const query = { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" as const };
       const sessions: LibrarySession[] = [];

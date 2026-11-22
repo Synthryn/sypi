@@ -5,7 +5,16 @@ export type MemoryRecord = {
   id: Id;
   text: string;
   source: MemorySource;
-  writtenBy: { runId: Id; operationId: Id; occurrenceId: Id; packageDigest: Id; generation: Id };
+  writtenBy: {
+    runId: Id;
+    operationId: Id;
+    occurrenceId: Id;
+    packageDigest: Id;
+    generation: Id;
+    /** When it was written (ms since the epoch) and in which session; absent on older records. */
+    writtenAt?: number;
+    sessionId?: Id;
+  };
 };
 export type ReadAction = { kind: "read"; id: Id };
 export type RetrieveAction = { kind: "retrieve"; query: string; limit: number };
@@ -125,14 +134,23 @@ function recordInput(value: unknown, complete: boolean) {
   text(source["label"], 1024);
   if (source["reference"] !== null) validateId(source["reference"]);
   if (complete) {
-    const provenance = memoryObject(object["writtenBy"], [
+    const written = object["writtenBy"];
+    const stamped =
+      written !== null &&
+      typeof written === "object" &&
+      !Array.isArray(written) &&
+      Object.hasOwn(written, "writtenAt");
+    const provenance = memoryObject(written, [
       "runId",
       "operationId",
       "occurrenceId",
       "packageDigest",
       "generation",
+      ...(stamped ? ["writtenAt", "sessionId"] : []),
     ]);
-    Object.values(provenance).forEach(validateId);
+    const { writtenAt, ...ids } = provenance;
+    Object.values(ids).forEach(validateId);
+    if (stamped && (!Number.isSafeInteger(writtenAt) || (writtenAt as number) < 0)) fail();
   }
 }
 export function validateMemoryRecord(value: unknown): asserts value is MemoryRecord {

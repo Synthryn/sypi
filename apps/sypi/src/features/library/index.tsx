@@ -1,4 +1,4 @@
-import type { RuntimeControl } from "../../runtime/control.ts";
+import type { ControlResult, RuntimeControl } from "../../runtime/control.ts";
 import type { Feature } from "../feature.ts";
 import { bindPage } from "../page.ts";
 import { createLibrary } from "./state.ts";
@@ -18,7 +18,13 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
       const library = createLibrary({
         control: () => deps.control.library,
         config: () => config.get().library,
-        onOpen: (sessionId) => client.switchSession(sessionId),
+        onOpen: async (session) => {
+          const result: ControlResult = (await deps.control.library?.load?.(session)) ?? {
+            ok: true,
+          };
+          if (result.ok) client.switchSession(session.id);
+          return result;
+        },
       });
       const unbind = bindPage(slots, "library", library.state, () => (
         <LibraryView library={library} />

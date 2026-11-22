@@ -21,6 +21,11 @@
       "id": "memory-delete",
       "name": "memory-delete",
       "description": "Delete a profile memory by id"
+    },
+    {
+      "id": "memory-update",
+      "name": "memory-update",
+      "description": "Replace the text of a profile memory ({ id, text }); provenance stays"
     }
   ],
   "tools": [

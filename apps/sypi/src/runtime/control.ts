@@ -92,6 +92,11 @@ export interface LibraryControl {
   list(): Promise<readonly LibrarySession[]>;
   /** Change one session's metadata; refuses when someone changed it since `session` was read. */
   update(session: LibrarySession, change: LibraryChange): Promise<LibraryResult>;
+  /**
+   * Make `session`'s stored messages available to the transcript so opening it shows them.
+   * Absent when the runtime cannot read stored sessions.
+   */
+  load?(session: LibrarySession): Promise<ControlResult>;
 }
 
 /** The runtime's compaction states, as the readback names them. */

@@ -93,7 +93,7 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       library.close();
     } else if (plain && event.key === "Enter") {
       consume();
-      library.activate();
+      void library.activate();
     } else if (plain && event.key === "Tab") {
       consume();
       library.cycleView();

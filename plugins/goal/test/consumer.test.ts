@@ -379,6 +379,9 @@ it("installed goal uses application commands and consented model checkpoints acr
     expect(JSON.stringify(current.presentation.snapshot())).toContain(
       "Build is complete; review remains",
     );
+    expect(JSON.stringify(current.presentation.snapshot())).toContain(
+      "Workflow: running\\nStep: 0\\n",
+    );
     checkpoint = undefined;
     const sessionId = current.scope.sessionId;
     await current.close();

@@ -19,6 +19,8 @@ import type { SubagentSource } from "./subagents.ts";
 import type { MemorySource } from "./memory.ts";
 import type { McpSource } from "./mcp.ts";
 import type { SkillFiles, SkillsSource } from "./skill-settings.ts";
+import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import { isPromptSlot } from "./adapter.ts";
 
 /** What a file approval asks for, in the words the approval dock shows. */
 export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
@@ -95,6 +97,20 @@ export function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/** The run to stop: the one the projection reports as started and not yet terminal. */
+export function activeRunTarget(projection: EventProjection | undefined) {
+  const submission = projection?.submissions.find(
+    (item) =>
+      item.disposition === "started" &&
+      item.terminal === null &&
+      item.execution !== null &&
+      !isPromptSlot(item.submissionId),
+  );
+  const execution = submission?.execution;
+  return projection === undefined || submission === undefined || !execution
+    ? undefined
+    : { identity: projection.identity, submissionId: submission.submissionId, execution };
+}
 type Peer = ReturnType<typeof createRemoteProfilePeer>;
 
 /** What answering an approval needs from the connection. */

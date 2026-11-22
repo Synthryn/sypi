@@ -223,8 +223,16 @@ export class GoalConsumer {
     )
       throw new Error("Goal checkpoint was not confirmed; not retried");
   }
+  /** The panel text; the client reads it back by these fixed labels (`Goal:`, `Progress:`, `Workflow:`, `Step:`). */
+  static panelText(envelope: EnvelopeV1, step: number): string {
+    return `Goal: ${envelope.payload.goalText}\nProgress: ${envelope.payload.progressNote}\nWorkflow: ${envelope.payload.phase}\nStep: ${String(step)}\nSteps run as host child work through goal-run; Stop cancels them. Interrupted steps are never replayed; unknown effects must be reconciled.`;
+  }
   private async publish(occurrenceId: string, scope: PluginHostScope, envelope: EnvelopeV1) {
-    const text = `Goal: ${envelope.payload.goalText}\nProgress: ${envelope.payload.progressNote}\nWorkflow: ${envelope.payload.phase}\nSteps run as host child work through goal-run; Stop cancels them. Interrupted steps are never replayed; unknown effects must be reconciled.`;
+    const drive = await this.loadDrive(occurrenceId, scope, envelope).then(
+      (loaded) => loaded.drive,
+      () => null,
+    );
+    const text = GoalConsumer.panelText(envelope, drive?.stepSeq ?? 0);
     const delivery: ContributionDelivery = {
       kind: "panel",
       view: {
