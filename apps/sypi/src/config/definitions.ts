@@ -1,5 +1,7 @@
 import * as composer from "./domains/composer.ts";
 import { gemEnabled, gemGlyph, gemRows, gemSeam } from "./domains/gem.ts";
+import { APPEARANCE_SETTINGS } from "./domains/appearance.ts";
+import { EDITORS_SETTINGS } from "./domains/editors.ts";
 import { keyQuit, keyThemeNext } from "./domains/keys.ts";
 import {
   labelComposerPlaceholder,
@@ -166,6 +168,8 @@ export const SETTINGS = createRegistry([
   ...NOTIFICATION_SETTINGS,
   ...ENVIRONMENT_SETTINGS,
   ...SESSION_SETTINGS,
+  ...APPEARANCE_SETTINGS,
+  ...EDITORS_SETTINGS,
   ...SUBAGENTS_SETTINGS,
   ...PROFILES_SETTINGS,
   ...ONBOARDING_SETTINGS,

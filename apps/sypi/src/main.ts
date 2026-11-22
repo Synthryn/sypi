@@ -243,7 +243,7 @@ async function main(): Promise<void> {
       sessionCommands,
       goalFeature({ control }),
       subagents.feature,
-      settingsFeature({ settings }),
+      settingsFeature({ settings, catalog }),
       profilesFeature({ settings, home }),
       onboardingFeature({
         settings,

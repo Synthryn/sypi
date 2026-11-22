@@ -1,0 +1,153 @@
+import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
+import { parseOverrides } from "../../../actions/catalog.ts";
+import { buildKeymap } from "../../../actions/keymap.ts";
+import { equal } from "../../../config/files.ts";
+import type { SypiConfig } from "../../../config/schema.ts";
+import { createStore, useStore } from "../../../state/store.ts";
+import { useEnvironment } from "../../../theme/context.tsx";
+import { chordOf, pressed } from "./chords.ts";
+import { PanelFrame, PanelRow } from "./frame.tsx";
+import { catalogFor, rebind, reset, swap, type Holder, type Keymap } from "./keymap-model.ts";
+import type { Panel, PanelContext, PanelKey } from "./types.ts";
+
+const KEYMAP = "actions.keymap";
+/** Rows around the list: page title, search, tabs, panel title, notice, hints, buttons. */
+const CHROME_ROWS = 10;
+
+interface State {
+  readonly cursor: number;
+  readonly capturing: boolean;
+  /** The chord that was refused and who holds it; the swap key takes it over. */
+  readonly conflict: { readonly chord: string; readonly holder: Holder } | undefined;
+  readonly notice: string | undefined;
+}
+
+const FRESH: State = { cursor: 0, capturing: false, conflict: undefined, notice: undefined };
+const MOVES: Readonly<Record<string, number>> = { ArrowUp: -1, ArrowDown: 1 };
+
+/**
+ * The key binding editor: every action with its keys, rebinding by pressing the new chord. A chord
+ * another action holds is refused, naming that action, unless the user swaps it explicitly.
+ */
+export function createKeymapPanel(ctx: PanelContext): Panel {
+  const { page } = ctx;
+  const state = createStore<State>(FRESH);
+  const patch = (changes: Partial<State>): void => state.set((s) => ({ ...s, ...changes }));
+
+  const specs = () => ctx.actions.list();
+  const keymap = (): Keymap => (page.get(KEYMAP) ?? {}) as Keymap;
+  const rows = () =>
+    catalogFor(specs(), keymap()).actions.toSorted((a, b) => a.title.localeCompare(b.title));
+  const selected = () => rows()[Math.min(state.get().cursor, rows().length - 1)];
+
+  /** Stage the keymap unless the compiled keymap refuses it. */
+  const stage = (next: Keymap): void => {
+    try {
+      buildKeymap(ctx.config.get(), parseOverrides({ keymap: next }).overrides);
+    } catch (error) {
+      patch({ notice: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    if (!equal(next, keymap())) page.set(KEYMAP, next);
+    patch({ capturing: false, conflict: undefined, notice: undefined });
+  };
+
+  const attempt = (chord: string, editors: SypiConfig["editors"]): void => {
+    const action = selected();
+    if (action === undefined) return;
+    const result = rebind(specs(), keymap(), action.id, chord);
+    if ("keymap" in result) {
+      stage(result.keymap);
+      return;
+    }
+    const message = editors.conflict
+      .replace("{keys}", chord)
+      .replace("{action}", result.holder.title);
+    patch({
+      conflict: { chord, holder: result.holder },
+      notice: `${message}; ${editors.swapHint.replace("{swap}", editors.keySwap)}`,
+    });
+  };
+
+  function View(): ReactElement {
+    const { config } = useEnvironment();
+    const editors = config.editors;
+    const { rows: height } = useRenderContext().viewport;
+    useStore(page.state, (s) => s);
+    const current = useStore(state, (s) => s);
+    const list = rows();
+    const at = Math.min(current.cursor, list.length - 1);
+    const fit = Math.max(3, height - CHROME_ROWS);
+    const first = Math.max(0, Math.min(at - Math.floor(fit / 2), list.length - fit));
+    return (
+      <PanelFrame title={editors.titleKeymap} hint={editors.hintKeymap}>
+        {list.slice(first, first + fit).map((action, offset) => {
+          const index = first + offset;
+          const changed = keymap()[action.id] !== undefined;
+          const keys =
+            current.capturing && index === at
+              ? editors.capture
+              : action.keys.length === 0
+                ? editors.unbound
+                : action.keys.join(" / ");
+          return (
+            <PanelRow
+              key={action.id}
+              selected={index === at}
+              text={`${action.title}  ${action.id}${changed ? `  ${editors.changed}` : ""}`}
+              note={keys}
+              onClick={() => patch({ cursor: index, capturing: false, conflict: undefined })}
+            />
+          );
+        })}
+        {current.notice !== undefined && (
+          <span className="px-2 text-warning">{current.notice}</span>
+        )}
+      </PanelFrame>
+    );
+  }
+
+  return {
+    id: "keymap",
+    tab: "Keys",
+    title: (config) => config.editors.titleKeymap,
+    chord: (config) => config.editors.keyKeymap,
+    enter: () => state.set(FRESH),
+    key(event: PanelKey, config) {
+      const s = state.get();
+      const editors = config.editors;
+      if (s.capturing) {
+        if (s.conflict !== undefined && pressed(event, editors.keySwap)) {
+          const action = selected();
+          if (action !== undefined) stage(swap(specs(), keymap(), action.id, s.conflict.chord));
+          return true;
+        }
+        if (event.key === "Escape" && event.modifiers.length === 0) {
+          patch({ capturing: false, conflict: undefined, notice: undefined });
+          return true;
+        }
+        const chord = chordOf(event);
+        if (chord !== undefined) attempt(chord, editors);
+        return true;
+      }
+      const move = event.modifiers.length === 0 ? MOVES[event.key] : undefined;
+      if (move !== undefined) {
+        const count = rows().length;
+        patch({ cursor: (s.cursor + move + count) % count, notice: undefined });
+        return true;
+      }
+      if (event.key === "Enter" && event.modifiers.length === 0) {
+        patch({ capturing: true, conflict: undefined, notice: undefined });
+        return true;
+      }
+      if (pressed(event, config.settingsUi.keyReset)) {
+        const action = selected();
+        if (action !== undefined) stage(reset(keymap(), action.id));
+        return true;
+      }
+      return false;
+    },
+    View,
+  };
+}

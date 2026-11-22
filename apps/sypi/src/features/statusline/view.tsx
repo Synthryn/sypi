@@ -7,6 +7,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import type { SypiConfig } from "../../config/schema.ts";
 import { fitSegments, type Placed } from "./layout.ts";
 import { latestRun, type SegmentData, type SegmentRender } from "./segments.ts";
 import { useNow } from "../subscription/clock.ts";
@@ -14,12 +15,17 @@ import { useNow } from "../subscription/clock.ts";
 /** Cells the bar's own horizontal padding (`px-2`) takes. */
 const PADDING = 4;
 
+/** The groups and priority a bar lays out; the editor previews staged values through it. */
+export type Layout = Pick<SypiConfig["statusline"], "left" | "right" | "priority" | "unlisted">;
+
 export function StatusLine({
   app,
   client,
+  layout,
 }: {
   readonly app: AppStore;
   readonly client: ClientStore;
+  readonly layout?: Layout;
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const slots = useSlots();
@@ -44,7 +50,8 @@ export function StatusLine({
   const group = (ids: readonly string[]): Placed[] =>
     ids.map(place).filter((item): item is Placed => item !== undefined);
 
-  const { separator, priority, left, right, unlisted } = config.statusline;
+  const { separator } = config.statusline;
+  const { priority, left, right, unlisted } = layout ?? config.statusline;
   const extra = slots
     .contributedUnder("statusline.segment.")
     .map((slot) => slot.slice("statusline.segment.".length))

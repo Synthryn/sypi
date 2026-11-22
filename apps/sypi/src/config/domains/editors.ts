@@ -1,0 +1,95 @@
+import { textSetting, type SettingDefinition } from "../registry.ts";
+
+/** Every label and chord of the settings editors (status line, themes, key bindings): id, default, name, description. */
+const TEXTS = {
+  keyStatusline: ["alt+s", "Status line editor key", "Opens the status line editor."],
+  keyThemes: ["alt+t", "Themes editor key", "Opens the themes and appearance editor."],
+  keyKeymap: ["alt+k", "Key binding editor key", "Opens the key binding editor."],
+  titleStatusline: ["Status line", "Status line title", "Heading of the status line editor."],
+  titleThemes: ["Themes and appearance", "Themes title", "Heading of the themes editor."],
+  titleKeymap: ["Key bindings", "Key bindings title", "Heading of the key binding editor."],
+  groupLeft: ["Left", "Left group", "Heading of the left status line group."],
+  groupRight: ["Right", "Right group", "Heading of the right status line group."],
+  groupHidden: ["Hidden", "Hidden group", "Heading of the hidden status line segments."],
+  preview: ["Preview", "Preview heading", "Heading of the live preview line."],
+  priority: ["priority", "Priority word", "Names a segment's truncation priority."],
+  keyMoveLeft: ["shift+left", "Move to previous group key", "Moves a segment toward Left."],
+  keyMoveRight: ["shift+right", "Move to next group key", "Moves a segment toward Hidden."],
+  keyMoveUp: ["shift+up", "Move up key", "Moves a segment earlier in its group."],
+  keyMoveDown: ["shift+down", "Move down key", "Moves a segment later in its group."],
+  keyPriorityUp: ["alt+up", "Raise priority key", "Makes a segment survive longer."],
+  keyPriorityDown: ["alt+down", "Lower priority key", "Makes a segment drop sooner."],
+  buttonLeft: ["Left", "Move left button", "Button moving a segment toward Left."],
+  buttonRight: ["Right", "Move right button", "Button moving a segment toward Hidden."],
+  buttonUp: ["Up", "Move up button", "Button moving a segment earlier."],
+  buttonDown: ["Down", "Move down button", "Button moving a segment later."],
+  hintStatusline: [
+    "Up/Down choose  Shift+Left/Right change group  Shift+Up/Down reorder  Alt+Up/Down priority  Esc back",
+    "Status line hints",
+    "Key hints of the status line editor.",
+  ],
+  hintThemes: [
+    "Up/Down preview a theme  Enter keep it  Left/Right change an option  Esc back",
+    "Themes hints",
+    "Key hints of the themes editor.",
+  ],
+  hintKeymap: [
+    "Up/Down choose  Enter rebind  Reset key restores the default  Esc back",
+    "Key binding hints",
+    "Key hints of the key binding editor.",
+  ],
+  capture: [
+    "Press the new keys (Esc cancels)",
+    "Capture prompt",
+    "Shown while waiting for a new chord.",
+  ],
+  conflict: [
+    "{keys} already runs {action}",
+    "Conflict notice",
+    "Shown when a chord is taken; {keys} and {action} stand for the chord and the other action.",
+  ],
+  swapHint: [
+    "press {swap} to swap, anything else to cancel",
+    "Swap hint",
+    "Follows the conflict notice; {swap} stands for the swap key.",
+  ],
+  keySwap: ["ctrl+w", "Swap key", "Confirms taking a chord from another action."],
+  unbound: ["unbound", "Unbound word", "Shown for an action without keys."],
+  changed: ["changed", "Changed word", "Marks an action whose keys differ from the default."],
+  densityLabel: ["Density", "Density label", "Names the density option."],
+  asciiLabel: ["ASCII mode", "ASCII label", "Names the ASCII option."],
+  contrastLabel: ["High contrast", "Contrast label", "Names the high contrast option."],
+  on: ["on", "On word", "Shown for an enabled option."],
+  off: ["off", "Off word", "Shown for a disabled option."],
+  dark: ["dark", "Dark word", "Names a dark theme."],
+  light: ["light", "Light word", "Names a light theme."],
+  options: [
+    "Options",
+    "Options heading",
+    "Heading of the appearance options in the themes editor.",
+  ],
+  staged: ["selected", "Selected word", "Marks the theme kept in this editor."],
+} as const;
+
+export type EditorsConfig = { readonly [K in keyof typeof TEXTS]: string };
+
+const defined = Object.entries(TEXTS).map(([key, [value, name, description]]) => ({
+  key,
+  definition: textSetting({
+    id: `editors.${key}`,
+    default: value,
+    description,
+    empty: true,
+    ui: { tab: "Interface", group: "Editors", label: name },
+  }),
+}));
+
+export const EDITORS_SETTINGS: readonly SettingDefinition<string>[] = defined.map(
+  (entry) => entry.definition,
+);
+
+export function editorsConfig(get: <T>(definition: SettingDefinition<T>) => T): EditorsConfig {
+  return Object.fromEntries(
+    defined.map(({ key, definition }) => [key, get(definition)]),
+  ) as unknown as EditorsConfig;
+}

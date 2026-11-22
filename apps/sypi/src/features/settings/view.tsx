@@ -6,6 +6,8 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import { describeSource, shownValue, show, slug } from "./model.ts";
+import { pressed } from "./panels/chords.ts";
+import type { Panels } from "./panels/index.tsx";
 import type { SettingsPage } from "./state.ts";
 
 interface KeyEvent {
@@ -90,7 +92,13 @@ function shallow<T extends object>(a: T, b: T): boolean {
 }
 
 /** The full-screen Settings page: tabs, search, one row per setting, explicit Save. */
-export function SettingsView({ page }: { readonly page: SettingsPage }): ReactElement {
+export function SettingsView({
+  page,
+  panels,
+}: {
+  readonly page: SettingsPage;
+  readonly panels: Panels;
+}): ReactElement {
   const { config, theme } = useEnvironment();
   const ui = config.settingsUi;
   const { rows } = useRenderContext().viewport;
@@ -98,6 +106,8 @@ export function SettingsView({ page }: { readonly page: SettingsPage }): ReactEl
   const list = page.visible(state);
   const editing = state.editing !== undefined;
   const error = page.editError(state);
+  const shownPanel = panels.all.find((p) => p.id === state.panel);
+  const Active = shownPanel?.View;
   const field = useRef<DirectHandle>(null);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => field.current?.focus(), [editing]);
@@ -108,6 +118,16 @@ export function SettingsView({ page }: { readonly page: SettingsPage }): ReactEl
       event.stopPropagation();
     };
     const plain = event.modifiers.length === 0;
+    const opening = editing ? undefined : panels.all.find((p) => pressed(event, p.chord(config)));
+    if (opening !== undefined) {
+      consume();
+      panels.open(opening);
+      return;
+    }
+    if (shownPanel?.key(event, config) === true) {
+      consume();
+      return;
+    }
     const chords: readonly [string, () => void][] = [
       [ui.keySave, () => page.save()],
       [ui.keyReset, () => page.resetSelected()],
@@ -118,6 +138,9 @@ export function SettingsView({ page }: { readonly page: SettingsPage }): ReactEl
     if (chord !== undefined) {
       consume();
       chord[1]();
+    } else if (shownPanel !== undefined) {
+      consume();
+      if (event.key === "Escape" && plain) page.openPanel(undefined);
     } else if (event.key === "Escape" && plain) {
       consume();
       if (editing) page.cancelEdit();
@@ -167,36 +190,48 @@ export function SettingsView({ page }: { readonly page: SettingsPage }): ReactEl
             ref={field}
             className="h-full w-full text-ink"
             placeholder={editing ? "" : ui.placeholder}
-            value={editing ? (state.editing ?? "") : state.query}
-            onChange={(value) => (editing ? page.setEditText(value) : page.setQuery(value))}
+            value={state.panel !== undefined ? "" : editing ? (state.editing ?? "") : state.query}
+            onChange={(value) => {
+              if (state.panel !== undefined) return;
+              if (editing) page.setEditText(value);
+              else page.setQuery(value);
+            }}
             onKeyDown={onKeyDown}
           />
         </div>
       </div>
       {editing && error !== undefined && <span className="px-2 text-danger">{error}</span>}
       <Tabs page={page} />
-      <div className="flex flex-col flex-1 min-h-0">
-        {list.length === 0 && <span className="px-2 text-subtle">{ui.noMatches}</span>}
-        {shown.map((definition, offset) => {
-          const previous = list[first + offset - 1];
-          const heading = previous?.ui.group !== definition.ui.group || offset === 0;
-          return (
-            <div key={definition.id} className="flex flex-col">
-              {heading && (
-                <span className={`px-2 ${theme.typography.strong} text-accent`}>
-                  {state.query === ""
-                    ? definition.ui.group
-                    : `${definition.ui.tab} / ${definition.ui.group}`}
-                </span>
-              )}
-              <SettingRow page={page} definition={definition} selected={definition === selected} />
-            </div>
-          );
-        })}
-        {state.query === "" && (
-          <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
-        )}
-      </div>
+      {Active !== undefined ? (
+        <Active />
+      ) : (
+        <div className="flex flex-col flex-1 min-h-0">
+          {list.length === 0 && <span className="px-2 text-subtle">{ui.noMatches}</span>}
+          {shown.map((definition, offset) => {
+            const previous = list[first + offset - 1];
+            const heading = previous?.ui.group !== definition.ui.group || offset === 0;
+            return (
+              <div key={definition.id} className="flex flex-col">
+                {heading && (
+                  <span className={`px-2 ${theme.typography.strong} text-accent`}>
+                    {state.query === ""
+                      ? definition.ui.group
+                      : `${definition.ui.tab} / ${definition.ui.group}`}
+                  </span>
+                )}
+                <SettingRow
+                  page={page}
+                  definition={definition}
+                  selected={definition === selected}
+                />
+              </div>
+            );
+          })}
+          {state.query === "" && (
+            <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
+          )}
+        </div>
+      )}
       <div className="flex flex-row gap-2 px-2 bg-surface">
         <span className={`flex-1 ${state.confirmDiscard ? "text-warning" : "text-subtle"}`}>
           {state.confirmDiscard ? ui.discard : (state.notice ?? ui.hints)}

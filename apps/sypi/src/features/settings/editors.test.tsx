@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest";
+import { defaultCatalog } from "../../actions/defaults.ts";
+import { buildKeymap } from "../../actions/keymap.ts";
+import { SETTINGS } from "../../config/definitions.ts";
+import { contrast } from "../../theme/color.ts";
+import { buildCatalog } from "../../theme/registry.ts";
+import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { ALT, CTRL_S, mountEditors } from "./editors-harness.tsx";
+import { catalogFor } from "./panels/keymap-model.ts";
+
+const themes = buildCatalog(BUILTIN_THEMES).themes;
+const CTRL = (key: string): string => `{Control>}${key}{/Control}`;
+const DOWN = (times: number): string => "{ArrowDown}".repeat(times);
+
+type Mounted = Awaited<ReturnType<typeof mountEditors>>;
+
+/** The line of the frame holding `text`, or `""`. */
+const lineWith = (frame: string, text: string): string =>
+  frame.split("\n").find((line) => line.includes(text)) ?? "";
+
+/** The colours the probe segment reports the shell draws its text in. */
+function colours(frame: string): { ink: string; subtle: string } {
+  const match = /ink=(#\w+) subtle=(#\w+)/u.exec(frame);
+  return { ink: match?.[1] ?? "", subtle: match?.[2] ?? "" };
+}
+
+/** Rows the key editor lists above `id`, to move the cursor onto it. */
+const keymapRow = (m: Mounted, id: string): number =>
+  catalogFor(m.actions.list(), {})
+    .actions.toSorted((a, b) => a.title.localeCompare(b.title))
+    .findIndex((action) => action.id === id);
+
+describe("status line editor", () => {
+  it("moving a segment to the other group and saving redraws the status line", async () => {
+    const m = await mountEditors();
+    const bar = () => lineWith(m.frame(), "project");
+    expect(bar().indexOf("Default")).toBeLessThan(bar().indexOf("project"));
+    await m.open();
+    await m.keys(ALT("s"));
+    expect(m.frame()).toContain("Left (4)");
+    expect(m.frame()).toContain("probe");
+    await m.keys(DOWN(1));
+    await m.keys("{Shift>}{ArrowRight}{/Shift}");
+    expect(m.frame()).toContain("Left (3)");
+    await m.keys(CTRL_S);
+    expect(m.saved()).toContain('left = "runtime,workspace,model"');
+    expect(m.saved()).toContain("profile");
+    await m.keys("{Escape}{Escape}");
+    expect(bar().indexOf("Default")).toBeGreaterThan(bar().indexOf("project"));
+  });
+
+  it("previews the staged layout before anything is saved", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("s"));
+    await m.keys(DOWN(1));
+    await m.keys("{Shift>}{ArrowRight}{/Shift}");
+    expect(m.saved()).toBe("");
+    const preview = m
+      .frame()
+      .split("\n")
+      .filter((line) => line.includes("project"));
+    // the preview line follows the staged layout, the live bar still the saved one
+    expect(preview.map((line) => line.indexOf("Default") > line.indexOf("project"))).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it("hiding a plugin segment saves it hidden even though plugins default to shown", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("s"));
+    // right group: 6 entries + probe; left 4 -> probe is row 10 (0-based)
+    await m.keys(DOWN(10));
+    await m.keys("{Shift>}{ArrowRight}{/Shift}");
+    await m.keys(CTRL_S);
+    expect(m.settings.get(SETTINGS.get("statusline.unlisted") as never)).toBe("hidden");
+    await m.keys("{Escape}{Escape}");
+    expect(m.frame()).not.toContain("subtle=");
+  });
+
+  it("raising a segment's priority writes the priority setting", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("s"));
+    await m.keys(DOWN(3));
+    await m.keys("{Alt>}{ArrowUp}{/Alt}");
+    await m.keys(CTRL_S);
+    expect(m.saved()).toMatch(/priority = "[a-z,]*model[a-z,]*"/u);
+    expect(m.config.get().statusline.priority.indexOf("model")).toBeLessThan(
+      m.config.get().statusline.priority.indexOf("context"),
+    );
+  });
+
+  it("takes its labels from settings", async () => {
+    const m = await mountEditors();
+    m.settings.set(SETTINGS.get("editors.titleStatusline") as never, "Bar layout");
+    await m.open();
+    await m.keys(ALT("s"));
+    expect(m.frame()).toContain("Bar layout");
+  });
+});
+
+describe("key binding editor", () => {
+  it("names the action that holds a chord and stages nothing until the user swaps", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("k"));
+    await m.keys(DOWN(keymapRow(m, "theme.next")));
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("Press the new keys");
+    await m.keys(CTRL("n"));
+    expect(m.frame()).toContain("ctrl+n already runs New session");
+    await m.keys("{Escape}");
+    await m.keys(CTRL_S);
+    expect(m.saved()).not.toContain("keymap");
+    expect(m.config.get().actions.keymap).toEqual({});
+
+    await m.keys("{Enter}");
+    await m.keys(CTRL("n"));
+    await m.keys(CTRL("w"));
+    await m.keys(CTRL_S);
+    const bound = m.config.get().actions;
+    expect(bound.keymap["theme.next"]?.keys).toEqual(["ctrl+n"]);
+    expect(bound.keymap["session.new"]?.keys).toEqual(["ctrl+t"]);
+  });
+
+  it("a free chord rebinds the action and the new chord runs it", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("k"));
+    await m.keys(DOWN(keymapRow(m, "theme.next")));
+    await m.keys("{Enter}");
+    await m.keys(CTRL("k"));
+    expect(m.frame()).toContain("changed");
+    await m.keys(CTRL_S);
+    const config = m.config.get();
+    const entry = buildKeymap(config).inspection.legend.find(
+      (item) => item.commandId === "theme.next",
+    );
+    expect(entry?.routes.map((route) => route.signature)).toEqual(["control+k"]);
+    const holder = defaultCatalog(config).byKey("ctrl+k");
+    expect(holder?.id).toBe("theme.next");
+    const before = m.app.get().themeId;
+    await m.actions.run(holder?.id ?? "");
+    expect(m.app.get().themeId).not.toBe(before);
+    expect(defaultCatalog(config).byKey("ctrl+t")).toBeUndefined();
+  });
+
+  it("resets an action to its default keys", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("k"));
+    await m.keys(DOWN(keymapRow(m, "theme.next")));
+    await m.keys("{Enter}");
+    await m.keys(CTRL("k"));
+    expect(m.frame()).toContain("ctrl+k");
+    await m.keys(CTRL("r"));
+    expect(m.frame()).not.toContain("ctrl+k");
+    expect(m.frame()).toContain("ctrl+t");
+    await m.keys(CTRL_S);
+    expect(m.saved()).not.toContain("keymap");
+  });
+});
+
+describe("themes and appearance editor", () => {
+  it("restyles the shell while the cursor is on a theme and keeps the composer draft", async () => {
+    const m = await mountEditors();
+    await m.keys("hello draft");
+    expect(m.frame()).toContain("hello draft");
+    const original = colours(m.frame());
+    await m.open();
+    await m.keys(ALT("t"));
+    await m.keys(DOWN(1));
+    const previewed = colours(m.frame());
+    expect(previewed).not.toEqual(original);
+    expect(m.app.get().themeId).not.toBe(themes[0]?.id);
+    await m.keys("{Escape}");
+    expect(colours(m.frame())).toEqual(original);
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("hello draft");
+  });
+
+  it("keeps the chosen theme through Save", async () => {
+    const m = await mountEditors();
+    await m.keys("kept text");
+    await m.open();
+    await m.keys(ALT("t"));
+    await m.keys(DOWN(1));
+    await m.keys("{Enter}");
+    const chosen = m.app.get().themeId;
+    await m.keys(CTRL_S);
+    expect(m.saved()).toContain(`id = "${chosen}"`);
+    await m.keys("{Escape}{Escape}");
+    expect(m.app.get().themeId).toBe(chosen);
+    expect(m.frame()).toContain("kept text");
+  });
+
+  it("puts the theme back when the page closes without saving", async () => {
+    const m = await mountEditors();
+    const first = m.app.get().themeId;
+    await m.open();
+    await m.keys(ALT("t"));
+    await m.keys(DOWN(2));
+    await m.keys("{Enter}");
+    expect(m.app.get().themeId).not.toBe(first);
+    await m.keys("{Escape}{Escape}{Escape}");
+    expect(m.app.get().themeId).toBe(first);
+  });
+
+  it("draws no non-ASCII glyph in ASCII mode", async () => {
+    const m = await mountEditors();
+    await m.open();
+    expect(m.frame()).toMatch(/\P{ASCII}/u);
+    await m.keys(ALT("t"));
+    await m.keys(DOWN(themes.length + 1));
+    await m.keys("{Enter}");
+    expect(m.config.get().appearance.ascii).toBe(true);
+    expect(m.frame()).not.toMatch(/\P{ASCII}/u);
+    expect(m.frame()).toContain("on");
+    await m.keys(CTRL_S);
+    expect(m.saved()).toContain("ascii = true");
+  });
+
+  it("raises the contrast of text in high contrast mode", async () => {
+    const m = await mountEditors();
+    const canvas = themes[0]?.colors.canvas ?? "";
+    const before = colours(m.frame());
+    expect(contrast(before.subtle, canvas)).toBeLessThan(7);
+    await m.open();
+    await m.keys(ALT("t"));
+    await m.keys(DOWN(themes.length + 2));
+    await m.keys("{Enter}");
+    const after = colours(m.frame());
+    expect(after.subtle).not.toBe(before.subtle);
+    expect(contrast(after.subtle, canvas)).toBeGreaterThanOrEqual(7);
+    expect(after.ink).toBe("#ffffff");
+  });
+
+  it("switches density live and saves it", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("t"));
+    await m.keys(DOWN(themes.length));
+    await m.keys("{ArrowRight}");
+    expect(m.config.get().density).toBe("compact");
+    expect(m.saved()).toBe("");
+    await m.keys(CTRL_S);
+    expect(m.saved()).toContain('density = "compact"');
+  });
+
+  it("drops the previewed options on Revert", async () => {
+    const m = await mountEditors();
+    await m.open();
+    await m.keys(ALT("t"));
+    await m.keys(DOWN(themes.length + 1));
+    await m.keys("{Enter}");
+    expect(m.config.get().appearance.ascii).toBe(true);
+    await m.keys(CTRL("u"));
+    expect(m.config.get().appearance.ascii).toBe(false);
+  });
+});

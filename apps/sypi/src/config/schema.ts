@@ -51,6 +51,8 @@ import {
   transcriptUserLabel,
   SETTINGS,
 } from "./definitions.ts";
+import { appearanceConfig, type AppearanceConfig } from "./domains/appearance.ts";
+import { editorsConfig, type EditorsConfig } from "./domains/editors.ts";
 import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { sessionConfig, type SessionConfig } from "./domains/session.ts";
@@ -133,6 +135,8 @@ export interface SypiConfig {
     readonly quit: string;
   };
   readonly statusline: StatuslineConfig;
+  readonly appearance: AppearanceConfig;
+  readonly editors: EditorsConfig;
   readonly intent: IntentConfig;
   readonly todos: TodosConfig;
   readonly goal: GoalConfig;
@@ -255,6 +259,8 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     },
     keys: { themeNext: get(keyThemeNext), quit: get(keyQuit) },
     statusline: statuslineConfig(get),
+    appearance: appearanceConfig(get),
+    editors: editorsConfig(get),
     intent: intentConfig(get),
     todos: todosConfig(get),
     goal: goalConfig(get),

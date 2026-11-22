@@ -7,6 +7,8 @@ import { SETTINGS } from "../../config/definitions.ts";
 import { configFrom } from "../../config/schema.ts";
 import { Settings } from "../../config/settings.ts";
 import { createStore } from "../../state/store.ts";
+import { buildCatalog } from "../../theme/registry.ts";
+import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
 import { mountFeature } from "../testing.tsx";
 import { settingsFeature, SETTINGS_OPEN } from "./index.tsx";
 
@@ -37,13 +39,17 @@ export async function mountSettings(
   if (files.other !== undefined) writeFileSync(join(home, "config", "other.toml"), files.other);
   const settings = new Settings({ registry: SETTINGS, home, workspace, pollMs: 50 });
   const config = createStore(configFrom(settings, home));
-  const mounted = await mountFeature(settingsFeature({ settings }), ["transcript", "composer"], {
-    config,
-    before: ({ slots }) => {
-      slots.declare("transcript", () => <span>TRANSCRIPT</span>);
-      slots.declare("composer", () => <span>COMPOSER</span>);
+  const mounted = await mountFeature(
+    settingsFeature({ settings, catalog: buildCatalog(BUILTIN_THEMES) }),
+    ["transcript", "composer"],
+    {
+      config,
+      before: ({ slots }) => {
+        slots.declare("transcript", () => <span>TRANSCRIPT</span>);
+        slots.declare("composer", () => <span>COMPOSER</span>);
+      },
     },
-  });
+  );
   const unbind = bindSettings(settings, home, { config, app: mounted.app });
   settings.start();
   cleanups.push(async () => {

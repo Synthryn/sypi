@@ -24,6 +24,8 @@ export interface PageState {
   readonly notice: string | undefined;
   /** Closing was asked once with staged changes. */
   readonly confirmDiscard: boolean;
+  /** The editor panel in front of the list, by id. */
+  readonly panel: string | undefined;
   /** Bumped when applied settings change, so the page redraws provenance and values. */
   readonly revision: number;
 }
@@ -45,6 +47,14 @@ export interface SettingsPage {
   move(delta: number): void;
   nextTab(delta: number): void;
   select(id: string): void;
+  /** Show an editor panel (see `panels/`) in place of the list; `undefined` returns to the list. */
+  openPanel(id: string | undefined): void;
+  /** A setting's value as the page shows it: staged, else in effect. */
+  get(id: string): unknown;
+  /** Stage a value for a setting by id; the next Save writes it. */
+  set(id: string, value: unknown): void;
+  /** Drop a setting's staged change. */
+  clear(id: string): void;
   /** Enter: toggle, cycle, or start editing text. */
   activate(): void;
   adjust(direction: 1 | -1): void;
@@ -66,6 +76,7 @@ const INITIAL: PageState = {
   pending: {},
   notice: undefined,
   confirmDiscard: false,
+  panel: undefined,
   revision: 0,
 };
 
@@ -145,6 +156,7 @@ export function createSettingsPage(
           open: true,
           query: "",
           editing: undefined,
+          panel: undefined,
           notice: undefined,
           confirmDiscard: false,
           tab: target?.ui.tab ?? (s.tab === "" ? (tabs[0] ?? "") : s.tab),
@@ -160,6 +172,7 @@ export function createSettingsPage(
       }
       patch({
         open: false,
+        panel: undefined,
         pending: {},
         editing: undefined,
         confirmDiscard: false,
@@ -179,6 +192,19 @@ export function createSettingsPage(
       const at = tabs.indexOf(state.get().tab);
       const tab = tabs[(at + delta + tabs.length) % tabs.length] ?? state.get().tab;
       state.set((s) => settle({ ...s, tab, query: "", editing: undefined }));
+    },
+    openPanel: (panel) => patch({ panel, editing: undefined }),
+    get(id) {
+      const definition = registry.get(id);
+      return definition === undefined ? undefined : current(definition);
+    },
+    set(id, value) {
+      const definition = registry.get(id);
+      if (definition !== undefined) stageValue(definition, value);
+    },
+    clear(id) {
+      const definition = registry.get(id);
+      if (definition !== undefined) stage(definition, undefined);
     },
     select: (id) => patch({ selected: id, editing: undefined }),
     activate() {

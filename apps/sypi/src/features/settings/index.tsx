@@ -3,6 +3,9 @@ import { SETTINGS } from "../../config/definitions.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
+import type { ThemeCatalog } from "../../theme/registry.ts";
+import { slug } from "./model.ts";
+import { createPanels, PanelButtons } from "./panels/index.tsx";
 import { createSettingsPage } from "./state.ts";
 import { SettingsView } from "./view.tsx";
 
@@ -16,14 +19,31 @@ const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
  * live `Settings` to read provenance and write files, so it is built per client like the
  * features that need the runtime.
  */
-export function settingsFeature(deps: { readonly settings: Settings }): Feature {
+export function settingsFeature(deps: {
+  readonly settings: Settings;
+  readonly catalog: ThemeCatalog;
+}): Feature {
   return {
     id: "settings",
-    install({ slots, actions, config }) {
+    install({ slots, actions, config, app, client }) {
       const page = createSettingsPage(deps.settings, SETTINGS, {
         saved: () => config.get().settingsUi.saved,
         blocked: () => config.get().settingsUi.blocked,
       });
+      const panels = createPanels({
+        page,
+        config,
+        app,
+        client,
+        slots,
+        actions,
+        catalog: deps.catalog,
+      });
+      for (const tab of new Set(panels.all.map((panel) => panel.tab))) {
+        slots.declare(`settings.section.${slug(tab)}`, () =>
+          createElement(PanelButtons, { panels, tab }),
+        );
+      }
       let shown: (() => void) | undefined;
       const show = (slotsOf: SlotRegistry): (() => void) => {
         const held = [
@@ -32,7 +52,7 @@ export function settingsFeature(deps: { readonly settings: Settings }): Feature 
             owner: OWNER,
             op: { kind: "replace" },
             priority: 1000,
-            render: () => createElement(SettingsView, { page }),
+            render: () => createElement(SettingsView, { page, panels }),
           }),
           ...HIDDEN.map((slot) =>
             slotsOf.register({ slot, owner: OWNER, op: { kind: "remove" }, priority: 1000 }),
@@ -58,6 +78,7 @@ export function settingsFeature(deps: { readonly settings: Settings }): Feature 
       });
       return () => {
         undo();
+        panels.dispose();
         stop();
         shown?.();
         shown = undefined;

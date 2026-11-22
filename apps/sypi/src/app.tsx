@@ -11,6 +11,7 @@ import type { AppStore } from "./state/app-state.ts";
 import { useStore, type Store } from "./state/store.ts";
 import { EnvironmentProvider } from "./theme/context.tsx";
 import { themeVariables } from "./theme/css.ts";
+import { applyAppearance } from "./theme/appearance.ts";
 import { applyOverrides, type ThemeCatalog } from "./theme/registry.ts";
 
 export interface AppProps {
@@ -55,13 +56,14 @@ export function App({
   const themeId = useStore(store, (state) => state.themeId);
   const base = catalog.get(themeId) ?? catalog.themes[0];
   if (base === undefined) throw new Error("no usable theme");
-  const theme = useMemo(
-    () => applyOverrides(base, { ...config.theme.overrides }),
-    [base, config.theme.overrides],
-  );
+  const shown = useMemo(() => {
+    const themed = applyOverrides(base, { ...config.theme.overrides });
+    return applyAppearance(themed, config);
+  }, [base, config]);
+  const { theme } = shown;
   const environment = useMemo(
-    () => ({ theme, config, actions, graphics }),
-    [theme, config, actions, graphics],
+    () => ({ theme, config: shown.config, actions, graphics }),
+    [theme, shown.config, actions, graphics],
   );
   return (
     <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>

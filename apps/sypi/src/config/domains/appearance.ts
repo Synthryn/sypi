@@ -1,0 +1,131 @@
+import {
+  boolSetting,
+  intSetting,
+  objectSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
+
+const ui = (label: string) => ({ tab: "Appearance", group: "Accessibility", label });
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isAscii = (text: string): boolean => /^\p{ASCII}*$/u.test(text);
+
+export const appearanceAscii = boolSetting({
+  id: "appearance.ascii",
+  default: false,
+  description:
+    "Draw every glyph (icons, markers, separators, spinners) with plain ASCII, for terminals and fonts without symbols.",
+  ui: ui("ASCII mode"),
+});
+
+export const appearanceHighContrast = boolSetting({
+  id: "appearance.highContrast",
+  default: false,
+  description: "Raise the contrast of text, accent and status colours over the active theme.",
+  ui: ui("High contrast"),
+});
+
+export const appearanceContrastRatio = intSetting({
+  id: "appearance.contrastRatio",
+  default: 7,
+  min: 4,
+  max: 21,
+  description: "Contrast ratio (WCAG) text reaches against its surfaces in high contrast mode.",
+  ui: ui("High contrast ratio"),
+});
+
+/** What each non-ASCII character becomes in ASCII mode. */
+export const appearanceAsciiMap = objectSetting<Record<string, string>>({
+  id: "appearance.asciiMap",
+  default: {
+    "\u25c6": "*",
+    "\u25cb": "o",
+    "\u203a": ">",
+    "\u25c7": "o",
+    "\u25b8": ">",
+    "\u25be": "v",
+    "\u25ba": ">",
+    "\u2713": "+",
+    "\u25b2": "^",
+    "\u2717": "x",
+    "\u2715": "x",
+    "\u00d7": "x",
+    "\u276f": ">",
+    "\u25d0": "o",
+    "\u25d1": "o",
+    "\u25cf": "*",
+    "\u25a0": "#",
+    "\u00b7": "|",
+    "\u2026": "...",
+    "\u2014": "-",
+    "\u2212": "-",
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u280b": "|",
+    "\u2819": "/",
+    "\u2839": "-",
+    "\u2838": "\\",
+    "\u283c": "|",
+    "\u2834": "/",
+    "\u2826": "-",
+    "\u2827": "\\",
+    "\u2807": "|",
+    "\u280f": "/",
+  },
+  description:
+    "ASCII replacement per character, in ASCII mode; a character not listed becomes the fallback.",
+  ui: ui("ASCII replacements"),
+  parse(value) {
+    if (!isRecord(value)) return { error: "must be a table" };
+    const map: Record<string, string> = {};
+    for (const [key, text] of Object.entries(value)) {
+      if (Array.from(key).length !== 1) return { error: `key "${key}" must be one character` };
+      if (typeof text !== "string" || !isAscii(text)) {
+        return { error: `"${key}" must map to ASCII text` };
+      }
+      map[key] = text;
+    }
+    return { value: map };
+  },
+});
+
+export const appearanceAsciiFallback = textSetting({
+  id: "appearance.asciiFallback",
+  default: "?",
+  description: "What a character without an ASCII replacement becomes in ASCII mode.",
+  pattern: /^[\x20-\x7e]*$/u,
+  expect: "printable ASCII",
+  empty: true,
+  ui: ui("ASCII fallback"),
+});
+
+export const APPEARANCE_SETTINGS = [
+  appearanceAscii,
+  appearanceHighContrast,
+  appearanceContrastRatio,
+  appearanceAsciiMap,
+  appearanceAsciiFallback,
+] as const;
+
+export interface AppearanceConfig {
+  readonly ascii: boolean;
+  readonly highContrast: boolean;
+  readonly contrastRatio: number;
+  readonly asciiMap: Readonly<Record<string, string>>;
+  readonly asciiFallback: string;
+}
+
+export function appearanceConfig(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): AppearanceConfig {
+  return {
+    ascii: get(appearanceAscii),
+    highContrast: get(appearanceHighContrast),
+    contrastRatio: get(appearanceContrastRatio),
+    asciiMap: get(appearanceAsciiMap),
+    asciiFallback: get(appearanceAsciiFallback),
+  };
+}
