@@ -1,0 +1,83 @@
+import type { ReactElement } from "react";
+import { useRenderContext } from "sytui";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { buttonLabel, rowLine, shown, titleLine, type QueueControl } from "./model.ts";
+import type { QueueSource } from "../../runtime/queue.ts";
+
+/** Above the composer: the messages waiting for the provider, each removable, and the way to go on. */
+export function QueuePanel({
+  source,
+  control,
+}: {
+  readonly source: QueueSource;
+  readonly control: QueueControl;
+}): ReactElement | null {
+  const { theme, config } = useEnvironment();
+  const { columns } = useRenderContext().viewport;
+  const view = useStore(source.view, (state) => state);
+  const ui = useStore(control.ui, (state) => state);
+  const settings = config.queue;
+  if (!shown(settings, view)) return null;
+  const narrow = columns < settings.collapseBelowColumns;
+  const open = !narrow || ui.expanded;
+  const { gap, padCard } = theme.spacing[config.density];
+  const button = `px-2 ${theme.radius.control}`;
+  return (
+    <div
+      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
+    >
+      <span className={view.paused ? "text-warning" : "text-subtle"}>
+        {titleLine(settings, view)}
+      </span>
+      <div className={`flex flex-row items-center ${gap}`}>
+        {view.paused && (
+          <button
+            className={`${button} bg-accent text-on-accent`}
+            onClick={() => void control.continue()}
+          >
+            {settings.continueLabel}
+          </button>
+        )}
+        {view.rows.some((row) => row.state === "running") && (
+          <button
+            className={`${button} bg-raised text-ink`}
+            onClick={() => void control.stopContinue()}
+          >
+            {settings.stopContinueLabel}
+          </button>
+        )}
+        {narrow && (
+          <button className={`${button} bg-raised text-ink`} onClick={() => control.toggle()}>
+            {ui.expanded ? settings.collapseLabel : settings.expandLabel}
+          </button>
+        )}
+      </div>
+      {open &&
+        view.rows.map((row, index) => (
+          <div key={row.id} className={`flex flex-row items-center ${gap}`}>
+            <span className="text-ink">{rowLine(settings, row, index, view.paused)}</span>
+            {row.state === "suspended" && (
+              <button
+                className={`${button} bg-accent text-on-accent`}
+                onClick={() => void control.resume(row.id)}
+              >
+                {buttonLabel(settings.resumeLabel, index)}
+              </button>
+            )}
+            {row.state !== "running" && (
+              <button
+                className={`${button} bg-danger-soft text-ink`}
+                onClick={() => void control.remove(row.id)}
+              >
+                {buttonLabel(settings.removeLabel, index)}
+              </button>
+            )}
+          </div>
+        ))}
+      {ui.failure !== undefined && (
+        <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>
+      )}
+    </div>
+  );
+}

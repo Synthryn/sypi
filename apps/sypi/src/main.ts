@@ -16,7 +16,14 @@ import { SETTINGS, profilesActive, themeId } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { configFrom, type SypiConfig } from "./config/schema.ts";
 import { formatProblem, Settings } from "./config/settings.ts";
-import { attachOrStartRuntime, waitForRuntimeExit } from "./runtime/attach.ts";
+import {
+  attachOrStartRuntime,
+  beginEarlyLaunch,
+  cancelEarlyLaunch,
+  takeEarlyLaunch,
+  waitForRuntimeExit,
+} from "./runtime/attach.ts";
+import { parseArguments, runtimeArguments, USAGE, type Arguments } from "./runtime/launch-args.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
 import { connectRuntime, type RuntimeSession } from "./runtime/connect.ts";
 import type { SystemText } from "./runtime/adapter.ts";
@@ -55,6 +62,8 @@ import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
 import { subagentsFeature } from "./features/subagents/index.ts";
 import { libraryFeature } from "./features/library/index.tsx";
 import { usageFeature } from "./features/usage/index.tsx";
+import { queueFeature } from "./features/queue/index.ts";
+import { quitFeature } from "./features/quit/index.ts";
 import { createAppStore } from "./state/app-state.ts";
 import { createClientStore, type ClientStore } from "./state/client-store.ts";
 import { createStore } from "./state/store.ts";
@@ -63,48 +72,6 @@ import { applyOverrides, buildCatalog } from "./theme/registry.ts";
 import { FIXTURE_NAMES, isFixtureName } from "./testing/fixture/index.ts";
 import { loadUserThemes } from "./theme/spec.ts";
 import { BUILTIN_THEMES } from "./theme/themes/builtin.ts";
-
-const USAGE =
-  "usage: sypi-next [--state-directory <dir>] [--workspace <dir>] [--config <file.toml>] [--theme <id>] [--fixture <script>] [--fixture-approval auto|manual]";
-
-interface Arguments {
-  readonly stateDirectory: string | undefined;
-  readonly workspace: string | undefined;
-  readonly config: string | undefined;
-  readonly theme: string | undefined;
-  /** Run against a scripted fixture runtime instead of a provider-backed one. */
-  readonly fixture: string | undefined;
-  /** `manual` leaves the fixture's approvals for the person; `auto` (default) answers them after a moment. */
-  readonly fixtureApproval: string | undefined;
-}
-
-function parseArguments(args: readonly string[]): Arguments {
-  const found: Record<string, string> = {};
-  const flags = [
-    "--state-directory",
-    "--workspace",
-    "--config",
-    "--theme",
-    "--fixture",
-    "--fixture-approval",
-  ];
-  for (let index = 0; index < args.length; index += 2) {
-    const flag = args[index] ?? "";
-    const value = args[index + 1];
-    if (!flags.includes(flag) || value === undefined || value.startsWith("--") || flag in found) {
-      throw new Error(USAGE);
-    }
-    found[flag] = value;
-  }
-  return {
-    stateDirectory: found["--state-directory"],
-    workspace: found["--workspace"],
-    config: found["--config"],
-    theme: found["--theme"],
-    fixture: found["--fixture"],
-    fixtureApproval: found["--fixture-approval"],
-  };
-}
 
 /** The runtime state lives in the SyPi home, shared with `pnpm run start`, so both clients attach to one runtime. */
 function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
@@ -128,14 +95,10 @@ async function connectRuntimeFor(
   systemText: SystemText,
 ): Promise<RuntimeSession> {
   const stateDirectory = stateDirectoryFor(args);
-  const endpoint = await attachOrStartRuntime(stateDirectory, workspace, [
-    "--state-directory",
-    stateDirectory,
-    "--workspace",
-    workspace,
-    "--tool-heartbeat-ms",
-    String(toolHeartbeatMs),
-  ]);
+  const runtimeArgs = runtimeArguments(stateDirectory, workspace, toolHeartbeatMs);
+  const endpoint =
+    (await takeEarlyLaunch(stateDirectory, workspace, runtimeArgs)) ??
+    (await attachOrStartRuntime(stateDirectory, workspace, runtimeArgs));
   return connectRuntime(endpoint, workspace, client, extensions, systemText);
 }
 
@@ -172,6 +135,15 @@ async function main(): Promise<void> {
     if (!result.ok) throw new Error(result.message);
   }
   const config = configFrom(settings, home);
+  if (fixture === undefined) {
+    // Overlaps the runtime's start with the theme load below; a failure after this cancels it.
+    const state = stateDirectoryFor(args);
+    beginEarlyLaunch(
+      state,
+      workspace,
+      runtimeArguments(state, workspace, config.runtime.toolHeartbeatMs),
+    );
+  }
   const user = await loadUserThemes(config.theme.directory);
   const catalog = buildCatalog(BUILTIN_THEMES, user.specs, user.problems);
   const active = catalog.get(config.theme.id);
@@ -291,6 +263,8 @@ async function main(): Promise<void> {
       goalFeature({ control }),
       pluginNoticesFeature({ control }),
       subagents.feature,
+      queueFeature({ source: session.queue }).feature,
+      quitFeature({ source: session.exit, exit: () => handle.exit() }).feature,
       settingsFeature({ settings, catalog }),
       profilesFeature({ settings, home }),
       onboardingFeature({
@@ -367,6 +341,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
+  cancelEarlyLaunch();
   process.stderr.write(`sypi-next: ${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
 });

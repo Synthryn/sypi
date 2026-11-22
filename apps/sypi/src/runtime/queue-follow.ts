@@ -1,18 +1,18 @@
-import { isChildWorkStatus } from "../../../../packages/protocol/src/child-work-contract.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { privateRuntimeQueue } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type { RuntimeEntry } from "./adapter.ts";
 import { record } from "./connect-shared.ts";
-import type { SubagentSource } from "./subagents.ts";
+import type { QueueSource } from "./queue.ts";
 
 /**
- * The queue carries the children: follow it so a child's progress arrives without a resync. A
- * runtime without queue following keeps the readback-on-resync behaviour.
+ * The queue carries the children: follow it so a child's progress and the queued messages arrive
+ * without a resync. A runtime without queue following keeps the readback-on-resync behaviour.
  */
 export async function followQueue(
   request: (method: string, params: ControlObject) => Promise<unknown>,
   first: RuntimeClientSnapshot["queue"],
-  subagents: SubagentSource,
+  queued: QueueSource,
 ): Promise<void> {
   try {
     let queue = first;
@@ -22,17 +22,12 @@ export async function followQueue(
       );
       if (followed?.["status"] !== "resync-required") return;
       const next = record(followed["snapshot"]);
-      followChildren(subagents, next?.["children"]);
+      queued.follow(privateRuntimeQueue(next));
       queue = next as typeof queue;
     }
   } catch {
     // Following is an optimisation over the resync path.
   }
-}
-
-/** Feeds the children a queue readback or notification carries to the source. */
-export function followChildren(subagents: SubagentSource, children: unknown): void {
-  if (Array.isArray(children)) subagents.follow(children.filter(isChildWorkStatus), Date.now());
 }
 
 /** Reads one child's own entries through the runtime. */

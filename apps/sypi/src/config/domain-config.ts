@@ -1,0 +1,129 @@
+import type { SettingDefinition } from "./registry.ts";
+import { appearanceConfig, type AppearanceConfig } from "./domains/appearance.ts";
+import { editorsConfig, type EditorsConfig } from "./domains/editors.ts";
+import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
+import { intentConfig, type IntentConfig } from "./domains/intent.ts";
+import { sessionConfig, type SessionConfig } from "./domains/session.ts";
+import { subagentsConfig, type SubagentsConfig } from "./domains/subagents.ts";
+import { libraryConfig, type LibraryConfig } from "./domains/library.ts";
+import { switchingConfig, type SwitchingConfig } from "./domains/switching.ts";
+import { promptsConfig, type PromptsConfig } from "./domains/prompts.ts";
+import { usageConfig, type UsageConfig } from "./domains/usage.ts";
+import { changesConfig, type ChangesConfig } from "./domains/changes.ts";
+import { copyConfig, type CopyConfig } from "./domains/copy.ts";
+import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
+import { todosConfig, type TodosConfig } from "./domains/todos.ts";
+import { goalConfig, type GoalConfig } from "./domains/goal.ts";
+import {
+  redactionConfig,
+  subscriptionConfig,
+  type RedactionConfig,
+  type SubscriptionConfig,
+} from "./domains/subscription.ts";
+import { queueConfig, type QueueConfig } from "./domains/queue.ts";
+import { quitConfig, type QuitConfig } from "./domains/quit.ts";
+import { environmentConfig, type EnvironmentConfig } from "./domains/environment.ts";
+import { notificationsConfig, type NotificationsConfig } from "./domains/notifications.ts";
+import { paletteConfig, type PaletteConfig } from "./domains/palette.ts";
+import { imagesConfig, type ImagesConfig } from "./domains/images.ts";
+import { panesConfig, type PanesConfig } from "./domains/panes.ts";
+import { memoryConfig, type MemoryConfig } from "./domains/memory.ts";
+import { extensionsConfig, type ExtensionsConfig } from "./domains/extensions.ts";
+import { mcpConfig, type McpConfig } from "./domains/mcp.ts";
+import { skillsConfig, type SkillsConfig } from "./domains/skills.ts";
+import { modelsConfig, type ModelsConfig } from "./domains/models.ts";
+import { searchConfig, type SearchConfig } from "./domains/search.ts";
+import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.ts";
+import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
+import { diffConfig, type DiffConfig } from "./domains/diff.ts";
+import { editsConfig, type EditsConfig } from "./domains/edits.ts";
+import { harConfig, type HarConfig } from "./domains/har.ts";
+import { onboardingConfig, type OnboardingConfig } from "./domains/onboarding.ts";
+import { profilesConfig, type ProfilesConfig } from "./domains/profiles.ts";
+
+/** Each feature domain's view of the applied settings (`config/domains/<area>.ts`). */
+export interface DomainConfig {
+  readonly statusline: StatuslineConfig;
+  readonly appearance: AppearanceConfig;
+  readonly editors: EditorsConfig;
+  readonly intent: IntentConfig;
+  readonly todos: TodosConfig;
+  readonly goal: GoalConfig;
+  readonly tools: ToolsConfig;
+  readonly diff: DiffConfig;
+  readonly edits: EditsConfig;
+  readonly har: HarConfig;
+  readonly palette: PaletteConfig;
+  readonly panes: PanesConfig;
+  readonly images: ImagesConfig;
+  readonly memory: MemoryConfig;
+  readonly extensions: ExtensionsConfig;
+  readonly mcp: McpConfig;
+  readonly skills: SkillsConfig;
+  readonly models: ModelsConfig;
+  readonly search: SearchConfig;
+  readonly settingsUi: SettingsUiConfig;
+  readonly profiles: ProfilesConfig;
+  readonly onboarding: OnboardingConfig;
+  readonly approvals: ApprovalsConfig;
+  readonly subscription: SubscriptionConfig;
+  readonly queue: QueueConfig;
+  readonly quit: QuitConfig;
+  readonly notifications: NotificationsConfig;
+  readonly environment: EnvironmentConfig;
+  readonly redaction: RedactionConfig;
+  readonly session: SessionConfig;
+  readonly subagents: SubagentsConfig;
+  readonly library: LibraryConfig;
+  readonly switching: SwitchingConfig;
+  readonly prompts: PromptsConfig;
+  readonly usage: UsageConfig;
+  readonly changes: ChangesConfig;
+  readonly copy: CopyConfig;
+}
+
+/** Reads every feature domain from `get`, the applied value of a setting; `home` places default folders. */
+export function domainConfigFrom(
+  get: <T>(definition: SettingDefinition<T>) => T,
+  home: string,
+): DomainConfig {
+  return {
+    prompts: promptsConfig(get, home),
+    statusline: statuslineConfig(get),
+    appearance: appearanceConfig(get),
+    editors: editorsConfig(get),
+    intent: intentConfig(get),
+    todos: todosConfig(get),
+    goal: goalConfig(get),
+    tools: toolsConfig(get),
+    diff: diffConfig(get),
+    edits: editsConfig(get),
+    har: harConfig(get),
+    palette: paletteConfig(get),
+    panes: panesConfig(get),
+    images: imagesConfig(get),
+    memory: memoryConfig(get),
+    extensions: extensionsConfig(get),
+    mcp: mcpConfig(get),
+    skills: skillsConfig(get),
+    models: modelsConfig(get),
+    search: searchConfig(get),
+    settingsUi: settingsUiConfig(get),
+    profiles: profilesConfig(get),
+    onboarding: onboardingConfig(get),
+    approvals: approvalsConfig(get),
+    subscription: subscriptionConfig(get),
+    queue: queueConfig(get),
+    quit: quitConfig(get),
+    notifications: notificationsConfig(get),
+    environment: environmentConfig(get),
+    redaction: redactionConfig(get),
+    session: sessionConfig(get),
+    subagents: subagentsConfig(get),
+    library: libraryConfig(get),
+    switching: switchingConfig(get),
+    usage: usageConfig(get),
+    changes: changesConfig(get),
+    copy: copyConfig(get),
+  };
+}

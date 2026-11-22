@@ -24,6 +24,8 @@ import type { SkillFiles, SkillsSource } from "./skill-settings.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { isPromptSlot } from "./adapter.ts";
 import type { ModelsSource } from "./models.ts";
+import type { QueueSource } from "./queue.ts";
+import type { QuitSource } from "./quit.ts";
 
 /** What a file approval asks for, in the words the approval dock shows. */
 export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
@@ -85,6 +87,10 @@ export interface RuntimeSession {
   readonly subscription: SubscriptionSource;
   /** The session's child runs and the stop of one of them. */
   readonly subagents: SubagentSource;
+  /** The messages waiting for the provider, withdrawn, resumed or let go on. */
+  readonly queue: QueueSource;
+  /** Quitting while work runs: ask the runtime, remember the answer, tell it what to do. */
+  readonly exit: QuitSource;
   /** What the agent remembers, listed, edited and forgotten for the Memory panel. */
   readonly memory: MemorySource;
   /** The MCP servers of the active profile: configuration, connections and tools. */

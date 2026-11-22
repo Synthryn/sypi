@@ -34,7 +34,9 @@ import { sessionSwitching } from "./session-switch.ts";
 import { promptControl } from "./prompts.ts";
 import { peerModels } from "./models-peer.ts";
 import { createSubagentSource } from "./subagents.ts";
-import { childEntries, followChildren, followQueue } from "./queue-follow.ts";
+import { peerQueue } from "./queue.ts";
+import { peerQuit } from "./quit.ts";
+import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { sideControl } from "./side-control.ts";
 import { contextViewOf, libraryControl, usageControl } from "./catalog.ts";
@@ -90,8 +92,7 @@ export async function connectRuntime(
       const inProjection = snapshot.projection.waitingApprovals.some(
         (waiting) => waiting.approvalId === pendingCommand?.approvalId,
       );
-      if (snapshot.queue !== followedQueue)
-        subagents.follow((followedQueue = snapshot.queue)?.children ?? [], Date.now());
+      if (snapshot.queue !== followedQueue) queue.follow((followedQueue = snapshot.queue));
       adapter.ingest({
         ...snapshot,
         activity: session.activity,
@@ -182,6 +183,7 @@ export async function connectRuntime(
     };
     const subscription = createSubscriptionSource(call);
     const subagents = createSubagentSource(call, childEntries(request));
+    const queue = peerQueue(peer, subagents, () => activeTarget());
 
     const [opened, openCommand] = await read();
     if (opened.runtime.selectionRevision !== undefined) {
@@ -192,7 +194,7 @@ export async function connectRuntime(
     apply(opened, openCommand);
     void loadPauses(subscription, () => request("client.subscription.state", {}));
 
-    void followQueue(request, session.snapshot?.queue, subagents);
+    void followQueue(request, session.snapshot?.queue, queue);
     const stopListening = connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
       if (envelope.kind !== "notification") return;
@@ -208,7 +210,7 @@ export async function connectRuntime(
         // Tool results and user shell output arrive with the readback, not the event stream.
         void resync();
       } else if (envelope.method === "runtime.queue.changed") {
-        followChildren(subagents, params?.["children"]);
+        queue.followNotice(params);
       } else if (envelope.method === "runtime.subscription.pause") {
         const pauses = parseSubscriptionPauses(params?.["pauses"]);
         if (pauses !== undefined) subscription.pauses.set(pauses);
@@ -347,6 +349,8 @@ export async function connectRuntime(
       control,
       subscription,
       subagents,
+      queue,
+      exit: peerQuit(createExitPeer(connection)),
       memory: plugins?.memory ?? unavailableMemory(),
       mcp: peerMcp(peer, () => session.snapshot?.profile.id),
       extensions:

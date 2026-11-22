@@ -202,3 +202,91 @@ export async function attachOrStartRuntime(
   }
   return endpoint;
 }
+
+interface EarlyLaunch {
+  readonly key: string;
+  readonly endpoint: Promise<RuntimeEndpoint>;
+  readonly child: ChildProcess;
+  readonly stateDirectory: string;
+  readonly lease: PrivateFileLease;
+}
+let earlyLaunch: EarlyLaunch | undefined;
+
+const launchKey = (stateDirectory: string, workspaceDirectory: string, args: readonly string[]) =>
+  JSON.stringify([stateDirectory, workspaceDirectory, args]);
+
+/**
+ * Starts the runtime for a plain cold start before the client finishes its own setup, so the two
+ * overlap. Only the cold path qualifies: any existing socket (live or stale) or a busy lease is
+ * left to `attachOrStartRuntime`. The caller validates the command line first; a client that
+ * rejects afterwards calls `cancelEarlyLaunch`, otherwise it claims the result with
+ * `takeEarlyLaunch`. Everything up to the fork is synchronous so no I/O callback interleaves.
+ */
+export function beginEarlyLaunch(
+  stateDirectory: string,
+  workspaceDirectory: string,
+  runtimeArgs: readonly string[],
+  entry: URL = findRuntimeEntry(),
+): void {
+  const socketPath = resolve(stateDirectory, "runtime.sock");
+  let lease: PrivateFileLease;
+  try {
+    if (existsSync(socketPath) || runtimeAlive(stateDirectory)) return;
+    lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
+  } catch {
+    // Busy lease or unusable state directory: attachOrStartRuntime waits or reports it.
+    return;
+  }
+  // A launcher that held the lease before us may have finished meanwhile.
+  if (existsSync(socketPath)) {
+    lease.release();
+    return;
+  }
+  let child: ChildProcess;
+  try {
+    child = forkRuntime(entry, runtimeArgs, stateDirectory);
+  } catch (error) {
+    lease.release();
+    throw error;
+  }
+  const ready = awaitReady(child, stateDirectory)
+    .then(() => ({ socketPath, userCredentialPath: resolve(stateDirectory, "runtime-user.token") }))
+    .finally(() => lease.release());
+  // A failure is reported where the client claims the launch, not as an unhandled rejection.
+  ready.catch(() => {});
+  earlyLaunch = {
+    key: launchKey(stateDirectory, workspaceDirectory, runtimeArgs),
+    endpoint: ready,
+    child,
+    stateDirectory,
+    lease,
+  };
+}
+
+/** Stops an early launch nobody claimed, so a rejected client leaves no runtime and no lease behind. */
+export function cancelEarlyLaunch(): void {
+  const unclaimed = earlyLaunch;
+  earlyLaunch = undefined;
+  if (!unclaimed) return;
+  unclaimed.child.kill("SIGTERM");
+  rmSync(startingRecord(unclaimed.stateDirectory), { force: true });
+  try {
+    unclaimed.lease.release();
+  } catch {
+    // The lock file is already gone; a dead owner is reclaimed on the next launch.
+  }
+}
+
+/** The early launch for exactly these parameters, claimed once; otherwise undefined. */
+export function takeEarlyLaunch(
+  stateDirectory: string,
+  workspaceDirectory: string,
+  runtimeArgs: readonly string[],
+): Promise<RuntimeEndpoint> | undefined {
+  if (earlyLaunch?.key !== launchKey(stateDirectory, workspaceDirectory, runtimeArgs)) {
+    return undefined;
+  }
+  const { endpoint } = earlyLaunch;
+  earlyLaunch = undefined;
+  return endpoint;
+}

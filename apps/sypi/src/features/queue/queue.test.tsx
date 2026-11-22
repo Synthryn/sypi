@@ -1,0 +1,216 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { createActionRegistry } from "../../actions/registry.ts";
+import { registerDefaultActions } from "../../actions/defaults.ts";
+import { createQueueSource } from "../../runtime/queue.ts";
+import { createAppStore } from "../../state/app-state.ts";
+import { createClientStore } from "../../state/client-store.ts";
+import { createSlotRegistry } from "../../slots/registry.ts";
+import { createStore } from "../../state/store.ts";
+import { fakeQueuePort, queueOf, queuedRow, type TestQueue } from "../../testing/queue.ts";
+import { testConfig } from "../../testing/settings.ts";
+import { buildCatalog } from "../../theme/registry.ts";
+import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { configWith, mountFeature } from "../testing.tsx";
+import { queueFeature } from "./index.ts";
+import { oneLine } from "./model.ts";
+
+let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
+
+async function mount(
+  initial: TestQueue,
+  options: { settings?: Record<string, Record<string, unknown>>; columns?: number } = {},
+) {
+  const runtime = fakeQueuePort(initial);
+  const source = createQueueSource(runtime.port);
+  source.follow(initial);
+  const { feature, control } = queueFeature({ source });
+  const m = await mountFeature(feature, ["stop"], {
+    ...(options.settings === undefined ? {} : { settings: options.settings }),
+    columns: options.columns ?? 100,
+  });
+  mounted = m;
+  const publish = async (next: Partial<TestQueue>) => {
+    source.follow(runtime.publish(next));
+    await m.settle();
+  };
+  const press = async (name: string | RegExp) => {
+    await m.view.user.press(m.view.getByRole("button", { name }));
+    await m.settle();
+  };
+  return { ...m, runtime, source, control, publish, press };
+}
+
+afterEach(async () => {
+  await mounted?.view.unmount();
+  mounted = undefined;
+});
+
+const TWO = () => queueOf([queuedRow(0, "queued", "work"), queuedRow(1, "queued", "personal")]);
+
+describe("the message queue", () => {
+  it("shows the waiting messages in order, and nothing when none wait", async () => {
+    const t = await mount(queueOf([]));
+    expect(t.view.frame()).not.toContain("Queue");
+    await t.publish({ rows: TWO().rows });
+    const frame = t.view.frame();
+    expect(frame).toContain("Queue \u00b7 2 items");
+    expect(frame).toMatch(/1\. queued \u00b7 work \u00b7 Draft 1/u);
+    expect(frame).toMatch(/2\. queued \u00b7 personal \u00b7 Draft 2/u);
+    expect(frame.indexOf("Draft 1")).toBeLessThan(frame.indexOf("Draft 2"));
+  });
+
+  it("removes exactly the message whose button was pressed", async () => {
+    const t = await mount(TWO());
+    await t.press("Remove 2");
+    expect(t.runtime.log).toEqual(["remove message-1"]);
+    expect(t.view.frame()).toContain("Draft 1");
+    expect(t.view.frame()).not.toContain("Draft 2");
+  });
+
+  it("removes by keyboard: Tab moves between rows and Enter presses the focused button", async () => {
+    const t = await mount(TWO());
+    // The first button has focus from the start; Tab moves on to the next row's.
+    await t.view.user.keyboard("{Tab}{Enter}");
+    await t.settle();
+    expect(t.runtime.log).toEqual(["remove message-1"]);
+    expect(t.view.frame()).toContain("Draft 1");
+    expect(t.view.frame()).not.toContain("Draft 2");
+  });
+
+  it("marks waiting rows paused after a stop until the queue is resumed", async () => {
+    const t = await mount(TWO());
+    expect(t.view.frame()).not.toContain("PAUSED");
+    await t.publish({ paused: true });
+    expect(t.view.frame()).toContain("Queue PAUSED \u00b7 2 items");
+    expect(t.view.frame()).toContain("1. paused");
+    await t.press("Resume queue");
+    expect(t.runtime.log).toEqual(["continue"]);
+    expect(t.view.frame()).not.toContain("PAUSED");
+    expect(t.view.frame()).toContain("1. queued");
+  });
+
+  it("keeps a paused queue visible even when it is empty, so the way out stays", async () => {
+    const t = await mount(queueOf([], 1, true));
+    expect(t.view.frame()).toContain("Queue PAUSED \u00b7 0 items");
+    expect(t.view.frame()).toContain("Resume queue");
+  });
+
+  it("offers stop-and-continue only while a message runs, and asks the runtime for it", async () => {
+    const t = await mount(queueOf([queuedRow(0, "running"), queuedRow(1)]));
+    expect(t.view.frame()).toContain("Stop and continue queue");
+    expect(t.view.frame()).not.toContain("Remove 1");
+    expect(t.view.frame()).toContain("Remove 2");
+    await t.press("Stop and continue queue");
+    expect(t.runtime.log).toEqual(["stopAndContinue"]);
+    await t.publish({ rows: [queuedRow(1)] });
+    expect(t.view.frame()).not.toContain("Stop and continue queue");
+  });
+
+  it("shows suspended messages without sending anything and says why a resume was refused", async () => {
+    const t = await mount(queueOf([queuedRow(0, "suspended"), queuedRow(1, "suspended")]));
+    expect(t.view.frame()).toContain("1. suspended");
+    expect(t.runtime.log).toEqual([]);
+    await t.press("Resume 2");
+    expect(t.runtime.log).toEqual(["resume message-1"]);
+    expect(t.view.frame()).toContain("Not done: Admitted profile was deleted");
+    await t.press("Remove 2");
+    expect(t.runtime.log).toEqual(["resume message-1", "remove message-1"]);
+    expect(t.view.frame()).not.toContain("Draft 2");
+  });
+
+  it("shows only the count on a narrow terminal until expanded", async () => {
+    const t = await mount(TWO(), { columns: 48 });
+    expect(t.view.frame()).toContain("2 items");
+    expect(t.view.frame()).not.toContain("Draft 2");
+    await t.press("Expand queue");
+    expect(t.view.frame()).toContain("Draft 2");
+    await t.press("Remove 2");
+    expect(t.runtime.log).toEqual(["remove message-1"]);
+    await t.press("Collapse queue");
+    expect(t.view.frame()).not.toContain("Draft 1");
+  });
+
+  it("a cut-off row keeps the text on one line", () => {
+    expect(oneLine("a\n\n  b   c", 20)).toBe("a b c");
+    expect(oneLine("abcdefghij", 5)).toBe("abcd\u2026");
+  });
+});
+
+describe("the queue settings", () => {
+  it("change the labels, the row text, its length and the collapse width as they are edited", async () => {
+    const t = await mount(
+      queueOf([queuedRow(0, "queued", "work", "a rather long message to cut")], 1, true),
+    );
+    t.config.set(
+      configWith({
+        queue: {
+          title: "Waiting ({count})",
+          pausedTitle: "On hold ({count})",
+          row: "#{index} [{state}] {text}",
+          statePaused: "held",
+          continueLabel: "Go on",
+          removeLabel: "Drop {index}",
+          textMaxChars: 10,
+        },
+      }),
+    );
+    await t.settle();
+    const frame = t.view.frame();
+    expect(frame).toContain("On hold (1)");
+    expect(frame).toContain("#1 [held] a rather \u2026");
+    expect(frame).toContain("Go on");
+    expect(frame).toContain("Drop 1");
+
+    t.config.set(configWith({ queue: { collapseBelowColumns: 200 } }));
+    await t.settle();
+    expect(t.view.frame()).not.toContain("a rather");
+    expect(t.view.frame()).toContain("Expand queue");
+
+    t.config.set(configWith({ queue: { enabled: false } }));
+    await t.settle();
+    expect(t.view.frame()).not.toContain("Queue");
+  });
+});
+
+function install(initial: TestQueue) {
+  const runtime = fakeQueuePort(initial);
+  const source = createQueueSource(runtime.port);
+  source.follow(initial);
+  const actions = createActionRegistry();
+  const catalog = buildCatalog(BUILTIN_THEMES);
+  const store = createAppStore({ themeId: catalog.themes[0]?.id ?? "", runtime: undefined });
+  registerDefaultActions(actions, { store, catalog, exit: () => undefined });
+  const { feature } = queueFeature({ source });
+  feature.install({
+    slots: createSlotRegistry(),
+    client: createClientStore({ schedule: () => () => undefined }),
+    app: store,
+    config: createStore(testConfig()),
+    actions,
+  });
+  return { actions, runtime, source };
+}
+
+describe("the queue actions", () => {
+  it("Shift+Escape keeps its declared key and now stops and continues the queue", async () => {
+    const t = install(queueOf([queuedRow(0, "running"), queuedRow(1)]));
+    expect(t.actions.get("run.stopContinue")?.keys).toEqual(["shift+escape"]);
+    expect(await t.actions.run("run.stopContinue")).toEqual({ ok: true });
+    expect(t.runtime.log).toEqual(["stopAndContinue"]);
+  });
+
+  it("a refused stop-and-continue comes back as a refusal, not a silent success", async () => {
+    const t = install(queueOf([queuedRow(0, "running")]));
+    t.runtime.refuseWith("stale runtime execution");
+    expect(await t.actions.run("run.stopContinue")).toEqual({
+      ok: false,
+      reason: "stale runtime execution",
+    });
+  });
+
+  it("the palette can resume a paused queue", async () => {
+    const t = install(queueOf([queuedRow(0)], 1, true));
+    expect(await t.actions.run("queue.continue")).toEqual({ ok: true });
+    expect(t.source.view.get().paused).toBe(false);
+  });
+});

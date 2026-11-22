@@ -1,0 +1,219 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { QuitChoice, QuitSource } from "../../runtime/quit.ts";
+import { configWith, mountFeature } from "../testing.tsx";
+import { quitFeature } from "./index.ts";
+
+let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
+
+interface Options {
+  readonly active?: boolean;
+  readonly choice?: QuitChoice;
+  /** Holds `quit` until released, to observe the waiting state. */
+  readonly hold?: boolean;
+  readonly refuse?: string;
+}
+
+async function mount(options: Options = {}) {
+  const log: string[] = [];
+  let choice = options.choice ?? null;
+  let release!: () => void;
+  const gate = options.hold === true ? new Promise<void>((done) => (release = done)) : undefined;
+  const source: QuitSource = {
+    state: () => Promise.resolve({ active: options.active ?? true, choice }),
+    remember(next) {
+      log.push(`remember ${String(next)}`);
+      choice = next;
+      return Promise.resolve();
+    },
+    async quit(behavior) {
+      log.push(`quit ${behavior}`);
+      if (options.refuse !== undefined) throw new Error(options.refuse);
+      await gate;
+    },
+  };
+  const exits: string[] = [];
+  const { feature, control } = quitFeature({ source, exit: () => exits.push("exit") });
+  const m = await mountFeature(feature, ["palette"]);
+  mounted = m;
+  const run = async (id: string) => {
+    await m.actions.run(id);
+    await m.settle();
+  };
+  const press = async (name: string | RegExp) => {
+    await m.view.user.press(m.view.getByRole("button", { name }));
+    await m.settle();
+  };
+  /** Buttons in the dialog are 0 Keep, 1 Stop, 2 Remember, 3 Cancel; focus starts on the first. */
+  const activate = async (index: number) => {
+    await m.view.user.keyboard(`${"{Tab}".repeat(index)}{Enter}`);
+    await m.settle();
+  };
+  return { ...m, log, exits, control, run, press, activate, release: () => release() };
+}
+
+afterEach(async () => {
+  await mounted?.view.unmount();
+  mounted = undefined;
+});
+
+const BUTTONS = ["Keep running in background", "Stop and quit", "Remember my choice", "Cancel"];
+
+describe("quitting", () => {
+  it("leaves at once, without asking the runtime to do anything, when nothing runs", async () => {
+    const t = await mount({ active: false });
+    await t.run("app.quit");
+    expect(t.exits).toEqual(["exit"]);
+    expect(t.log).toEqual([]);
+    expect(t.view.frame()).not.toContain("Quit with work running?");
+  });
+
+  it("asks what happens to running work and does not leave until answered", async () => {
+    const t = await mount();
+    await t.run("app.quit");
+    const frame = t.view.frame();
+    for (const label of ["Quit with work running?", ...BUTTONS]) expect(frame).toContain(label);
+    expect(t.exits).toEqual([]);
+    await t.run("app.quit");
+    expect(t.view.frame()).toContain("Quit with work running?");
+    expect(t.exits).toEqual([]);
+    expect(t.log).toEqual([]);
+  });
+
+  const ANSWERS = [
+    ["Keep running in background", 0, "quit continue"],
+    ["Stop and quit", 1, "quit stop"],
+  ] as const;
+  for (const [name, index, call] of ANSWERS) {
+    it(`${name} tells the runtime and leaves, by pointer`, async () => {
+      const t = await mount();
+      await t.run("app.quit");
+      await t.press(name);
+      expect(t.log).toEqual([call]);
+      expect(t.exits).toEqual(["exit"]);
+    });
+    it(`${name} tells the runtime and leaves, by keyboard`, async () => {
+      const t = await mount();
+      await t.run("app.quit");
+      await t.activate(index);
+      expect(t.log).toEqual([call]);
+      expect(t.exits).toEqual(["exit"]);
+    });
+  }
+
+  it("Cancel keeps the UI and the work, by pointer", async () => {
+    const t = await mount();
+    await t.run("app.quit");
+    await t.press("Cancel");
+    expect(t.view.frame()).not.toContain("Quit with work running?");
+    expect([t.log, t.exits]).toEqual([[], []]);
+  });
+
+  it("Cancel keeps the UI and the work, by keyboard", async () => {
+    const t = await mount();
+    await t.run("app.quit");
+    await t.activate(3);
+    expect(t.view.frame()).not.toContain("Quit with work running?");
+    expect([t.log, t.exits]).toEqual([[], []]);
+  });
+
+  it("Escape closes the dialog without touching the work", async () => {
+    const t = await mount();
+    await t.run("app.quit");
+    await t.view.user.keyboard("{Escape}");
+    await t.settle();
+    expect(t.view.frame()).not.toContain("Quit with work running?");
+    expect(t.log).toEqual([]);
+    expect(t.exits).toEqual([]);
+  });
+
+  it("remembers the choice when ticked, and the next quit skips the dialog", async () => {
+    const t = await mount();
+    await t.run("app.quit");
+    expect(t.view.frame()).toContain("[ ] Remember my choice");
+    await t.press(/Remember my choice/u);
+    expect(t.view.frame()).toContain("[x] Remember my choice");
+    await t.press("Keep running in background");
+    expect(t.log).toEqual(["remember continue", "quit continue"]);
+    expect(t.exits).toEqual(["exit"]);
+
+    // The next launch of the UI: the dialog of the closed one is gone.
+    t.control.cancel();
+    await t.run("app.quit");
+    expect(t.view.frame()).not.toContain("Quit with work running?");
+    expect(t.log.slice(2)).toEqual(["quit continue"]);
+    expect(t.exits).toHaveLength(2);
+  });
+
+  it("applies a remembered stop without asking", async () => {
+    const t = await mount({ choice: "stop" });
+    await t.run("app.quit");
+    expect(t.log).toEqual(["quit stop"]);
+    expect(t.exits).toEqual(["exit"]);
+  });
+
+  it("shows that it waits for the runtime, refuses a second answer, then leaves", async () => {
+    const t = await mount({ hold: true });
+    await t.run("app.quit");
+    await t.press("Keep running in background");
+    expect(t.view.frame()).toContain("Waiting for runtime confirmation\u2026");
+    await t.press("Stop and quit");
+    expect(t.log).toEqual(["quit continue"]);
+    expect(t.exits).toEqual([]);
+    t.release();
+    await new Promise((done) => setTimeout(done, 0));
+    await t.settle();
+    expect(t.exits).toEqual(["exit"]);
+  });
+
+  it("stays open and says why when the runtime refuses", async () => {
+    const t = await mount({ refuse: "the runtime did not confirm" });
+    await t.run("app.quit");
+    await t.press("Stop and quit");
+    expect(t.view.frame()).toContain("the runtime did not confirm");
+    expect(t.view.frame()).toContain("Quit with work running?");
+    expect(t.exits).toEqual([]);
+  });
+});
+
+describe("the quit preference", () => {
+  it("shows the remembered choice and changes it from the dialog", async () => {
+    const t = await mount({ choice: "stop" });
+    await t.run("quit.settings");
+    expect(t.view.frame()).toContain("When quitting with work: Stop and quit");
+    await t.press("Ask each time");
+    expect(t.log).toEqual(["remember null"]);
+    expect(t.view.frame()).toContain("When quitting with work: Ask each time");
+    await t.press("Keep running in background");
+    expect(t.log).toEqual(["remember null", "remember continue"]);
+    expect(t.view.frame()).toContain("When quitting with work: Keep running in background");
+    await t.press("Close settings");
+    expect(t.view.frame()).not.toContain("Quit settings");
+    expect(t.exits).toEqual([]);
+  });
+});
+
+describe("the quit settings", () => {
+  it("change the words, the marks and whether the choice starts remembered", async () => {
+    const t = await mount();
+    t.config.set(
+      configWith({
+        quit: {
+          title: "Leave now?",
+          backgroundLabel: "Carry on without me",
+          rememberLabel: "Always",
+          markOn: "(*)",
+          markOff: "( )",
+          rememberDefault: true,
+        },
+      }),
+    );
+    await t.settle();
+    await t.run("app.quit");
+    const frame = t.view.frame();
+    expect(frame).toContain("Leave now?");
+    expect(frame).toContain("Carry on without me");
+    expect(frame).toContain("(*) Always");
+    await t.press("Carry on without me");
+    expect(t.log).toEqual(["remember continue", "quit continue"]);
+  });
+});

@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { parseArguments, runtimeArguments } from "./launch-args.ts";
+
+describe("launch arguments", () => {
+  it("reject what the client would, so no early runtime is started for them", () => {
+    for (const bad of [
+      ["--ui", "bogus"],
+      ["--idle-timeout-ms", "2147483647"],
+      ["--skill", "x"],
+      ["--theme"],
+      ["--theme", "--workspace"],
+      ["--theme", "a", "--theme", "b"],
+    ]) {
+      expect(() => parseArguments(bad), bad.join(" ")).toThrowError(/^usage: /u);
+    }
+  });
+
+  it("have no import-history or attach mode that would skip the early launch", () => {
+    for (const bad of [
+      ["import-history"],
+      ["--socket-path", "/tmp/s", "--user-credential", "/tmp/t"],
+    ]) {
+      expect(() => parseArguments(bad)).toThrowError(/^usage: /u);
+    }
+  });
+
+  it("give the early launch and the attach one exact runtime command line", () => {
+    expect(runtimeArguments("/s", "/w", 250)).toEqual([
+      "--state-directory",
+      "/s",
+      "--workspace",
+      "/w",
+      "--tool-heartbeat-ms",
+      "250",
+    ]);
+    expect(runtimeArguments("/s", "/w", 500)).not.toEqual(runtimeArguments("/s", "/w", 250));
+  });
+});

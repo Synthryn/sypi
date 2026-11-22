@@ -12,7 +12,13 @@ import {
   recordRuntimeWorkspace,
   runtimeWorkspace,
 } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
-import { attachOrStartRuntime } from "./attach.ts";
+import { acquirePrivateFileLock } from "../../../../packages/runtime/src/storage/private-files.ts";
+import {
+  attachOrStartRuntime,
+  beginEarlyLaunch,
+  cancelEarlyLaunch,
+  takeEarlyLaunch,
+} from "./attach.ts";
 
 // Real forks, observed: afterEach ends every runtime a test started.
 vi.mock("node:child_process", async (importOriginal) => {
@@ -37,6 +43,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  cancelEarlyLaunch();
   for (const result of vi.mocked(fork).mock.results)
     if (result.type === "return") (result.value as ChildProcess).kill("SIGTERM");
   const server = live;
@@ -163,5 +170,87 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
     ]);
     const rejected = results.find((result) => result.status === "rejected");
     expect(String(rejected?.reason)).toMatch(/serves .+; quit that session/u);
+  });
+});
+
+describe("an early launch", () => {
+  const lock = () => join(state, "runtime-launch.lock");
+  const args = () => ["--state-directory", state, "--workspace", first];
+
+  it("is claimed once, by exactly its own parameters, and shares the runtime with another launcher", async () => {
+    beginEarlyLaunch(state, first, args(), RUNTIME);
+    expect(fork).toHaveBeenCalledOnce();
+    // A concurrent launcher waits for the early launcher's lease and attaches to its runtime.
+    const other = attachOrStartRuntime(state, first, args(), RUNTIME);
+    expect(takeEarlyLaunch(state, second, args())).toBeUndefined();
+    expect(
+      takeEarlyLaunch(state, first, [...args(), "--tool-heartbeat-ms", "500"]),
+    ).toBeUndefined();
+    const early = await takeEarlyLaunch(state, first, args());
+    expect(early).toEqual(endpoint());
+    await expect(other).resolves.toEqual(early);
+    expect(runtimeWorkspace(state)).toBe(first);
+    expect(vi.mocked(fork)).toHaveBeenCalledOnce();
+    expect(takeEarlyLaunch(state, first, args())).toBeUndefined();
+  });
+
+  it("leaves an existing runtime socket to the normal path", async () => {
+    await listen();
+    beginEarlyLaunch(state, first, args(), RUNTIME);
+    expect(takeEarlyLaunch(state, first, args())).toBeUndefined();
+    expect(fork).not.toHaveBeenCalled();
+    expect(existsSync(lock())).toBe(false);
+  });
+
+  it("leaves a busy lease to the launcher holding it", () => {
+    const held = acquirePrivateFileLock(join(state, "runtime-launch"));
+    try {
+      beginEarlyLaunch(state, first, args(), RUNTIME);
+      expect(takeEarlyLaunch(state, first, args())).toBeUndefined();
+      expect(fork).not.toHaveBeenCalled();
+      expect(existsSync(lock())).toBe(true);
+    } finally {
+      held.release();
+    }
+  });
+
+  it("releases the lease when the fork throws", () => {
+    vi.mocked(fork).mockImplementationOnce(() => {
+      throw new Error("spawn failed");
+    });
+    expect(() => beginEarlyLaunch(state, first, args(), RUNTIME)).toThrowError("spawn failed");
+    expect(existsSync(lock())).toBe(false);
+    expect(takeEarlyLaunch(state, first, args())).toBeUndefined();
+  });
+
+  it("is cancelled with its runtime and lease when the client rejects after it started", async () => {
+    beginEarlyLaunch(state, first, args(), RUNTIME);
+    expect(fork).toHaveBeenCalledOnce();
+    expect(existsSync(lock())).toBe(true);
+    const child = vi.mocked(fork).mock.results[0]?.value as ChildProcess;
+    const exited = once(child, "exit");
+    cancelEarlyLaunch();
+    expect(existsSync(lock())).toBe(false);
+    expect(takeEarlyLaunch(state, first, args())).toBeUndefined();
+    await exited;
+    expect(child.killed).toBe(true);
+    // Nothing is left serving: the next launcher starts its own runtime.
+    expect(existsSync(join(state, "runtime.sock"))).toBe(false);
+    cancelEarlyLaunch();
+  });
+
+  it("reports a startup failure where the client claims it, and frees the lease", async () => {
+    const failing = join(root, "failing-runtime.mjs");
+    writeFileSync(
+      failing,
+      `process.send({ kind: "runtime-failed", message: "journal is locked by another owner" });
+setInterval(() => {}, 1000);`,
+    );
+    beginEarlyLaunch(state, first, args(), pathToFileURL(failing));
+    const claimed = takeEarlyLaunch(state, first, args());
+    await expect(claimed).rejects.toThrowError(
+      "Runtime startup failed: journal is locked by another owner",
+    );
+    expect(existsSync(lock())).toBe(false);
   });
 });

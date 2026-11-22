@@ -30,6 +30,8 @@ import { COPY_SETTINGS } from "./domains/copy.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
 import { GOAL_SETTINGS } from "./domains/goal.ts";
+import { QUEUE_SETTINGS } from "./domains/queue.ts";
+import { QUIT_SETTINGS } from "./domains/quit.ts";
 import { SUBSCRIPTION_SETTINGS } from "./domains/subscription.ts";
 import { ENVIRONMENT_SETTINGS } from "./domains/environment.ts";
 import { NOTIFICATION_SETTINGS } from "./domains/notifications.ts";
@@ -199,6 +201,8 @@ export const SETTINGS = createRegistry([
   ...SETTINGS_UI_SETTINGS,
   ...APPROVALS_SETTINGS,
   ...SUBSCRIPTION_SETTINGS,
+  ...QUEUE_SETTINGS,
+  ...QUIT_SETTINGS,
   ...NOTIFICATION_SETTINGS,
   ...ENVIRONMENT_SETTINGS,
   ...SESSION_SETTINGS,

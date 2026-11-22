@@ -9,6 +9,8 @@ import { createRuntimeAdapter } from "./adapter.ts";
 import type { RuntimeSession } from "./connect.ts";
 import { createSubscriptionSource } from "./subscription.ts";
 import { createSubagentSource } from "./subagents.ts";
+import { createQueueSource } from "./queue.ts";
+import { noWorkQuit } from "./quit.ts";
 import { inMemoryMemory } from "./memory.ts";
 import { inMemoryMcp } from "./mcp.ts";
 import { inMemoryExtensions } from "./extensions.ts";
@@ -45,6 +47,8 @@ export function fixtureSession(
     status: { profile: `Fixture ${name}`, workspace },
     subscription: createSubscriptionSource(),
     subagents: createSubagentSource(),
+    queue: createQueueSource(),
+    exit: noWorkQuit(),
     memory: inMemoryMemory(),
     mcp: inMemoryMcp(),
     extensions: inMemoryExtensions({}),

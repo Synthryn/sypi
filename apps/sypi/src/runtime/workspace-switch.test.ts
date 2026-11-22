@@ -3,6 +3,8 @@ import type { RuntimeSession } from "./connect.ts";
 import type { ControlResult, RuntimeControl } from "./control.ts";
 import { withWorkspaceSwitch } from "./workspace-switch.ts";
 import { createSubscriptionSource } from "./subscription.ts";
+import { createQueueSource } from "./queue.ts";
+import { noWorkQuit } from "./quit.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { unavailableMemory } from "./memory.ts";
 import { unavailableMcp } from "./mcp.ts";
@@ -36,6 +38,8 @@ function fakeSession(workspace: string, sessionId: string) {
     control,
     subscription: createSubscriptionSource(),
     subagents: createSubagentSource(),
+    queue: createQueueSource(),
+    exit: noWorkQuit(),
     memory: unavailableMemory(),
     mcp: unavailableMcp(),
     extensions: unavailableExtensions(),

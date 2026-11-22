@@ -4,6 +4,7 @@ import type { PluginFailure } from "./plugin-outcomes.ts";
 import { createStore } from "../state/store.ts";
 import type { SubscriptionSource } from "./subscription.ts";
 import type { SubagentSource } from "./subagents.ts";
+import type { QueueSource } from "./queue.ts";
 
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -55,14 +56,17 @@ export function withWorkspaceSwitch(options: {
   // The pauses and agents shown always mirror the runtime currently attached.
   const pauses = createStore(current.subscription.pauses.get());
   const agents = createStore(current.subagents.agents.get());
+  const queued = createStore(current.queue.view.get());
   let unmirror: (() => void)[] = [];
   const mirror = (next: RuntimeSession): void => {
     for (const stop of unmirror) stop();
     pauses.set(next.subscription.pauses.get());
     agents.set(next.subagents.agents.get());
+    queued.set(next.queue.view.get());
     unmirror = [
       next.subscription.pauses.subscribe(() => pauses.set(next.subscription.pauses.get())),
       next.subagents.agents.subscribe(() => agents.set(next.subagents.agents.get())),
+      next.queue.view.subscribe(() => queued.set(next.queue.view.get())),
     ];
   };
   mirror(current);
@@ -75,6 +79,15 @@ export function withWorkspaceSwitch(options: {
     agents,
     stop: (id) => current.subagents.stop(id),
     follow: (children, now) => current.subagents.follow(children, now),
+  };
+  const queue: QueueSource = {
+    view: queued,
+    follow: (rows) => current.queue.follow(rows),
+    followNotice: (params) => current.queue.followNotice(params),
+    remove: (id) => current.queue.remove(id),
+    resume: (id) => current.queue.resume(id),
+    continue: () => current.queue.continue(),
+    stopAndContinue: () => current.queue.stopAndContinue(),
   };
   const extensionListeners = new Set<() => void>();
   let unsubscribeExtensions = current.extensions.onChanged?.(() => fireAll(extensionListeners));
@@ -156,6 +169,8 @@ export function withWorkspaceSwitch(options: {
     control,
     subscription,
     subagents,
+    queue,
+    exit: follow(() => current.exit),
     memory: follow(() => current.memory),
     mcp: follow(() => current.mcp),
     extensions: follow(() => current.extensions, {
