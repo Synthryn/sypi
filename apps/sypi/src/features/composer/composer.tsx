@@ -1,0 +1,270 @@
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import { TextArea, type DirectHandle } from "sytui";
+import type { FeatureContext } from "../feature.ts";
+import { selectDraft } from "../../state/selectors.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import {
+  collapsePaste,
+  completions,
+  expandPastes,
+  matchesChord,
+  memoryOf,
+  parseSlash,
+  visualRows,
+  type ComposerMemory,
+} from "./model.ts";
+
+/** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
+export const COMPOSER_SEND = "composer.send";
+export const RUN_STOP = "run.stop";
+
+export interface ComposerProps {
+  readonly context: FeatureContext;
+  readonly memory: ComposerMemory;
+}
+
+const NO_MODIFIERS = (modifiers: readonly string[]): boolean => modifiers.length === 0;
+
+/** The default of the `composer` slot: a growing multi-line input with paste chips, history and slash completion. */
+export function Composer({ context, memory }: ComposerProps): ReactElement {
+  const { theme, config: app, actions } = useEnvironment();
+  const config = app.composer;
+  const { client } = context;
+  const { pad, padCard, gap } = theme.spacing[app.density];
+
+  const sessionId = useStore(client, (state) => state.activeSessionId) ?? "";
+  const draft = useStore(client, (state) => selectDraft(state, sessionId));
+  const running = useStore(client, (state) =>
+    Object.values(state.entities.runs).some(
+      (run) => run.sessionId === sessionId && run.status === "running",
+    ),
+  );
+  const remembered = memoryOf(memory, sessionId);
+
+  const [width, setWidth] = useState(0);
+  const [picked, setPicked] = useState(0);
+  const [dismissedFor, setDismissedFor] = useState<string | undefined>(undefined);
+  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const cursor = useRef(0);
+  const field = useRef<DirectHandle>(null);
+  // The host reports geometry after a commit; read it back so soft wraps count toward the height.
+  useEffect(() => {
+    const measured = field.current?.getRect()?.width;
+    if (measured !== undefined && measured !== width) setWidth(measured);
+  });
+
+  const rows = Math.min(
+    Math.max(config.minRows, config.maxRows),
+    Math.max(config.minRows, visualRows(draft, width)),
+  );
+
+  const typedCommand = /^\/\S*$/u.test(draft) ? draft.slice(1) : undefined;
+  const matches =
+    typedCommand === undefined
+      ? []
+      : completions(actions.list(), typedCommand, config.completionMatch);
+  const open = matches.length > 0 && dismissedFor !== draft;
+  const selected = Math.min(picked, Math.max(0, matches.length - 1));
+  const first = Math.max(0, selected - (config.completionRows - 1));
+
+  const setDraft = (value: string): void => {
+    setPicked(0);
+    setNotice(undefined);
+    client.setDraft(sessionId, value);
+  };
+
+  const accept = (): void => {
+    const choice = matches[selected];
+    if (choice === undefined) return;
+    cursor.current = choice.name.length + 2;
+    setDraft(`/${choice.name} `);
+  };
+
+  const submit = async (): Promise<void> => {
+    const text = expandPastes(draft, remembered.pastes).trimEnd();
+    if (text.trim() === "") return;
+    const slash = parseSlash(text);
+    const command =
+      slash === undefined ? undefined : actions.list().find((a) => a.slash?.includes(slash.name));
+    try {
+      const result =
+        command === undefined
+          ? await actions.run(COMPOSER_SEND, text)
+          : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
+      if (!result.ok) {
+        setNotice(result.reason);
+        return;
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    if (config.historySize > 0 && remembered.history.at(-1) !== text) {
+      remembered.history = [...remembered.history, text].slice(-config.historySize);
+    }
+    remembered.position = undefined;
+    remembered.pastes = [];
+    cursor.current = 0;
+    setDraft("");
+  };
+
+  const recall = (step: -1 | 1): boolean => {
+    const { history } = remembered;
+    if (history.length === 0) return false;
+    const at = remembered.position;
+    let next: number | undefined;
+    if (step === -1) {
+      if (at === undefined) remembered.stash = draft;
+      next = Math.max(0, (at ?? history.length) - 1);
+    } else {
+      if (at === undefined) return false;
+      next = at + 1 < history.length ? at + 1 : undefined;
+    }
+    remembered.position = next;
+    const value = next === undefined ? remembered.stash : (history[next] ?? "");
+    cursor.current = value.length;
+    setDraft(value);
+    return true;
+  };
+
+  const expand = (token: string): void => {
+    const paste = remembered.pastes.find((p) => p.token === token);
+    if (paste === undefined) return;
+    remembered.pastes = remembered.pastes.filter((p) => p !== paste);
+    setDraft(draft.replace(token, () => paste.text));
+  };
+
+  const onKeyDown = (event: {
+    readonly key: string;
+    readonly modifiers: readonly string[];
+    preventDefault(): void;
+    stopPropagation(): void;
+  }): void => {
+    const consume = (): void => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const plain = NO_MODIFIERS(event.modifiers);
+    if (open && plain) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        consume();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        setPicked((selected + step + matches.length) % matches.length);
+        return;
+      }
+      if (event.key === "Escape") {
+        consume();
+        setDismissedFor(draft);
+        return;
+      }
+      const exact = matches[selected]?.name === typedCommand;
+      if (event.key === "Tab" || (event.key === "Enter" && !exact)) {
+        consume();
+        accept();
+        return;
+      }
+    }
+    if (event.key === "Enter") {
+      if (plain) {
+        consume();
+        void submit();
+      } else if (config.newlineKey !== "" && matchesChord(event, config.newlineKey)) {
+        consume();
+        const at = Math.min(cursor.current, draft.length);
+        cursor.current = at + 1;
+        setDraft(`${draft.slice(0, at)}\n${draft.slice(at)}`);
+      }
+      return;
+    }
+    if (!plain || config.historySize === 0) return;
+    const at = Math.min(cursor.current, draft.length);
+    const columns = width > 0 ? width : Number.POSITIVE_INFINITY;
+    // shortcut: wrapped lines count only by width, so Up/Down on a wrapped first/last row may still recall history
+    if (
+      event.key === "ArrowUp" &&
+      !draft.slice(0, at).includes("\n") &&
+      at <= columns &&
+      recall(-1)
+    ) {
+      consume();
+    } else if (
+      event.key === "ArrowDown" &&
+      !draft.slice(at).includes("\n") &&
+      draft.length - at < columns &&
+      recall(1)
+    ) {
+      consume();
+    }
+  };
+
+  const chips = remembered.pastes.filter((paste) => draft.includes(paste.token));
+
+  return (
+    <div className={`flex flex-col ${pad}`}>
+      {open ? (
+        <div
+          className={`flex flex-col border border-border bg-raised ${theme.radius.card} ${theme.elevation.popover}`}
+        >
+          {matches.slice(first, first + config.completionRows).map((item, offset) => (
+            <div
+              key={item.actionId}
+              className={`flex flex-row ${gap} px-2 ${
+                first + offset === selected ? "bg-accent text-on-accent" : "text-ink"
+              }`}
+            >
+              <span>/{item.name}</span>
+              {item.aliases.length > 0 ? (
+                <span className="opacity-70">{item.aliases.map((a) => `/${a}`).join(" ")}</span>
+              ) : null}
+              <span className="opacity-70">{item.title}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div
+        className={`flex flex-col border border-border bg-raised ${theme.radius.card} ${padCard}`}
+      >
+        <div className="flex flex-row">
+          <span className="text-accent">{theme.icons.prompt} </span>
+          <div className="flex-1" style={{ height: `${rows}rem` }} ref={field}>
+            <TextArea
+              className={`h-full w-full ${theme.typography.body} text-ink`}
+              placeholder={app.labels.composerPlaceholder}
+              value={draft}
+              onChange={(value) => {
+                remembered.position = undefined;
+                setDraft(collapsePaste(draft, value, remembered.pastes, config));
+              }}
+              onSelectionChange={(event) => {
+                cursor.current = event.cursor;
+              }}
+              onKeyDown={onKeyDown}
+            />
+          </div>
+        </div>
+        <div className={`flex flex-row items-center ${gap}`}>
+          {chips.map((paste) => (
+            <button
+              key={paste.token}
+              className={`bg-surface text-muted px-1 ${theme.radius.control}`}
+              onClick={() => expand(paste.token)}
+            >
+              {paste.token}
+            </button>
+          ))}
+          <span className="flex-1 text-danger">{notice ?? ""}</span>
+          <button
+            className={`bg-accent text-on-accent px-2 ${theme.radius.control}`}
+            onClick={() => {
+              if (running) void actions.run(RUN_STOP);
+              else void submit();
+            }}
+          >
+            {running ? config.stopLabel : config.sendLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

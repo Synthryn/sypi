@@ -1,3 +1,4 @@
+import * as composer from "./domains/composer.ts";
 import { gemEnabled, gemGlyph, gemRows, gemSeam } from "./domains/gem.ts";
 import { keyQuit, keyThemeNext } from "./domains/keys.ts";
 import {
@@ -22,6 +23,7 @@ import {
 import { themeDirectory, themeId, themeOverrides } from "./domains/theme.ts";
 import { createRegistry } from "./registry.ts";
 
+export { composer };
 export {
   compactHeaderColumns,
   composition,
@@ -72,4 +74,5 @@ export const SETTINGS = createRegistry([
   ...STATUSLINE_SETTINGS,
   ...INTENT_SETTINGS,
   ...TODOS_SETTINGS,
+  ...Object.values(composer),
 ]);

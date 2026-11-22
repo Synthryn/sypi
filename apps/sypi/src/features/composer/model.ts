@@ -1,0 +1,180 @@
+import type { ActionSpec } from "../../actions/registry.ts";
+import type { SypiConfig } from "../../config/schema.ts";
+
+type ComposerConfig = SypiConfig["composer"];
+
+/** A large paste kept out of the visible text: `token` stands for `text` until sending. */
+export interface Paste {
+  readonly token: string;
+  readonly text: string;
+}
+
+/** What the composer remembers per session beyond the draft itself. */
+export interface SessionMemory {
+  pastes: Paste[];
+  history: string[];
+  /** Index into `history` while recalling; `undefined` while editing the live draft. */
+  position: number | undefined;
+  /** The live draft set aside while recalling history. */
+  stash: string;
+}
+
+export type ComposerMemory = Map<string, SessionMemory>;
+
+export function memoryOf(memory: ComposerMemory, key: string): SessionMemory {
+  let entry = memory.get(key);
+  if (entry === undefined) {
+    entry = { pastes: [], history: [], position: undefined, stash: "" };
+    memory.set(key, entry);
+  }
+  return entry;
+}
+
+export interface Edit {
+  readonly start: number;
+  readonly removed: number;
+  readonly inserted: string;
+}
+
+/** The single replaced span that turns `before` into `after`. */
+export function diffEdit(before: string, after: string): Edit {
+  const shortest = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shortest && before[start] === after[start]) start += 1;
+  let tail = 0;
+  while (
+    tail < shortest - start &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  ) {
+    tail += 1;
+  }
+  return {
+    start,
+    removed: before.length - start - tail,
+    inserted: after.slice(start, after.length - tail),
+  };
+}
+
+const countLines = (text: string): number => text.split("\n").length;
+
+/**
+ * Applies a user edit to the draft: a single insertion that reaches the paste thresholds becomes a
+ * chip token and its text is remembered in `pastes`.
+ */
+export function collapsePaste(
+  before: string,
+  after: string,
+  pastes: Paste[],
+  config: ComposerConfig,
+): string {
+  const edit = diffEdit(before, after);
+  const big =
+    edit.inserted.length > edit.removed &&
+    (countLines(edit.inserted) >= config.pasteLines || edit.inserted.length >= config.pasteChars);
+  if (!big) return after;
+  const base = config.pasteLabel
+    .replaceAll("{lines}", String(countLines(edit.inserted)))
+    .replaceAll("{chars}", edit.inserted.length.toLocaleString("en-US"));
+  let token = base;
+  for (let n = 2; before.includes(token) || pastes.some((p) => p.token === token); n += 1) {
+    token = `${base} (${n})`;
+  }
+  pastes.push({ token, text: edit.inserted });
+  return before.slice(0, edit.start) + token + after.slice(edit.start + edit.inserted.length);
+}
+
+/** The text to send: every chip still in the draft replaced by what was pasted. */
+export function expandPastes(draft: string, pastes: readonly Paste[]): string {
+  let text = draft;
+  for (const paste of pastes) text = text.replace(paste.token, () => paste.text);
+  return text;
+}
+
+/** Whether a key event matches a chord such as `alt+enter`. */
+export function matchesChord(
+  event: { readonly key: string; readonly modifiers: readonly string[] },
+  chord: string,
+): boolean {
+  const parts = chord.toLowerCase().split("+");
+  const key = parts.pop();
+  if (key === undefined || key === "" || event.key.toLowerCase() !== key) return false;
+  const held = event.modifiers.map((m) => (m === "control" ? "ctrl" : m));
+  return held.length === parts.length && parts.every((m) => held.includes(m));
+}
+
+/** Rows the text occupies at `width` columns, counting soft wraps (unknown width: line breaks only). */
+export function visualRows(text: string, width: number): number {
+  let rows = 0;
+  for (const line of text.split("\n")) {
+    rows += width > 0 ? Math.max(1, Math.ceil([...line].length / width)) : 1;
+  }
+  return rows;
+}
+
+export interface Completion {
+  readonly actionId: string;
+  /** The name that matched, without the slash. */
+  readonly name: string;
+  /** The other names of the action. */
+  readonly aliases: readonly string[];
+  readonly title: string;
+}
+
+/** Lower is better; `undefined` when `query` does not match `name`. */
+function matchRank(
+  name: string,
+  query: string,
+  mode: ComposerConfig["completionMatch"],
+): number | undefined {
+  const lower = name.toLowerCase();
+  if (query === "" || lower.startsWith(query)) return 0;
+  if (mode === "prefix") return undefined;
+  const at = lower.indexOf(query);
+  if (at >= 0) return 1 + at;
+  let cursor = -1;
+  let span = 0;
+  for (const letter of query) {
+    const next = lower.indexOf(letter, cursor + 1);
+    if (next < 0) return undefined;
+    span += cursor < 0 ? 0 : next - cursor - 1;
+    cursor = next;
+  }
+  return 100 + span;
+}
+
+/** Slash commands matching the typed `/query`, best first, otherwise in registry order. */
+export function completions(
+  actions: readonly ActionSpec[],
+  query: string,
+  mode: ComposerConfig["completionMatch"],
+): Completion[] {
+  const needle = query.toLowerCase();
+  const ranked: { item: Completion; rank: number; order: number }[] = [];
+  actions.forEach((action, order) => {
+    const names = action.slash ?? [];
+    let best: { name: string; rank: number } | undefined;
+    for (const name of names) {
+      const rank = matchRank(name, needle, mode);
+      if (rank !== undefined && (best === undefined || rank < best.rank)) best = { name, rank };
+    }
+    if (best === undefined) return;
+    const matched = best.name;
+    ranked.push({
+      item: {
+        actionId: action.id,
+        name: matched,
+        aliases: names.filter((name) => name !== matched),
+        title: action.title,
+      },
+      rank: best.rank,
+      order,
+    });
+  });
+  return ranked.toSorted((a, b) => a.rank - b.rank || a.order - b.order).map((r) => r.item);
+}
+
+/** `/name rest` split into its parts, or `undefined` when the text is not a slash command. */
+export function parseSlash(text: string): { name: string; argument: string } | undefined {
+  const match = /^\/(\S+)(?:\s+([\s\S]*))?$/u.exec(text.trim());
+  return match === null ? undefined : { name: match[1] ?? "", argument: (match[2] ?? "").trim() };
+}

@@ -3,6 +3,7 @@ import {
   compactHeaderColumns,
   composition,
   condenseRows,
+  composer,
   density,
   leftSidebarMinColumns,
   leftSidebarWidth,
@@ -75,6 +76,21 @@ export interface SypiConfig {
   readonly statusline: StatuslineConfig;
   readonly intent: IntentConfig;
   readonly todos: TodosConfig;
+  readonly composer: {
+    readonly minRows: number;
+    readonly maxRows: number;
+    /** Extra newline chord besides Shift+Enter; empty for none. */
+    readonly newlineKey: string;
+    readonly pasteLines: number;
+    readonly pasteChars: number;
+    /** Chip text for a collapsed paste; `{lines}` and `{chars}` stand for its size. */
+    readonly pasteLabel: string;
+    readonly historySize: number;
+    readonly completionRows: number;
+    readonly completionMatch: "fuzzy" | "prefix";
+    readonly sendLabel: string;
+    readonly stopLabel: string;
+  };
 }
 
 /** The views' configuration, read from the applied settings; `home` places the default theme folder. */
@@ -113,6 +129,19 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     statusline: statuslineConfig(get),
     intent: intentConfig(get),
     todos: todosConfig(get),
+    composer: {
+      minRows: get(composer.composerMinRows),
+      maxRows: get(composer.composerMaxRows),
+      newlineKey: get(composer.composerNewlineKey),
+      pasteLines: get(composer.composerPasteLines),
+      pasteChars: get(composer.composerPasteChars),
+      pasteLabel: get(composer.composerPasteLabel),
+      historySize: get(composer.composerHistorySize),
+      completionRows: get(composer.composerCompletionRows),
+      completionMatch: get(composer.composerCompletionMatch),
+      sendLabel: get(composer.composerSendLabel),
+      stopLabel: get(composer.composerStopLabel),
+    },
   };
 }
 
