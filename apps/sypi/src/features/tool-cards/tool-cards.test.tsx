@@ -22,6 +22,10 @@ const slotOf = (name: string): string =>
   `tool.card.${name.toLowerCase().replace(/[^a-z0-9-]+/gu, "-")}`;
 
 /** Mounts the cards of `tools` the way the transcript draws them: one slot per call with its id. */
+/** The frame row holding `text`. */
+const rowWith = (frame: string, text: string): string =>
+  frame.split("\n").find((row) => row.includes(text)) ?? "";
+
 async function mount(
   tools: readonly Tool[],
   settings: Record<string, Record<string, unknown>> = {},
@@ -173,9 +177,20 @@ describe("tool cards", () => {
         ok: true,
       },
     ]);
-    expect(m.view.frame()).toContain("-const a = 1;");
-    expect(m.view.frame()).toContain("+const a = 2;");
-    expect(m.view.frame()).toContain("+export {};");
+    expect(m.view.frame()).toContain("- const a = 1;");
+    expect(m.view.frame()).toContain("+ const a = 2;");
+    expect(m.view.frame()).toContain("+ export {};");
+  });
+
+  it("draws an edit side by side when the diff layout setting is split", async () => {
+    const edit = {
+      id: "c1",
+      name: "edit",
+      input: JSON.stringify({ path: "a.ts", oldText: "const a = 1;", newText: "const a = 2;" }),
+      ok: true,
+    };
+    const m = await mount([edit], { tools: { diffMode: "split" } });
+    expect(rowWith(m.view.frame(), "const a = 1;")).toContain("const a = 2;");
   });
 
   it("shows a write's content with its path", async () => {

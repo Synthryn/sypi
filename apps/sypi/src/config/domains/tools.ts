@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 
 /** The card families; every tool name maps to one of them. */
 export const TOOL_KINDS = [
@@ -70,6 +76,22 @@ export const toolsBodyRows = intSetting({
   description: "Most rows of a tool card body before 'show more'.",
   ui: ui("Tool cards", "Body rows"),
 });
+export const toolsDiffMode = choiceSetting({
+  id: "tools.diffMode",
+  default: "unified",
+  options: ["unified", "split"] as const,
+  description:
+    "How edit cards draw a change: one column, or old and new side by side when wide enough.",
+  ui: ui("Tool cards", "Diff layout"),
+});
+export const toolsDiffContext = intSetting({
+  id: "tools.diffContext",
+  default: 3,
+  min: 0,
+  max: 50,
+  description: "Unchanged lines kept around each change in an edit card; longer runs fold.",
+  ui: ui("Tool cards", "Diff context lines"),
+});
 export const toolsShowElapsed = boolSetting({
   id: "tools.showElapsed",
   default: true,
@@ -128,6 +150,8 @@ export const TOOLS_SETTINGS = [
   ...Object.values(titles),
   ...Object.values(icons),
   toolsBodyRows,
+  toolsDiffMode,
+  toolsDiffContext,
   toolsShowElapsed,
   toolsOpenGlyph,
   toolsClosedGlyph,
@@ -143,6 +167,8 @@ export interface ToolsConfig {
   readonly titles: Readonly<Record<ToolKind, string>>;
   readonly icons: Readonly<Record<ToolKind, string>>;
   readonly bodyRows: number;
+  readonly diffMode: "unified" | "split";
+  readonly diffContext: number;
   readonly showElapsed: boolean;
   readonly openGlyph: string;
   readonly closedGlyph: string;
@@ -161,6 +187,8 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     titles: read(titles),
     icons: read(icons),
     bodyRows: get(toolsBodyRows),
+    diffMode: get(toolsDiffMode),
+    diffContext: get(toolsDiffContext),
     showElapsed: get(toolsShowElapsed),
     openGlyph: get(toolsOpenGlyph),
     closedGlyph: get(toolsClosedGlyph),
