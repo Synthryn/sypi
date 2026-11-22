@@ -43,9 +43,9 @@ export const PINS = [
     ]),
   },
   {
-    // sytui-0.0.0.tgz sha256 e32e3430bbba0ccac9e0d513f13d1d9e20358d714fb73074bd08816dfbd32980
-    revision: "128b0f1b46ee3125aa96cb0e3e2341049d5bde73",
-    manifestSha256: "4c073b4903c6ba94572d4d37dc0d269b62d380aa4c590fbeead31cf7a141139b",
+    // sytui-0.0.0.tgz sha256 c10c248608a78de1c9e632f8b170bd62d26ffa161ac7c9cde1d4fa4dd050014b
+    revision: "c49e7d8c4562d54f71d7b3464ac3c017081b7fd5",
+    manifestSha256: "adb3461d832349d8aeea230217677bfff18bd16141080286362808cf54211fa4",
     packages: new Set(["sytui"]),
   },
 ];
