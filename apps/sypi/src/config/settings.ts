@@ -1,4 +1,4 @@
-import { existsSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname } from "node:path";
 import {
   equal,
@@ -66,6 +66,11 @@ export interface SettingsOptions {
   /** Use this one file as the whole global layer instead of `<home>/config/*.toml`. */
   readonly globalFile?: string;
   readonly debounceMs?: number;
+  /**
+   * How often the files are also compared by size and modification time. File watchers miss
+   * events (macOS delivers them late or coalesced), so this poll catches what they drop.
+   */
+  readonly pollMs?: number;
   /** A listener or watcher failed; defaults to a line on stderr. */
   readonly onError?: (error: unknown) => void;
 }
@@ -83,6 +88,8 @@ export class Settings {
   readonly #watchers = new Map<string, FSWatcher>();
   #problems: readonly Problem[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #poll: ReturnType<typeof setInterval> | undefined;
+  #stamp = "";
   #watching = false;
 
   constructor(options: SettingsOptions) {
@@ -201,6 +208,7 @@ export class Settings {
 
   /** Re-read every file, validate, and apply the result as one change set (a no-op when equal). */
   reload(): ChangeSet {
+    this.#stamp = this.#fileStamp();
     const problems: Problem[] = [];
     for (const scope of FILE_SCOPES) this.#readLayer(scope, problems);
 
@@ -239,12 +247,18 @@ export class Settings {
   /** Watch the config folders; a burst of file events becomes one reload. */
   start(): void {
     this.#watching = true;
+    this.#stamp = this.#fileStamp();
     this.#rewatch();
+    this.#poll = setInterval(() => {
+      if (this.#fileStamp() !== this.#stamp) this.#schedule();
+    }, this.#options.pollMs ?? 1000);
+    this.#poll.unref();
   }
 
   close(): void {
     this.#watching = false;
     clearTimeout(this.#timer);
+    clearInterval(this.#poll);
     for (const watcher of this.#watchers.values()) watcher.close();
     this.#watchers.clear();
     this.#observers.clear();
@@ -340,6 +354,22 @@ export class Settings {
         });
       }
     }
+  }
+
+  /** Size and modification time of every layer file, to notice changes the watchers missed. */
+  #fileStamp(): string {
+    const parts: string[] = [];
+    for (const scope of FILE_SCOPES) {
+      for (const file of layerFiles(this.#options, scope)) {
+        try {
+          const stat = statSync(file);
+          parts.push(`${file}:${stat.size}:${stat.mtimeMs}`);
+        } catch {
+          parts.push(`${file}:missing`);
+        }
+      }
+    }
+    return parts.join("|");
   }
 
   #schedule(): void {

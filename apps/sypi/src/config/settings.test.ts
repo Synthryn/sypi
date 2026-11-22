@@ -35,7 +35,7 @@ function layout() {
   for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
   const write = (scope: keyof typeof dirs, name: string, text: string) =>
     writeFileSync(join(dirs[scope], name), text);
-  const open = (extra: { debounceMs?: number } = {}) =>
+  const open = (extra: { debounceMs?: number; pollMs?: number } = {}) =>
     new Settings({ registry: SETTINGS, home, workspace, profile: "work", ...extra });
   return { home, dirs, write, open };
 }
@@ -160,7 +160,7 @@ describe("settings layers", () => {
   it("applies a valid file change live through the watcher and reports an invalid one", async () => {
     const { write, open, home } = layout();
     write("global", "a.toml", "[theme]\nid = 'synthryn-dark'\n");
-    const settings = open({ debounceMs: 20 });
+    const settings = open({ debounceMs: 20, pollMs: 50 });
     const config = createStore(configFrom(settings, home));
     const app = createAppStore({ themeId: settings.get(themeId), runtime: undefined });
     bindSettings(settings, home, { config, app });
