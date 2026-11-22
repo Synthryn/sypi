@@ -1,0 +1,366 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { connectPrivateLocalService } from "../../../client/src/local-connection.ts";
+import { createRemoteProfilePeer } from "../../../client/src/remote-profile-peer.ts";
+import type { RuntimeClientSnapshot } from "../../../client/src/snapshot.ts";
+import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { startPrivateRuntimeApplication } from "./application.ts";
+
+function object(value: unknown): ControlObject {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("expected runtime object");
+  return value as ControlObject;
+}
+
+/** One reply with the model's final message, so a submitted prompt completes. */
+function finalReply(): Response {
+  const item: ControlObject = {
+    type: "message",
+    id: "final-item",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "output_text", text: "Read it.", annotations: [] }],
+  };
+  const events: (ControlObject & { readonly type: string })[] = [
+    { type: "response.output_item.added", output_index: 0, response_id: "r", item },
+    { type: "response.output_item.done", response_id: "r", output_index: 0, item },
+    {
+      type: "response.completed",
+      response_id: "r",
+      response: { id: "r", status: "completed", output: [item] },
+    },
+  ];
+  return new Response(
+    events.map((event) => `event: ${event["type"]}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+/** One reply in which the model calls the command tool with `args`. */
+function commandCallReply(args: ControlObject): Response {
+  const item: ControlObject = {
+    type: "function_call",
+    id: "call-item",
+    call_id: "model-command",
+    name: "command",
+    arguments: JSON.stringify(args),
+  };
+  const events: (ControlObject & { readonly type: string })[] = [
+    { type: "response.output_item.added", output_index: 0, response_id: "r0", item },
+    {
+      type: "response.function_call_arguments.done",
+      response_id: "r0",
+      output_index: 0,
+      item_id: "call-item",
+      arguments: JSON.stringify(args),
+    },
+    { type: "response.output_item.done", response_id: "r0", output_index: 0, item },
+    {
+      type: "response.completed",
+      response_id: "r0",
+      response: { id: "r0", status: "completed", output: [item] },
+    },
+  ];
+  return new Response(
+    events.map((event) => `event: ${event["type"]}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+type Answer = "allow-once" | "deny" | "none";
+
+interface Harness {
+  readonly workspace: string;
+  /** Bodies of the requests the model received. */
+  readonly requests: string[];
+  /** The commands the runtime asked approval for. */
+  readonly asked: string[];
+  /** What the next command approval is answered with; `none` leaves it pending. */
+  answer: Answer;
+  call(method: string, params: ControlObject): Promise<ReturnType<typeof parseRpcEnvelope>>;
+  selectionRevision(): string;
+  /** Re-reads the workspace after each runtime notice until `done` holds for it. */
+  until(done: (snapshot: RuntimeClientSnapshot) => boolean): Promise<RuntimeClientSnapshot>;
+}
+
+let cleanup: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await cleanup?.();
+  cleanup = undefined;
+});
+
+const NOTICES = new Set([
+  "runtime.shell.updated",
+  "runtime.session.terminal",
+  "runtime.command.approval.pending",
+  "runtime.command.approval.resolved",
+]);
+
+/** `modelCall`, when given, is what the model's first reply asks the command tool to run. */
+async function start(modelCall?: ControlObject): Promise<Harness> {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-user-shell-"));
+  const workspace = join(root, "workspace");
+  const stateDirectory = join(root, "state");
+  mkdirSync(workspace);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  writeFileSync(join(workspace, "notes.txt"), "one\ntwo\nthree\nfour\n");
+  writeFileSync(join(workspace, "secret.log"), "do not attach\n");
+  writeFileSync(join(workspace, ".gitignore"), "*.log\n");
+  writeFileSync(join(root, "outside.txt"), "outside\n");
+  execFileSync("git", ["init", "-q"], { cwd: workspace });
+  const requests: string[] = [];
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory: workspace,
+    commandPolicy: { grants: [], limits: { deadlineMs: 8000 } },
+    provider: {
+      label: "Synthetic",
+      credentialReference: "fixture-credential",
+      modelReference: "fixture-model",
+      selection: { accountId: "fixture-account", apiKey: "synthetic-key", model: "fixture-model" },
+      fetcher: async (_url, init) => {
+        requests.push(typeof init?.body === "string" ? init.body : "");
+        return requests.length === 1 && modelCall !== undefined
+          ? commandCallReply(modelCall)
+          : finalReply();
+      },
+    },
+  });
+  const client = await connectPrivateLocalService({
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+  });
+  const peer = createRemoteProfilePeer(client);
+  let sequence = 0;
+  const call: Harness["call"] = async (method, params) =>
+    parseRpcEnvelope(
+      await client.sendFrame(encodeRpcRequest(method, `shell-test-${++sequence}`, params)),
+    );
+  let notices = 0;
+  const waiting: (() => void)[] = [];
+  const harness: Harness = {
+    workspace,
+    requests,
+    asked: [],
+    answer: "allow-once",
+    call,
+    selectionRevision: () => {
+      throw new Error("not opened yet");
+    },
+    async until(done) {
+      for (;;) {
+        const seen = notices;
+        const snapshot = (await peer.openWorkspace()).runtime;
+        if (done(snapshot)) return snapshot;
+        if (notices === seen) {
+          await new Promise<void>((resolve) => waiting.push(resolve));
+        }
+      }
+    },
+  };
+  const stopListening = client.onFrame((frame) => {
+    const notice = parseRpcEnvelope(frame);
+    if (notice.kind !== "notification" || !NOTICES.has(notice.method)) return;
+    if (notice.method === "runtime.command.approval.pending") {
+      const value = object(notice.params);
+      harness.asked.push(JSON.stringify(object(value["action"])["argv"]));
+      if (harness.answer !== "none") {
+        void call("client.command.approval.decide", {
+          target: {
+            approvalId: value["approvalId"],
+            callId: value["callId"],
+            execution: value["execution"],
+            binding: object(value["bindings"])["decision"],
+          },
+          decision: harness.answer,
+        }).catch(() => undefined);
+      }
+    }
+    notices += 1;
+    for (const wake of waiting.splice(0)) wake();
+  });
+  const profileId = (await peer.openWorkspace()).runtime.profile.id;
+  await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+  await peer.loadDraft(profileId);
+  const revision = peer.getSelectionRevision?.(profileId);
+  if (revision === undefined) throw new Error("no selection revision");
+  harness.selectionRevision = () => revision;
+  cleanup = async () => {
+    stopListening();
+    await client.close();
+    await application.close();
+    rmSync(root, { recursive: true, force: true });
+  };
+  return harness;
+}
+
+const mentions = (body: string | undefined) => (body ?? "").split("shared-marker").length;
+const shellEntry = (snapshot: RuntimeClientSnapshot) =>
+  snapshot.transcript.find((entry) => entry.tool === "shell");
+
+const submit = (run: Harness, sequenceId: string, payload: ControlObject) =>
+  run.call("client.session.submit", {
+    sequenceId,
+    payload,
+    selectionRevision: run.selectionRevision(),
+  });
+
+it("!echo hi runs through the approval path and streams into the transcript with its exit code", async () => {
+  const run = await start();
+  const reply = await run.call("client.session.shell", { command: "echo hi", addToContext: true });
+  expect(reply).toMatchObject({ kind: "response", result: { status: "started" } });
+  const done = await run.until((snapshot) => shellEntry(snapshot)?.status === "completed");
+  expect(shellEntry(done)).toMatchObject({
+    kind: "tool",
+    tool: "shell",
+    title: "$ echo hi",
+    content: "hi\n",
+    exitCode: 0,
+    input: JSON.stringify({ command: "echo hi" }),
+  });
+  expect(run.asked).toHaveLength(1);
+});
+
+it("a failing command keeps its exit code and output", async () => {
+  const run = await start();
+  await run.call("client.session.shell", { command: "echo out; exit 3", addToContext: false });
+  const done = await run.until((snapshot) => shellEntry(snapshot)?.status === "failed");
+  expect(shellEntry(done)).toMatchObject({ content: "out\n", exitCode: 3 });
+});
+
+it("a denied approval runs nothing and says so", async () => {
+  const run = await start();
+  run.answer = "deny";
+  const marker = join(run.workspace, "ran.txt");
+  await run.call("client.session.shell", { command: `echo x > ${marker}`, addToContext: true });
+  const done = await run.until((snapshot) => shellEntry(snapshot)?.status === "failed");
+  expect(shellEntry(done)?.content).toContain("Not run");
+  expect(shellEntry(done)?.exitCode).toBeUndefined();
+  expect(existsSync(marker)).toBe(false);
+});
+
+it("one command at a time; stopping one that waits for approval cancels it without running it", async () => {
+  const run = await start();
+  run.answer = "none";
+  const marker = join(run.workspace, "ran.txt");
+  await run.call("client.session.shell", { command: `echo x > ${marker}`, addToContext: false });
+  await run.until(() => run.asked.length === 1);
+  expect(
+    await run.call("client.session.shell", { command: "echo y", addToContext: false }),
+  ).toMatchObject({
+    result: { status: "refused", reason: "a shell command is already running" },
+  });
+  expect(await run.call("client.session.shell.stop", {})).toMatchObject({
+    result: { status: "stopping" },
+  });
+  const done = await run.until((snapshot) => shellEntry(snapshot)?.status === "cancelled");
+  expect(shellEntry(done)?.exitCode).toBeUndefined();
+  expect(existsSync(marker)).toBe(false);
+  expect(await run.call("client.session.shell.stop", {})).toMatchObject({
+    result: { status: "idle" },
+  });
+});
+
+it("refuses a blank command", async () => {
+  const run = await start();
+  expect(
+    await run.call("client.session.shell", { command: "   ", addToContext: true }),
+  ).toMatchObject({
+    result: { status: "refused" },
+  });
+});
+
+it("an @mention attaches the file's line range; the transcript shows only what was typed", async () => {
+  const run = await start();
+  const typed = "Summarize @notes.txt:2-3";
+  const admitted = await submit(run, "mention-1", {
+    text: typed,
+    attachments: [{ path: "notes.txt", from: 2, to: 3 }],
+  });
+  expect(admitted).toMatchObject({ result: { status: "admitted" } });
+  const shown = await run.until((snapshot) =>
+    snapshot.transcript.some(
+      (entry) => entry.kind === "assistant" && entry.id.startsWith("assistant-"),
+    ),
+  );
+  const sent = run.requests.join("\n");
+  expect(sent).toContain('lines=\\"2-3\\"');
+  expect(sent).toContain("two\\nthree");
+  expect(sent).not.toContain("four");
+  expect(shown.transcript.find((entry) => entry.kind === "user")?.content).toBe(typed);
+});
+
+it("a whole-file attachment is read inside the workspace", async () => {
+  const run = await start();
+  await submit(run, "whole-1", { text: "Read @notes.txt", attachments: [{ path: "notes.txt" }] });
+  await run.until((snapshot) => snapshot.transcript.some((entry) => entry.kind === "assistant"));
+  expect(run.requests.join("\n")).toContain("one\\ntwo\\nthree\\nfour");
+});
+
+it("refuses attachments outside the workspace or hidden by its ignore rules, and sends nothing", async () => {
+  const run = await start();
+  for (const [path, reason] of [
+    ["../outside.txt", "outside the workspace"],
+    ["secret.log", "ignored"],
+    ["missing.txt", "no such file"],
+    [".git/config", "not available"],
+  ] as const) {
+    const refused = await submit(run, `refuse-${path}`, {
+      text: `read ${path}`,
+      attachments: [{ path }],
+    });
+    expect(refused).toMatchObject({ kind: "response", error: { code: -32602 } });
+    expect(JSON.stringify(refused)).toContain(reason);
+  }
+  expect(run.requests).toEqual([]);
+});
+
+it("shared shell output rides on the next prompt once; an unshared one never does", async () => {
+  const run = await start();
+  for (const [command, addToContext] of [
+    ["echo shared-marker", true],
+    ["echo private-marker", false],
+  ] as const) {
+    await run.call("client.session.shell", { command, addToContext });
+    await run.until((snapshot) =>
+      snapshot.transcript.some(
+        (entry) => entry.title === `$ ${command}` && entry.status === "completed",
+      ),
+    );
+  }
+  await submit(run, "ctx-1", { text: "what did that print?" });
+  await run.until(() => run.requests.length === 1);
+  const first = run.requests[0] ?? "";
+  expect(first).toContain("shared-marker");
+  expect(first).not.toContain("private-marker");
+  await run.until((snapshot) => snapshot.transcript.some((entry) => entry.kind === "assistant"));
+  await submit(run, "ctx-2", { text: "and now?" });
+  await run.until(() => run.requests.length === 2);
+  // The first prompt stays in the history; the block is not attached a second time.
+  expect(mentions(run.requests[1])).toBe(mentions(first));
+});
+
+it("a saved command tool call carries its arguments, exit code and readable output", async () => {
+  const args = {
+    executable: realpathSync(process.execPath),
+    argv: ["-p", "'a\\nb'"],
+    cwd: ".",
+    why: "print two lines",
+  };
+  const run = await start(args);
+  await submit(run, "tool-1", { text: "run it" });
+  const done = await run.until((snapshot) =>
+    snapshot.transcript.some((entry) => entry.tool === "command" && entry.status === "completed"),
+  );
+  const entry = done.transcript.find((item) => item.tool === "command");
+  expect(entry).toMatchObject({ kind: "tool", exitCode: 0, content: "a\nb\n" });
+  expect(JSON.parse(entry?.input ?? "{}")).toEqual({
+    executable: args.executable,
+    argv: args.argv,
+    cwd: ".",
+  });
+});

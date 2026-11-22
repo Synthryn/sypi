@@ -52,7 +52,7 @@ import {
   type StarterOffer,
   type GrantEnforcement,
 } from "./grants.ts";
-import type { CommandAction } from "../commands/command-review.ts";
+import { sanitizeCommandOutput, type CommandAction } from "../commands/command-review.ts";
 import {
   validateGrantSelector,
   type GrantSelector,
@@ -255,6 +255,10 @@ import {
   type ClientSubmitResult,
   type TrustedClientSubmitContext,
 } from "../sessions/client-submit.ts";
+import { resolveAttachments } from "../sessions/attachments.ts";
+import { displayText } from "../sessions/user-context.ts";
+import { MAX_SHELL_COMMAND, placeUserCommands, UserShellLog } from "../sessions/user-shell.ts";
+import { readableOutput, retainedCall, type RetainedCall } from "../sessions/retained-call.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,
@@ -496,11 +500,19 @@ export interface PrivateRuntimeSnapshot {
   readonly transcript: readonly {
     readonly id: string;
     readonly kind: "assistant" | "user" | "tool";
-    readonly status: "completed" | "failed" | "cancelled" | "unknown";
+    /** `running` only for a user shell command still producing output. */
+    readonly status: "completed" | "failed" | "cancelled" | "unknown" | "running";
     readonly title: string;
     readonly content: string;
     readonly original?: { readonly submissionId: string; readonly effectId: string };
     readonly canonicalMessage?: true;
+    /** The tool's name, when the runtime could read the call back. */
+    readonly tool?: string;
+    /** The call's arguments as a JSON object string. */
+    readonly input?: string;
+    /** A command's exit code. */
+    readonly exitCode?: number;
+    readonly durationMs?: number;
   }[];
   readonly providerLabel: string;
   readonly nextDestination: PrivateNextDestination;
@@ -1842,6 +1854,8 @@ async function storeView(
     }) === "saved"
   );
 }
+const refusedShell = (reason: string) => ({ status: "refused" as const, reason });
+
 /** Opens the existing private stores and socket without resuming any saved producer work. */
 export async function startPrivateRuntimeApplication(
   options: PrivateRuntimeApplicationOptions,
@@ -2017,6 +2031,7 @@ export async function startPrivateRuntimeApplication(
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
   const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
+  const userShell = new UserShellLog();
   let assistantWindowGeneration = 0;
   async function refreshUserText(scope: ConversationScope, generation: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -2039,13 +2054,15 @@ export async function startPrivateRuntimeApplication(
         if (part.kind !== "user-message" || part.sequence !== first?.sequence) break;
         text += part.text;
       }
-      if (text.length === 0) userText.delete(assistantDisplayKey(scope));
-      else userText.set(assistantDisplayKey(scope), text.slice(0, MAX_HISTORY_TEXT));
+      const shown = displayText(text);
+      if (shown.length === 0) userText.delete(assistantDisplayKey(scope));
+      else userText.set(assistantDisplayKey(scope), shown.slice(0, MAX_HISTORY_TEXT));
       const submission = await journal.readSubmission(scope);
       const results: PrivateRuntimeSnapshot["transcript"][number][] = [];
       for (const effect of submission?.effects ?? []) {
         if (classifyUsageRequest(effect.effectId)) continue;
         let content = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
+        let call: RetainedCall | undefined;
         if (effect.outcome === "completed") {
           const value = await createOriginalStore({
             directory: join(stateDirectory, "originals"),
@@ -2053,14 +2070,15 @@ export async function startPrivateRuntimeApplication(
             journal,
           }).read(effect);
           if (isRecord(value)) {
-            const edit = retainedFileEditOriginal({
+            const shared = {
               value,
               effect,
               scope,
               profileId: scope.profileId,
               root: realpathSync(workspaceDirectory),
               policy: filePolicy,
-            });
+            };
+            const edit = retainedFileEditOriginal(shared);
             const result = isRecord(value["result"]) ? value["result"] : undefined;
             if (
               edit &&
@@ -2071,6 +2089,8 @@ export async function startPrivateRuntimeApplication(
               typeof result["removed"] === "number"
             )
               content = `${edit.operation["path"]} · +${result["added"]} / -${result["removed"]} · collapsed diff`;
+            call = retainedCall(commandExecution, shared);
+            if (call?.output !== undefined) content = call.output;
           }
         }
         results.push({
@@ -2087,6 +2107,13 @@ export async function startPrivateRuntimeApplication(
           title: effect.effectId,
           content,
           original: { submissionId: scope.submissionId, effectId: effect.effectId },
+          ...(call === undefined
+            ? {}
+            : {
+                tool: call.tool,
+                input: JSON.stringify(call.input),
+                ...(call.exitCode === undefined ? {} : { exitCode: call.exitCode }),
+              }),
         });
       }
       if (generation === assistantWindowGeneration)
@@ -2203,8 +2230,8 @@ export async function startPrivateRuntimeApplication(
             title: `plugin · ${item.pluginId}@${item.packageVersion} (saved)`,
             content: item.content,
           })),
-        ...snapshot.transcript
-          .flatMap((entry) => {
+        ...(() => {
+          const conversation = snapshot.transcript.flatMap((entry) => {
             if (entry.kind !== "assistant" || !entry.id.startsWith("assistant-")) return [entry];
             const submissionId = entry.id.slice("assistant-".length);
             const scope = visibleTranscriptEntries(
@@ -2214,8 +2241,10 @@ export async function startPrivateRuntimeApplication(
               startupRecovery.get(session.profile.id),
             ).find((item) => item.scope.submissionId === submissionId)?.scope;
             return [...(scope ? (toolResults.get(assistantDisplayKey(scope)) ?? []) : []), entry];
-          })
-          .slice(-MAX_HISTORY_ENTRIES),
+          });
+          const rows = userShell.entries(session.identity.sessionId, conversation.at(-1)?.id);
+          return placeUserCommands(conversation, rows).slice(-MAX_HISTORY_ENTRIES);
+        })(),
       ].map((entry) =>
         entry.kind === "user"
           ? entry
@@ -3807,6 +3836,187 @@ export async function startPrivateRuntimeApplication(
       }
     },
   });
+  /** The one `!` command the user has running; Stop on it cancels this controller. */
+  let userShellRun: { readonly id: string; readonly controller: AbortController } | undefined;
+  let userShellNotice: ReturnType<typeof setTimeout> | undefined;
+  const announceUserShell = (now: boolean): void => {
+    if (now) clearTimeout(userShellNotice);
+    else if (userShellNotice !== undefined) return;
+    const send = () => {
+      userShellNotice = undefined;
+      notify(fanout, "runtime.shell.updated", {});
+    };
+    if (now) send();
+    else userShellNotice = setTimeout(send, 100);
+  };
+  /** Denies the command approvals still waiting for the operation `runId`, so nothing blocks on them. */
+  const denyPendingApprovals = (runId: string): void => {
+    for (const [approvalId, record] of approvalRecords) {
+      if (record.execution.runId !== runId || record.receipt !== undefined) continue;
+      record.settle("denied");
+      approvalRecords.delete(approvalId);
+    }
+  };
+  /**
+   * Runs the user's own shell line through the same command path as the model's commands: the
+   * grants and the approval mode decide whether it runs, and output streams into the transcript.
+   * The line goes to `/bin/sh -c` with the empty environment every command here gets.
+   */
+  async function startUserShell(
+    command: string,
+    addToContext: boolean,
+  ): Promise<
+    | { readonly status: "started"; readonly id: string }
+    | { readonly status: "refused"; readonly reason: string }
+  > {
+    if (command.trim() === "" || command.length > MAX_SHELL_COMMAND || command.includes("\0"))
+      return refusedShell("that is not a valid shell command");
+    if (options.commandPolicy === undefined || process.platform === "win32")
+      return refusedShell("this runtime does not run commands");
+    if (userShellRun !== undefined) return refusedShell("a shell command is already running");
+    const profileId = session.profile.id;
+    const sessionId = session.identity.sessionId;
+    const loaded = profileCatalog.loadProfile(profileId);
+    if (loaded?.status !== "available") return refusedShell("the profile is unavailable");
+    const id = randomUUID();
+    const controller = new AbortController();
+    const signal = controller.signal;
+    userShellRun = { id, controller };
+    let runId: string | undefined;
+    try {
+      const identity = {
+        runtimeId: session.identity.runtimeId,
+        historyId: `user-shell:${randomUUID()}`,
+        sessionId: randomUUID(),
+      };
+      const scope = { identity, clientId: "user-shell", submissionId: id };
+      const message = { text: `Run the user's shell command: ${command}` };
+      const result = await mcpAdmission.admit({ scope, profileId, message });
+      if (result.status !== "admitted") throw new Error("shell command admission failed");
+      const control = initialSession(stateDirectory, loaded.definition, false, identity);
+      const execution = control.execution;
+      runId = execution.runId;
+      const admitted = {
+        admission: result.admission,
+        execution,
+        grantAuthority: await grantService.enforcement.capture(profileId),
+      };
+      const conversation = { ...scope, profileId };
+      await journal.conversation.appendRecord({
+        ...conversation,
+        recordId: "shell",
+        kind: "user-message",
+        content: message,
+      });
+      await journal.conversation.captureRequestCut({
+        ...conversation,
+        requestId: "shell",
+        providerId: "user-shell",
+        accountBindingId: "private-user-control",
+      });
+      appendEvent(control, {
+        kind: "submission.accepted",
+        submissionId: id,
+        clientId: scope.clientId,
+        disposition: "started",
+        execution,
+      });
+      mcpCommandOperations.set(execution.runId, { session: control, execution, submissionId: id });
+      commandApprovalChannels.set(execution.runId, { scope, sendFrame: fanout, signal });
+      const denyPending = () => denyPendingApprovals(execution.runId);
+      signal.addEventListener("abort", denyPending, { once: true });
+      const decoder = new TextDecoder();
+      const executor = commandExecution.createTurnExecutor({
+        admitted,
+        journal,
+        approval: commandApprovalOptionsFor(profileId),
+        grants: grantService.enforcement,
+        ...(usageReceipts === undefined ? {} : { usageReceipts }),
+        requestUserApproval: requestCommandApproval,
+        isCurrentOperation: () => !signal.aborted,
+        session: {
+          maxPendingStdinBytes: 1,
+          onStdout: (chunk) => {
+            userShell.append(
+              id,
+              readableOutput(sanitizeCommandOutput(decoder.decode(chunk, { stream: true })).text),
+            );
+            announceUserShell(false);
+          },
+          // The line is the whole input; nothing is typed to it afterwards.
+          onSession: (owned) => owned.closeInput(),
+        },
+      });
+      userShell.start({ id, sessionId, command, addToContext });
+      announceUserShell(true);
+      const startedAt = Date.now();
+      void (async () => {
+        let settled: {
+          status: "completed" | "failed" | "cancelled";
+          exitCode: number | null;
+          output?: string;
+        } = {
+          status: "failed",
+          exitCode: null,
+        };
+        try {
+          const outcome = await executor.execute({
+            requestId: "shell",
+            signal,
+            call: {
+              kind: "command",
+              callId: id,
+              executable: realpathSync("/bin/sh"),
+              argv: ["-c", command],
+              cwd: ".",
+              why: message.text,
+            },
+          });
+          if (outcome.status === "completed") {
+            settled = {
+              status: outcome.exitCode === 0 ? "completed" : "failed",
+              exitCode: outcome.exitCode,
+              output: readableOutput(`${outcome.stdout}${outcome.stderr}`),
+            };
+            await journal.conversation.completeSubmission(conversation);
+          } else if (outcome.status === "failed") {
+            settled = {
+              status: "failed",
+              exitCode: null,
+              output: readableOutput(`${outcome.stdout}${outcome.stderr}`),
+            };
+          } else if (outcome.status === "denied") {
+            settled = {
+              status: signal.aborted ? "cancelled" : "failed",
+              exitCode: null,
+              output: `Not run: denied by ${outcome.reason}.`,
+            };
+          } else {
+            settled = { status: signal.aborted ? "cancelled" : "failed", exitCode: null };
+          }
+        } catch {
+          settled = { status: signal.aborted ? "cancelled" : "failed", exitCode: null };
+        } finally {
+          denyPendingApprovals(execution.runId);
+          signal.removeEventListener("abort", denyPending);
+          mcpCommandOperations.delete(execution.runId);
+          commandApprovalChannels.delete(execution.runId);
+          userShell.finish(id, { ...settled, durationMs: Date.now() - startedAt });
+          if (userShellRun?.id === id) userShellRun = undefined;
+          announceUserShell(true);
+        }
+      })();
+      return { status: "started", id };
+    } catch {
+      if (runId !== undefined) {
+        denyPendingApprovals(runId);
+        mcpCommandOperations.delete(runId);
+        commandApprovalChannels.delete(runId);
+      }
+      if (userShellRun?.id === id) userShellRun = undefined;
+      return refusedShell("the runtime could not start the command");
+    }
+  }
   const activeStopSnapshot = (): PrivateRuntimeSnapshot["activeStop"] => {
     for (const active of activeTurns.values()) {
       return {
@@ -4790,6 +5000,8 @@ export async function startPrivateRuntimeApplication(
       "client.subscription.resume",
       "client.subscription.cancel",
       "client.runtime.policy.set",
+      "client.session.shell",
+      "client.session.shell.stop",
       "client.queue.snapshot",
       "client.queue.read",
       "client.queue.follow",
@@ -8899,6 +9111,21 @@ export async function startPrivateRuntimeApplication(
             }),
           );
         }
+        case "client.session.shell": {
+          const params = objectParams(call.params, ["command", "addToContext"]);
+          if (
+            !params ||
+            typeof params["command"] !== "string" ||
+            typeof params["addToContext"] !== "boolean"
+          )
+            return rpcError(call, -32602, "invalid shell command");
+          return response(call, await startUserShell(params["command"], params["addToContext"]));
+        }
+        case "client.session.shell.stop": {
+          const running = userShellRun !== undefined;
+          userShellRun?.controller.abort();
+          return response(call, { status: running ? "stopping" : "idle" });
+        }
         case "client.session.stop":
         case "client.session.stopAndContinue": {
           const target = stopTarget(call.params);
@@ -9012,7 +9239,20 @@ export async function startPrivateRuntimeApplication(
               const submit = createClientSubmitHandler({
                 runtime,
                 trusted,
-                ...(delegation ? { captured: delegation.captured } : {}),
+                ...(delegation
+                  ? { captured: delegation.captured }
+                  : {
+                      resolveContext: async (attachments) => {
+                        const files = await resolveAttachments(workspaceDirectory, attachments);
+                        if (!files.ok) return files;
+                        const shell = userShell.pendingContext(current.identity.sessionId);
+                        return {
+                          ok: true,
+                          blocks: [...files.blocks, ...shell.blocks],
+                          markSent: shell.markSent,
+                        };
+                      },
+                    }),
               });
               const admittedResult = await submit(frame);
               if (!admittedResult.response)

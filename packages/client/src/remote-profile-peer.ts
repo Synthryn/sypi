@@ -1148,9 +1148,25 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
         status !== "completed" &&
         status !== "failed" &&
         status !== "cancelled" &&
-        status !== "unknown"
+        status !== "unknown" &&
+        status !== "running"
       )
         throw new Error("private runtime returned an invalid transcript status");
+      const tool = entry["tool"];
+      const input = entry["input"];
+      const exitCode = entry["exitCode"];
+      const durationMs = entry["durationMs"];
+      if (
+        (status === "running" && entry["kind"] !== "tool") ||
+        (tool !== undefined && (!text(tool) || entry["kind"] !== "tool")) ||
+        (input !== undefined && (typeof input !== "string" || entry["kind"] !== "tool")) ||
+        (exitCode !== undefined && (!Number.isSafeInteger(exitCode) || entry["kind"] !== "tool")) ||
+        (durationMs !== undefined &&
+          (!Number.isSafeInteger(durationMs) ||
+            (durationMs as number) < 0 ||
+            entry["kind"] !== "tool"))
+      )
+        throw new Error("private runtime returned invalid transcript tool details");
       const original = entry["original"];
       if (
         original !== undefined &&
@@ -1175,10 +1191,14 @@ function transcriptEntries(value: unknown): RuntimeClientSnapshot["transcript"] 
       return {
         id: entry["id"],
         kind: entry["kind"] as "assistant" | "tool",
-        status: status as "completed" | "failed" | "cancelled" | "unknown",
+        status: status as "completed" | "failed" | "cancelled" | "unknown" | "running",
         title: entry["title"],
         content: entry["content"],
         ...(canonicalMessage === true ? { canonicalMessage: true as const } : {}),
+        ...(tool === undefined ? {} : { tool: tool as string }),
+        ...(input === undefined ? {} : { input: input as string }),
+        ...(exitCode === undefined ? {} : { exitCode: exitCode as number }),
+        ...(durationMs === undefined ? {} : { durationMs: durationMs as number }),
         ...(record(original)
           ? {
               original: {

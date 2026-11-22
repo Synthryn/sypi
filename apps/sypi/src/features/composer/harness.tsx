@@ -137,7 +137,7 @@ export function workspaceWithGit(): string {
 
 interface Fake {
   readonly sources: ComposerSources;
-  readonly commands: string[];
+  readonly commands: { readonly command: string; readonly addToContext: boolean }[];
   paths: number;
 }
 
@@ -157,8 +157,8 @@ export function fakeSources(
           { name: "deploy", description: "Ship the release" },
           { name: "review", description: "Review a change" },
         ]),
-      shell: (command) => {
-        fake.commands.push(command);
+      shell: (command, options) => {
+        fake.commands.push({ command, addToContext: options.addToContext });
         return shell(command);
       },
     },
@@ -166,7 +166,7 @@ export function fakeSources(
   return fake;
 }
 
-export const listed = { ok: true, output: "a.txt\nb.txt\n", exitCode: 0 } as const;
+export const listed = { ok: true } as const;
 
 export const textOf = (client: Mounted["client"]): string =>
   Object.values(client.get().entities.blocks)

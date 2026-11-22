@@ -74,6 +74,8 @@ export interface BodyProps {
   readonly kind: ToolKind;
   readonly call: Call;
   readonly output: string;
+  /** The exit code the runtime reported; without one it is read from the end of the output. */
+  readonly exitCode?: number | undefined;
 }
 
 const code =
@@ -126,7 +128,7 @@ export function Body(props: BodyProps): ReactElement | null {
     case "edit":
       return rows(linesOf(diffOf(call, output)), (text) => <DiffBody diff={text} />);
     case "bash": {
-      const status = exitCode(output);
+      const status = props.exitCode ?? exitCode(output);
       return (
         <div className="flex flex-col">
           <span className="text-ink">{`$ ${commandLine(call)}`}</span>

@@ -49,6 +49,26 @@
 - These events are additive replay-neutral frames; `packages/client` folds them into
   `session.activity`.
 
+### Prompt input and tool details
+
+- Saved tool entries in the runtime transcript carry `tool`, `input` (the call's JSON arguments)
+  and, for commands, `exitCode`, read from the retained original (commands, edits and reads);
+  a command's captured output replaces the "Tool result" placeholder. Entries also have an
+  optional `durationMs` (set for the user's shell commands; saved results have no timing). The
+  client snapshot (`RuntimeTranscriptEntry`), the `sypi-next` adapter and its tool cards use them.
+- `client.session.shell` runs the user's own `!` line through the model's command path (grants,
+  approval mode and consent decide; `/bin/sh -c`, empty environment) and streams its output into
+  the transcript as a `running` tool entry (`tool: "shell"`) until it ends;
+  `client.session.shell.stop` cancels it. `runtime.shell.updated` tells clients to re-read.
+  Output reaches the model on the next prompt only when `addToContext` was set (the
+  `composer.shellAddToContext` setting; a doubled prefix flips it for one command), once.
+- `client.session.submit` accepts `payload.attachments`: `{ path, from?, to? }` references the
+  runtime reads inside the workspace (regular UTF-8 files, not git-ignored, 64 KiB each, 256 KiB
+  total) and attaches to the prompt; any refused reference refuses the whole prompt. The
+  transcript shows only what was typed. Composer `@path`, `@path:10-20` and `@"a b.ts":3-9`
+  mentions of listed files become these references. Skills (`$name`) are not attached per prompt:
+  the runtime selects skills per profile.
+
 ### Launch
 
 - `pnpm run start` runs the built TUI in the current directory with a private

@@ -1,98 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { Slot } from "../../slots/slot.tsx";
-import { configWith, mountFeature } from "../testing.tsx";
-import { toolCards } from "./index.tsx";
+import { configWith } from "../testing.tsx";
+import { mount, numbered, toggle, unmountCards } from "./harness.tsx";
 
-type Mounted = Awaited<ReturnType<typeof mountFeature>>;
-let mounted: Mounted | undefined;
-afterEach(async () => {
-  await mounted?.view.unmount();
-  mounted = undefined;
-});
-
-interface Tool {
-  readonly id: string;
-  readonly name: string;
-  readonly input: string;
-  readonly output?: string;
-  readonly ok?: boolean;
-}
-
-const slotOf = (name: string): string =>
-  `tool.card.${name.toLowerCase().replace(/[^a-z0-9-]+/gu, "-")}`;
-
-/** Mounts the cards of `tools` the way the transcript draws them: one slot per call with its id. */
-/** The frame row holding `text`. */
-const rowWith = (frame: string, text: string): string =>
-  frame.split("\n").find((row) => row.includes(text)) ?? "";
-
-async function mount(
-  tools: readonly Tool[],
-  settings: Record<string, Record<string, unknown>> = {},
-) {
-  const m = await mountFeature(toolCards, ["stop"], { settings });
-  mounted = m;
-  m.client.switchSession("s1");
-  let seq = 0;
-  m.emit({
-    type: "message.started",
-    sessionId: "s1",
-    seq: ++seq,
-    messageId: "m1",
-    role: "assistant",
-  });
-  for (const tool of tools) {
-    m.emit({
-      type: "toolcall.started",
-      sessionId: "s1",
-      seq: ++seq,
-      messageId: "m1",
-      toolCallId: tool.id,
-      name: tool.name,
-      input: tool.input,
-    });
-    if (tool.output !== undefined) {
-      m.emit({
-        type: "toolcall.output",
-        sessionId: "s1",
-        seq: ++seq,
-        toolCallId: tool.id,
-        text: tool.output,
-      });
-    }
-    if (tool.ok !== undefined) {
-      m.emit({
-        type: "toolcall.finished",
-        sessionId: "s1",
-        seq: ++seq,
-        toolCallId: tool.id,
-        ok: tool.ok,
-      });
-    }
-  }
-  m.slots.register({
-    slot: "stop",
-    owner: "test",
-    op: { kind: "add" },
-    render: () => (
-      <>
-        {tools.map((tool) => (
-          <Slot key={tool.id} id={slotOf(tool.name)} props={{ toolCallId: tool.id }} />
-        ))}
-      </>
-    ),
-  });
-  await m.settle();
-  return m;
-}
-
-const numbered = (n: number, word = "line"): string =>
-  Array.from({ length: n }, (_, i) => `${word} ${i + 1}`).join("\n");
-
-const toggle = async (m: Mounted, name: RegExp) => {
-  await m.view.user.press(m.view.getByRole("button", { name }));
-  await m.settle();
-};
+afterEach(unmountCards);
 
 describe("tool cards", () => {
   it("starts a read collapsed, opens on press and closes again", async () => {
@@ -154,45 +64,6 @@ describe("tool cards", () => {
     expect(m.view.frame()).toContain("src/util.ts:7: greeting()");
   });
 
-  it("draws an edit as a diff from old and new text, and from a plain replacement", async () => {
-    const m = await mount([
-      {
-        id: "c1",
-        name: "edit",
-        input: JSON.stringify({
-          path: "src/app.ts",
-          oldText: "const a = 1;",
-          newText: "const a = 2;",
-        }),
-        ok: true,
-      },
-      {
-        id: "c2",
-        name: "edit",
-        input: JSON.stringify({
-          path: "b.ts",
-          expectedRevision: "sha256:x",
-          replacement: "export {};\n",
-        }),
-        ok: true,
-      },
-    ]);
-    expect(m.view.frame()).toContain("- const a = 1;");
-    expect(m.view.frame()).toContain("+ const a = 2;");
-    expect(m.view.frame()).toContain("+ export {};");
-  });
-
-  it("draws an edit side by side when the diff layout setting is split", async () => {
-    const edit = {
-      id: "c1",
-      name: "edit",
-      input: JSON.stringify({ path: "a.ts", oldText: "const a = 1;", newText: "const a = 2;" }),
-      ok: true,
-    };
-    const m = await mount([edit], { tools: { diffMode: "split" } });
-    expect(rowWith(m.view.frame(), "const a = 1;")).toContain("const a = 2;");
-  });
-
   it("shows a write's content with its path", async () => {
     const m = await mount(
       [
@@ -243,6 +114,46 @@ describe("tool cards", () => {
     await toggle(m, /show 7 more rows/u);
     expect(m.view.frame()).toContain("line 2");
     expect(m.view.frame()).toContain("show less");
+  });
+
+  it("shows the exit code the runtime reported, also a success the output never mentions", async () => {
+    const m = await mount([
+      {
+        id: "c1",
+        name: "command",
+        input: JSON.stringify({ executable: "/bin/echo", argv: ["hi"], cwd: "." }),
+        output: "hi\n",
+        ok: true,
+        exitCode: 0,
+      },
+      {
+        id: "c2",
+        name: "command",
+        input: JSON.stringify({ executable: "/bin/false", argv: [], cwd: "." }),
+        output: "",
+        ok: false,
+        exitCode: 1,
+      },
+    ]);
+    expect(m.view.frame()).toContain("exit 0");
+    expect(m.view.frame()).toContain("exit 1");
+  });
+
+  it("draws an edit from the diff in its arguments", async () => {
+    const m = await mount(
+      [
+        {
+          id: "e1",
+          name: "edit",
+          input: JSON.stringify({ path: "src/a.ts", diff: "-const a = 1;\n+const a = 2;" }),
+          output: "src/a.ts · +1 / -1 · collapsed diff",
+          ok: true,
+        },
+      ],
+      { tools: { collapsedEdit: false } },
+    );
+    expect(m.view.frame()).toContain("const a = 2;");
+    expect(m.view.frame()).toContain("const a = 1;");
   });
 
   it("shows an MCP call by server and tool with JSON arguments and result", async () => {

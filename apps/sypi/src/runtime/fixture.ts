@@ -47,6 +47,8 @@ export function fixtureSession(
           ok: false,
           reason: "the fixture plays one scripted turn and takes no prompts",
         }),
+      shell: () =>
+        Promise.resolve({ ok: false, reason: "the fixture has no workspace to run commands in" }),
       stop: () => {
         runtime.cancel();
         return Promise.resolve({ ok: true });

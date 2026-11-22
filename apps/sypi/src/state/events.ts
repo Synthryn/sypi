@@ -39,6 +39,8 @@ export type UiEvent =
       readonly type: "toolcall.finished";
       readonly toolCallId: string;
       readonly ok: boolean;
+      /** A command's exit code, when the runtime reported one. */
+      readonly exitCode?: number;
     })
   | (Base & {
       readonly type: "approval.requested";
@@ -190,7 +192,10 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       }
       case "toolcall.finished": {
         const call = edit("toolCalls", event.toolCallId);
-        if (call !== undefined) call.status = event.ok ? "done" : "failed";
+        if (call !== undefined) {
+          call.status = event.ok ? "done" : "failed";
+          if (event.exitCode !== undefined) call.exitCode = event.exitCode;
+        }
         break;
       }
       case "approval.requested":

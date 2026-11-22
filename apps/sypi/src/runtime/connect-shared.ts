@@ -1,0 +1,145 @@
+import type {
+  PrivateRuntimeApproval,
+  PrivateRuntimeCommandApproval,
+} from "../../../../packages/runtime/src/service/application.ts";
+import type {
+  createRemoteProfilePeer,
+  RemoteWorkspaceSnapshot,
+} from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { ApprovalDetail } from "../state/entities.ts";
+import type { RuntimeStatus } from "../state/app-state.ts";
+import {
+  failure,
+  type ApprovalChoice,
+  type ControlResult,
+  type RuntimeControl,
+} from "./control.ts";
+import type { SubscriptionSource } from "./subscription.ts";
+
+/** What a file approval asks for, in the words the approval dock shows. */
+export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
+  const model = approval.principal === undefined ? "" : approval.principal.model;
+  return {
+    tool: approval.operation ?? "file",
+    arguments: [
+      `path: ${approval.path}`,
+      ...(approval.operation === undefined ? [] : [`operation: ${approval.operation}`]),
+      ...(model === "" ? [] : [`requested by: ${model}`]),
+      `replacement: ${approval.replacement.length} characters`,
+    ].join("\n"),
+    scope: approval.resourcePath,
+  };
+}
+
+export interface RuntimePolicy {
+  readonly resumeJitterSeconds: number;
+  readonly redaction: {
+    readonly transcript: boolean;
+    readonly log: boolean;
+    readonly patterns: readonly string[];
+  };
+}
+
+/** What a command approval asks for, in the words the approval dock shows. */
+export function describeCommandApproval(approval: PrivateRuntimeCommandApproval): ApprovalDetail {
+  const { executable, argv, cwd } = approval.action;
+  const line = [executable, ...(Array.isArray(argv) ? argv : [])].map(String).join(" ");
+  return {
+    tool: "command",
+    arguments: [`command: ${line}`, `directory: ${String(cwd)}`].join("\n"),
+    scope: "this exact command",
+  };
+}
+
+export interface RuntimeSession {
+  readonly status: RuntimeStatus;
+  readonly control: RuntimeControl;
+  /** Accounts the runtime holds back while a provider usage window is used up. */
+  readonly subscription: SubscriptionSource;
+  /** Tells the runtime the user's redaction and resume settings; applies at once. */
+  setPolicy(policy: RuntimePolicy): Promise<ControlResult>;
+  /** The session this attachment opened; `undefined` when the runtime reported none. */
+  readonly sessionId: string | undefined;
+  /**
+   * Leave this runtime for good so another can serve a different directory: it exits once this
+   * client is gone. Refuses, with the reason, while a run is active or queued or another client is attached.
+   */
+  detach(): Promise<ControlResult>;
+  close(): Promise<void>;
+}
+
+export function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+type Peer = ReturnType<typeof createRemoteProfilePeer>;
+
+/** What answering an approval needs from the connection. */
+export interface ApprovalDeps {
+  readonly peer: Peer;
+  readonly read: () => Promise<
+    [RemoteWorkspaceSnapshot, PrivateRuntimeCommandApproval | undefined]
+  >;
+  readonly resync: () => Promise<void>;
+}
+
+/** Answers exactly the approval that is pending now; a stale or different one is refused. */
+export async function answerApproval(
+  { peer, read, resync }: ApprovalDeps,
+  approvalId: string,
+  choice: ApprovalChoice,
+): Promise<ControlResult> {
+  try {
+    // Always against a fresh read: only the approval that is pending right now can be answered.
+    const [workspaceRead, command] = await read();
+    const target = workspaceRead.pendingApproval;
+    if (command?.approvalId === approvalId) {
+      if (choice === "always") {
+        return {
+          ok: false,
+          reason: "a lasting grant for a command is chosen in the full client",
+        };
+      }
+      await peer.decideCommandApproval(
+        {
+          approvalId,
+          callId: command.callId,
+          execution: command.execution,
+          binding: command.bindings.decision,
+        },
+        choice === "once" ? "allow-once" : "deny",
+      );
+      void resync();
+      return { ok: true };
+    }
+    if (target?.approvalId !== approvalId) {
+      return { ok: false, reason: "that approval is no longer pending" };
+    }
+    if (choice !== "always") {
+      await peer.decideApproval(target, choice === "once" ? "allow-once" : "deny");
+    } else {
+      const displayed = await peer.getApprovalOffers(target);
+      const offer = displayed.offers.find((item) => item.scope.kind === "workspace");
+      if (displayed.persistentUnavailableReason !== null) {
+        return { ok: false, reason: displayed.persistentUnavailableReason };
+      }
+      if (offer === undefined || offer.highRisk) {
+        return {
+          ok: false,
+          reason: "a lasting grant for this needs confirming in the full client",
+        };
+      }
+      await peer.decideApproval(target, "always-workspace", {
+        displayed,
+        offerId: offer.id,
+        highRiskConfirmed: false,
+      });
+    }
+    void resync();
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}

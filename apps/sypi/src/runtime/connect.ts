@@ -9,65 +9,30 @@ import {
   encodeRpcRequest,
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
-import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
+import type {
+  PrivateRuntimeApproval,
+  PrivateRuntimeCommandApproval,
+} from "../../../../packages/runtime/src/service/application.ts";
 import type { ApprovalDetail } from "../state/entities.ts";
-import type { RuntimeStatus } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { createRuntimeAdapter, isPromptSlot } from "./adapter.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type { RuntimeEndpoint } from "./attach.ts";
 import { parseSubscriptionPauses } from "../../../../packages/protocol/src/subscription-pause.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
-import { createSubscriptionSource, type SubscriptionSource } from "./subscription.ts";
+import { createSubscriptionSource } from "./subscription.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
+import {
+  answerApproval,
+  describeApproval,
+  describeCommandApproval,
+  record,
+  type RuntimePolicy,
+  type RuntimeSession,
+} from "./connect-shared.ts";
 
-/** What a file approval asks for, in the words the approval dock shows. */
-function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
-  const model = approval.principal === undefined ? "" : approval.principal.model;
-  return {
-    tool: approval.operation ?? "file",
-    arguments: [
-      `path: ${approval.path}`,
-      ...(approval.operation === undefined ? [] : [`operation: ${approval.operation}`]),
-      ...(model === "" ? [] : [`requested by: ${model}`]),
-      `replacement: ${approval.replacement.length} characters`,
-    ].join("\n"),
-    scope: approval.resourcePath,
-  };
-}
-
-export interface RuntimePolicy {
-  readonly resumeJitterSeconds: number;
-  readonly redaction: {
-    readonly transcript: boolean;
-    readonly log: boolean;
-    readonly patterns: readonly string[];
-  };
-}
-
-export interface RuntimeSession {
-  readonly status: RuntimeStatus;
-  readonly control: RuntimeControl;
-  /** Accounts the runtime holds back while a provider usage window is used up. */
-  readonly subscription: SubscriptionSource;
-  /** Tells the runtime the user's redaction and resume settings; applies at once. */
-  setPolicy(policy: RuntimePolicy): Promise<ControlResult>;
-  /** The session this attachment opened; `undefined` when the runtime reported none. */
-  readonly sessionId: string | undefined;
-  /**
-   * Leave this runtime for good so another can serve a different directory: it exits once this
-   * client is gone. Refuses, with the reason, while a run is active or queued or another client is attached.
-   */
-  detach(): Promise<ControlResult>;
-  close(): Promise<void>;
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
+export type { RuntimePolicy, RuntimeSession };
 
 /**
  * Authenticate to the runtime, open the workspace and keep `client` current: the opening snapshot
@@ -88,19 +53,30 @@ export async function connectRuntime(
     const adapter = createRuntimeAdapter(client);
     let resyncing = false;
     let again = false;
-    /** The approval the runtime described at the last read; events only say that one is waiting. */
+    /** The approvals the runtime described at the last read; events only say that one is waiting. */
     let pending: PrivateRuntimeApproval | undefined;
+    let pendingCommand: PrivateRuntimeCommandApproval | undefined;
     const asked = new Set<string>();
     const feed = (snapshot: RuntimeClientSnapshot): void => {
+      const details: Record<string, ApprovalDetail> = {};
+      if (pending !== undefined) details[pending.approvalId] = describeApproval(pending);
+      if (pendingCommand !== undefined) {
+        details[pendingCommand.approvalId] = describeCommandApproval(pendingCommand);
+      }
+      const inProjection = snapshot.projection.waitingApprovals.some(
+        (waiting) => waiting.approvalId === pendingCommand?.approvalId,
+      );
       adapter.ingest({
         ...snapshot,
         activity: session.activity,
-        approvalDetails:
-          pending === undefined ? {} : { [pending.approvalId]: describeApproval(pending) },
+        approvalDetails: details,
+        // The user's own `!` commands wait in a control history, outside the projection.
+        waitingElsewhere:
+          pendingCommand === undefined || inProjection ? [] : [pendingCommand.approvalId],
       });
       // A waiting approval the last read did not describe: read once more to learn what it asks.
       for (const waiting of snapshot.projection.waitingApprovals) {
-        if (pending?.approvalId === waiting.approvalId || asked.has(waiting.approvalId)) continue;
+        if (details[waiting.approvalId] !== undefined || asked.has(waiting.approvalId)) continue;
         asked.add(waiting.approvalId);
         void resync();
       }
@@ -112,9 +88,24 @@ export async function connectRuntime(
         if (session.snapshot !== undefined) feed(session.snapshot);
       },
     );
-    const apply = (opened: RemoteWorkspaceSnapshot): void => {
+    const apply = (
+      opened: RemoteWorkspaceSnapshot,
+      command?: PrivateRuntimeCommandApproval,
+    ): void => {
       pending = opened.pendingApproval;
+      pendingCommand = command;
       session.replaceSnapshot(opened.snapshotFrame, opened.runtime);
+    };
+    /** The workspace plus the command approval waiting, if any (a failed second read means none). */
+    const read = async (): Promise<
+      [RemoteWorkspaceSnapshot, PrivateRuntimeCommandApproval | undefined]
+    > => {
+      const workspaceRead = await peer.openWorkspace();
+      const command = await peer.getCommandState().then(
+        (state) => state.pendingApproval,
+        () => undefined,
+      );
+      return [workspaceRead, command];
     };
     const resync = async (): Promise<void> => {
       if (resyncing) {
@@ -123,7 +114,7 @@ export async function connectRuntime(
       }
       resyncing = true;
       try {
-        apply(await peer.openWorkspace());
+        apply(...(await read()));
       } catch {
         // The next frame or terminal notice asks again; a dead socket is reported by its close.
       } finally {
@@ -152,13 +143,13 @@ export async function connectRuntime(
     };
     const subscription = createSubscriptionSource(call);
 
-    const opened = await peer.openWorkspace();
+    const [opened, openCommand] = await read();
     if (opened.runtime.selectionRevision !== undefined) {
       await peer.loadDraft(opened.runtime.profile.id);
     }
     session.setConnection("connected");
     const contextListeners = new Set<() => void>();
-    apply(opened);
+    apply(opened, openCommand);
     void (async () => {
       try {
         const pauses = parseSubscriptionPauses(
@@ -176,8 +167,13 @@ export async function connectRuntime(
       const params = record(envelope.params);
       if (envelope.method === "runtime.session.event" && typeof params?.["frame"] === "string") {
         session.receiveEventFrames([new TextEncoder().encode(params["frame"])]);
-      } else if (envelope.method === "runtime.session.terminal") {
-        // Tool results arrive with the journal readback, not the event stream.
+      } else if (
+        envelope.method === "runtime.session.terminal" ||
+        envelope.method === "runtime.shell.updated" ||
+        envelope.method === "runtime.command.approval.pending" ||
+        envelope.method === "runtime.command.approval.resolved"
+      ) {
+        // Tool results and user shell output arrive with the readback, not the event stream.
         void resync();
       } else if (envelope.method === "runtime.subscription.pause") {
         const pauses = parseSubscriptionPauses(params?.["pauses"]);
@@ -209,7 +205,7 @@ export async function connectRuntime(
     };
 
     const control: RuntimeControl = {
-      async send(text): Promise<ControlResult> {
+      async send(text, attachments): Promise<ControlResult> {
         // The peer holds the freshest token: opening the profile draft re-issues it.
         const profileId = session.snapshot?.profile.id;
         const selectionRevision =
@@ -222,7 +218,12 @@ export async function connectRuntime(
             await connection.sendFrame(
               encodeRpcRequest("client.session.submit", `sypi-${randomUUID()}`, {
                 sequenceId: randomUUID(),
-                payload: { text },
+                payload: {
+                  text,
+                  ...(attachments === undefined || attachments.length === 0
+                    ? {}
+                    : { attachments: attachments.map((reference) => ({ ...reference })) }),
+                },
                 selectionRevision,
               }),
             ),
@@ -237,8 +238,42 @@ export async function connectRuntime(
           return failure(error);
         }
       },
+      async shell(command, addToContext): Promise<ControlResult> {
+        try {
+          const reply = parseRpcEnvelope(
+            await connection.sendFrame(
+              encodeRpcRequest("client.session.shell", `sypi-${randomUUID()}`, {
+                command,
+                addToContext,
+              }),
+            ),
+          );
+          if (reply.kind !== "response") return { ok: false, reason: "no reply from the runtime" };
+          if ("error" in reply) return { ok: false, reason: reply.error.message };
+          const result = record(reply.result);
+          const reason = result?.["reason"];
+          return result?.["status"] === "started"
+            ? { ok: true }
+            : {
+                ok: false,
+                reason: typeof reason === "string" ? reason : "the runtime refused the command",
+              };
+        } catch (error) {
+          return failure(error);
+        }
+      },
       async stop(): Promise<ControlResult> {
         try {
+          // Escape cancels the user's own shell command first; the agent's run is the next target.
+          const shellRunning = session.snapshot?.transcript.some(
+            (entry) => entry.tool === "shell" && entry.status === "running",
+          );
+          if (shellRunning === true) {
+            await connection.sendFrame(
+              encodeRpcRequest("client.session.shell.stop", `sypi-${randomUUID()}`, {}),
+            );
+            return { ok: true };
+          }
           const target = activeTarget() ?? (await peer.openWorkspace()).activeStop;
           if (target === undefined) return { ok: false, reason: "nothing is running" };
           await peer.stopSession(target.identity, target.submissionId, target.execution);
@@ -247,39 +282,7 @@ export async function connectRuntime(
           return failure(error);
         }
       },
-      async approve(approvalId, choice): Promise<ControlResult> {
-        try {
-          // Always against a fresh read: only the approval that is pending right now can be answered.
-          const target = (await peer.openWorkspace()).pendingApproval;
-          if (target?.approvalId !== approvalId) {
-            return { ok: false, reason: "that approval is no longer pending" };
-          }
-          if (choice !== "always") {
-            await peer.decideApproval(target, choice === "once" ? "allow-once" : "deny");
-          } else {
-            const displayed = await peer.getApprovalOffers(target);
-            const offer = displayed.offers.find((item) => item.scope.kind === "workspace");
-            if (displayed.persistentUnavailableReason !== null) {
-              return { ok: false, reason: displayed.persistentUnavailableReason };
-            }
-            if (offer === undefined || offer.highRisk) {
-              return {
-                ok: false,
-                reason: "a lasting grant for this needs confirming in the full client",
-              };
-            }
-            await peer.decideApproval(target, "always-workspace", {
-              displayed,
-              offerId: offer.id,
-              highRiskConfirmed: false,
-            });
-          }
-          void resync();
-          return { ok: true };
-        } catch (error) {
-          return failure(error);
-        }
-      },
+      approve: (approvalId, choice) => answerApproval({ peer, read, resync }, approvalId, choice),
       async context(): Promise<ContextView | undefined> {
         const profileId = session.snapshot?.profile.id;
         const state = profileId === undefined ? null : await peer.getContextState(profileId);

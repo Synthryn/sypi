@@ -105,3 +105,46 @@ it("retains canonical message metadata without treating saved status rows as anc
     "private runtime returned invalid canonical message metadata",
   );
 });
+
+it("passes a tool entry's name, arguments, exit code and duration through and refuses misplaced ones", async () => {
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "profile" };
+  const tool = {
+    id: "tool-1",
+    kind: "tool",
+    status: "completed",
+    title: "effect-1",
+    content: "ok",
+    tool: "command",
+    input: JSON.stringify({ executable: "/bin/echo", argv: ["ok"], cwd: "." }),
+    exitCode: 0,
+    durationMs: 12,
+  };
+  const running = { ...tool, id: "shell-1", status: "running", tool: "shell", exitCode: undefined };
+  const workspace = {
+    frame: `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" }, recent: [] })}\n`,
+    profile: { id: "profile", label: "Work" },
+    profiles: [{ id: "profile", label: "Work", revision: "saved:1" }],
+    providerLabel: "Offline",
+    nextDestination: {
+      profileId: "profile",
+      status: "configured",
+      family: "responses",
+      model: "offline",
+    },
+    transcript: [tool, JSON.parse(JSON.stringify(running))],
+  };
+  const { peer, response } = scriptedRemotePeer(workspace);
+  expect((await peer.openWorkspace()).runtime.transcript).toEqual(workspace.transcript);
+  const misplaced = [
+    { ...tool, kind: "assistant" },
+    { ...tool, exitCode: 1.5 },
+    { ...tool, input: 7 },
+    { ...tool, durationMs: -1 },
+    { ...tool, kind: "assistant", status: "running" },
+  ];
+  // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid entries.
+  for (const entry of misplaced) {
+    response.result = { ...workspace, transcript: [entry] };
+    await expect(peer.openWorkspace()).rejects.toThrow("invalid transcript");
+  }
+});

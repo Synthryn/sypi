@@ -1,0 +1,81 @@
+import { relative } from "node:path";
+import { isExpiredOriginal } from "../artifacts/originals.ts";
+import { isRecord } from "../migration/history/model.ts";
+import { retainedFileEditOriginal, retainedFileReadOriginal } from "../tools/managed-files.ts";
+import type { RuntimeCommandExecutionOwner } from "./command-execution.ts";
+
+/**
+ * Command output as a person reads it: the runtime escapes control characters in captured output
+ * (so it is safe to draw and to send on); line breaks and tabs are shown as themselves again.
+ */
+export function readableOutput(text: string): string {
+  return text.replaceAll("\\u000a", "\n").replaceAll("\\u0009", "\t");
+}
+/** What a saved tool call shows a client: its arguments and, for a command, how it ended. */
+export interface RetainedCall {
+  readonly tool: "command" | "edit" | "read";
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly exitCode?: number;
+  /** A command's captured output, when the original has not expired. */
+  readonly output?: string;
+}
+
+/**
+ * Reads the arguments (and a command's exit code and output) back from a call's retained original.
+ * Only originals the owning tool still accepts as its own are described; anything else is `undefined`.
+ */
+export function retainedCall(
+  commands: RuntimeCommandExecutionOwner,
+  original: Parameters<typeof retainedFileEditOriginal>[0],
+): RetainedCall | undefined {
+  const { value, effect, profileId } = original;
+  const result = isRecord(value) && isRecord(value["result"]) ? value["result"] : undefined;
+  const live = !isExpiredOriginal(value) && result !== undefined;
+
+  const command = commands.retainedOriginal({ value, effect, profileId });
+  if (command !== undefined) {
+    const action = isRecord(command.operation["action"]) ? command.operation["action"] : {};
+    const exitCode =
+      live && typeof result["exitCode"] === "number" ? result["exitCode"] : undefined;
+    const text = (key: string): string =>
+      live && typeof result[key] === "string" ? result[key] : "";
+    return {
+      tool: "command",
+      input: {
+        executable: action["executable"],
+        argv: action["argv"],
+        // The stored directory is absolute; a client shows it as the workspace-relative path the model gave.
+        cwd:
+          typeof action["cwd"] === "string" ? relative(original.root, action["cwd"]) || "." : ".",
+      },
+      ...(exitCode === undefined ? {} : { exitCode }),
+      ...(live ? { output: readableOutput(`${text("stdout")}${text("stderr")}`) } : {}),
+    };
+  }
+
+  const edit = retainedFileEditOriginal(original);
+  if (edit !== undefined) {
+    return {
+      tool: "edit",
+      input: {
+        path: edit.operation["path"],
+        ...(live && typeof result["diff"] === "string" ? { diff: result["diff"] } : {}),
+      },
+    };
+  }
+
+  const read = retainedFileReadOriginal(original);
+  if (read !== undefined) {
+    const ranged = read.operation["kind"] === "managed-file-read-range";
+    return {
+      tool: "read",
+      input: {
+        path: read.operation["path"],
+        ...(ranged
+          ? { range: { offset: read.operation["offset"], length: read.operation["length"] } }
+          : {}),
+      },
+    };
+  }
+  return undefined;
+}

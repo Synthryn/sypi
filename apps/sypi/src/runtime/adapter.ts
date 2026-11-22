@@ -12,6 +12,10 @@ export interface RuntimeEntry {
   readonly title?: string;
   readonly content: string;
   readonly tool?: string;
+  /** The tool call's JSON arguments, when the runtime could read them back. */
+  readonly input?: string;
+  readonly exitCode?: number;
+  readonly durationMs?: number;
 }
 
 /** What one runtime attachment knows; `RuntimeClientSnapshot` and the fixture snapshot both fit. */
@@ -23,6 +27,8 @@ export interface RuntimeView {
   readonly activity?: RunActivityView;
   /** What each waiting approval asks for, by approval ID, for the ones the runtime has described. */
   readonly approvalDetails?: Readonly<Record<string, ApprovalDetail>>;
+  /** Approvals that wait outside the session's own projection (the user's `!` commands), by ID. */
+  readonly waitingElsewhere?: readonly string[];
 }
 
 /**
@@ -71,7 +77,7 @@ export function createRuntimeAdapter(client: ClientStore): { ingest(view: Runtim
               messageId,
               toolCallId: messageId,
               name: entry.tool ?? "tool",
-              input: entry.title ?? "",
+              input: entry.input ?? entry.title ?? "",
             });
           }
           const delta = appended(call?.output ?? "", entry.content);
@@ -82,7 +88,38 @@ export function createRuntimeAdapter(client: ClientStore): { ingest(view: Runtim
               type: "toolcall.finished",
               toolCallId: messageId,
               ok: entry.status === "completed" || entry.status === "unknown",
+              ...(entry.exitCode === undefined ? {} : { exitCode: entry.exitCode }),
             });
+            const timing = entities.toolTimings[messageId];
+            if (entry.durationMs !== undefined && timing === undefined) {
+              // Saved and user-run calls have no activity events; their duration still shows.
+              emit({
+                type: "tool.started",
+                callId: messageId,
+                tool: entry.tool ?? "tool",
+                startedAt: 0,
+              });
+              emit({
+                type: "tool.finished",
+                callId: messageId,
+                elapsedMs: entry.durationMs,
+                outcome:
+                  entry.status === "completed"
+                    ? "completed"
+                    : entry.status === "cancelled"
+                      ? "stopped"
+                      : "failed",
+              });
+            }
+          }
+          if (entry.tool === "shell") {
+            // The user's own command is stoppable work: a run while it runs, so Escape reaches it.
+            const run = entities.runs[messageId];
+            if (run === undefined && entry.status === "running") {
+              emit({ type: "run.started", runId: messageId });
+            } else if (run?.status === "running" && entry.status !== "running") {
+              emit({ type: "run.finished", runId: messageId, status: "done" });
+            }
           }
           continue;
         }
@@ -110,7 +147,10 @@ export function createRuntimeAdapter(client: ClientStore): { ingest(view: Runtim
         }
       }
 
-      const waiting = new Set(waitingApprovals.map((approval) => approval.approvalId));
+      const waiting = new Set([
+        ...waitingApprovals.map((approval) => approval.approvalId),
+        ...(view.waitingElsewhere ?? []),
+      ]);
       const runningTool = view.transcript.findLast(
         (entry) => entry.kind === "tool" && entry.status === "running",
       );

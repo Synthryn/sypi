@@ -1,0 +1,180 @@
+import { execFile } from "node:child_process";
+import { open, realpath } from "node:fs/promises";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { fileBlock } from "./user-context.ts";
+
+/** A file the user mentioned: a workspace path and optional 1-based inclusive line range. */
+export interface AttachmentRef {
+  readonly path: string;
+  readonly from?: number;
+  readonly to?: number;
+}
+
+export type AttachmentResult =
+  | { readonly ok: true; readonly blocks: readonly string[] }
+  | { readonly ok: false; readonly reason: string };
+
+export const MAX_ATTACHMENTS = 16;
+/** Bytes of one file that reach the model. */
+export const MAX_ATTACHMENT_BYTES = 64 * 1024;
+/** Bytes of all files of one prompt. */
+export const MAX_ATTACHED_BYTES = 256 * 1024;
+/** A line range is cut from at most this much of the file. */
+const MAX_RANGE_SOURCE_BYTES = 4 * 1024 * 1024;
+const MAX_PATH_LENGTH = 4096;
+
+const git = promisify(execFile);
+
+const isLine = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+
+/** The wire value as references, or `undefined` when it is not a well-formed list. */
+export function parseAttachmentRefs(value: unknown): AttachmentRef[] | undefined {
+  if (!Array.isArray(value) || value.length > MAX_ATTACHMENTS) return undefined;
+  const refs: AttachmentRef[] = [];
+  for (const item of value) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return undefined;
+    const { path, from, to, ...extra } = item as Record<string, unknown>;
+    if (
+      Object.keys(extra).length > 0 ||
+      typeof path !== "string" ||
+      path === "" ||
+      path.length > MAX_PATH_LENGTH ||
+      path.includes("\0") ||
+      (from !== undefined && !isLine(from)) ||
+      (to !== undefined && (from === undefined || !isLine(to) || to < from))
+    )
+      return undefined;
+    refs.push({
+      path,
+      ...(from === undefined ? {} : { from }),
+      ...(to === undefined ? {} : { to }),
+    });
+  }
+  return refs;
+}
+
+/** Whether git, when the workspace is a repository, ignores `relativePath`. */
+async function gitIgnored(root: string, relativePath: string): Promise<boolean> {
+  try {
+    await git("git", ["check-ignore", "-q", "--", relativePath], { cwd: root });
+    return true;
+  } catch {
+    // Exit 1 means not ignored; any other failure (not a repository, no git) means no ignore rules.
+    return false;
+  }
+}
+
+async function readHead(path: string, limit: number): Promise<{ buffer: Buffer; more: boolean }> {
+  const handle = await open(path, "r");
+  try {
+    const buffer = Buffer.alloc(limit + 1);
+    const { bytesRead } = await handle.read(buffer, 0, limit + 1, 0);
+    return { buffer: buffer.subarray(0, Math.min(bytesRead, limit)), more: bytesRead > limit };
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Longest prefix of `text` within `bytes` UTF-8 bytes, cut on a character boundary. */
+function clipBytes(text: string, bytes: number): { text: string; clipped: boolean } {
+  if (Buffer.byteLength(text) <= bytes) return { text, clipped: false };
+  let clipped = Buffer.from(text).subarray(0, bytes).toString("utf8");
+  if (clipped.endsWith("\uFFFD")) clipped = clipped.slice(0, -1);
+  return { text: clipped, clipped: true };
+}
+
+/** Strict UTF-8; a read cut off at a limit may end inside a character, which is not an error. */
+function decodeUtf8(buffer: Buffer, cutOff: boolean): string | undefined {
+  for (let drop = 0; drop <= (cutOff ? 3 : 0); drop++) {
+    try {
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+        buffer.subarray(0, buffer.length - drop),
+      );
+    } catch {
+      // Try again one byte shorter.
+    }
+  }
+  return undefined;
+}
+
+async function resolveOne(
+  root: string,
+  ref: AttachmentRef,
+  budget: number,
+): Promise<{ ok: true; block: string; bytes: number } | { ok: false; reason: string }> {
+  const label = ref.path;
+  let real: string;
+  try {
+    real = await realpath(resolve(root, ref.path));
+  } catch {
+    return { ok: false, reason: `${label}: no such file` };
+  }
+  const inside = relative(root, real);
+  if (inside === "" || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+    return { ok: false, reason: `${label}: outside the workspace` };
+  const slash = inside.split(sep).join("/");
+  if (slash === ".git" || slash.startsWith(".git/"))
+    return { ok: false, reason: `${label}: not available to attach` };
+  if (await gitIgnored(root, slash))
+    return { ok: false, reason: `${label}: ignored by the workspace's ignore rules` };
+
+  const ranged = ref.from !== undefined;
+  let raw: { buffer: Buffer; more: boolean };
+  try {
+    raw = await readHead(real, ranged ? MAX_RANGE_SOURCE_BYTES : MAX_ATTACHMENT_BYTES);
+  } catch {
+    return { ok: false, reason: `${label}: not a readable file` };
+  }
+  if (raw.buffer.includes(0)) return { ok: false, reason: `${label}: binary file` };
+  const decoded = decodeUtf8(raw.buffer, raw.more);
+  if (decoded === undefined) return { ok: false, reason: `${label}: not UTF-8 text` };
+  let text = decoded;
+  let truncated = raw.more;
+  if (ranged) {
+    const lines = text.split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    if (raw.more && ref.to !== undefined && ref.to > lines.length - 1)
+      return { ok: false, reason: `${label}: file too large for that line range` };
+    if (ref.from > lines.length)
+      return { ok: false, reason: `${label}: the file has ${lines.length} lines` };
+    text = lines.slice(ref.from - 1, ref.to ?? ref.from).join("\n");
+    truncated = false;
+  }
+  const cap = Math.min(MAX_ATTACHMENT_BYTES, budget);
+  const fitted = clipBytes(text, cap);
+  if (fitted.clipped && cap === budget && budget < MAX_ATTACHMENT_BYTES)
+    return { ok: false, reason: `${label}: the prompt's attachments are too large` };
+  return {
+    ok: true,
+    bytes: Buffer.byteLength(fitted.text),
+    block: fileBlock({
+      path: slash,
+      ...(ranged ? { from: ref.from, to: ref.to ?? ref.from } : {}),
+      truncated: truncated || fitted.clipped,
+      content: fitted.text,
+    }),
+  };
+}
+
+/**
+ * Reads each mentioned file as attached context. Every reference must name a regular text file
+ * inside `workspaceRoot` that the workspace's ignore rules leave visible; the first one that does
+ * not refuses the whole set, so a prompt never goes out with silently missing context.
+ */
+export async function resolveAttachments(
+  workspaceRoot: string,
+  refs: readonly AttachmentRef[],
+): Promise<AttachmentResult> {
+  const root = await realpath(workspaceRoot);
+  const blocks: string[] = [];
+  let budget = MAX_ATTACHED_BYTES;
+  for (const ref of refs) {
+    const one = await resolveOne(root, ref, budget);
+    if (!one.ok) return one;
+    budget -= one.bytes;
+    blocks.push(one.block);
+  }
+  return { ok: true, blocks };
+}

@@ -34,6 +34,28 @@ async function play(name: FixtureScriptName) {
   return { client, adapter, view, runtime };
 }
 
+const emptyProjection = () => {
+  const replay = replayEventProjection(
+    new TextEncoder().encode(
+      `${JSON.stringify({
+        kind: "snapshot",
+        version: { major: 1, minor: 0 },
+        identity: { runtimeId: "rt", historyId: "h", sessionId: "s" },
+        cursor: "0",
+        state: {
+          submissions: [],
+          completedStreams: [],
+          waitingApprovals: [],
+          runtime: "active",
+        },
+        recent: [],
+      })}\n`,
+    ),
+    [],
+  );
+  if (replay.status !== "applied") throw new Error("test snapshot must be valid");
+  return replay.projection;
+};
 describe("runtime adapter", () => {
   it("turns an answer into a user message, an assistant text block and a finished run", async () => {
     const { client } = await play("answer");
@@ -203,5 +225,96 @@ describe("runtime adapter", () => {
     });
     client.flush();
     expect(client.get().entities.runs).toEqual({});
+  });
+
+  describe("tool details from the runtime", () => {
+    const ingest = (transcript: RuntimeView["transcript"]) => {
+      const client = createClientStore({ schedule: () => () => undefined });
+      const adapter = createRuntimeAdapter(client);
+      const projection = emptyProjection();
+      return {
+        client,
+        show: (rows: RuntimeView["transcript"]) => {
+          adapter.ingest({ profile: { label: "P" }, projection, transcript: rows });
+          client.flush();
+        },
+        first: () => {
+          adapter.ingest({ profile: { label: "P" }, projection, transcript });
+          client.flush();
+        },
+      };
+    };
+
+    it("carries a command's arguments, exit code and duration to the tool call", () => {
+      const input = JSON.stringify({ executable: "/bin/sh", argv: ["-c", "true"], cwd: "." });
+      const { client, first } = ingest([
+        {
+          id: "tool-1",
+          kind: "tool",
+          status: "failed",
+          title: "effect-1",
+          content: "oops",
+          tool: "command",
+          input,
+          exitCode: 3,
+          durationMs: 420,
+        },
+      ]);
+      first();
+      const { toolCalls, toolTimings } = client.get().entities;
+      expect(toolCalls["tool-1"]).toMatchObject({
+        name: "command",
+        input,
+        output: "oops",
+        status: "failed",
+        exitCode: 3,
+      });
+      expect(toolTimings["tool-1"]).toMatchObject({ elapsedMs: 420, status: "failed" });
+    });
+
+    it("a user shell command is a run while it streams, with the exit code at the end", () => {
+      const running = {
+        id: "shell-1",
+        kind: "tool" as const,
+        status: "running" as const,
+        title: "$ echo hi",
+        content: "h",
+        tool: "shell",
+        input: JSON.stringify({ command: "echo hi" }),
+      };
+      const { client, show } = ingest([]);
+      show([running]);
+      expect(client.get().entities.runs["shell-1"]?.status).toBe("running");
+      expect(client.get().entities.toolCalls["shell-1"]?.status).toBe("running");
+      show([{ ...running, content: "hi\n" }]);
+      expect(client.get().entities.toolCalls["shell-1"]?.output).toBe("hi\n");
+      show([{ ...running, status: "completed", content: "hi\n", exitCode: 0, durationMs: 12 }]);
+      const { runs, toolCalls } = client.get().entities;
+      expect(runs["shell-1"]?.status).toBe("done");
+      expect(toolCalls["shell-1"]).toMatchObject({ status: "done", exitCode: 0 });
+    });
+
+    it("an approval waiting outside the projection reaches the store and clears when answered", () => {
+      const client = createClientStore({ schedule: () => () => undefined });
+      const adapter = createRuntimeAdapter(client);
+      const projection = emptyProjection();
+      const detail = {
+        tool: "command",
+        arguments: "command: /bin/sh -c ls",
+        scope: "this exact command",
+      };
+      adapter.ingest({
+        profile: { label: "P" },
+        projection,
+        transcript: [],
+        approvalDetails: { "ap-1": detail },
+        waitingElsewhere: ["ap-1"],
+      });
+      client.flush();
+      expect(client.get().entities.approvals["ap-1"]).toMatchObject({ status: "pending", detail });
+      adapter.ingest({ profile: { label: "P" }, projection, transcript: [] });
+      client.flush();
+      expect(client.get().entities.approvals["ap-1"]?.status).toBe("denied");
+    });
   });
 });

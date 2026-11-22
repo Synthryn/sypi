@@ -85,6 +85,7 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           kind={kind}
           call={parsed}
           output={call.output}
+          exitCode={call.exitCode}
         />
       )}
     </div>

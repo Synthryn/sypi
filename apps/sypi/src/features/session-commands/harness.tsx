@@ -50,6 +50,7 @@ export class FakeControl implements RuntimeControl {
   private listeners = new Set<() => void>();
   send = (): Promise<ControlResult> => Promise.resolve({ ok: true });
   stop = (): Promise<ControlResult> => Promise.resolve({ ok: true });
+  shell = (): Promise<ControlResult> => Promise.resolve({ ok: true });
   approve = (_id: string, _choice: ApprovalChoice): Promise<ControlResult> =>
     Promise.resolve({ ok: true });
   context = (): Promise<ContextView | undefined> => Promise.resolve(this.readback);

@@ -32,6 +32,13 @@ export type RuntimeTranscriptEntry = (
     }
 ) & {
   readonly canonicalMessage?: true;
+  /** The tool's name, when the runtime could read the call back. */
+  readonly tool?: string;
+  /** The tool call's arguments as a JSON object string. */
+  readonly input?: string;
+  /** A command's exit code. */
+  readonly exitCode?: number;
+  readonly durationMs?: number;
   readonly original?: {
     readonly submissionId: string;
     readonly effectId: string;

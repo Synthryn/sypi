@@ -1,0 +1,95 @@
+import type { SypiConfig } from "../../config/schema.ts";
+import type { FileRef, RuntimeControl } from "../../runtime/control.ts";
+import type { Store } from "../../state/store.ts";
+import type { ComposerSources } from "./sources.ts";
+
+/** The runtime refuses more than this many files in one prompt. */
+export const MAX_MENTIONS = 16;
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+/** Trailing sentence punctuation that is not part of an unquoted path. */
+const TRAILING = /[.,;:!?)\]}'"]+$/u;
+
+/** `path`, `path:12` or `path:12-20`; the path itself may contain a colon, so the exact name is tried first. */
+function withRange(token: string, isFile: (path: string) => boolean): FileRef | undefined {
+  if (isFile(token)) return { path: token };
+  const ranged = /^(.+):(\d+)(?:-(\d+))?$/u.exec(token);
+  if (ranged === null) return undefined;
+  const [, path = "", first = "", last] = ranged;
+  const from = Number(first);
+  const to = last === undefined ? undefined : Number(last);
+  if (!isFile(path) || from < 1 || (to !== undefined && to < from)) return undefined;
+  return { path, from, ...(to === undefined ? {} : { to }) };
+}
+
+/**
+ * The files a prompt mentions: words that start with `prefix` and name a file `isFile` knows, with
+ * an optional `:from-to` line range, bare or in quotes (`@"my file.ts":3-9`). Anything else that
+ * starts with the prefix (a person's name, a folder) stays ordinary text. Skills (`$name`) are not
+ * attached here: the runtime selects skills per profile, not per prompt.
+ */
+export function parseMentions(
+  text: string,
+  prefix: string,
+  isFile: (path: string) => boolean,
+): FileRef[] {
+  const pattern = new RegExp(
+    `(?<=^|\\s)${escapeRegExp(prefix)}(?:"([^"]+)"(?::(\\d+)(?:-(\\d+))?)?|(\\S+))`,
+    "gu",
+  );
+  const refs: FileRef[] = [];
+  for (const match of text.matchAll(pattern)) {
+    const [, quoted, quotedFrom, quotedTo, bare] = match;
+    let ref: FileRef | undefined;
+    if (quoted !== undefined) {
+      const range =
+        quotedFrom === undefined
+          ? ""
+          : `:${quotedFrom}${quotedTo === undefined ? "" : `-${quotedTo}`}`;
+      ref = withRange(`${quoted}${range}`, isFile);
+    } else if (bare !== undefined) {
+      ref = withRange(bare, isFile) ?? withRange(bare.replace(TRAILING, ""), isFile);
+    }
+    if (ref === undefined) continue;
+    const found: FileRef = ref;
+    const same = (other: FileRef): boolean =>
+      other.path === found.path && other.from === found.from && other.to === found.to;
+    if (!refs.some(same)) refs.push(found);
+  }
+  return refs.slice(0, MAX_MENTIONS);
+}
+
+/**
+ * The control with prompts' file mentions turned into attachments: the files the workspace lists
+ * and the prompt names go to the runtime as references, so it reads them, not the client.
+ */
+export function withMentions(
+  control: RuntimeControl,
+  deps: {
+    readonly config: Store<SypiConfig>;
+    readonly workspace: string;
+    readonly sources: Pick<ComposerSources, "paths">;
+  },
+): RuntimeControl {
+  return {
+    async send(text, attachments) {
+      if (attachments !== undefined) return control.send(text, attachments);
+      const { fileEnabled, filePrefix } = deps.config.get().composer;
+      let refs: FileRef[] = [];
+      if (fileEnabled) {
+        try {
+          const paths = await deps.sources.paths(deps.workspace, new AbortController().signal);
+          const files = new Set(paths.filter((path) => !path.endsWith("/")));
+          refs = parseMentions(text, filePrefix, (path) => files.has(path));
+        } catch {
+          // No listing, no attachments: the mentions go as the text the user typed.
+        }
+      }
+      return control.send(text, refs);
+    },
+    shell: (command, addToContext) => control.shell(command, addToContext),
+    stop: () => control.stop(),
+    approve: (approvalId, choice) => control.approve(approvalId, choice),
+  };
+}

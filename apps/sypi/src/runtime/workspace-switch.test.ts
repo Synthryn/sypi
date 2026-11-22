@@ -16,6 +16,7 @@ function fakeSession(workspace: string, sessionId: string) {
     },
     stop: () => Promise.resolve({ ok: true }),
     approve: () => Promise.resolve({ ok: true }),
+    shell: () => Promise.resolve({ ok: true }),
     onContextChanged: (listener) => {
       listeners.add(listener);
       return () => void listeners.delete(listener);

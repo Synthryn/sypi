@@ -5,11 +5,12 @@ import type { ComposerMemory } from "./model.ts";
 import { localSources, type ComposerSources } from "./sources.ts";
 
 export { COMPOSER_SEND, RUN_STOP };
+export { parseMentions, withMentions } from "./mentions.ts";
 export type { ComposerSources };
 
 /**
  * The prompt box: draws the `composer` slot and owns the send and stop action ids. `sources`
- * feed the `@`, `$` and `!` prefixes; the default reads the workspace on disk.
+ * feed the `@`, `$` and `!` prefixes; the default reads the workspace on disk and has no way to run commands.
  */
 export const createComposerFeature = (sources: ComposerSources): Feature => ({
   id: "composer",

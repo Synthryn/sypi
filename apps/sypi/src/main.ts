@@ -21,6 +21,8 @@ import { fixtureSession } from "./runtime/fixture.ts";
 import { FEATURES, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
+import { createComposerFeature, withMentions } from "./features/composer/index.ts";
+import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
 import { sessionCommandsFeature } from "./features/session-commands/index.ts";
 import { createAppStore } from "./state/app-state.ts";
@@ -167,8 +169,15 @@ async function main(): Promise<void> {
     const configStore = createStore(config);
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
-    const runControl = runControlFeature({ client, control: session.control, config: configStore });
-    const approvals = approvalsFeature({ client, control: session.control });
+    // File mentions in a prompt become attachments the runtime reads; `!` lines run in the runtime.
+    const sources = localSources();
+    const control = withMentions(session.control, { config: configStore, workspace, sources });
+    const composer = createComposerFeature({
+      ...sources,
+      shell: (command, options) => control.shell(command, options.addToContext),
+    });
+    const runControl = runControlFeature({ client, control, config: configStore });
+    const approvals = approvalsFeature({ client, control });
     const subscription = subscriptionFeature({ source: session.subscription });
     // The runtime masks and resumes by the user's settings, so it hears about them now and on change.
     let sentPolicy = "";
@@ -189,7 +198,7 @@ async function main(): Promise<void> {
     };
     pushPolicy();
     const stopPolicy = configStore.subscribe(pushPolicy);
-    const sessionCommands = sessionCommandsFeature({ client, control: session.control });
+    const sessionCommands = sessionCommandsFeature({ client, control });
     const actions = createActionRegistry(() => {
       const phase = runControl.run.view().phase;
       return {
@@ -207,7 +216,7 @@ async function main(): Promise<void> {
     });
     const slots = createSlotRegistry();
     const uninstall = installFeatures({ slots, client, app: store, config: configStore, actions }, [
-      ...FEATURES,
+      ...FEATURES.map((feature) => (feature.id === "composer" ? composer : feature)),
       runControl.feature,
       approvals.feature,
       subscription.feature,

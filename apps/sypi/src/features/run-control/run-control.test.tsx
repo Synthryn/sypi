@@ -34,6 +34,9 @@ class FakeControl implements RuntimeControl {
     this.stops += 1;
     return Promise.resolve(this.stopResult);
   }
+  shell(): Promise<ControlResult> {
+    return Promise.resolve({ ok: false, reason: "not under test" });
+  }
   approve(): Promise<ControlResult> {
     return Promise.resolve({ ok: false, reason: "not under test" });
   }

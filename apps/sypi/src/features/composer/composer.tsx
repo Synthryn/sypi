@@ -23,8 +23,9 @@ import {
   slashCandidates,
   type Candidate,
   type ProviderKind,
+  type ShellLine,
 } from "./providers.ts";
-import { shellTranscript, skillRoots } from "./shell.ts";
+import { skillRoots } from "./shell.ts";
 import type { ComposerSources } from "./sources.ts";
 
 /** Action ids the composer calls; the runtime adapter registers the real handlers under them. */
@@ -138,28 +139,10 @@ export function Composer({ context, memory, sources }: ComposerProps): ReactElem
     setDraft(next);
   };
 
-  /** Shows a user shell command and its output in the transcript, as an assistant entry. */
-  const runShell = async (command: string): Promise<ActionResult> => {
+  /** Starts the user's shell command; the runtime streams its output into the transcript. */
+  const runShell = async (line: ShellLine): Promise<ActionResult> => {
     if (sessionId === "") return { ok: false, reason: "open a session to run a shell command" };
-    const result = await sources.shell(command, workspace);
-    if (!result.ok) return result;
-    client.flush();
-    const seq = client.get().entities.sessions[sessionId]?.cursor ?? 0;
-    const id = crypto.randomUUID();
-    client.push(
-      { type: "message.started", sessionId, seq: seq + 1, messageId: id, role: "assistant" },
-      {
-        type: "block.delta",
-        sessionId,
-        seq: seq + 2,
-        messageId: id,
-        blockId: `${id}-text`,
-        text: shellTranscript(config.shellPrefix + command, result, config.shellExitLabel),
-      },
-    );
-    // Applied now: the runtime adapter continues from the session cursor.
-    client.flush();
-    return { ok: true };
+    return sources.shell(line.command, { addToContext: line.addToContext });
   };
 
   const submit = async (): Promise<void> => {

@@ -54,7 +54,7 @@ describe("composer prefix completion", () => {
     }
   });
 
-  it("!ls runs through the control and its output joins the transcript", async () => {
+  it("!ls starts the command in the runtime and leaves the output to it", async () => {
     const fake = fakeSources(async () => listed);
     const mounted = await mount({}, { sources: fake.sources });
     try {
@@ -63,10 +63,9 @@ describe("composer prefix completion", () => {
       mounted.client.switchSession("s1");
       await mounted.view.user.keyboard("!ls -a{Enter}");
       await mounted.settle();
-      expect(fake.commands).toEqual(["ls -a"]);
+      expect(fake.commands).toEqual([{ command: "ls -a", addToContext: true }]);
       expect(mounted.sent).toEqual([]);
-      expect(textOf(mounted.client)).toContain("!ls -a");
-      expect(textOf(mounted.client)).toContain("b.txt");
+      expect(textOf(mounted.client)).toBe("");
       expect(mounted.view.frame()).not.toContain("!ls -a");
     } finally {
       await mounted.view.unmount();
@@ -90,19 +89,24 @@ describe("composer prefix completion", () => {
     }
   });
 
-  it("a failed command shows the configured failure label", async () => {
-    const fake = fakeSources(async () => ({ ok: true, output: "boom", exitCode: 2 }));
+  it("the share setting and a doubled prefix decide whether the output goes to the model", async () => {
+    const fake = fakeSources(async () => listed);
     const mounted = await mount(
-      { composer: { shellExitLabel: "failed ({code})" } },
+      { composer: { shellAddToContext: false } },
       { sources: fake.sources },
     );
     try {
       mounted.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "S" });
       mounted.client.flush();
       mounted.client.switchSession("s1");
-      await mounted.view.user.keyboard("!false{Enter}");
+      await mounted.view.user.keyboard("!ls{Enter}");
       await mounted.settle();
-      expect(textOf(mounted.client)).toContain("failed (2)");
+      await mounted.view.user.keyboard("!!pwd{Enter}");
+      await mounted.settle();
+      expect(fake.commands).toEqual([
+        { command: "ls", addToContext: false },
+        { command: "pwd", addToContext: true },
+      ]);
     } finally {
       await mounted.view.unmount();
     }

@@ -142,8 +142,8 @@ export interface SypiConfig {
     readonly skillRoots: string;
     readonly shellPrefix: string;
     readonly shellEnabled: boolean;
-    /** Text after failed shell output; `{code}` stands for the exit code. */
-    readonly shellExitLabel: string;
+    /** Whether a shell command's output goes to the model with the next prompt. */
+    readonly shellAddToContext: boolean;
     readonly sendLabel: string;
     readonly stopLabel: string;
   };
@@ -244,7 +244,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       skillRoots: get(composer.composerSkillRoots),
       shellPrefix: get(composer.composerShellPrefix),
       shellEnabled: get(composer.composerShellEnabled),
-      shellExitLabel: get(composer.composerShellExitLabel),
+      shellAddToContext: get(composer.composerShellAddToContext),
       sendLabel: get(composer.composerSendLabel),
       stopLabel: get(composer.composerStopLabel),
     },

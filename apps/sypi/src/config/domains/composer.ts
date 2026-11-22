@@ -214,9 +214,10 @@ export const composerShellEnabled = boolSetting({
   ui: ui("Shell", "Shell commands"),
 });
 
-export const composerShellExitLabel = textSetting({
-  id: "composer.shellExitLabel",
-  default: "exit {code}",
-  description: "Text after the output of a shell command that failed; {code} is its exit code.",
-  ui: ui("Shell", "Failure label"),
+export const composerShellAddToContext = boolSetting({
+  id: "composer.shellAddToContext",
+  default: true,
+  description:
+    "Share the output of a shell command with the model on the next prompt; a doubled shell prefix does the opposite for that one command.",
+  ui: ui("Shell", "Share output with the model"),
 });

@@ -2,13 +2,10 @@ import { execFile } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { ControlResult } from "../../runtime/control.ts";
 import { listSkills, type SkillInfo } from "../../runtime/skills.ts";
 
 export type { SkillInfo };
-
-export type ShellResult =
-  | { readonly ok: true; readonly output: string; readonly exitCode: number }
-  | { readonly ok: false; readonly reason: string };
 
 /** Where the prefix providers get their data; tests and the runtime swap these. */
 export interface ComposerSources {
@@ -19,8 +16,11 @@ export interface ComposerSources {
     roots: readonly string[],
     signal: AbortSignal,
   ): Promise<readonly SkillInfo[]>;
-  /** Run `command` as the user's own shell command in `workspace`. */
-  shell(command: string, workspace: string): Promise<ShellResult>;
+  /**
+   * Start `command` as the user's own shell command; its output streams into the transcript from
+   * the runtime, so this resolves once the command started or was refused.
+   */
+  shell(command: string, options: { readonly addToContext: boolean }): Promise<ControlResult>;
 }
 
 const MAX_PATHS = 50_000;
@@ -93,11 +93,8 @@ export function localSources(): ComposerSources {
       return Promise.race([cached.paths, aborted]);
     },
     skills: (workspace, roots, signal) => listSkills(workspace, roots, signal),
-    // The runtime has no user shell path yet: its command execution only serves admitted model work.
-    shell: () =>
-      Promise.resolve({
-        ok: false,
-        reason: "the runtime does not run user shell commands yet",
-      }),
+    // Running a command is the runtime's job (its grants and approvals decide): a connected
+    // session supplies this; alone, the composer has nothing to run it with.
+    shell: () => Promise.resolve({ ok: false, reason: "no runtime is connected to run commands" }),
   };
 }

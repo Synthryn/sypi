@@ -50,11 +50,24 @@ export function findTrigger(draft: string, config: ComposerConfig): Trigger | un
   return undefined;
 }
 
-/** The command after the shell prefix when the whole prompt is a shell line. */
-export function shellCommand(text: string, config: ComposerConfig): string | undefined {
+/** A prompt that is a shell line: the command and whether its output goes to the model. */
+export interface ShellLine {
+  readonly command: string;
+  readonly addToContext: boolean;
+}
+
+/**
+ * The command after the shell prefix when the whole prompt is a shell line. A doubled prefix
+ * flips `shellAddToContext` for that one command.
+ */
+export function shellCommand(text: string, config: ComposerConfig): ShellLine | undefined {
   if (!config.shellEnabled || !text.startsWith(config.shellPrefix)) return undefined;
-  const command = text.slice(config.shellPrefix.length).trim();
-  return command === "" ? undefined : command;
+  const rest = text.slice(config.shellPrefix.length);
+  const doubled = rest.startsWith(config.shellPrefix);
+  const command = (doubled ? rest.slice(config.shellPrefix.length) : rest).trim();
+  return command === ""
+    ? undefined
+    : { command, addToContext: config.shellAddToContext !== doubled };
 }
 
 export function slashCandidates(

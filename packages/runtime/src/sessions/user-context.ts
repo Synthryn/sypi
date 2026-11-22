@@ -1,0 +1,44 @@
+/**
+ * Context a user attaches to a prompt (file mentions, earlier `!` shell output) rides in the
+ * submitted text after a marker, so the model sees it and the journal keeps it. The transcript
+ * shows only what the user typed: `displayText` cuts at the marker.
+ */
+const OPEN = "\n\n<attached-context>\n";
+const CLOSE = "\n</attached-context>";
+
+/** Keeps attached bytes from closing the block they sit in. */
+const escape = (text: string): string => text.replaceAll("</", "<\\/");
+
+const quote = (value: string): string => value.replaceAll('"', "&quot;");
+
+export function fileBlock(input: {
+  readonly path: string;
+  readonly from?: number;
+  readonly to?: number;
+  readonly truncated: boolean;
+  readonly content: string;
+}): string {
+  const lines = input.from === undefined ? "" : ` lines="${input.from}-${input.to ?? input.from}"`;
+  const cut = input.truncated ? ' truncated="true"' : "";
+  return `<attachment path="${quote(input.path)}"${lines}${cut}>\n${escape(input.content)}\n</attachment>`;
+}
+
+export function shellBlock(input: {
+  readonly command: string;
+  readonly exitCode: number | null;
+  readonly output: string;
+}): string {
+  const exit = input.exitCode === null ? "" : ` exit="${input.exitCode}"`;
+  return `<user-shell command="${quote(input.command)}"${exit}>\n${escape(input.output)}\n</user-shell>`;
+}
+
+/** `text` followed by the attached blocks; `text` itself when there are none. */
+export function withContext(text: string, blocks: readonly string[]): string {
+  return blocks.length === 0 ? text : `${text}${OPEN}${blocks.join("\n")}${CLOSE}`;
+}
+
+/** What the user typed: everything before the attached-context block. */
+export function displayText(stored: string): string {
+  const at = stored.indexOf(OPEN);
+  return at < 0 ? stored : stored.slice(0, at);
+}

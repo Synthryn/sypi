@@ -101,6 +101,7 @@ describe("a runtime without these abilities", () => {
         send: t.control.send,
         stop: t.control.stop,
         approve: t.control.approve,
+        shell: t.control.shell,
       };
       const other = createActionRegistry();
       sessionCommandsFeature({ client: t.client, control: bare }).install({

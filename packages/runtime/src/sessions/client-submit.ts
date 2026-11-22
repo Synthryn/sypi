@@ -7,6 +7,8 @@ import {
   type RpcParams,
 } from "../../../protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
+import { parseAttachmentRefs, type AttachmentRef, type AttachmentResult } from "./attachments.ts";
+import { withContext } from "./user-context.ts";
 import type {
   CapturedSubmissionConfiguration,
   RuntimeFileExecutionOwner,
@@ -33,9 +35,21 @@ export interface ClientSubmitResult {
 
 interface ValidSubmission {
   readonly sequenceId: string;
-  readonly payload: { readonly text: string; readonly admission?: "read-only" };
+  readonly payload: {
+    readonly text: string;
+    readonly admission?: "read-only";
+    readonly attachments?: readonly AttachmentRef[];
+  };
   readonly selectionRevision: string;
 }
+
+/** The context blocks to attach to a prompt; `markSent` runs once the prompt was admitted. */
+export type SubmissionContext = AttachmentResult & { readonly markSent?: () => void };
+
+/** Turns the prompt's file references into its context blocks, plus anything else the runtime owes it. */
+export type ResolveSubmissionContext = (
+  attachments: readonly AttachmentRef[],
+) => Promise<SubmissionContext>;
 
 type SubmissionParseResult =
   | { readonly status: "valid"; readonly submission: ValidSubmission }
@@ -45,6 +59,10 @@ function identifier(value: unknown): value is string {
   return (
     typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
   );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function objectWithKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
@@ -114,10 +132,15 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
   const sequenceId = params["sequenceId"];
   const payload = params["payload"];
   const selectionRevision = params["selectionRevision"];
+  const attachments = isRecord(payload)
+    ? parseAttachmentRefs(payload["attachments"] ?? [])
+    : undefined;
   if (
     !identifier(sequenceId) ||
     !identifier(selectionRevision) ||
-    (!objectWithKeys(payload, ["text"]) && !objectWithKeys(payload, ["text", "admission"])) ||
+    !isRecord(payload) ||
+    !Object.keys(payload).every((key) => ["text", "admission", "attachments"].includes(key)) ||
+    attachments === undefined ||
     (Object.hasOwn(payload, "admission") && payload["admission"] !== "read-only") ||
     typeof payload["text"] !== "string" ||
     payload["text"].length === 0 ||
@@ -133,6 +156,7 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
       payload: {
         text: payload["text"],
         ...(payload["admission"] === "read-only" ? { admission: "read-only" as const } : {}),
+        ...(attachments.length === 0 ? {} : { attachments }),
       },
       selectionRevision,
     },
@@ -156,6 +180,7 @@ export function createClientSubmitHandler(input: {
   readonly runtime: RuntimeFileExecutionOwner;
   readonly trusted: TrustedClientSubmitContext;
   readonly captured?: CapturedSubmissionConfiguration;
+  readonly resolveContext?: ResolveSubmissionContext;
 }): (frame: Uint8Array) => Promise<ClientSubmitResult> {
   const trusted = copyContext(input.trusted);
 
@@ -180,13 +205,21 @@ export function createClientSubmitHandler(input: {
       clientId: trusted.clientId,
       submissionId: submission.sequenceId,
     };
+    const attached = submission.payload.attachments ?? [];
+    if (input.resolveContext === undefined && attached.length > 0)
+      return errorResponse(request.id, -32602, "attachments are not accepted for this submission");
+    const context: SubmissionContext = (await input.resolveContext?.(attached)) ?? {
+      ok: true,
+      blocks: [],
+    };
+    if (!context.ok) return errorResponse(request.id, -32602, context.reason);
     let result: RuntimeFileExecutionResult;
     try {
       result = await input.runtime.submit(
         {
           scope,
           profileId: trusted.execution.profileId,
-          message: { text: submission.payload.text },
+          message: { text: withContext(submission.payload.text, context.blocks) },
           selectionRevision: submission.selectionRevision,
           currentSelectionRevision: trusted.selectionRevision,
           selectionReferences: {
@@ -205,6 +238,7 @@ export function createClientSubmitHandler(input: {
     }
 
     if (result.status === "admitted") {
+      context.markSent?.();
       return {
         response: encodeRpcResponse(request.id, {
           result: {

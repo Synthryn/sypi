@@ -4,10 +4,31 @@ export type ControlResult = { readonly ok: true } | { readonly ok: false; readon
 /** `once` allows this one request, `always` grants it from now on, `deny` refuses it. */
 export type ApprovalChoice = "once" | "always" | "deny";
 
+/** A workspace file a prompt mentions: its path and, when only part is meant, 1-based inclusive lines. */
+export interface FileRef {
+  readonly path: string;
+  readonly from?: number;
+  readonly to?: number;
+}
+
 export interface RuntimeControl {
-  /** Submit `text` as a prompt to the active session. Resolves once the runtime admitted or refused it. */
-  send(text: string): Promise<ControlResult>;
-  /** Ask the runtime to stop the active run. Resolves once the request was acknowledged, not when the run ended. */
+  /**
+   * Submit `text` as a prompt to the active session; the runtime reads each of `attachments` inside
+   * the workspace and sends it to the model with the prompt. Resolves once the runtime admitted or
+   * refused it, and refuses the whole prompt when an attachment cannot be read.
+   */
+  send(text: string, attachments?: readonly FileRef[]): Promise<ControlResult>;
+  /**
+   * Run `command` as the user's own shell command in the workspace. The runtime applies the same
+   * grants and approvals as for the agent's commands and streams the output into the transcript;
+   * resolves once the command started or was refused. `addToContext` shares its output with the
+   * model on the next prompt.
+   */
+  shell(command: string, addToContext: boolean): Promise<ControlResult>;
+  /**
+   * Ask the runtime to stop what is running: the user's shell command if there is one, else the
+   * active run. Resolves once the request was acknowledged, not when the work ended.
+   */
   stop(): Promise<ControlResult>;
   /**
    * Answer the approval `approvalId` and no other. Refuses, without answering anything, when the
