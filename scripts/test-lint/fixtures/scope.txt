@@ -5,7 +5,7 @@ test("aliases and awaited production text", async () => {
   eq(value, value);
   truth(true);
   check.equal(value, value);
-  const source = await readFile(new URL("../../apps/tui/src/main.ts", import.meta.url), "utf8");
+  const source = await readFile(new URL("../../apps/sypi/src/main.ts", import.meta.url), "utf8");
   expect(source.match(/start/)).toBeTruthy();
   check.ok(xs.every(valid));
 });

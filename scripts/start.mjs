@@ -1,14 +1,11 @@
 #!/usr/bin/env node
-// `pnpm run start [-- <tui options>]`: launches the built TUI with a private per-user state
-// directory and the directory pnpm was invoked from as the workspace. Explicit options win.
-// `pnpm run start:next [-- <options>]` (`--next`) launches the new client, which applies the
-// same defaults itself.
+// `pnpm run start [-- <options>]`: launches the built client, which defaults to a private
+// per-user state directory and the directory pnpm was invoked from as the workspace.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { startArguments } from "./start-defaults.mjs";
 import {
   applyMigration,
   describePlan,
@@ -18,13 +15,11 @@ import {
 } from "./sypi-home.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const next = process.argv[2] === "--next";
-const entry = next
-  ? join(root, "apps", "sypi", "dist", "apps", "sypi", "src", "main.js")
-  : join(root, "dist", "apps", "tui", "src", "bin.js");
+const entry = join(root, "dist", "apps", "sypi", "src", "main.js");
 
 // `--migrate-state` copies the legacy XDG state directory into the SyPi home (`--dry-run` only
-// previews). Without it, a first run that finds legacy state shows the preview and asks.
+// previews). Without it, a first run that finds legacy state shows the preview and asks; a run
+// with its own state directory or a scripted `--fixture` never touches state, so it never asks.
 const own = new Set(["--migrate-state", "--dry-run"]);
 const forwarded = process.argv.slice(2).filter((arg) => !own.has(arg));
 const explicit = process.argv.includes("--migrate-state");
@@ -47,7 +42,7 @@ try {
   if (explicit) {
     await migrate();
     if (dryRun || forwarded.length === 0) process.exit(0);
-  } else if (!forwarded.includes("--state-directory") && !forwarded.includes("--socket-path")) {
+  } else if (!forwarded.includes("--state-directory") && !forwarded.includes("--fixture")) {
     const plan = planMigrationQuietly();
     if (plan) {
       console.log(describePlan(plan));
@@ -81,22 +76,9 @@ if (!existsSync(entry)) {
   process.exit(1);
 }
 
-let launch;
-try {
-  // pnpm 12 forwards the `--` of `pnpm run start -- <options>` literally.
-  const options = forwarded.filter((arg) => arg !== "--next");
-  if (options[0] === "--") options.shift();
-  launch = next
-    ? options
-    : startArguments(options, {
-        env: process.env,
-        home: homedir(),
-        cwd: process.cwd(),
-      });
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exit(1);
-}
+// pnpm 12 forwards the `--` of `pnpm run start -- <options>` literally.
+const launch = [...forwarded];
+if (launch[0] === "--") launch.shift();
 
 // Run in this process (no wrapper child): the entry starts itself when argv[1] names it.
 process.argv = [process.execPath, entry, ...launch];

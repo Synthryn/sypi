@@ -87,8 +87,6 @@ closure: public SDK/protocol JS/JSON, required compiler declarations, generated
 optional-package modules, manifests and consumed archives. It excludes unrelated
 installed application dependencies and native addons. Keep this closure within the
 runner's 5000-input bound; native artifacts remain on the named direct runner route.
-Each emitted native shard must report exactly one passing case with no failures,
-cancellations, skips or todos; a zero-exit unmatched name pattern is not a pass.
 
 Runtime child-process tests import checkout `.ts` sources using
 `new URL(relativePath, import.meta.url)` and Node's `--experimental-strip-types`,
@@ -207,10 +205,11 @@ preparation is a failed prerequisite, not a skip or consolidation regression.
 
 Pull requests and `sypi/reworkv2` pushes run the same bounded Linux checks on
 Forgejo only; the GitHub source mirror has no active workflow. Manual dispatch
-runs private-package and Linux native qualification after the green gate.
+runs private-package qualification after the green gate.
 
 Forgejo needs a private read-only SyTUI bundle configured in repository
-settings. Set the `SYTUI_BUNDLE_URL` repository variable to the versioned
+settings. The bundle is the single-package SyTUI build named by `PINS` in
+`scripts/setup.mjs` (one `sytui` archive). Set the `SYTUI_BUNDLE_URL` repository variable to the versioned
 Forgejo generic-package URL
 (https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/<version>/)
 or the exact GitHub release API URL
@@ -221,32 +220,12 @@ checked and fetched without forwarding the API token.
 
 ## Native and platform evidence
 
-`apps/tui/src/**/*.native-test.ts` uses Node's built-in `node:test`, not the
-Vitest runner. Emit only the selected TypeScript/TSX as ESM outside this
-checkout against a prepared public SyTUI SDK, then run one emitted case with
-Node's built-in `node --test --test-concurrency=1 --test-name-pattern` route
-selecting one exact test name. Do not use Vitest's `--import node` path. See
-[`tests/consumer/README.md`](tests/consumer/README.md) for the public consumer
-fixture's exact route and artifact limits.
-
-### Local native sweep
-
-`pnpm run test:native` (`scripts/native-sweep.mjs`) emits every `*.native-test.*`
-file (apps, packages, `bench`, `plugins/notifications`, `tests/consumer`; not the `bench/performance` harness, which needs
-`SYPI_PERF_*` input and runs only as `bench/README.md` describes) the way CI's native lane does and runs them in parallel on a Mac: one
-`node --test` process per file (or per shard), each with its own `HOME` and a
-short `TMPDIR` (`/tmp/s<worker>`, so private runtime sockets stay under macOS's
-103-byte limit). Workers default to two fewer than the performance cores
-(`--jobs N`); `--timeout SECONDS` (default 600) bounds each process; positional arguments filter by source
-path. Run `pnpm install --frozen-lockfile` and `pnpm run build` first; official plugin archives for the
-package-install tests are built on demand. Files whose recorded case timings
-(`scripts/native-sweep-history.json`, refreshed in `.cache/`) exceed
-`--shard-over` seconds are split into exact-case shards plus one catch-all
-shard. A unit that fails is rerun once on two workers (`--retries`,
-`--retry-jobs`); passing only on retry is reported as flaky and still fails the run unless
-`--allow-flaky` is given. Logs
-land in `.cache/native-sweep/`. Only one sweep runs per machine at a time. The
-sweep is local evidence; CI keeps its single-case shards.
+`*.native-test.mjs` files (for example `tests/consumer/stopped-context.native-test.mjs`)
+use Node's built-in `node:test`, not the Vitest runner. Run one with
+`node --test --test-concurrency=1 --test-name-pattern <exact name> <file>` after
+`pnpm run build`; do not use Vitest's `--import node` path. The client's own tests
+(`apps/sypi`, mounted with SyTUI's public testing API) run with
+`pnpm --filter sypi-next run test`.
 
 `pnpm run test:unit` (`scripts/test-unit.mjs`) runs every Vitest file once on the
 local machine. It sets `TMPDIR` to the canonical `/tmp` (macOS `/private/tmp`):

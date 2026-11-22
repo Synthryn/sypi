@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { registerHooks } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -837,7 +837,9 @@ void test(CASE_NAME, { timeout: 20_000 }, async () => {
 });
 
 void test("interactive client import does not load headless startup or history migration", () => {
-  execFileSync(
+  // The client starts itself on import, so a refused command line is the smallest complete load of
+  // its static import graph: it must end in the usage error, not in a forbidden module.
+  const refused = spawnSync(
     process.execPath,
     [
       "--input-type=module",
@@ -859,13 +861,14 @@ void test("interactive client import does not load headless startup or history m
       },
     });
     const entry = process.argv[1];
-    process.argv.splice(1);
-    const client = await import(pathToFileURL(entry).href);
-    if (typeof client.runPrivateNativeApplication !== "function")
-      throw new Error("interactive client entry is unavailable");
+    process.argv.splice(1, 1, entry, "--refused-option");
+    await import(pathToFileURL(entry).href);
   `,
-      join(DIST, "apps/tui/src/main.js"),
+      join(DIST, "apps/sypi/src/main.js"),
     ],
-    { cwd: ROOT, timeout: 15_000, stdio: "pipe" },
+    { cwd: ROOT, timeout: 15_000, encoding: "utf8" },
   );
+  assert.equal(refused.status, 1, refused.stderr);
+  assert.match(refused.stderr, /usage: sypi /u);
+  assert.doesNotMatch(refused.stderr, /headless-only module/u);
 });

@@ -49,7 +49,6 @@ try {
   mkdirSync(PACKAGE_DESTINATION, { recursive: true });
   run("tsc", ["-p", "tsconfig.build.json"]);
   run("tsc", ["-p", "tsconfig.sdk.json"]);
-  run("tsc", ["-p", "apps/sypi/tsconfig.build.json"]);
   rewriteWorkerUrl();
   mkdirSync(join(DIST, "catalog"), { recursive: true });
   writeFileSync(

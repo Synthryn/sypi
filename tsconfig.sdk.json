@@ -20,5 +20,5 @@
     "packages/plugin-sdk/src/client.ts"
   ],
   "include": [],
-  "exclude": ["**/*.test.ts", "**/*.native-test.ts", "bench/**", "test/**", "tests/**"]
+  "exclude": ["**/*.test.ts", "bench/**", "test/**", "tests/**"]
 }

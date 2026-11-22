@@ -13,8 +13,16 @@
     "packages/runtime/src/**/*.ts",
     "packages/client/src/**/*.ts",
     "packages/plugin-sdk/src/**/*.ts",
-    "apps/tui/src/**/*.ts",
-    "apps/tui/src/**/*.tsx"
+    "apps/sypi/src/**/*.ts",
+    "apps/sypi/src/**/*.tsx"
   ],
-  "exclude": ["**/*.test.ts", "**/*.native-test.ts", "bench/**", "test/**", "tests/**"]
+  "exclude": [
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.perf.test.ts",
+    "**/*.perf.test.tsx",
+    "bench/**",
+    "test/**",
+    "tests/**"
+  ]
 }

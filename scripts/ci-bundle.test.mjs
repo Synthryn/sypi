@@ -9,19 +9,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { downloadBundle } from "./ci-bundle.mjs";
 
-const packageNames = [
-  "sytui",
-  "sytui-controllers",
-  "sytui-core",
-  "sytui-extension-host",
-  "sytui-extension-sdk",
-  "sytui-host-node",
-  "sytui-jsx",
-  "sytui-react",
-  "sytui-spec",
-  "sytui-testing",
-  "sytui-ui",
-];
+const packageNames = ["sytui"];
 
 function makeBundleFixture() {
   const packages = packageNames.map((name) => ({
@@ -167,7 +155,7 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
   assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /REQUESTED_TIER/u);
   assert.equal(
     findNamed(forgejo, "check", "verify fixed branch tier routing").run,
-    "timeout --signal=TERM 240s node --test --test-concurrency=1 scripts/ci-tier.test.mjs scripts/install-git-hooks.test.mjs scripts/affected-tests.test.mjs scripts/ci-profiles.test.mjs scripts/ci-test-summary.test.mjs scripts/native-sweep.test.mjs scripts/start.test.mjs",
+    "timeout --signal=TERM 240s node --test --test-concurrency=1 scripts/ci-tier.test.mjs scripts/install-git-hooks.test.mjs scripts/affected-tests.test.mjs scripts/ci-profiles.test.mjs scripts/ci-test-summary.test.mjs scripts/start.test.mjs",
   );
   assert.ok(findNamed(forgejo, "check", "prepare the pinned private SDK bundle").run);
   assert.equal(findRun(forgejo, "check", "pnpm run check").run, "pnpm run check");
@@ -179,12 +167,9 @@ void test("Forgejo retains bounded Linux checks and GitHub has no active workflo
     "run notifications installed SDK consumer",
     "run subagent persistence scheduling and managed package boundaries",
     "verify exact selected-test isolation",
-    "qualify pinned Linux native inputs",
     "build private package",
     "prepare the notifications local SDK and archive",
-    "prepare emitted plugin and grants native tests",
-    "run emitted plugin and grants native cases",
-    "qualify packed runtime closure and native presentations",
+    "qualify packed runtime closure and installed client",
   ]) {
     assert.ok(findNamed(forgejo, "package", name).run);
     assert.equal(
@@ -229,9 +214,6 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
       "minipass",
       "minizlib",
       "yallist",
-      "@sytui/controllers",
-      "@sytui/core",
-      "@sytui/spec",
     ]) {
       await file(`node_modules/${name}/index.js`);
       await file(`node_modules/${name}/package.json`, "{}");
@@ -251,7 +233,6 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
       "plugin-contribution-snapshot",
     ])
       await file(`${installed}/dist/packages/protocol/src/${name}.js`);
-    await file(`${installed}/node_modules/@sytui/host-node/dist/native/sytui-napi.node`, "native");
     for (let index = 0; index < 5001; index++)
       await file(`${installed}/node_modules/unrelated/${index}.js`);
     await file("plugins/notifications/dist/main.js");
@@ -356,57 +337,6 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
     }
   } finally {
     await rm(directory, { recursive: true, force: true });
-  }
-});
-
-void test("native shard checker requires one passing case and rejects empty or skipped selection", () => {
-  const workflow = createRequire(import.meta.url)("yaml").parse(
-    readFileSync(new URL("../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
-  );
-  const run = findNamed(workflow, "package", "run emitted plugin and grants native cases").run;
-  assert.match(run, /set -euo pipefail/u);
-  assert.match(run, /--test-reporter=tap/u);
-  const checker = run.match(/\| node -e '([\s\S]*?)'/u)[1];
-  const summary = { tests: 1, pass: 1, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
-  const namedCase = "# Subtest: selected case\nok 1 - selected case\n";
-  for (const [changes, expected] of [
-    [{}, 0],
-    [{ tests: 0, pass: 0 }, 1],
-    [{ tests: 1, pass: 0, skipped: 1 }, 1],
-    [{ tests: 2, pass: 2 }, 1],
-    [{ pass: 0, fail: 1 }, 1],
-    [{ pass: 0, cancelled: 1 }, 1],
-    [{ pass: 0, todo: 1 }, 1],
-  ]) {
-    const output =
-      namedCase +
-      Object.entries({ ...summary, ...changes })
-        .map(([key, value]) => `# ${key} ${value}\n`)
-        .join("");
-    const result = spawnSync(process.execPath, ["-e", checker, "selected case"], {
-      input: output,
-      encoding: "utf8",
-      timeout: 5000,
-    });
-    assert.equal(result.status, expected, result.stderr);
-    assert.equal(result.stdout, output);
-  }
-  const passingSummary = Object.entries(summary)
-    .map(([key, value]) => `# ${key} ${value}\n`)
-    .join("");
-  for (const output of [
-    "",
-    "# tests 1\n# pass 1\n",
-    "# tests 0\n# tests 1\n",
-    "1..0\n# Subtest: fixture.js\nok 1 - fixture.js\n" + passingSummary,
-    namedCase + passingSummary + "# tests 1\n",
-  ]) {
-    const result = spawnSync(process.execPath, ["-e", checker, "selected case"], {
-      input: output,
-      encoding: "utf8",
-      timeout: 5000,
-    });
-    assert.equal(result.status, 1);
   }
 });
 

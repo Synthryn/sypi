@@ -22,19 +22,10 @@ import { parseAllDocuments } from "yaml";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const RUNTIME_PACKAGES = [
-  "@sytui/controllers",
-  "@sytui/core",
-  "@sytui/extension-host",
-  "@sytui/extension-sdk",
-  "@sytui/host-node",
-  "@sytui/jsx",
-  "@sytui/react",
-  "@sytui/spec",
-  "@sytui/ui",
   "eventsource-parser",
   "react",
   "react-reconciler",
-  "scheduler",
+  "smol-toml",
   "sytui",
   "tar",
   "yaml",
@@ -149,16 +140,6 @@ function terminalText(output) {
   return output.replace(TERMINAL_CONTROL, "").replaceAll("\r", "\n");
 }
 
-function processIsAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if (error.code === "ESRCH") return false;
-    throw error;
-  }
-}
-
 function packedControlObject(value) {
   assert.ok(value && typeof value === "object" && !Array.isArray(value));
   return value;
@@ -268,7 +249,7 @@ void test(
   },
 );
 
-void test("private pack imports the client and admits a profile from its runtime closure", async () => {
+void test("private pack admits a profile from its runtime closure", async () => {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
   assert.ok(archive, "SYPI_PACKED_PACKAGE must name the prepared npm pack archive");
   const packedArchive = resolve(ROOT, archive);
@@ -282,7 +263,7 @@ void test("private pack imports the client and admits a profile from its runtime
       stdio: "pipe",
       timeout: 10_000,
     });
-    assert.ok(existsSync(join(packageRoot, "dist/apps/tui/src/app/client-app.js")));
+    assert.ok(existsSync(join(packageRoot, "dist/apps/sypi/src/main.js")));
     assert.ok(existsSync(join(packageRoot, "dist/packages/client/src/session.js")));
 
     const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
@@ -293,12 +274,11 @@ void test("private pack imports the client and admits a profile from its runtime
     for (const name of RUNTIME_PACKAGES) {
       const dependency = join(packageRoot, "node_modules", ...name.split("/"));
       assert.ok(existsSync(join(dependency, "package.json")), `missing bundled dependency ${name}`);
-      if (name.startsWith("@sytui/")) {
+      if (name === "sytui") {
         assert.ok(existsSync(join(dependency, "LICENSE")), `missing ${name} license`);
         assert.ok(existsSync(join(dependency, "THIRD-PARTY-NOTICES")), `missing ${name} notices`);
       }
     }
-    assert.equal(existsSync(join(packageRoot, "node_modules/@sytui/testing")), false);
     assert.equal(existsSync(join(packageRoot, "node_modules/typescript")), false);
     assert.equal(existsSync(join(packageRoot, "node_modules/@sypi/code-intelligence")), false);
     assert.equal(existsSync(join(packageRoot, "plugins/code-intelligence")), false);
@@ -325,7 +305,7 @@ void test("private pack imports the client and admits a profile from its runtime
           import { register } from "node:module";
           register("data:text/javascript," + encodeURIComponent(\`
             export async function load(url, context, nextLoad) {
-              if (["@sytui/react", "react", "react-reconciler"].some(
+              if (["sytui", "react", "react-reconciler"].some(
                 (name) => new URL(url).pathname.includes("/node_modules/" + name + "/"),
               ))
                 throw new Error("React entered a headless closure: " + url);
@@ -348,11 +328,6 @@ void test("private pack imports the client and admits a profile from its runtime
     );
     assert.equal(headlessProbe.error, undefined);
     assert.equal(headlessProbe.status, 0, headlessProbe.stderr);
-    const client = await import(
-      pathToFileURL(join(packageRoot, "dist/apps/tui/src/app/client-app.js")).href
-    );
-    assert.equal(typeof client.createClientWorkspace, "function");
-
     const { ProfileDraftCatalog } = await import(
       pathToFileURL(join(packageRoot, "dist/packages/runtime/src/profiles/drafts.js")).href
     );
@@ -857,7 +832,7 @@ void test("private package discovers declared skill metadata with its runtime YA
   }
 });
 
-async function qualifyInstalledPresentation(t, presentation) {
+void test("private package installs its commands and launches the client", async () => {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
   assert.ok(archive, "SYPI_PACKED_PACKAGE must name the prepared npm pack archive");
   const packedArchive = resolve(ROOT, archive);
@@ -897,72 +872,15 @@ async function qualifyInstalledPresentation(t, presentation) {
   const preservedWorkspaceFile = join(workspaceDirectory, "keep.txt");
   const binDirectory = join(prefix, "node_modules", ".bin");
   const packageRoot = join(prefix, "node_modules", "sypi");
-  const packageManifestPath = join(packageRoot, "package.json");
-  const basePath = process.env["PATH"] ?? "";
   const installEnvironment = {
-    PATH: [dirname(process.execPath), binDirectory, basePath].filter(Boolean).join(delimiter),
+    PATH: [dirname(process.execPath), binDirectory, process.env["PATH"] ?? ""]
+      .filter(Boolean)
+      .join(delimiter),
     HOME: scratch,
+    SYPI_HOME: join(scratch, "sypi-home"),
     TMPDIR: scratch,
     NODE_OPTIONS: "--max-old-space-size=512",
   };
-
-  let runtimeProcess;
-  let runtimeExit;
-  let application;
-  let runtimeExitPromise;
-  let lineReader;
-  let runtimeError;
-  let stderr = "";
-  let forcedTermination = false;
-  let cleanupIncomplete = false;
-  const stdoutLines = [];
-  const outputWaiters = new Set();
-
-  function waitForLine(predicate, label, timeoutMs) {
-    const existing = stdoutLines.find(predicate);
-    if (existing !== undefined) return Promise.resolve(existing);
-    if (runtimeError) return Promise.reject(runtimeError);
-    if (runtimeExit) return Promise.reject(new Error(`runtime exited before ${label}: ${stderr}`));
-
-    return new Promise((resolveLine, rejectLine) => {
-      const waiter = {
-        predicate,
-        resolve(line) {
-          clearTimeout(timer);
-          outputWaiters.delete(waiter);
-          resolveLine(line);
-        },
-        reject(error) {
-          clearTimeout(timer);
-          outputWaiters.delete(waiter);
-          rejectLine(error);
-        },
-      };
-      const timer = setTimeout(
-        () => waiter.reject(new Error(`runtime did not print ${label}: ${stderr}`)),
-        timeoutMs,
-      );
-      outputWaiters.add(waiter);
-    });
-  }
-
-  async function waitForRuntimeExit(timeoutMs) {
-    if (runtimeExit) return Promise.resolve(runtimeExit);
-    let timer;
-    try {
-      return await Promise.race([
-        runtimeExitPromise,
-        new Promise((_, rejectExit) => {
-          timer = setTimeout(
-            () => rejectExit(new Error(`runtime did not exit before the deadline: ${stderr}`)),
-            timeoutMs,
-          );
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
 
   try {
     mkdirSync(prefix, { mode: 0o700 });
@@ -986,11 +904,11 @@ async function qualifyInstalledPresentation(t, presentation) {
       { cwd: scratch, env: installEnvironment, stdio: "pipe", timeout: 40_000 },
     );
 
-    const packageManifest = JSON.parse(readFileSync(packageManifestPath, "utf8"));
+    const packageManifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
     assert.equal(packageManifest.name, "sypi");
     assert.equal(packageManifest.private, true);
     assert.deepEqual(packageManifest.bin, {
-      sypi: "./dist/apps/tui/src/bin.js",
+      sypi: "./dist/apps/sypi/src/main.js",
       "sypi-runtime": "./dist/packages/runtime/src/main.js",
     });
     assert.equal(lstatSync(packageRoot).isSymbolicLink(), false);
@@ -999,18 +917,17 @@ async function qualifyInstalledPresentation(t, presentation) {
       [...RUNTIME_PACKAGES].toSorted((left, right) => left.localeCompare(right)),
     );
     for (const name of RUNTIME_PACKAGES) {
-      const dependency = join(packageRoot, "node_modules", ...name.split("/"));
-      assert.ok(existsSync(join(dependency, "package.json")), `missing bundled dependency ${name}`);
-      if (name.startsWith("@sytui/")) {
-        assert.ok(existsSync(join(dependency, "LICENSE")), `missing ${name} license`);
-        assert.ok(existsSync(join(dependency, "THIRD-PARTY-NOTICES")), `missing ${name} notices`);
-      }
+      assert.ok(
+        existsSync(join(packageRoot, "node_modules", name, "package.json")),
+        `missing bundled dependency ${name}`,
+      );
     }
-    assert.equal(existsSync(join(packageRoot, "node_modules/@sytui/testing")), false);
+    assert.ok(existsSync(join(packageRoot, "node_modules/sytui/LICENSE")));
+    assert.ok(existsSync(join(packageRoot, "node_modules/sytui/THIRD-PARTY-NOTICES")));
     assert.equal(existsSync(join(packageRoot, "node_modules/typescript")), false);
 
     const commandPaths = {
-      sypi: join(packageRoot, "dist/apps/tui/src/bin.js"),
+      sypi: join(packageRoot, "dist/apps/sypi/src/main.js"),
       "sypi-runtime": join(packageRoot, "dist/packages/runtime/src/main.js"),
     };
     for (const [name, targetPath] of Object.entries(commandPaths)) {
@@ -1020,773 +937,55 @@ async function qualifyInstalledPresentation(t, presentation) {
       assert.notEqual(statSync(targetPath).mode & 0o111, 0, `${name} target must be executable`);
     }
 
-    const invalidUi = spawnSync(
+    // A refused command line stops before any state is created.
+    const refused = spawnSync(
       join(binDirectory, "sypi"),
-      [
-        "--ui",
-        "unsupported",
-        "--state-directory",
-        stateDirectory,
-        "--workspace",
-        workspaceDirectory,
-      ],
-      {
-        cwd: workspaceDirectory,
-        env: installEnvironment,
-        encoding: "utf8",
-        stdio: "pipe",
-        timeout: 5_000,
-      },
+      ["--bogus", "--state-directory", stateDirectory, "--workspace", workspaceDirectory],
+      { cwd: workspaceDirectory, env: installEnvironment, encoding: "utf8", timeout: 10_000 },
     );
-    assert.equal(invalidUi.error, undefined, invalidUi.error?.message);
-    assert.equal(invalidUi.signal, null);
-    assert.equal(invalidUi.status, 1);
-    assert.match(invalidUi.stderr, /--ui must be full or minimal/u);
+    assert.equal(refused.error, undefined, refused.error?.message);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /usage: sypi /u);
     assert.equal(existsSync(stateDirectory), false);
     assert.equal(readFileSync(preservedWorkspaceFile, "utf8"), "preserve this workspace file\n");
 
-    const invalidSubmitKeys = [
-      {
-        args: [
-          "--submit-key",
-          "--state-directory",
-          stateDirectory,
-          "--workspace",
-          workspaceDirectory,
-        ],
-        message: /--submit-key requires exactly one value/u,
-      },
-      {
-        args: [
-          "--submit-key",
-          "unsupported",
-          "--state-directory",
-          stateDirectory,
-          "--workspace",
-          workspaceDirectory,
-        ],
-        message: /--submit-key must be enter or control-enter/u,
-      },
-      {
-        args: [
-          "--submit-key",
-          "enter",
-          "--submit-key",
-          "control-enter",
-          "--state-directory",
-          stateDirectory,
-          "--workspace",
-          workspaceDirectory,
-        ],
-        message: /--submit-key may be specified only once/u,
-      },
-    ];
-    for (const { args, message } of invalidSubmitKeys) {
-      const invalidSubmitKey = spawnSync(join(binDirectory, "sypi"), args, {
-        cwd: workspaceDirectory,
-        env: installEnvironment,
-        encoding: "utf8",
-        stdio: "pipe",
-        timeout: 5_000,
-      });
-      assert.equal(invalidSubmitKey.error, undefined, invalidSubmitKey.error?.message);
-      assert.equal(invalidSubmitKey.signal, null);
-      assert.equal(invalidSubmitKey.status, 1);
-      assert.match(invalidSubmitKey.stderr, message);
-      assert.equal(existsSync(stateDirectory), false);
-      assert.equal(readFileSync(preservedWorkspaceFile, "utf8"), "preserve this workspace file\n");
-    }
-
-    mkdirSync(stateDirectory, { mode: 0o700 });
-    const physicalStateDirectory = realpathSync(stateDirectory);
-    const physicalWorkspaceDirectory = realpathSync(workspaceDirectory);
-    async function startInstalledRuntime() {
-      stdoutLines.length = 0;
-      stderr = "";
-      runtimeExit = undefined;
-      runtimeError = undefined;
-      runtimeProcess = spawn(
-        join(binDirectory, "sypi-runtime"),
-        ["--state-directory", physicalStateDirectory, "--workspace", physicalWorkspaceDirectory],
-        {
-          cwd: physicalWorkspaceDirectory,
-          env: installEnvironment,
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
-      assert.ok(runtimeProcess.stdout && runtimeProcess.stderr);
-      runtimeProcess.stderr.setEncoding("utf8");
-      runtimeProcess.stderr.on("data", (chunk) => {
-        if (stderr.length < 16_384) stderr += chunk.slice(0, 16_384 - stderr.length);
-      });
-      lineReader = createInterface({ input: runtimeProcess.stdout });
-      lineReader.on("line", (line) => {
-        stdoutLines.push(line);
-        for (const waiter of outputWaiters) if (waiter.predicate(line)) waiter.resolve(line);
-      });
-      runtimeProcess.on("error", (error) => {
-        runtimeError = error;
-        for (const waiter of outputWaiters) waiter.reject(error);
-      });
-      runtimeExitPromise = new Promise((resolveExit) => {
-        runtimeProcess.once("close", (code, signal) => {
-          runtimeExit = { code, signal };
-          for (const waiter of outputWaiters)
-            waiter.reject(new Error(`runtime exited before readiness or shutdown: ${stderr}`));
-          resolveExit(runtimeExit);
-        });
-      });
-
-      const credentialLine = await waitForLine(
-        (line) => line.startsWith("User credential: "),
-        "the user credential path",
-        15_000,
-      );
-      return credentialLine;
-    }
-    const credentialLine = await startInstalledRuntime();
-    const socketLine = stdoutLines.find((line) => line.startsWith("Socket: "));
-    assert.ok(stdoutLines.includes("SyPi private runtime ready"));
-    assert.ok(socketLine);
-    let socketPath = socketLine.slice("Socket: ".length);
-    let credentialPath = credentialLine.slice("User credential: ".length);
-    assert.equal(socketPath, join(physicalStateDirectory, "runtime.sock"));
-    assert.equal(credentialPath, join(physicalStateDirectory, "runtime-user.token"));
-
-    // Observe first use without selecting a profile before the installed UI opens.
-    const { connectPrivateLocalService } = await import(
-      pathToFileURL(join(packageRoot, "dist/packages/client/src/local-connection.js")).href
+    // The installed client draws its fixture conversation in a real terminal and exits when it closes.
+    const client = spawn(
+      "python3",
+      ["-c", ptySupervisor, join(binDirectory, "sypi"), "--fixture", "answer"],
+      { cwd: workspaceDirectory, env: installEnvironment, stdio: ["pipe", "pipe", "pipe"] },
     );
-    const { createRemoteProfilePeer } = await import(
-      pathToFileURL(join(packageRoot, "dist/packages/client/src/remote-profile-peer.js")).href
-    );
-    const setupConnection = await connectPrivateLocalService({ socketPath, credentialPath });
+    let output = "";
+    let diagnostic = "";
+    const exited = new Promise((resolveExit) => client.once("close", resolveExit));
+    client.stdout.setEncoding("utf8");
+    client.stdout.on("data", (chunk) => {
+      output += chunk;
+    });
+    client.stderr.setEncoding("utf8");
+    client.stderr.on("data", (chunk) => {
+      diagnostic = (diagnostic + chunk).slice(-8_192);
+    });
     try {
-      const peer = createRemoteProfilePeer(setupConnection);
-      const initial = await peer.openWorkspace();
-      assert.equal(initial.onboarding, "first-run");
-      assert.equal(initial.runtime.profile.label, "Default");
-    } finally {
-      await setupConnection.close();
-    }
-
-    const chosenProfile = presentation === "full" ? "Blank" : "General";
-    async function launchInstalledPresentation(
-      mode,
-      submitKey,
-      fatalPath,
-      firstUse = false,
-      workflow = false,
-    ) {
-      const presentationArguments = mode === "minimal" ? ["--ui", "minimal"] : [];
-      const submitKeyArguments = submitKey === undefined ? [] : ["--submit-key", submitKey];
-      const moduleLog = join(scratch, `modules-${mode}-${submitKey ?? "enter"}.jsonl`);
-      rmSync(moduleLog, { force: true });
-      const moduleHook = join(scratch, "record-react-loads.mjs");
-      writeFileSync(
-        moduleHook,
-        `import { register } from "node:module";
-${fatalPath === "uncaughtException" ? 'process.on("SIGUSR2", () => { throw new Error("SyPi fatal fixture"); });' : ""}
-${fatalPath === "unhandledRejection" ? 'process.on("SIGUSR2", () => { void Promise.reject(new Error("SyPi fatal fixture")); });' : ""}
-register("data:text/javascript," + encodeURIComponent(${JSON.stringify(`
-  import { appendFileSync } from "node:fs";
-  export async function load(url, context, nextLoad) {
-    const dependency = new URL(url).pathname.split("/node_modules/").at(-1);
-    const name = ["@sytui/react", "react", "react-reconciler"].find(
-      (name) => dependency.startsWith(name + "/"),
-    );
-    const presentation = [
-      "composer/composer.js",
-      "transcript/navigation.js",
-      "presentation/minimal.js",
-      "composer/minimal-composer.js",
-      "transcript/minimal-navigation.js",
-      "shell/minimal-shell.js",
-      "profiles/editor-react.js",
-    ].find((path) => url.endsWith("/apps/tui/src/" + path));
-    if (presentation) appendFileSync(${JSON.stringify(moduleLog)}, JSON.stringify(presentation) + "\\n");
-    if (name) appendFileSync(${JSON.stringify(moduleLog)}, JSON.stringify(name) + "\\n");
-    return nextLoad(url, context);
-  }
-`)}));`,
-      );
-      const command = [
-        join(binDirectory, "sypi"),
-        "--socket-path",
-        socketPath,
-        "--user-credential",
-        credentialPath,
-        ...presentationArguments,
-        ...submitKeyArguments,
-      ];
-      const uiProcess = spawn("python3", ["-c", ptySupervisor, ...command], {
-        cwd: physicalWorkspaceDirectory,
-        env: {
-          ...installEnvironment,
-          NODE_OPTIONS: `${installEnvironment.NODE_OPTIONS} --import=${pathToFileURL(moduleHook).href}`,
-        },
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      assert.ok(uiProcess.stdin && uiProcess.stdout && uiProcess.stderr);
-      const ptyLineReader = createInterface({ input: uiProcess.stderr });
-      let output = "";
-      let diagnostic = "";
-      let terminalInfo;
-      let clientReaped;
-      let exit;
-      let processError;
-      let resolveReady;
-      let readinessTimer;
-      let readySettled = false;
-      const readyScreen = new Promise((resolveReadyPromise) => {
-        resolveReady = resolveReadyPromise;
-      });
-      const exitPromise = new Promise((resolveExitPromise) => {
-        uiProcess.once("error", (error) => {
-          processError = error;
-          checkReady();
-        });
-        uiProcess.once("close", (code, signal) => {
-          exit = { code, signal };
-          resolveExitPromise(exit);
-          checkReady();
-        });
-      });
-
-      function waitForExit(timeoutMs, message) {
-        if (exit) return Promise.resolve(exit);
-        let timer;
-        return Promise.race([
-          exitPromise,
-          new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error(message)), timeoutMs);
-          }),
-        ]).finally(() => clearTimeout(timer));
-      }
-
-      const sessionLabels = [
-        mode === "full" ? "◆ SyPi Workspace" : "Menu",
-        submitKey === "control-enter" ? "Ctrl+Enter sends" : "Enter sends",
-        "Session",
-        "Profiles",
-        "Approvals",
-        workflow ? "Default" : chosenProfile,
-        "connected",
-        "No captured entries",
-      ];
-      const firstUseLabels = [
-        "Welcome to SyPi",
-        "Choose your first profile",
-        "General",
-        "Review",
-        "Planning",
-        "Blank",
-        "Import file",
-        "Jump right in",
-      ];
-      const readinessLabels = firstUse ? firstUseLabels : sessionLabels;
-
-      function waitForLabels(labels) {
-        return new Promise((resolveScreen, rejectScreen) => {
-          const check = () => {
-            const screen = terminalText(output);
-            if (!labels.every((label) => screen.includes(label))) return;
-            clearTimeout(timer);
-            uiProcess.stdout.off("data", check);
-            resolveScreen(screen);
-          };
-          const timer = setTimeout(() => {
-            uiProcess.stdout.off("data", check);
-            rejectScreen(new Error(`missing ${JSON.stringify(labels)}: ${terminalText(output)}`));
-          }, 8_000);
-          uiProcess.stdout.on("data", check);
-          check();
-        });
-      }
-
-      // A terminal reports a press only once the app has enabled mouse reporting.
-      async function clickText(label, frame = output) {
-        if (!mouseReporting) await mouseReady.promise;
-        const placements = [
-          ...frame.matchAll(
-            new RegExp(
-              String.raw`\x1b\[(\d*)(?:;(\d*))?[Hf]([\s\S]*?)(?=\x1b\[\d*(?:;\d*)?[Hf]|$)`,
-              "gu",
-            ),
-          ),
-        ];
-        // Native output may position each cell separately, even inside one label.
-        let text = "";
-        const spans = placements.map((match) => {
-          const start = text.length;
-          text += terminalText(match[3]);
-          return { start, row: Number(match[1] || 1), column: Number(match[2] || 1) };
-        });
-        const index = text.lastIndexOf(label);
-        const placement = spans.findLast((span) => span.start <= index);
-        assert.ok(placement, `no terminal placement for ${label}: ${terminalText(frame)}`);
-        const column = placement.column + index - placement.start;
-        const row = placement.row;
-        uiProcess.stdin.write(`\x1b[<0;${column};${row}M\x1b[<0;${column};${row}m`);
-      }
-
-      function checkReady() {
-        if (readySettled) return;
-        if (processError) {
-          settleReady({ error: processError });
-          return;
-        }
-        if (exit) {
-          settleReady({
-            error: new Error(
-              `PTY supervisor exited before ${mode} UI was ready: ${JSON.stringify(exit)} ${diagnostic}\n${terminalText(output).slice(-2_000)}`,
-            ),
-          });
-          return;
-        }
-        const screen = terminalText(output);
-        if (terminalInfo && readinessLabels.every((text) => screen.includes(text))) {
-          settleReady({ info: terminalInfo, screen });
-        }
-      }
-
-      function settleReady(result) {
-        if (readySettled) return;
-        readySettled = true;
-        clearTimeout(readinessTimer);
-        resolveReady(result);
-      }
-
-      uiProcess.stdout.setEncoding("utf8");
-      // Output is reset between steps, so terminal modes are tracked across all of it.
-      let modeTail = "";
-      let cursorHidden = false;
-      let mouseReporting = false;
-      let mouseReady = Promise.withResolvers();
-      uiProcess.stdout.on("data", (chunk) => {
-        output = (output + chunk).slice(-512 * 1024);
-        for (const [, terminalMode, state] of (modeTail + chunk).matchAll(TERMINAL_MODE_SEQUENCE)) {
-          if (terminalMode === "25") cursorHidden = state === "l";
-          else if (state === "h") {
-            mouseReporting = true;
-            mouseReady.resolve();
-          } else {
-            mouseReporting = false;
-            mouseReady = Promise.withResolvers();
-          }
-        }
-        modeTail = chunk.slice(-7);
-        checkReady();
-      });
-      ptyLineReader.on("line", (line) => {
-        if (line.startsWith("SYPI_PTY_START "))
-          terminalInfo = JSON.parse(line.slice("SYPI_PTY_START ".length));
-        else if (line.startsWith("SYPI_PTY_REAPED "))
-          clientReaped = JSON.parse(line.slice("SYPI_PTY_REAPED ".length));
-        else diagnostic = (diagnostic + line + "\n").slice(-8_192);
-        checkReady();
-      });
-
-      let forcedClientTermination = false;
-      let processCleanupError;
-      try {
-        readinessTimer = setTimeout(() => {
-          const screen = terminalText(output);
-          const missingLabels = readinessLabels.filter((text) => !screen.includes(text));
-          settleReady({
-            error: new Error(
-              `timed out waiting for ${mode} native client output; missing labels: ${JSON.stringify(missingLabels)}: ${diagnostic}\n${screen.slice(-2_000)}`,
-            ),
-          });
-        }, 8_000);
-        const ready = await readyScreen;
-        if ("error" in ready) throw ready.error;
-        const { info } = ready;
-        let screen = ready.screen;
-        if (firstUse && workflow) {
-          // Keep the explicitly seeded offline binding; new starter profiles are unbound.
-          output = "";
-          uiProcess.stdin.write(JUMP_RIGHT_IN_KEYS);
-          screen = await waitForLabels(sessionLabels);
-        } else if (firstUse) {
-          // Pointer input is discarded until the mouse-mode lease is acquired just after the
-          // first frame, so onboarding is driven by keyboard: Tab reaches General first.
-          const starters = ["General", "Review", "Planning", "Blank"];
-          output = "";
-          uiProcess.stdin.write("\t".repeat(starters.indexOf(chosenProfile) + 1) + "\r");
-          await waitForLabels(["Choose model to open the model browser"]);
-          // Skip the remaining optional setup, not the profile choice.
-          output = "";
-          uiProcess.stdin.write(JUMP_RIGHT_IN_KEYS);
-          screen = await waitForLabels(sessionLabels);
-        } else {
-          assert.doesNotMatch(screen, /Welcome to SyPi|Choose your first profile/u);
-        }
-        assert.equal(info.processGroup, info.parentProcessGroup);
-        assert.equal(info.parentSessionId, info.sessionId);
-        assert.equal(info.clientGroup, info.processGroup);
-        assert.equal(info.clientSession, info.sessionId);
-        assert.equal(info.columns, 100);
-        assert.equal(info.rows, 32);
-        assert.equal(info.stdinIsTty, true);
-        assert.equal(info.stdoutIsTty, true);
-        assert.equal(info.clientGroup, info.processGroup);
-        assert.equal(info.clientSession, info.sessionId);
+      const deadline = Date.now() + 20_000;
+      while (!terminalText(output).includes("Explain how the fixture works.")) {
         assert.ok(
-          output.includes("\x1b["),
-          "installed client must render through terminal control output",
+          Date.now() < deadline,
+          `the installed client drew no conversation: ${diagnostic}`,
         );
-        if (mode === "full") assert.match(screen, /◆ SyPi Workspace/u);
-        else assert.doesNotMatch(screen, /SyPi Workspace/u);
-        assert.doesNotMatch(screen, /\b(?:loading|error|failed|disconnected)\b/iu);
-        const loadedModules = () =>
-          existsSync(moduleLog)
-            ? [...new Set(readFileSync(moduleLog, "utf8").trim().split("\n").map(JSON.parse))]
-            : [];
-        assert.equal(
-          loadedModules().includes("profiles/editor-react.js"),
-          false,
-          `${mode} startup must not allocate the profile editor`,
-        );
-        if (workflow) {
-          await waitForLabels(["Message this session"]);
-          await clickText("Message this session");
-          output = "";
-          uiProcess.stdin.write("Inspect notes.txt\r");
-          await waitForLabels(["Operation: file read", "Allow Once"]);
-          assert.equal(
-            readFileSync(preservedWorkspaceFile, "utf8"),
-            "preserve this workspace file\n",
-          );
-          await clickText("Allow Once");
-          // The approval card leaves; later clicks must use placements painted after it.
-          output = "";
-          await waitForLabels(["Installed turn complete.", "Message this session"]);
-          await clickText("Message this session");
-          output = "";
-          uiProcess.stdin.write("Stop this turn\r");
-          await waitForLabels(["Installed stream waiting."]);
-          output = "";
-          uiProcess.stdin.write("\x1b");
-          await waitForLabels(["Stopped"]);
-          assert.equal(
-            readFileSync(preservedWorkspaceFile, "utf8"),
-            "preserve this workspace file\n",
-          );
-        }
-        if (mode === "full" && !fatalPath && !workflow) {
-          const editorReady = new Promise((resolveEditor, rejectEditor) => {
-            const checkEditor = () => {
-              const text = terminalText(output);
-              // Compact editors paint abbreviated buttons; their full accessible labels
-              // are covered by native tests rather than an optionally clipped status line.
-              if (
-                !text.includes(`Profile: ${chosenProfile}`) ||
-                !text.includes("Save ALL") ||
-                !text.includes("Discard ALL") ||
-                !text.includes("Sidebar layout")
-              )
-                return;
-              clearTimeout(timer);
-              uiProcess.stdout.off("data", checkEditor);
-              resolveEditor();
-            };
-            const timer = setTimeout(() => {
-              uiProcess.stdout.off("data", checkEditor);
-              rejectEditor(new Error(`profile editor did not open: ${terminalText(output)}`));
-            }, 8_000);
-            uiProcess.stdout.on("data", checkEditor);
-          });
-          // The navigation row names Profiles before Plugins; other text may say Profiles.
-          const workspaceFrame = output;
-          output = "";
-          await clickText("Profiles  Plugins", workspaceFrame);
-          await editorReady;
-          assert.equal(loadedModules().includes("profiles/editor-react.js"), true);
-        }
-
-        const shutdownStarted = performance.now();
-        if (fatalPath) {
-          process.kill(terminalInfo.clientPid, fatalPath.startsWith("SIG") ? fatalPath : "SIGUSR2");
-        } else uiProcess.stdin.end("\x03");
-        const result = await waitForExit(
-          6_000,
-          `${mode} client did not exit after ${fatalPath ?? "Ctrl-C"}: ${diagnostic}\n${terminalText(output).slice(-2_000)}`,
-        );
-        t.diagnostic(
-          `${mode} ${fatalPath ?? "Ctrl-C"} exit: ${(performance.now() - shutdownStarted).toFixed(1)}ms`,
-        );
-        assert.deepEqual(result, { code: fatalPath ? 1 : 0, signal: null }, diagnostic);
-        assert.equal(
-          clientReaped.terminalRestored,
-          true,
-          `${fatalPath ?? "quit"} restores PTY modes`,
-        );
-        assert.ok(output.includes("\x1b[?1049l"), "alternate screen restored");
-        assert.equal(cursorHidden, false, "cursor visible after exit");
-        if (fatalPath?.startsWith("SIG")) {
-          assert.equal(clientReaped.status, -{ SIGQUIT: 3, SIGABRT: 6, SIGPIPE: 13 }[fatalPath]);
-        } else if (fatalPath) {
-          assert.equal(clientReaped.status, 1);
-          assert.match(output, /SyPi fatal fixture/u);
-        }
-      } finally {
-        if (!exit) {
-          if (!uiProcess.stdin.destroyed && !uiProcess.stdin.writableEnded)
-            uiProcess.stdin.end("\x03");
-          await waitForExit(9_000, `${mode} client cleanup timed out`).catch(() => undefined);
-        }
-        if (!exit) {
-          forcedClientTermination = true;
-          cleanupIncomplete = true;
-          uiProcess.kill("SIGKILL");
-          await waitForExit(2_000, `${mode} client kill timed out`).catch(() => undefined);
-        }
-        ptyLineReader.close();
-        if (!exit || !terminalInfo || clientReaped?.clientPid !== terminalInfo.clientPid)
-          cleanupIncomplete = true;
-        else {
-          forcedClientTermination ||= clientReaped.forced;
-          try {
-            assert.equal(
-              processIsAlive(uiProcess.pid),
-              false,
-              "PTY supervisor remains after close",
-            );
-            if (terminalInfo)
-              assert.equal(
-                processIsAlive(terminalInfo.clientPid),
-                false,
-                "installed UI remains after close",
-              );
-          } catch (error) {
-            cleanupIncomplete = true;
-            processCleanupError = error;
-          }
-        }
+        await new Promise((resolveWait) => setTimeout(resolveWait, 100));
       }
-      if (processCleanupError) throw processCleanupError;
-      assert.equal(forcedClientTermination, false, `${mode} client required forced termination`);
-      assert.equal(
-        cleanupIncomplete,
-        false,
-        `owned client processes remain; preserving ${scratch}`,
-      );
-      const loadedReactPackages = existsSync(moduleLog)
-        ? [...new Set(readFileSync(moduleLog, "utf8").trim().split("\n").map(JSON.parse))].toSorted(
-            (left, right) => left.localeCompare(right),
-          )
-        : [];
-      assert.deepEqual(
-        loadedReactPackages,
-        [
-          "@sytui/react",
-          ...(mode === "minimal"
-            ? [
-                "composer/minimal-composer.js",
-                "presentation/minimal.js",
-                "shell/minimal-shell.js",
-                "transcript/minimal-navigation.js",
-              ]
-            : ["composer/composer.js", "transcript/navigation.js"]),
-          ...(mode === "full" && !fatalPath && !workflow ? ["profiles/editor-react.js"] : []),
-          "react",
-          "react-reconciler",
-        ].toSorted((left, right) => left.localeCompare(right)),
-        `${mode} must load only its selected presentation runtime`,
-      );
-    }
-
-    await launchInstalledPresentation(presentation, undefined, undefined, true);
-    const selectedConnection = await connectPrivateLocalService({ socketPath, credentialPath });
-    let chosenId;
-    try {
-      const selected = await createRemoteProfilePeer(selectedConnection).openWorkspace();
-      assert.equal(selected.onboarding, undefined);
-      assert.equal(selected.runtime.profile.label, chosenProfile);
-      chosenId = selected.runtime.profile.id;
+      client.stdin.end();
+      const status = await Promise.race([
+        exited,
+        new Promise((resolveWait) => setTimeout(resolveWait, 15_000, "timeout")),
+      ]);
+      assert.equal(status, 0, `the installed client did not exit cleanly: ${diagnostic}`);
     } finally {
-      await selectedConnection.close();
+      client.kill("SIGKILL");
     }
-    runtimeProcess.kill("SIGTERM");
-    assert.deepEqual(await waitForRuntimeExit(8_000), { code: 0, signal: null }, stderr);
-    lineReader.close();
-    await startInstalledRuntime();
-    await launchInstalledPresentation(presentation);
-    await launchInstalledPresentation(presentation, "control-enter");
-    const reopenedConnection = await connectPrivateLocalService({ socketPath, credentialPath });
-    try {
-      const reopened = await createRemoteProfilePeer(reopenedConnection).openWorkspace();
-      assert.equal(reopened.onboarding, undefined);
-      assert.equal(reopened.runtime.profile.id, chosenId);
-    } finally {
-      await reopenedConnection.close();
-    }
-    for (const fatalPath of presentation === "minimal"
-      ? ["uncaughtException", "unhandledRejection", "SIGQUIT", "SIGABRT", "SIGPIPE"]
-      : []) {
-      await launchInstalledPresentation("minimal", undefined, fatalPath);
-    }
-
-    runtimeProcess.kill("SIGTERM");
-    await waitForLine(
-      (line) => line === "Waiting for admitted work to settle before shutdown.",
-      "graceful shutdown",
-      8_000,
-    );
-    const exit = await waitForRuntimeExit(8_000);
-    assert.deepEqual(exit, { code: 0, signal: null }, stderr);
-    assert.equal(existsSync(socketPath), false);
-    assert.equal(existsSync(join(physicalStateDirectory, "journal.sqlite")), true);
-    assert.equal(readFileSync(preservedWorkspaceFile, "utf8"), "preserve this workspace file\n");
-
-    const { startPrivateRuntimeApplication } = await import(
-      pathToFileURL(join(packageRoot, "dist/packages/runtime/src/service/application.js")).href
-    );
-    let requests = 0;
-    let aborted = false;
-    mkdirSync(join(scratch, "workflow-state"), { mode: 0o700 });
-    application = await startPrivateRuntimeApplication({
-      stateDirectory: join(scratch, "workflow-state"),
-      workspaceDirectory: physicalWorkspaceDirectory,
-      grants: [{ id: "installed-read", directory: ".", operations: ["read"] }],
-      provider: {
-        kind: "responses",
-        label: "Installed offline",
-        credentialReference: "installed-credential",
-        modelReference: "installed-model",
-        selection: { accountId: "installed", apiKey: "synthetic-key", model: "installed" },
-        toolDescriptions: { read: "Read the permitted file." },
-        fetcher: async (_input, init) => {
-          requests++;
-          const id = `installed-${requests}`;
-          const itemId = `${id}-item`;
-          const item =
-            requests === 1
-              ? {
-                  id: itemId,
-                  type: "function_call",
-                  call_id: "installed-read",
-                  name: "read",
-                  arguments: JSON.stringify({ path: "keep.txt" }),
-                }
-              : {
-                  id: itemId,
-                  type: "message",
-                  status: "completed",
-                  role: "assistant",
-                  content: [{ type: "output_text", text: "Installed turn complete." }],
-                };
-          let body = responsesStreamEvent("response.output_item.added", {
-            response_id: id,
-            output_index: 0,
-            item: requests === 1 ? { ...item, arguments: "" } : { ...item, content: [] },
-          });
-          if (requests === 1) {
-            body += responsesStreamEvent("response.function_call_arguments.delta", {
-              response_id: id,
-              output_index: 0,
-              item_id: itemId,
-              delta: item.arguments,
-            });
-            body += responsesStreamEvent("response.function_call_arguments.done", {
-              response_id: id,
-              output_index: 0,
-              item_id: itemId,
-              arguments: item.arguments,
-            });
-          } else {
-            body += responsesStreamEvent("response.output_text.delta", {
-              response_id: id,
-              output_index: 0,
-              content_index: 0,
-              item_id: itemId,
-              delta: requests === 3 ? "Installed stream waiting." : "Installed turn complete.",
-            });
-          }
-          if (requests === 3) {
-            return new Response(
-              new ReadableStream({
-                start(controller) {
-                  controller.enqueue(new TextEncoder().encode(body));
-                  init.signal.addEventListener(
-                    "abort",
-                    () => {
-                      aborted = true;
-                      controller.error(init.signal.reason);
-                    },
-                    { once: true },
-                  );
-                },
-              }),
-              { headers: { "content-type": "text/event-stream" } },
-            );
-          }
-          assert.ok(requests <= 3, "installed workflow must not replay completed work");
-          body += responsesStreamEvent("response.output_item.done", {
-            response_id: id,
-            output_index: 0,
-            item,
-          });
-          body += responsesStreamEvent("response.completed", {
-            response_id: id,
-            response: { id, status: "completed", output: [item] },
-          });
-          return new Response(body, { headers: { "content-type": "text/event-stream" } });
-        },
-      },
-    });
-    socketPath = application.socketPath;
-    credentialPath = application.credentialPaths.user;
-    const observer = await connectPrivateLocalService({ socketPath, credentialPath });
-    await createRemoteProfilePeer(observer).openWorkspace();
-    const { parseRpcEnvelope } = await import(
-      pathToFileURL(join(packageRoot, "dist/packages/protocol/src/rpc-envelope.js")).href
-    );
-    const terminals = [];
-    const detach = observer.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (envelope.kind === "notification" && envelope.method === "runtime.session.terminal")
-        terminals.push(envelope.params.status);
-    });
-    try {
-      await launchInstalledPresentation(presentation, undefined, undefined, true, true);
-      assert.equal(requests, 3);
-      assert.equal(aborted, true, "Escape must abort the installed runtime provider");
-      assert.deepEqual(terminals, ["completed", "stopped"], "both modes retain identical outcomes");
-    } finally {
-      detach();
-      await observer.close();
-    }
-    await application.close();
-    application = undefined;
+    assert.equal(existsSync(stateDirectory), false, "a fixture session must not create state");
   } finally {
-    await application?.close();
-    if (runtimeProcess && !runtimeExit) {
-      runtimeProcess.kill("SIGTERM");
-      try {
-        await waitForRuntimeExit(5_000);
-      } catch {
-        forcedTermination = true;
-        runtimeProcess.kill("SIGKILL");
-        await waitForRuntimeExit(5_000).catch(() => undefined);
-      }
-      if (!runtimeExit) cleanupIncomplete = true;
-    }
-    lineReader?.close();
-    if (!cleanupIncomplete) rmSync(scratch, { recursive: true, force: true });
+    rmSync(scratch, { recursive: true, force: true });
   }
-  assert.equal(forcedTermination, false, "runtime required forced termination during cleanup");
-  assert.equal(cleanupIncomplete, false, `owned processes remain; preserving ${scratch}`);
-}
-
-// Cursor visibility (25) and SGR mouse reporting (1006) set/reset sequences.
-const TERMINAL_MODE_SEQUENCE = new RegExp(String.raw`\x1b\[\?(25|1006)([hl])`, "gu");
-// Shift+Tab from no focus reaches Quit, then Quit settings, then Jump right in.
-const JUMP_RIGHT_IN_KEYS = "\x1b[Z\x1b[Z\x1b[Z\r";
-
-for (const presentation of ["full", "minimal"]) {
-  void test(`private package ${presentation} first use and turn approval stop quit parity`, async (t) => {
-    await qualifyInstalledPresentation(t, presentation);
-  });
-}
+});

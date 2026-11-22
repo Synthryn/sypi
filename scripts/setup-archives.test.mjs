@@ -150,15 +150,15 @@ void test("materialization leaves a concurrently published destination untouched
   });
 });
 
-void test("each pinned SyTUI set lands under its own source revision and only its own packages", async () => {
+void test("the pinned SyTUI set lands under its source revision and only its own packages", async () => {
   await withArchive(({ bytes, prepare, PINS }) => {
-    const single = PINS.find((pin) => pin.packages.size === 1);
-    const legacy = PINS.find((pin) => pin.packages.size > 1);
-    assert.notEqual(single.revision, legacy.revision);
+    const [single] = PINS;
+    assert.equal(PINS.length, 1);
+    assert.deepEqual([...single.packages], ["sytui"]);
     const target = prepare(single);
     assert.ok(target.endsWith(join(".cache", "sytui", single.revision, "packages")), target);
     assert.deepEqual(readFileSync(join(target, "sytui-test.tgz")), bytes);
-    const other = { ...single, revision: "f".repeat(40), packages: new Set(["@sytui/core"]) };
+    const other = { ...single, revision: "f".repeat(40), packages: new Set(["other"]) };
     assert.deepEqual(readdirSync(prepare(other)), []);
   });
 });

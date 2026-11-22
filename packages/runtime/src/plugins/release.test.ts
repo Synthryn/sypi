@@ -150,7 +150,7 @@ describe("core artifact closure gate", () => {
         rootPackage: root,
         pluginIds: readBundledPackageCatalog().packages.map((p) => p.id),
         builtFiles: [
-          "dist/apps/tui/src/main.js",
+          "dist/apps/sypi/src/main.js",
           "dist/catalog/packages.json",
           "dist/packages/runtime/src/plugins/backends/network.js",
         ],

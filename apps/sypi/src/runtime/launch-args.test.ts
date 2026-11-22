@@ -35,4 +35,15 @@ describe("launch arguments", () => {
     ]);
     expect(runtimeArguments("/s", "/w", 500)).not.toEqual(runtimeArguments("/s", "/w", 250));
   });
+
+  it("pass --fixture-provider through to the runtime, once and without a value", () => {
+    const args = parseArguments(["--fixture-provider", "--theme", "night"]);
+    expect(args.fixtureProvider).toBe(true);
+    expect(args.theme).toBe("night");
+    expect(runtimeArguments("/s", "/w", 250, args.fixtureProvider)).toContain("--fixture-provider");
+    expect(runtimeArguments("/s", "/w", 250, false)).not.toContain("--fixture-provider");
+    expect(() => parseArguments(["--fixture-provider", "--fixture-provider"])).toThrowError(
+      /^usage: /u,
+    );
+  });
 });

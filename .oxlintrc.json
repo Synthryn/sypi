@@ -97,7 +97,7 @@
           {
             "patterns": [
               {
-                "regex": "(^|/)apps/tui(/|$)",
+                "regex": "(^|/)apps/sypi(/|$)",
                 "message": "The headless runtime must not import the TUI or SyTUI packages."
               },
               {
@@ -111,14 +111,14 @@
     },
     {
       // Clients use public package entries, never private or built-file paths.
-      "files": ["**/apps/tui/src/**", "**/apps/sypi/src/**"],
+      "files": ["**/apps/sypi/src/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
               {
-                "regex": "(^|/)(?:@sytui/[^/]+|sytui)(?:/[^/]+)*/(?:_private|_internal|src|dist)(?:/|$)",
+                "regex": "(^|/)sytui(?:/[^/]+)*/(?:_private|_internal|src|dist)(?:/|$)",
                 "message": "Clients must use public SyTUI package exports, not private or built-file paths."
               }
             ]
@@ -127,7 +127,7 @@
       }
     },
     {
-      // The TypeScript twin of SyTUI's Rust line cap: no god files in the new client.
+      // The TypeScript twin of SyTUI's Rust line cap: no god files in the client.
       "files": ["**/apps/sypi/src/**"],
       "rules": {
         "max-lines": ["error", { "max": 400, "skipBlankLines": false, "skipComments": false }]

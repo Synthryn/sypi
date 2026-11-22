@@ -134,10 +134,10 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
 
   const intactRoot = join(intactPrefix, "package");
   const damagedRoot = join(damagedPrefix, "package");
-  const nativeRelativePath = "node_modules/@sytui/host-node/dist/native/sytui-napi.node";
+  const nativeRelativePath = "node_modules/sytui/dist/native/sytui-napi.node";
   const intactNativePath = join(intactRoot, nativeRelativePath);
   const damagedNativePath = join(damagedRoot, nativeRelativePath);
-  const damagedMain = join(damagedRoot, "dist/apps/tui/src/main.js");
+  const damagedMain = join(damagedRoot, "dist/apps/sypi/src/main.js");
   let application;
   let journalOwner;
   let bodyFailure;
@@ -155,7 +155,7 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
         stdio: "pipe",
         timeout: 30_000,
       });
-      assert.ok(existsSync(join(prefix, "package/dist/apps/tui/src/main.js")));
+      assert.ok(existsSync(join(prefix, "package/dist/apps/sypi/src/main.js")));
     }
     assert.ok(existsSync(intactNativePath));
     assert.ok(existsSync(damagedNativePath));
@@ -266,7 +266,7 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
       stateDirectory,
       workspaceDirectory,
     });
-    assert.ok(existsSync(application.socketPath), "the damaged TUI must attach to a real service");
+    assert.ok(existsSync(application.socketPath), "a real service must hold the saved state");
     assert.ok(existsSync(application.credentialPaths.user));
     const stateBeforeRefusal = regularFileBytes([stateDirectory, workspaceDirectory]);
 
@@ -275,14 +275,7 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
     assert.equal(existsSync(intactNativePath), true, "only the temporary damaged copy may change");
     const attempt = await runDamagedApplication(
       damagedMain,
-      [
-        "--socket-path",
-        application.socketPath,
-        "--user-credential",
-        application.credentialPaths.user,
-        "--ui",
-        "minimal",
-      ],
+      ["--fixture", "answer", "--workspace", workspaceDirectory],
       {
         cwd: workspaceDirectory,
         env: {
@@ -293,15 +286,15 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
         },
       },
     );
-    assert.notEqual(attempt.code, 0, "the TUI must refuse startup without its native asset");
+    assert.notEqual(attempt.code, 0, "the client must refuse startup without its native asset");
     assert.equal(attempt.signal, null, "the native loader should refuse normally, not be killed");
     const output = `${attempt.stdout}\n${attempt.stderr}`;
-    assert.equal(output.trim(), "the selected native artifact is missing");
-    assert.doesNotMatch(output, /usage:|--state-directory is required|attach mode requires/u);
+    assert.match(output, /SYTUI_NATIVE_ARTIFACT_MISSING/u);
+    assert.doesNotMatch(output, /usage:/u);
     assert.deepEqual(
       regularFileBytes([stateDirectory, workspaceDirectory]),
       stateBeforeRefusal,
-      "the failed attach must not change saved state or workspace bytes",
+      "the refused start must not change saved state or workspace bytes",
     );
 
     await application.waitForActiveDispatches();

@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Keep the transport input bound to the same manifest as the local setup loader.
-const MANIFEST_SHA256 = "ffd03ca2381b72b06d93e8856145d9699c96ec3525f7e1190fbdae31cbebdac7";
+const MANIFEST_SHA256 = "adb3461d832349d8aeea230217677bfff18bd16141080286362808cf54211fa4";
 const FORGEJO_ORIGIN = "https://git.jarodschupp.com";
 const GITHUB_API_ORIGIN = "https://api.github.com";
 const GITHUB_ASSET_ORIGIN = "https://release-assets.githubusercontent.com";
@@ -85,7 +85,7 @@ async function resolveGithubAssets(location, token, request) {
     release?.tag_name !== location.tag ||
     release.draft !== false ||
     !Array.isArray(release.assets) ||
-    release.assets.length !== 12
+    release.assets.length !== 2
   ) {
     throw new Error("GitHub SDK release metadata does not match the pinned bundle");
   }
@@ -96,7 +96,7 @@ async function resolveGithubAssets(location, token, request) {
       !Number.isSafeInteger(asset?.id) ||
       asset.id < 1 ||
       typeof asset.name !== "string" ||
-      !/^(?:manifest\.json|sytui(?:-[a-z-]+)?-0\.0\.0\.tgz)$/u.test(asset.name) ||
+      !/^(?:manifest\.json|sytui-0\.0\.0\.tgz)$/u.test(asset.name) ||
       !Number.isSafeInteger(asset.size) ||
       asset.size < 1 ||
       asset.state !== "uploaded" ||
@@ -192,11 +192,11 @@ export async function downloadBundle(
   const entries = JSON.parse(manifest.toString("utf8")).packages;
   if (
     !Array.isArray(entries) ||
-    entries.length !== 11 ||
+    entries.length !== 1 ||
     entries.some(
       (entry) =>
         typeof entry?.archive !== "string" ||
-        !/^packages\/sytui(?:-[a-z-]+)?-0\.0\.0\.tgz$/u.test(entry.archive) ||
+        !/^packages\/sytui-0\.0\.0\.tgz$/u.test(entry.archive) ||
         !Number.isSafeInteger(entry.bytes) ||
         entry.bytes < 1,
     )

@@ -109,7 +109,6 @@ function configFor(pathFromRoot) {
       "packages/runtime/src/",
       "packages/client/src/",
       "packages/plugin-sdk/src/",
-      "apps/tui/src/",
       "tests/consumer/",
       "tests/platform/",
       "tests/integration/",

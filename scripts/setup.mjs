@@ -21,27 +21,9 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Each pin is one qualified SyTUI archive set: the exact source commit and the digest of the
-// manifest that lists every archive hash. The legacy set serves the retired client until its
-// deletion; the single-package set serves apps/sypi.
+// The pin is the qualified SyTUI archive set: the exact source commit and the digest of the
+// manifest that lists every archive hash.
 export const PINS = [
-  {
-    revision: "ede88d3de1f5995e142fdbc54bcb124ee4b2a627",
-    manifestSha256: "ffd03ca2381b72b06d93e8856145d9699c96ec3525f7e1190fbdae31cbebdac7",
-    packages: new Set([
-      "sytui",
-      "@sytui/controllers",
-      "@sytui/core",
-      "@sytui/extension-host",
-      "@sytui/extension-sdk",
-      "@sytui/host-node",
-      "@sytui/jsx",
-      "@sytui/react",
-      "@sytui/spec",
-      "@sytui/testing",
-      "@sytui/ui",
-    ]),
-  },
   {
     // sytui-0.0.0.tgz sha256 c10c248608a78de1c9e632f8b170bd62d26ffa161ac7c9cde1d4fa4dd050014b
     revision: "c49e7d8c4562d54f71d7b3464ac3c017081b7fd5",
@@ -84,8 +66,7 @@ function sha256(bytes) {
 }
 
 function archiveName(name, version) {
-  const packageName = name === "sytui" ? name : `sytui-${name.slice("@sytui/".length)}`;
-  return `packages/${packageName}-${version}.tgz`;
+  return `packages/${name}-${version}.tgz`;
 }
 
 function checkRuntime() {

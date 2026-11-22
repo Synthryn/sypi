@@ -103,7 +103,12 @@ async function connectRuntimeFor(
   systemText: SystemText,
 ): Promise<RuntimeSession> {
   const stateDirectory = stateDirectoryFor(args);
-  const runtimeArgs = runtimeArguments(stateDirectory, workspace, toolHeartbeatMs);
+  const runtimeArgs = runtimeArguments(
+    stateDirectory,
+    workspace,
+    toolHeartbeatMs,
+    args.fixtureProvider,
+  );
   const endpoint =
     (await takeEarlyLaunch(stateDirectory, workspace, runtimeArgs)) ??
     (await attachOrStartRuntime(stateDirectory, workspace, runtimeArgs));
@@ -149,7 +154,7 @@ async function main(): Promise<void> {
     beginEarlyLaunch(
       state,
       workspace,
-      runtimeArguments(state, workspace, config.runtime.toolHeartbeatMs),
+      runtimeArguments(state, workspace, config.runtime.toolHeartbeatMs, args.fixtureProvider),
     );
   }
   const user = await loadUserThemes(config.theme.directory);

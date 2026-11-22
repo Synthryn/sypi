@@ -29,7 +29,7 @@ it("import boundary hygiene rejects private presentation imports and permits pub
       ),
       writeFixture(
         fixtureRoot,
-        "apps/tui/src/client-view.tsx",
+        "apps/sypi/src/client-view.tsx",
         "export const ClientView = null;\n",
       ),
       writeFixture(
@@ -37,7 +37,7 @@ it("import boundary hygiene rejects private presentation imports and permits pub
         "packages/runtime/src/runtime-import.ts",
         [
           'import * as protocol from "../../protocol/src/session-contract.ts";',
-          'import * as clientView from "../../../apps/tui/src/client-view.tsx";',
+          'import * as clientView from "../../../apps/sypi/src/client-view.tsx";',
           'import * as ui from "sytui/ui";',
           "export { protocol, clientView, ui };",
         ].join("\n"),
@@ -45,18 +45,18 @@ it("import boundary hygiene rejects private presentation imports and permits pub
       writeFixture(
         fixtureRoot,
         "packages/runtime/src/runtime-reexport.ts",
-        'export * from "../../../apps/tui/src/client-view.tsx";\n',
+        'export * from "../../../apps/sypi/src/client-view.tsx";\n',
       ),
       writeFixture(
         fixtureRoot,
-        "apps/tui/src/client-imports.ts",
+        "apps/sypi/src/client-imports.ts",
         [
           'import * as framework from "sytui";',
           'import * as ui from "sytui/ui";',
-          'import * as testing from "@sytui/testing";',
-          'import * as privateSurface from "@sytui/core/_private/custom-surface";',
+          'import * as testing from "sytui/testing";',
+          'import * as privateSurface from "sytui/_private/custom-surface";',
           "export { framework, ui, testing, privateSurface };",
-          'export * from "@sytui/jsx/_internal/semantic-projection";',
+          'export * from "sytui/_internal/semantic-projection";',
         ].join("\n"),
       ),
     ];
@@ -95,8 +95,8 @@ it("import boundary hygiene rejects private presentation imports and permits pub
         .toSorted(([left], [right]) => left.localeCompare(right)),
       result.stdout,
     ).toEqual([
-      ["apps/tui/src/client-imports.ts", clientMessage],
-      ["apps/tui/src/client-imports.ts", clientMessage],
+      ["apps/sypi/src/client-imports.ts", clientMessage],
+      ["apps/sypi/src/client-imports.ts", clientMessage],
       ["packages/runtime/src/runtime-import.ts", runtimeMessage],
       ["packages/runtime/src/runtime-import.ts", runtimeMessage],
       ["packages/runtime/src/runtime-reexport.ts", runtimeMessage],

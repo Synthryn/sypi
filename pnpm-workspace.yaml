@@ -6,13 +6,3 @@ overrides:
   nanoid: ^3.3.17
   postcss: ^8.5.26
   tar: 7.5.22
-  "@sytui/controllers": file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-controllers-0.0.0.tgz
-  "@sytui/core": file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-core-0.0.0.tgz
-  "@sytui/extension-host": file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-extension-host-0.0.0.tgz
-  "@sytui/extension-sdk": file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-extension-sdk-0.0.0.tgz
-  "@sytui/host-node": file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-host-node-0.0.0.tgz
-  "@sytui/jsx": file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-jsx-0.0.0.tgz
-  "@sytui/react": file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-react-0.0.0.tgz
-  "@sytui/spec": file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-spec-0.0.0.tgz
-  "@sytui/ui": file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-ui-0.0.0.tgz
-  "@sytui/testing": file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-testing-0.0.0.tgz

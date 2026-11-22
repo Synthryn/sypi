@@ -3,7 +3,7 @@
   "version": "0.5.0",
   "private": true,
   "bin": {
-    "sypi": "./dist/apps/tui/src/bin.js",
+    "sypi": "./dist/apps/sypi/src/main.js",
     "sypi-runtime": "./dist/packages/runtime/src/main.js"
   },
   "files": [
@@ -39,36 +39,24 @@
     "start": "node scripts/start.mjs",
     "hooks:install": "node scripts/install-git-hooks.mjs",
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/root.tsbuildinfo && tsc -p apps/sypi/tsconfig.json --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/sypi.tsbuildinfo",
-    "lint": "oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern packages apps/tui/src apps/sypi/src bench test tests/helpers scripts plugins tests/integration tests/consumer",
+    "lint": "oxlint --type-aware --deny-warnings --no-error-on-unmatched-pattern packages apps/sypi/src bench test tests/helpers scripts plugins tests/integration tests/consumer",
     "lint:tests": "node scripts/test-lint/run.mjs",
     "format:check": "oxfmt --check .",
     "test": "node scripts/test.mjs",
-    "test:native": "node scripts/native-sweep.mjs",
     "test:unit": "node scripts/test-unit.mjs",
     "check:fast": "node scripts/check-changed.mjs",
-    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check",
-    "start:next": "node scripts/start.mjs --next"
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check"
   },
   "dependencies": {
-    "@sytui/controllers": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-controllers-0.0.0.tgz",
-    "@sytui/core": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-core-0.0.0.tgz",
-    "@sytui/extension-host": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-extension-host-0.0.0.tgz",
-    "@sytui/extension-sdk": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-extension-sdk-0.0.0.tgz",
-    "@sytui/host-node": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-host-node-0.0.0.tgz",
-    "@sytui/jsx": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-jsx-0.0.0.tgz",
-    "@sytui/react": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-react-0.0.0.tgz",
-    "@sytui/spec": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-spec-0.0.0.tgz",
-    "@sytui/ui": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-ui-0.0.0.tgz",
     "eventsource-parser": "3.1.0",
     "react": "19.3.0",
     "react-reconciler": "0.34.0",
-    "scheduler": "0.28.0",
-    "sytui": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-0.0.0.tgz",
+    "smol-toml": "1.9.1",
+    "sytui": "file:./.cache/sytui/c49e7d8c4562d54f71d7b3464ac3c017081b7fd5/packages/sytui-0.0.0.tgz",
     "tar": "7.5.22",
     "yaml": "2.9.0"
   },
   "devDependencies": {
-    "@sytui/testing": "file:./.cache/sytui/ede88d3de1f5995e142fdbc54bcb124ee4b2a627/packages/sytui-testing-0.0.0.tgz",
     "@types/node": "26.1.1",
     "@types/react": "19.3.0",
     "csstype": "3.2.3",
@@ -79,19 +67,10 @@
     "vitest": "4.1.10"
   },
   "bundleDependencies": [
-    "@sytui/controllers",
-    "@sytui/core",
-    "@sytui/extension-host",
-    "@sytui/extension-sdk",
-    "@sytui/host-node",
-    "@sytui/jsx",
-    "@sytui/react",
-    "@sytui/spec",
-    "@sytui/ui",
     "eventsource-parser",
     "react",
     "react-reconciler",
-    "scheduler",
+    "smol-toml",
     "sytui",
     "tar",
     "yaml"
