@@ -16,7 +16,9 @@ import { configFrom } from "./config/schema.ts";
 import { formatProblem, Settings } from "./config/settings.ts";
 import { attachOrStartRuntime } from "./runtime/attach.ts";
 import { connectRuntime, type RuntimeSession } from "./runtime/connect.ts";
+import { installFeatures } from "./features/index.ts";
 import { createAppStore } from "./state/app-state.ts";
+import { createClientStore } from "./state/client-store.ts";
 import { createStore } from "./state/store.ts";
 import { tailwindThemeCss } from "./theme/css.ts";
 import { applyOverrides, buildCatalog } from "./theme/registry.ts";
@@ -151,6 +153,9 @@ async function main(): Promise<void> {
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     const actions = createActionRegistry();
+    const slots = createSlotRegistry();
+    const client = createClientStore();
+    const uninstall = installFeatures({ slots, client, app: store, config: configStore, actions });
     const handle = run(
       createElement(
         GraphicsProvider,
@@ -160,7 +165,7 @@ async function main(): Promise<void> {
           catalog,
           config: configStore,
           actions,
-          slots: createSlotRegistry(),
+          slots,
         }),
       ),
       {
@@ -170,6 +175,8 @@ async function main(): Promise<void> {
     );
     registerDefaultActions(actions, { store, catalog, exit: () => handle.exit() });
     await handle.waitUntilExit();
+    uninstall();
+    client.dispose();
     unbind();
   } finally {
     settings.close();

@@ -1,5 +1,8 @@
 /** Fixed surfaces. Families (`tool.card.<kind>`, ...) are matched by `FAMILIES`. */
 export const FIXED_SLOTS = [
+  "header",
+  "transcript",
+  "todos",
   "message.user",
   "message.assistant",
   "message.thinking",
@@ -16,7 +19,13 @@ export const FIXED_SLOTS = [
 ] as const;
 
 /** Prefixes whose suffix names the instance: `tool.card.read`, `pane.terminal`... */
-export const FAMILIES = ["tool.card.", "settings.section.", "onboarding.step.", "pane."] as const;
+export const FAMILIES = [
+  "tool.card.",
+  "settings.section.",
+  "onboarding.step.",
+  "pane.",
+  "statusline.segment.",
+] as const;
 
 /** Slots a pack can never remove or move away: finding, approving, stopping and escaping must stay reachable. */
 export const PROTECTED_SLOTS: readonly string[] = [
