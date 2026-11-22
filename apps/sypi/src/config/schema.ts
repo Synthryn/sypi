@@ -14,10 +14,11 @@ import {
   themeDirectory,
   themeId,
   themeOverrides,
+  SETTINGS,
 } from "./definitions.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
 import type { SettingDefinition } from "./registry.ts";
-import type { Settings } from "./settings.ts";
+import { Settings } from "./settings.ts";
 import type { Density } from "../theme/tokens.ts";
 
 /** What views read: the applied value of each setting, grouped by domain. */
@@ -76,4 +77,9 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     },
     keys: { themeNext: get(keyThemeNext), quit: get(keyQuit) },
   };
+}
+
+/** The configuration with every setting at its built-in default. */
+export function defaultConfig(home: string): SypiConfig {
+  return configFrom(new Settings({ registry: SETTINGS, home }), home);
 }
