@@ -24,6 +24,9 @@ import { ENVIRONMENT_SETTINGS } from "./domains/environment.ts";
 import { NOTIFICATION_SETTINGS } from "./domains/notifications.ts";
 import { PALETTE_SETTINGS } from "./domains/palette.ts";
 import { MEMORY_SETTINGS } from "./domains/memory.ts";
+import { EXTENSIONS_SETTINGS } from "./domains/extensions.ts";
+import { MCP_SETTINGS } from "./domains/mcp.ts";
+import { SKILLS_SETTINGS } from "./domains/skills.ts";
 import { SEARCH_SETTINGS } from "./domains/search.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
@@ -164,6 +167,9 @@ export const SETTINGS = createRegistry([
   ...DIFF_SETTINGS,
   ...PALETTE_SETTINGS,
   ...MEMORY_SETTINGS,
+  ...EXTENSIONS_SETTINGS,
+  ...MCP_SETTINGS,
+  ...SKILLS_SETTINGS,
   ...SEARCH_SETTINGS,
   ...SETTINGS_UI_SETTINGS,
   ...APPROVALS_SETTINGS,

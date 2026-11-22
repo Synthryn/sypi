@@ -1,0 +1,142 @@
+import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { labelSettings } from "./label-table.ts";
+
+const labels = labelSettings("extensions", "Extensions", "Extension manager", {
+  title: ["Title", "Extensions", "Heading of the extension manager."],
+  emptyLabel: ["Empty text", "No extensions installed.", "Shown when nothing is installed."],
+  installedHeading: ["Installed heading", "Installed", "Heading over the installed extensions."],
+  catalogHeading: ["Catalog heading", "Available", "Heading over the catalog's extensions."],
+  pathPlaceholder: [
+    "Path hint",
+    "Path to an extension folder",
+    "Hint in the field that takes a local extension folder.",
+  ],
+  reviewLabel: [
+    "Review button",
+    "Review",
+    "Label of the button that opens the review of a package.",
+  ],
+  reviewTitle: [
+    "Review heading",
+    "Review before installing",
+    "Heading of the review shown before anything is installed.",
+  ],
+  catalogReviewLabel: [
+    "Catalog review button",
+    "Details",
+    "Label of the button that opens the review of a catalog package.",
+  ],
+  installLabel: [
+    "Install button",
+    "Install",
+    "Label of the button that installs the reviewed package.",
+  ],
+  updateLabel: ["Update button", "Update", "Label of the button that reviews an update."],
+  removeLabel: ["Remove button", "Remove", "Label of the button that removes an extension."],
+  enableLabel: ["Enable button", "Enable", "Label of the button that turns an extension on."],
+  disableLabel: ["Disable button", "Disable", "Label of the button that turns an extension off."],
+  cancelLabel: ["Cancel button", "Cancel", "Label of the button that abandons a review."],
+  closeLabel: ["Close button", "Close", "Label of the button that closes the manager."],
+  removeQuestion: [
+    "Remove question",
+    "Remove {name} for good?",
+    "Asked before an extension is removed; {name} is the extension.",
+  ],
+  removeYes: ["Remove confirmation", "Yes, remove", "Label of the button that confirms a removal."],
+  permissionsLabel: [
+    "Permissions heading",
+    "Permissions",
+    "Heading over the permissions a package asks for.",
+  ],
+  inheritLabel: [
+    "Inherited permissions text",
+    "Uses the permissions of your profile",
+    "Shown for a package that asks for no permissions of its own.",
+  ],
+  noPermissionsLabel: [
+    "No permissions text",
+    "Asks for no permissions",
+    "Shown for a package that asks for nothing.",
+  ],
+  programLabel: [
+    "Program warning",
+    "Runs {command} with full access to your account",
+    "Shown for a package that runs a program; {command} is that program.",
+  ],
+  declarativeLabel: [
+    "Declarative text",
+    "Declarative only: runs no program",
+    "Shown for a package that runs no program.",
+  ],
+  filesLabel: ["Files heading", "Files", "Heading over the files a package adds."],
+  commandsLabel: ["Commands heading", "Commands", "Heading over the commands a package adds."],
+  toolsLabel: ["Tools heading", "Tools", "Heading over the tools a package gives the agent."],
+  segmentsLabel: [
+    "Status segments heading",
+    "Status segments",
+    "Heading over the status segments a package adds.",
+  ],
+  actionsLabel: ["Actions heading", "Actions", "Heading over the actions a package adds."],
+  enabledLabel: ["Enabled text", "enabled", "Status of an extension that is on."],
+  disabledLabel: ["Disabled text", "disabled", "Status of an extension that is off."],
+  versionLabel: [
+    "Version text",
+    "v{version}",
+    "How a version is written; {version} is the number.",
+  ],
+  upgradeLabel: [
+    "Upgrade text",
+    "{from} -> {to}",
+    "How an update is written in its review; {from} is installed and {to} is offered.",
+  ],
+  moreFiles: [
+    "More files text",
+    "and {count} more",
+    "Shown after the listed files when there are more; {count} is how many.",
+  ],
+});
+
+export const extensionsConfirmRemove = boolSetting({
+  id: "extensions.confirmRemove",
+  default: true,
+  description: "Ask before an extension is removed.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Confirm removal" },
+});
+export const extensionsShowCatalog = boolSetting({
+  id: "extensions.showCatalog",
+  default: true,
+  description: "List the catalog's extensions that are not installed yet.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Show catalog" },
+});
+export const extensionsMaxFiles = intSetting({
+  id: "extensions.maxFiles",
+  default: 12,
+  min: 1,
+  max: 500,
+  description: "Files of a package listed in its review before 'and N more'.",
+  ui: { tab: "Extensions", group: "Extension manager", label: "Files in review" },
+});
+
+export const EXTENSIONS_SETTINGS = [
+  ...labels.list,
+  extensionsConfirmRemove,
+  extensionsShowCatalog,
+  extensionsMaxFiles,
+] as const;
+
+export type ExtensionsConfig = ReturnType<typeof labels.read> & {
+  readonly confirmRemove: boolean;
+  readonly showCatalog: boolean;
+  readonly maxFiles: number;
+};
+
+export function extensionsConfig(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): ExtensionsConfig {
+  return {
+    ...labels.read(get),
+    confirmRemove: get(extensionsConfirmRemove),
+    showCatalog: get(extensionsShowCatalog),
+    maxFiles: get(extensionsMaxFiles),
+  };
+}

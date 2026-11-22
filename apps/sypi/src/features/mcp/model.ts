@@ -1,0 +1,212 @@
+import type { McpConfig } from "../../config/domains/mcp.ts";
+import type { McpScope, McpServerView, McpSource } from "../../runtime/mcp.ts";
+import { graphemes } from "../../text/graphemes.ts";
+import { createStore, type Store } from "../../state/store.ts";
+
+/** Arguments as typed in one line: separated by spaces, with "double quotes" around one that holds spaces. */
+export function splitArgs(line: string): string[] {
+  return [...line.matchAll(/"([^"]*)"|(\S+)/gu)].map((match) => match[1] ?? match[2] ?? "");
+}
+
+export const joinArgs = (argv: readonly string[]): string =>
+  argv.map((arg) => (arg === "" || /\s/u.test(arg) ? `"${arg}"` : arg)).join(" ");
+
+/**
+ * The secret after the person edited its masked display: every mask glyph stands for the stored
+ * character at that place and everything else is new. Editing at the end (typing, pasting,
+ * backspace) is exact; that is all a masked field offers.
+ */
+export function editMasked(secret: string, display: string, mask: string): string {
+  const chars = graphemes(display);
+  const kept = chars.filter((char) => char === mask).length;
+  const typed = chars.filter((char) => char !== mask).join("");
+  return graphemes(secret).slice(0, kept).join("") + typed;
+}
+
+export interface McpForm {
+  readonly mode: "new" | "edit";
+  readonly id: string;
+  readonly name: string;
+  readonly kind: "stdio" | "remote";
+  readonly command: string;
+  readonly args: string;
+  readonly url: string;
+  /** What the person typed for the token; `undefined` leaves the stored one alone, `""` deletes it. */
+  readonly secret: string | undefined;
+  readonly hasSecret: boolean;
+  readonly scope: McpScope;
+  readonly enabled: boolean;
+}
+
+export interface McpState {
+  readonly open: boolean;
+  readonly status: "idle" | "loading" | "ready" | "failed";
+  readonly servers: readonly McpServerView[];
+  readonly error: string | undefined;
+  readonly form: McpForm | undefined;
+  readonly confirming: string | undefined;
+  /** The server a test connection is running for. */
+  readonly testing: string | undefined;
+}
+
+const START: McpState = {
+  open: false,
+  status: "idle",
+  servers: [],
+  error: undefined,
+  form: undefined,
+  confirming: undefined,
+  testing: undefined,
+};
+
+const slug = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/gu, "-")
+    .replace(/^[^a-z0-9]+|-+$/gu, "");
+
+export interface Mcp {
+  readonly state: Store<McpState>;
+  readonly refresh: () => Promise<void>;
+  readonly open: () => Promise<void>;
+  readonly close: () => void;
+  readonly startAdd: () => void;
+  readonly startEdit: (id: string) => void;
+  readonly patchForm: (change: Partial<McpForm>) => void;
+  /** The token field changed to `display`. */
+  readonly editSecret: (display: string) => void;
+  readonly removeSecret: () => void;
+  readonly cancelForm: () => void;
+  readonly save: () => Promise<void>;
+  readonly remove: (id: string) => Promise<void>;
+  readonly cancelRemove: () => void;
+  readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
+  readonly test: (id: string) => Promise<void>;
+}
+
+export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
+  const state = createStore<McpState>(START);
+  const patch = (next: Partial<McpState>): void => state.set((s) => ({ ...s, ...next }));
+  const refresh = async (): Promise<void> => {
+    patch({ status: "loading" });
+    const listing = await source.list();
+    if (listing.ok) patch({ status: "ready", servers: listing.servers });
+    else patch({ status: "failed", servers: [], error: listing.reason });
+  };
+  const change = async (
+    done: Promise<{ ok: boolean; reason?: string }>,
+    after: Partial<McpState> = {},
+  ): Promise<void> => {
+    const result = await done;
+    if (result.ok) {
+      patch({ error: undefined, confirming: undefined, ...after });
+      await refresh();
+    } else patch({ error: result.reason ?? "the runtime refused" });
+  };
+  const patchForm = (next: Partial<McpForm>): void => {
+    const { form } = state.get();
+    if (form !== undefined) patch({ form: { ...form, ...next } });
+  };
+  return {
+    state,
+    refresh,
+    async open() {
+      patch({ open: true });
+      await refresh();
+    },
+    close: () => patch({ open: false, form: undefined, confirming: undefined }),
+    startAdd: () =>
+      patch({
+        error: undefined,
+        confirming: undefined,
+        form: {
+          mode: "new",
+          id: "",
+          name: "",
+          kind: "stdio",
+          command: "",
+          args: "",
+          url: "",
+          secret: undefined,
+          hasSecret: false,
+          scope: config().newScope,
+          enabled: true,
+        },
+      }),
+    startEdit(id) {
+      const server = state.get().servers.find((candidate) => candidate.id === id);
+      if (server === undefined) return;
+      const { transport } = server;
+      patch({
+        error: undefined,
+        confirming: undefined,
+        form: {
+          mode: "edit",
+          id,
+          name: server.name,
+          kind: transport.kind,
+          command: transport.kind === "stdio" ? transport.command : "",
+          args: transport.kind === "stdio" ? joinArgs(transport.argv) : "",
+          url: transport.kind === "remote" ? transport.url : "",
+          secret: undefined,
+          hasSecret: server.hasSecret,
+          scope: server.scope,
+          enabled: server.enabled,
+        },
+      });
+    },
+    patchForm,
+    editSecret(display) {
+      const { form } = state.get();
+      if (form === undefined) return;
+      patchForm({ secret: editMasked(form.secret ?? "", display, config().maskGlyph) });
+    },
+    removeSecret: () => patchForm({ secret: "", hasSecret: false }),
+    cancelForm: () => patch({ form: undefined }),
+    async save() {
+      const { form } = state.get();
+      if (form === undefined) return;
+      const name = form.name.trim();
+      const id = form.mode === "edit" ? form.id : form.id.trim() || slug(name);
+      if (name === "" || id === "") return patch({ error: "give the server a name" });
+      if (form.mode === "new" && state.get().servers.some((server) => server.id === id)) {
+        return patch({ error: `a server with id ${id} already exists` });
+      }
+      if (form.kind === "stdio" && form.command.trim() === "") {
+        return patch({ error: "give the command to start the server with" });
+      }
+      if (form.kind === "remote" && form.url.trim() === "") {
+        return patch({ error: "give the server's URL" });
+      }
+      await change(
+        source.save({
+          id,
+          name,
+          enabled: form.enabled,
+          scope: form.scope,
+          transport:
+            form.kind === "stdio"
+              ? { kind: "stdio", command: form.command.trim(), argv: splitArgs(form.args) }
+              : { kind: "remote", url: form.url.trim() },
+          ...(form.kind === "remote" && form.secret !== undefined ? { secret: form.secret } : {}),
+        }),
+        { form: undefined },
+      );
+    },
+    async remove(id) {
+      if (config().confirmRemove && state.get().confirming !== id) {
+        patch({ confirming: id, form: undefined });
+        return;
+      }
+      await change(source.remove(id));
+    },
+    cancelRemove: () => patch({ confirming: undefined }),
+    setEnabled: (id, enabled) => change(source.setEnabled(id, enabled)),
+    async test(id) {
+      patch({ testing: id, error: undefined });
+      const result = await source.test(id);
+      patch({ testing: undefined, ...(result.ok ? {} : { error: result.reason }) });
+      await refresh();
+    },
+  };
+}

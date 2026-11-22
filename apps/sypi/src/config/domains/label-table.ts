@@ -1,0 +1,31 @@
+import { textSetting, type SettingDefinition } from "../registry.ts";
+
+/** One text setting per entry of `table`: `[label, default, description]` under `<domain>.<key>`. */
+export function labelSettings<const K extends string>(
+  domain: string,
+  tab: string,
+  group: string,
+  table: Readonly<Record<K, readonly [label: string, fallback: string, description: string]>>,
+) {
+  const keys = Object.keys(table) as K[];
+  const defs = Object.fromEntries(
+    keys.map((key) => {
+      const [label, fallback, description] = table[key];
+      return [
+        key,
+        textSetting({
+          id: `${domain}.${key}`,
+          default: fallback,
+          empty: true,
+          description,
+          ui: { tab, group, label },
+        }),
+      ];
+    }),
+  ) as Record<K, SettingDefinition<string>>;
+  return {
+    list: Object.values<SettingDefinition<string>>(defs),
+    read: (get: <T>(definition: SettingDefinition<T>) => T) =>
+      Object.fromEntries(keys.map((key) => [key, get(defs[key])])) as Record<K, string>,
+  };
+}

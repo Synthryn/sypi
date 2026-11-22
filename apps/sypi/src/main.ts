@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { run, type SytuiHandle } from "sytui";
 import { keyBindings, registerDefaultActions } from "./actions/defaults.ts";
@@ -25,6 +26,13 @@ import { settingsFeature } from "./features/settings/index.tsx";
 import { profilesFeature } from "./features/profiles/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { memoryFeature } from "./features/memory/index.ts";
+import { extensionsFeature } from "./features/extensions/index.tsx";
+import { mcpFeature } from "./features/mcp/index.tsx";
+import { skillsFeature } from "./features/skills/index.tsx";
+import { checkoutCatalog, createExtensionDirectory } from "./runtime/extensions-files.ts";
+import { inMemoryExtensions } from "./runtime/extensions.ts";
+import { listSkills } from "./runtime/skills.ts";
+import { skillRoots } from "./features/composer/shell.ts";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
 import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
@@ -253,6 +261,22 @@ async function main(): Promise<void> {
         auto: fixture === undefined,
       }),
       memoryFeature({ source: session.memory }),
+      extensionsFeature({
+        source:
+          fixture === undefined
+            ? createExtensionDirectory({
+                home,
+                ...checkoutCatalog(dirname(fileURLToPath(import.meta.url))),
+              })
+            : inMemoryExtensions({}),
+        run: (command) => control.send(`/${command}`),
+      }),
+      mcpFeature({ source: session.mcp }),
+      skillsFeature({
+        source: session.skills(() =>
+          listSkills(session.status.workspace, skillRoots(configStore.get().composer.skillRoots)),
+        ),
+      }),
       libraryFeature({ control }),
       usageFeature({ control }),
     ]);

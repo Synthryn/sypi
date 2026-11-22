@@ -1891,7 +1891,9 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
   const ids = new Set<string>();
   return Object.freeze(
     value.map((row: unknown) => {
-      const entry = mcpObject(row, [
+      // `toolNames` is additive: a runtime that predates it simply lists none.
+      const { toolNames: offered, ...rest } = resultObject(row);
+      const entry = mcpObject(rest, [
         "profileId",
         "serverId",
         "status",
@@ -1901,6 +1903,7 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         "excludedTools",
         "stalePinnedTools",
       ]);
+      const toolNames = offered ?? [];
       const serverId = entry["serverId"];
       const status = entry["status"];
       const tools = entry["tools"];
@@ -1920,6 +1923,9 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
           commandOutcome !== "running" &&
           commandOutcome !== "completed" &&
           commandOutcome !== "unknown") ||
+        !Array.isArray(toolNames) ||
+        toolNames.length > 500 ||
+        toolNames.some((name: unknown) => !mcpString(name)) ||
         !Array.isArray(excludedTools) ||
         excludedTools.length > 500 ||
         excludedTools.some((name: unknown) => !mcpString(name)) ||
@@ -1941,6 +1947,7 @@ function mcpConnections(value: unknown, profileId: string): readonly McpConnecti
         serverId,
         status,
         tools,
+        toolNames: Object.freeze([...toolNames] as string[]),
         commandOutcome,
         excludedTools: Object.freeze([...excludedTools] as string[]),
         stalePinnedTools:

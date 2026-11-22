@@ -22,6 +22,8 @@ import { parseSubscriptionPauses } from "../../../../packages/protocol/src/subsc
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { createSubscriptionSource } from "./subscription.ts";
 import { unavailableMemory } from "./memory.ts";
+import { peerMcp } from "./mcp-peer.ts";
+import { peerSkills } from "./skill-settings.ts";
 import { agentsFromQueue, createSubagentSource } from "./subagents.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { contextViewOf, libraryControl, usageControl } from "./catalog.ts";
@@ -364,6 +366,13 @@ export async function connectRuntime(
       subscription,
       subagents,
       memory: unavailableMemory(),
+      mcp: peerMcp(peer, () => session.snapshot?.profile.id),
+      skills: (files) =>
+        peerSkills(
+          peer,
+          { profile: () => session.snapshot?.profile.id, workspace: () => workspace },
+          files,
+        ),
       setPolicy: (policy) => call("client.runtime.policy.set", policy as unknown as ControlObject),
       sessionId: session.snapshot?.projection.identity.sessionId,
       async detach(): Promise<ControlResult> {

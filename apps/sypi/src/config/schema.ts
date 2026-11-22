@@ -73,6 +73,9 @@ import { environmentConfig, type EnvironmentConfig } from "./domains/environment
 import { notificationsConfig, type NotificationsConfig } from "./domains/notifications.ts";
 import { paletteConfig, type PaletteConfig } from "./domains/palette.ts";
 import { memoryConfig, type MemoryConfig } from "./domains/memory.ts";
+import { extensionsConfig, type ExtensionsConfig } from "./domains/extensions.ts";
+import { mcpConfig, type McpConfig } from "./domains/mcp.ts";
+import { skillsConfig, type SkillsConfig } from "./domains/skills.ts";
 import { searchConfig, type SearchConfig } from "./domains/search.ts";
 import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.ts";
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
@@ -147,6 +150,9 @@ export interface SypiConfig {
   readonly diff: DiffConfig;
   readonly palette: PaletteConfig;
   readonly memory: MemoryConfig;
+  readonly extensions: ExtensionsConfig;
+  readonly mcp: McpConfig;
+  readonly skills: SkillsConfig;
   readonly search: SearchConfig;
   readonly settingsUi: SettingsUiConfig;
   readonly profiles: ProfilesConfig;
@@ -274,6 +280,9 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     diff: diffConfig(get),
     palette: paletteConfig(get),
     memory: memoryConfig(get),
+    extensions: extensionsConfig(get),
+    mcp: mcpConfig(get),
+    skills: skillsConfig(get),
     search: searchConfig(get),
     settingsUi: settingsUiConfig(get),
     profiles: profilesConfig(get),

@@ -104,7 +104,12 @@ it("current HTTP selection uses request-local metadata and discloses excluded si
       "tools/call",
     ]);
     expect(f.runtime.status(f.target.profileId)).toMatchObject([
-      { protocolVersion: version, tools: 1, excludedTools: ["invalid-number-header"] },
+      {
+        protocolVersion: version,
+        tools: 1,
+        toolNames: [expect.any(String)],
+        excludedTools: ["invalid-number-header"],
+      },
     ]);
     expect(f.launches).toEqual([]);
   } finally {

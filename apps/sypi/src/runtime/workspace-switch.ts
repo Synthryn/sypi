@@ -93,6 +93,8 @@ export function withWorkspaceSwitch(options: {
     subscription: current.subscription,
     subagents: current.subagents,
     memory: current.memory,
+    mcp: current.mcp,
+    skills: current.skills,
     setPolicy: (policy) => current.setPolicy(policy),
     detach: (): Promise<ControlResult> => current.detach(),
     close: () => {

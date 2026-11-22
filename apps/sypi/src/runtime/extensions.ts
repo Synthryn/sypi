@@ -1,0 +1,141 @@
+import type { ControlResult } from "./control.ts";
+
+/** What an extension adds to the screen; it grants nothing and is drawn only while the extension is on. */
+export interface ExtensionSurfaces {
+  /** Text segments of the status line. */
+  readonly statusSegments: readonly { readonly id: string; readonly text: string }[];
+  /** Palette actions; running one sends `command` as a slash command to the session. */
+  readonly actions: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly command: string;
+  }[];
+}
+
+/** Everything a package declares, as the review shows it. */
+export interface ExtensionDetails {
+  readonly id: string;
+  readonly name: string;
+  readonly version: string;
+  readonly description: string;
+  readonly permissions:
+    | { readonly mode: "required"; readonly capabilities: readonly string[] }
+    | { readonly mode: "inherit-profile" };
+  /** `program` is the command line the package runs with the user's full access; absent when it runs none. */
+  readonly program: string | undefined;
+  /** Every file the install would copy, relative to the package. */
+  readonly files: readonly string[];
+  readonly commands: readonly { readonly name: string; readonly description: string }[];
+  readonly tools: readonly { readonly name: string; readonly description: string }[];
+  readonly surfaces: ExtensionSurfaces;
+}
+
+export interface InstalledExtension extends ExtensionDetails {
+  readonly enabled: boolean;
+  /** Where it was installed from, to review an update. */
+  readonly source: ExtensionTarget;
+}
+
+/** A catalog entry that is not necessarily installed. */
+export interface ExtensionOffer {
+  readonly id: string;
+  readonly version: string;
+  readonly description: string;
+}
+
+export type ExtensionTarget =
+  | { readonly kind: "path"; readonly path: string }
+  | { readonly kind: "catalog"; readonly id: string };
+
+/** What the person is asked to approve. Installing takes this review's `token` and nothing else. */
+export interface ExtensionReview {
+  readonly token: string;
+  readonly target: ExtensionTarget;
+  readonly details: ExtensionDetails;
+  /** Set when the package replaces an installed version. */
+  readonly installedVersion: string | undefined;
+}
+
+export type ExtensionListing =
+  | {
+      readonly ok: true;
+      readonly installed: readonly InstalledExtension[];
+      readonly offers: readonly ExtensionOffer[];
+    }
+  | { readonly ok: false; readonly reason: string };
+
+export type ExtensionReviewResult =
+  | { readonly ok: true; readonly review: ExtensionReview }
+  | { readonly ok: false; readonly reason: string };
+
+/** What the extension manager asks for; the source keeps what is installed. */
+export interface ExtensionsSource {
+  list(): Promise<ExtensionListing>;
+  /** Read a package and say what installing it would give it; changes nothing. */
+  review(target: ExtensionTarget): Promise<ExtensionReviewResult>;
+  /** Install exactly what the review with this token showed (an update when already installed). */
+  install(token: string): Promise<ControlResult>;
+  setEnabled(id: string, enabled: boolean): Promise<ControlResult>;
+  remove(id: string): Promise<ControlResult>;
+}
+
+const UNAVAILABLE = "this runtime does not expose its extensions";
+
+export function unavailableExtensions(): ExtensionsSource {
+  const refuse = (): Promise<ControlResult> => Promise.resolve({ ok: false, reason: UNAVAILABLE });
+  return {
+    list: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
+    review: () => Promise.resolve({ ok: false, reason: UNAVAILABLE }),
+    install: refuse,
+    setEnabled: refuse,
+    remove: refuse,
+  };
+}
+
+const keyOf = (target: ExtensionTarget): string =>
+  target.kind === "path" ? target.path : `catalog:${target.id}`;
+
+/** Packages held in this process, for the scripted fixture and tests: `packages` maps a path (or `catalog:<id>`) to what it declares. */
+export function inMemoryExtensions(
+  packages: Readonly<Record<string, ExtensionDetails>>,
+  offers: readonly ExtensionOffer[] = [],
+): ExtensionsSource {
+  let installed: InstalledExtension[] = [];
+  const pending = new Map<string, ExtensionReview>();
+  let counter = 0;
+  return {
+    list: () => Promise.resolve({ ok: true, installed, offers }),
+    review(target) {
+      const details = packages[keyOf(target)];
+      if (details === undefined) return Promise.resolve({ ok: false, reason: "no package there" });
+      const token = `review-${++counter}`;
+      const review: ExtensionReview = {
+        token,
+        target,
+        details,
+        installedVersion: installed.find((item) => item.id === details.id)?.version,
+      };
+      pending.set(token, review);
+      return Promise.resolve({ ok: true, review });
+    },
+    install(token) {
+      const review = pending.get(token);
+      if (review === undefined) return Promise.resolve({ ok: false, reason: "review it first" });
+      pending.delete(token);
+      const previous = installed.find((item) => item.id === review.details.id);
+      installed = [
+        ...installed.filter((item) => item.id !== review.details.id),
+        { ...review.details, enabled: previous?.enabled ?? true, source: review.target },
+      ];
+      return Promise.resolve({ ok: true });
+    },
+    setEnabled(id, enabled) {
+      installed = installed.map((item) => (item.id === id ? { ...item, enabled } : item));
+      return Promise.resolve({ ok: true });
+    },
+    remove(id) {
+      installed = installed.filter((item) => item.id !== id);
+      return Promise.resolve({ ok: true });
+    },
+  };
+}

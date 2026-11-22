@@ -17,6 +17,8 @@ import {
 import type { SubscriptionSource } from "./subscription.ts";
 import type { SubagentSource } from "./subagents.ts";
 import type { MemorySource } from "./memory.ts";
+import type { McpSource } from "./mcp.ts";
+import type { SkillFiles, SkillsSource } from "./skill-settings.ts";
 
 /** What a file approval asks for, in the words the approval dock shows. */
 export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
@@ -71,6 +73,10 @@ export interface RuntimeSession {
   readonly subagents: SubagentSource;
   /** What the agent remembers, listed, edited and forgotten for the Memory panel. */
   readonly memory: MemorySource;
+  /** The MCP servers of the active profile: configuration, connections and tools. */
+  readonly mcp: McpSource;
+  /** The runtime's skill choices joined with the skill files `files` finds. */
+  readonly skills: (files: SkillFiles) => SkillsSource;
   /** Tells the runtime the user's redaction and resume settings; applies at once. */
   setPolicy(policy: RuntimePolicy): Promise<ControlResult>;
   /** The session this attachment opened; `undefined` when the runtime reported none. */

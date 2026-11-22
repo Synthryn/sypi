@@ -1,9 +1,15 @@
 import { readdir, readFile } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 export interface SkillInfo {
   readonly name: string;
   readonly description: string;
+  /** The skill's folder name, which the runtime uses as its id. */
+  readonly id?: string;
+  /** The SKILL.md that defines it. */
+  readonly path?: string;
+  /** `project` when found inside the workspace, else `global`. */
+  readonly scope?: "global" | "project";
 }
 
 /** `key: value` from the YAML-style header of a SKILL.md; quotes around the value are dropped. */
@@ -37,6 +43,9 @@ export async function listSkills(
       found.set(entry.name, {
         name: header(text, "name") || entry.name,
         description: header(text, "description"),
+        id: entry.name,
+        path: join(directory, entry.name, "SKILL.md"),
+        scope: relative(workspace, directory).startsWith("..") ? "global" : "project",
       });
     }
   }

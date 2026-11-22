@@ -42,6 +42,8 @@ export interface McpConnectionStatus {
   readonly profileId: string;
   readonly status: "connecting" | "connected" | "disconnected" | "unavailable";
   readonly tools: number;
+  /** Names of the tools the server offers, as the server calls them; empty until connected. */
+  readonly toolNames: readonly string[];
   readonly commandOutcome: "not-applicable" | "not-started" | "running" | "completed" | "unknown";
   readonly protocolVersion: McpServerProtocolVersion;
   readonly excludedTools: readonly string[];
@@ -164,6 +166,7 @@ export class McpConnectionRuntime {
                 ? "unavailable"
                 : connection.status,
           tools: current ? (connection.catalogue?.entries?.length ?? 0) : 0,
+          toolNames: entries ? entries.map((entry) => entry.provenance.name) : [],
           protocolVersion:
             connection?.protocolVersion ??
             definition.transport.protocolVersion ??

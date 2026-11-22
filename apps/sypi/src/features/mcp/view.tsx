@@ -1,0 +1,211 @@
+import { useEffect, type ReactElement } from "react";
+import { Dialog, Modal, ModalOverlay } from "sytui";
+import type { McpConfig } from "../../config/domains/mcp.ts";
+import type { McpServerView } from "../../runtime/mcp.ts";
+import { graphemes } from "../../text/graphemes.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Btn, Card, Field, fill, Heading, Row } from "../extensions/kit.tsx";
+import { joinArgs, type Mcp, type McpForm } from "./model.ts";
+
+const statusText = (server: McpServerView, labels: McpConfig): string =>
+  !server.enabled
+    ? labels.offLabel
+    : {
+        connected: labels.connectedLabel,
+        connecting: labels.connectingLabel,
+        disconnected: labels.disconnectedLabel,
+        unavailable: labels.unavailableLabel,
+      }[server.status];
+
+function Form({ mcp, form }: { readonly mcp: Mcp; readonly form: McpForm }): ReactElement {
+  const { config } = useEnvironment();
+  const labels = config.mcp;
+  return (
+    <Card>
+      <Field
+        autoFocus
+        placeholder={labels.namePlaceholder}
+        value={form.name}
+        onChange={(name) => mcp.patchForm({ name })}
+      />
+      {form.mode === "new" && (
+        <Field
+          placeholder={labels.idPlaceholder}
+          value={form.id}
+          onChange={(id) => mcp.patchForm({ id })}
+        />
+      )}
+      <Row>
+        <Btn
+          accent={form.kind === "stdio"}
+          label={labels.stdioLabel}
+          onClick={() => mcp.patchForm({ kind: "stdio" })}
+        />
+        <Btn
+          accent={form.kind === "remote"}
+          label={labels.remoteLabel}
+          onClick={() => mcp.patchForm({ kind: "remote" })}
+        />
+      </Row>
+      {form.kind === "stdio" ? (
+        <>
+          <Field
+            placeholder={labels.commandPlaceholder}
+            value={form.command}
+            onChange={(command) => mcp.patchForm({ command })}
+          />
+          <Field
+            placeholder={labels.argsPlaceholder}
+            value={form.args}
+            onChange={(args) => mcp.patchForm({ args })}
+          />
+        </>
+      ) : (
+        <>
+          <Field
+            placeholder={labels.urlPlaceholder}
+            value={form.url}
+            onChange={(url) => mcp.patchForm({ url })}
+          />
+          <Row>
+            <Field
+              placeholder={form.hasSecret ? labels.tokenKeep : labels.tokenPlaceholder}
+              value={labels.maskGlyph.repeat(graphemes(form.secret ?? "").length)}
+              onChange={mcp.editSecret}
+            />
+            {form.hasSecret && <Btn label={labels.removeTokenLabel} onClick={mcp.removeSecret} />}
+          </Row>
+        </>
+      )}
+      <Row>
+        <Btn accent label={labels.saveLabel} onClick={() => void mcp.save()} />
+        <Btn label={labels.cancelLabel} onClick={mcp.cancelForm} />
+      </Row>
+    </Card>
+  );
+}
+
+function Server({
+  mcp,
+  server,
+  confirming,
+  testing,
+}: {
+  readonly mcp: Mcp;
+  readonly server: McpServerView;
+  readonly confirming: boolean;
+  readonly testing: boolean;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const labels = config.mcp;
+  const { transport } = server;
+  const shown = server.tools.slice(0, labels.maxTools);
+  const more = server.tools.length - shown.length;
+  return (
+    <Card>
+      <Row>
+        <span className="text-ink">{server.name}</span>
+        <span
+          className={
+            server.status === "connected" && server.enabled ? "text-success" : "text-subtle"
+          }
+        >
+          {statusText(server, labels)}
+        </span>
+        <span className="text-subtle">{fill(labels.scopeLabel, { scope: server.scope })}</span>
+        {server.hasSecret && <span className="text-subtle">{labels.tokenSet}</span>}
+      </Row>
+      <span className="text-subtle break-words">
+        {transport.kind === "stdio"
+          ? `${transport.command} ${joinArgs(transport.argv)}`.trim()
+          : transport.url}
+      </span>
+      {testing ? (
+        <span className="text-subtle">{labels.testing}</span>
+      ) : shown.length === 0 ? (
+        <span className="text-subtle">{labels.noToolsLabel}</span>
+      ) : (
+        <div className="flex flex-col">
+          <Heading>{fill(labels.toolsLabel, { count: server.tools.length })}</Heading>
+          <span className="text-ink break-words">
+            {shown.join(", ") + (more > 0 ? `, ${fill(labels.moreTools, { count: more })}` : "")}
+          </span>
+        </div>
+      )}
+      {confirming ? (
+        <Row>
+          <span className="text-warning">{fill(labels.removeQuestion, { name: server.name })}</span>
+          <Btn accent label={labels.removeYes} onClick={() => void mcp.remove(server.id)} />
+          <Btn label={labels.cancelLabel} onClick={mcp.cancelRemove} />
+        </Row>
+      ) : (
+        <Row>
+          <Btn label={labels.testLabel} onClick={() => void mcp.test(server.id)} />
+          <Btn
+            label={server.enabled ? labels.disableLabel : labels.enableLabel}
+            onClick={() => void mcp.setEnabled(server.id, !server.enabled)}
+          />
+          <Btn label={labels.editLabel} onClick={() => mcp.startEdit(server.id)} />
+          <Btn label={labels.removeLabel} onClick={() => void mcp.remove(server.id)} />
+        </Row>
+      )}
+    </Card>
+  );
+}
+
+/** The MCP server list with its add/edit form, tools and test-connect. */
+export function McpManager({
+  mcp,
+  onClose,
+}: {
+  readonly mcp: Mcp;
+  readonly onClose?: () => void;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const labels = config.mcp;
+  const state = useStore(mcp.state, (s) => s);
+  useEffect(() => {
+    void mcp.refresh();
+  }, [mcp]);
+  return (
+    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
+      <Row>
+        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+          {labels.title}
+        </span>
+        <div className="flex-1" />
+        <Btn label={labels.addLabel} onClick={mcp.startAdd} />
+        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
+      </Row>
+      {state.error !== undefined && <span className="text-danger">{state.error}</span>}
+      {state.form !== undefined && <Form mcp={mcp} form={state.form} />}
+      {state.servers.length === 0 && state.status === "ready" && (
+        <span className="text-subtle">{labels.emptyLabel}</span>
+      )}
+      {state.servers.map((server) => (
+        <Server
+          key={server.id}
+          mcp={mcp}
+          server={server}
+          confirming={state.confirming === server.id}
+          testing={state.testing === server.id}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function McpSheet({ mcp }: { readonly mcp: Mcp }): ReactElement | null {
+  const open = useStore(mcp.state, (s) => s.open);
+  if (!open) return null;
+  return (
+    <ModalOverlay isOpen onOpenChange={(next) => !next && mcp.close()}>
+      <Modal className="w-full h-full bg-canvas">
+        <Dialog aria-label="MCP servers" className="flex flex-col h-full w-full overflow-y-auto">
+          <McpManager mcp={mcp} onClose={mcp.close} />
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

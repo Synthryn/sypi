@@ -5,6 +5,8 @@ import { withWorkspaceSwitch } from "./workspace-switch.ts";
 import { createSubscriptionSource } from "./subscription.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { unavailableMemory } from "./memory.ts";
+import { unavailableMcp } from "./mcp.ts";
+import { unavailableSkills } from "./skill-settings.ts";
 
 /** A session that remembers how it was used; `detachResult` decides whether it lets go. */
 function fakeSession(workspace: string, sessionId: string) {
@@ -31,6 +33,8 @@ function fakeSession(workspace: string, sessionId: string) {
     subscription: createSubscriptionSource(),
     subagents: createSubagentSource(),
     memory: unavailableMemory(),
+    mcp: unavailableMcp(),
+    skills: () => unavailableSkills(),
     setPolicy: () => Promise.resolve({ ok: true }),
     detach: () => {
       log.detached = log.detachResult.ok;

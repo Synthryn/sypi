@@ -1,0 +1,160 @@
+import type { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type {
+  McpServerSetting,
+  McpSettingsScope,
+} from "../../../../packages/runtime/src/mcp/settings.ts";
+import { failure, type ControlResult } from "./control.ts";
+import type { McpListing, McpServerDraft, McpServerView, McpSource, McpStatus } from "./mcp.ts";
+
+type Peer = ReturnType<typeof createRemoteProfilePeer>;
+
+const settingOf = (draft: McpServerDraft, previous?: McpServerSetting): McpServerSetting => ({
+  id: draft.id,
+  name: draft.name,
+  enabled: draft.enabled,
+  ...(previous?.discovery === undefined ? {} : { discovery: previous.discovery }),
+  ...(previous?.promptCommands === undefined ? {} : { promptCommands: previous.promptCommands }),
+  transport:
+    draft.transport.kind === "stdio"
+      ? {
+          kind: "stdio",
+          command: draft.transport.command,
+          argv: draft.transport.argv,
+          ...(previous?.transport.protocolVersion === undefined
+            ? {}
+            : { protocolVersion: previous.transport.protocolVersion }),
+        }
+      : {
+          kind: "remote",
+          url: draft.transport.url,
+          ...(previous?.transport.kind === "remote" && previous.transport.allowPrivateAddresses
+            ? { allowPrivateAddresses: true }
+            : {}),
+          ...(previous?.transport.protocolVersion === undefined
+            ? {}
+            : { protocolVersion: previous.transport.protocolVersion }),
+        },
+});
+
+const draftOf = (server: McpServerSetting, scope: McpSettingsScope, enabled: boolean) => ({
+  id: server.id,
+  name: server.name,
+  enabled,
+  scope,
+  transport:
+    server.transport.kind === "stdio"
+      ? { kind: "stdio" as const, command: server.transport.command, argv: server.transport.argv }
+      : { kind: "remote" as const, url: server.transport.url },
+});
+
+/** The MCP settings and connections of the runtime's active profile, over the private peer. */
+export function peerMcp(peer: Peer, profile: () => string | undefined): McpSource {
+  const guard = async (
+    work: (profileId: string) => Promise<ControlResult>,
+  ): Promise<ControlResult> => {
+    const profileId = profile();
+    if (profileId === undefined) return { ok: false, reason: "no profile is open" };
+    try {
+      return await work(profileId);
+    } catch (error) {
+      return failure(error);
+    }
+  };
+  const conflict: ControlResult = {
+    ok: false,
+    reason: "the MCP settings changed elsewhere; reopen the list and try again",
+  };
+  const mutated = (status: string): ControlResult =>
+    status === "conflict" ? conflict : { ok: true };
+  const save = (draft: McpServerDraft): Promise<ControlResult> =>
+    guard(async (profileId) => {
+      const current = await peer.getMcpSettings(profileId);
+      const existing = current.servers[draft.id];
+      const scope: McpSettingsScope = existing?.source ?? draft.scope;
+      const result = await peer.setMcpSettings(
+        profileId,
+        scope,
+        current.revision,
+        settingOf(draft, existing?.definition),
+      );
+      const outcome = mutated(result.status);
+      if (!outcome.ok || draft.secret === undefined) return outcome;
+      if (draft.secret === "") await peer.clearMcpCredential(profileId, draft.id);
+      else if (draft.transport.kind === "remote") {
+        await peer.setMcpBearerToken(
+          profileId,
+          draft.id,
+          draft.secret,
+          new URL(draft.transport.url).origin,
+        );
+      }
+      return outcome;
+    });
+  return {
+    async list(): Promise<McpListing> {
+      const profileId = profile();
+      if (profileId === undefined) return { ok: false, reason: "no profile is open" };
+      try {
+        const [settings, connections] = await Promise.all([
+          peer.getMcpSettings(profileId),
+          peer.listMcpConnections(profileId),
+        ]);
+        const servers = await Promise.all(
+          Object.values(settings.servers).map(async ({ definition, source }) => {
+            const connection = connections.find((entry) => entry.serverId === definition.id);
+            const view: McpServerView = {
+              ...draftOf(definition, source, definition.enabled),
+              hasSecret:
+                definition.transport.kind === "remote" &&
+                (await peer.getMcpCredentialStatus(profileId, definition.id)),
+              status: (connection?.status ?? "disconnected") satisfies McpStatus,
+              tools: connection?.toolNames ?? [],
+            };
+            return view;
+          }),
+        );
+        return { ok: true, servers: servers.toSorted((a, b) => a.id.localeCompare(b.id)) };
+      } catch (error) {
+        return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    save,
+    remove: (id) =>
+      guard(async (profileId) => {
+        const current = await peer.getMcpSettings(profileId);
+        const existing = current.servers[id];
+        if (existing === undefined) return { ok: false, reason: "that server no longer exists" };
+        const result = await peer.clearMcpSettings(
+          profileId,
+          existing.source,
+          current.revision,
+          id,
+        );
+        const outcome = mutated(result.status);
+        if (outcome.ok && existing.definition.transport.kind === "remote") {
+          await peer.clearMcpCredential(profileId, id);
+        }
+        return outcome;
+      }),
+    setEnabled: (id, enabled) =>
+      guard(async (profileId) => {
+        const current = await peer.getMcpSettings(profileId);
+        const existing = current.servers[id];
+        if (existing === undefined) return { ok: false, reason: "that server no longer exists" };
+        const { definition, source } = existing;
+        const result = await peer.setMcpSettings(profileId, source, current.revision, {
+          ...definition,
+          enabled,
+        });
+        return mutated(result.status);
+      }),
+    test: (id) =>
+      guard(async (profileId) => {
+        const rows = await peer.connectMcpServer(profileId, id);
+        const status = rows.find((row) => row.serverId === id)?.status;
+        return status === "connected"
+          ? { ok: true }
+          : { ok: false, reason: `the server is ${status ?? "not configured"}` };
+      }),
+  };
+}

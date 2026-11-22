@@ -10,6 +10,8 @@ import type { RuntimeSession } from "./connect.ts";
 import { createSubscriptionSource } from "./subscription.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { inMemoryMemory } from "./memory.ts";
+import { inMemoryMcp } from "./mcp.ts";
+import { inMemorySkills } from "./skill-settings.ts";
 
 /** No provider and no runtime process: a script plays its turn and feeds the same adapter the real runtime does. */
 export function fixtureSession(
@@ -42,6 +44,8 @@ export function fixtureSession(
     subscription: createSubscriptionSource(),
     subagents: createSubagentSource(),
     memory: inMemoryMemory(),
+    mcp: inMemoryMcp(),
+    skills: () => inMemorySkills(),
     setPolicy: () => Promise.resolve({ ok: true }),
     sessionId: attached.snapshot.get().projection.identity.sessionId,
     detach: () => Promise.resolve({ ok: false, reason: "the fixture has no runtime to leave" }),

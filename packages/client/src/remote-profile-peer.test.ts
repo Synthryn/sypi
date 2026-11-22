@@ -1309,6 +1309,48 @@ it("grant decisions and revocations preserve displayed offer identity", async ()
   );
 });
 
+it("trusted MCP connection readback carries tool names when the runtime sends them", async () => {
+  let toolNames: ControlObject[string] | undefined = ["search", "fetch"];
+  const connection: PrivateLocalConnection = {
+    async sendFrame(frame) {
+      const request = parseRpcEnvelope(frame);
+      if (request.kind !== "request") throw new Error("missing request");
+      return encodeRpcResponse(request.id, {
+        result: [
+          {
+            profileId: "profile",
+            serverId: "peer",
+            status: "connected",
+            tools: 2,
+            protocolVersion: "2026-07-28",
+            commandOutcome: "not-applicable",
+            excludedTools: [],
+            stalePinnedTools: [],
+            ...(toolNames === undefined ? {} : { toolNames }),
+          },
+        ],
+      });
+    },
+    onFrame: () => () => {},
+    onClose: () => () => {},
+    async close() {},
+  };
+  const peer = createRemoteProfilePeer(connection);
+  try {
+    expect(await peer.listMcpConnections("profile")).toMatchObject([
+      { toolNames: ["search", "fetch"] },
+    ]);
+    toolNames = undefined;
+    expect(await peer.listMcpConnections("profile")).toMatchObject([{ toolNames: [] }]);
+    toolNames = ["ok", ""];
+    await expect(peer.listMcpConnections("profile")).rejects.toThrow(
+      "private runtime returned invalid MCP connection identity or state",
+    );
+  } finally {
+    await connection.close();
+  }
+});
+
 it("trusted MCP connection readback retains stale pins and rejects malformed names", async () => {
   let stalePinnedTools: ControlObject[string] = ["missing"];
   const connection: PrivateLocalConnection = {

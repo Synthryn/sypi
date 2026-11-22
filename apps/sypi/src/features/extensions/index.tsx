@@ -1,0 +1,63 @@
+import { createElement } from "react";
+import type { ExtensionsSource } from "../../runtime/extensions.ts";
+import type { ControlResult } from "../../runtime/control.ts";
+import type { Feature } from "../feature.ts";
+import { createContributions } from "./contributions.ts";
+import { createExtensions } from "./model.ts";
+import { ExtensionsManager, ExtensionsSheet } from "./view.tsx";
+
+export const EXTENSIONS_OPEN = "extensions.open";
+
+/**
+ * The extension manager: installed extensions as cards, a review of exactly what a package asks
+ * for before it is installed, and install, update, enable, disable and remove, all live. It sits
+ * in the Extensions tab of Settings (slot `settings.section.extensions`) and in the palette
+ * behind `extensions.open`. What installed extensions declare is drawn through the same slots and
+ * actions as built-ins and leaves with them. Built per client because the source is the runtime's.
+ */
+export function extensionsFeature(deps: {
+  readonly source: ExtensionsSource;
+  /** Sends a slash command to the session, for the actions extensions declare. */
+  readonly run: (command: string) => Promise<ControlResult>;
+}): Feature {
+  return {
+    id: "extensions",
+    install({ slots, actions, config }) {
+      const extensions = createExtensions(deps.source, () => config.get().extensions);
+      const contributions = createContributions({ slots, actions, run: deps.run });
+      let lastInstalled = extensions.state.get().installed;
+      const stop = extensions.state.subscribe(() => {
+        const { installed } = extensions.state.get();
+        if (installed === lastInstalled) return;
+        lastInstalled = installed;
+        contributions.sync(installed);
+      });
+      const section = slots.register({
+        slot: "settings.section.extensions",
+        owner: "extensions",
+        op: { kind: "add" },
+        render: (() => createElement(ExtensionsManager, { extensions })) as never,
+      });
+      const sheet = slots.register({
+        slot: "palette",
+        owner: "extensions",
+        op: { kind: "add" },
+        render: (() => createElement(ExtensionsSheet, { extensions })) as never,
+      });
+      const undo = actions.provide({
+        id: EXTENSIONS_OPEN,
+        title: "Extensions",
+        run: () => extensions.open(),
+      });
+      // Extensions installed earlier draw their surfaces from the start.
+      void extensions.refresh();
+      return () => {
+        undo();
+        stop();
+        contributions.dispose();
+        extensions.close();
+        for (const result of [section, sheet]) if (result.ok) result.registration.dispose();
+      };
+    },
+  };
+}
