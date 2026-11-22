@@ -1,4 +1,5 @@
-const width = (text: string): number => [...text].length;
+import { graphemes } from "../../text/graphemes.ts";
+const width = (text: string): number => graphemes(text).length;
 
 export interface Placed {
   readonly id: string;

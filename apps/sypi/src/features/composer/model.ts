@@ -1,5 +1,6 @@
 import type { ActionMeta } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import { graphemes } from "../../text/graphemes.ts";
 
 type ComposerConfig = SypiConfig["composer"];
 
@@ -106,7 +107,7 @@ export function matchesChord(
 export function visualRows(text: string, width: number): number {
   let rows = 0;
   for (const line of text.split("\n")) {
-    rows += width > 0 ? Math.max(1, Math.ceil([...line].length / width)) : 1;
+    rows += width > 0 ? Math.max(1, Math.ceil(graphemes(line).length / width)) : 1;
   }
   return rows;
 }

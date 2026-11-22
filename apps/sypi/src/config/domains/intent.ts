@@ -1,4 +1,5 @@
 import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { graphemes } from "../../text/graphemes.ts";
 
 const text = (key: string, value: string, description: string, label: string) =>
   textSetting({
@@ -67,7 +68,7 @@ export interface IntentConfig {
 export function intentConfig(get: <T>(definition: SettingDefinition<T>) => T): IntentConfig {
   return {
     enabled: get(intentEnabled),
-    spinner: [...get(intentSpinner)],
+    spinner: graphemes(get(intentSpinner)),
     spinnerMs: get(intentSpinnerMs),
     working: get(intentWorking),
     separator: get(intentSeparator),
