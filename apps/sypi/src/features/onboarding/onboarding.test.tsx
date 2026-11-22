@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { seededSource } from "../models/harness.tsx";
 import { freshRoot, mountOnboarding } from "./harness.tsx";
 
 describe("onboarding", () => {
@@ -60,7 +61,7 @@ describe("onboarding", () => {
   it("draws the steps and labels the settings name, and says when a button has no action", async () => {
     const m = await mountOnboarding(
       freshRoot(
-        '[onboarding]\nsteps = "welcome,provider"\nwelcomeTitle = "Hello there"\nnext = "Go on"\nfinish = "All done"\n',
+        '[onboarding]\nsteps = "welcome,provider"\nwelcomeTitle = "Hello there"\nnext = "Go on"\nfinish = "All done"\nproviderAction = "custom.nowhere"\n',
       ),
     );
     expect(m.frame()).toContain("Step 1 of 2");
@@ -71,12 +72,38 @@ describe("onboarding", () => {
     await m.keys("a");
     expect(m.frame()).toContain("Not available yet");
     m.actions.register({
-      id: "provider.login",
+      id: "custom.nowhere",
       title: "Sign in",
       run: () => ({ ok: false, reason: "no network" }),
     });
     await m.keys("a");
     expect(m.frame()).toContain("no network");
+  });
+
+  it("the provider step opens the sign-in and the model step opens the picker", async () => {
+    const m = await mountOnboarding(freshRoot(), seededSource());
+    await m.keys("{ArrowRight}");
+    expect(m.frame()).toContain("Sign in to a provider");
+    await m.keys("a");
+    expect(m.frame()).toContain("Search providers");
+    expect(m.frame()).toContain("Beta");
+    expect(m.frame()).not.toContain("Not available yet");
+    await m.keys("{Escape}");
+    await m.keys("{ArrowRight}");
+    await m.keys("a");
+    expect(m.frame()).toContain("Search models and providers");
+    expect(m.frame()).toContain("Groq Large");
+  });
+
+  it("shows the runtime's reason when the model step cannot list models", async () => {
+    const source = {
+      ...seededSource(),
+      models: () => Promise.resolve({ ok: false as const, reason: "the runtime is not reachable" }),
+    };
+    const m = await mountOnboarding(freshRoot(), source);
+    await m.keys("{ArrowRight}{ArrowRight}");
+    await m.keys("a");
+    expect(m.frame()).toContain("the runtime is not reachable");
   });
 
   it("runs again from the palette after it was done", async () => {

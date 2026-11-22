@@ -76,6 +76,7 @@ import { memoryConfig, type MemoryConfig } from "./domains/memory.ts";
 import { extensionsConfig, type ExtensionsConfig } from "./domains/extensions.ts";
 import { mcpConfig, type McpConfig } from "./domains/mcp.ts";
 import { skillsConfig, type SkillsConfig } from "./domains/skills.ts";
+import { modelsConfig, type ModelsConfig } from "./domains/models.ts";
 import { searchConfig, type SearchConfig } from "./domains/search.ts";
 import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.ts";
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
@@ -153,6 +154,7 @@ export interface SypiConfig {
   readonly extensions: ExtensionsConfig;
   readonly mcp: McpConfig;
   readonly skills: SkillsConfig;
+  readonly models: ModelsConfig;
   readonly search: SearchConfig;
   readonly settingsUi: SettingsUiConfig;
   readonly profiles: ProfilesConfig;
@@ -283,6 +285,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     extensions: extensionsConfig(get),
     mcp: mcpConfig(get),
     skills: skillsConfig(get),
+    models: modelsConfig(get),
     search: searchConfig(get),
     settingsUi: settingsUiConfig(get),
     profiles: profilesConfig(get),

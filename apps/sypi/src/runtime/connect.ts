@@ -28,6 +28,7 @@ import { unavailableMemory } from "./memory.ts";
 import { peerMcp } from "./mcp-peer.ts";
 import { peerSkills } from "./skill-settings.ts";
 import { loadRecordedSession } from "./recorded.ts";
+import { peerModels } from "./models-peer.ts";
 import { agentsFromQueue, createSubagentSource } from "./subagents.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { sideControl } from "./side-control.ts";
@@ -364,6 +365,7 @@ export async function connectRuntime(
           { profile: () => session.snapshot?.profile.id, workspace: () => workspace },
           files,
         ),
+      models: peerModels(peer, () => session.snapshot?.profile.id),
       setPolicy: (policy) => call("client.runtime.policy.set", policy as unknown as ControlObject),
       sessionId: session.snapshot?.projection.identity.sessionId,
       async detach(): Promise<ControlResult> {

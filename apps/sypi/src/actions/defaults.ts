@@ -104,6 +104,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     },
     { id: "pane.escape", title: "Leave pane focus", keys: ["ctrl+\\"], keyScope: "pane" },
     { id: "model.pick", title: "Choose model", slash: ["model"] },
+    { id: "provider.login", title: "Sign in to a provider", slash: ["login"] },
     { id: "profile.pick", title: "Choose profile", slash: ["profile"] },
     { id: "workspace.cd", title: "Change working directory", slash: ["cd", "move"] },
     { id: "session.side", title: "Side question", slash: ["side", "btw"] },

@@ -21,6 +21,7 @@ import type { McpSource } from "./mcp.ts";
 import type { SkillFiles, SkillsSource } from "./skill-settings.ts";
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import { isPromptSlot } from "./adapter.ts";
+import type { ModelsSource } from "./models.ts";
 
 /** What a file approval asks for, in the words the approval dock shows. */
 export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
@@ -79,6 +80,8 @@ export interface RuntimeSession {
   readonly mcp: McpSource;
   /** The runtime's skill choices joined with the skill files `files` finds. */
   readonly skills: (files: SkillFiles) => SkillsSource;
+  /** The model picker and sign-in sheet's view of the runtime's models and accounts. */
+  readonly models: ModelsSource;
   /** Tells the runtime the user's redaction and resume settings; applies at once. */
   setPolicy(policy: RuntimePolicy): Promise<ControlResult>;
   /** The session this attachment opened; `undefined` when the runtime reported none. */

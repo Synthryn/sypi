@@ -10,7 +10,11 @@ export type ProviderAuthRequest =
   | { action: "api-key"; account: ProviderAccountInput; apiKey: string }
   | { action: "finish"; loginId: string; code: string }
   | { action: "cancel"; loginId: string }
-  | { action: "logout"; credentialId: string };
+  | { action: "logout"; credentialId: string }
+  /** The models this account's provider offers, with what the provider reports of each. */
+  | { action: "models"; credentialId: string }
+  /** Bind this account's stored credential to `model` too; the result names the new binding. */
+  | { action: "use-model"; credentialId: string; model: string };
 export interface ProviderAccountStatus {
   id: string;
   provider: string;
@@ -40,14 +44,58 @@ export interface ProviderCatalogueEntry {
   /** Present when the host also offers a subscription sign-in by device code. */
   login?: "device-code";
 }
+/** One selectable model of an account; `null` means the provider did not say. */
+export interface ProviderModelSummary {
+  id: string;
+  name: string;
+  contextWindow: number | null;
+  maxOutputTokens: number | null;
+  tools: boolean | null;
+  vision: boolean | null;
+  reasoning: { efforts: string[]; thinking: ("on" | "off")[] } | null;
+  /** USD per million tokens, when the provider publishes prices. */
+  pricing: { input: number; output: number } | null;
+}
 export interface ProviderAuthResult {
   accounts: ProviderAccountStatus[];
   providers: readonly string[];
   catalogue?: ProviderCatalogueEntry[];
+  /** Answer to `models`. */
+  models?: ProviderModelSummary[];
+  /** Answer to `use-model`: the references `selectProviderBinding` takes. */
+  selected?: { credentialReference: string; modelReference: string };
   /** `userCode` is set for a device login: the person types it at `url`, then finishes the login. */
   challenge?: { loginId: string; url: string; callbackListening: boolean; userCode?: string };
   /** Where secrets live; `warning` is present exactly when no OS secret store protects them. */
   storage?: { kind: "macos-keychain" | "libsecret" | "file"; warning?: string };
+}
+const nullable = (value: unknown, type: string): boolean => value === null || typeof value === type;
+function parseModels(models: unknown): void {
+  if (
+    !Array.isArray(models) ||
+    models.length > 2048 ||
+    models.some((model: Record<string, unknown> | null) => {
+      if (!model || typeof model !== "object") return true;
+      const { reasoning, pricing } = model;
+      return (
+        typeof model["id"] !== "string" ||
+        typeof model["name"] !== "string" ||
+        !nullable(model["contextWindow"], "number") ||
+        !nullable(model["maxOutputTokens"], "number") ||
+        !nullable(model["tools"], "boolean") ||
+        !nullable(model["vision"], "boolean") ||
+        (reasoning !== null &&
+          (typeof reasoning !== "object" ||
+            !Array.isArray((reasoning as Record<string, unknown>)["efforts"]) ||
+            !Array.isArray((reasoning as Record<string, unknown>)["thinking"]))) ||
+        (pricing !== null &&
+          (typeof pricing !== "object" ||
+            typeof (pricing as Record<string, unknown>)["input"] !== "number" ||
+            typeof (pricing as Record<string, unknown>)["output"] !== "number"))
+      );
+    })
+  )
+    throw new Error("Invalid model list");
 }
 export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -65,9 +113,11 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
             ? ["action", "loginId", "code"]
             : action === "cancel"
               ? ["action", "loginId"]
-              : action === "logout"
+              : action === "logout" || action === "models"
                 ? ["action", "credentialId"]
-                : [];
+                : action === "use-model"
+                  ? ["action", "credentialId", "model"]
+                  : [];
   if (
     !fields.length ||
     Object.keys(request).length !== fields.length ||
@@ -137,6 +187,13 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
         (typeof result.storage.warning !== "string" || result.storage.warning.length > 1024)))
   )
     throw new Error("Invalid credential storage status");
+  if (result.models !== undefined) parseModels(result.models);
+  if (
+    result.selected !== undefined &&
+    (typeof result.selected.credentialReference !== "string" ||
+      typeof result.selected.modelReference !== "string")
+  )
+    throw new Error("Invalid model binding");
   if (
     result.challenge &&
     (typeof result.challenge.loginId !== "string" ||

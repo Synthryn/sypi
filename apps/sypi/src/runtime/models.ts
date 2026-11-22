@@ -1,0 +1,136 @@
+import type { ModelControls } from "../../../../packages/protocol/src/model-controls.ts";
+import type { ControlResult } from "./control.ts";
+
+/** How a provider takes its credential: a browser round trip, a code typed elsewhere, or a pasted secret. */
+export type SignInFlow = "oauth" | "device-code" | "api-key" | "keyless" | "cloud";
+
+/** One model of one signed-in account, with what the provider reported of it (`null`: not reported). */
+export interface ModelEntry {
+  /** Unique across the list: the credential and the model id. */
+  readonly key: string;
+  readonly credentialId: string;
+  readonly provider: string;
+  readonly providerLabel: string;
+  readonly billing: "subscription" | "API billing";
+  readonly model: string;
+  readonly name: string;
+  readonly contextWindow: number | null;
+  readonly maxOutputTokens: number | null;
+  readonly tools: boolean | null;
+  readonly vision: boolean | null;
+  /** Reasoning effort levels the model takes; empty when it takes none. */
+  readonly efforts: readonly string[];
+  /** Whether thinking can be switched `on` or `off`; empty when it cannot. */
+  readonly thinking: readonly ("on" | "off")[];
+  /** USD per million tokens, when the provider publishes prices. */
+  readonly pricing: { readonly input: number; readonly output: number } | null;
+}
+
+export type ModelListing =
+  | {
+      readonly ok: true;
+      readonly models: readonly ModelEntry[];
+      /** The `key` of the model the session uses; absent when none is selected. */
+      readonly current: string | undefined;
+      /** Accounts whose models could not be listed, with the runtime's reason. */
+      readonly failures: readonly { readonly provider: string; readonly reason: string }[];
+    }
+  | { readonly ok: false; readonly reason: string };
+
+/** An account that is signed in. */
+export interface SignedInAccount {
+  readonly credentialId: string;
+  readonly accountId: string;
+  readonly model: string;
+  readonly billing: "subscription" | "API billing";
+}
+
+/** One way to sign in to one provider (a provider with a device code and a key is two entries). */
+export interface ProviderEntry {
+  readonly id: string;
+  readonly flow: SignInFlow;
+  readonly label: string;
+  /** Account settings the runtime needs besides the key (as JSON), named by the catalogue. */
+  readonly requires: readonly string[];
+  /** Whether the secret may be left empty (a keyed local server, a key from the environment). */
+  readonly secretOptional: boolean;
+  /** Present when the runtime cannot create an account for this provider yet, and why. */
+  readonly refusal?: string;
+  readonly accounts: readonly SignedInAccount[];
+}
+
+export type ProviderListing =
+  | {
+      readonly ok: true;
+      readonly providers: readonly ProviderEntry[];
+      /** Present when no operating system secret store protects the keys. */
+      readonly storageWarning: string | undefined;
+    }
+  | { readonly ok: false; readonly reason: string };
+
+/** What the runtime needs to create the account a sign-in is for. */
+export interface SignInAccount {
+  readonly accountId: string;
+  readonly model: string;
+  /** Provider account settings as JSON; empty for the provider's defaults. */
+  readonly optionsJson: string;
+}
+
+export interface LoginChallenge {
+  readonly loginId: string;
+  /** Where the person goes: the sign-in page, or the page that takes the device code. */
+  readonly url: string;
+  /** Set for a device sign-in: the code the person types at `url`. */
+  readonly userCode?: string;
+}
+
+export type BeginResult =
+  | { readonly ok: true; readonly challenge: LoginChallenge }
+  | { readonly ok: false; readonly reason: string };
+
+/** What the model picker and the sign-in sheet ask of the runtime. */
+export interface ModelsSource {
+  /** The id of the model the session uses, without listing any provider; `undefined` when none is selected. */
+  current(): Promise<string | undefined>;
+  models(): Promise<ModelListing>;
+  /**
+   * Switch the session to `entry` (with `controls` where the model takes them); the next message
+   * uses it. With `asDefault` the choice is also saved to the profile, so new sessions start on it.
+   */
+  select(
+    entry: ModelEntry,
+    controls: ModelControls | undefined,
+    asDefault: boolean,
+  ): Promise<ControlResult>;
+  providers(): Promise<ProviderListing>;
+  /** Start a browser or device sign-in. */
+  begin(provider: ProviderEntry, account: SignInAccount): Promise<BeginResult>;
+  /**
+   * Complete the sign-in `loginId`: with the pasted code or address for a browser sign-in, or empty
+   * for a device sign-in, where this resolves once the person approved the code (or it expired).
+   */
+  finish(loginId: string, code: string): Promise<ControlResult>;
+  cancel(loginId: string): Promise<ControlResult>;
+  /** Store a pasted key, or a keyed local server's empty one, through the runtime's account store. */
+  apiKey(provider: ProviderEntry, account: SignInAccount, key: string): Promise<ControlResult>;
+  signOut(credentialId: string): Promise<ControlResult>;
+}
+
+const UNAVAILABLE = "this runtime does not manage models and accounts";
+
+/** For a runtime without account access: every call says so. */
+export function unavailableModels(): ModelsSource {
+  const refused = (): Promise<{ ok: false; reason: string }> =>
+    Promise.resolve({ ok: false, reason: UNAVAILABLE });
+  return {
+    current: () => Promise.resolve(undefined),
+    models: refused,
+    select: refused,
+    providers: refused,
+    begin: refused,
+    finish: refused,
+    cancel: refused,
+    apiKey: refused,
+    signOut: refused,
+  };
+}

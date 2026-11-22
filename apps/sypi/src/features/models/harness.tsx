@@ -1,0 +1,102 @@
+import { afterEach } from "vitest";
+import type { ModelEntry, ModelsSource, ProviderEntry } from "../../runtime/models.ts";
+import { inMemoryModels } from "../../runtime/models-memory.ts";
+import { mountFeature } from "../testing.tsx";
+import { statusline } from "../statusline/index.tsx";
+import { copySink } from "../tool-cards/copy.ts";
+import { modelsFeature } from "./index.tsx";
+
+const unmounts: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const undo of unmounts.splice(0)) await undo();
+  copySink.current = undefined;
+});
+
+const entry = (
+  provider: string,
+  providerLabel: string,
+  name: string,
+  extra: Partial<ModelEntry> = {},
+): ModelEntry => ({
+  key: `credential-${provider}/${name.toLowerCase().replaceAll(" ", "-")}`,
+  credentialId: `credential-${provider}`,
+  provider,
+  providerLabel,
+  billing: "API billing",
+  model: name.toLowerCase().replaceAll(" ", "-"),
+  name,
+  contextWindow: null,
+  maxOutputTokens: null,
+  tools: null,
+  vision: null,
+  efforts: [],
+  thinking: [],
+  pricing: null,
+  ...extra,
+});
+
+export const GROQ_LARGE = entry("groq", "Groq", "Groq Large", {
+  contextWindow: 128_000,
+  efforts: ["low", "high"],
+  vision: true,
+});
+export const GROQ_SMALL = entry("groq", "Groq", "Groq Small", {
+  contextWindow: 32_000,
+  pricing: { input: 0.1, output: 0.4 },
+});
+export const ALPHA_ONE = entry("alpha", "Alpha", "Alpha One");
+
+const account = (provider: string, model: string) => ({
+  credentialId: `credential-${provider}`,
+  accountId: "default",
+  model,
+  billing: "API billing" as const,
+});
+
+const provider = (
+  id: string,
+  label: string,
+  flow: ProviderEntry["flow"],
+  accounts: ProviderEntry["accounts"] = [],
+  extra: Partial<ProviderEntry> = {},
+): ProviderEntry => ({ id, flow, label, requires: [], secretOptional: false, accounts, ...extra });
+
+/** Two signed-in providers with models, and one of each way to sign in to the others. */
+export function seededSource(refuse: Parameters<typeof inMemoryModels>[0]["refuse"] = {}) {
+  return inMemoryModels({
+    models: [GROQ_LARGE, GROQ_SMALL, ALPHA_ONE],
+    providers: [
+      provider("groq", "Groq", "api-key", [account("groq", "groq-large")]),
+      provider("alpha", "Alpha", "api-key", [account("alpha", "alpha-one")]),
+      provider("beta", "Beta", "api-key"),
+      provider("copilot", "Copilot subscription", "device-code"),
+      provider("claude", "Claude subscription", "oauth"),
+      provider("nokey", "Local server", "keyless", [], { secretOptional: true }),
+      provider("closed", "Closed host", "api-key", [], { refusal: "not routable yet" }),
+    ],
+    current: GROQ_LARGE.key,
+    refuse,
+  });
+}
+
+type Values = Record<string, Record<string, unknown>>;
+
+/** The feature and the status line over `source`; the status line shows the model alone. */
+export async function mountModels(source: ModelsSource, settings: Values = {}) {
+  const mounted = await mountFeature(modelsFeature({ source }), ["statusline", "palette"], {
+    settings: { statusline: { left: "model", right: "" }, ...settings },
+  });
+  statusline.install(mounted);
+  unmounts.push(() => mounted.view.unmount());
+  await mounted.settle();
+  const keys = async (text: string): Promise<void> => {
+    await mounted.view.user.keyboard(text);
+    await mounted.settle();
+  };
+  const press = async (name: RegExp): Promise<void> => {
+    await mounted.view.user.press(mounted.view.getByRole("button", { name }));
+    await mounted.settle();
+  };
+  const frame = (): string => mounted.view.frame();
+  return { ...mounted, keys, press, frame };
+}

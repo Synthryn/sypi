@@ -10,6 +10,8 @@ import { createStore } from "../../state/store.ts";
 import { mountFeature } from "../testing.tsx";
 import { paletteFeature } from "../palette/index.tsx";
 import { onboardingFeature } from "./index.tsx";
+import type { ModelsSource } from "../../runtime/models.ts";
+import { modelsFeature } from "../models/index.tsx";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -28,7 +30,8 @@ export function freshRoot(globalToml?: string): string {
   return root;
 }
 
-export async function mountOnboarding(root: string) {
+/** `models`: also install the model picker and sign-in, which the provider and model steps run. */
+export async function mountOnboarding(root: string, models?: ModelsSource) {
   const home = join(root, "home");
   const settings = new Settings({ registry: SETTINGS, home });
   const config = createStore(configFrom(settings, home));
@@ -44,6 +47,7 @@ export async function mountOnboarding(root: string) {
     },
   );
   paletteFeature.install(mounted);
+  if (models !== undefined) modelsFeature({ source: models }).install(mounted);
   const themed: string[] = [];
   mounted.actions.register({
     id: "theme.set",

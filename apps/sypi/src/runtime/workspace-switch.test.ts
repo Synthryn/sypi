@@ -7,6 +7,7 @@ import { createSubagentSource } from "./subagents.ts";
 import { unavailableMemory } from "./memory.ts";
 import { unavailableMcp } from "./mcp.ts";
 import { unavailableSkills } from "./skill-settings.ts";
+import { unavailableModels } from "./models.ts";
 
 /** A session that remembers how it was used; `detachResult` decides whether it lets go. */
 function fakeSession(workspace: string, sessionId: string) {
@@ -35,6 +36,7 @@ function fakeSession(workspace: string, sessionId: string) {
     memory: unavailableMemory(),
     mcp: unavailableMcp(),
     skills: () => unavailableSkills(),
+    models: unavailableModels(),
     setPolicy: () => Promise.resolve({ ok: true }),
     detach: () => {
       log.detached = log.detachResult.ok;

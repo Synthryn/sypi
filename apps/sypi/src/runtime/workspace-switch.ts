@@ -95,6 +95,7 @@ export function withWorkspaceSwitch(options: {
     memory: current.memory,
     mcp: current.mcp,
     skills: current.skills,
+    models: current.models,
     setPolicy: (policy) => current.setPolicy(policy),
     detach: (): Promise<ControlResult> => current.detach(),
     close: () => {

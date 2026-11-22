@@ -33,6 +33,7 @@ import { checkoutCatalog, createExtensionDirectory } from "./runtime/extensions-
 import { inMemoryExtensions } from "./runtime/extensions.ts";
 import { listSkills } from "./runtime/skills.ts";
 import { skillRoots } from "./features/composer/shell.ts";
+import { modelsFeature } from "./features/models/index.tsx";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
 import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
@@ -277,6 +278,7 @@ async function main(): Promise<void> {
           listSkills(session.status.workspace, skillRoots(configStore.get().composer.skillRoots)),
         ),
       }),
+      modelsFeature({ source: session.models }),
       libraryFeature({ control }),
       usageFeature({ control }),
     ]);

@@ -20,7 +20,10 @@ import type {
   ChatCompletionsOptions,
   ChatCompletionsService,
 } from "../providers/_dialects/chat-completions-request.ts";
-import type { ProviderCatalogueEntry } from "../../../protocol/src/provider-auth-contract.ts";
+import type {
+  ProviderCatalogueEntry,
+  ProviderModelSummary,
+} from "../../../protocol/src/provider-auth-contract.ts";
 import { listChatProviderModels } from "../providers/_shared/chat-provider.ts";
 import {
   applyNativeRoute,
@@ -139,6 +142,24 @@ export function providerCatalogue(): ProviderCatalogueEntry[] {
     }),
   );
   return [...chat, ...native];
+}
+
+/** What a client may show of one model: everything the provider reported, nothing else. */
+export function modelSummary(model: ProviderModelInfo): ProviderModelSummary {
+  const { id, name, contextWindow, maxOutputTokens, tools, vision, reasoning, pricing } = model;
+  return {
+    id,
+    name,
+    contextWindow,
+    maxOutputTokens,
+    tools,
+    vision,
+    reasoning: reasoning && {
+      efforts: [...reasoning.efforts],
+      thinking: [...reasoning.thinking],
+    },
+    pricing: pricing && { ...pricing },
+  };
 }
 export interface AccountInput {
   provider: string;
@@ -385,6 +406,24 @@ export class ProviderAccounts {
       ];
     }
     throw new Error("Model listing is not available for this provider");
+  }
+  /**
+   * Bind the credential `id` to one more model, keeping the stored secret. The references name the
+   * new binding, ready for `selectProviderBinding`; an unsupported model id is refused.
+   */
+  useModel(id: string, model: string): { credentialReference: string; modelReference: string } {
+    const { binding, secret } = this.auth.store.get(id);
+    const next = this.binding(
+      {
+        provider: binding.provider,
+        accountId: binding.accountId,
+        model,
+        optionsJson: binding.optionsJson ?? "",
+      },
+      !isKeyless(binding),
+    );
+    const record = this.auth.store.save(next, secret);
+    return { credentialReference: record.id, modelReference: accountModelReference(record) };
   }
   providers(): PrivateRuntimeProvider[] {
     return this.auth.store.records().map((record) => this.provider(record));

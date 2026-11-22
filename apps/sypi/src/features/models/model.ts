@@ -1,0 +1,144 @@
+import type { CommandPaletteItem, CommandPaletteSource } from "sytui";
+import type { ModelsConfig } from "../../config/domains/models.ts";
+import type { ModelEntry, ModelListing, ProviderEntry } from "../../runtime/models.ts";
+import { fill } from "../session-commands/model.ts";
+
+/** A context window as people write it: 512, 32k, 1.5M. */
+export function tokensText(tokens: number): string {
+  if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
+  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k`;
+  return String(tokens);
+}
+
+/** What the picker says of one model, each part switched by its setting; empty parts are left out. */
+export function badgesOf(
+  entry: ModelEntry,
+  config: ModelsConfig,
+  state: { readonly current: boolean; readonly favourite: boolean },
+): string[] {
+  const price = entry.pricing;
+  const parts = [
+    state.current ? config.currentBadge : "",
+    state.favourite ? config.favouriteBadge : "",
+    config.showContext && entry.contextWindow !== null
+      ? fill(config.contextBadge, { tokens: tokensText(entry.contextWindow) })
+      : "",
+    config.showReasoning && entry.efforts.length > 0
+      ? fill(config.reasoningBadge, { levels: entry.efforts.join("/") })
+      : "",
+    config.showReasoning && entry.thinking.length > 0 ? config.thinkingBadge : "",
+    config.showVision && entry.vision === true ? config.visionBadge : "",
+    config.showCost && price !== null
+      ? fill(config.costBadge, { input: price.input, output: price.output })
+      : "",
+  ];
+  return parts.filter((part) => part !== "");
+}
+
+/** The sign-in entries' ids carry the provider and the way in, since one host can offer two. */
+export const signInId = (provider: ProviderEntry): string => `${provider.id}:${provider.flow}`;
+
+/** Whether a model takes a reasoning level or a thinking switch the person can choose. */
+export const takesReasoning = (entry: ModelEntry): boolean =>
+  entry.efforts.length > 0 || entry.thinking.length > 0;
+
+/**
+ * The picker's entries in display order: favourites, recent, every model (grouped by provider or
+ * not, as set), the failures to list, and the providers that still need a sign-in.
+ */
+export function pickerSources(input: {
+  readonly listing: Extract<ModelListing, { ok: true }>;
+  readonly signedOut: readonly ProviderEntry[];
+  readonly recent: readonly string[];
+  readonly config: ModelsConfig;
+}): CommandPaletteSource[] {
+  const { listing, signedOut, recent, config } = input;
+  const favourite = (entry: ModelEntry): boolean =>
+    config.favourites.includes(entry.model) || config.favourites.includes(entry.name);
+  const item = (entry: ModelEntry, group?: string): CommandPaletteItem => {
+    const badges = badgesOf(entry, config, {
+      current: entry.key === listing.current,
+      favourite: favourite(entry),
+    });
+    const label =
+      config.groupByProvider || group !== undefined
+        ? entry.name
+        : `${entry.providerLabel}: ${entry.name}`;
+    return {
+      id: entry.key,
+      label,
+      ...(group === undefined ? {} : { group }),
+      description: (badges.length > 0 ? badges : [config.noCapabilities]).join(
+        config.badgeSeparator,
+      ),
+      keywords: `${entry.model} ${entry.provider} ${entry.providerLabel}`,
+    };
+  };
+  const byKey = new Map(listing.models.map((entry) => [entry.key, entry]));
+  const recents = recent.slice(0, config.recentCount).flatMap((key) => byKey.get(key) ?? []);
+  const sources: CommandPaletteSource[] = [
+    {
+      id: "favourites",
+      title: config.groupFavourites,
+      items: listing.models.filter(favourite).map((entry) => item(entry)),
+    },
+    {
+      id: "recent",
+      title: config.groupRecent,
+      items: recents.map((entry) => item(entry)),
+    },
+    {
+      id: "models",
+      title: config.groupModels,
+      items: listing.models.map((entry) =>
+        item(entry, config.groupByProvider ? entry.providerLabel : undefined),
+      ),
+    },
+    {
+      id: "unavailable",
+      title: config.groupUnavailable,
+      items: listing.failures.map((failure, at) => ({
+        id: String(at),
+        label: failure.provider,
+        description: failure.reason,
+        isDisabled: true,
+      })),
+    },
+    {
+      id: "signin",
+      title: config.groupSignIn,
+      items: signedOut.map((provider) => ({
+        id: signInId(provider),
+        label: fill(config.signInItem, { provider: provider.label }),
+        keywords: provider.id,
+      })),
+    },
+  ];
+  return sources.filter((source) => Array.isArray(source.items) && source.items.length > 0);
+}
+
+/** What choosing a reasoning entry means for the model's controls. */
+export type LevelChoice =
+  | { readonly kind: "default" }
+  | { readonly kind: "effort"; readonly level: string }
+  | { readonly kind: "thinking"; readonly mode: "on" | "off" };
+
+export function levelSources(entry: ModelEntry, config: ModelsConfig): CommandPaletteSource[] {
+  const items: CommandPaletteItem[] = [
+    { id: "default", label: config.levelDefault },
+    ...entry.efforts.map((level) => ({ id: `effort:${level}`, label: level })),
+    ...entry.thinking.map((mode) => ({
+      id: `thinking:${mode}`,
+      label: mode === "on" ? config.thinkingOn : config.thinkingOff,
+    })),
+  ];
+  return [{ id: "levels", title: entry.name, items }];
+}
+
+export function levelOf(id: string): LevelChoice {
+  if (id.startsWith("effort:")) return { kind: "effort", level: id.slice("effort:".length) };
+  if (id === "thinking:on" || id === "thinking:off") {
+    return { kind: "thinking", mode: id === "thinking:on" ? "on" : "off" };
+  }
+  return { kind: "default" };
+}

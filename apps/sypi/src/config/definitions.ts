@@ -27,6 +27,7 @@ import { MEMORY_SETTINGS } from "./domains/memory.ts";
 import { EXTENSIONS_SETTINGS } from "./domains/extensions.ts";
 import { MCP_SETTINGS } from "./domains/mcp.ts";
 import { SKILLS_SETTINGS } from "./domains/skills.ts";
+import { MODELS_SETTINGS } from "./domains/models.ts";
 import { SEARCH_SETTINGS } from "./domains/search.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
@@ -170,6 +171,7 @@ export const SETTINGS = createRegistry([
   ...EXTENSIONS_SETTINGS,
   ...MCP_SETTINGS,
   ...SKILLS_SETTINGS,
+  ...MODELS_SETTINGS,
   ...SEARCH_SETTINGS,
   ...SETTINGS_UI_SETTINGS,
   ...APPROVALS_SETTINGS,

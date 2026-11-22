@@ -28,7 +28,12 @@ import { RuntimeChildWork } from "../sessions/child-work.ts";
 import { ProviderPermits } from "../sessions/provider-permits.ts";
 import { resolveChildWork, resolveFallbacks } from "../profiles/child-work.ts";
 import { openQuitSettings } from "./quit-settings.ts";
-import { ProviderAccounts, API_KEY_PROVIDERS, providerCatalogue } from "./provider-accounts.ts";
+import {
+  ProviderAccounts,
+  API_KEY_PROVIDERS,
+  modelSummary,
+  providerCatalogue,
+} from "./provider-accounts.ts";
 import { parseProviderAuthRequest } from "../../../protocol/src/provider-auth-contract.ts";
 import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
 import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
@@ -7101,6 +7106,8 @@ export async function startPrivateRuntimeApplication(
           try {
             const request = parseProviderAuthRequest(call.params);
             let challenge;
+            let models;
+            let selected;
             if (request.action === "begin") {
               const binding = accounts.binding(request.account);
               if (
@@ -7126,6 +7133,11 @@ export async function startPrivateRuntimeApplication(
             } else if (request.action === "logout") {
               accounts.auth.logout(request.credentialId);
               updateAccountBindings();
+            } else if (request.action === "models") {
+              models = (await accounts.models(request.credentialId)).map(modelSummary);
+            } else if (request.action === "use-model") {
+              selected = accounts.useModel(request.credentialId, request.model);
+              updateAccountBindings();
             }
             return response(call, {
               accounts: accounts.auth.accounts(),
@@ -7138,6 +7150,8 @@ export async function startPrivateRuntimeApplication(
                   : { warning: accounts.auth.store.protection.warning }),
               },
               ...(challenge ? { challenge } : {}),
+              ...(models ? { models } : {}),
+              ...(selected ? { selected } : {}),
             });
           } catch {
             return rpcError(
