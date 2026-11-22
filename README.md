@@ -160,7 +160,7 @@ state shows the same preview and asks before copying.
 ### The next client (`apps/sypi`)
 
 `apps/sypi` is the new SyTUI client that will replace `apps/tui`. It depends on the single
-`sytui` package packed from SyTUI source revision `2d75f08ecfb953a6535158597afff579ce050be0`
+`sytui` package packed from SyTUI source revision `128b0f1b46ee3125aa96cb0e3e2341049d5bde73`
 (archive `sytui-0.0.0.tgz`, SHA-256
 `cfcad96223e290611558f3ad28366de09d40fb41dd0aa8b40ee8041d1aa6ea56`, manifest SHA-256
 `378ca577e87c45719393275b69dd193e2f2fcd65bc87d3b562747dfb44423e6b`; the archive embeds the
@@ -168,7 +168,7 @@ darwin-arm64 native addon, so another platform needs a bundle built there and it
 Prepare it next to the legacy bundle with the same loader, then build and start:
 
 ```sh
-pnpm run setup -- --sytui-bundle /path/to/sytui-2d75f08ec-bundle
+pnpm run setup -- --sytui-bundle /path/to/sytui-128b0f1b4-bundle
 pnpm install --frozen-lockfile
 pnpm run build
 pnpm run start:next
