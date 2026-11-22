@@ -175,6 +175,31 @@ const MODELS_TEXT = textTable(
       "Refusal text",
       "Shown for a provider the runtime cannot add.",
     ],
+    destinationTitle: [
+      "History goes to another account",
+      "Destination heading",
+      "Heading of the question asked before history is sent to a different account.",
+    ],
+    destinationNotice: [
+      "This conversation's history will be sent to {to} instead of {from}.",
+      "Destination notice",
+      "Says where the history goes after the switch; {from} and {to} name the destinations.",
+    ],
+    destinationName: [
+      "{provider} / {account} / {model}",
+      "Destination name",
+      "How a destination is named; {provider}, {account} and {model}.",
+    ],
+    destinationConfirm: [
+      "Send history there",
+      "Destination confirm button",
+      "Accepts the change of destination and switches.",
+    ],
+    destinationCancel: [
+      "Keep current model",
+      "Destination cancel button",
+      "Refuses the change of destination and returns to the list.",
+    ],
     storageWarning: [
       "Keys are stored without an OS keychain: {warning}",
       "Storage warning",
@@ -188,6 +213,13 @@ export const modelsSetAsDefault = boolSetting({
   default: false,
   description: "Choosing a model also saves it to the profile, so new sessions start on it.",
   ui: { tab: "Behaviour", group: "Models", label: "Save choice as default" },
+});
+export const modelsConfirmDestination = boolSetting({
+  id: "models.confirmDestination",
+  default: true,
+  description:
+    "Before the history is sent to a different provider or account after a model switch, say so and ask.",
+  ui: { tab: "Behaviour", group: "Models", label: "Confirm account change" },
 });
 export const modelsAskReasoning = boolSetting({
   id: "models.askReasoning",
@@ -284,6 +316,7 @@ export const modelsKeyMask = textSetting({
 export const MODELS_SETTINGS = [
   ...Object.values(MODELS_TEXT),
   modelsSetAsDefault,
+  modelsConfirmDestination,
   modelsAskReasoning,
   modelsGroupByProvider,
   modelsShowContext,
@@ -301,6 +334,7 @@ export const MODELS_SETTINGS = [
 
 export type ModelsConfig = TextValues<typeof MODELS_TEXT> & {
   readonly setAsDefault: boolean;
+  readonly confirmDestination: boolean;
   readonly askReasoning: boolean;
   readonly groupByProvider: boolean;
   readonly showContext: boolean;
@@ -328,6 +362,7 @@ export function modelsConfig(get: <T>(definition: SettingDefinition<T>) => T): M
   return {
     ...textValues(MODELS_TEXT, get),
     setAsDefault: get(modelsSetAsDefault),
+    confirmDestination: get(modelsConfirmDestination),
     askReasoning: get(modelsAskReasoning),
     groupByProvider: get(modelsGroupByProvider),
     showContext: get(modelsShowContext),

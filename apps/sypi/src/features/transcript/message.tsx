@@ -10,6 +10,7 @@ import {
 } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { CopyCodeBlocks } from "./code-copy.tsx";
 
 /** What the message slots receive: the entity to draw. */
 export interface MessageProps {
@@ -115,11 +116,14 @@ function TextBlock({
   const block = useStore(client, (s) => selectBlock(s, blockId));
   if (block === undefined) return null;
   return (
-    <Markdown
-      source={block.text}
-      streaming={streaming}
-      codeBlock={{ lineNumbers: config.transcript.codeLineNumbers }}
-    />
+    <div className="flex flex-col">
+      <Markdown
+        source={block.text}
+        streaming={streaming}
+        codeBlock={{ lineNumbers: config.transcript.codeLineNumbers }}
+      />
+      <CopyCodeBlocks text={block.text} />
+    </div>
   );
 }
 

@@ -65,6 +65,8 @@ import { libraryConfig, type LibraryConfig } from "./domains/library.ts";
 import { switchingConfig, type SwitchingConfig } from "./domains/switching.ts";
 import { promptsConfig, type PromptsConfig } from "./domains/prompts.ts";
 import { usageConfig, type UsageConfig } from "./domains/usage.ts";
+import { changesConfig, type ChangesConfig } from "./domains/changes.ts";
+import { copyConfig, type CopyConfig } from "./domains/copy.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
 import { goalConfig, type GoalConfig } from "./domains/goal.ts";
@@ -187,6 +189,8 @@ export interface SypiConfig {
   readonly switching: SwitchingConfig;
   readonly prompts: PromptsConfig;
   readonly usage: UsageConfig;
+  readonly changes: ChangesConfig;
+  readonly copy: CopyConfig;
   readonly composer: {
     readonly autoFocus: boolean;
     readonly minRows: number;
@@ -330,6 +334,8 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     switching: switchingConfig(get),
     prompts: promptsConfig(get, home),
     usage: usageConfig(get),
+    changes: changesConfig(get),
+    copy: copyConfig(get),
     composer: {
       autoFocus: get(composer.composerAutoFocus),
       minRows: get(composer.composerMinRows),

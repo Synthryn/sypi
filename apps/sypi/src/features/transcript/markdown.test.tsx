@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { copySink } from "../tool-cards/copy.ts";
 import { mountFeature } from "../testing.tsx";
 import { transcriptFeature } from "./index.ts";
 
@@ -64,5 +65,20 @@ describe("assistant markdown", () => {
     const numbered = await mount({ transcript: { codeLineNumbers: true } });
     expect(gutter(numbered.view.frame())).toMatch(/\b2\b.*export default n;/u);
     expect(gutter(without)).not.toMatch(/\b2\b.*export default n;/u);
+  });
+
+  it("copies one exact fenced block from its button, named by a setting, and hides it when empty", async () => {
+    const copied: string[] = [];
+    copySink.current = (text) => void copied.push(text);
+    try {
+      const t = await mount({ copy: { code: "yank {language} #{n}" } });
+      await t.view.user.press(t.view.getByRole("button", { name: "yank ts #1" }));
+      expect(copied).toEqual(["const n: number = 1;\nexport default n;"]);
+      await t.view.unmount();
+      const hidden = await mount({ copy: { code: "" } });
+      expect(hidden.view.queryByRole("button", { name: /yank|copy/u })).toBeNull();
+    } finally {
+      copySink.current = undefined;
+    }
   });
 });

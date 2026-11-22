@@ -142,3 +142,16 @@ export function levelOf(id: string): LevelChoice {
   }
   return { kind: "default" };
 }
+
+/** Where history goes for `entry`: provider, account and model as the user's template names them. */
+export function destinationName(
+  entry: ModelEntry,
+  accounts: Readonly<Record<string, string>>,
+  config: ModelsConfig,
+): string {
+  return fill(config.destinationName, {
+    provider: entry.providerLabel,
+    account: accounts[entry.credentialId] ?? entry.credentialId,
+    model: entry.name,
+  });
+}

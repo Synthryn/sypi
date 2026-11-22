@@ -25,6 +25,8 @@ import { LIBRARY_SETTINGS } from "./domains/library.ts";
 import { SWITCHING_SETTINGS } from "./domains/switching.ts";
 import { PROMPTS_SETTINGS } from "./domains/prompts.ts";
 import { USAGE_SETTINGS } from "./domains/usage.ts";
+import { CHANGES_SETTINGS } from "./domains/changes.ts";
+import { COPY_SETTINGS } from "./domains/copy.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
 import { GOAL_SETTINGS } from "./domains/goal.ts";
@@ -212,6 +214,8 @@ export const SETTINGS = createRegistry([
   ...SWITCHING_SETTINGS,
   ...PROMPTS_SETTINGS,
   ...USAGE_SETTINGS,
+  ...CHANGES_SETTINGS,
+  ...COPY_SETTINGS,
   ...Object.values(composer),
   transcriptAssistantLabel,
   transcriptBubbleWidth,

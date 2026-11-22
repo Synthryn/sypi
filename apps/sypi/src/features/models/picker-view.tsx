@@ -2,7 +2,8 @@ import type { ReactElement } from "react";
 import { CommandPalette, Dialog, Modal, ModalOverlay } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { levelSources, pickerSources } from "./model.ts";
+import { destinationName, levelSources, pickerSources } from "./model.ts";
+import { fill } from "../session-commands/model.ts";
 
 import type { Picker } from "./picker.ts";
 
@@ -34,6 +35,36 @@ export function PickerView({
             >
               {text.closeButton}
             </button>
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    );
+  }
+  if (state.stage === "destination" && pending !== undefined && state.from !== undefined) {
+    const notice = fill(text.destinationNotice, {
+      from: destinationName(state.from, state.accounts, text),
+      to: destinationName(pending, state.accounts, text),
+    });
+    return (
+      <ModalOverlay isOpen onOpenChange={(next) => !next && picker.declineDestination()}>
+        <Modal className={`bg-surface ${theme.radius.card}`}>
+          <Dialog aria-label={text.destinationTitle} className="flex flex-col gap-1 p-2">
+            <span className="text-warning">{text.destinationTitle}</span>
+            <span className="text-ink break-words">{notice}</span>
+            <div className="flex flex-row gap-2">
+              <button
+                className={`px-2 bg-raised text-ink ${theme.radius.control}`}
+                onClick={() => void picker.confirmDestination()}
+              >
+                {text.destinationConfirm}
+              </button>
+              <button
+                className={`px-2 bg-raised text-ink ${theme.radius.control}`}
+                onClick={() => picker.declineDestination()}
+              >
+                {text.destinationCancel}
+              </button>
+            </div>
           </Dialog>
         </Modal>
       </ModalOverlay>

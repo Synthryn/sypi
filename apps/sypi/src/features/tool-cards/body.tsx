@@ -8,7 +8,8 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { pictureOf } from "../images/results.tsx";
 import { useCopy } from "./copy.ts";
-import { DiffBody } from "./diff-body.tsx";
+import { asPatch, DiffBody } from "./diff-body.tsx";
+import { newHunkSources } from "./hunks.ts";
 import { harLines } from "./har-model.ts";
 import { LargeDiff } from "./large-diff.tsx";
 import { hasWebResult, WebBody } from "./web-body.tsx";
@@ -82,6 +83,24 @@ function CopyDiff({ patch }: { readonly patch: string }): ReactElement {
     <button className="text-accent self-start" onClick={() => copy(patch)}>
       {label}
     </button>
+  );
+}
+
+/** One button per hunk copying only that hunk's new text; the label is a setting and an empty one hides them. */
+function CopyHunks({ patch }: { readonly patch: string }): ReactElement {
+  const { config } = useEnvironment();
+  const copy = useCopy();
+  const label = config.copy.hunk;
+  if (label === "") return <></>;
+  return (
+    <>
+      {newHunkSources(asPatch(patch)).map((source, index) => (
+        // The hunks of a patch have no identity but their position.
+        <button key={index} className="text-accent self-start" onClick={() => copy(source)}>
+          {label.replace("{n}", String(index + 1))}
+        </button>
+      ))}
+    </>
   );
 }
 
@@ -167,6 +186,7 @@ export function Body(props: BodyProps): ReactElement | null {
             rows(lines, (text) => <DiffBody diff={text} />)
           )}
           <CopyDiff patch={whole} />
+          <CopyHunks patch={whole} />
         </div>
       );
     }

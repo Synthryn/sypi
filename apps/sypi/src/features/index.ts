@@ -1,3 +1,4 @@
+import { changes } from "./changes/index.tsx";
 import { composerFeature } from "./composer/index.ts";
 import type { Feature, FeatureContext } from "./feature.ts";
 import { notificationsFeature } from "./notifications/index.tsx";
@@ -17,6 +18,7 @@ export const FEATURES: readonly Feature[] = [
   statusline,
   intent,
   todos,
+  changes,
   composerFeature,
   toolCards,
   paletteFeature,

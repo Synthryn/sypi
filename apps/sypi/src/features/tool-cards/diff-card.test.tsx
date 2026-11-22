@@ -125,8 +125,34 @@ describe("copying a diff", () => {
   });
 
   it("leaves the button out when the label is empty", async () => {
-    const m = await mount([edit], { diff: { copyLabel: "" } });
+    const m = await mount([edit], { diff: { copyLabel: "" }, copy: { hunk: "" } });
     expect(m.view.frame()).not.toContain("copy diff");
     expect(m.view.queryByRole("button", { name: /copy|yank/u })).toBeNull();
+  });
+
+  const twoHunks = {
+    id: "c2",
+    name: "edit",
+    input: JSON.stringify({
+      path: "a.ts",
+      diff: "@@ -1,2 +1,2 @@\n keep\n-old one\n+new one\n@@ -20,1 +20,2 @@\n-old two\n+new two\n+tail",
+    }),
+    ok: true,
+  };
+
+  it("copies only the chosen hunk's new text, without markers or the other hunks", async () => {
+    copied.length = 0;
+    const m = await mount([twoHunks]);
+    await m.view.user.press(m.view.getByRole("button", { name: "copy hunk 2" }));
+    await m.view.user.press(m.view.getByRole("button", { name: "copy hunk 1" }));
+    expect(copied).toEqual(["new two\ntail", "keep\nnew one"]);
+  });
+
+  it("names the hunk buttons from the setting and hides them when it is empty", async () => {
+    const named = await mount([twoHunks], { copy: { hunk: "yank #{n}" } });
+    expect(named.view.getByRole("button", { name: "yank #2" })).toBeDefined();
+    await unmountCards();
+    const hidden = await mount([twoHunks], { copy: { hunk: "" } });
+    expect(hidden.view.queryByRole("button", { name: /hunk|yank/u })).toBeNull();
   });
 });

@@ -11,14 +11,18 @@ import { createStore, type Store } from "../../state/store.ts";
 import { levelOf, takesReasoning } from "./model.ts";
 
 export interface PickerState {
-  readonly stage: "closed" | "models" | "levels" | "notice";
+  readonly stage: "closed" | "models" | "destination" | "levels" | "notice";
   readonly listing: Extract<ModelListing, { ok: true }> | undefined;
   /** Providers with no account yet, offered for sign-in from the list. */
   readonly signedOut: readonly ProviderEntry[];
   /** Keys of the models chosen in this client, latest first. */
   readonly recent: readonly string[];
-  /** The model whose reasoning level is being chosen. */
+  /** The model being chosen: its reasoning level is asked, or its destination change confirmed. */
   readonly pending: ModelEntry | undefined;
+  /** While confirming a destination change: the model the history goes to now. */
+  readonly from: ModelEntry | undefined;
+  /** Account name per credential, for telling two accounts of one provider apart. */
+  readonly accounts: Readonly<Record<string, string>>;
   readonly notice: string | undefined;
 }
 
@@ -28,6 +32,8 @@ const CLOSED: PickerState = {
   signedOut: [],
   recent: [],
   pending: undefined,
+  from: undefined,
+  accounts: {},
   notice: undefined,
 };
 
@@ -36,8 +42,15 @@ export interface Picker {
   /** Lists what the runtime offers and opens the picker; refuses, with the runtime's reason, when it cannot be read. */
   open(): Promise<ActionResult>;
   close(): void;
-  /** A model was chosen: asks for a reasoning level where it takes one and that is on, else switches. */
+  /**
+   * A model was chosen: asks to confirm first when the history would go to another account, then
+   * for a reasoning level where it takes one and that is on, else switches.
+   */
   choose(key: string): Promise<void>;
+  /** The disclosed destination change is accepted. */
+  confirmDestination(): Promise<void>;
+  /** The disclosed destination change is refused: back to the list. */
+  declineDestination(): void;
   /** The reasoning choice for the pending model. */
   chooseLevel(id: string): Promise<void>;
 }
@@ -53,6 +66,14 @@ export function createPicker(deps: {
   const patch = (next: Partial<PickerState>): void => state.set((s) => ({ ...s, ...next }));
   /** Outlives the picker being closed. */
   let recent: readonly string[] = [];
+
+  const proceed = async (entry: ModelEntry): Promise<void> => {
+    if (deps.config().askReasoning && takesReasoning(entry)) {
+      patch({ stage: "levels", pending: entry, from: undefined });
+      return;
+    }
+    await apply(entry, undefined);
+  };
 
   const apply = async (entry: ModelEntry, controls: ModelControls | undefined): Promise<void> => {
     const result = await deps.source.select(entry, controls, deps.config().setAsDefault);
@@ -79,19 +100,36 @@ export function createPicker(deps: {
             (provider) => provider.accounts.length === 0 && provider.refusal === undefined,
           )
         : [];
-      state.set({ ...CLOSED, stage: "models", listing, signedOut, recent });
+      const accounts = Object.fromEntries(
+        providers.ok
+          ? providers.providers.flatMap((p) => p.accounts.map((a) => [a.credentialId, a.accountId]))
+          : [],
+      );
+      state.set({ ...CLOSED, stage: "models", listing, signedOut, accounts, recent });
       return { ok: true };
     },
     close: () => state.set({ ...CLOSED, recent }),
     async choose(key) {
       const entry = state.get().listing?.models.find((model) => model.key === key);
       if (entry === undefined) return;
-      if (deps.config().askReasoning && takesReasoning(entry)) {
-        patch({ stage: "levels", pending: entry });
+      const from = state
+        .get()
+        .listing?.models.find((model) => model.key === state.get().listing?.current);
+      if (
+        deps.config().confirmDestination &&
+        from !== undefined &&
+        from.credentialId !== entry.credentialId
+      ) {
+        patch({ stage: "destination", pending: entry, from });
         return;
       }
-      await apply(entry, undefined);
+      await proceed(entry);
     },
+    async confirmDestination() {
+      const { pending } = state.get();
+      if (pending !== undefined) await proceed(pending);
+    },
+    declineDestination: () => patch({ stage: "models", pending: undefined, from: undefined }),
     async chooseLevel(id) {
       const { pending } = state.get();
       if (pending === undefined) return;

@@ -85,7 +85,7 @@ describe("model picker", () => {
 
   it("lists a model chosen before under Recent", async () => {
     const source = seededSource();
-    const m = await open(source);
+    const m = await open(source, { models: { confirmDestination: false } });
     await m.keys("alpha{Enter}");
     expect(source.selected[0]?.entry.key).toBe(ALPHA_ONE.key);
     await m.actions.run("model.pick");
@@ -113,7 +113,9 @@ describe("model picker", () => {
   });
 
   it("lists no Recent group when recentCount is 0", async () => {
-    const m = await open(seededSource(), { models: { recentCount: 0 } });
+    const m = await open(seededSource(), {
+      models: { recentCount: 0, confirmDestination: false },
+    });
     await m.keys("alpha{Enter}");
     await m.actions.run("model.pick");
     await m.settle();
