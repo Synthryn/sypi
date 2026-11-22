@@ -4,8 +4,10 @@ import type {
   EventProjectionSnapshot,
   LifecycleEvent,
   SubmissionTerminal,
+  TodoPhase,
 } from "../../../../../packages/protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../../../../packages/protocol/src/handshake-contract.ts";
+import type { ApprovalDetail } from "../../state/entities.ts";
 import { realClock, type Clock } from "./clock.ts";
 
 /** An agent-side transcript row: the same fields as the client's stream entries. */
@@ -31,7 +33,9 @@ export type FixtureEntry =
 
 export type FixtureOutput =
   | { readonly kind: "event"; readonly frame: Uint8Array; readonly event: LifecycleEvent }
-  | { readonly kind: "entry"; readonly entry: FixtureEntry };
+  | { readonly kind: "entry"; readonly entry: FixtureEntry }
+  /** What an approval asks for; published before its `approval.waiting` event. */
+  | { readonly kind: "approval"; readonly approvalId: string; readonly detail: ApprovalDetail };
 
 export type ApprovalDecision = "approved" | "denied" | "cancelled";
 
@@ -70,7 +74,9 @@ export class FixtureTurn {
   readonly clock: Clock;
   readonly #emit: (event: LifecycleEvent) => void;
   readonly #entry: (entry: FixtureEntry) => void;
+  readonly #detail: (approvalId: string, detail: ApprovalDetail) => void;
   readonly #open = new Map<string, FixtureEntry>();
+  readonly #toolStarts = new Map<string, number>();
   readonly #cancelled: Promise<never>;
   readonly #waiting = new Map<string, (decision: ApprovalDecision) => void>();
   readonly #options: FixtureOptions;
@@ -80,12 +86,14 @@ export class FixtureTurn {
     options: FixtureOptions,
     emit: (event: LifecycleEvent) => void,
     entry: (entry: FixtureEntry) => void,
+    detail: (approvalId: string, detail: ApprovalDetail) => void,
     cancelled: Promise<never>,
   ) {
     this.#options = options;
     this.clock = options.clock ?? realClock;
     this.#emit = emit;
     this.#entry = entry;
+    this.#detail = detail;
     this.#cancelled = cancelled;
   }
 
@@ -131,12 +139,36 @@ export class FixtureTurn {
     chunkMs = 25,
   ): Promise<void> {
     this.#put({ id, kind: "tool", status: "running", title, tool, content: "" });
+    const startedAt = this.clock.now();
+    this.#toolStarts.set(id, startedAt);
+    this.#emit({
+      kind: "tool.started",
+      ...this.#call(id),
+      tool,
+      startedAt,
+      timeoutMs: null,
+    });
     let content = "";
     for (const chunk of output) {
       await this.sleep(chunkMs);
       content += chunk;
       this.#put({ id, kind: "tool", status: "running", title, tool, content });
+      // One heartbeat: the client replays at most 128 events, and a long tool must not eat them.
+      if (content === output[0]) {
+        this.#emit({
+          kind: "tool.elapsed",
+          ...this.#call(id),
+          elapsedMs: this.clock.now() - startedAt,
+        });
+      }
     }
+    this.#toolStarts.delete(id);
+    this.#emit({
+      kind: "tool.finished",
+      ...this.#call(id),
+      elapsedMs: this.clock.now() - startedAt,
+      outcome: outcome.status,
+    });
     this.#put({
       id,
       kind: "tool",
@@ -148,8 +180,19 @@ export class FixtureTurn {
     });
   }
 
+  /** The stated intent of the tool call `callId`. */
+  intent(callId: string, text: string): void {
+    this.#emit({ kind: "run.intent", ...this.#call(callId), text, source: "model" });
+  }
+
+  /** Replace the todo list. */
+  todos(phases: readonly TodoPhase[]): void {
+    this.#emit({ kind: "todo.updated", phases });
+  }
+
   /** Ask for approval and wait for the decision (a person, `resolveApproval`, or `autoApprove`). */
-  async approve(approvalId: string): Promise<ApprovalDecision> {
+  async approve(approvalId: string, detail?: ApprovalDetail): Promise<ApprovalDecision> {
+    if (detail !== undefined) this.#detail(approvalId, detail);
     this.#emit({
       kind: "approval.waiting",
       approvalId,
@@ -180,10 +223,15 @@ export class FixtureTurn {
     throw new Cancelled();
   }
 
-  resolveApproval(decision: ApprovalDecision): boolean {
-    const [first] = this.#waiting.values();
-    first?.(decision);
-    return first !== undefined;
+  /** Answers `approvalId` only; false when it is not waiting (already answered or never asked). */
+  resolveApproval(decision: ApprovalDecision, approvalId: string): boolean {
+    const waiting = this.#waiting.get(approvalId);
+    waiting?.(decision);
+    return waiting !== undefined;
+  }
+
+  #call(callId: string): { clientId: string; submissionId: string; callId: string } {
+    return { clientId: CLIENT_ID, submissionId: "submission-1", callId };
   }
 
   finish(outcome: SubmissionTerminal): void {
@@ -192,6 +240,15 @@ export class FixtureTurn {
     for (const entry of this.#open.values()) {
       if (entry.status === "running") this.#entry({ ...entry, status: "cancelled" });
     }
+    for (const [id, startedAt] of this.#toolStarts) {
+      this.#emit({
+        kind: "tool.finished",
+        ...this.#call(id),
+        elapsedMs: this.clock.now() - startedAt,
+        outcome: "stopped",
+      });
+    }
+    this.#toolStarts.clear();
     if (outcome !== "cancelled") this.#emit({ kind: "stream.completed", execution: EXECUTION });
     this.#emit({
       kind: "submission.terminal",
@@ -215,7 +272,7 @@ export interface FixtureRuntime {
   subscribe(listener: (output: FixtureOutput) => void): () => void;
   /** Run the script to its end; resolves once the turn finished. */
   run(): Promise<void>;
-  resolveApproval(decision: ApprovalDecision): boolean;
+  resolveApproval(decision: ApprovalDecision, approvalId: string): boolean;
   cancel(): void;
 }
 
@@ -246,6 +303,7 @@ export function createFixtureRuntime(options: FixtureOptions): FixtureRuntime {
       publish({ kind: "event", frame: encoder.encode(`${JSON.stringify(envelope)}\n`), event });
     },
     (entry) => publish({ kind: "entry", entry }),
+    (approvalId, detail) => publish({ kind: "approval", approvalId, detail }),
     cancelled,
   );
 
@@ -280,7 +338,7 @@ export function createFixtureRuntime(options: FixtureOptions): FixtureRuntime {
         turn.finish("cancelled");
       }
     },
-    resolveApproval: (decision) => turn.resolveApproval(decision),
+    resolveApproval: (decision, approvalId) => turn.resolveApproval(decision, approvalId),
     cancel: () => cancel(new Cancelled()),
   };
 }

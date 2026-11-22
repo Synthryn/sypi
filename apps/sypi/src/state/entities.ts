@@ -34,11 +34,21 @@ export interface ToolCallEntity {
   readonly status: "running" | "done" | "failed";
 }
 
+/** What the runtime says it is being asked to allow; absent until the runtime reports it. */
+export interface ApprovalDetail {
+  readonly tool: string;
+  /** The exact arguments, one per line, as the runtime reports them. */
+  readonly arguments: string;
+  /** What a lasting grant would cover. */
+  readonly scope: string;
+}
+
 export interface ApprovalEntity {
   readonly id: string;
   readonly sessionId: string;
   readonly toolCallId: string | undefined;
   readonly prompt: string;
+  readonly detail?: ApprovalDetail;
   readonly status: "pending" | "approved" | "denied";
 }
 

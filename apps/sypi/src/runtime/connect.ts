@@ -9,11 +9,29 @@ import {
   encodeRpcRequest,
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import type { PrivateRuntimeApproval } from "../../../../packages/runtime/src/service/application.ts";
+import type { ApprovalDetail } from "../state/entities.ts";
 import type { RuntimeStatus } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { createRuntimeAdapter, isPromptSlot } from "./adapter.ts";
+import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type { RuntimeEndpoint } from "./attach.ts";
 import { failure, type ControlResult, type RuntimeControl } from "./control.ts";
+
+/** What a file approval asks for, in the words the approval dock shows. */
+function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
+  const model = approval.principal === undefined ? "" : approval.principal.model;
+  return {
+    tool: approval.operation ?? "file",
+    arguments: [
+      `path: ${approval.path}`,
+      ...(approval.operation === undefined ? [] : [`operation: ${approval.operation}`]),
+      ...(model === "" ? [] : [`requested by: ${model}`]),
+      `replacement: ${approval.replacement.length} characters`,
+    ].join("\n"),
+    scope: approval.resourcePath,
+  };
+}
 
 export interface RuntimeSession {
   readonly status: RuntimeStatus;
@@ -46,11 +64,32 @@ export async function connectRuntime(
     const adapter = createRuntimeAdapter(client);
     let resyncing = false;
     let again = false;
+    /** The approval the runtime described at the last read; events only say that one is waiting. */
+    let pending: PrivateRuntimeApproval | undefined;
+    const asked = new Set<string>();
+    const feed = (snapshot: RuntimeClientSnapshot): void => {
+      adapter.ingest({
+        ...snapshot,
+        activity: session.activity,
+        approvalDetails:
+          pending === undefined ? {} : { [pending.approvalId]: describeApproval(pending) },
+      });
+      // A waiting approval the last read did not describe: read once more to learn what it asks.
+      for (const waiting of snapshot.projection.waitingApprovals) {
+        if (pending?.approvalId === waiting.approvalId || asked.has(waiting.approvalId)) continue;
+        asked.add(waiting.approvalId);
+        void resync();
+      }
+    };
     const session = createClientSession(
-      (snapshot) => adapter.ingest(snapshot),
+      feed,
       () => void resync(),
+      () => {
+        if (session.snapshot !== undefined) feed(session.snapshot);
+      },
     );
     const apply = (opened: RemoteWorkspaceSnapshot): void => {
+      pending = opened.pendingApproval;
       session.replaceSnapshot(opened.snapshotFrame, opened.runtime);
     };
     const resync = async (): Promise<void> => {
@@ -146,6 +185,39 @@ export async function connectRuntime(
           const target = activeTarget() ?? (await peer.openWorkspace()).activeStop;
           if (target === undefined) return { ok: false, reason: "nothing is running" };
           await peer.stopSession(target.identity, target.submissionId, target.execution);
+          return { ok: true };
+        } catch (error) {
+          return failure(error);
+        }
+      },
+      async approve(approvalId, choice): Promise<ControlResult> {
+        try {
+          // Always against a fresh read: only the approval that is pending right now can be answered.
+          const target = (await peer.openWorkspace()).pendingApproval;
+          if (target?.approvalId !== approvalId) {
+            return { ok: false, reason: "that approval is no longer pending" };
+          }
+          if (choice !== "always") {
+            await peer.decideApproval(target, choice === "once" ? "allow-once" : "deny");
+          } else {
+            const displayed = await peer.getApprovalOffers(target);
+            const offer = displayed.offers.find((item) => item.scope.kind === "workspace");
+            if (displayed.persistentUnavailableReason !== null) {
+              return { ok: false, reason: displayed.persistentUnavailableReason };
+            }
+            if (offer === undefined || offer.highRisk) {
+              return {
+                ok: false,
+                reason: "a lasting grant for this needs confirming in the full client",
+              };
+            }
+            await peer.decideApproval(target, "always-workspace", {
+              displayed,
+              offerId: offer.id,
+              highRiskConfirmed: false,
+            });
+          }
+          void resync();
           return { ok: true };
         } catch (error) {
           return failure(error);

@@ -45,6 +45,7 @@ import {
   transcriptUserLabel,
   SETTINGS,
 } from "./definitions.ts";
+import { approvalsConfig, type ApprovalsConfig } from "./domains/approvals.ts";
 import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
 import { todosConfig, type TodosConfig } from "./domains/todos.ts";
@@ -101,6 +102,7 @@ export interface SypiConfig {
   readonly intent: IntentConfig;
   readonly todos: TodosConfig;
   readonly tools: ToolsConfig;
+  readonly approvals: ApprovalsConfig;
   readonly composer: {
     readonly minRows: number;
     readonly maxRows: number;
@@ -201,6 +203,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     intent: intentConfig(get),
     todos: todosConfig(get),
     tools: toolsConfig(get),
+    approvals: approvalsConfig(get),
     composer: {
       minRows: get(composer.composerMinRows),
       maxRows: get(composer.composerMaxRows),

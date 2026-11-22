@@ -1,4 +1,4 @@
-import type { Entities, TodoPhase, ToolOutcome } from "./entities.ts";
+import type { ApprovalDetail, Entities, TodoPhase, ToolOutcome } from "./entities.ts";
 
 /**
  * What the runtime projection reports, already addressed by stable IDs. `seq` is per session and
@@ -45,6 +45,8 @@ export type UiEvent =
       readonly approvalId: string;
       readonly toolCallId?: string;
       readonly prompt: string;
+      /** May arrive in a later event for an approval already pending; the first one sticks. */
+      readonly detail?: ApprovalDetail;
     })
   | (Base & {
       readonly type: "approval.resolved";
@@ -199,7 +201,13 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             toolCallId: event.toolCallId,
             prompt: event.prompt,
             status: "pending",
+            ...(event.detail === undefined ? {} : { detail: event.detail }),
           });
+        } else if (event.detail !== undefined) {
+          const approval = edit("approvals", event.approvalId);
+          if (approval !== undefined && approval.detail === undefined) {
+            approval.detail = event.detail;
+          }
         }
         break;
       case "approval.resolved": {

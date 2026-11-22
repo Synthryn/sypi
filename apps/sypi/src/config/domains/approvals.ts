@@ -1,0 +1,142 @@
+import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+
+const text = (key: string, value: string, description: string, label: string, empty = true) =>
+  textSetting({
+    id: `approvals.${key}`,
+    default: value,
+    empty,
+    description,
+    ui: { tab: "Text", group: "Approvals", label },
+  });
+
+export const approvalsEnabled = boolSetting({
+  id: "approvals.enabled",
+  default: true,
+  description: "Show the approval panel above the composer when the agent asks for permission.",
+  ui: { tab: "Appearance", group: "Approvals", label: "Show approval panel" },
+});
+export const approvalsShowArguments = boolSetting({
+  id: "approvals.showArguments",
+  default: true,
+  description: "Show the exact arguments of the request; off shows only the tool and its scope.",
+  ui: { tab: "Appearance", group: "Approvals", label: "Show arguments" },
+});
+export const approvalsMaxArgumentLines = intSetting({
+  id: "approvals.maxArgumentLines",
+  default: 8,
+  min: 1,
+  max: 200,
+  description:
+    "Longest list of argument lines drawn; the rest is summarised by the overflow label.",
+  ui: { tab: "Appearance", group: "Approvals", label: "Argument lines" },
+});
+export const approvalsShowKeys = boolSetting({
+  id: "approvals.showKeys",
+  default: true,
+  description: "Show the key of each answer next to its button.",
+  ui: { tab: "Appearance", group: "Approvals", label: "Show keys" },
+});
+export const approvalsRedactMask = text(
+  "redactMask",
+  "[redacted]",
+  "Replaces the value of a secret-looking argument (token, password, key...) in the panel.",
+  "Redaction mask",
+  false,
+);
+export const approvalsTitle = text("title", "Permission needed", "Heading.", "Title");
+export const approvalsScopeLabel = text(
+  "scopeLabel",
+  "Scope",
+  "Label before what a lasting grant would cover.",
+  "Scope label",
+);
+export const approvalsOnce = text(
+  "once",
+  "Allow once",
+  "Button that allows this request only.",
+  "Allow once",
+);
+export const approvalsAlways = text(
+  "always",
+  "Always allow",
+  "Button that grants this kind of request from now on, as far as the runtime allows.",
+  "Allow always",
+);
+export const approvalsDeny = text("deny", "Deny", "Button that refuses the request.", "Deny");
+export const approvalsQueue = text(
+  "queue",
+  "{count} more waiting",
+  "Shown while several approvals wait; {count} is the number after this one.",
+  "Queue label",
+);
+export const approvalsOverflow = text(
+  "overflow",
+  "\u2026 {count} more lines",
+  "Replaces argument lines beyond the limit; {count} is how many were left out.",
+  "Overflow label",
+);
+export const approvalsSending = text(
+  "sending",
+  "Sending\u2026",
+  "Shown while an answer travels to the runtime.",
+  "Sending",
+);
+export const approvalsFailed = text(
+  "failed",
+  "Not sent",
+  "Prefix before the reason when the runtime refuses an answer.",
+  "Answer failed",
+);
+
+export const APPROVALS_SETTINGS = [
+  approvalsEnabled,
+  approvalsShowArguments,
+  approvalsMaxArgumentLines,
+  approvalsShowKeys,
+  approvalsRedactMask,
+  approvalsTitle,
+  approvalsScopeLabel,
+  approvalsOnce,
+  approvalsAlways,
+  approvalsDeny,
+  approvalsQueue,
+  approvalsOverflow,
+  approvalsSending,
+  approvalsFailed,
+] as const;
+
+export interface ApprovalsConfig {
+  readonly enabled: boolean;
+  readonly showArguments: boolean;
+  readonly maxArgumentLines: number;
+  readonly showKeys: boolean;
+  readonly redactMask: string;
+  readonly title: string;
+  readonly scopeLabel: string;
+  readonly once: string;
+  readonly always: string;
+  readonly deny: string;
+  readonly queue: string;
+  readonly overflow: string;
+  readonly sending: string;
+  readonly failed: string;
+}
+
+export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T): ApprovalsConfig {
+  return {
+    enabled: get(approvalsEnabled),
+    showArguments: get(approvalsShowArguments),
+    maxArgumentLines: get(approvalsMaxArgumentLines),
+    showKeys: get(approvalsShowKeys),
+    redactMask: get(approvalsRedactMask),
+    title: get(approvalsTitle),
+    scopeLabel: get(approvalsScopeLabel),
+    once: get(approvalsOnce),
+    always: get(approvalsAlways),
+    deny: get(approvalsDeny),
+    queue: get(approvalsQueue),
+    overflow: get(approvalsOverflow),
+    sending: get(approvalsSending),
+    failed: get(approvalsFailed),
+  };
+}

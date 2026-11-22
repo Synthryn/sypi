@@ -1,7 +1,14 @@
 import {
+  isActivity,
   replayEventProjection,
   type EventProjection,
 } from "../../../../../packages/protocol/src/event-contract.ts";
+import {
+  applyActivity,
+  EMPTY_RUN_ACTIVITY,
+  type RunActivityView,
+} from "../../../../../packages/client/src/run-activity.ts";
+import type { ApprovalDetail } from "../../state/entities.ts";
 import { createStore, type Store } from "../../state/store.ts";
 import type { FixtureEntry, FixtureRuntime } from "./runtime.ts";
 
@@ -10,6 +17,9 @@ export interface FixtureSnapshot {
   readonly profile: { readonly id: string; readonly label: string };
   readonly projection: EventProjection;
   readonly transcript: readonly FixtureEntry[];
+  /** Todos, intent and tool timing folded from the activity events, as the real client session does. */
+  readonly activity: RunActivityView;
+  readonly approvalDetails: Readonly<Record<string, ApprovalDetail>>;
 }
 
 /** Replays the fixture's frames through the same projection the client uses and keeps the transcript. */
@@ -26,6 +36,8 @@ export function attachFixture(
     profile: { id: "fixture-profile", label },
     projection: first.projection,
     transcript: initial,
+    activity: EMPTY_RUN_ACTIVITY,
+    approvalDetails: {},
   });
   const stop = runtime.subscribe((output) => {
     if (output.kind === "entry") {
@@ -40,10 +52,23 @@ export function attachFixture(
       });
       return;
     }
+    if (output.kind === "approval") {
+      snapshot.set((current) => ({
+        ...current,
+        approvalDetails: { ...current.approvalDetails, [output.approvalId]: output.detail },
+      }));
+      return;
+    }
     frames.push(output.frame);
     const replay = replayEventProjection(snapshotFrame, frames);
     if (replay.status !== "applied") throw new Error(`fixture event rejected: ${replay.status}`);
-    snapshot.set((current) => ({ ...current, projection: replay.projection }));
+    snapshot.set((current) => ({
+      ...current,
+      projection: replay.projection,
+      activity: isActivity(output.event)
+        ? applyActivity(current.activity, output.event)
+        : current.activity,
+    }));
   });
   return { snapshot, stop };
 }

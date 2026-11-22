@@ -13,17 +13,23 @@ export function fixtureSession(
   name: FixtureScriptName,
   workspace: string,
   client: ClientStore,
-  options: { readonly autoApproveMs?: number; readonly onError?: (error: unknown) => void } = {},
+  options: {
+    /** Answer approvals after this many ms (default 1500); `false` leaves them for the person. */
+    readonly autoApproveMs?: number | false;
+    readonly onError?: (error: unknown) => void;
+  } = {},
 ): RuntimeSession {
   const runtime = createFixtureRuntime({
     script: FIXTURE_SCRIPTS[name],
-    autoApprove: { afterMs: options.autoApproveMs ?? 1500, decision: "approved" },
+    ...(options.autoApproveMs === false
+      ? {}
+      : { autoApprove: { afterMs: options.autoApproveMs ?? 1500, decision: "approved" as const } }),
   });
   const attached = attachFixture(runtime, `Fixture ${name}`);
   const adapter = createRuntimeAdapter(client);
   const feed = (): void => {
-    const { profile, projection, transcript } = attached.snapshot.get();
-    adapter.ingest({ profile, projection, transcript });
+    const { profile, projection, transcript, activity, approvalDetails } = attached.snapshot.get();
+    adapter.ingest({ profile, projection, transcript, activity, approvalDetails });
   };
   const unsubscribe = attached.snapshot.subscribe(feed);
   feed();
@@ -40,6 +46,12 @@ export function fixtureSession(
         runtime.cancel();
         return Promise.resolve({ ok: true });
       },
+      approve: (approvalId, choice) =>
+        Promise.resolve(
+          runtime.resolveApproval(choice === "deny" ? "denied" : "approved", approvalId)
+            ? { ok: true }
+            : { ok: false, reason: "that approval is no longer waiting" },
+        ),
     },
     close: () => {
       runtime.cancel();

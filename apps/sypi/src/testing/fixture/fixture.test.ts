@@ -31,7 +31,9 @@ async function play(name: FixtureScriptName) {
 }
 
 const log = (outputs: readonly FixtureOutput[]) =>
-  outputs.map((o) => (o.kind === "event" ? decoder.decode(o.frame) : JSON.stringify(o.entry)));
+  outputs.map((o) =>
+    o.kind === "event" ? decoder.decode(o.frame) : JSON.stringify(o.kind === "entry" ? o.entry : o),
+  );
 const edit = (run: { outputs: readonly FixtureOutput[] }) =>
   run.outputs
     .flatMap((o) => (o.kind === "entry" && o.entry.id === "tool-edit-1" ? [o.entry] : []))
@@ -100,7 +102,7 @@ describe("fixture runtime", () => {
     const approved = start("tools");
     await approved.clock.drain();
     expect(events(approved.outputs).at(-1)).toMatchObject({ kind: "approval.waiting" });
-    expect(approved.runtime.resolveApproval("approved")).toBe(true);
+    expect(approved.runtime.resolveApproval("approved", "approval-1")).toBe(true);
     await approved.clock.drain();
     await approved.done;
     expect(edit(approved)?.status).toBe("completed");
@@ -112,7 +114,7 @@ describe("fixture runtime", () => {
     // Control: the same script with a denial does not edit.
     const denied = start("tools");
     await denied.clock.drain();
-    denied.runtime.resolveApproval("denied");
+    denied.runtime.resolveApproval("denied", "approval-1");
     await denied.clock.drain();
     await denied.done;
     expect(edit(denied)).toMatchObject({ status: "failed", error: "edit denied" });

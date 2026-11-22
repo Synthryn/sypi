@@ -1,0 +1,217 @@
+import type { ReactElement } from "react";
+import { ThemeProvider } from "sytui";
+import { render } from "sytui/testing";
+import { describe, expect, it } from "vitest";
+import { createActionRegistry } from "../../actions/registry.ts";
+import type { ApprovalChoice, ControlResult, RuntimeControl } from "../../runtime/control.ts";
+import { createSlotRegistry } from "../../slots/registry.ts";
+import { Slot, SlotsProvider } from "../../slots/slot.tsx";
+import { createAppStore } from "../../state/app-state.ts";
+import { createClientStore } from "../../state/client-store.ts";
+import type { ApprovalDetail } from "../../state/entities.ts";
+import type { UiEvent } from "../../state/events.ts";
+import { createStore, useStore } from "../../state/store.ts";
+import { testConfig } from "../../testing/settings.ts";
+import { EnvironmentProvider } from "../../theme/context.tsx";
+import { tailwindThemeCss, themeVariables } from "../../theme/css.ts";
+import { applyOverrides, buildCatalog } from "../../theme/registry.ts";
+import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
+import { approvalsFeature } from "./index.ts";
+import { redact } from "./redact.ts";
+
+const SESSION = "s1";
+type Draft<E> = E extends UiEvent ? Omit<E, "sessionId" | "seq"> : never;
+
+class FakeControl implements RuntimeControl {
+  readonly answers: [string, ApprovalChoice][] = [];
+  result: ControlResult = { ok: true };
+  send(): Promise<ControlResult> {
+    return Promise.resolve({ ok: true });
+  }
+  stop(): Promise<ControlResult> {
+    return Promise.resolve({ ok: true });
+  }
+  approve(approvalId: string, choice: ApprovalChoice): Promise<ControlResult> {
+    this.answers.push([approvalId, choice]);
+    return Promise.resolve(this.result);
+  }
+}
+
+const EDIT: ApprovalDetail = {
+  tool: "edit",
+  arguments: "path: src/app.ts\napi_key: sk-live-1234\nline three",
+  scope: "edits to src/app.ts",
+};
+
+const catalog = buildCatalog(BUILTIN_THEMES);
+
+async function mount(settings: Record<string, Record<string, unknown>> = {}) {
+  const config = createStore(testConfig(settings));
+  const client = createClientStore({ schedule: () => () => undefined });
+  const control = new FakeControl();
+  const { feature, approvals } = approvalsFeature({ client, control });
+  const slots = createSlotRegistry();
+  const actions = createActionRegistry();
+  feature.install({
+    slots,
+    client,
+    app: createAppStore({ themeId: "synthryn", runtime: undefined }),
+    config,
+    actions,
+  });
+  const base = catalog.get(config.get().theme.id);
+  if (base === undefined) throw new Error("theme missing");
+  const theme = applyOverrides(base, {});
+  function Harness(): ReactElement {
+    const current = useStore(config, (value) => value);
+    return (
+      <ThemeProvider theme={themeVariables(theme)} mode={theme.scheme}>
+        <SlotsProvider value={slots}>
+          <EnvironmentProvider value={{ theme, config: current, actions, graphics: false }}>
+            <div className="flex flex-col h-full w-full bg-canvas text-ink">
+              <Slot id="approval" />
+            </div>
+          </EnvironmentProvider>
+        </SlotsProvider>
+      </ThemeProvider>
+    );
+  }
+  const view = await render(<Harness />, {
+    columns: 80,
+    rows: 16,
+    tailwind: { theme: tailwindThemeCss(theme) },
+  });
+  let seq = 0;
+  const push = async (event: Draft<UiEvent>) => {
+    client.push({ ...event, sessionId: SESSION, seq: ++seq } as UiEvent);
+    client.flush();
+    await view.rerender(<Harness />);
+  };
+  await push({ type: "session.opened", title: "Work" });
+  client.switchSession(SESSION);
+  const ask = (approvalId: string, detail: ApprovalDetail | undefined = EDIT) =>
+    push({
+      type: "approval.requested",
+      approvalId,
+      prompt: approvalId,
+      ...(detail ? { detail } : {}),
+    });
+  const resolve = (approvalId: string) =>
+    push({ type: "approval.resolved", approvalId, approved: true });
+  return { view, config, control, actions, approvals, ask, resolve, push };
+}
+
+describe("approval dock", () => {
+  it("is absent until an approval waits, then shows the exact tool, redacted arguments and scope", async () => {
+    const t = await mount();
+    try {
+      expect(t.view.frame()).not.toContain("Permission needed");
+      await t.ask("a1");
+      const frame = t.view.frame();
+      expect(frame).toContain("Permission needed");
+      expect(frame).toContain("edit");
+      expect(frame).toContain("path: src/app.ts");
+      expect(frame).toContain("edits to src/app.ts");
+      expect(frame).toContain("api_key: [redacted]");
+      expect(frame).not.toContain("sk-live-1234");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("hides the arguments when the setting says so", async () => {
+    const t = await mount({ approvals: { showArguments: false } });
+    try {
+      await t.ask("a1");
+      expect(t.view.frame()).toContain("edits to src/app.ts");
+      expect(t.view.frame()).not.toContain("path: src/app.ts");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("answers with the exact approval id from the buttons", async () => {
+    const t = await mount();
+    try {
+      await t.ask("a1");
+      await t.view.user.press(t.view.getByText(/Allow once/u));
+      await t.view.user.press(t.view.getByText(/^Deny/u));
+      await t.view.user.press(t.view.getByText(/Always allow/u));
+      expect(t.control.answers).toEqual([
+        ["a1", "once"],
+        ["a1", "deny"],
+        ["a1", "always"],
+      ]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("the keyed actions answer the oldest waiting approval and queue the rest", async () => {
+    const t = await mount();
+    try {
+      await t.ask("a1");
+      await t.ask("a2");
+      expect(t.view.frame()).toContain("1 more waiting");
+      await t.actions.run("approval.allowOnce");
+      await t.resolve("a1");
+      expect(t.view.frame()).not.toContain("more waiting");
+      await t.actions.run("approval.deny");
+      expect(t.control.answers).toEqual([
+        ["a1", "once"],
+        ["a2", "deny"],
+      ]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("cannot answer an approval that was resolved meanwhile", async () => {
+    const t = await mount();
+    try {
+      await t.ask("a1");
+      await t.resolve("a1");
+      expect(await t.approvals.decide("a1", "once")).toEqual({
+        ok: false,
+        reason: "that approval is no longer waiting",
+      });
+      expect(await t.actions.run("approval.allowOnce")).toMatchObject({ ok: false });
+      expect(t.control.answers).toEqual([]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("says why the runtime refused an answer", async () => {
+    const t = await mount();
+    try {
+      t.control.result = { ok: false, reason: "that approval is no longer pending" };
+      await t.ask("a1");
+      await t.view.user.press(t.view.getByText(/Allow once/u));
+      expect(t.view.frame()).toContain("Not sent: that approval is no longer pending");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("uses the user's labels", async () => {
+    const t = await mount({ approvals: { once: "Yes please", title: "Hold on" } });
+    try {
+      await t.ask("a1");
+      expect(t.view.frame()).toContain("Hold on");
+      expect(t.view.frame()).toContain("Yes please");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+describe("redact", () => {
+  it("masks secret-looking values and leaves the rest", () => {
+    const text =
+      'url: https://x.dev\n"password": "hunter2"\nAuthorization: Bearer abcdefgh12345\nTOKEN=zz';
+    expect(redact(text, "***")).toBe(
+      'url: https://x.dev\n"password": ***\nAuthorization: ***\nTOKEN=***',
+    );
+  });
+});

@@ -59,6 +59,19 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
       whyNot: "close the open overlay first",
     },
     {
+      id: "approval.allowOnce",
+      title: "Approval: allow once",
+      keys: ["ctrl+y"],
+      keyScope: "session",
+    },
+    {
+      id: "approval.allowAlways",
+      title: "Approval: always allow",
+      keys: ["ctrl+g"],
+      keyScope: "session",
+    },
+    { id: "approval.deny", title: "Approval: deny", keys: ["ctrl+x"], keyScope: "session" },
+    {
       id: "run.stopContinue",
       title: "Stop and continue queue",
       keys: ["shift+escape"],

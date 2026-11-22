@@ -95,6 +95,74 @@ describe("runtime adapter", () => {
     expect(Object.values(runs).map((run) => run.status)).toEqual(["done"]);
   });
 
+  it("maps the intent, tool timing and todos of a run into the activity entities", async () => {
+    const { client } = await play("tools");
+    const { activity, toolTimings } = client.get().entities;
+    expect(activity[SESSION]?.intent).toBe("Reading the app entry point");
+    expect(activity[SESSION]?.todos.map((phase) => phase.name)).toEqual(["Greeting"]);
+    expect(toolTimings["tool-read-1"]).toMatchObject({ tool: "read", status: "completed" });
+    expect(toolTimings["tool-bash-1"]).toMatchObject({ tool: "bash", status: "completed" });
+    expect(toolTimings["tool-edit-1"]?.status).toBe("completed");
+  });
+
+  it("a late attach sees the todos and finished tool timing", async () => {
+    const { view } = await play("tools");
+    const late = createClientStore({ schedule: () => () => undefined });
+    createRuntimeAdapter(late).ingest(view());
+    late.flush();
+    const { activity, toolTimings } = late.get().entities;
+    expect(activity[SESSION]?.todos[0]?.items).toHaveLength(3);
+    expect(toolTimings["tool-read-1"]?.status).toBe("completed");
+  });
+
+  it("a waiting approval arrives with what it asks for, even when the description came later", async () => {
+    const clock = manualClock();
+    const runtime = createFixtureRuntime({ script: FIXTURE_SCRIPTS.tools, clock });
+    const attached = attachFixture(runtime);
+    const client = createClientStore({ schedule: () => () => undefined });
+    const adapter = createRuntimeAdapter(client);
+    const done = runtime.run();
+    await clock.drain(); // runs until the approval waits
+    const view = attached.snapshot.get();
+    adapter.ingest({ ...view, approvalDetails: {} });
+    client.flush();
+    expect(client.get().entities.approvals["approval-1"]).toMatchObject({ status: "pending" });
+    expect(client.get().entities.approvals["approval-1"]?.detail).toBeUndefined();
+    adapter.ingest(view);
+    client.flush();
+    expect(client.get().entities.approvals["approval-1"]?.detail).toMatchObject({ tool: "edit" });
+    runtime.cancel();
+    await clock.drain();
+    await done;
+  });
+
+  it("a snapshot's todos alone reach the activity entity, and a cleared list clears it", () => {
+    const client = createClientStore({ schedule: () => () => undefined });
+    const adapter = createRuntimeAdapter(client);
+    const empty = replayEventProjection(
+      new TextEncoder().encode(
+        `${JSON.stringify({
+          kind: "snapshot",
+          version: { major: 1, minor: 0 },
+          identity: { runtimeId: "rt", historyId: "h", sessionId: "s" },
+          cursor: "0",
+          state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
+          recent: [],
+        })}\n`,
+      ),
+      [],
+    );
+    if (empty.status !== "applied") throw new Error("test snapshot must be valid");
+    const todos = [{ name: "Plan", items: [{ content: "one", status: "pending" as const }] }];
+    const base = { profile: { label: "Default" }, projection: empty.projection, transcript: [] };
+    adapter.ingest({ ...base, activity: { todos, intent: null, tools: [] } });
+    client.flush();
+    expect(client.get().entities.activity["s"]?.todos).toEqual(todos);
+    adapter.ingest({ ...base, activity: { todos: [], intent: null, tools: [] } });
+    client.flush();
+    expect(client.get().entities.activity["s"]?.todos).toEqual([]);
+  });
+
   it("does not call the runtime's idle prompt slot a run", () => {
     const execution = {
       profileId: "p",

@@ -7,6 +7,7 @@ import {
   labelStatusPlaceholder,
   labelTitle,
 } from "./domains/labels.ts";
+import { APPROVALS_SETTINGS } from "./domains/approvals.ts";
 import { INTENT_SETTINGS } from "./domains/intent.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
 import { TODOS_SETTINGS } from "./domains/todos.ts";
@@ -122,6 +123,7 @@ export const SETTINGS = createRegistry([
   ...INTENT_SETTINGS,
   ...TODOS_SETTINGS,
   ...TOOLS_SETTINGS,
+  ...APPROVALS_SETTINGS,
   ...Object.values(composer),
   transcriptAssistantLabel,
   transcriptBubbleWidth,

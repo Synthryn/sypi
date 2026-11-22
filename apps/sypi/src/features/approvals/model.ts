@@ -1,0 +1,92 @@
+import type { ActionHandler } from "../../actions/defaults.ts";
+import type { ApprovalChoice, RuntimeControl } from "../../runtime/control.ts";
+import type { ApprovalEntity } from "../../state/entities.ts";
+import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { createStore, type Store } from "../../state/store.ts";
+
+export const APPROVAL_ACTIONS = {
+  once: "approval.allowOnce",
+  always: "approval.allowAlways",
+  deny: "approval.deny",
+} as const satisfies Record<ApprovalChoice, string>;
+
+/** What the dock draws: the oldest approval still waiting in the active session, and how many follow it. */
+export interface ApprovalQueue {
+  readonly current: ApprovalEntity | undefined;
+  readonly queued: number;
+}
+
+const NONE: ApprovalQueue = { current: undefined, queued: 0 };
+
+export function selectApprovalQueue(state: ClientState): ApprovalQueue {
+  const sessionId = state.activeSessionId;
+  if (sessionId === undefined) return NONE;
+  let current: ApprovalEntity | undefined;
+  let queued = 0;
+  // Entities keep insertion order, which is the order the runtime asked in.
+  for (const approval of Object.values(state.entities.approvals)) {
+    if (approval.sessionId !== sessionId || approval.status !== "pending") continue;
+    if (current === undefined) current = approval;
+    else queued += 1;
+  }
+  return current === undefined ? NONE : { current, queued };
+}
+
+export const sameQueue = (a: ApprovalQueue, b: ApprovalQueue): boolean =>
+  a.current === b.current && a.queued === b.queued;
+
+/** The user's in-flight and failed answers, keyed by the approval they were about. */
+export interface ApprovalUi {
+  readonly sending: string | undefined;
+  readonly failure: { readonly approvalId: string; readonly reason: string } | undefined;
+}
+
+export interface Approvals {
+  readonly ui: Store<ApprovalUi>;
+  /** Answer `approvalId`; refused when it is no longer pending, so a stale click cannot hit another approval. */
+  decide(approvalId: string, choice: ApprovalChoice): ReturnType<ActionHandler>;
+  /** The three actions: each answers the approval the dock shows now. */
+  readonly handlers: Readonly<Record<ApprovalChoice, ActionHandler>>;
+}
+
+export function createApprovals(deps: {
+  readonly client: ClientStore;
+  readonly control: RuntimeControl;
+}): Approvals {
+  const { client, control } = deps;
+  const ui = createStore<ApprovalUi>({ sending: undefined, failure: undefined });
+
+  async function decide(approvalId: string, choice: ApprovalChoice) {
+    const approval = client.get().entities.approvals[approvalId];
+    if (approval === undefined || approval.status !== "pending") {
+      return { ok: false, reason: "that approval is no longer waiting" } as const;
+    }
+    if (ui.get().sending !== undefined)
+      return { ok: false, reason: "an answer is being sent" } as const;
+    ui.set({ sending: approvalId, failure: undefined });
+    const result = await control.approve(approvalId, choice);
+    ui.set({
+      sending: undefined,
+      failure: result.ok ? undefined : { approvalId, reason: result.reason },
+    });
+    return result;
+  }
+
+  const answer =
+    (choice: ApprovalChoice): ActionHandler =>
+    () => {
+      const { current } = selectApprovalQueue(client.get());
+      if (current === undefined) return { ok: false, reason: "no approval is waiting" };
+      return decide(current.id, choice);
+    };
+
+  return {
+    ui,
+    decide,
+    handlers: { once: answer("once"), always: answer("always"), deny: answer("deny") },
+  };
+}
+
+/** `template` with `{count}` filled in. */
+export const withCount = (template: string, count: number): string =>
+  template.replace("{count}", String(count));

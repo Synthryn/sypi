@@ -1,4 +1,6 @@
 import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
+import type { RunActivityView } from "../../../../packages/client/src/run-activity.ts";
+import type { ApprovalDetail } from "../state/entities.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { UiEvent } from "../state/events.ts";
 
@@ -17,6 +19,10 @@ export interface RuntimeView {
   readonly profile: { readonly label: string };
   readonly projection: EventProjection;
   readonly transcript: readonly RuntimeEntry[];
+  /** Todos (snapshot todos included), the stated intent and tool timing; absent when the source has none. */
+  readonly activity?: RunActivityView;
+  /** What each waiting approval asks for, by approval ID, for the ones the runtime has described. */
+  readonly approvalDetails?: Readonly<Record<string, ApprovalDetail>>;
 }
 
 /**
@@ -109,12 +115,15 @@ export function createRuntimeAdapter(client: ClientStore): { ingest(view: Runtim
         (entry) => entry.kind === "tool" && entry.status === "running",
       );
       for (const approvalId of waiting) {
-        if (entities.approvals[approvalId] !== undefined) continue;
+        const known = entities.approvals[approvalId];
+        const detail = view.approvalDetails?.[approvalId];
+        if (known !== undefined && (known.detail !== undefined || detail === undefined)) continue;
         emit({
           type: "approval.requested",
           approvalId,
           ...(runningTool === undefined ? {} : { toolCallId: runningTool.id }),
           prompt: runningTool?.title ?? approvalId,
+          ...(detail === undefined ? {} : { detail }),
         });
       }
       for (const approval of Object.values(entities.approvals)) {
@@ -129,6 +138,41 @@ export function createRuntimeAdapter(client: ClientStore): { ingest(view: Runtim
           approvalId: approval.id,
           approved: decided?.kind === "approval.resolved" && decided.decision === "approved",
         });
+      }
+
+      const activity = view.activity;
+      if (activity !== undefined) {
+        const known = entities.activity[sessionId];
+        const todos = activity.todos;
+        if (JSON.stringify(todos) !== JSON.stringify(known?.todos ?? [])) {
+          emit({ type: "todo.updated", phases: todos });
+        }
+        if (activity.intent !== null && activity.intent.text !== (known?.intent ?? "")) {
+          emit({ type: "run.intent", text: activity.intent.text });
+        }
+        for (const tool of activity.tools) {
+          const timing = entities.toolTimings[tool.callId];
+          if (timing === undefined) {
+            emit({
+              type: "tool.started",
+              callId: tool.callId,
+              tool: tool.tool,
+              startedAt: tool.startedAt,
+            });
+          }
+          if (tool.outcome !== null) {
+            if (timing === undefined || timing.status === "running") {
+              emit({
+                type: "tool.finished",
+                callId: tool.callId,
+                elapsedMs: tool.elapsedMs,
+                outcome: tool.outcome,
+              });
+            }
+          } else if (tool.elapsedMs > (timing?.elapsedMs ?? 0)) {
+            emit({ type: "tool.elapsed", callId: tool.callId, elapsedMs: tool.elapsedMs });
+          }
+        }
       }
 
       if (out.length === 0) return;

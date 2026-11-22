@@ -18,6 +18,7 @@ import { attachOrStartRuntime } from "./runtime/attach.ts";
 import { connectRuntime, type RuntimeSession } from "./runtime/connect.ts";
 import { fixtureSession } from "./runtime/fixture.ts";
 import { FEATURES, installFeatures } from "./features/index.ts";
+import { approvalsFeature } from "./features/approvals/index.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
 import { createAppStore } from "./state/app-state.ts";
 import { createClientStore, type ClientStore } from "./state/client-store.ts";
@@ -29,7 +30,7 @@ import { loadUserThemes } from "./theme/spec.ts";
 import { BUILTIN_THEMES } from "./theme/themes/builtin.ts";
 
 const USAGE =
-  "usage: sypi-next [--state-directory <dir>] [--workspace <dir>] [--config <file.toml>] [--theme <id>] [--fixture <script>]";
+  "usage: sypi-next [--state-directory <dir>] [--workspace <dir>] [--config <file.toml>] [--theme <id>] [--fixture <script>] [--fixture-approval auto|manual]";
 
 interface Arguments {
   readonly stateDirectory: string | undefined;
@@ -38,11 +39,20 @@ interface Arguments {
   readonly theme: string | undefined;
   /** Run against a scripted fixture runtime instead of a provider-backed one. */
   readonly fixture: string | undefined;
+  /** `manual` leaves the fixture's approvals for the person; `auto` (default) answers them after a moment. */
+  readonly fixtureApproval: string | undefined;
 }
 
 function parseArguments(args: readonly string[]): Arguments {
   const found: Record<string, string> = {};
-  const flags = ["--state-directory", "--workspace", "--config", "--theme", "--fixture"];
+  const flags = [
+    "--state-directory",
+    "--workspace",
+    "--config",
+    "--theme",
+    "--fixture",
+    "--fixture-approval",
+  ];
   for (let index = 0; index < args.length; index += 2) {
     const flag = args[index] ?? "";
     const value = args[index + 1];
@@ -57,6 +67,7 @@ function parseArguments(args: readonly string[]): Arguments {
     config: found["--config"],
     theme: found["--theme"],
     fixture: found["--fixture"],
+    fixtureApproval: found["--fixture-approval"],
   };
 }
 
@@ -96,6 +107,9 @@ async function main(): Promise<void> {
   if (fixture !== undefined && !isFixtureName(fixture)) {
     throw new Error(`unknown fixture "${fixture}"; available: ${FIXTURE_NAMES.join(", ")}`);
   }
+  if (args.fixtureApproval !== undefined && !["auto", "manual"].includes(args.fixtureApproval)) {
+    throw new Error(USAGE);
+  }
   const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
   if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
 
@@ -132,6 +146,7 @@ async function main(): Promise<void> {
     fixture === undefined
       ? await connectRuntimeFor(args, workspace, client, config.runtime.toolHeartbeatMs)
       : fixtureSession(fixture, workspace, client, {
+          autoApproveMs: args.fixtureApproval === "manual" ? false : 1500,
           onError: (error) => process.stderr.write(`sypi-next: fixture failed: ${String(error)}\n`),
         });
   try {
@@ -140,6 +155,7 @@ async function main(): Promise<void> {
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     const runControl = runControlFeature({ client, control: session.control, config: configStore });
+    const approvals = approvalsFeature({ client, control: session.control });
     const actions = createActionRegistry(() => {
       const phase = runControl.run.view().phase;
       return {
@@ -159,6 +175,7 @@ async function main(): Promise<void> {
     const uninstall = installFeatures({ slots, client, app: store, config: configStore, actions }, [
       ...FEATURES,
       runControl.feature,
+      approvals.feature,
     ]);
     const mount = (): SytuiHandle => {
       const current = configStore.get();

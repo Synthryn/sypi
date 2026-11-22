@@ -35,8 +35,24 @@ const tools: FixtureScript = {
   async run(turn) {
     turn.begin("Add a greeting to src/app.ts and run the tests.");
     await turn.say("assistant-1", "assistant", "I will read the file first. ");
+    turn.todos([
+      {
+        name: "Greeting",
+        items: [
+          { content: "Read src/app.ts", status: "in_progress" },
+          { content: "Change the greeting", status: "pending" },
+          { content: "Run the tests", status: "pending" },
+        ],
+      },
+    ]);
+    turn.intent("tool-read-1", "Reading the app entry point");
     await turn.tool("tool-read-1", "read", "read src/app.ts", lines(12, "app"));
-    const decision = await turn.approve("approval-1");
+    const decision = await turn.approve("approval-1", {
+      tool: "edit",
+      arguments:
+        "path: src/app.ts\nold: export const greeting = 'hi';\nnew: export const greeting = 'hello';",
+      scope: "edits to src/app.ts in this workspace",
+    });
     const edit = "- export const greeting = 'hi';\n+ export const greeting = 'hello';\n";
     if (decision === "approved") {
       await turn.tool("tool-edit-1", "edit", "edit src/app.ts", [edit]);
