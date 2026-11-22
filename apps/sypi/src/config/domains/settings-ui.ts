@@ -1,0 +1,211 @@
+import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+
+const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
+
+const label = (key: string, value: string, name: string, description: string, empty = false) =>
+  textSetting({
+    id: `settingsUi.${key}`,
+    default: value,
+    empty,
+    description,
+    ui: ui("Settings page", name),
+  });
+const chord = (key: string, value: string, name: string, description: string) =>
+  textSetting({
+    id: `settingsUi.${key}`,
+    default: value,
+    empty: true,
+    description,
+    ui: ui("Settings page keys", name),
+  });
+const flag = (key: string, value: boolean, name: string, description: string) =>
+  boolSetting({
+    id: `settingsUi.${key}`,
+    default: value,
+    description,
+    ui: ui("Settings page", name),
+  });
+
+export const settingsUiTitle = label("title", "Settings", "Title", "Heading of the Settings page.");
+export const settingsUiPlaceholder = label(
+  "placeholder",
+  "Search settings",
+  "Search hint",
+  "Hint in the Settings search field.",
+);
+export const settingsUiSave = label("save", "Save", "Save button", "Writes the staged changes.");
+export const settingsUiRevert = label(
+  "revert",
+  "Revert",
+  "Revert button",
+  "Drops every staged change.",
+);
+export const settingsUiReset = label(
+  "reset",
+  "Reset",
+  "Reset button",
+  "Stages the selected setting back to its default.",
+);
+export const settingsUiClose = label("close", "Close", "Close button", "Leaves the Settings page.");
+export const settingsUiDefault = label(
+  "defaultLabel",
+  "default",
+  "Default word",
+  "Names a value's built-in default.",
+);
+export const settingsUiSetIn = label(
+  "setIn",
+  "set in",
+  "Provenance word",
+  "Introduces the layer and file a value comes from.",
+);
+export const settingsUiRestart = label(
+  "restart",
+  "restart needed",
+  "Restart notice",
+  "Marks a setting that applies only after a restart.",
+);
+export const settingsUiUnsaved = label(
+  "unsaved",
+  "unsaved",
+  "Unsaved marker",
+  "Marks a setting with a staged change.",
+);
+export const settingsUiSaved = label(
+  "saved",
+  "Saved",
+  "Saved notice",
+  "Shown after the changes were written.",
+);
+export const settingsUiDiscard = label(
+  "discard",
+  "Unsaved changes: press the close key again to discard them",
+  "Discard notice",
+  "Shown when closing with staged changes.",
+);
+export const settingsUiNoMatches = label(
+  "noMatches",
+  "No setting matches",
+  "No matches notice",
+  "Shown when the search finds nothing.",
+);
+export const settingsUiBlocked = label(
+  "blocked",
+  "Fix or cancel the open edit before saving",
+  "Blocked-save notice",
+  "Shown when saving while an edit holds an invalid value.",
+);
+export const settingsUiHints = label(
+  "hints",
+  "Up/Down choose  Tab next tab  Enter edit  Left/Right adjust",
+  "Hints",
+  "Key hints under the list; empty hides them.",
+  true,
+);
+export const settingsUiDescriptions = flag(
+  "descriptions",
+  true,
+  "Show descriptions",
+  "Show each setting's description under it.",
+);
+export const settingsUiDefaults = flag(
+  "defaults",
+  true,
+  "Show defaults",
+  "Show each setting's built-in default.",
+);
+export const settingsUiKeySave = chord("keySave", "ctrl+s", "Save key", "Writes staged changes.");
+export const settingsUiKeyReset = chord(
+  "keyReset",
+  "ctrl+r",
+  "Reset key",
+  "Stages the selected setting's default.",
+);
+export const settingsUiKeyRevert = chord(
+  "keyRevert",
+  "ctrl+u",
+  "Revert key",
+  "Drops every staged change.",
+);
+export const settingsUiKeyScope = chord(
+  "keyScope",
+  "ctrl+l",
+  "Target layer key",
+  "Switches the selected setting between the global and project file.",
+);
+
+export const SETTINGS_UI_SETTINGS = [
+  settingsUiTitle,
+  settingsUiPlaceholder,
+  settingsUiSave,
+  settingsUiRevert,
+  settingsUiReset,
+  settingsUiClose,
+  settingsUiDefault,
+  settingsUiSetIn,
+  settingsUiRestart,
+  settingsUiUnsaved,
+  settingsUiSaved,
+  settingsUiDiscard,
+  settingsUiNoMatches,
+  settingsUiBlocked,
+  settingsUiHints,
+  settingsUiDescriptions,
+  settingsUiDefaults,
+  settingsUiKeySave,
+  settingsUiKeyReset,
+  settingsUiKeyRevert,
+  settingsUiKeyScope,
+] as const;
+
+export interface SettingsUiConfig {
+  readonly title: string;
+  readonly placeholder: string;
+  readonly save: string;
+  readonly revert: string;
+  readonly reset: string;
+  readonly close: string;
+  readonly defaultLabel: string;
+  readonly setIn: string;
+  readonly restart: string;
+  readonly unsaved: string;
+  readonly saved: string;
+  readonly discard: string;
+  readonly noMatches: string;
+  readonly blocked: string;
+  readonly hints: string;
+  readonly descriptions: boolean;
+  readonly defaults: boolean;
+  readonly keySave: string;
+  readonly keyReset: string;
+  readonly keyRevert: string;
+  readonly keyScope: string;
+}
+
+export function settingsUiConfig(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): SettingsUiConfig {
+  return {
+    title: get(settingsUiTitle),
+    placeholder: get(settingsUiPlaceholder),
+    save: get(settingsUiSave),
+    revert: get(settingsUiRevert),
+    reset: get(settingsUiReset),
+    close: get(settingsUiClose),
+    defaultLabel: get(settingsUiDefault),
+    setIn: get(settingsUiSetIn),
+    restart: get(settingsUiRestart),
+    unsaved: get(settingsUiUnsaved),
+    saved: get(settingsUiSaved),
+    discard: get(settingsUiDiscard),
+    noMatches: get(settingsUiNoMatches),
+    blocked: get(settingsUiBlocked),
+    hints: get(settingsUiHints),
+    descriptions: get(settingsUiDescriptions),
+    defaults: get(settingsUiDefaults),
+    keySave: get(settingsUiKeySave),
+    keyReset: get(settingsUiKeyReset),
+    keyRevert: get(settingsUiKeyRevert),
+    keyScope: get(settingsUiKeyScope),
+  };
+}

@@ -29,6 +29,9 @@ export interface SettingDefinition<T = unknown> {
   readonly hot: boolean;
   /** Allowed values of an `enum`. */
   readonly options?: readonly string[];
+  /** Bounds of an `integer`. */
+  readonly min?: number;
+  readonly max?: number;
   /** Validates an untrusted value; the error names what is wrong without the key. */
   readonly parse: (value: unknown) => { readonly value: T } | { readonly error: string };
 }
@@ -46,7 +49,11 @@ function define<T>(
   spec: Common<T>,
   type: SettingType,
   parse: SettingDefinition<T>["parse"],
-  options?: readonly string[],
+  extra: {
+    readonly options?: readonly string[];
+    readonly min?: number;
+    readonly max?: number;
+  } = {},
 ): SettingDefinition<T> {
   if (!/^[a-z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$/u.test(spec.id)) {
     throw new Error(`setting id "${spec.id}" must be table.key`);
@@ -61,7 +68,7 @@ function define<T>(
     ui: spec.ui,
     scopes: spec.scopes ?? SCOPES,
     hot: spec.hot ?? true,
-    ...(options === undefined ? {} : { options }),
+    ...extra,
     parse,
   };
 }
@@ -74,10 +81,14 @@ export const boolSetting = (spec: Common<boolean>): SettingDefinition<boolean> =
 export function intSetting(
   spec: Common<number> & { readonly min: number; readonly max: number },
 ): SettingDefinition<number> {
-  return define(spec, "integer", (v) =>
-    typeof v === "number" && Number.isInteger(v) && v >= spec.min && v <= spec.max
-      ? { value: v }
-      : { error: `must be a whole number from ${spec.min} to ${spec.max}` },
+  return define(
+    spec,
+    "integer",
+    (v) =>
+      typeof v === "number" && Number.isInteger(v) && v >= spec.min && v <= spec.max
+        ? { value: v }
+        : { error: `must be a whole number from ${spec.min} to ${spec.max}` },
+    { min: spec.min, max: spec.max },
   );
 }
 
@@ -111,7 +122,7 @@ export function choiceSetting<const O extends readonly string[]>(
       typeof v === "string" && spec.options.includes(v)
         ? { value: v }
         : { error: `must be one of ${spec.options.map((o) => `"${o}"`).join(", ")}` },
-    spec.options,
+    { options: spec.options },
   );
 }
 

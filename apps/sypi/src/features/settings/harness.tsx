@@ -1,0 +1,74 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach } from "vitest";
+import { bindSettings } from "../../config/bind.ts";
+import { SETTINGS } from "../../config/definitions.ts";
+import { configFrom } from "../../config/schema.ts";
+import { Settings } from "../../config/settings.ts";
+import { createStore } from "../../state/store.ts";
+import { mountFeature } from "../testing.tsx";
+import { settingsFeature, SETTINGS_OPEN } from "./index.tsx";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const undo of cleanups.splice(0)) await undo();
+});
+
+export const CTRL_S = "{Control>}s{/Control}";
+export const CTRL_R = "{Control>}r{/Control}";
+export const CTRL_L = "{Control>}l{/Control}";
+
+/** The page over real files in a throwaway home and workspace, bound to a live config store. */
+export async function mountSettings(
+  files: { global?: string; project?: string; other?: string } = {},
+) {
+  const root = mkdtempSync(join(tmpdir(), "sypi-settings-"));
+  const home = join(root, "home");
+  const workspace = join(root, "work");
+  mkdirSync(join(home, "config"), { recursive: true });
+  mkdirSync(join(workspace, ".sypi"), { recursive: true });
+  const fileOf = (scope: "global" | "project"): string =>
+    scope === "global"
+      ? join(home, "config", "settings.toml")
+      : join(workspace, ".sypi", "settings.toml");
+  if (files.global !== undefined) writeFileSync(fileOf("global"), files.global);
+  if (files.project !== undefined) writeFileSync(fileOf("project"), files.project);
+  if (files.other !== undefined) writeFileSync(join(home, "config", "other.toml"), files.other);
+  const settings = new Settings({ registry: SETTINGS, home, workspace, pollMs: 50 });
+  const config = createStore(configFrom(settings, home));
+  const mounted = await mountFeature(settingsFeature({ settings }), ["transcript", "composer"], {
+    config,
+    before: ({ slots }) => {
+      slots.declare("transcript", () => <span>TRANSCRIPT</span>);
+      slots.declare("composer", () => <span>COMPOSER</span>);
+    },
+  });
+  const unbind = bindSettings(settings, home, { config, app: mounted.app });
+  settings.start();
+  cleanups.push(async () => {
+    unbind();
+    settings.close();
+    await mounted.view.unmount();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const open = async (id?: string): Promise<void> => {
+    await mounted.actions.run(SETTINGS_OPEN, id);
+    await mounted.settle();
+  };
+  const read = (scope: "global" | "project"): string =>
+    existsSync(fileOf(scope)) ? readFileSync(fileOf(scope), "utf8") : "";
+  const keys = async (text: string): Promise<void> => {
+    await mounted.view.user.keyboard(text);
+    await mounted.settle();
+  };
+  return {
+    ...mounted,
+    settings,
+    open,
+    read,
+    keys,
+    path: fileOf,
+    frame: () => mounted.view.frame(),
+  };
+}

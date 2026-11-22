@@ -3,11 +3,11 @@ import { ThemeProvider } from "sytui";
 import { render } from "sytui/testing";
 import { createActionRegistry } from "../actions/registry.ts";
 import type { SypiConfig } from "../config/schema.ts";
-import { createSlotRegistry } from "../slots/registry.ts";
+import { createSlotRegistry, type SlotRegistry } from "../slots/registry.ts";
 import { Slot, SlotsProvider } from "../slots/slot.tsx";
 import { createAppStore } from "../state/app-state.ts";
 import { createClientStore } from "../state/client-store.ts";
-import { createStore, useStore } from "../state/store.ts";
+import { createStore, useStore, type Store } from "../state/store.ts";
 import { testConfig } from "../testing/settings.ts";
 import { EnvironmentProvider } from "../theme/context.tsx";
 import { tailwindThemeCss, themeVariables } from "../theme/css.ts";
@@ -24,9 +24,16 @@ const catalog = buildCatalog(BUILTIN_THEMES);
 export async function mountFeature(
   feature: Feature,
   slotIds: readonly string[],
-  options: { readonly settings?: Values; readonly columns?: number } = {},
+  options: {
+    readonly settings?: Values;
+    readonly columns?: number;
+    /** Use this store (kept in step with real settings by the test) instead of a fresh one. */
+    readonly config?: Store<SypiConfig>;
+    /** Runs before the feature installs, to declare other surfaces. */
+    readonly before?: (context: { readonly slots: SlotRegistry }) => void;
+  } = {},
 ) {
-  const config = createStore<SypiConfig>(testConfig(options.settings));
+  const config = options.config ?? createStore<SypiConfig>(testConfig(options.settings));
   const slots = createSlotRegistry();
   const client = createClientStore({ schedule: () => () => undefined });
   const app = createAppStore({
@@ -34,6 +41,7 @@ export async function mountFeature(
     runtime: { profile: "Default", workspace: "/work/project" },
   });
   const actions = createActionRegistry();
+  options.before?.({ slots });
   feature.install({ slots, client, app, config, actions });
   const base = catalog.get(config.get().theme.id);
   if (base === undefined) throw new Error("theme missing");

@@ -250,7 +250,8 @@ export class Settings {
     this.#stamp = this.#fileStamp();
     this.#rewatch();
     this.#poll = setInterval(() => {
-      if (this.#fileStamp() !== this.#stamp) this.#schedule();
+      // A reload already waiting keeps its time: re-arming it every poll would starve it.
+      if (this.#timer === undefined && this.#fileStamp() !== this.#stamp) this.#schedule();
     }, this.#options.pollMs ?? 1000);
     this.#poll.unref();
   }
@@ -375,6 +376,7 @@ export class Settings {
   #schedule(): void {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
+      this.#timer = undefined;
       if (this.#watching) this.reload();
     }, this.#options.debounceMs ?? 75);
   }

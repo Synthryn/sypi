@@ -60,6 +60,7 @@ import {
 import { environmentConfig, type EnvironmentConfig } from "./domains/environment.ts";
 import { notificationsConfig, type NotificationsConfig } from "./domains/notifications.ts";
 import { paletteConfig, type PaletteConfig } from "./domains/palette.ts";
+import { settingsUiConfig, type SettingsUiConfig } from "./domains/settings-ui.ts";
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
 import { actionOverrides } from "./domains/runtime.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
@@ -114,6 +115,7 @@ export interface SypiConfig {
   readonly todos: TodosConfig;
   readonly tools: ToolsConfig;
   readonly palette: PaletteConfig;
+  readonly settingsUi: SettingsUiConfig;
   readonly approvals: ApprovalsConfig;
   readonly subscription: SubscriptionConfig;
   readonly notifications: NotificationsConfig;
@@ -222,6 +224,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     todos: todosConfig(get),
     tools: toolsConfig(get),
     palette: paletteConfig(get),
+    settingsUi: settingsUiConfig(get),
     approvals: approvalsConfig(get),
     subscription: subscriptionConfig(get),
     notifications: notificationsConfig(get),

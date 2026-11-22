@@ -1,0 +1,180 @@
+import { writeFileSync } from "node:fs";
+import { describe, expect, it, vi } from "vitest";
+import { SETTINGS } from "../../config/definitions.ts";
+import { CTRL_L, CTRL_R, CTRL_S, mountSettings } from "./harness.tsx";
+
+const BACKSPACES = (n: number): string => "{Backspace}".repeat(n);
+
+describe("settings page", () => {
+  it("opens from its action, replaces the main surfaces and closes with Escape", async () => {
+    const m = await mountSettings();
+    expect(m.frame()).toContain("TRANSCRIPT");
+    expect(m.frame()).toContain("COMPOSER");
+    await m.open();
+    expect(m.frame()).toContain("Settings");
+    expect(m.frame()).not.toContain("TRANSCRIPT");
+    expect(m.frame()).not.toContain("COMPOSER");
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("TRANSCRIPT");
+    expect(m.frame()).toContain("COMPOSER");
+  });
+
+  it("focuses the setting the palette names, on its own tab", async () => {
+    const m = await mountSettings({ global: "[palette]\nmaxResults = 9\n" });
+    await m.open("keys.quit");
+    const frame = m.frame();
+    expect(frame).toContain("Quit");
+    expect(frame).toContain("ctrl+q");
+    const selected = frame
+      .split("\n")
+      .find((line) => line.includes("\u276F") && line.includes("Quit"));
+    expect(selected).toBeDefined();
+  });
+
+  it("filters across tabs by label, id and description", async () => {
+    const m = await mountSettings();
+    await m.open();
+    await m.keys("heartbeat");
+    const frame = m.frame();
+    expect(frame).toContain("runtime.toolHeartbeatMs");
+    expect(frame).not.toContain("palette.maxResults");
+    await m.keys(BACKSPACES(9));
+    await m.keys("nonsense-xyz");
+    expect(m.frame()).toContain("No setting matches");
+  });
+
+  it("shows where a value comes from and its default", async () => {
+    const m = await mountSettings({ project: "[palette]\nmaxResults = 7\n" });
+    await m.open("palette.maxResults");
+    const frame = m.frame();
+    expect(frame).toMatch(/set in project settings\.toml:2/u);
+    expect(frame).toContain("default 50");
+    expect(frame).toContain("set in default");
+  });
+
+  it("stages a toggle and an integer step, writes them on Save and applies them live", async () => {
+    const m = await mountSettings();
+    await m.open("palette.sessions");
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("unsaved");
+    expect(m.read("global")).toBe("");
+    expect(m.config.get().palette.sessions).toBe(true);
+    await m.keys("{ArrowUp}");
+    await m.keys("{ArrowRight}");
+    await m.keys(CTRL_S);
+    expect(m.frame()).toContain("Saved");
+    expect(m.frame()).not.toContain("unsaved");
+    expect(m.read("global")).toMatch(/\[palette\]/u);
+    expect(m.read("global")).toMatch(/sessions = false/u);
+    expect(m.config.get().palette.sessions).toBe(false);
+    expect(m.config.get().palette.maxResults).toBe(51);
+  });
+
+  it("cycles an enum and edits text, refusing an invalid integer", async () => {
+    const m = await mountSettings();
+    await m.open("layout.density");
+    await m.keys("{Enter}");
+    expect(m.frame()).toContain("compact");
+    await m.open("palette.maxResults");
+    await m.keys("{Enter}");
+    await m.keys("x");
+    expect(m.frame()).toContain("must be a whole number");
+    await m.keys("{Enter}");
+    await m.keys(CTRL_S);
+    expect(m.frame()).toContain("Fix or cancel the open edit");
+    expect(m.read("global")).toBe("");
+    await m.keys(`${BACKSPACES(3)}12`);
+    expect(m.frame()).not.toContain("must be a whole number");
+    await m.keys("{Enter}");
+    await m.keys(CTRL_S);
+    expect(m.read("global")).toMatch(/maxResults = 12/u);
+    expect(m.read("global")).toMatch(/density = "compact"/u);
+    expect(m.config.get().palette.maxResults).toBe(12);
+    expect(m.config.get().density).toBe("compact");
+  });
+
+  it("refuses an out-of-range integer and edits a string", async () => {
+    const m = await mountSettings();
+    await m.open("palette.maxResults");
+    await m.keys("{Enter}");
+    await m.keys(`${BACKSPACES(2)}9999`);
+    expect(m.frame()).toContain("from 1 to 500");
+    await m.keys("{Escape}");
+    await m.open("palette.title");
+    await m.keys("{Enter}");
+    await m.keys("!");
+    await m.keys("{Enter}");
+    await m.keys(CTRL_S);
+    expect(m.config.get().palette.title).toBe("Command palette!");
+  });
+
+  it("resets a value to its default and drops staged changes on Revert", async () => {
+    const m = await mountSettings({ other: "[palette]\nmaxResults = 7\n" });
+    await m.open("palette.maxResults");
+    // The value lives in a file the page does not own, so a reset is refused with where to remove it.
+    await m.keys(CTRL_R);
+    await m.keys(CTRL_S);
+    expect(m.frame()).toContain("remove it there");
+    await m.keys("{Control>}u{/Control}");
+    expect(m.frame()).not.toContain("unsaved");
+  });
+
+  it("resets a value the page wrote itself", async () => {
+    const m = await mountSettings();
+    await m.open("palette.maxResults");
+    await m.keys("{ArrowRight}");
+    await m.keys(CTRL_S);
+    expect(m.config.get().palette.maxResults).toBe(51);
+    await m.keys(CTRL_R);
+    expect(m.frame()).toContain("unsaved");
+    await m.keys(CTRL_S);
+    expect(m.config.get().palette.maxResults).toBe(50);
+    expect(m.read("global")).not.toMatch(/maxResults/u);
+  });
+
+  it("saves to the project file when that layer is chosen", async () => {
+    const m = await mountSettings();
+    await m.open("palette.sessions");
+    await m.keys(CTRL_L);
+    await m.keys("{Enter}");
+    await m.keys(CTRL_S);
+    expect(m.read("project")).toMatch(/sessions = false/u);
+    expect(m.read("global")).toBe("");
+    expect(m.frame()).toMatch(/set in project settings\.toml/u);
+  });
+
+  it("marks settings that need a restart and applies a file edited elsewhere live", async () => {
+    const m = await mountSettings({ global: "[palette]\nmaxResults = 9\n" });
+    await m.open("keys.quit");
+    expect(m.frame()).toContain("restart needed");
+    await m.open("palette.title");
+    writeFileSync(m.path("global"), '[palette]\ntitle = "Elsewhere"\n');
+    await vi.waitFor(() => expect(m.config.get().palette.title).toBe("Elsewhere"));
+    await m.settle();
+    expect(m.config.get().palette.title).toBe("Elsewhere");
+    expect(m.frame()).toContain("Elsewhere");
+  });
+
+  it("warns before discarding staged changes", async () => {
+    const m = await mountSettings();
+    await m.open("palette.sessions");
+    await m.keys("{Enter}{Escape}");
+    expect(m.frame()).toContain("press the close key again");
+    expect(m.frame()).not.toContain("TRANSCRIPT");
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("TRANSCRIPT");
+  });
+
+  it("takes its labels and hints from settings, live", async () => {
+    const m = await mountSettings();
+    await m.open();
+    expect(m.frame()).toContain("Search settings");
+    m.settings.set(SETTINGS.get("settingsUi.title") as never, "Preferences");
+    m.settings.set(SETTINGS.get("settingsUi.hints") as never, "");
+    m.settings.set(SETTINGS.get("settingsUi.descriptions") as never, false);
+    await m.settle();
+    expect(m.frame()).toContain("Preferences");
+    expect(m.frame()).not.toContain("Left/Right adjust");
+    expect(m.frame()).not.toContain("Heading of the command palette");
+  });
+});

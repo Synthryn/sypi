@@ -21,6 +21,7 @@ import { fixtureSession } from "./runtime/fixture.ts";
 import { FEATURES, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
+import { settingsFeature } from "./features/settings/index.tsx";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
 import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
@@ -235,6 +236,7 @@ async function main(): Promise<void> {
       subscription.feature,
       sessionCommands,
       subagents.feature,
+      settingsFeature({ settings }),
     ]);
     const mount = (): SytuiHandle => {
       const current = configStore.get();

@@ -1,0 +1,257 @@
+import { equal } from "../../config/files.ts";
+import type { SettingDefinition, SettingsRegistry } from "../../config/registry.ts";
+import type { Settings } from "../../config/settings.ts";
+import { createStore, type Store } from "../../state/store.ts";
+import {
+  defaultTarget,
+  parseText,
+  stepValue,
+  tabsOf,
+  targetsOf,
+  visibleSettings,
+  editTextOf,
+  type Pending,
+} from "./model.ts";
+
+export interface PageState {
+  readonly open: boolean;
+  readonly query: string;
+  readonly tab: string;
+  readonly selected: string | undefined;
+  /** The text being edited for the selected setting; `undefined` while browsing. */
+  readonly editing: string | undefined;
+  readonly pending: Readonly<Record<string, Pending>>;
+  readonly notice: string | undefined;
+  /** Closing was asked once with staged changes. */
+  readonly confirmDiscard: boolean;
+  /** Bumped when applied settings change, so the page redraws provenance and values. */
+  readonly revision: number;
+}
+
+export interface SettingsPage {
+  readonly state: Store<PageState>;
+  readonly definitions: readonly SettingDefinition[];
+  readonly settings: Settings;
+  readonly tabs: readonly string[];
+  /** The listed settings under the current query and tab. */
+  visible(state?: PageState): SettingDefinition[];
+  selectedDefinition(state?: PageState): SettingDefinition | undefined;
+  /** The error of the open edit's text, `undefined` when it is valid or nothing is edited. */
+  editError(state?: PageState): string | undefined;
+  open(id?: string): void;
+  /** Close; with staged changes the first call only warns. Returns whether it closed. */
+  close(): boolean;
+  setQuery(query: string): void;
+  move(delta: number): void;
+  nextTab(delta: number): void;
+  select(id: string): void;
+  /** Enter: toggle, cycle, or start editing text. */
+  activate(): void;
+  adjust(direction: 1 | -1): void;
+  setEditText(text: string): void;
+  commitEdit(): void;
+  cancelEdit(): void;
+  resetSelected(): void;
+  cycleTarget(): void;
+  revert(): void;
+  save(): void;
+}
+
+const INITIAL: PageState = {
+  open: false,
+  query: "",
+  tab: "",
+  selected: undefined,
+  editing: undefined,
+  pending: {},
+  notice: undefined,
+  confirmDiscard: false,
+  revision: 0,
+};
+
+export function createSettingsPage(
+  settings: Settings,
+  registry: SettingsRegistry,
+  messages: { readonly saved: () => string; readonly blocked: () => string },
+): SettingsPage {
+  const definitions = registry.definitions;
+  const tabs = tabsOf(definitions);
+  const state = createStore<PageState>({ ...INITIAL, tab: tabs[0] ?? "" });
+  settings.observe(() => state.set((s) => ({ ...s, revision: s.revision + 1 })));
+
+  const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
+  const visible = (s = state.get()): SettingDefinition[] =>
+    visibleSettings(definitions, s.query, s.tab);
+  const selectedDefinition = (s = state.get()): SettingDefinition | undefined =>
+    s.selected === undefined ? undefined : registry.get(s.selected);
+  const firstVisible = (s: PageState): string | undefined => visible(s)[0]?.id;
+  /** Keep a valid selection after the list changed. */
+  const settle = (s: PageState): PageState =>
+    s.selected !== undefined && visible(s).some((d) => d.id === s.selected)
+      ? s
+      : { ...s, selected: firstVisible(s) };
+
+  const stage = (definition: SettingDefinition, change: Pending | undefined): void => {
+    const rest = Object.fromEntries(
+      Object.entries(state.get().pending).filter(([id]) => id !== definition.id),
+    );
+    patch({
+      pending: change === undefined ? rest : { ...rest, [definition.id]: change },
+      notice: undefined,
+      confirmDiscard: false,
+    });
+  };
+  const scopeOf = (definition: SettingDefinition): "global" | "project" | undefined =>
+    state.get().pending[definition.id]?.scope ??
+    defaultTarget(definition, settings.effective(definition).source);
+  const stageValue = (definition: SettingDefinition, value: unknown): void => {
+    const scope = scopeOf(definition);
+    if (scope === undefined) {
+      patch({ notice: `${definition.ui.label} cannot be saved to a file` });
+      return;
+    }
+    // Back to what is in effect: nothing to write.
+    stage(
+      definition,
+      equal(value, settings.effective(definition).value) && state.get().pending[definition.id]
+        ? undefined
+        : { kind: "set", value, scope },
+    );
+  };
+  const current = (definition: SettingDefinition): unknown => {
+    const pending = state.get().pending[definition.id];
+    return pending?.kind === "set" ? pending.value : settings.effective(definition).value;
+  };
+  const editError = (s = state.get()): string | undefined => {
+    const definition = selectedDefinition(s);
+    if (s.editing === undefined || definition === undefined) return undefined;
+    const parsed = parseText(definition, s.editing);
+    return "error" in parsed ? parsed.error : undefined;
+  };
+
+  return {
+    state,
+    definitions,
+    settings,
+    tabs,
+    visible,
+    selectedDefinition,
+    editError,
+    open(id) {
+      const target = id === undefined ? undefined : registry.get(id);
+      state.set((s) =>
+        settle({
+          ...s,
+          open: true,
+          query: "",
+          editing: undefined,
+          notice: undefined,
+          confirmDiscard: false,
+          tab: target?.ui.tab ?? (s.tab === "" ? (tabs[0] ?? "") : s.tab),
+          selected: target?.id ?? s.selected,
+        }),
+      );
+    },
+    close() {
+      const s = state.get();
+      if (Object.keys(s.pending).length > 0 && !s.confirmDiscard) {
+        patch({ confirmDiscard: true });
+        return false;
+      }
+      patch({
+        open: false,
+        pending: {},
+        editing: undefined,
+        confirmDiscard: false,
+        notice: undefined,
+      });
+      return true;
+    },
+    setQuery: (query) => state.set((s) => settle({ ...s, query, editing: undefined })),
+    move(delta) {
+      const list = visible();
+      if (list.length === 0) return;
+      const at = list.findIndex((d) => d.id === state.get().selected);
+      const next = list[(Math.max(at, 0) + delta + list.length) % list.length];
+      patch({ selected: next?.id, editing: undefined });
+    },
+    nextTab(delta) {
+      const at = tabs.indexOf(state.get().tab);
+      const tab = tabs[(at + delta + tabs.length) % tabs.length] ?? state.get().tab;
+      state.set((s) => settle({ ...s, tab, query: "", editing: undefined }));
+    },
+    select: (id) => patch({ selected: id, editing: undefined }),
+    activate() {
+      const definition = selectedDefinition();
+      if (definition === undefined) return;
+      const next = stepValue(definition, current(definition), 1);
+      if (next !== undefined && definition.type !== "integer") stageValue(definition, next);
+      else patch({ editing: editTextOf(definition, current(definition)) });
+    },
+    adjust(direction) {
+      const definition = selectedDefinition();
+      if (definition === undefined) return;
+      const next = stepValue(definition, current(definition), direction);
+      if (next !== undefined) stageValue(definition, next);
+    },
+    setEditText: (editing) => patch({ editing }),
+    commitEdit() {
+      const s = state.get();
+      const definition = selectedDefinition(s);
+      if (definition === undefined || s.editing === undefined) return;
+      const parsed = parseText(definition, s.editing);
+      if ("error" in parsed) return;
+      stageValue(definition, parsed.value);
+      patch({ editing: undefined });
+    },
+    cancelEdit: () => patch({ editing: undefined }),
+    resetSelected() {
+      const definition = selectedDefinition();
+      const scope = definition === undefined ? undefined : scopeOf(definition);
+      if (definition === undefined || scope === undefined) return;
+      const effective = settings.effective(definition);
+      const unset = effective.source.layer === "default";
+      stage(definition, unset ? undefined : { kind: "reset", scope });
+    },
+    cycleTarget() {
+      const definition = selectedDefinition();
+      if (definition === undefined) return;
+      const targets = targetsOf(definition);
+      const scope = scopeOf(definition);
+      const next = targets[(targets.indexOf(scope ?? "global") + 1) % targets.length];
+      const pending = state.get().pending[definition.id];
+      if (next === undefined) return;
+      const base: Pending = pending ?? { kind: "set", value: current(definition), scope: next };
+      stage(definition, { ...base, scope: next });
+    },
+    revert: () =>
+      patch({ pending: {}, editing: undefined, notice: undefined, confirmDiscard: false }),
+    save() {
+      const s = state.get();
+      if (s.editing !== undefined && editError(s) !== undefined) {
+        patch({ notice: messages.blocked() });
+        return;
+      }
+      if (s.editing !== undefined) this.commitEdit();
+      const failures: string[] = [];
+      const left: Record<string, Pending> = {};
+      for (const [id, change] of Object.entries(state.get().pending)) {
+        const definition = registry.get(id);
+        if (definition === undefined) continue;
+        const result =
+          change.kind === "set"
+            ? settings.set(definition, change.value, change.scope)
+            : settings.reset(definition, change.scope);
+        if (!result.ok) {
+          failures.push(result.message);
+          left[id] = change;
+        }
+      }
+      patch({
+        pending: left,
+        notice: failures.length > 0 ? failures.join("; ") : messages.saved(),
+        confirmDiscard: false,
+      });
+    },
+  };
+}

@@ -1,0 +1,126 @@
+import { basename } from "node:path";
+import { stringify } from "smol-toml";
+import { parseToml } from "../../config/toml.ts";
+import type { Effective, Provenance } from "../../config/settings.ts";
+import type { SettingDefinition } from "../../config/registry.ts";
+
+/** Layers the page writes: the files that hold what a user chooses. */
+export type Target = "global" | "project";
+const TARGETS: readonly Target[] = ["global", "project"];
+
+/** A staged change; nothing reaches a file until Save. */
+export type Pending =
+  | { readonly kind: "set"; readonly value: unknown; readonly scope: Target }
+  | { readonly kind: "reset"; readonly scope: Target };
+
+export const slug = (tab: string): string =>
+  tab
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-+|-+$/gu, "");
+
+/** Tabs in the order the registry first mentions them. */
+export const tabsOf = (definitions: readonly SettingDefinition[]): string[] => [
+  ...new Set(definitions.map((d) => d.ui.tab)),
+];
+
+/** Every word of the query must appear in the setting's tab, group, label, id or description. */
+export function matches(definition: SettingDefinition, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/u).filter(Boolean);
+  const haystack =
+    `${definition.ui.tab} ${definition.ui.group} ${definition.ui.label} ${definition.id} ${definition.description}`.toLowerCase();
+  return words.every((word) => haystack.includes(word));
+}
+
+/** Settings listed now: a search spans every tab, otherwise the active tab. */
+export const visibleSettings = (
+  definitions: readonly SettingDefinition[],
+  query: string,
+  tab: string,
+): SettingDefinition[] =>
+  query.trim() === ""
+    ? definitions.filter((d) => d.ui.tab === tab)
+    : definitions.filter((d) => matches(d, query));
+
+export const targetsOf = (definition: SettingDefinition): Target[] =>
+  TARGETS.filter((target) => definition.scopes.includes(target));
+
+/** Where a change to the setting goes unless the user chose: the file layer that holds it now. */
+export function defaultTarget(
+  definition: SettingDefinition,
+  source: Provenance,
+): Target | undefined {
+  const allowed = targetsOf(definition);
+  const holder = allowed.find((target) => target === source.layer);
+  return holder ?? allowed[0];
+}
+
+export function show(value: unknown): string {
+  if (typeof value === "string") return value === "" ? '""' : value;
+  return JSON.stringify(value) ?? String(value);
+}
+
+/** The text an editor starts with: a value as TOML for structured settings. */
+export function editTextOf(definition: SettingDefinition, value: unknown): string {
+  if (definition.type === "object") return stringify({ value }).trim();
+  return typeof value === "string" ? value : String(value);
+}
+
+/** The value a text stands for, or what is wrong with it. */
+export function parseText(
+  definition: SettingDefinition,
+  text: string,
+): { readonly value: unknown } | { readonly error: string } {
+  if (definition.type === "object") {
+    const parsed = parseToml(text);
+    if (!parsed.ok) return { error: `line ${parsed.line}: ${parsed.message}` };
+    if (!("value" in parsed.table)) return { error: "write it as value = ..." };
+    return definition.parse(parsed.table["value"]);
+  }
+  if (definition.type === "integer") {
+    return /^-?\d+$/u.test(text.trim())
+      ? definition.parse(Number(text.trim()))
+      : { error: "must be a whole number" };
+  }
+  return definition.parse(text);
+}
+
+/** The next value a toggle, cycle or stepper gives (`undefined` when the type has no such step). */
+export function stepValue(
+  definition: SettingDefinition,
+  current: unknown,
+  direction: 1 | -1,
+): unknown {
+  if (definition.type === "boolean") return !current;
+  if (definition.type === "enum" && definition.options !== undefined) {
+    const { options } = definition;
+    const at = options.indexOf(current as string);
+    return options[(at + direction + options.length) % options.length];
+  }
+  if (definition.type === "integer" && typeof current === "number") {
+    const next = current + direction;
+    return Math.min(definition.max ?? next, Math.max(definition.min ?? next, next));
+  }
+  return undefined;
+}
+
+/**
+ * The value to show for a setting: a staged value, or what the layers give. A staged reset shows
+ * what the layers below the target would give.
+ */
+export function shownValue(effective: Effective<unknown>, pending: Pending | undefined): unknown {
+  if (pending?.kind === "set") return pending.value;
+  if (pending?.kind === "reset") {
+    const below = [
+      { source: effective.source, value: effective.value },
+      ...effective.shadowed,
+    ].find((layer) => layer.source.layer !== pending.scope);
+    return below?.value;
+  }
+  return effective.value;
+}
+
+export function describeSource(source: Provenance): string {
+  if (source.file === undefined) return source.layer;
+  return `${source.layer} ${basename(source.file)}${source.line === undefined ? "" : `:${source.line}`}`;
+}
