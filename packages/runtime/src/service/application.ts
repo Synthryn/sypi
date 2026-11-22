@@ -14,7 +14,7 @@ import {
 } from "../../../protocol/src/session-catalog.ts";
 import { bindRequestTransforms } from "../plugins/request-transforms.ts";
 import { bindResultProjection } from "../plugins/result-projection.ts";
-import { withModelControls, providerFamily } from "../providers/model-controls.ts";
+import { withModelControls, providerFamily } from "../providers/_shared/model-controls.ts";
 import { validateModelControls, type ModelControls } from "../../../protocol/src/model-controls.ts";
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
 import type {
@@ -95,7 +95,7 @@ import {
   parseRecordedReplyPreview,
   type RecordedReplyPreview,
 } from "../sessions/recorded-reply.ts";
-import { readReportedModels } from "../providers/model-catalogue.ts";
+import { readReportedModels } from "../providers/_shared/model-catalogue.ts";
 import {
   openContributorReceiptStore,
   readSubmissionContributors,
@@ -276,21 +276,21 @@ import {
   type ManagedFileUserPolicy,
   type ManagedFileWriteApprovalRequest,
 } from "../tools/managed-files.ts";
-import type { GenerateContentSelection } from "../providers/generate-content.ts";
-import type { MessagesSelection } from "../providers/messages.ts";
-import type { BedrockConverseSelection } from "../providers/bedrock-converse.ts";
+import type { GenerateContentSelection } from "../providers/_dialects/generate-content.ts";
+import type { MessagesSelection } from "../providers/_dialects/messages.ts";
+import type { BedrockConverseSelection } from "../providers/amazon-bedrock/converse.ts";
 import {
   captureAzureResponsesResourceHost,
   captureMetaResponsesOptions,
   type ResponsesSelection,
-} from "../providers/responses.ts";
-import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+} from "../providers/_dialects/responses.ts";
+import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {
   captureChatCompletionsOptions,
   validateChatCompletionsOptionsForModel,
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
-} from "../providers/chat-completions-request.ts";
+} from "../providers/_dialects/chat-completions-request.ts";
 
 import type {
   PluginCommandDispatcher,

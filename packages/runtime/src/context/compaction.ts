@@ -1,4 +1,4 @@
-import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import { randomUUID } from "node:crypto";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";

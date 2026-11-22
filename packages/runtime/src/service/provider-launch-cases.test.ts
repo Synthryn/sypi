@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
-import { requestChatCompletions } from "../providers/chat-completions.ts";
+import { requestChatCompletions } from "../providers/_dialects/chat-completions.ts";
 import { object } from "../../../../tests/helpers/service-provider-rpc.ts";
 
 // Expectations are provider contracts, deliberately independent of the service registry.

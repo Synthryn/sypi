@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
-import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {
   readPluginManifestImpact,
   type PluginManifestDisclosure,

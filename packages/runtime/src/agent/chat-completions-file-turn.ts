@@ -1,7 +1,7 @@
 import { WORKSPACE_SEARCH_DEFINITION } from "../tools/workspace-search.ts";
 import { isReadOnlySubmission, readOnlyToolDefinitions } from "../sessions/admission-ceiling.ts";
 import { compactProviderRequest, ContextBlockedError } from "../context/compaction.ts";
-import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {
   withToolContributors,
   registerBuiltinToolDefinitions,
@@ -21,7 +21,7 @@ import {
   type ChatCompletionsOptions,
   type ChatCompletionsResult,
   type ChatCompletionsSelection,
-} from "../providers/chat-completions.ts";
+} from "../providers/_dialects/chat-completions.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,

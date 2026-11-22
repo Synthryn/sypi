@@ -17,14 +17,14 @@ import { toolDefinitionsWithDescriptions as generateTools } from "../agent/gener
 import { toolDefinitionsWithDescriptions as bedrockTools } from "../agent/bedrock-file-turn.ts";
 import { toolDefinitionsWithDescriptions as chatTools } from "../agent/chat-completions-file-turn.ts";
 import { composeNativeRequestFields } from "../context/request-context.ts";
-import { serializeResponsesRequestBody } from "../providers/responses.ts";
-import { serializeMessagesRequestBody } from "../providers/messages.ts";
-import { serializeGenerateContentRequestBody } from "../providers/generate-content.ts";
-import { serializeBedrockConverseRequestBody } from "../providers/bedrock-converse.ts";
+import { serializeResponsesRequestBody } from "../providers/_dialects/responses.ts";
+import { serializeMessagesRequestBody } from "../providers/_dialects/messages.ts";
+import { serializeGenerateContentRequestBody } from "../providers/_dialects/generate-content.ts";
+import { serializeBedrockConverseRequestBody } from "../providers/amazon-bedrock/converse.ts";
 import {
   captureChatCompletionsOptions,
   serializeChatCompletionsRequestBody,
-} from "../providers/chat-completions-request.ts";
+} from "../providers/_dialects/chat-completions-request.ts";
 
 const INSTALL_COMPARISON_INPUT = "Installation impact comparison.";
 const SCOPE = "first-turn-normal-core-envelope";

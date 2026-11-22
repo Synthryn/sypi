@@ -31,7 +31,7 @@ import {
   normalizedRequestBody,
   summarizeNormalized,
   type NormalizedOutcome,
-} from "../providers/normalized.ts";
+} from "../providers/_dialects/normalized.ts";
 import {
   preflightCompaction,
   assertPreparedRequestCapacity,
@@ -47,8 +47,8 @@ import {
   type RecordUsage,
   type ClientTurnUsageCall,
 } from "../usage/reported.ts";
-import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
-import type { CapturedChatCompletionsOptions } from "../providers/chat-completions-request.ts";
+import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
+import type { CapturedChatCompletionsOptions } from "../providers/_dialects/chat-completions-request.ts";
 import {
   appendAdmittedUserMessage,
   captureProviderRequestContext,

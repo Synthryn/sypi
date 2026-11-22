@@ -1,0 +1,327 @@
+import { openaiSubscription } from "../openai/subscription.ts";
+import { SUBSCRIPTIONS } from "../registry.ts";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import {
+  type CredentialStore,
+  type CredentialBinding,
+  type CredentialRecord,
+  type CredentialSecret,
+  type OAuthProvider,
+} from "./credentials.ts";
+
+interface Strategy {
+  authorize: string;
+  token: string;
+  clientId: string;
+  redirect: string;
+  scopes: string;
+}
+const STRATEGIES: Record<OAuthProvider, Strategy> = {
+  anthropic: SUBSCRIPTIONS.anthropic.oauth,
+  "openai-codex": SUBSCRIPTIONS["openai-codex"].oauth,
+};
+interface Login {
+  owner: string;
+  provider: OAuthProvider;
+  binding: CredentialBinding;
+  verifier: string;
+  state: string;
+  expiresAt: number;
+  abort: AbortController;
+  completing?: boolean;
+  code?: string;
+  server?: Server;
+  timer: NodeJS.Timeout;
+}
+export interface LoginChallenge {
+  loginId: string;
+  url: string;
+  callbackListening: boolean;
+}
+export interface AuthAccount {
+  id: string;
+  provider: string;
+  accountId: string;
+  model: string;
+  billing: "subscription" | "API billing";
+}
+export class ProviderAuth {
+  private readonly logins = new Map<string, Login>();
+  private readonly refreshes = new Map<string, Promise<CredentialRecord>>();
+  readonly store: CredentialStore;
+  private readonly fetcher: typeof fetch;
+  private readonly clock: () => number;
+  private readonly strategies: Record<OAuthProvider, Strategy>;
+  constructor(
+    store: CredentialStore,
+    fetcher: typeof fetch = fetch,
+    clock: () => number = Date.now,
+    strategies = STRATEGIES,
+  ) {
+    this.store = store;
+    this.fetcher = fetcher;
+    this.clock = clock;
+    this.strategies = strategies;
+  }
+  accounts(): AuthAccount[] {
+    return this.store.records().map(({ id, binding, secret }) => ({
+      id,
+      provider: binding.provider,
+      accountId: binding.accountId,
+      model: binding.model,
+      billing: secret.type === "oauth" ? "subscription" : "API billing",
+    }));
+  }
+  async begin(
+    owner: string,
+    provider: OAuthProvider,
+    binding: CredentialBinding,
+  ): Promise<LoginChallenge> {
+    if (provider !== "anthropic" && provider !== "openai-codex")
+      throw new Error("Unsupported subscription login");
+    this.cancelOwner(owner);
+    const strategy = this.strategies[provider];
+    const loginId = randomUUID();
+    const verifier = randomBytes(32).toString("base64url");
+    const state = randomBytes(32).toString("base64url");
+    const timer = setTimeout(() => this.cancel(owner, loginId), 5 * 60_000);
+    timer.unref();
+    const login: Login = {
+      owner,
+      provider,
+      binding,
+      verifier,
+      state,
+      expiresAt: this.clock() + 5 * 60_000,
+      abort: new AbortController(),
+      timer,
+    };
+    this.logins.set(loginId, login);
+    let callbackListening = false;
+    if (provider === "openai-codex") {
+      const redirect = new URL(strategy.redirect);
+      const server = createServer((request, response) => {
+        let callback: URL;
+        try {
+          callback = new URL(request.url ?? "/", redirect.origin);
+        } catch {
+          response.writeHead(400, { "Content-Type": "text/plain" }).end("Invalid login callback");
+          return;
+        }
+        if (
+          request.method !== "GET" ||
+          request.headers.host !== redirect.host ||
+          callback.pathname !== redirect.pathname ||
+          callback.searchParams.get("state") !== state ||
+          !callback.searchParams.get("code")
+        ) {
+          response.writeHead(400, { "Content-Type": "text/plain" }).end("Invalid login callback");
+          return;
+        }
+        login.code = callback.searchParams.get("code") ?? "";
+        response
+          .writeHead(200, { "Content-Type": "text/plain", "Cache-Control": "no-store" })
+          .end("Return to SyPi and choose Finish login.");
+        server.close();
+      });
+      server.requestTimeout = 5_000;
+      server.headersTimeout = 5_000;
+      callbackListening = await new Promise<boolean>((resolve) => {
+        server.once("error", () => resolve(false));
+        server.listen(Number(redirect.port), "127.0.0.1", () => resolve(true));
+      });
+      if (callbackListening) {
+        login.server = server;
+        if (login.expiresAt <= this.clock()) {
+          server.close();
+          throw new Error("Login cancelled or expired");
+        }
+      }
+    }
+    const url = new URL(strategy.authorize);
+    url.searchParams.set("client_id", strategy.clientId);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("redirect_uri", strategy.redirect);
+    url.searchParams.set("scope", strategy.scopes);
+    url.searchParams.set(
+      "code_challenge",
+      createHash("sha256").update(verifier).digest("base64url"),
+    );
+    url.searchParams.set("code_challenge_method", "S256");
+    url.searchParams.set("state", state);
+    const definition = SUBSCRIPTIONS[provider];
+    for (const [key, value] of Object.entries(definition.authorizeParams))
+      url.searchParams.set(key, value);
+    return { loginId, url: url.href, callbackListening };
+  }
+  async finish(owner: string, loginId: string, pasted: string): Promise<CredentialRecord> {
+    const login = this.logins.get(loginId);
+    if (!login || login.owner !== owner || login.completing || login.expiresAt <= this.clock())
+      throw new Error("Login expired or unavailable");
+    let code = login.code;
+    if (pasted) {
+      if (pasted.length > 16_384) throw new Error("Invalid authorization response");
+      if (pasted.includes("://")) {
+        const callback = new URL(pasted);
+        const redirect = new URL(this.strategies[login.provider].redirect);
+        if (
+          callback.origin !== redirect.origin ||
+          callback.pathname !== redirect.pathname ||
+          callback.searchParams.get("state") !== login.state
+        )
+          throw new Error("Invalid authorization state");
+        code = callback.searchParams.get("code") ?? undefined;
+      } else {
+        const [value, state] = pasted.split("#");
+        if (state !== login.state) throw new Error("Paste the complete code#state or callback URL");
+        code = value;
+      }
+    }
+    if (!code) throw new Error("Complete browser login or paste the callback URL/code#state");
+    // Consume before exchange: the same code cannot be submitted twice.
+    login.completing = true;
+    login.server?.close();
+    try {
+      const strategy = this.strategies[login.provider];
+      const token = await this.token(
+        login.provider,
+        {
+          grant_type: "authorization_code",
+          code,
+          client_id: strategy.clientId,
+          redirect_uri: strategy.redirect,
+          code_verifier: login.verifier,
+          ...(login.provider === "anthropic" ? { state: login.state } : {}),
+        },
+        undefined,
+        login.abort.signal,
+      );
+      if (login.expiresAt <= this.clock()) throw new Error("Login cancelled or expired");
+      const binding =
+        login.provider === "openai-codex"
+          ? { ...login.binding, accountId: codexAccountId(token.idToken) }
+          : login.binding;
+      return this.store.save(binding, token.secret);
+    } finally {
+      this.cancel(owner, loginId);
+    }
+  }
+  cancel(owner: string, loginId: string): void {
+    const login = this.logins.get(loginId);
+    if (!login || login.owner !== owner) return;
+    login.expiresAt = 0;
+    login.abort.abort();
+    clearTimeout(login.timer);
+    login.server?.close();
+    this.logins.delete(loginId);
+  }
+  cancelOwner(owner: string): void {
+    for (const [id, login] of this.logins) if (login.owner === owner) this.cancel(owner, id);
+  }
+  close(): void {
+    for (const [id, login] of this.logins) this.cancel(login.owner, id);
+  }
+  logout(id: string): void {
+    const record = this.store.records().find((entry) => entry.id === id);
+    if (record) {
+      // The account claim is unknown until exchange, so fence pending logins for this provider.
+      for (const [loginId, login] of this.logins)
+        if (login.provider === record.binding.provider) this.cancel(login.owner, loginId);
+    }
+    this.store.logout(id);
+  }
+  async credential(id: string, rejectedToken?: string): Promise<CredentialRecord> {
+    const record = this.store.get(id);
+    if (record.secret.type !== "oauth") return record;
+    if (rejectedToken !== undefined && record.secret.accessToken !== rejectedToken) return record;
+    if (rejectedToken === undefined && record.secret.expiresAt > this.clock() + 60_000)
+      return record;
+    const pending = this.refreshes.get(id);
+    if (pending) return pending;
+    const provider = record.binding.provider;
+    if (provider !== "anthropic" && provider !== "openai-codex")
+      throw new Error("Unsupported credential refresh");
+    const promise = this.token(
+      provider,
+      {
+        grant_type: "refresh_token",
+        refresh_token: record.secret.refreshToken,
+        client_id: this.strategies[provider].clientId,
+      },
+      record.secret.refreshToken,
+    )
+      .then((token) => this.store.rotate(id, record.revision, token.secret))
+      .finally(() => this.refreshes.delete(id));
+    this.refreshes.set(id, promise);
+    return promise;
+  }
+  private async token(
+    provider: OAuthProvider,
+    fields: Record<string, string>,
+    previousRefresh?: string,
+    signal?: AbortSignal,
+  ): Promise<{ secret: CredentialSecret; idToken?: string }> {
+    try {
+      const anthropic = provider === "anthropic";
+      const response = await this.fetcher(this.strategies[provider].token, {
+        method: "POST",
+        redirect: "error",
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+          : AbortSignal.timeout(30_000),
+        headers: {
+          "Content-Type": anthropic ? "application/json" : "application/x-www-form-urlencoded",
+        },
+        body: anthropic ? JSON.stringify(fields) : new URLSearchParams(fields).toString(),
+      });
+      if (!response.ok) throw new Error("status");
+      const raw = await response.text();
+      if (raw.length > 65_536) throw new Error("size");
+      const token = JSON.parse(raw) as Record<string, unknown>;
+      const accessToken = token["access_token"];
+      const refreshToken = token["refresh_token"] ?? previousRefresh;
+      const expiresIn = token["expires_in"];
+      if (
+        typeof accessToken !== "string" ||
+        !accessToken ||
+        typeof refreshToken !== "string" ||
+        !refreshToken ||
+        typeof expiresIn !== "number" ||
+        !Number.isSafeInteger(expiresIn) ||
+        expiresIn <= 0 ||
+        expiresIn > 31_536_000
+      )
+        throw new Error("shape");
+      return {
+        secret: {
+          type: "oauth",
+          accessToken,
+          refreshToken,
+          expiresAt: this.clock() + expiresIn * 1000,
+        },
+        ...(typeof token["id_token"] === "string" ? { idToken: token["id_token"] } : {}),
+      };
+    } catch {
+      throw new Error("Provider token exchange failed; login again (details withheld)");
+    }
+  }
+}
+function codexAccountId(idToken: string | undefined): string {
+  try {
+    if (!idToken || idToken.length > 32_768) throw new Error("token");
+    const payload = idToken.split(".")[1];
+    if (!payload) throw new Error("token");
+    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as Record<
+      string,
+      unknown
+    >;
+    const auth = claims[openaiSubscription.accountNamespace] as Record<string, unknown>;
+    const id = auth[openaiSubscription.accountClaim];
+    // This claim routes a token-authenticated request; it never grants local authority.
+    if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,256}$/u.test(id)) throw new Error("claim");
+    return id;
+  } catch {
+    throw new Error("Login did not return a ChatGPT account identity");
+  }
+}

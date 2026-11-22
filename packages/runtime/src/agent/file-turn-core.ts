@@ -6,7 +6,7 @@ import {
 } from "../plugins/request-transforms.ts";
 import { isReadOnlySubmission } from "../sessions/admission-ceiling.ts";
 import type { SelectedPluginTool, SelectedModelTool } from "../plugins/tools.ts";
-import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import type { CurrentMcpCatalogue, CurrentMcpCatalogueEntry } from "../mcp/tool-catalogue.ts";
 import {
   parseControlFrame,

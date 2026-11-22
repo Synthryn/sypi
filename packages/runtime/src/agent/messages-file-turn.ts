@@ -16,7 +16,7 @@ import {
   requestMessages,
   type MessagesResult,
   type MessagesSelection,
-} from "../providers/messages.ts";
+} from "../providers/_dialects/messages.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,

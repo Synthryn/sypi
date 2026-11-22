@@ -11,18 +11,18 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
-import { requestMessages } from "../../packages/runtime/src/providers/messages.ts";
+import { requestMessages } from "../../packages/runtime/src/providers/_dialects/messages.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CredentialStore } from "../../packages/runtime/src/providers/credentials.ts";
-import { ProviderAuth } from "../../packages/runtime/src/providers/provider-auth.ts";
+import { CredentialStore } from "../../packages/runtime/src/providers/_shared/credentials.ts";
+import { ProviderAuth } from "../../packages/runtime/src/providers/_shared/provider-auth.ts";
 import { ProviderAccounts } from "../../packages/runtime/src/service/provider-accounts.ts";
 import {
   anthropicSubscription,
   anthropicSubscriptionBody,
-} from "../../packages/runtime/src/providers/anthropic-subscription.ts";
-import { openaiSubscription } from "../../packages/runtime/src/providers/openai-subscription.ts";
+} from "../../packages/runtime/src/providers/anthropic/subscription.ts";
+import { openaiSubscription } from "../../packages/runtime/src/providers/openai/subscription.ts";
 
 const encode = (events, escaped) =>
   events
@@ -517,8 +517,8 @@ void test("provider definitions retain updateable protocol shape and own vendor 
     "usageHeaders",
   ]);
   const sources = [
-    "../../packages/runtime/src/providers/provider-auth.ts",
-    "../../packages/runtime/src/providers/credentials.ts",
+    "../../packages/runtime/src/providers/_shared/provider-auth.ts",
+    "../../packages/runtime/src/providers/_shared/credentials.ts",
     "../../packages/runtime/src/service/provider-accounts.ts",
   ].map((path) => readFileSync(new URL(path, import.meta.url), "utf8"));
   assert.ok(sources.length > 0);

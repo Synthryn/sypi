@@ -22,7 +22,7 @@ import {
   settleProviderUsage,
   type UsageObservation,
 } from "../usage/reported.ts";
-import { requestChatCompletions } from "../providers/chat-completions.ts";
+import { requestChatCompletions } from "../providers/_dialects/chat-completions.ts";
 
 function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new Error(`missing ${label}`);

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { CredentialStore, type CredentialBinding } from "../providers/credentials.ts";
+import { CredentialStore, type CredentialBinding } from "../providers/_shared/credentials.ts";
 import type { McpServerSetting } from "./settings.ts";
 import type { McpHttpAuthentication } from "./streamable-http-transport.ts";
 

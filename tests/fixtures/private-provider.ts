@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
-import type { ResponsesSelection } from "../../packages/runtime/src/providers/responses.ts";
+import type { ResponsesSelection } from "../../packages/runtime/src/providers/_dialects/responses.ts";
 
 function deferred() {
   let resolve!: () => void;

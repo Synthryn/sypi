@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { registerHooks } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, relative } from "node:path";
+import { basename, extname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
@@ -25,8 +25,7 @@ function transportFamily(url) {
   if (
     relativePath.length === 0 ||
     relativePath.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) ||
-    isAbsolute(relativePath) ||
-    dirname(relativePath) !== "."
+    isAbsolute(relativePath)
   ) {
     return undefined;
   }

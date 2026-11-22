@@ -2,10 +2,10 @@ import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { requestBedrockConverse } from "../providers/bedrock-converse.ts";
-import { CloudCredentials } from "../providers/cloud-auth.ts";
-import { requestGenerateContent } from "../providers/generate-content.ts";
-import { requestResponses } from "../providers/responses.ts";
+import { requestBedrockConverse } from "../providers/amazon-bedrock/converse.ts";
+import { CloudCredentials } from "../providers/_shared/cloud-auth.ts";
+import { requestGenerateContent } from "../providers/_dialects/generate-content.ts";
+import { requestResponses } from "../providers/_dialects/responses.ts";
 import { ProviderAccounts } from "./provider-accounts.ts";
 
 interface Seen {

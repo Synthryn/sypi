@@ -24,14 +24,14 @@ import {
   supportedOpenRouterReasoningDetails,
   type CapturedChatCompletionsOptions,
   type ChatCompletionsService,
-} from "../providers/chat-completions-request.ts";
+} from "../providers/_dialects/chat-completions-request.ts";
 import {
   captureAzureResponsesResourceHost,
   validateMetaResponsesInput,
   type MetaResponsesOptions,
   type ResponsesSelection,
-} from "../providers/responses.ts";
-import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+} from "../providers/_dialects/responses.ts";
+import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import { encodeRpcNotification } from "../../../protocol/src/rpc-envelope.ts";
 import {
   MAX_CONTROL_FRAME_BYTES,

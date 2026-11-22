@@ -27,8 +27,8 @@ import {
   readPrivateJson,
   writePrivateJsonAtomic,
 } from "../../packages/runtime/src/storage/private-files.ts";
-import { CredentialStore } from "../../packages/runtime/src/providers/credentials.ts";
-import { ProviderAuth } from "../../packages/runtime/src/providers/provider-auth.ts";
+import { CredentialStore } from "../../packages/runtime/src/providers/_shared/credentials.ts";
+import { ProviderAuth } from "../../packages/runtime/src/providers/_shared/provider-auth.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 
 vi.mock("node:fs", async (original) => {

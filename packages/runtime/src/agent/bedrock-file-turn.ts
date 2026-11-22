@@ -16,7 +16,7 @@ import {
   requestBedrockConverse,
   type BedrockConverseResult,
   type BedrockConverseSelection,
-} from "../providers/bedrock-converse.ts";
+} from "../providers/amazon-bedrock/converse.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,

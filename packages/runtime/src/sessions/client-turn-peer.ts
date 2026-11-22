@@ -26,15 +26,18 @@ import {
   appendAdmittedUserMessage,
   ProviderRequestContextError,
 } from "../context/request-context.ts";
-import { captureMetaResponsesOptions, type ResponsesSelection } from "../providers/responses.ts";
-import type { MessagesSelection } from "../providers/messages.ts";
-import type { BedrockConverseSelection } from "../providers/bedrock-converse.ts";
-import type { GenerateContentSelection } from "../providers/generate-content.ts";
+import {
+  captureMetaResponsesOptions,
+  type ResponsesSelection,
+} from "../providers/_dialects/responses.ts";
+import type { MessagesSelection } from "../providers/_dialects/messages.ts";
+import type { BedrockConverseSelection } from "../providers/amazon-bedrock/converse.ts";
+import type { GenerateContentSelection } from "../providers/_dialects/generate-content.ts";
 import {
   captureChatCompletionsOptions,
   type ChatCompletionsOptions,
   type ChatCompletionsSelection,
-} from "../providers/chat-completions-request.ts";
+} from "../providers/_dialects/chat-completions-request.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 import type { JournalScope, OpenJournal } from "../storage/journal.ts";
 import type { ManagedFileExecution } from "../tools/managed-files.ts";

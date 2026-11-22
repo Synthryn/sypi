@@ -4,13 +4,13 @@ import {
   validateChatCompletionsOptionsForModel,
   type CapturedChatCompletionsOptions,
   type ChatCompletionsOptions,
-} from "../providers/chat-completions-request.ts";
-import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+} from "../providers/_dialects/chat-completions-request.ts";
+import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {
   captureAzureResponsesResourceHost,
   captureMetaResponsesOptions,
   type MetaResponsesOptions,
-} from "../providers/responses.ts";
+} from "../providers/_dialects/responses.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import type { PrivateRuntimeProvider } from "./application.ts";
 

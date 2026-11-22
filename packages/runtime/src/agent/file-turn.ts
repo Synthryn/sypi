@@ -17,8 +17,8 @@ import {
   requestResponses,
   type ResponsesResult,
   type ResponsesSelection,
-} from "../providers/responses.ts";
-import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+} from "../providers/_dialects/responses.ts";
+import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,

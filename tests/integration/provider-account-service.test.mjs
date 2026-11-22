@@ -7,7 +7,7 @@ import { startPrivateRuntimeApplication } from "../../packages/runtime/src/servi
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
-import { CredentialStore } from "../../packages/runtime/src/providers/credentials.ts";
+import { CredentialStore } from "../../packages/runtime/src/providers/_shared/credentials.ts";
 
 import { createServer } from "node:http";
 

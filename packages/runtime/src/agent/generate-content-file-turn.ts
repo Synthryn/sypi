@@ -16,7 +16,7 @@ import {
   type GenerateContentFunctionCall,
   type GenerateContentResult,
   type GenerateContentSelection,
-} from "../providers/generate-content.ts";
+} from "../providers/_dialects/generate-content.ts";
 import {
   captureFileToolDescriptions,
   type FileToolDescriptions,

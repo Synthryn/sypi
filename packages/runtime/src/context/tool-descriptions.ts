@@ -1,4 +1,4 @@
-import { reflectsSelectedCredential } from "../providers/safe-progress.ts";
+import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 
 type FileToolName =
   | "read_skill_resource"

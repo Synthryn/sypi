@@ -220,7 +220,7 @@ export function createSupportedChatJudgeBackend(input: {
     }
     const attempt = await request.accounting?.begin(selection);
     if (selection.providerReference === "anthropic-messages") {
-      const { requestMessages } = await import("../providers/messages.ts");
+      const { requestMessages } = await import("../providers/_dialects/messages.ts");
       const result = await requestMessages(
         {
           selection: selected,
@@ -241,7 +241,7 @@ export function createSupportedChatJudgeBackend(input: {
       return result.text;
     }
     if (selection.providerReference === "openai-responses") {
-      const { requestResponses } = await import("../providers/responses.ts");
+      const { requestResponses } = await import("../providers/_dialects/responses.ts");
       const result = await requestResponses(
         {
           selection: selected,
@@ -267,7 +267,7 @@ export function createSupportedChatJudgeBackend(input: {
       return result.text;
     }
     if (selection.providerReference === "google-generate-content") {
-      const { requestGenerateContent } = await import("../providers/generate-content.ts");
+      const { requestGenerateContent } = await import("../providers/_dialects/generate-content.ts");
       const result = await requestGenerateContent(
         {
           selection: selected,

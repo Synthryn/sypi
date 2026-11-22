@@ -1,15 +1,15 @@
-import { readSubscriptionUsage } from "../providers/subscription-usage.ts";
+import { readSubscriptionUsage } from "../providers/_shared/subscription-usage.ts";
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { registerTransportSecrets } from "../providers/safe-progress.ts";
+import { registerTransportSecrets } from "../providers/_shared/safe-progress.ts";
 import {
   anthropicSubscription,
   anthropicSubscriptionBody,
-} from "../providers/anthropic-subscription.ts";
-import { openaiSubscription } from "../providers/openai-subscription.ts";
+} from "../providers/anthropic/subscription.ts";
+import { openaiSubscription } from "../providers/openai/subscription.ts";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
 import type { PrivateRuntimeProvider } from "./application.ts";
-import { ProviderAuth } from "../providers/provider-auth.ts";
+import { ProviderAuth } from "../providers/_shared/provider-auth.ts";
 import {
   CloudCredentials,
   assertCloudBinding,
@@ -17,7 +17,7 @@ import {
   cloudOf,
   parseCloudCredential,
   splitCloudOptions,
-} from "../providers/cloud-auth.ts";
+} from "../providers/_shared/cloud-auth.ts";
 import {
   CredentialStore,
   type CredentialBinding,
@@ -25,7 +25,7 @@ import {
   type CredentialRecord,
   bearerToken,
   secretValues,
-} from "../providers/credentials.ts";
+} from "../providers/_shared/credentials.ts";
 
 export const API_KEY_PROVIDERS = [
   "responses",
