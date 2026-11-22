@@ -20,6 +20,7 @@ import {
   type PluginTurnEffectSpec,
   type PluginTurnEffectValue,
 } from "../../../protocol/src/plugin-customization-contract.ts";
+import { pluginOfferSchema } from "./session-tool-definitions.ts";
 import { isModelOptions, isTurnMessage } from "../../../protocol/src/plugin-turn-validation.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ClientSubmitResult } from "../sessions/client-submit.ts";
@@ -208,7 +209,10 @@ export async function runPluginTurn(
           target: { kind: "core", id: tool["name"] },
           alias: tool["name"],
           description: tool["description"],
-          inputSchema: tool["parameters"],
+          inputSchema: pluginOfferSchema(
+            tool["name"],
+            tool["parameters"],
+          ) as ToolOffer["inputSchema"],
           schemaRevision: admitted.execution.configRevision,
         };
       });

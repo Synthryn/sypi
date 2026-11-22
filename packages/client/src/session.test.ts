@@ -175,3 +175,53 @@ it("client projection preserves state across connection changes and rejects disc
     "invalid-frame",
   ]);
 });
+
+it("client projection folds todos, intent and tool timing from activity events", () => {
+  const seen: unknown[] = [];
+  const session = createClientSession(
+    () => undefined,
+    () => undefined,
+    (activity) => seen.push(activity),
+  );
+  const base = snapshotFrame();
+  session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
+  const ids = { clientId: "client-1", submissionId: "s-1", callId: "call-1" };
+  const frames = [
+    eventFrame("1", {
+      kind: "todo.updated",
+      phases: [{ name: "P", items: [{ content: "a", status: "in_progress" }] }],
+    }),
+    eventFrame("2", { kind: "run.intent", ...ids, text: "Run tests", source: "model" }),
+    eventFrame("3", {
+      kind: "tool.started",
+      ...ids,
+      tool: "command",
+      startedAt: 5,
+      timeoutMs: 30000,
+    }),
+    eventFrame("4", { kind: "tool.elapsed", ...ids, elapsedMs: 2000 }),
+  ];
+  expect(session.receiveEventFrames(frames).status).toBe("applied");
+  expect(session.activity).toEqual({
+    todos: [{ name: "P", items: [{ content: "a", status: "in_progress" }] }],
+    intent: { callId: "call-1", text: "Run tests" },
+    tools: [
+      {
+        callId: "call-1",
+        tool: "command",
+        startedAt: 5,
+        timeoutMs: 30000,
+        elapsedMs: 2000,
+        outcome: null,
+      },
+    ],
+  });
+  // Re-delivered frames are not folded twice.
+  const count = seen.length;
+  session.receiveEventFrames(frames);
+  expect(seen).toHaveLength(count);
+  session.receiveEventFrames([
+    eventFrame("5", { kind: "tool.finished", ...ids, elapsedMs: 2600, outcome: "completed" }),
+  ]);
+  expect(session.activity.tools[0]).toMatchObject({ elapsedMs: 2600, outcome: "completed" });
+});

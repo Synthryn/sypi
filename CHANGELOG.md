@@ -26,6 +26,20 @@
   tool-parameter routing defaults, with `only` and `sort` optional, so no provider-options JSON
   is hand-written.
 
+### Run activity
+
+- A core `todo` tool keeps a phased todo list per session (operations `init`, `start`, `done`,
+  `drop`, `append`; states pending, in progress, done, dropped). Each accepted operation is
+  journaled under `todos/` in the state directory, survives reload and emits `todo.updated`;
+  an invalid operation is refused whole with a clear error.
+- Built-in tools accept an optional `intent` sentence. The loop emits `run.intent` for every
+  call, falling back to a verb and target ("Read note.txt") when the model gives none.
+- Tool calls emit `tool.started` (start time and the command deadline), periodic `tool.elapsed`
+  heartbeats and `tool.finished` with the final duration and outcome. The heartbeat interval
+  is the `toolHeartbeatMs` runtime option (default 2000 ms, 0 disables).
+- These events are additive replay-neutral frames; `packages/client` folds them into
+  `session.activity`.
+
 ### Launch
 
 - `pnpm run start` runs the built TUI in the current directory with a private

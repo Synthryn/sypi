@@ -756,6 +756,11 @@ export class RuntimeCommandExecutionOwner {
     this.#reviewBackends = policy["reviewBackends"] as CommandReviewBackends | undefined;
   }
 
+  /** The wall-clock limit every command runs under. */
+  get commandTimeoutMs(): number {
+    return this.#limits.deadlineMs;
+  }
+
   approvalOptions(value: unknown): RuntimeCommandApprovalOptions {
     return captureApprovalOptions(value);
   }

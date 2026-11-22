@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { captureFileToolDescriptions, type FileToolDescriptions } from "./tool-descriptions.ts";
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { encodeRpcRequest } from "../../../protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../profiles/drafts.ts";
 import type { ProfileDefinition, ProfileEntry, SectionSchemas } from "../profiles/resolve.ts";
@@ -21,7 +21,7 @@ import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,
 } from "../sessions/client-turn-peer.ts";
-import type { CommandToolExecutor } from "../agent/file-turn-core.ts";
+import { withSessionTools, type CommandToolExecutor } from "../agent/file-turn-core.ts";
 import { runAdmittedResponsesFileLoop } from "../agent/file-turn.ts";
 
 const execution = {
@@ -263,7 +263,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+// Every built-in tool also carries the optional intent argument, and todo is always offered.
 function expectedToolDefinitions(
+  provider: Provider,
+  descriptions: FileToolDescriptions,
+  enabled: { readonly write?: boolean; readonly command?: boolean } = {},
+): readonly Record<string, unknown>[] {
+  return withSessionTools(
+    provider,
+    baseToolDefinitions(provider, descriptions, enabled) as ControlValue[],
+  ) as Record<string, unknown>[];
+}
+
+function baseToolDefinitions(
   provider: Provider,
   descriptions: FileToolDescriptions,
   enabled: { readonly write?: boolean; readonly command?: boolean } = {},

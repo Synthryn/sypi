@@ -479,7 +479,7 @@ it("trusted contributor readback identifies only included private profile instru
           )
             ? new RegExp(`^conversation-v1:${profileId}:[1-9]\\d*$`, "u")
             : ["tool-definition", "tool-description"].includes(entry.redacted.kind)
-              ? /^builtin-tool-v1:(?:read|edit|write|search|workspace_search|command|read_skill_resource)$/u
+              ? /^builtin-tool-v1:(?:read|edit|write|search|workspace_search|command|read_skill_resource|todo)$/u
               : entry.redacted.kind === "profile-instructions"
                 ? /^profile-instructions-snapshot-v1:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
                 : entry.redacted.kind === "selected-skill"

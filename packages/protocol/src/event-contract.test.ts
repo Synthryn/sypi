@@ -595,3 +595,60 @@ it("two client instances with equal sequence ids project distinct submissions", 
     reason: "lifecycle-conflict",
   });
 });
+
+const activityIdentity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
+const activityBase = { clientId: "client-1", submissionId: "s-1", callId: "call-1" };
+const activityFrame = (cursor: number, event: object): Uint8Array =>
+  encoder.encode(
+    `${JSON.stringify({ kind: "event", version: { major: 1, minor: 0 }, identity: activityIdentity, cursor: String(cursor), event })}\n`,
+  );
+const zeroSnapshot = encoder.encode(
+  `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity: activityIdentity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" }, recent: [] })}\n`,
+);
+
+it("accepts run activity events without changing the lifecycle projection", () => {
+  const events = [
+    {
+      kind: "todo.updated",
+      phases: [{ name: "P", items: [{ content: "a", status: "in_progress" }] }],
+    },
+    { kind: "run.intent", ...activityBase, text: "Read note.txt", source: "derived" },
+    {
+      kind: "tool.started",
+      ...activityBase,
+      tool: "command",
+      startedAt: 1_700_000_000_000,
+      timeoutMs: null,
+    },
+    { kind: "tool.elapsed", ...activityBase, elapsedMs: 2000 },
+    { kind: "tool.finished", ...activityBase, elapsedMs: 2500, outcome: "completed" },
+  ];
+  const result = replayEventProjection(
+    zeroSnapshot,
+    events.map((event, index) => activityFrame(index + 1, event)),
+  );
+  expect(result).toMatchObject({
+    status: "applied",
+    projection: { cursor: "5", submissions: [], runtime: "unknown" },
+  });
+});
+
+it.each([
+  [
+    "unknown todo status",
+    { kind: "todo.updated", phases: [{ name: "P", items: [{ content: "a", status: "blocked" }] }] },
+  ],
+  ["extra key", { kind: "tool.elapsed", ...activityBase, elapsedMs: 1, extra: true }],
+  ["negative elapsed", { kind: "tool.elapsed", ...activityBase, elapsedMs: -1 }],
+  ["unknown outcome", { kind: "tool.finished", ...activityBase, elapsedMs: 1, outcome: "lost" }],
+  [
+    "missing call id",
+    { kind: "run.intent", clientId: "client-1", submissionId: "s-1", text: "x", source: "model" },
+  ],
+  ["unknown intent source", { kind: "run.intent", ...activityBase, text: "x", source: "guess" }],
+])("rejects malformed activity: %s", (_name, event) => {
+  expect(replayEventProjection(zeroSnapshot, [activityFrame(1, event)])).toEqual({
+    status: "rejected",
+    reason: "invalid-event",
+  });
+});

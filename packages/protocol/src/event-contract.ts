@@ -9,6 +9,9 @@ export const MAX_PROJECTION_ENTRIES = 128;
 const MAX_REPLAY_EVENTS = 128;
 const MAX_EVENT_RECEIPTS = 64;
 const MAX_REPLAY_BYTES = 4 * 1_048_576;
+export const MAX_ACTIVITY_TEXT = 1024;
+const MAX_TODO_PHASES = 64;
+const MAX_TODO_ITEMS = 256;
 
 export interface EventHistoryIdentity {
   readonly runtimeId: string;
@@ -24,7 +27,55 @@ export interface EventProtocolVersion {
 export type SubmissionDisposition = "started" | "queued" | "handled" | "suspended";
 export type SubmissionTerminal = "completed" | "failed" | "cancelled";
 
+export type TodoStatus = "pending" | "in_progress" | "done" | "dropped";
+export interface TodoItem {
+  readonly content: string;
+  readonly status: TodoStatus;
+}
+export interface TodoPhase {
+  readonly name: string;
+  readonly items: readonly TodoItem[];
+}
+export type ToolOutcome = "completed" | "failed" | "denied" | "stopped";
+
+/** Observational run activity: it never changes the replay projection, only the cursor. */
+export type ActivityEvent =
+  | { readonly kind: "todo.updated"; readonly phases: readonly TodoPhase[] }
+  | {
+      readonly kind: "run.intent";
+      readonly clientId: string;
+      readonly submissionId: string;
+      readonly callId: string;
+      readonly text: string;
+      readonly source: "model" | "derived";
+    }
+  | {
+      readonly kind: "tool.started";
+      readonly clientId: string;
+      readonly submissionId: string;
+      readonly callId: string;
+      readonly tool: string;
+      readonly startedAt: number;
+      readonly timeoutMs: number | null;
+    }
+  | {
+      readonly kind: "tool.elapsed";
+      readonly clientId: string;
+      readonly submissionId: string;
+      readonly callId: string;
+      readonly elapsedMs: number;
+    }
+  | {
+      readonly kind: "tool.finished";
+      readonly clientId: string;
+      readonly submissionId: string;
+      readonly callId: string;
+      readonly elapsedMs: number;
+      readonly outcome: ToolOutcome;
+    };
+
 export type LifecycleEvent =
+  | ActivityEvent
   | {
       readonly kind: "submission.accepted";
       readonly submissionId: string;
@@ -291,10 +342,102 @@ function submissionKey(value: {
   return JSON.stringify([value.clientId, value.submissionId]);
 }
 
+function activityText(value: ControlValue | undefined): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= MAX_ACTIVITY_TEXT
+    ? value
+    : undefined;
+}
+
+function millis(value: ControlValue | undefined): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function todoPhases(value: ControlValue | undefined): readonly TodoPhase[] | undefined {
+  const rawPhases = arrayValues(value);
+  if (!rawPhases || rawPhases.length > MAX_TODO_PHASES) return undefined;
+  const phases: TodoPhase[] = [];
+  for (const rawPhase of rawPhases) {
+    const phase = asObject(rawPhase);
+    if (!phase || !exactKeys(phase, ["name", "items"])) return undefined;
+    const name = activityText(phase["name"]);
+    const rawItems = arrayValues(phase["items"]);
+    if (!name || !rawItems || rawItems.length > MAX_TODO_ITEMS) return undefined;
+    const items: TodoItem[] = [];
+    for (const rawItem of rawItems) {
+      const item = asObject(rawItem);
+      if (!item || !exactKeys(item, ["content", "status"])) return undefined;
+      const content = activityText(item["content"]);
+      const status = oneOf(item["status"], ["pending", "in_progress", "done", "dropped"] as const);
+      if (!content || !status) return undefined;
+      items.push({ content, status });
+    }
+    phases.push({ name, items });
+  }
+  return phases;
+}
+
+function activityEvent(
+  kind: ControlValue | undefined,
+  fields: ControlObject,
+): ActivityEvent | undefined {
+  if (kind === "todo.updated") {
+    if (!exactKeys(fields, ["kind", "phases"])) return undefined;
+    const phases = todoPhases(fields["phases"]);
+    return phases ? { kind, phases } : undefined;
+  }
+  const clientId = text(fields["clientId"]);
+  const submissionId = text(fields["submissionId"]);
+  const callId = text(fields["callId"]);
+  if (!clientId || !submissionId || !callId) return undefined;
+  const ids = ["kind", "clientId", "submissionId", "callId"];
+  if (kind === "run.intent" && exactKeys(fields, [...ids, "text", "source"])) {
+    const intent = activityText(fields["text"]);
+    const source = oneOf(fields["source"], ["model", "derived"] as const);
+    return intent && source
+      ? { kind, clientId, submissionId, callId, text: intent, source }
+      : undefined;
+  }
+  if (kind === "tool.started" && exactKeys(fields, [...ids, "tool", "startedAt", "timeoutMs"])) {
+    const tool = text(fields["tool"]);
+    const startedAt = millis(fields["startedAt"]);
+    const timeoutMs = fields["timeoutMs"] === null ? null : millis(fields["timeoutMs"]);
+    return tool && startedAt !== undefined && timeoutMs !== undefined
+      ? { kind, clientId, submissionId, callId, tool, startedAt, timeoutMs }
+      : undefined;
+  }
+  if (kind === "tool.elapsed" && exactKeys(fields, [...ids, "elapsedMs"])) {
+    const elapsedMs = millis(fields["elapsedMs"]);
+    return elapsedMs === undefined
+      ? undefined
+      : { kind, clientId, submissionId, callId, elapsedMs };
+  }
+  if (kind === "tool.finished" && exactKeys(fields, [...ids, "elapsedMs", "outcome"])) {
+    const elapsedMs = millis(fields["elapsedMs"]);
+    const outcome = oneOf(fields["outcome"], ["completed", "failed", "denied", "stopped"] as const);
+    return elapsedMs !== undefined && outcome
+      ? { kind, clientId, submissionId, callId, elapsedMs, outcome }
+      : undefined;
+  }
+  return undefined;
+}
+
+/** Whether an event is observational activity that never alters the lifecycle projection. */
+export function isActivity(event: LifecycleEvent): event is ActivityEvent {
+  return (
+    event.kind === "todo.updated" ||
+    event.kind === "run.intent" ||
+    event.kind === "tool.started" ||
+    event.kind === "tool.elapsed" ||
+    event.kind === "tool.finished"
+  );
+}
+
 function lifecycleEvent(value: ControlValue | undefined): LifecycleEvent | undefined {
   const fields = asObject(value);
   if (!fields) return undefined;
   const kind = fields["kind"];
+  if (typeof kind === "string" && /^(?:todo|run|tool)\./u.test(kind))
+    return activityEvent(kind, fields);
   const clientId = text(fields["clientId"]) ?? "";
   if (kind !== "stream.completed" && kind !== "runtime.quiescence" && !clientId) return undefined;
   if (
@@ -365,6 +508,15 @@ function lifecycleEvent(value: ControlValue | undefined): LifecycleEvent | undef
     return state ? { kind, state } : undefined;
   }
   return undefined;
+}
+
+/** Decodes one event frame for projections that read activity without replaying lifecycle state. */
+export function decodeEventEnvelope(frame: Uint8Array): EventEnvelope | undefined {
+  try {
+    return eventEnvelope(parseControlFrame(frame).value);
+  } catch {
+    return undefined;
+  }
 }
 
 function eventEnvelope(value: ControlValue | undefined): EventEnvelope | undefined {
@@ -556,6 +708,7 @@ function receiptsMatchState(receipts: readonly Receipt[], state: EventProjection
     const receipt = receipts[index];
     if (!receipt) return false;
     const event = receipt.frame.event;
+    if (isActivity(event)) continue;
     if (event.kind === "runtime.quiescence") {
       if (!runtimeReceiptSeen && prior.runtime !== event.state) return false;
       runtimeReceiptSeen = true;
@@ -630,6 +783,7 @@ function mutableState(state: EventProjectionState): MutableState {
 }
 
 function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
+  if (isActivity(event)) return true;
   if (
     event.kind === "submission.started" ||
     event.kind === "submission.removed" ||

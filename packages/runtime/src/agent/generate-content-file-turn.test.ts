@@ -290,6 +290,7 @@ it("admitted GenerateContent writes use scoped create approval", async () => {
       "edit",
       "write",
       "workspace_search",
+      "todo",
     ]);
     const contents = requestBodies[1]?.["contents"] as readonly ControlValue[] | undefined;
     const resultParts = list(record(contents?.[2])["parts"]);
@@ -529,6 +530,12 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
             name: "workspace_search",
             parametersJsonSchema: {
               required: ["query", "excludes", "maxFiles", "maxBytes", "maxResults"],
+            },
+          },
+          {
+            name: "todo",
+            parametersJsonSchema: {
+              required: ["op", "phases", "phase", "task", "items", "intent"],
             },
           },
         ],
@@ -1537,7 +1544,12 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
       ).toEqual(
         expected.requests === 0 && mode !== "intent-barrier-disable"
           ? []
-          : ["builtin-tool-v1:read", "builtin-tool-v1:edit", "builtin-tool-v1:workspace_search"],
+          : [
+              "builtin-tool-v1:read",
+              "builtin-tool-v1:edit",
+              "builtin-tool-v1:workspace_search",
+              "builtin-tool-v1:todo",
+            ],
       );
       expect(JSON.stringify(requests)).not.toContain("synthetic-mcp-key");
       expect(JSON.stringify(receipt) ?? "").not.toContain("synthetic-mcp-key");

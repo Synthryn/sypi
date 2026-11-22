@@ -1,9 +1,12 @@
 import type { RuntimeClientSnapshot } from "./snapshot.ts";
 import {
+  decodeEventEnvelope,
+  isActivity,
   replayEventProjection,
   type EventHistoryIdentity,
   type ReplayResult,
 } from "../../protocol/src/event-contract.ts";
+import { applyActivity, EMPTY_RUN_ACTIVITY, type RunActivityView } from "./run-activity.ts";
 
 export type ClientSessionResult =
   | { readonly status: "applied"; readonly duplicates: number }
@@ -15,6 +18,7 @@ type RuntimeData = Pick<
 >;
 type ResyncRequest = (reason: string) => void;
 type SnapshotSink = (snapshot: RuntimeClientSnapshot) => void;
+type ActivitySink = (activity: RunActivityView) => void;
 
 function sameIdentity(left: EventHistoryIdentity, right: EventHistoryIdentity): boolean {
   return (
@@ -31,11 +35,29 @@ function failure(
 }
 
 /** Projects runtime history into the UI; it has no command submission or authority surface. */
-export function createClientSession(sink: SnapshotSink, requestResync: ResyncRequest) {
+export function createClientSession(
+  sink: SnapshotSink,
+  requestResync: ResyncRequest,
+  onActivity?: ActivitySink,
+) {
   let connection: RuntimeClientSnapshot["connection"] = "disconnected";
   let snapshot: RuntimeClientSnapshot | undefined;
   let snapshotFrame: Uint8Array | undefined;
   let eventFrames: Uint8Array[] = [];
+  let activity: RunActivityView = EMPTY_RUN_ACTIVITY;
+  let activityCursor = -1n;
+
+  // Activity never changes the lifecycle projection, so it is folded here, once per cursor.
+  const foldActivity = (frames: readonly Uint8Array[]) => {
+    const before = activity;
+    for (const frame of frames) {
+      const envelope = decodeEventEnvelope(frame);
+      if (!envelope || BigInt(envelope.cursor) <= activityCursor) continue;
+      activityCursor = BigInt(envelope.cursor);
+      if (isActivity(envelope.event)) activity = applyActivity(activity, envelope.event);
+    }
+    if (activity !== before) onActivity?.(activity);
+  };
 
   const publish = (projection: RuntimeClientSnapshot["projection"], data: RuntimeData) => {
     snapshot = {
@@ -69,6 +91,11 @@ export function createClientSession(sink: SnapshotSink, requestResync: ResyncReq
       return snapshot;
     },
 
+    /** Todos, current intent and tool timing, folded from activity events. */
+    get activity(): RunActivityView {
+      return activity;
+    },
+
     setConnection(next: RuntimeClientSnapshot["connection"]): void {
       if (connection === next) return;
       connection = next;
@@ -87,6 +114,8 @@ export function createClientSession(sink: SnapshotSink, requestResync: ResyncReq
 
       snapshotFrame = frame.slice();
       eventFrames = [];
+      // A snapshot already summarizes its history; only later frames are folded as activity.
+      activityCursor = BigInt(result.projection.cursor);
       publish(result.projection, runtime);
       return { status: "applied", duplicates: result.duplicates };
     },
@@ -103,6 +132,7 @@ export function createClientSession(sink: SnapshotSink, requestResync: ResyncReq
         eventFrames = candidateFrames.map((frame) => frame.slice());
         publish(result.projection, snapshot);
       }
+      foldActivity(frames);
       return { status: "applied", duplicates: result.duplicates };
     },
 

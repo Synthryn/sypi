@@ -467,7 +467,13 @@ async function nativeReadJourney(
       expect(definition["strict"]).toBe(
         provider === "responses" || provider === "chat" ? true : undefined,
       );
-      expect(schema["required"]).toEqual(skillResource ? ["skillId", "path"] : ["path", "range"]);
+      // Strict dialects list every property, so the optional intent is required-but-nullable there.
+      const strictDialect = provider === "responses" || provider === "chat";
+      expect(schema["required"]).toEqual([
+        ...(skillResource ? ["skillId", "path"] : ["path", "range"]),
+        ...(strictDialect ? ["intent"] : []),
+      ]);
+      expect(object(schema["properties"])["intent"]).toMatchObject({ type: ["string", "null"] });
       const expectedProperties = skillResource
         ? { skillId: { type: "string", minLength: 1 }, path: { type: "string", minLength: 1 } }
         : {

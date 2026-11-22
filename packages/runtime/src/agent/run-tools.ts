@@ -1,0 +1,273 @@
+import { basename } from "node:path";
+import type { ActivityEvent, ToolOutcome } from "../../../protocol/src/event-contract.ts";
+import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { Journal, JournalScope } from "../storage/journal.ts";
+import {
+  applyTodoOperation,
+  summarizeTodos,
+  type TodoStore,
+  type TodoArguments,
+} from "../tools/todo.ts";
+
+export type ActivitySink = (event: ActivityEvent) => void;
+
+export const DEFAULT_TOOL_HEARTBEAT_MS = 2_000;
+const MAX_INTENT_CHARS = 200;
+
+export interface RunToolsOptions {
+  readonly todos: TodoStore;
+  /** Interval between `tool.elapsed` events for a running tool; 0 disables heartbeats. */
+  readonly heartbeatMs?: number;
+}
+
+/** Runtime-owned services the tool loop reads per journal; set once at startup. */
+export class RunTools {
+  readonly todos: TodoStore;
+  readonly heartbeatMs: number;
+  readonly #sinks = new Map<string, ActivitySink>();
+
+  constructor(options: RunToolsOptions) {
+    this.todos = options.todos;
+    this.heartbeatMs = options.heartbeatMs ?? DEFAULT_TOOL_HEARTBEAT_MS;
+    if (!Number.isSafeInteger(this.heartbeatMs) || this.heartbeatMs < 0)
+      throw new RangeError("heartbeatMs must be a non-negative integer");
+  }
+
+  /** Routes the activity of one submission to a client stream until the returned release runs. */
+  bind(scope: JournalScope, sink: ActivitySink): () => void {
+    const key = JSON.stringify([scope.clientId, scope.submissionId]);
+    this.#sinks.set(key, sink);
+    return () => {
+      if (this.#sinks.get(key) === sink) this.#sinks.delete(key);
+    };
+  }
+
+  sinkFor(scope: JournalScope): ActivitySink | undefined {
+    return this.#sinks.get(JSON.stringify([scope.clientId, scope.submissionId]));
+  }
+}
+
+const registry = new WeakMap<Journal, RunTools>();
+
+export function configureRunTools(journal: Journal, tools: RunTools): void {
+  registry.set(journal, tools);
+}
+
+export function runToolsFor(journal: Journal | undefined): RunTools | undefined {
+  return journal && registry.get(journal);
+}
+
+/** Intents the model gave, by call id, for each validated batch. */
+const batchIntents = new WeakMap<readonly object[], ReadonlyMap<string, string>>();
+
+/** Normalizes model-provided intent text; blank or non-string means none was given. */
+export function cleanIntent(raw: ControlValue | undefined): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  return raw.replace(/\s+/gu, " ").trim().slice(0, MAX_INTENT_CHARS) || undefined;
+}
+
+export function rememberBatchIntents(
+  calls: readonly object[],
+  intents: ReadonlyMap<string, string>,
+): void {
+  if (intents.size > 0) batchIntents.set(calls, intents);
+}
+
+export function batchIntentsOf(calls: readonly object[]): ReadonlyMap<string, string> | undefined {
+  return batchIntents.get(calls);
+}
+
+interface IntentSubject {
+  readonly kind: string;
+  readonly path?: string;
+  readonly query?: string;
+  readonly executable?: string;
+  readonly argv?: readonly string[];
+  readonly skillId?: string;
+  readonly alias?: string;
+  readonly binding?: { readonly alias?: string };
+  readonly input?: { readonly query?: string };
+  readonly args?: TodoArguments;
+}
+
+const clip = (value: string): string => (value.length > 80 ? `${value.slice(0, 79)}…` : value);
+
+/** Verb plus target for a call the model gave no intent for. */
+export function derivedIntent(call: IntentSubject): string {
+  switch (call.kind) {
+    case "read":
+      return `Read ${call.path}`;
+    case "search":
+      return `Search ${call.path} for "${clip(call.query ?? "")}"`;
+    case "workspace-search":
+      return `Search the workspace for "${clip(call.input?.query ?? "")}"`;
+    case "edit":
+      return `Edit ${call.path}`;
+    case "write":
+      return `Write ${call.path}`;
+    case "command":
+      return `Run ${clip([basename(call.executable ?? ""), ...(call.argv ?? [])].join(" "))}`;
+    case "skill-resource":
+      return `Read skill resource ${call.skillId}/${call.path}`;
+    case "mcp-tool":
+      return `Call ${call.binding?.alias ?? "tool"}`;
+    case "todo":
+      return `Update the todo list (${call.args?.op})`;
+    default:
+      return `Run ${call.kind}`;
+  }
+}
+
+type ToolResultLike = { readonly status: string; readonly reason?: string };
+
+function outcomeOf(result: ToolResultLike): ToolOutcome {
+  if (result.status === "completed") return "completed";
+  if (result.status === "denied") return result.reason === "stopped" ? "stopped" : "denied";
+  return "failed";
+}
+
+interface RunningTool {
+  readonly startedAt: number;
+  readonly timer: NodeJS.Timeout | undefined;
+}
+
+/**
+ * Emits the activity of one tool batch. `results` is the array the batch pushes outcomes into, so
+ * every settled call is closed exactly once whichever path produced its result.
+ */
+export class BatchActivity {
+  readonly results: { callId: string; result: ToolResultLike }[] & object;
+  readonly #sink: ActivitySink;
+  readonly #scope: JournalScope;
+  readonly #heartbeatMs: number;
+  readonly #running = new Map<string, RunningTool>();
+  readonly #tools = new Map<string, string>();
+
+  constructor(tools: RunTools, scope: JournalScope, sink: ActivitySink) {
+    this.#sink = sink;
+    this.#scope = scope;
+    this.#heartbeatMs = tools.heartbeatMs;
+    const results: { callId: string; result: ToolResultLike }[] = [];
+    const push = results.push.bind(results);
+    results.push = (...items) => {
+      for (const item of items) this.finish(item.callId, item.result);
+      return push(...items);
+    };
+    this.results = results;
+  }
+
+  #ids(callId: string) {
+    return { clientId: this.#scope.clientId, submissionId: this.#scope.submissionId, callId };
+  }
+
+  intent(callId: string, call: IntentSubject, given: string | undefined): void {
+    this.#tools.set(callId, call.kind);
+    this.#sink({
+      kind: "run.intent",
+      ...this.#ids(callId),
+      text: given ?? derivedIntent(call),
+      source: given === undefined ? "derived" : "model",
+    });
+  }
+
+  start(callId: string, timeoutMs: number | null): void {
+    if (this.#running.has(callId)) return;
+    const startedAt = Date.now();
+    const tool = this.#tools.get(callId) ?? "tool";
+    this.#sink({ kind: "tool.started", ...this.#ids(callId), tool, startedAt, timeoutMs });
+    const timer =
+      this.#heartbeatMs > 0
+        ? setInterval(
+            () =>
+              this.#sink({
+                kind: "tool.elapsed",
+                ...this.#ids(callId),
+                elapsedMs: Date.now() - startedAt,
+              }),
+            this.#heartbeatMs,
+          )
+        : undefined;
+    timer?.unref();
+    this.#running.set(callId, { startedAt, timer });
+  }
+
+  finish(callId: string, result: ToolResultLike): void {
+    // A call refused before it started still gets a closed started/finished pair.
+    this.start(callId, null);
+    const running = this.#running.get(callId);
+    if (!running) return;
+    clearInterval(running.timer);
+    this.#running.delete(callId);
+    this.#sink({
+      kind: "tool.finished",
+      ...this.#ids(callId),
+      elapsedMs: Date.now() - running.startedAt,
+      outcome: outcomeOf(result),
+    });
+  }
+
+  /** Stops heartbeats for calls that never settled (the batch threw or reconciles). */
+  close(): void {
+    for (const running of this.#running.values()) clearInterval(running.timer);
+    this.#running.clear();
+  }
+}
+
+export type TodoToolResult =
+  | {
+      readonly status: "completed";
+      readonly operation: "todo";
+      readonly value: ControlObject;
+    }
+  | {
+      readonly status: "failed";
+      readonly operation: "todo";
+      readonly reason: "invalid-operation";
+      readonly errors: readonly string[];
+    }
+  | { readonly status: "denied"; readonly reason: "policy" | "stopped" }
+  | { readonly status: "reconcile"; readonly reason: "outcome-unknown" | "prior-effect" };
+
+/** Runs one todo call: journaled as an effect, validated, then persisted and announced. */
+export async function executeTodo(input: {
+  readonly journal: Journal | undefined;
+  readonly scope: JournalScope;
+  readonly sessionKey: string;
+  readonly callId: string;
+  readonly args: TodoArguments;
+  readonly sink: ActivitySink | undefined;
+}): Promise<TodoToolResult> {
+  const tools = runToolsFor(input.journal);
+  if (!input.journal || !tools) return { status: "denied", reason: "policy" };
+  const operation = { kind: "todo", ...(input.args as unknown as ControlObject) };
+  const intent = await input.journal.recordIntent(input.scope, input.callId, operation);
+  if (!intent.created) return { status: "reconcile", reason: "prior-effect" };
+  const check = applyTodoOperation(tools.todos.read(input.sessionKey), input.args);
+  if (!check.ok) {
+    // The refusal is journaled as a cancelled effect: nothing changed, and the model sees why.
+    const refused = await input.journal.recordResult(input.scope, input.callId, "cancelled");
+    if (!refused.created) return { status: "reconcile", reason: "prior-effect" };
+    return {
+      status: "failed",
+      operation: "todo",
+      reason: "invalid-operation",
+      errors: check.errors,
+    };
+  }
+  const applied = tools.todos.apply(input.sessionKey, input.args);
+  if (!applied.ok) return { status: "reconcile", reason: "outcome-unknown" };
+  const settled = await input.journal.recordResult(input.scope, input.callId, "completed");
+  if (!settled.created) return { status: "reconcile", reason: "prior-effect" };
+  input.sink?.({ kind: "todo.updated", phases: applied.phases });
+  return {
+    status: "completed",
+    operation: "todo",
+    value: {
+      summary: summarizeTodos(applied.phases),
+      phases: applied.phases.map((phase) => ({
+        name: phase.name,
+        items: phase.items.map((item) => ({ content: item.content, status: item.status })),
+      })),
+    },
+  };
+}

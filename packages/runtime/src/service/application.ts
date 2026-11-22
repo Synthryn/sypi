@@ -58,6 +58,8 @@ import {
   type GrantScope,
 } from "../permissions/grants.ts";
 import { captureSelectedMcpTools, type SelectedMcpTool } from "../agent/file-turn-core.ts";
+import { configureRunTools, RunTools, runToolsFor } from "../agent/run-tools.ts";
+import { TodoStore } from "../tools/todo.ts";
 import { createPluginRuntime } from "../plugins/runtime.ts";
 import { PrivateNetworkDestinations } from "../plugins/backends/destinations.ts";
 import { consentMcpTools, type McpConsentTarget } from "../mcp/tool-consent.ts";
@@ -410,6 +412,8 @@ type RuntimePeerSelection =
 export interface PrivateRuntimeApplicationOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
+  /** Interval between elapsed heartbeats of a running tool, in milliseconds; 0 disables them. */
+  readonly toolHeartbeatMs?: number;
   /** Unattended reclamation delay in milliseconds; defaults to 30 seconds. */
   readonly idleTimeoutMs?: number;
   readonly skillsSettingsRootDirectory?: string;
@@ -1990,6 +1994,13 @@ export async function startPrivateRuntimeApplication(
   } catch (error) {
     throw new Error("could not open the private runtime journal", { cause: error });
   }
+  configureRunTools(
+    journal,
+    new RunTools({
+      todos: new TodoStore(join(stateDirectory, "todos")),
+      ...(options.toolHeartbeatMs === undefined ? {} : { heartbeatMs: options.toolHeartbeatMs }),
+    }),
+  );
   const assistantText = new Map<string, string>();
   const userText = new Map<string, string>();
   const toolResults = new Map<string, PrivateRuntimeSnapshot["transcript"]>();
@@ -4189,6 +4200,7 @@ export async function startPrivateRuntimeApplication(
         grants: grantService.enforcement,
       });
       return Object.freeze({
+        timeoutMs: commandExecution.commandTimeoutMs,
         execute: async (input: Parameters<typeof owned.execute>[0]) => {
           const result = await owned.execute(input);
           try {
@@ -4418,6 +4430,9 @@ export async function startPrivateRuntimeApplication(
       ...(commandExecutor === undefined ? {} : { commandExecutor }),
       signal: activeTurn.controller.signal,
     };
+    const releaseActivity = runToolsFor(journal)?.bind(admitted.admission.scope, (event) =>
+      appendEvent(current, event, sendFrame),
+    );
     const turnPeer = createRuntimeClientPeer({ ...peerOptions, ...selection });
     const root = admitted.admission.receipt.queue?.enqueue.child === undefined;
     try {
@@ -4553,6 +4568,7 @@ export async function startPrivateRuntimeApplication(
             : "reconciliation-required",
       };
     } finally {
+      releaseActivity?.();
       turnPeer.dispose();
       if (root) {
         childWork.stop(actualExecution.runId);

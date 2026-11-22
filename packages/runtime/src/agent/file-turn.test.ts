@@ -336,6 +336,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
         "edit",
         "search",
         "workspace_search",
+        "todo",
       ]);
       expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
       return syntheticResponse(
@@ -833,7 +834,7 @@ it("admitted file writes require scoped approval and unchanged targets", async (
         (tool) => tool["name"],
       );
       expect(toolNames).toContain("write");
-      expect(toolNames).toEqual(["read", "edit", "write", "search", "workspace_search"]);
+      expect(toolNames).toEqual(["read", "edit", "write", "search", "workspace_search", "todo"]);
       return syntheticResponse("response-file-write", calls);
     };
 
@@ -1327,6 +1328,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
         "edit",
         "search",
         "workspace_search",
+        "todo",
       ]);
       expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
       expect(await intentOf(openedJournal, admitted.admission.scope, requestId)).toMatchObject({
@@ -1855,6 +1857,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
           "edit",
           "search",
           "workspace_search",
+          "todo",
         ]);
         expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
         const input = body["input"];

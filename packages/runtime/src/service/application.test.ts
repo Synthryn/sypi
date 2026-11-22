@@ -2072,6 +2072,10 @@ function assertRequests(format: Format, requests: readonly CapturedRequest[]): v
         name: "workspace_search",
         description: expect.stringContaining("authorized workspace files"),
       },
+      {
+        name: "todo",
+        description: expect.stringContaining("phased todo list"),
+      },
     ]),
   );
 }
@@ -7931,8 +7935,9 @@ it("profile switches preserve admitted work and approval targets", async () => {
     expect(object(selectedAWhilePersisting["profile"])["id"]).toBe(profileAId);
     expect(selectedAWhilePersisting).not.toHaveProperty("activeStop");
     const projectionAWhilePersisting = sessionProjection(selectedAWhilePersisting);
+    // The stopped edit's closing tool event follows the terminal event.
     expect(projectionAWhilePersisting["cursor"]).toBe(
-      (BigInt(cursorBeforeSwitchBack) + 1n).toString(),
+      (BigInt(cursorBeforeSwitchBack) + 2n).toString(),
     );
     expect(projectionAWhilePersisting["identity"]).toMatchObject(targetIdentity);
     const stateAWhilePersisting = object(projectionAWhilePersisting["state"]);

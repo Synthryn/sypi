@@ -29,6 +29,17 @@ import {
   type ManagedFileToolResult,
 } from "../tools/managed-files.ts";
 import type { OwnedCommandCleanup } from "../commands/process-runner.ts";
+import {
+  BatchActivity,
+  batchIntentsOf,
+  cleanIntent,
+  executeTodo,
+  rememberBatchIntents,
+  runToolsFor,
+  type TodoToolResult,
+} from "./run-tools.ts";
+import { parseTodoArguments, type TodoArguments } from "../tools/todo.ts";
+export { withSessionTools } from "./session-tool-definitions.ts";
 export type { SelectedModelTool } from "../plugins/tools.ts";
 
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
@@ -185,7 +196,8 @@ export interface FileTurnToolResult {
     | ManagedFileToolResult
     | CommandToolResult
     | McpToolResult
-    | PluginModelToolResult;
+    | PluginModelToolResult
+    | TodoToolResult;
 }
 
 export interface CommandToolCall {
@@ -274,6 +286,8 @@ export type CommandToolResult =
     };
 
 export interface CommandToolExecutor {
+  /** The wall-clock limit the executor enforces, reported on tool events. */
+  readonly timeoutMs?: number;
   execute(input: {
     readonly call: CommandToolCall;
     readonly requestId: string;
@@ -382,7 +396,8 @@ export type FileToolCall =
       readonly expectedRevision: string | null;
       readonly content: string;
     }
-  | CommandToolCall;
+  | CommandToolCall
+  | { readonly kind: "todo"; readonly callId: string; readonly args: TodoArguments };
 
 export interface ProviderFileToolCall {
   readonly callId: string;
@@ -479,6 +494,7 @@ export function prepareFileToolBatch(
   const ids = new Set<string>();
   const items = new Set<string>();
   const parsed: FileToolCall[] = [];
+  const intents = new Map<string, string>();
   for (const call of calls) {
     if (
       call.callId.length === 0 ||
@@ -502,8 +518,8 @@ export function prepareFileToolBatch(
     ids.add(call.callId);
     items.add(call.itemId);
 
-    const value = argumentsObject(call.arguments);
-    if (!value) return { status: "invalid", reason: "malformed-call" };
+    const argumentsValue = argumentsObject(call.arguments);
+    if (!argumentsValue) return { status: "invalid", reason: "malformed-call" };
     const selected = mcpTools.filter((tool) => tool.alias === call.name);
     if (selected.length > 1) return { status: "invalid", reason: "unsupported-tool" };
     if (selected[0]) {
@@ -514,9 +530,19 @@ export function prepareFileToolBatch(
           kind: "mcp-tool",
           callId: call.callId,
           binding: selected[0],
-          arguments: freezeFileTurnValue(value),
+          arguments: freezeFileTurnValue(argumentsValue),
         }),
       );
+      continue;
+    }
+    // The optional intent is presentation only; it never reaches the validators below.
+    const { intent: rawIntent, ...value } = argumentsValue;
+    const intent = cleanIntent(rawIntent);
+    if (intent) intents.set(call.callId, intent);
+    if (call.name === "todo") {
+      const args = parseTodoArguments(value);
+      if ("error" in args) return { status: "invalid", reason: "malformed-call" };
+      parsed.push(Object.freeze({ kind: "todo", callId: call.callId, args }));
       continue;
     }
     if (call.name === "command") {
@@ -751,10 +777,11 @@ export function prepareFileToolBatch(
     }
     return { status: "invalid", reason: "malformed-call" };
   }
+  rememberBatchIntents(parsed, intents);
   return { status: "valid", calls: Object.freeze(parsed) };
 }
 
-type TransformableCall = Exclude<FileToolCall, { readonly kind: "mcp-tool" }>;
+type TransformableCall = Exclude<FileToolCall, { readonly kind: "mcp-tool" | "todo" }>;
 
 function hookTool(call: TransformableCall): PluginHookTool {
   if (call.kind === "read")
@@ -770,6 +797,7 @@ function fileToolCall(tool: PluginHookTool): TransformableCall {
   return Object.freeze(tool) as TransformableCall;
 }
 
+/** Runs a validated batch, announcing intent, start, heartbeats and finish for each call. */
 export async function executeFileToolBatch(
   admitted: AdmittedSubmission,
   calls: readonly FileToolCall[],
@@ -778,11 +806,47 @@ export async function executeFileToolBatch(
   requestId?: string,
   journal?: Journal,
 ): Promise<FileToolBatchExecution> {
-  const toolResults: FileTurnToolResult[] = [];
+  const tools = runToolsFor(journal);
+  const sink = tools?.sinkFor(admitted.admission.scope);
+  if (!tools || !sink)
+    return runFileToolBatch(admitted, calls, [], signal, commandExecutor, requestId, journal);
+  const activity = new BatchActivity(tools, admitted.admission.scope, sink);
+  const given = batchIntentsOf(calls);
+  for (const call of calls) activity.intent(call.callId, call, given?.get(call.callId));
+  try {
+    return await runFileToolBatch(
+      admitted,
+      calls,
+      activity.results as FileTurnToolResult[],
+      signal,
+      commandExecutor,
+      requestId,
+      journal,
+      activity,
+    );
+  } finally {
+    activity.close();
+  }
+}
+
+async function runFileToolBatch(
+  admitted: AdmittedSubmission,
+  calls: readonly FileToolCall[],
+  toolResults: FileTurnToolResult[],
+  signal?: AbortSignal,
+  commandExecutor?: CommandToolExecutor,
+  requestId?: string,
+  journal?: Journal,
+  activity?: BatchActivity,
+): Promise<FileToolBatchExecution> {
   const batchId = calls[0]?.callId ?? "batch";
   for (const [index, original] of calls.entries()) {
     let call = original;
-    if (call.kind !== "mcp-tool" && hasRequestTransforms(admitted, "tool.before_effect")) {
+    if (
+      call.kind !== "mcp-tool" &&
+      call.kind !== "todo" &&
+      hasRequestTransforms(admitted, "tool.before_effect")
+    ) {
       try {
         // Authorization and approval below bind to the transformed operation.
         call = fileToolCall(await transformToolCall(admitted, batchId, hookTool(call), signal));
@@ -816,11 +880,16 @@ export async function executeFileToolBatch(
       }
       return { status: "stopped", toolResults: Object.freeze(toolResults) };
     }
+    activity?.start(
+      call.callId,
+      call.kind === "command" ? (commandExecutor?.timeoutMs ?? null) : null,
+    );
     let toolResult:
       | ManagedFileToolResult
       | CommandToolResult
       | McpToolResult
-      | PluginModelToolResult;
+      | PluginModelToolResult
+      | TodoToolResult;
     try {
       if (call.kind === "mcp-tool") {
         const binding = call.binding;
@@ -994,6 +1063,15 @@ export async function executeFileToolBatch(
             ...(signal ? { signal } : {}),
           });
         }
+      } else if (call.kind === "todo") {
+        toolResult = await executeTodo({
+          journal,
+          scope: admitted.admission.scope,
+          sessionKey: sessionKey(admitted.admission.scope),
+          callId: call.callId,
+          args: call.args,
+          sink: runToolsFor(journal)?.sinkFor(admitted.admission.scope),
+        });
       } else if (call.kind === "skill-resource") {
         toolResult = admitted.skillResources
           ? await admitted.skillResources.read({
