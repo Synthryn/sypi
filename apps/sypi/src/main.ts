@@ -24,6 +24,7 @@ import { subscriptionFeature } from "./features/subscription/index.ts";
 import { settingsFeature } from "./features/settings/index.tsx";
 import { profilesFeature } from "./features/profiles/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
+import { memoryFeature } from "./features/memory/index.ts";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
 import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
@@ -248,6 +249,7 @@ async function main(): Promise<void> {
         themes: () => catalog.themes.map((t) => t.id),
         auto: fixture === undefined,
       }),
+      memoryFeature({ source: session.memory }),
     ]);
     const mount = (): SytuiHandle => {
       const current = configStore.get();

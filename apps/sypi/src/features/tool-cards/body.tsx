@@ -7,6 +7,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { DiffBody } from "./diff-body.tsx";
 import { LargeDiff } from "./large-diff.tsx";
+import { hasWebResult, WebBody } from "./web-body.tsx";
 import {
   byteRange,
   commandLine,
@@ -100,6 +101,11 @@ export function Body(props: BodyProps): ReactElement | null {
     />
   );
   const { args } = call;
+  if (kind === "web" && hasWebResult(call, output)) {
+    return (
+      <WebBody client={client} sessionId={sessionId} cardId={cardId} call={call} output={output} />
+    );
+  }
   switch (kind) {
     case "read": {
       const path = str(args, "path", "file", "filePath", "file_path") || call.text;

@@ -18,6 +18,8 @@ import { SUBSCRIPTION_SETTINGS } from "./domains/subscription.ts";
 import { ENVIRONMENT_SETTINGS } from "./domains/environment.ts";
 import { NOTIFICATION_SETTINGS } from "./domains/notifications.ts";
 import { PALETTE_SETTINGS } from "./domains/palette.ts";
+import { MEMORY_SETTINGS } from "./domains/memory.ts";
+import { SEARCH_SETTINGS } from "./domains/search.ts";
 import { SETTINGS_UI_SETTINGS } from "./domains/settings-ui.ts";
 import { TOOLS_SETTINGS } from "./domains/tools.ts";
 import { DIFF_SETTINGS } from "./domains/diff.ts";
@@ -156,6 +158,8 @@ export const SETTINGS = createRegistry([
   ...TOOLS_SETTINGS,
   ...DIFF_SETTINGS,
   ...PALETTE_SETTINGS,
+  ...MEMORY_SETTINGS,
+  ...SEARCH_SETTINGS,
   ...SETTINGS_UI_SETTINGS,
   ...APPROVALS_SETTINGS,
   ...SUBSCRIPTION_SETTINGS,

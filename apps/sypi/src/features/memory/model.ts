@@ -1,0 +1,134 @@
+import type { MemoryConfig } from "../../config/domains/memory.ts";
+import type { MemoryItem, MemorySource } from "../../runtime/memory.ts";
+import { createStore, type Store } from "../../state/store.ts";
+
+export interface MemoryState {
+  readonly open: boolean;
+  readonly status: "idle" | "loading" | "ready" | "failed";
+  readonly items: readonly MemoryItem[];
+  /** The runtime's reason when the last list, edit or forget failed. */
+  readonly error: string | undefined;
+  readonly query: string;
+  readonly editing: { readonly id: string; readonly text: string } | undefined;
+  /** The memory whose forgetting waits for a yes. */
+  readonly confirming: string | undefined;
+}
+
+const CLOSED: MemoryState = {
+  open: false,
+  status: "idle",
+  items: [],
+  error: undefined,
+  query: "",
+  editing: undefined,
+  confirming: undefined,
+};
+
+/** The memories whose text, source or place contain `query`, ignoring case; all of them for a blank one. */
+export function filterMemories(items: readonly MemoryItem[], query: string): readonly MemoryItem[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return items;
+  return items.filter((item) =>
+    [item.text, item.source, item.where ?? ""].some((part) => part.toLowerCase().includes(needle)),
+  );
+}
+
+const pad = (n: number): string => String(n).padStart(2, "0");
+
+const UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
+  ["day", 86_400_000],
+  ["hour", 3_600_000],
+  ["minute", 60_000],
+];
+
+/** `learnedAt` as the setting asks: relative to `now` ("2 hours ago") or a local date and time. */
+export function whenText(learnedAt: number, now: number, mode: MemoryConfig["whenFormat"]): string {
+  if (mode === "absolute") {
+    const date = new Date(learnedAt);
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+  const format = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  const elapsed = learnedAt - now;
+  const [unit, size] = UNITS.find(([, ms]) => Math.abs(elapsed) >= ms) ?? ["minute", 60_000];
+  return format.format(Math.round(elapsed / size), unit);
+}
+
+/** The provenance line: source, when and where, each only when the runtime knows it. */
+export function provenance(item: MemoryItem, config: MemoryConfig, now: number): string {
+  const parts = [
+    item.source === "" ? "" : config.sourceLabel.replace("{source}", item.source),
+    item.learnedAt === undefined
+      ? ""
+      : config.whenLabel.replace("{when}", whenText(item.learnedAt, now, config.whenFormat)),
+    item.where === undefined || item.where === ""
+      ? ""
+      : config.whereLabel.replace("{where}", item.where),
+  ];
+  return parts.filter((part) => part !== "").join(config.separator);
+}
+
+export interface Memory {
+  readonly state: Store<MemoryState>;
+  readonly open: () => Promise<void>;
+  readonly close: () => void;
+  readonly setQuery: (query: string) => void;
+  readonly startEdit: (id: string) => void;
+  readonly setEditText: (text: string) => void;
+  readonly cancelEdit: () => void;
+  readonly saveEdit: () => Promise<void>;
+  /** Forgets `id`, after a yes when `confirmForget` is on. */
+  readonly forget: (id: string) => Promise<void>;
+  readonly cancelForget: () => void;
+}
+
+/** The Memory panel's state over the runtime's memory: every change goes to the runtime, then the list is read again. */
+export function createMemory(source: MemorySource, config: () => MemoryConfig): Memory {
+  const state = createStore<MemoryState>(CLOSED);
+  const patch = (next: Partial<MemoryState>): void => state.set((s) => ({ ...s, ...next }));
+  const refresh = async (): Promise<void> => {
+    const listing = await source.list();
+    if (!state.get().open) return;
+    patch(
+      listing.ok
+        ? { status: "ready", items: listing.items, error: undefined }
+        : { status: "failed", items: [], error: listing.reason },
+    );
+  };
+  const change = async (done: Promise<{ ok: boolean; reason?: string }>): Promise<void> => {
+    const result = await done;
+    if (result.ok) {
+      patch({ editing: undefined, confirming: undefined, error: undefined });
+      await refresh();
+    } else patch({ error: result.reason ?? "the runtime refused" });
+  };
+  return {
+    state,
+    async open() {
+      state.set({ ...CLOSED, open: true, status: "loading" });
+      await refresh();
+    },
+    close: () => state.set(CLOSED),
+    setQuery: (query) => patch({ query: query.replaceAll("\n", "") }),
+    startEdit(id) {
+      const item = state.get().items.find((candidate) => candidate.id === id);
+      if (item !== undefined) patch({ editing: { id, text: item.text }, confirming: undefined });
+    },
+    setEditText(text) {
+      const { editing } = state.get();
+      if (editing !== undefined) patch({ editing: { ...editing, text } });
+    },
+    cancelEdit: () => patch({ editing: undefined }),
+    async saveEdit() {
+      const { editing } = state.get();
+      if (editing !== undefined) await change(source.update(editing.id, editing.text));
+    },
+    async forget(id) {
+      if (config().confirmForget && state.get().confirming !== id) {
+        patch({ confirming: id, editing: undefined });
+        return;
+      }
+      await change(source.forget(id));
+    },
+    cancelForget: () => patch({ confirming: undefined }),
+  };
+}

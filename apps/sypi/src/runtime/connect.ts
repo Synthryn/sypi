@@ -21,6 +21,7 @@ import type { RuntimeEndpoint } from "./attach.ts";
 import { parseSubscriptionPauses } from "../../../../packages/protocol/src/subscription-pause.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { createSubscriptionSource } from "./subscription.ts";
+import { unavailableMemory } from "./memory.ts";
 import { agentsFromQueue, createSubagentSource } from "./subagents.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
@@ -368,6 +369,7 @@ export async function connectRuntime(
       control,
       subscription,
       subagents,
+      memory: unavailableMemory(),
       setPolicy: (policy) => call("client.runtime.policy.set", policy as unknown as ControlObject),
       sessionId: session.snapshot?.projection.identity.sessionId,
       async detach(): Promise<ControlResult> {
