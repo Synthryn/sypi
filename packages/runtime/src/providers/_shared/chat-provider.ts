@@ -6,6 +6,9 @@ import { ProviderProbeError, probeJson } from "./probe.ts";
 /** `offline-tested`: request/stream/error shapes are checked against fixtures, never a live host. */
 export type RouteStatus = "offline-tested" | "live-verified";
 
+/** How a host also offers a subscription sign-in: a device code, a browser code, or browser polling. */
+export type LoginMethod = "device-code" | "browser-code" | "browser-poll";
+
 /** Where a host expects the API key: a bearer token or a named header. */
 export type KeyHeader = "bearer" | "x-api-key" | "api-key" | "x-goog-api-key";
 
@@ -21,9 +24,10 @@ export interface ModelListing {
     readonly envKeys: readonly string[];
     /**
      * `none`: the route never sends a credential; `optional`: a loopback server that may be keyed;
-     * `cloud`: a cloud credential (service account, role) instead of a pasted key.
+     * `cloud`: a cloud credential (service account, role) instead of a pasted key; `login`: only a
+     * browser sign-in yields a credential, there is no key to paste.
      */
-    readonly key: "required" | "none" | "optional" | "cloud";
+    readonly key: "required" | "none" | "optional" | "cloud" | "login";
     /** Header the listing carries the key in; a bearer token when omitted. */
     readonly header?: KeyHeader;
   };
@@ -54,7 +58,7 @@ export interface ChatProviderDescriptor extends ModelListing {
   /** Plain-language dialect quirks for this host. */
   readonly quirks: readonly string[];
   /** Set when the host also offers a subscription sign-in, so a picker can offer it. */
-  readonly login?: "device-code";
+  readonly login?: LoginMethod;
   /** Identity headers the host requires on every request beside the credential. */
   readonly headers?: (accountId: string) => Readonly<Record<string, string>>;
 }

@@ -13,6 +13,6 @@ export const alibabaCodingPlanCnProvider = defineChatProvider({
   ],
   quirks: [
     "China mainland endpoint; the international console uses a separate provider",
-    "the plan's thinking switch (enable_thinking) is not sent; reasoning streams only when the model does it by default",
+    "the plan's thinking switch is the account option thinking.enabled, sent as enable_thinking; omitted, the model default applies",
   ],
 });

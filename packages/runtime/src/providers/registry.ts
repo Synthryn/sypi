@@ -1,6 +1,10 @@
 // Provider families register here; each lives in its own `providers/<id>/` folder.
 // Shared wire dialects are in `_dialects/`, provider-neutral plumbing in `_shared/`.
+import type { BrowserLogin } from "./_shared/browser-login.ts";
 import type { ChatProviderDescriptor } from "./_shared/chat-provider.ts";
+import type { CredentialBinding } from "./_shared/credentials.ts";
+import type { DeviceFlow } from "./_shared/device-flow.ts";
+import type { HostTransport } from "./_shared/host-transport.ts";
 import type { NativeProviderDescriptor } from "./_shared/native-provider.ts";
 import { aiandProvider } from "./aiand/index.ts";
 import { aimlapiProvider } from "./aimlapi/index.ts";
@@ -15,7 +19,31 @@ import { cloudflareAiGatewayProvider } from "./cloudflare-ai-gateway/index.ts";
 import { coreweaveProvider } from "./coreweave/index.ts";
 import { deepseekProvider } from "./deepseek/index.ts";
 import { fireworksProvider } from "./fireworks/index.ts";
+import { cursorLogin, cursorProvider, cursorTransport } from "./cursor/index.ts";
+import { devinLogin, devinProvider, devinTransport } from "./devin/index.ts";
 import { githubCopilotDevice, githubCopilotProvider } from "./github-copilot/index.ts";
+import {
+  copilotEnterpriseDevice,
+  copilotEnterpriseTransport,
+  githubCopilotEnterpriseProvider,
+} from "./github-copilot-enterprise/index.ts";
+import {
+  gitlabDuoLogin,
+  gitlabDuoOpenAiProvider,
+  gitlabDuoOpenAiTransport,
+  gitlabDuoProvider,
+  gitlabDuoTransport,
+} from "./gitlab-duo/index.ts";
+import {
+  antigravityLogin,
+  antigravityTransport,
+  googleAntigravityProvider,
+} from "./google-antigravity/index.ts";
+import {
+  geminiCliLogin,
+  geminiCliTransport,
+  googleGeminiCliProvider,
+} from "./google-gemini-cli/index.ts";
 import { googleGeminiProvider, googleVertexProvider } from "./google/index.ts";
 import { groqProvider } from "./groq/index.ts";
 import { huggingfaceProvider } from "./huggingface/index.ts";
@@ -52,6 +80,7 @@ import { waferServerlessProvider } from "./wafer-serverless/index.ts";
 import { xaiProvider } from "./xai/index.ts";
 import { xaiResponsesProvider } from "./xai/responses.ts";
 import { zaiAnthropicProvider } from "./zai/index.ts";
+import { zaiLogin } from "./zai/login.ts";
 
 /** Subscription (OAuth plan) descriptors keyed by the stored credential provider id. */
 export const SUBSCRIPTIONS = {
@@ -60,13 +89,53 @@ export const SUBSCRIPTIONS = {
 } as const;
 
 /** Plan providers signed in with the device code grant, keyed by the stored credential provider id. */
-export const DEVICE_LOGINS = {
+export const DEVICE_LOGINS: Readonly<
+  Record<string, DeviceFlow | ((binding: CredentialBinding) => DeviceFlow)>
+> = {
   "github-copilot": githubCopilotDevice,
+  "github-copilot-enterprise": copilotEnterpriseDevice,
   "kimi-code": kimiCodeDevice,
-} as const;
-export type DeviceLoginProvider = keyof typeof DEVICE_LOGINS;
-export function isDeviceLogin(provider: string): provider is DeviceLoginProvider {
+};
+export type DeviceLoginProvider = string;
+export function isDeviceLogin(provider: string): boolean {
   return Object.hasOwn(DEVICE_LOGINS, provider);
+}
+/** The device flow of a provider; an Enterprise host's flow depends on the account's own domain. */
+export function deviceFlowOf(
+  provider: DeviceLoginProvider,
+  binding: CredentialBinding,
+): DeviceFlow {
+  const flow = DEVICE_LOGINS[provider];
+  if (flow === undefined) throw new Error("Unsupported subscription login");
+  return typeof flow === "function" ? flow(binding) : flow;
+}
+
+/** Providers signed in through the browser, keyed by the stored credential provider id. */
+export const BROWSER_LOGINS: Readonly<Record<string, BrowserLogin>> = {
+  "google-gemini-cli": geminiCliLogin,
+  "google-antigravity": antigravityLogin,
+  "zai-anthropic": zaiLogin,
+  "gitlab-duo": gitlabDuoLogin,
+  "gitlab-duo-openai": gitlabDuoLogin,
+  devin: devinLogin,
+  cursor: cursorLogin,
+};
+export function isBrowserLogin(provider: string): boolean {
+  return Object.hasOwn(BROWSER_LOGINS, provider);
+}
+
+/** Hosts whose wire differs from their dialect's: the account transport hands them the request. */
+export const HOST_TRANSPORTS: Readonly<Record<string, HostTransport>> = {
+  "google-gemini-cli": geminiCliTransport,
+  "google-antigravity": antigravityTransport,
+  "gitlab-duo": gitlabDuoTransport,
+  "gitlab-duo-openai": gitlabDuoOpenAiTransport,
+  "github-copilot-enterprise": copilotEnterpriseTransport,
+  devin: devinTransport,
+  cursor: cursorTransport,
+};
+export function hostTransport(provider: string): HostTransport | undefined {
+  return Object.hasOwn(HOST_TRANSPORTS, provider) ? HOST_TRANSPORTS[provider] : undefined;
 }
 
 /** API-key and local providers of the OpenAI-style family, in picker order. */
@@ -103,6 +172,9 @@ export const CHAT_PROVIDERS: readonly ChatProviderDescriptor[] = [
   litellmProvider,
   githubCopilotProvider,
   kimiCodeProvider,
+  githubCopilotEnterpriseProvider,
+  devinProvider,
+  cursorProvider,
   qwenPortalProvider,
   alibabaCodingPlanProvider,
   alibabaCodingPlanCnProvider,
@@ -115,6 +187,7 @@ export const RESPONSES_PROVIDERS: readonly NativeProviderDescriptor[] = [
   azureResponsesProvider,
   metaProvider,
   sakanaProvider,
+  gitlabDuoOpenAiProvider,
 ];
 
 /** Hosts served by the Messages dialect, in picker order. */
@@ -126,12 +199,15 @@ export const MESSAGES_PROVIDERS: readonly NativeProviderDescriptor[] = [
   zaiAnthropicProvider,
   vercelAiGatewayProvider,
   cloudflareAiGatewayProvider,
+  gitlabDuoProvider,
 ];
 
 /** Hosts served by the GenerateContent dialect, in picker order. */
 export const GOOGLE_PROVIDERS: readonly NativeProviderDescriptor[] = [
   googleGeminiProvider,
   googleVertexProvider,
+  googleGeminiCliProvider,
+  googleAntigravityProvider,
 ];
 
 export const NATIVE_PROVIDERS: readonly NativeProviderDescriptor[] = [

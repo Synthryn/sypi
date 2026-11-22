@@ -18,6 +18,7 @@ import {
   MESSAGES_PROVIDERS,
   NATIVE_PROVIDERS,
   RESPONSES_PROVIDERS,
+  hostTransport,
   nativeProvider,
 } from "./registry.ts";
 
@@ -33,8 +34,13 @@ const USAGE = {
   messages: { input_tokens: 9, output_tokens: 4 },
   "generate-content": { promptTokenCount: 9, candidatesTokenCount: 4, totalTokenCount: 13 },
 };
-/** Vertex shares the Gemini dialect; its cloud authentication has its own tests. */
-const ROUTES = NATIVE_PROVIDERS.filter((provider) => provider.auth.key !== "cloud");
+/**
+ * Vertex shares the Gemini dialect and its cloud authentication has its own tests; hosts with their
+ * own wire (an envelope, a token exchange) answer the account transport and are tested there.
+ */
+const ROUTES = NATIVE_PROVIDERS.filter(
+  (provider) => provider.auth.key !== "cloud" && hostTransport(provider.id) === undefined,
+);
 
 const headersOf = (seen: Seen) => new Headers(seen.init.headers);
 const sent = (seen: Seen) => JSON.parse(seen.init.body as string) as ControlObject;
@@ -71,6 +77,7 @@ describe("native provider registry", () => {
       "azure-responses",
       "meta-responses",
       "sakana",
+      "gitlab-duo-openai",
     ]);
     expect(MESSAGES_PROVIDERS.map((p) => p.id)).toEqual([
       "messages",
@@ -80,8 +87,14 @@ describe("native provider registry", () => {
       "zai-anthropic",
       "vercel-ai-gateway",
       "cloudflare-ai-gateway",
+      "gitlab-duo",
     ]);
-    expect(GOOGLE_PROVIDERS.map((p) => p.id)).toEqual(["generate-content", "google-vertex"]);
+    expect(GOOGLE_PROVIDERS.map((p) => p.id)).toEqual([
+      "generate-content",
+      "google-vertex",
+      "google-gemini-cli",
+      "google-antigravity",
+    ]);
     expect(new Set(NATIVE_PROVIDERS.map((p) => p.id)).size).toBe(NATIVE_PROVIDERS.length);
     expect(new Set(NATIVE_PROVIDERS.map((p) => p.label)).size).toBe(NATIVE_PROVIDERS.length);
     expect(NATIVE_PROVIDERS.every((p) => p.status === "offline-tested")).toBe(true);

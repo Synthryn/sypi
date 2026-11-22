@@ -34,6 +34,7 @@ import {
 } from "./chat-completions-request.ts";
 
 import {
+  isAlibabaService,
   isSimpleChatService,
   SIMPLE_CHAT_SERVICES,
   type SimpleChatService,
@@ -556,6 +557,9 @@ function appendReasoningDelta(state: StreamState, value: unknown): void {
   if (
     reasoningFieldsFor(state.options.service).length === 0 ||
     (state.options.service === "deepseek" && !state.options.thinking.enabled) ||
+    (isAlibabaService(state.options.service) &&
+      "thinking" in state.options &&
+      !(state.options.thinking?.enabled ?? true)) ||
     (state.options.service === "moonshot" &&
       !moonshotThinkingEnabled(state.selection.model, state.options.moonshot)) ||
     (state.options.service === "cerebras" &&

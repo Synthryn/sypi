@@ -38,12 +38,16 @@ const SUBSCRIPTIONS: readonly { id: string; label: string }[] = [
   { id: "openai-codex", label: "OpenAI Codex subscription" },
 ];
 
-const FLOW_OF: Record<ProviderCatalogueEntry["auth"], SignInFlow> = {
+const FLOW_OF: Record<Exclude<ProviderCatalogueEntry["auth"], "login">, SignInFlow> = {
   "api-key": "api-key",
   "optional-key": "api-key",
   keyless: "keyless",
   cloud: "cloud",
 };
+
+/** The sheet's flow for a provider's sign-in: a code typed at a URL, or a browser round trip. */
+const loginFlow = (login: NonNullable<ProviderCatalogueEntry["login"]>): SignInFlow =>
+  login === "device-code" ? "device-code" : "oauth";
 
 const providerLabel = (
   catalogue: readonly ProviderCatalogueEntry[],
@@ -215,18 +219,20 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
             requires: entry.requires ?? [],
             ...(entry.routable ? {} : { refusal: entry.refusal ?? "not available yet" }),
           };
-          providers.push({
-            ...base,
-            flow: FLOW_OF[entry.auth],
-            label: entry.label,
-            secretOptional: entry.auth === "keyless" || entry.auth === "optional-key",
-            accounts: accountsOf(entry.id, "API billing"),
-          });
-          if (entry.login === "device-code") {
+          if (entry.auth !== "login") {
             providers.push({
               ...base,
-              flow: "device-code",
-              label: `${entry.label} subscription`,
+              flow: FLOW_OF[entry.auth],
+              label: entry.label,
+              secretOptional: entry.auth === "keyless" || entry.auth === "optional-key",
+              accounts: accountsOf(entry.id, "API billing"),
+            });
+          }
+          if (entry.login !== undefined) {
+            providers.push({
+              ...base,
+              flow: loginFlow(entry.login),
+              label: entry.auth === "login" ? entry.label : `${entry.label} subscription`,
               secretOptional: false,
               accounts: accountsOf(entry.id, "subscription"),
             });

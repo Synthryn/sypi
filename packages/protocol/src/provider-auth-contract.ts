@@ -28,9 +28,10 @@ export interface ProviderCatalogueEntry {
   label: string;
   /**
    * `keyless` needs no key, `optional-key` accepts one (a keyed local server), `cloud` takes a
-   * cloud credential (service account, role) instead of a pasted key.
+   * cloud credential (service account, role) instead of a pasted key, `login` only signs in through
+   * the browser.
    */
-  auth: "api-key" | "keyless" | "optional-key" | "cloud";
+  auth: "api-key" | "keyless" | "optional-key" | "cloud" | "login";
   /** Environment variables an account can take its key from, in order. */
   envKeys: string[];
   /** `offline-tested`: checked against fixtures only; `live-verified`: confirmed against the host. */
@@ -41,8 +42,8 @@ export interface ProviderCatalogueEntry {
   refusal?: string;
   /** Account settings the client has to collect before the account can be created. */
   requires?: string[];
-  /** Present when the host also offers a subscription sign-in by device code. */
-  login?: "device-code";
+  /** Present when the host also offers a subscription sign-in: a device code, a browser code, or browser polling. */
+  login?: "device-code" | "browser-code" | "browser-poll";
 }
 /** One selectable model of an account; `null` means the provider did not say. */
 export interface ProviderModelSummary {
@@ -170,13 +171,14 @@ export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
           !entry ||
           typeof entry.id !== "string" ||
           typeof entry.label !== "string" ||
-          !["api-key", "keyless", "optional-key", "cloud"].includes(entry.auth) ||
+          !["api-key", "keyless", "optional-key", "cloud", "login"].includes(entry.auth) ||
           !["offline-tested", "live-verified"].includes(entry.status) ||
           typeof entry.routable !== "boolean" ||
           !Array.isArray(entry.envKeys) ||
           !Array.isArray(entry.quirks) ||
           (entry.requires !== undefined && !Array.isArray(entry.requires)) ||
-          (entry.login !== undefined && entry.login !== "device-code"),
+          (entry.login !== undefined &&
+            !["device-code", "browser-code", "browser-poll"].includes(entry.login)),
       ))
   )
     throw new Error("Invalid provider catalogue");

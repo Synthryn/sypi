@@ -163,7 +163,7 @@ describe("registry providers as accounts", () => {
   it("lists every chat provider for a login picker, all routable", () => {
     const entries = providerCatalogue();
     const byId = (id: string) => entries.find((entry) => entry.id === id);
-    expect(entries.filter((entry) => chatProvider(entry.id) !== undefined)).toHaveLength(35);
+    expect(entries.filter((entry) => chatProvider(entry.id) !== undefined)).toHaveLength(38);
     expect(byId("groq")).toMatchObject({
       auth: "api-key",
       routable: true,
@@ -172,6 +172,9 @@ describe("registry providers as accounts", () => {
     expect(byId("ollama")).toMatchObject({ auth: "keyless", routable: true });
     expect(byId("vllm")).toMatchObject({ auth: "optional-key", envKeys: ["VLLM_API_KEY"] });
     expect(byId("coreweave")?.requires).toEqual(["team", "project"]);
-    expect(entries.every((entry) => entry.routable)).toBe(true);
+    // Only a host whose terms forbid this client is listed unroutable, with its reason.
+    expect(entries.filter((entry) => !entry.routable).map((entry) => entry.id)).toEqual([
+      "google-antigravity",
+    ]);
   });
 });

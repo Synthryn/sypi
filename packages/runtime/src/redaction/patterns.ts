@@ -39,6 +39,24 @@ export const BUILTIN_PATTERNS: readonly SecretPattern[] = [
   key("perplexity-key", "Perplexity API key", String.raw`\bpplx-[A-Za-z0-9]{20,}\b`),
   key("gitlab-token", "GitLab personal access token", String.raw`\bglpat-[A-Za-z0-9_-]{20,}`),
   key("google-oauth", "Google OAuth access token", String.raw`\bya29\.[A-Za-z0-9_-]{20,}`),
+  key("google-refresh", "Google OAuth refresh token", String.raw`\b1//0[A-Za-z0-9_-]{30,}`),
+  key(
+    "google-client-secret",
+    "Google OAuth client secret",
+    String.raw`\bGOCSPX-[A-Za-z0-9_-]{20,}`,
+  ),
+  key(
+    "gitlab-oauth",
+    "GitLab OAuth, deploy or gateway token",
+    String.raw`\bgl(?:oas|dt|rt|cbt)-[A-Za-z0-9_-]{20,}`,
+  ),
+  key("cursor-key", "Cursor API key", String.raw`\bcrsr_[A-Za-z0-9]{20,}`),
+  key(
+    "devin-session",
+    "Devin session token",
+    String.raw`\bdevin-session-token\$[A-Za-z0-9._-]{20,}`,
+  ),
+  key("zai-key", "Z.AI API key (id.secret)", String.raw`\b[0-9a-f]{32}\.[A-Za-z0-9]{12,}\b`),
   key("sendgrid-key", "SendGrid API key", String.raw`\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`),
   {
     id: "env-assignment",

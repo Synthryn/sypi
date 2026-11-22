@@ -1,5 +1,5 @@
 import { parseOpenAiCompatibleModels } from "./openai-models.ts";
-import type { KeyHeader, ModelListing, RouteStatus } from "./chat-provider.ts";
+import type { KeyHeader, LoginMethod, ModelListing, RouteStatus } from "./chat-provider.ts";
 
 /** Account kinds served by a hand-written native dialect (Responses, Messages, GenerateContent). */
 export type NativeKind =
@@ -56,6 +56,10 @@ export interface NativeProviderDescriptor extends ModelListing {
   readonly requires: readonly string[];
   readonly status: RouteStatus;
   readonly quirks: readonly string[];
+  /** Set when the host also offers a subscription sign-in, so a picker can offer it. */
+  readonly login?: LoginMethod;
+  /** Why the host is offered but not usable (its terms forbid this client); refused at sign-in and routing. */
+  readonly restricted?: string;
 }
 
 type NativeInput = Pick<NativeProviderDescriptor, "id" | "label" | "wire" | "endpoint" | "models"> &
@@ -72,6 +76,8 @@ type NativeInput = Pick<NativeProviderDescriptor, "id" | "label" | "wire" | "end
       | "modelsHeaders"
       | "parseModels"
       | "quirks"
+      | "login"
+      | "restricted"
     >
   >;
 

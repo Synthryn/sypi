@@ -31,6 +31,23 @@ describe("Redactor", () => {
     expect(masked).toContain("ordinary line: src/app.ts");
   });
 
+  it("masks the token shapes of the Google, GitLab, Cursor, Devin and Z.AI sign-ins", () => {
+    const shapes = [
+      `1//0${"a1B2c3D4e5".repeat(4)}`,
+      `GOCSPX-${"a1B2c3D4e5".repeat(3)}`,
+      `gldt-${"a1B2c3D4e5".repeat(3)}`,
+      `crsr_${"a1B2c3D4e5".repeat(3)}`,
+      `devin-session-token$${"a1B2c3D4e5".repeat(3)}`,
+      `${"0123456789abcdef".repeat(2)}.A1b2C3d4E5f6`,
+    ];
+    const masked = new Redactor().text(
+      "log",
+      shapes.map((shape) => `value ${shape} end`).join("\n"),
+    );
+    for (const shape of shapes) expect(masked).not.toContain(shape);
+    expect(masked.split("\n")).toEqual(shapes.map(() => "value [redacted] end"));
+  });
+
   it("masks GitHub device-login tokens and fine-grained tokens", () => {
     const oauth = `gho_${"a1B2c3D4e5".repeat(4)}`;
     const fine = `github_pat_${"a1B2c3D4e5".repeat(5)}`;

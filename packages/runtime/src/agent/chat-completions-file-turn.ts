@@ -484,7 +484,9 @@ export function runAdmittedChatCompletionsFileLoop(input: {
                               options.moonshot.responseMode,
                               options.moonshot.cacheWriteTtl,
                             ]
-                          : [null, null]),
+                          : "thinking" in options && options.thinking !== undefined
+                            ? [options.thinking.enabled, null]
+                            : [null, null]),
       descriptions.read_skill_resource,
       descriptions.read,
       descriptions.edit,
@@ -951,7 +953,9 @@ async function requestRound(input: {
       body: input.body,
       service: input.options.service,
       ...(input.options.service === "local" ? { local: input.options.local } : {}),
-      ...(input.options.service === "deepseek" ? { thinking: input.options.thinking } : {}),
+      ...("thinking" in input.options && input.options.thinking !== undefined
+        ? { thinking: input.options.thinking }
+        : {}),
       ...(input.options.service === "cerebras" ? { cerebras: input.options.cerebras } : {}),
       ...(input.options.service === "groq" ? { groq: input.options.groq } : {}),
       ...(input.options.service === "fireworks" ? { fireworks: input.options.fireworks } : {}),

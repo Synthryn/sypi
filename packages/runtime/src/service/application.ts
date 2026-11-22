@@ -1,4 +1,4 @@
-import { isDeviceLogin } from "../providers/registry.ts";
+import { isBrowserLogin, isDeviceLogin } from "../providers/registry.ts";
 import { RuntimeProvisioner } from "../provisioning/provision.ts";
 import { SessionHistoryPages } from "../sessions/history-pages.ts";
 import { historyIdentifier, historyMessageIdentifier } from "../sessions/history-page.ts";
@@ -7113,7 +7113,8 @@ export async function startPrivateRuntimeApplication(
               if (
                 binding.provider !== "anthropic" &&
                 binding.provider !== "openai-codex" &&
-                !isDeviceLogin(binding.provider)
+                !isDeviceLogin(binding.provider) &&
+                !isBrowserLogin(binding.provider)
               )
                 return rpcError(call, -32602, "Select a subscription provider");
               challenge = await accounts.auth.begin(connectionId, binding.provider, binding);

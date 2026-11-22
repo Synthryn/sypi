@@ -4,6 +4,7 @@ import {
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
 import {
+  isAlibabaService,
   isSimpleChatService,
   SIMPLE_CHAT_SERVICES,
   type SimpleChatService,
@@ -159,7 +160,7 @@ export type CapturedChatCompletionsOptions =
       readonly openrouter: OpenRouterChatCompletionsSettings;
     }
   | { readonly service: "siliconflow-cn" }
-  | { readonly service: SimpleChatService }
+  | { readonly service: SimpleChatService; readonly thinking?: { readonly enabled: boolean } }
   | { readonly service: "mistral" }
   | { readonly service: "nvidia" }
   | { readonly service: "deepinfra" }
@@ -684,6 +685,23 @@ export function captureChatCompletionsOptions(
     service === "nvidia" ||
     isSimpleChatService(service)
   ) {
+    if (isAlibabaService(service) && options.thinking !== undefined) {
+      const rawSwitch = options.thinking as unknown as Record<string, unknown> | null;
+      if (
+        rawSwitch === null ||
+        typeof rawSwitch !== "object" ||
+        Reflect.ownKeys(rawSwitch).length !== 1 ||
+        typeof rawSwitch["enabled"] !== "boolean" ||
+        options.cerebras !== undefined ||
+        options.groq !== undefined ||
+        options.fireworks !== undefined
+      )
+        throw new TypeError("Alibaba thinking takes only a boolean enabled switch");
+      return Object.freeze({
+        service,
+        thinking: Object.freeze({ enabled: rawSwitch["enabled"] }),
+      });
+    }
     if (
       options.thinking !== undefined ||
       options.cerebras !== undefined ||
@@ -1429,6 +1447,9 @@ export function serializeChatCompletionsRequestBody(
         }
       : {}),
     ...(options.service === "novita" ? { max_tokens: options.novita.maxOutputTokens } : {}),
+    ...(isAlibabaService(options.service) && "thinking" in options && options.thinking
+      ? { enable_thinking: options.thinking.enabled }
+      : {}),
   };
   return boundedJson(request);
 }

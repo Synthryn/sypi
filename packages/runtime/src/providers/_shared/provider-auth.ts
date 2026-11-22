@@ -1,10 +1,13 @@
 import { openaiSubscription } from "../openai/subscription.ts";
 import {
-  DEVICE_LOGINS,
+  BROWSER_LOGINS,
+  NATIVE_PROVIDERS,
   SUBSCRIPTIONS,
+  deviceFlowOf,
   isDeviceLogin,
   type DeviceLoginProvider,
 } from "../registry.ts";
+import { BrowserLogins } from "./browser-login.ts";
 import {
   DeviceFlowError,
   pollDeviceToken,
@@ -35,7 +38,7 @@ const STRATEGIES: Partial<Record<OAuthProvider, Strategy>> = {
 };
 interface Login {
   owner: string;
-  provider: OAuthProvider;
+  provider: string;
   binding: CredentialBinding;
   verifier: string;
   state: string;
@@ -64,6 +67,7 @@ export interface AuthAccount {
 export class ProviderAuth {
   private readonly logins = new Map<string, Login>();
   private readonly refreshes = new Map<string, Promise<CredentialRecord>>();
+  private readonly browser: BrowserLogins;
   readonly store: CredentialStore;
   private readonly fetcher: typeof fetch;
   private readonly clock: () => number;
@@ -81,9 +85,10 @@ export class ProviderAuth {
     this.clock = clock;
     this.strategies = strategies;
     this.sleep = sleep;
+    this.browser = new BrowserLogins(store, BROWSER_LOGINS, fetcher, clock, sleep);
   }
-  private strategyOf(provider: OAuthProvider): Strategy {
-    const strategy = this.strategies[provider];
+  private strategyOf(provider: string): Strategy {
+    const strategy = this.strategies[provider as OAuthProvider];
     if (!strategy) throw new Error("Unsupported subscription login");
     return strategy;
   }
@@ -98,9 +103,12 @@ export class ProviderAuth {
   }
   async begin(
     owner: string,
-    provider: OAuthProvider,
+    provider: string,
     binding: CredentialBinding,
   ): Promise<LoginChallenge> {
+    const restricted = NATIVE_PROVIDERS.find((entry) => entry.id === provider)?.restricted;
+    if (restricted !== undefined) throw new Error(restricted);
+    if (this.browser.handles(provider)) return this.browser.begin(owner, provider, binding);
     if (isDeviceLogin(provider)) return this.beginDevice(owner, provider, binding);
     if (provider !== "anthropic" && provider !== "openai-codex")
       throw new Error("Unsupported subscription login");
@@ -180,6 +188,7 @@ export class ProviderAuth {
     return { loginId, url: url.href, callbackListening };
   }
   async finish(owner: string, loginId: string, pasted: string): Promise<CredentialRecord> {
+    if (this.browser.has(loginId)) return this.browser.finish(owner, loginId, pasted);
     const login = this.logins.get(loginId);
     if (!login || login.owner !== owner || login.completing || login.expiresAt <= this.clock())
       throw new Error("Login expired or unavailable");
@@ -240,9 +249,11 @@ export class ProviderAuth {
   ): Promise<LoginChallenge> {
     this.cancelOwner(owner);
     const abort = new AbortController();
+    // The flow may depend on the account's own settings; a bad setting is the caller's to hear about.
+    const flow = deviceFlowOf(provider, binding);
     let device: DeviceChallenge;
     try {
-      device = await startDeviceFlow(DEVICE_LOGINS[provider], this.fetcher, abort.signal);
+      device = await startDeviceFlow(flow, this.fetcher, abort.signal);
     } catch {
       throw new Error("Provider login could not start; try again (details withheld)");
     }
@@ -278,7 +289,7 @@ export class ProviderAuth {
     login.completing = true;
     try {
       const token = await pollDeviceToken({
-        flow: DEVICE_LOGINS[provider],
+        flow: deviceFlowOf(provider, login.binding),
         challenge: device,
         fetcher: this.fetcher,
         clock: this.clock,
@@ -307,7 +318,7 @@ export class ProviderAuth {
     record: CredentialRecord,
     provider: DeviceLoginProvider,
   ): Promise<CredentialRecord> {
-    const flow = DEVICE_LOGINS[provider];
+    const flow = deviceFlowOf(provider, record.binding);
     // A host that never rotates tokens has nothing to refresh: the same token stands until revoked.
     if (record.secret.type !== "oauth" || !flow.refreshes) return Promise.resolve(record);
     const stale = record.secret.refreshToken;
@@ -328,6 +339,7 @@ export class ProviderAuth {
     return promise;
   }
   cancel(owner: string, loginId: string): void {
+    this.browser.cancel(owner, loginId);
     const login = this.logins.get(loginId);
     if (!login || login.owner !== owner) return;
     login.expiresAt = 0;
@@ -337,14 +349,17 @@ export class ProviderAuth {
     this.logins.delete(loginId);
   }
   cancelOwner(owner: string): void {
+    this.browser.cancelOwner(owner);
     for (const [id, login] of this.logins) if (login.owner === owner) this.cancel(owner, id);
   }
   close(): void {
+    this.browser.close();
     for (const [id, login] of this.logins) this.cancel(login.owner, id);
   }
   logout(id: string): void {
     const record = this.store.records().find((entry) => entry.id === id);
     if (record) {
+      this.browser.cancelProvider(record.binding.provider);
       // The account claim is unknown until exchange, so fence pending logins for this provider.
       for (const [loginId, login] of this.logins)
         if (login.provider === record.binding.provider) this.cancel(login.owner, loginId);
@@ -360,6 +375,11 @@ export class ProviderAuth {
     const pending = this.refreshes.get(id);
     if (pending) return pending;
     const provider = record.binding.provider;
+    if (this.browser.handles(provider)) {
+      const renewed = this.browser.refresh(id, record).finally(() => this.refreshes.delete(id));
+      this.refreshes.set(id, renewed);
+      return renewed;
+    }
     if (isDeviceLogin(provider)) return this.refreshDevice(id, record, provider);
     if (provider !== "anthropic" && provider !== "openai-codex")
       throw new Error("Unsupported credential refresh");
@@ -378,7 +398,7 @@ export class ProviderAuth {
     return promise;
   }
   private async token(
-    provider: OAuthProvider,
+    provider: string,
     fields: Record<string, string>,
     previousRefresh?: string,
     signal?: AbortSignal,

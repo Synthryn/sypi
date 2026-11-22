@@ -30,11 +30,14 @@ import {
   captureRouteSettings,
   nativeOptionsJson,
   splitRouteOptions,
+  type RouteSettings,
 } from "../providers/_shared/native-provider.ts";
+import type { HostRequest, HostTransport } from "../providers/_shared/host-transport.ts";
 import {
   CHAT_PROVIDERS,
   NATIVE_PROVIDERS,
   chatProvider,
+  hostTransport,
   nativeProvider,
 } from "../providers/registry.ts";
 import { registerTransportSecrets } from "../providers/_shared/safe-progress.ts";
@@ -133,11 +136,18 @@ export function providerCatalogue(): ProviderCatalogueEntry[] {
     (provider): ProviderCatalogueEntry => ({
       id: provider.id,
       label: provider.label,
-      auth: provider.auth.key === "cloud" ? "cloud" : "api-key",
+      auth:
+        provider.auth.key === "cloud"
+          ? "cloud"
+          : provider.auth.key === "login"
+            ? "login"
+            : "api-key",
       envKeys: [...provider.auth.envKeys],
       status: provider.status,
       quirks: [...provider.quirks],
-      routable: true,
+      routable: provider.restricted === undefined,
+      ...(provider.restricted === undefined ? {} : { refusal: provider.restricted }),
+      ...(provider.login === undefined ? {} : { login: provider.login }),
       ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
     }),
   );
@@ -245,6 +255,19 @@ export class ProviderAccounts {
             : { ...defaults, local: { ...defaults.local, keyed: false } },
       });
     }
+    if (
+      kind === "chat-completions" &&
+      descriptor?.options &&
+      optionsJson !== undefined &&
+      Object.keys(hostTransport(input.provider)?.routeSettings ?? {}).length > 0
+    ) {
+      // A host with account settings takes them under `route`; the dialect's own options are the descriptor's.
+      const given = JSON.parse(optionsJson) as Record<string, unknown>;
+      if (!Object.hasOwn(given, "chat-completions")) {
+        given["chat-completions"] = descriptor.options;
+        optionsJson = JSON.stringify(given);
+      }
+    }
     const binding = {
       provider: input.provider,
       accountId: input.accountId,
@@ -266,6 +289,8 @@ export class ProviderAccounts {
    */
   saveCredential(input: AccountInput, text: string): CredentialRecord {
     const descriptor = chatProvider(input.provider) ?? nativeProvider(input.provider);
+    if (descriptor?.auth.key === "login")
+      throw new Error(`${descriptor.label} signs in through the browser; it takes no pasted key`);
     if (descriptor?.auth.key === "cloud" && text === "")
       throw new Error(`${descriptor.label} needs a cloud credential`);
     const key =
@@ -434,6 +459,29 @@ export class ProviderAccounts {
       modelReference: accountModelReference(identity),
     }));
   }
+  /** Hands the dialect's request to the host's own wire; credentials it derives are protected too. */
+  private hostSend(
+    host: HostTransport,
+    binding: CredentialBinding,
+    settings: RouteSettings,
+    token: string,
+    protectedValues: string[],
+    secrets: Set<string>,
+    request: HostRequest,
+  ): Promise<Response> {
+    return host.send(request, {
+      fetcher: this.fetcher,
+      token,
+      binding,
+      settings,
+      now: Date.now,
+      protect: (value) => {
+        protectedValues.push(value);
+        secrets.add(value);
+        secrets.add(JSON.stringify(value).slice(1, -1));
+      },
+    });
+  }
   provider(record: CredentialRecord): PrivateRuntimeProvider {
     const { binding, id } = record;
     // A nonsecret transport marker lets existing adapters retain their request validation.
@@ -464,8 +512,9 @@ export class ProviderAccounts {
     ];
     const native = nativeProvider(binding.provider);
     const split = splitRouteOptions(binding.optionsJson);
+    const host = hostTransport(binding.provider);
     const routeSettings = captureRouteSettings(
-      native ?? { label: binding.provider, routeSettings: {} },
+      native ?? host ?? { label: binding.provider, routeSettings: {} },
       split.route,
     );
     const { providerOptionsJson } = splitCloudOptions(split.rest);
@@ -564,12 +613,29 @@ export class ProviderAccounts {
           }
         }
         try {
-          const response = await this.fetcher(destination, {
-            ...init,
-            ...(body === undefined ? {} : { body }),
-            headers,
-            redirect: "error",
-          });
+          const response =
+            host !== undefined && secret !== undefined
+              ? await this.hostSend(
+                  host,
+                  binding,
+                  routeSettings,
+                  secret,
+                  protectedValues,
+                  secrets,
+                  {
+                    url: destination instanceof Request ? destination.url : String(destination),
+                    method: init?.method ?? "POST",
+                    headers,
+                    body,
+                    signal: init?.signal,
+                  },
+                )
+              : await this.fetcher(destination, {
+                  ...init,
+                  ...(body === undefined ? {} : { body }),
+                  headers,
+                  redirect: "error",
+                });
           const protectedResponse = protectResponse(response, protectedValues);
           if (credential.secret.type === "oauth")
             subscriptionUsage = readSubscriptionUsage(binding.provider, protectedResponse.headers);

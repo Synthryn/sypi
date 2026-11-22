@@ -51,6 +51,9 @@ const EXPECTED_IDS = [
   "litellm",
   "github-copilot",
   "kimi-code",
+  "github-copilot-enterprise",
+  "devin",
+  "cursor",
   "qwen-portal",
   "alibaba-coding-plan",
   "alibaba-coding-plan-cn",
@@ -213,7 +216,7 @@ describe("chat provider registry", () => {
       ).toBe(true);
     for (const provider of CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none"))
       expect(provider.auth.envKeys).toEqual([]);
-    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(31);
+    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(34);
   });
 });
 

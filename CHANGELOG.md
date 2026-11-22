@@ -44,6 +44,25 @@
   proxy join the Chat Completions list; Meta and Sakana are routable now. The login catalogue
   (`providerCatalogue`) gains `auth: "cloud"` and `requires`. All routes are offline-tested
   (synthetic fixtures), not live-verified.
+- Hosts with their own wire are accounts too, through a host transport
+  (`providers/_shared/host-transport.ts`) the account transport hands the dialect's request to:
+  Gemini CLI and Antigravity (Google Cloud Code Assist: project envelope, response unwrapping,
+  project discovery and free-tier onboarding at sign-in), GitLab Duo (Claude and OpenAI models
+  behind a cached direct-access token, Duo aliases mapped to upstream ids), Devin (Cascade:
+  protobuf over Connect, JWT exchange) and Cursor (agent service over RunSSE and BidiAppend:
+  blob store, request context, tools handed back to the runtime). Devin and Cursor are
+  translated to the Chat Completions dialect (`_shared/chat-sse.ts`), so text, reasoning, tool
+  calls and usage use the one validated path; the minimal protobuf and Connect codecs are in
+  `_shared/protobuf.ts` and `_shared/connect.ts` (no new dependency).
+- Browser sign-ins (`_shared/browser-login.ts`, `ProviderAuth.begin/finish/credential`): a
+  loopback or pasted authorization code (Google with client secret and PKCE, GitLab, Devin), a
+  poll for the grant (Cursor), and Z.AI's coding-plan grant, whose custom-scheme callback a
+  terminal cannot register, so the person pastes the address the browser fails to open (or the
+  bare code) and the sign-in mints the durable key. The catalogue gains `login: "browser-code"`
+  and `"browser-poll"` and `auth: "login"` (no pasted key). Redaction covers the new token shapes.
+- GitHub Copilot Enterprise (`route.domain` account setting: `copilot-api.<domain>`, device login
+  against the instance with the Copilot CLI client) and the Alibaba plans' `enable_thinking`
+  switch (`thinking.enabled` in the account's chat options).
 
 ### Run activity
 

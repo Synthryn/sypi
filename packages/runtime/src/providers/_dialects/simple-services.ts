@@ -81,6 +81,14 @@ export const SIMPLE_CHAT_SERVICES = {
     endpoint: "https://coding.dashscope.aliyuncs.com/v1/chat/completions",
     reasoningFields: ["reasoning_content"],
   },
+  devin: {
+    endpoint: "https://server.codeium.com/exa.api_server_pb.ApiServerService/GetChatMessage",
+    reasoningFields: ["reasoning_content"],
+  },
+  cursor: {
+    endpoint: "https://api2.cursor.sh/agent.v1.AgentService/RunSSE",
+    reasoningFields: ["reasoning_content"],
+  },
 } as const satisfies Record<
   string,
   { readonly endpoint: string; readonly reasoningFields: readonly string[] }
@@ -90,4 +98,11 @@ export type SimpleChatService = keyof typeof SIMPLE_CHAT_SERVICES;
 
 export function isSimpleChatService(service: string): service is SimpleChatService {
   return Object.hasOwn(SIMPLE_CHAT_SERVICES, service);
+}
+
+/** Plan hosts whose models take a boolean `enable_thinking` switch in the request body. */
+export function isAlibabaService(
+  service: string,
+): service is "alibaba-coding-plan" | "alibaba-coding-plan-cn" {
+  return service === "alibaba-coding-plan" || service === "alibaba-coding-plan-cn";
 }
