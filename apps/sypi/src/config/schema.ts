@@ -56,6 +56,7 @@ import {
   type RedactionConfig,
   type SubscriptionConfig,
 } from "./domains/subscription.ts";
+import { paletteConfig, type PaletteConfig } from "./domains/palette.ts";
 import { toolsConfig, type ToolsConfig } from "./domains/tools.ts";
 import { actionOverrides } from "./domains/runtime.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
@@ -109,6 +110,7 @@ export interface SypiConfig {
   readonly intent: IntentConfig;
   readonly todos: TodosConfig;
   readonly tools: ToolsConfig;
+  readonly palette: PaletteConfig;
   readonly approvals: ApprovalsConfig;
   readonly subscription: SubscriptionConfig;
   readonly redaction: RedactionConfig;
@@ -213,6 +215,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     intent: intentConfig(get),
     todos: todosConfig(get),
     tools: toolsConfig(get),
+    palette: paletteConfig(get),
     approvals: approvalsConfig(get),
     subscription: subscriptionConfig(get),
     redaction: redactionConfig(get),

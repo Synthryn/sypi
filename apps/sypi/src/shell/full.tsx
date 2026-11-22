@@ -94,6 +94,7 @@ export function Shell(): ReactElement {
         {show.right && <Sidebar id="sidebar.right" width={layout.rightSidebarWidth} />}
       </div>
       <Slot id="statusline" />
+      <Slot id="palette" />
     </div>
   );
 }
