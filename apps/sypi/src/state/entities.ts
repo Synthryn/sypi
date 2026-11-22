@@ -48,6 +48,39 @@ export interface RunEntity {
   readonly status: "running" | "done" | "failed" | "cancelled";
 }
 
+export type TodoStatus = "pending" | "in_progress" | "done" | "dropped";
+
+export interface TodoItem {
+  readonly content: string;
+  readonly status: TodoStatus;
+}
+
+export interface TodoPhase {
+  readonly name: string;
+  readonly items: readonly TodoItem[];
+}
+
+/** What the agent is doing now, per session: the latest stated intent and the plan. */
+export interface ActivityEntity {
+  /** The session ID. */
+  readonly id: string;
+  /** Latest `run.intent` text; empty before any. */
+  readonly intent: string;
+  readonly todos: readonly TodoPhase[];
+}
+
+export type ToolOutcome = "completed" | "failed" | "denied" | "stopped";
+
+/** Runtime-measured timing of one tool call, keyed by the runtime's call ID. */
+export interface ToolTimingEntity {
+  readonly id: string;
+  readonly sessionId: string;
+  readonly tool: string;
+  readonly startedAt: number;
+  readonly elapsedMs: number;
+  readonly status: "running" | ToolOutcome;
+}
+
 export interface Entities {
   readonly sessions: Table<SessionEntity>;
   readonly messages: Table<MessageEntity>;
@@ -55,6 +88,8 @@ export interface Entities {
   readonly toolCalls: Table<ToolCallEntity>;
   readonly approvals: Table<ApprovalEntity>;
   readonly runs: Table<RunEntity>;
+  readonly activity: Table<ActivityEntity>;
+  readonly toolTimings: Table<ToolTimingEntity>;
 }
 
 export const EMPTY_ENTITIES: Entities = {
@@ -64,4 +99,6 @@ export const EMPTY_ENTITIES: Entities = {
   toolCalls: {},
   approvals: {},
   runs: {},
+  activity: {},
+  toolTimings: {},
 };

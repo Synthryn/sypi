@@ -1,0 +1,62 @@
+import type { SypiConfig } from "../../config/schema.ts";
+import type { AppState } from "../../state/app-state.ts";
+import type { ClientState } from "../../state/client-store.ts";
+import type { Theme } from "../../theme/tokens.ts";
+
+/** What a segment may show. Plain data: segments are pure functions of it. */
+export interface SegmentData {
+  readonly app: AppState;
+  /** Status of the active session's latest run; `undefined` with none. */
+  readonly run: "running" | "done" | "failed" | "cancelled" | undefined;
+  /** Host facts worth showing, e.g. `["ssh", "tmux"]`; empty on a plain local terminal. */
+  readonly host: readonly string[];
+  readonly theme: Theme;
+  readonly config: SypiConfig;
+}
+
+/** Text a segment draws, or `null` to hide it. Contributors to `statusline.segment.<id>` use this shape. */
+export type SegmentRender = (data: SegmentData) => string | null;
+
+/** The active session's latest run status. */
+export function latestRun(state: ClientState): SegmentData["run"] {
+  const sessionId = state.activeSessionId;
+  const runIds = sessionId === undefined ? undefined : state.entities.sessions[sessionId]?.runIds;
+  const last = runIds?.at(-1);
+  return last === undefined ? undefined : state.entities.runs[last]?.status;
+}
+
+/** Drops leading folders (then characters) until the path fits `max` cells. */
+export function shortenPath(path: string, max: number, ellipsis: string): string {
+  if (path.length <= max) return path;
+  const parts = path.split("/");
+  let kept = parts.pop() ?? "";
+  for (let next = parts.pop(); next !== undefined; next = parts.pop()) {
+    if (`${ellipsis}/${next}/${kept}`.length > max) break;
+    kept = `${next}/${kept}`;
+  }
+  const result = `${ellipsis}/${kept}`;
+  return result.length <= max ? result : `${ellipsis}${kept.slice(-(max - ellipsis.length))}`;
+}
+
+export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
+  runtime: ({ app, theme, config }) =>
+    app.runtime === undefined
+      ? config.labels.statusPlaceholder
+      : `${theme.icons.success} ${config.statusline.runtimeLabel}`,
+  profile: ({ app }) => app.runtime?.profile ?? null,
+  workspace: ({ app, config }) =>
+    app.runtime === undefined
+      ? null
+      : shortenPath(
+          app.runtime.workspace,
+          config.statusline.workspaceMax,
+          config.statusline.ellipsis,
+        ),
+  model: ({ app }) => app.runtime?.model ?? null,
+  run: ({ run, config }) =>
+    config.statusline.run[
+      run === "running" || run === "failed" || run === "cancelled" ? run : "idle"
+    ],
+  theme: ({ theme }) => theme.name,
+  host: ({ host, config }) => (host.length === 0 ? null : host.join(config.statusline.hostJoin)),
+};

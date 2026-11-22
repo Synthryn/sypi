@@ -6,6 +6,9 @@ import {
   labelStatusPlaceholder,
   labelTitle,
 } from "./domains/labels.ts";
+import { INTENT_SETTINGS } from "./domains/intent.ts";
+import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
+import { TODOS_SETTINGS } from "./domains/todos.ts";
 import { density } from "./domains/layout.ts";
 import { themeDirectory, themeId, themeOverrides } from "./domains/theme.ts";
 import { createRegistry } from "./registry.ts";
@@ -43,4 +46,7 @@ export const SETTINGS = createRegistry([
   labelStatusPlaceholder,
   keyThemeNext,
   keyQuit,
+  ...STATUSLINE_SETTINGS,
+  ...INTENT_SETTINGS,
+  ...TODOS_SETTINGS,
 ]);

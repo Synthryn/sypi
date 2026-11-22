@@ -16,6 +16,9 @@ import {
   themeOverrides,
   SETTINGS,
 } from "./definitions.ts";
+import { intentConfig, type IntentConfig } from "./domains/intent.ts";
+import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
+import { todosConfig, type TodosConfig } from "./domains/todos.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
 import type { SettingDefinition } from "./registry.ts";
 import { Settings } from "./settings.ts";
@@ -50,6 +53,9 @@ export interface SypiConfig {
     readonly themeNext: string;
     readonly quit: string;
   };
+  readonly statusline: StatuslineConfig;
+  readonly intent: IntentConfig;
+  readonly todos: TodosConfig;
 }
 
 /** The views' configuration, read from the applied settings; `home` places the default theme folder. */
@@ -76,6 +82,9 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       statusPlaceholder: get(labelStatusPlaceholder),
     },
     keys: { themeNext: get(keyThemeNext), quit: get(keyQuit) },
+    statusline: statuslineConfig(get),
+    intent: intentConfig(get),
+    todos: todosConfig(get),
   };
 }
 

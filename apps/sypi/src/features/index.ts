@@ -1,7 +1,10 @@
 import type { Feature, FeatureContext } from "./feature.ts";
+import { intent } from "./intent/index.tsx";
+import { statusline } from "./statusline/index.tsx";
+import { todos } from "./todos/index.tsx";
 
 /** Built-in features, installed in order. Each lives in `features/<id>/`. */
-export const FEATURES: readonly Feature[] = [];
+export const FEATURES: readonly Feature[] = [statusline, intent, todos];
 
 /** Installs every built-in feature; the result uninstalls them in reverse order. */
 export function installFeatures(

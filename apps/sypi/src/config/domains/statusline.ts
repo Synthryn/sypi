@@ -1,0 +1,157 @@
+import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+
+const IDS = /^(\s*[a-z][a-z0-9.-]*\s*(,\s*[a-z][a-z0-9.-]*\s*)*)?$/u;
+
+const ids = (key: string, value: string, description: string, label: string) =>
+  textSetting({
+    id: `statusline.${key}`,
+    default: value,
+    empty: true,
+    pattern: IDS,
+    expect: "a comma-separated list of segment ids",
+    description,
+    ui: { tab: "Appearance", group: "Status line", label },
+  });
+
+const text = (key: string, value: string, description: string, label: string, empty = true) =>
+  textSetting({
+    id: `statusline.${key}`,
+    default: value,
+    empty,
+    description,
+    ui: { tab: "Text", group: "Status line", label },
+  });
+
+export const statuslineLeft = ids(
+  "left",
+  "runtime,profile,workspace,model",
+  "Segments in the left group, in order. A segment left out of both groups is hidden.",
+  "Left segments",
+);
+export const statuslineRight = ids(
+  "right",
+  "run,theme,host",
+  "Segments in the right group, in order. A segment left out of both groups is hidden.",
+  "Right segments",
+);
+export const statuslinePriority = ids(
+  "priority",
+  "runtime,run,model,profile,workspace,theme,host",
+  "Segments from most to least important; on a narrow terminal the last ones drop first.",
+  "Truncation priority",
+);
+export const statuslineSeparator = text(
+  "separator",
+  "  \u00b7  ",
+  "Drawn between segments of a group.",
+  "Separator",
+);
+export const statuslineEllipsis = text(
+  "ellipsis",
+  "\u2026",
+  "Marks a shortened workspace path.",
+  "Ellipsis",
+);
+export const statuslineWorkspaceMax = intSetting({
+  id: "statusline.workspaceMax",
+  default: 28,
+  min: 4,
+  max: 200,
+  description: "Longest workspace path, in cells, before its leading folders are dropped.",
+  ui: { tab: "Appearance", group: "Status line", label: "Workspace width" },
+});
+export const statuslineRuntimeLabel = text(
+  "runtimeLabel",
+  "runtime",
+  "Text of the runtime segment while attached.",
+  "Runtime label",
+);
+export const statuslineHostJoin = text(
+  "hostJoin",
+  "+",
+  "Joins the host facts (ssh, tmux...) in the host segment.",
+  "Host joiner",
+);
+export const statuslineRunIdle = text(
+  "runIdle",
+  "idle",
+  "Run segment with no active run.",
+  "Run: idle",
+);
+export const statuslineRunRunning = text(
+  "runRunning",
+  "running",
+  "Run segment while a run is active.",
+  "Run: running",
+);
+export const statuslineRunFailed = text(
+  "runFailed",
+  "failed",
+  "Run segment after a failed run.",
+  "Run: failed",
+);
+export const statuslineRunCancelled = text(
+  "runCancelled",
+  "cancelled",
+  "Run segment after a cancelled run.",
+  "Run: cancelled",
+);
+
+export const STATUSLINE_SETTINGS = [
+  statuslineLeft,
+  statuslineRight,
+  statuslinePriority,
+  statuslineSeparator,
+  statuslineEllipsis,
+  statuslineWorkspaceMax,
+  statuslineRuntimeLabel,
+  statuslineHostJoin,
+  statuslineRunIdle,
+  statuslineRunRunning,
+  statuslineRunFailed,
+  statuslineRunCancelled,
+] as const;
+
+export interface StatuslineConfig {
+  readonly left: readonly string[];
+  readonly right: readonly string[];
+  readonly priority: readonly string[];
+  readonly separator: string;
+  readonly ellipsis: string;
+  readonly workspaceMax: number;
+  readonly runtimeLabel: string;
+  readonly hostJoin: string;
+  readonly run: {
+    readonly idle: string;
+    readonly running: string;
+    readonly failed: string;
+    readonly cancelled: string;
+  };
+}
+
+const list = (value: string): readonly string[] =>
+  value
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id !== "");
+
+export function statuslineConfig(
+  get: <T>(definition: SettingDefinition<T>) => T,
+): StatuslineConfig {
+  return {
+    left: list(get(statuslineLeft)),
+    right: list(get(statuslineRight)),
+    priority: list(get(statuslinePriority)),
+    separator: get(statuslineSeparator),
+    ellipsis: get(statuslineEllipsis),
+    workspaceMax: get(statuslineWorkspaceMax),
+    runtimeLabel: get(statuslineRuntimeLabel),
+    hostJoin: get(statuslineHostJoin),
+    run: {
+      idle: get(statuslineRunIdle),
+      running: get(statuslineRunRunning),
+      failed: get(statuslineRunFailed),
+      cancelled: get(statuslineRunCancelled),
+    },
+  };
+}

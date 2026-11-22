@@ -4,6 +4,8 @@ import { createStore, type Store } from "./store.ts";
 export interface RuntimeStatus {
   readonly profile: string;
   readonly workspace: string;
+  /** The model in use, once the runtime reports one. */
+  readonly model?: string;
 }
 
 export interface AppState {

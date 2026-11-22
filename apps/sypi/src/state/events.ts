@@ -1,4 +1,4 @@
-import type { Entities } from "./entities.ts";
+import type { Entities, TodoPhase, ToolOutcome } from "./entities.ts";
 
 /**
  * What the runtime projection reports, already addressed by stable IDs. `seq` is per session and
@@ -56,7 +56,22 @@ export type UiEvent =
       readonly type: "run.finished";
       readonly runId: string;
       readonly status: "done" | "failed" | "cancelled";
-    });
+    })
+  | (Base & { readonly type: "run.intent"; readonly text: string })
+  | (Base & {
+      readonly type: "tool.started";
+      readonly callId: string;
+      readonly tool: string;
+      readonly startedAt: number;
+    })
+  | (Base & { readonly type: "tool.elapsed"; readonly callId: string; readonly elapsedMs: number })
+  | (Base & {
+      readonly type: "tool.finished";
+      readonly callId: string;
+      readonly elapsedMs: number;
+      readonly outcome: ToolOutcome;
+    })
+  | (Base & { readonly type: "todo.updated"; readonly phases: readonly TodoPhase[] });
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type Tables = { -readonly [K in keyof Entities]: Mutable<Entities[K]> };
@@ -201,6 +216,42 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       case "run.finished": {
         const run = edit("runs", event.runId);
         if (run !== undefined) run.status = event.status;
+        break;
+      }
+      case "run.intent":
+      case "todo.updated": {
+        if (tables.activity[event.sessionId] === undefined) {
+          add("activity", { id: event.sessionId, intent: "", todos: [] });
+        }
+        const activity = edit("activity", event.sessionId);
+        if (activity === undefined) break;
+        if (event.type === "run.intent") activity.intent = event.text;
+        else activity.todos = event.phases;
+        break;
+      }
+      case "tool.started":
+        if (tables.toolTimings[event.callId] === undefined) {
+          add("toolTimings", {
+            id: event.callId,
+            sessionId: event.sessionId,
+            tool: event.tool,
+            startedAt: event.startedAt,
+            elapsedMs: 0,
+            status: "running",
+          });
+        }
+        break;
+      case "tool.elapsed": {
+        const timing = edit("toolTimings", event.callId);
+        if (timing?.status === "running") timing.elapsedMs = event.elapsedMs;
+        break;
+      }
+      case "tool.finished": {
+        const timing = edit("toolTimings", event.callId);
+        if (timing !== undefined) {
+          timing.elapsedMs = event.elapsedMs;
+          timing.status = event.outcome;
+        }
         break;
       }
     }

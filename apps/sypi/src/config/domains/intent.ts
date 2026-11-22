@@ -1,0 +1,77 @@
+import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+
+const text = (key: string, value: string, description: string, label: string) =>
+  textSetting({
+    id: `intent.${key}`,
+    default: value,
+    empty: true,
+    description,
+    ui: { tab: "Text", group: "Activity line", label },
+  });
+
+export const intentEnabled = boolSetting({
+  id: "intent.enabled",
+  default: true,
+  description: "Show what the agent is doing above the composer.",
+  ui: { tab: "Appearance", group: "Activity line", label: "Show activity line" },
+});
+export const intentSpinner = text(
+  "spinner",
+  "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f",
+  "Spinner frames, one character each; empty draws no spinner.",
+  "Spinner frames",
+);
+export const intentSpinnerMs = intSetting({
+  id: "intent.spinnerMs",
+  default: 80,
+  min: 40,
+  max: 2000,
+  description: "Milliseconds between spinner frames.",
+  ui: { tab: "Appearance", group: "Activity line", label: "Spinner interval" },
+});
+export const intentWorking = text(
+  "working",
+  "working",
+  "Shown while a run is active and no intent or tool is known.",
+  "Working label",
+);
+export const intentSeparator = text(
+  "separator",
+  "  \u00b7  ",
+  "Between the intent and the running tool.",
+  "Separator",
+);
+export const intentUnitSeconds = text("unitSeconds", "s", "Unit after seconds.", "Seconds unit");
+export const intentUnitMinutes = text("unitMinutes", "m", "Unit after minutes.", "Minutes unit");
+
+export const INTENT_SETTINGS = [
+  intentEnabled,
+  intentSpinner,
+  intentSpinnerMs,
+  intentWorking,
+  intentSeparator,
+  intentUnitSeconds,
+  intentUnitMinutes,
+] as const;
+
+export interface IntentConfig {
+  readonly enabled: boolean;
+  readonly spinner: readonly string[];
+  readonly spinnerMs: number;
+  readonly working: string;
+  readonly separator: string;
+  readonly unitSeconds: string;
+  readonly unitMinutes: string;
+}
+
+export function intentConfig(get: <T>(definition: SettingDefinition<T>) => T): IntentConfig {
+  return {
+    enabled: get(intentEnabled),
+    spinner: [...get(intentSpinner)],
+    spinnerMs: get(intentSpinnerMs),
+    working: get(intentWorking),
+    separator: get(intentSeparator),
+    unitSeconds: get(intentUnitSeconds),
+    unitMinutes: get(intentUnitMinutes),
+  };
+}
