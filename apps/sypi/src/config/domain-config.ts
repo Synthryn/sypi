@@ -9,6 +9,9 @@ import { libraryConfig, type LibraryConfig } from "./domains/library.ts";
 import { switchingConfig, type SwitchingConfig } from "./domains/switching.ts";
 import { promptsConfig, type PromptsConfig } from "./domains/prompts.ts";
 import { usageConfig, type UsageConfig } from "./domains/usage.ts";
+import { profileEditorConfig, type ProfileEditorConfig } from "./domains/profile-editor.ts";
+import { grantsConfig, type GrantsConfig } from "./domains/grants.ts";
+import { destinationsConfig, type DestinationsConfig } from "./domains/destinations.ts";
 import { mcpContextConfig, type McpContextConfig } from "./domains/mcp-context.ts";
 import { pluginViewsConfig, type PluginViewsConfig } from "./domains/plugin-views.ts";
 import { extensionOpsConfig, type ExtensionOpsConfig } from "./domains/extension-ops.ts";
@@ -85,6 +88,9 @@ export interface DomainConfig {
   readonly switching: SwitchingConfig;
   readonly prompts: PromptsConfig;
   readonly usage: UsageConfig;
+  readonly profileEditor: ProfileEditorConfig;
+  readonly grants: GrantsConfig;
+  readonly destinations: DestinationsConfig;
   readonly mcpContext: McpContextConfig;
   readonly pluginViews: PluginViewsConfig;
   readonly extensionOps: ExtensionOpsConfig;
@@ -137,6 +143,9 @@ export function domainConfigFrom(
     library: libraryConfig(get),
     switching: switchingConfig(get),
     usage: usageConfig(get),
+    profileEditor: profileEditorConfig(get),
+    grants: grantsConfig(get),
+    destinations: destinationsConfig(get),
     mcpContext: mcpContextConfig(get),
     pluginViews: pluginViewsConfig(get),
     extensionOps: extensionOpsConfig(get),

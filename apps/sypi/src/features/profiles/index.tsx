@@ -3,22 +3,29 @@ import { SETTINGS, profilesActive } from "../../config/definitions.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
+import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
+import { GRANTS_OPEN } from "../grants/index.tsx";
+import { createEditorPage } from "./editor-model.ts";
 import { createProfilesPage } from "./page.ts";
 import { ProfileStore } from "./store.ts";
-import { ProfilesView } from "./view.tsx";
+import { ProfilesHost } from "./host.tsx";
 
 export const PROFILE_PICK = "profile.pick";
 const OWNER = "profiles";
 const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
 
 /**
- * Profiles with inheritance: the full-screen page behind `/profile`, and the active profile
- * following the `profiles.active` setting live. Runs already in flight keep the configuration
- * they started with; a switch only changes what later work reads.
+ * The Profiles page behind `/profile`. The runtime's profiles are its primary object: name,
+ * instructions, skills, model, account and plugin inheritance, package and context settings,
+ * grants, portable export and import, each edited as a draft until saved. Beside them, the
+ * client settings layer: profiles of settings with inheritance, the active one following the
+ * `profiles.active` setting live. Runs already in flight keep the configuration they started
+ * with; a switch only changes what later work reads.
  */
 export function profilesFeature(deps: {
   readonly settings: Settings;
   readonly home: string;
+  readonly admin: ProfileAdmin;
 }): Feature {
   return {
     id: "profiles",
@@ -29,6 +36,11 @@ export function profilesFeature(deps: {
         store,
         settings: deps.settings,
         messages: () => config.get().profiles,
+      });
+      const editor = createEditorPage({
+        admin: deps.admin,
+        config: () => config.get().profileEditor,
+        openGrants: (profileId) => void actions.run(GRANTS_OPEN, profileId),
       });
       const stopActive = deps.settings.handle(profilesActive).listen((name) => {
         deps.settings.useProfile(name === "" ? undefined : name);
@@ -41,7 +53,7 @@ export function profilesFeature(deps: {
             owner: OWNER,
             op: { kind: "replace" },
             priority: 1000,
-            render: () => createElement(ProfilesView, { page, store }),
+            render: () => createElement(ProfilesHost, { page, store, editor }),
           }),
           ...HIDDEN.map((slot) =>
             slotsOf.register({ slot, owner: OWNER, op: { kind: "remove" }, priority: 1000 }),
@@ -52,25 +64,32 @@ export function profilesFeature(deps: {
         };
       };
       const sync = (): void => {
-        const open = page.state.get().open;
+        const open = editor.state.get().open;
         if (open && shown === undefined) shown = show(slots);
         else if (!open && shown !== undefined) {
           shown();
           shown = undefined;
+          page.close();
         }
       };
-      const stop = page.state.subscribe(sync);
+      const stops = [
+        editor.state.subscribe(sync),
+        // The client pane closes itself on Escape; the whole page goes with it.
+        page.state.subscribe(() => {
+          if (!page.state.get().open && editor.state.get().tab === "client") editor.close();
+        }),
+      ];
       const undo = actions.provide({
         id: PROFILE_PICK,
         title: "Choose profile",
         run: (name) => {
-          if (name === undefined || name === "") page.open();
+          if (name === undefined || name === "") void editor.open();
           else page.switchTo(name);
         },
       });
       return () => {
         undo();
-        stop();
+        for (const stop of stops) stop();
         stopActive();
         shown?.();
         shown = undefined;

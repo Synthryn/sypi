@@ -4,7 +4,9 @@ import type { SypiConfig } from "../../config/schema.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AppStore } from "../../state/app-state.ts";
+import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import { createStore, type Store } from "../../state/store.ts";
+import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 
 export interface PageState {
   readonly open: boolean;
@@ -14,12 +16,15 @@ export interface PageState {
   /** The theme in use when the flow opened; skipping restores it. */
   readonly original: string;
   readonly notice: string | undefined;
+  /** What the starter, import and grants steps hold. */
+  readonly flow: Flow;
 }
 
 export interface OnboardingPage {
   readonly state: Store<PageState>;
   open(): void;
-  next(): void;
+  /** Keep this step's choice and go on; the starter step makes its profile first and stays if that fails. */
+  next(): Promise<void>;
   back(): void;
   /** Leave this step's choice undone (a previewed theme goes back) and go on. */
   skipStep(): void;
@@ -29,6 +34,14 @@ export interface OnboardingPage {
   themes(): string[];
   /** Run the step's button action; its refusal becomes the notice. */
   act(action: string): Promise<void>;
+  /** The starters on offer, the blank choice first. */
+  starters(): readonly string[];
+  moveStarter(delta: number): void;
+  setPath(text: string): void;
+  previewImport(): Promise<void>;
+  confirmImport(): Promise<void>;
+  cancelImport(): void;
+  confirmStarter(): Promise<void>;
 }
 
 /** The first-run flow's logic: steps, the live theme preview and writing `onboarding.done`. */
@@ -39,6 +52,7 @@ export function createOnboardingPage(deps: {
   readonly config: () => SypiConfig;
   /** Every theme id, for when `onboarding.themes` lists none. */
   readonly themes: () => readonly string[];
+  readonly admin: ProfileAdmin;
 }): OnboardingPage {
   const { settings, app, actions } = deps;
   const state = createStore<PageState>({
@@ -47,6 +61,7 @@ export function createOnboardingPage(deps: {
     steps: [],
     original: "",
     notice: undefined,
+    flow: START_FLOW,
   });
   const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
   const themes = (): string[] => {
@@ -65,10 +80,24 @@ export function createOnboardingPage(deps: {
     write(onboardingDone, true);
     patch({ open: false, notice: undefined });
   };
+  const starters = (): readonly string[] => startersOf(deps.config().onboarding.starters);
+  const flow = profileFlow({
+    admin: deps.admin,
+    text: () => deps.config().onboarding.text,
+    starters: () => startersOf(deps.config().onboarding.starters),
+    get: () => state.get().flow,
+    set: (change, notice) =>
+      state.set((s) => ({
+        ...s,
+        flow: { ...s.flow, ...change },
+        ...(notice === undefined ? {} : { notice: notice ?? undefined }),
+      })),
+  });
   const go = (to: number): void => {
     const { steps } = state.get();
-    if (to >= steps.length) close(true);
-    else patch({ step: Math.max(0, to), notice: undefined });
+    if (to >= steps.length) return close(true);
+    patch({ step: Math.max(0, to), notice: undefined });
+    if (steps[to] === "grants") void flow.readGrants();
   };
 
   return {
@@ -82,13 +111,22 @@ export function createOnboardingPage(deps: {
         steps,
         original: app.get().themeId,
         notice: undefined,
+        flow: START_FLOW,
       });
     },
-    next: () => go(state.get().step + 1),
+    async next() {
+      const s = state.get();
+      const started = s.steps[s.step] === "starter" ? await flow.start() : { ok: true };
+      if (!started.ok) return;
+      go(s.step + 1);
+      if ("notice" in started) patch({ notice: started.notice });
+    },
     back: () => go(state.get().step - 1),
     skipStep() {
       const s = state.get();
       if (s.steps[s.step] === "theme" && app.get().themeId !== s.original) showTheme(s.original);
+      if (s.steps[s.step] === "starter" && s.flow.created === undefined)
+        patch({ flow: { ...s.flow, choice: 0 } });
       go(s.step + 1);
     },
     skipAll: () => close(false),
@@ -98,6 +136,13 @@ export function createOnboardingPage(deps: {
       const next = all[Math.max(0, Math.min(all.length - 1, (at < 0 ? 0 : at) + delta))];
       if (next !== undefined) showTheme(next);
     },
+    starters,
+    moveStarter: (delta) => flow.move(delta),
+    setPath: (text) => flow.setPath(text),
+    previewImport: () => flow.preview(),
+    confirmImport: () => flow.confirmImport(),
+    cancelImport: () => flow.cancelImport(),
+    confirmStarter: () => flow.confirmStarter(),
     async act(action) {
       if (actions.get(action) === undefined) {
         patch({ notice: deps.config().onboarding.text["unavailable"] });

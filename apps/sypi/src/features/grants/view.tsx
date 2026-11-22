@@ -1,0 +1,109 @@
+import { useEffect, type ReactElement } from "react";
+import { Dialog, Modal, ModalOverlay } from "sytui";
+import type { GrantRecord } from "../../runtime/grants.ts";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
+import { describeScope, describeSelector, describeSource } from "./describe.ts";
+import type { Grants } from "./model.ts";
+
+/** One grant: what it allows, where, its status and source; revoke while it is in effect. */
+export function GrantCard({
+  grant,
+  onRevoke,
+}: {
+  readonly grant: GrantRecord;
+  readonly onRevoke?: (grant: GrantRecord) => void;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const labels = config.grants;
+  const active = grant.status === "active";
+  return (
+    <Card>
+      <Row>
+        <span className="text-ink break-words flex-1">
+          {describeSelector(grant.selector, labels)}
+        </span>
+        <span className={active ? "text-success" : "text-subtle"}>
+          {active ? labels.activeLabel : labels.revokedLabel}
+        </span>
+      </Row>
+      <span className="text-subtle break-words">
+        {describeScope(grant, labels)} {"\u00b7"} {describeSource(grant, labels)}
+      </span>
+      {active && onRevoke !== undefined && (
+        <Row>
+          <Btn label={fill(labels.revokeLabel, { id: grant.id })} onClick={() => onRevoke(grant)} />
+        </Row>
+      )}
+    </Card>
+  );
+}
+
+/** The grants in effect for a profile, newest listing from the runtime, with revoke. */
+export function GrantsManager({
+  grants,
+  onClose,
+}: {
+  readonly grants: Grants;
+  readonly onClose?: () => void;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const labels = config.grants;
+  const state = useStore(grants.state, (s) => s);
+  useEffect(() => {
+    void grants.refresh();
+  }, [grants]);
+  const all = state.view?.grants ?? [];
+  const shown = labels.showRevoked ? all : all.filter((grant) => grant.status === "active");
+  const listed = shown.slice(0, labels.listLimit);
+  return (
+    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
+      <Row>
+        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+          {labels.title}
+        </span>
+        <div className="flex-1" />
+        <Btn label={labels.refreshLabel} onClick={() => void grants.refresh()} />
+        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
+      </Row>
+      {state.profileId !== undefined && (
+        <span className="text-subtle">
+          {fill(labels.profileLine, { profile: state.profileId })}
+        </span>
+      )}
+      {state.error !== undefined && <span className="text-danger break-words">{state.error}</span>}
+      {state.notice !== undefined && <span className="text-success">{state.notice}</span>}
+      {state.view?.legacySources.map((legacy) => (
+        <span key={legacy.sourceId} className="text-warning break-words">
+          {fill(labels.legacyLine, { executable: legacy.executable, directory: legacy.directory })}
+        </span>
+      ))}
+      {shown.length === 0 && state.status === "ready" && (
+        <span className="text-subtle">{labels.emptyLabel}</span>
+      )}
+      {listed.map((grant) => (
+        <GrantCard key={grant.id} grant={grant} onRevoke={(row) => void grants.revoke(row)} />
+      ))}
+      {shown.length > listed.length && (
+        <span className="text-subtle">
+          {fill(labels.moreLabel, { count: shown.length - listed.length })}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function GrantsSheet({ grants }: { readonly grants: Grants }): ReactElement | null {
+  const open = useStore(grants.state, (s) => s.open);
+  if (!open) return null;
+  return (
+    <ModalOverlay isOpen onOpenChange={(next) => !next && grants.close()}>
+      <Modal className="w-full h-full bg-canvas">
+        <Dialog aria-label="Permissions" className="flex flex-col h-full w-full overflow-y-auto">
+          <GrantsManager grants={grants} onClose={grants.close} />
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

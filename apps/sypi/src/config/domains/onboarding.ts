@@ -1,7 +1,8 @@
 import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { ONBOARDING_PROFILE_SETTINGS, onboardingProfileText } from "./onboarding-profile.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
-const STEP_IDS = "welcome|provider|model|theme|keys|done";
+const STEP_IDS = "welcome|starter|import|provider|model|grants|theme|keys|done";
 const IDS = new RegExp(`^(\\s*(${STEP_IDS})\\s*(,\\s*(${STEP_IDS})\\s*)*)?$`, "u");
 const ACTIONS = /^(\s*[a-z][A-Za-z0-9.-]*\s*(,\s*[a-z][A-Za-z0-9.-]*\s*)*)?$/u;
 
@@ -15,7 +16,7 @@ export const onboardingDone = boolSetting({
 });
 export const onboardingSteps = textSetting({
   id: "onboarding.steps",
-  default: "welcome,provider,model,theme,keys,done",
+  default: "welcome,starter,import,provider,model,grants,theme,keys,done",
   empty: true,
   pattern: IDS,
   expect: `a comma-separated list of steps: ${STEP_IDS.replaceAll("|", ", ")}`,
@@ -30,6 +31,15 @@ export const onboardingThemes = textSetting({
   expect: "a comma-separated list of theme ids",
   description: "Themes the theme step offers, in order; empty offers every theme.",
   ui: ui("Onboarding", "Themes offered"),
+});
+export const onboardingStarters = textSetting({
+  id: "onboarding.starters",
+  default: "General,Review,Planning",
+  empty: true,
+  pattern: /^(\s*(General|Review|Planning)\s*(,\s*(General|Review|Planning)\s*)*)?$/u,
+  expect: "a comma-separated list of starters: General, Review, Planning",
+  description: "Starters the starter step offers after the blank choice, in order.",
+  ui: ui("Onboarding", "Starters offered"),
 });
 export const onboardingKeyActions = textSetting({
   id: "onboarding.keyActions",
@@ -230,14 +240,17 @@ export const ONBOARDING_SETTINGS = [
   onboardingDone,
   onboardingSteps,
   onboardingThemes,
+  onboardingStarters,
   onboardingKeyActions,
   ...TEXTS,
+  ...ONBOARDING_PROFILE_SETTINGS,
 ] as const;
 
 export interface OnboardingConfig {
   readonly done: boolean;
   readonly steps: readonly string[];
   readonly themes: readonly string[];
+  readonly starters: readonly string[];
   readonly keyActions: readonly string[];
   readonly text: Readonly<Record<string, string>>;
 }
@@ -255,7 +268,11 @@ export function onboardingConfig(
     done: get(onboardingDone),
     steps: list(get(onboardingSteps)),
     themes: list(get(onboardingThemes)),
+    starters: list(get(onboardingStarters)),
     keyActions: list(get(onboardingKeyActions)),
-    text: Object.fromEntries(TEXTS.map((d) => [d.id.slice("onboarding.".length), get(d)])),
+    text: {
+      ...Object.fromEntries(TEXTS.map((d) => [d.id.slice("onboarding.".length), get(d)])),
+      ...onboardingProfileText(get),
+    },
   };
 }

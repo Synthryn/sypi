@@ -1,0 +1,158 @@
+import { useEffect, type ReactElement } from "react";
+import { Dialog, Modal, ModalOverlay } from "sytui";
+import { useStore } from "../../state/store.ts";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Btn, Card, Field, fill, Row } from "../extensions/kit.tsx";
+import type { Destinations } from "./model.ts";
+
+function Form({ destinations }: { readonly destinations: Destinations }): ReactElement | null {
+  const { config } = useEnvironment();
+  const labels = config.destinations;
+  const form = useStore(destinations.state, (s) => s.form);
+  if (form === undefined) return null;
+  const word = (on: boolean): string => (on ? labels.on : labels.off);
+  return (
+    <Card>
+      {form.mode === "new" && (
+        <Field
+          autoFocus
+          placeholder={labels.idPlaceholder}
+          value={form.id}
+          onChange={(id) => destinations.patchForm({ id })}
+        />
+      )}
+      <Field
+        autoFocus={form.mode === "edit"}
+        placeholder={labels.urlPlaceholder}
+        value={form.url}
+        onChange={(url) => destinations.patchForm({ url })}
+      />
+      <Field
+        placeholder={labels.credentialPlaceholder}
+        value={form.credential}
+        onChange={(credential) => destinations.patchForm({ credential })}
+      />
+      <Row>
+        <Btn
+          label={fill(labels.methodLabel, { method: form.method })}
+          onClick={() =>
+            destinations.patchForm({ method: form.method === "POST" ? "GET" : "POST" })
+          }
+        />
+        <Btn
+          label={fill(labels.privateLabel, { state: word(form.allowPrivateAddresses) })}
+          onClick={() =>
+            destinations.patchForm({
+              allowPrivateAddresses: !form.allowPrivateAddresses,
+              ...(form.allowPrivateAddresses ? { loopbackDevelopment: false } : {}),
+            })
+          }
+        />
+        <Btn
+          label={fill(labels.loopbackLabel, { state: word(form.loopbackDevelopment) })}
+          onClick={() =>
+            destinations.patchForm({
+              loopbackDevelopment: !form.loopbackDevelopment,
+              ...(form.loopbackDevelopment ? {} : { allowPrivateAddresses: true }),
+            })
+          }
+        />
+        <Btn
+          label={fill(labels.prefixLabel, { state: word(form.urlPrefix) })}
+          onClick={() => destinations.patchForm({ urlPrefix: !form.urlPrefix })}
+        />
+      </Row>
+      <Row>
+        <Btn accent label={labels.saveLabel} onClick={() => void destinations.save()} />
+        {form.mode === "edit" && (
+          <Btn label={labels.deleteLabel} onClick={() => void destinations.remove()} />
+        )}
+        <Btn label={labels.cancelLabel} onClick={destinations.cancelForm} />
+      </Row>
+    </Card>
+  );
+}
+
+/** The host-owned network destinations: each with its method and credential reference, and a form to change them. */
+export function DestinationsManager({
+  destinations,
+  onClose,
+}: {
+  readonly destinations: Destinations;
+  readonly onClose?: () => void;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const labels = config.destinations;
+  const state = useStore(destinations.state, (s) => s);
+  useEffect(() => {
+    void destinations.refresh();
+  }, [destinations]);
+  return (
+    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
+      <Row>
+        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+          {labels.title}
+        </span>
+        <div className="flex-1" />
+        {state.form === undefined && (
+          <Btn label={labels.addLabel} onClick={destinations.startAdd} />
+        )}
+        {onClose !== undefined && <Btn label={labels.closeLabel} onClick={onClose} />}
+      </Row>
+      {state.error !== undefined && (
+        <span className="text-danger break-words">
+          {fill(labels.failed, { reason: state.error })}
+        </span>
+      )}
+      <Form destinations={destinations} />
+      {state.destinations.length === 0 && state.status === "ready" && (
+        <span className="text-subtle">{labels.emptyLabel}</span>
+      )}
+      {state.destinations.map((row) => (
+        <Card key={row.id}>
+          <Row>
+            <span className="text-ink">{row.id}</span>
+            <span className="text-subtle">{row.method}</span>
+            <div className="flex-1" />
+            <Btn
+              label={fill(labels.editLabel, { id: row.id })}
+              onClick={() => destinations.startEdit(row.id)}
+            />
+          </Row>
+          <span className="text-ink break-words">{row.url}</span>
+          <span className="text-subtle break-words">
+            {row.credentialReference === null
+              ? labels.noCredential
+              : fill(labels.credentialLine, { reference: row.credentialReference })}
+          </span>
+          {labels.revisionLine !== "" && config.destinations.showRevision && (
+            <span className="text-subtle">
+              {fill(labels.revisionLine, { revision: row.revision })}
+            </span>
+          )}
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+export function DestinationsSheet({
+  destinations,
+}: {
+  readonly destinations: Destinations;
+}): ReactElement | null {
+  const open = useStore(destinations.state, (s) => s.open);
+  if (!open) return null;
+  return (
+    <ModalOverlay isOpen onOpenChange={(next) => !next && destinations.close()}>
+      <Modal className="w-full h-full bg-canvas">
+        <Dialog
+          aria-label="Network destinations"
+          className="flex flex-col h-full w-full overflow-y-auto"
+        >
+          <DestinationsManager destinations={destinations} onClose={destinations.close} />
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

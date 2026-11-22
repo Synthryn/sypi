@@ -10,6 +10,7 @@ describe("profiles page", () => {
     m.store.setOwn("work", TITLE, "Work desk");
     await m.actions.run("profile.pick");
     await m.settle();
+    await m.keys("v");
     await m.keys("{ArrowDown}");
     await m.keys("n");
     await m.keys("child");
@@ -39,6 +40,7 @@ describe("profiles page", () => {
 
     await m.actions.run("profile.pick");
     await m.settle();
+    await m.keys("v");
     await m.keys("{ArrowDown}");
     expect(m.frame()).toContain("conflict: parent is now New desk, frozen at Work desk");
     // "take parent's" drops the frozen copy: the setting follows again and the conflict is gone.

@@ -1,0 +1,44 @@
+import { createElement } from "react";
+import type { GrantsSource } from "../../runtime/grants.ts";
+import type { Feature } from "../feature.ts";
+import { createGrants } from "./model.ts";
+import { GrantsManager, GrantsSheet } from "./view.tsx";
+
+export const GRANTS_OPEN = "grants.open";
+
+/**
+ * Effective grants: every permission a profile holds, what it allows and where, and a revoke that
+ * names the list the person saw. In the Grants tab of Settings (slot `settings.section.grants`)
+ * and in the palette behind `grants.open`, whose argument names the profile to list (the one the
+ * runtime serves when none is given).
+ */
+export function grantsFeature(deps: { readonly source: GrantsSource }): Feature {
+  return {
+    id: "grants",
+    install({ slots, actions, config }) {
+      const grants = createGrants(deps.source, () => config.get().grants);
+      const section = slots.register({
+        slot: "settings.section.grants",
+        owner: "grants",
+        op: { kind: "add" },
+        render: (() => createElement(GrantsManager, { grants })) as never,
+      });
+      const sheet = slots.register({
+        slot: "palette",
+        owner: "grants",
+        op: { kind: "add" },
+        render: (() => createElement(GrantsSheet, { grants })) as never,
+      });
+      const undo = actions.provide({
+        id: GRANTS_OPEN,
+        title: "Permissions",
+        run: (profileId) => grants.open(profileId === "" ? undefined : profileId),
+      });
+      return () => {
+        undo();
+        grants.close();
+        for (const result of [section, sheet]) if (result.ok) result.registration.dispose();
+      };
+    },
+  };
+}

@@ -197,6 +197,12 @@ export function withWorkspaceSwitch(options: {
     }),
     skills: (files) => follow(() => current.skills(files)),
     models: follow(() => current.models),
+    admin: {
+      editor: follow(() => current.admin.editor),
+      grants: follow(() => current.admin.grants),
+      destinations: follow(() => current.admin.destinations),
+      transfer: follow(() => current.admin.transfer),
+    },
     setPolicy: (policy) => current.setPolicy(policy),
     detach: (): Promise<ControlResult> => current.detach(),
     close: () => {

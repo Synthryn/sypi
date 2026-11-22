@@ -1,0 +1,137 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { inMemoryGrants, type GrantRecord, type InMemoryGrants } from "../../runtime/grants.ts";
+import { mountFeature } from "../testing.tsx";
+import { GRANTS_OPEN, grantsFeature } from "./index.tsx";
+
+let unmount: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await unmount?.();
+  unmount = undefined;
+});
+
+const base = {
+  schemaVersion: 1 as const,
+  profileId: "inactive-profile",
+  scope: { kind: "workspace" as const, workspaceId: "workspace" },
+  status: "active" as const,
+  revision: 7,
+  createdByConsentId: "consent",
+  createdAt: "2026-10-22",
+};
+const FILE: GrantRecord = {
+  ...base,
+  id: "grant-7",
+  family: "file",
+  selector: { family: "file", operations: ["read"], resource: { kind: "exact", path: "src/note" } },
+  source: "manual",
+};
+const COMMAND: GrantRecord = {
+  ...base,
+  id: "grant-8",
+  family: "command",
+  scope: { kind: "all-workspaces" },
+  selector: {
+    family: "command",
+    executable: "/usr/bin/git",
+    cwd: { kind: "exact", path: "." },
+    environmentDigest: "d",
+    mode: "program-in-folder",
+  },
+  source: "starter",
+};
+const GONE: GrantRecord = {
+  ...FILE,
+  id: "grant-9",
+  status: "revoked",
+  selector: { family: "file", operations: ["write"], resource: { kind: "glob", path: "docs/**" } },
+};
+
+async function mount(
+  source: InMemoryGrants,
+  settings: Record<string, Record<string, unknown>> = {},
+  profile?: string,
+) {
+  const m = await mountFeature(grantsFeature({ source }), ["palette"], { settings, columns: 110 });
+  unmount = () => m.view.unmount();
+  await m.actions.run(GRANTS_OPEN, profile);
+  await m.settle();
+  return { ...m, source };
+}
+type Mounted = Awaited<ReturnType<typeof mount>>;
+const press = async (m: Mounted, name: RegExp) => {
+  await m.view.user.press(m.view.getByRole("button", { name }));
+  await m.settle();
+};
+
+describe("effective grants", () => {
+  it("describes what each grant allows, where, and its source", async () => {
+    const m = await mount(inMemoryGrants({ profile: "main", grants: [FILE, COMMAND, GONE] }));
+    const frame = m.view.frame();
+    expect(frame).toContain("read files exact src/note");
+    expect(frame).toContain("this workspace");
+    expect(frame).toContain("approved by you");
+    expect(frame).toContain("run /usr/bin/git in .: any arguments (high risk)");
+    expect(frame).toContain("all workspaces");
+    expect(frame).toContain("starter set");
+    expect(frame).toContain("write files glob docs/**");
+    expect(frame).toContain("revoked");
+    expect(frame).toContain("Profile main");
+  });
+
+  it("revokes the list it displayed for a profile that is not the active one, and survives a lost reply", async () => {
+    const source = inMemoryGrants({ profile: "inactive-profile", active: "main", grants: [FILE] });
+    const m = await mount(source, {}, "inactive-profile");
+    expect(m.view.frame()).toContain("Profile inactive-profile");
+    source.failNext("persistence unavailable");
+    await press(m, /Revoke grant-7/u);
+    expect(m.view.frame()).toContain("Grant change unconfirmed: persistence unavailable");
+    // Nothing more is sent until the list is read again.
+    await press(m, /Revoke grant-7/u);
+    expect(source.revoked).toEqual([]);
+    await press(m, /Refresh grants/u);
+    expect(m.view.frame()).not.toContain("unconfirmed");
+    await press(m, /Revoke grant-7/u);
+    expect(source.revoked).toEqual(["grant-7"]);
+    expect(m.view.frame()).toContain("Revoked grant-7");
+    expect(m.view.frame()).toContain("revoked");
+    expect(m.view.frame()).not.toContain("Revoke grant-7");
+    expect(source.profile()).toBe("main");
+  });
+
+  it("a list that moved on since it was displayed is refused, not revoked blindly", async () => {
+    const source = inMemoryGrants({ profile: "main", grants: [FILE, COMMAND] });
+    const m = await mount(source);
+    const listing = await source.list("main");
+    if (!listing.ok) throw new Error("no list");
+    await source.revoke(listing.view, COMMAND);
+    await press(m, /Revoke grant-7/u);
+    expect(m.view.frame()).toContain("Grant change unconfirmed: the grants changed");
+    expect(source.revoked).toEqual(["grant-8"]);
+    await press(m, /Refresh grants/u);
+    await press(m, /Revoke grant-7/u);
+    expect(source.revoked).toEqual(["grant-8", "grant-7"]);
+  });
+
+  it("labels, revoked rows and the list length are settings", async () => {
+    const m = await mount(inMemoryGrants({ profile: "main", grants: [FILE, COMMAND, GONE] }), {
+      grants: {
+        revokeLabel: "Withdraw {id}",
+        showRevoked: false,
+        listLimit: 1,
+        moreLabel: "{count} not shown",
+        fileLine: "{operations} {path}",
+      },
+    });
+    const frame = m.view.frame();
+    expect(frame).toContain("Withdraw grant-7");
+    expect(frame).toContain("read src/note");
+    expect(frame).not.toContain("docs/**");
+    expect(frame).toContain("1 not shown");
+    expect(frame).not.toContain("/usr/bin/git");
+  });
+
+  it("says when nothing is granted", async () => {
+    const m = await mount(inMemoryGrants({ profile: "main" }));
+    expect(m.view.frame()).toContain("No permission is granted.");
+  });
+});

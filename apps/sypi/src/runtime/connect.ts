@@ -26,13 +26,12 @@ import { portableContributionMode } from "../../../../packages/protocol/src/plug
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import { openPluginSurface } from "./plugins.ts";
 import { unavailableMemory } from "./memory.ts";
-import { pluginPeers } from "./session-peers.ts";
+import { profilePeers } from "./session-peers.ts";
 import { peerExtensions, type ExtensionsOptions } from "./extensions-peer.ts";
 import { unavailableExtensions } from "./extensions.ts";
 import { peerSkills } from "./skill-settings.ts";
 import { sessionSwitching } from "./session-switch.ts";
 import { promptControl } from "./prompts.ts";
-import { peerModels } from "./models-peer.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue.ts";
 import { peerQuit } from "./quit.ts";
@@ -353,7 +352,7 @@ export async function connectRuntime(
       queue,
       exit: peerQuit(createExitPeer(connection)),
       memory: plugins?.memory ?? unavailableMemory(),
-      ...pluginPeers(peer, () => session.snapshot?.profile.id, plugins?.views),
+      ...profilePeers(peer, () => session.snapshot?.profile.id, plugins?.views),
       extensions:
         plugins === undefined || extensions === undefined
           ? unavailableExtensions()
@@ -368,7 +367,6 @@ export async function connectRuntime(
           { profile: () => session.snapshot?.profile.id, workspace: () => workspace },
           files,
         ),
-      models: peerModels(peer, () => session.snapshot?.profile.id),
       setPolicy: (policy) => call("client.runtime.policy.set", policy as unknown as ControlObject),
       get sessionId() {
         return session.snapshot?.projection.identity.sessionId;

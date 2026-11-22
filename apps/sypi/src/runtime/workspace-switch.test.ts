@@ -11,6 +11,10 @@ import { unavailableMcp } from "./mcp.ts";
 import { unavailableExtensions } from "./extensions.ts";
 import { unavailableSkills } from "./skill-settings.ts";
 import { unavailableModels } from "./models.ts";
+import { unavailableDestinations } from "./destinations.ts";
+import { unavailableGrants } from "./grants.ts";
+import { unavailableProfileEditor } from "./profile-editor.ts";
+import { unavailableTransfer } from "./profile-transfer.ts";
 
 const pause = (key: string) => ({ key }) as never;
 
@@ -45,6 +49,12 @@ function fakeSession(workspace: string, sessionId: string) {
     extensions: unavailableExtensions(),
     skills: () => unavailableSkills(),
     models: unavailableModels(),
+    admin: {
+      editor: unavailableProfileEditor(),
+      grants: unavailableGrants(),
+      destinations: unavailableDestinations(),
+      transfer: unavailableTransfer(),
+    },
     setPolicy: () => Promise.resolve({ ok: true }),
     detach: () => {
       log.detached = log.detachResult.ok;

@@ -29,6 +29,7 @@ import { isPromptSlot } from "./adapter.ts";
 import type { ModelsSource } from "./models.ts";
 import type { QueueSource } from "./queue.ts";
 import type { QuitSource } from "./quit.ts";
+import type { ProfileAdmin } from "./profile-admin.ts";
 
 /** What a file approval asks for, in the words the approval dock shows. */
 export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDetail {
@@ -110,6 +111,8 @@ export interface RuntimeSession {
   readonly skills: (files: SkillFiles) => SkillsSource;
   /** The model picker and sign-in sheet's view of the runtime's models and accounts. */
   readonly models: ModelsSource;
+  /** The runtime's profiles: catalog and drafts, grants, transfer and network destinations. */
+  readonly admin: ProfileAdmin;
   /** Tells the runtime the user's redaction and resume settings; applies at once. */
   setPolicy(policy: RuntimePolicy): Promise<ControlResult>;
   /** The session this attachment opened; `undefined` when the runtime reported none. */

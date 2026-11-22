@@ -12,6 +12,11 @@ import { paletteFeature } from "../palette/index.tsx";
 import { onboardingFeature } from "./index.tsx";
 import type { ModelsSource } from "../../runtime/models.ts";
 import { modelsFeature } from "../models/index.tsx";
+import { inMemoryDestinations } from "../../runtime/destinations.ts";
+import { inMemoryGrants, type StarterOffer } from "../../runtime/grants.ts";
+import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
+import { inMemoryProfileEditor } from "../../runtime/profile-editor-memory.ts";
+import { inMemoryTransfer } from "../../runtime/profile-transfer.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -19,6 +24,48 @@ afterEach(async () => {
 });
 
 const THEMES = ["synthryn", "paper", "midnight"];
+
+/** What the General starter asks for: reading and editing files and one command, with the runtime's risk text. */
+export const OFFER = (profileId: string, starter: StarterOffer["starter"]): StarterOffer => ({
+  id: `offer-${profileId}`,
+  profileId,
+  starter,
+  workspaceId: "workspace",
+  incarnation: "incarnation",
+  epoch: 1,
+  selectors: [
+    { family: "file", operations: ["read", "edit"], resource: { kind: "glob", path: "src/**" } },
+    {
+      family: "command",
+      executable: "/usr/bin/git",
+      cwd: { kind: "exact", path: "." },
+      environmentDigest: "d",
+      mode: "program-in-folder",
+    },
+  ],
+  risk: "can change files and run git with any arguments in this workspace",
+});
+
+/** A runtime with one profile, a grants source that offers starters, and in-memory transfer. */
+export function onboardingAdmin() {
+  const editor = inMemoryProfileEditor({
+    profiles: [{ id: "default", name: "Default" }],
+    active: "default",
+  });
+  const grants = inMemoryGrants({ profile: "default", offer: OFFER });
+  const transfer = inMemoryTransfer({}, (name) => editor.create(name));
+  const admin: ProfileAdmin & {
+    grants: typeof grants;
+    transfer: typeof transfer;
+    editor: typeof editor;
+  } = {
+    editor,
+    grants,
+    destinations: inMemoryDestinations(),
+    transfer,
+  };
+  return admin;
+}
 
 /** A fresh root with a home; a second mount over the same root is a restart. */
 export function freshRoot(globalToml?: string): string {
@@ -31,12 +78,16 @@ export function freshRoot(globalToml?: string): string {
 }
 
 /** `models`: also install the model picker and sign-in, which the provider and model steps run. */
-export async function mountOnboarding(root: string, models?: ModelsSource) {
+export async function mountOnboarding(
+  root: string,
+  models?: ModelsSource,
+  admin = onboardingAdmin(),
+) {
   const home = join(root, "home");
   const settings = new Settings({ registry: SETTINGS, home });
   const config = createStore(configFrom(settings, home));
   const mounted = await mountFeature(
-    onboardingFeature({ settings, themes: () => THEMES, auto: true }),
+    onboardingFeature({ settings, themes: () => THEMES, admin, auto: true }),
     ["transcript", "composer", "palette"],
     {
       config,
@@ -71,6 +122,7 @@ export async function mountOnboarding(root: string, models?: ModelsSource) {
   return {
     ...mounted,
     settings,
+    admin,
     themed,
     keys,
     frame: () => mounted.view.frame(),

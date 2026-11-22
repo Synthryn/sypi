@@ -128,7 +128,7 @@ export const profilesCreated = text(
 );
 export const profilesHints = text(
   "hints",
-  "\u2191\u2193 profile  Tab settings  f follow  z freeze  d detach  n new  Enter switch  Esc close",
+  "\u2191\u2193 profile  Tab settings  v runtime profiles  f follow  z freeze  d detach  n new  Enter switch  Esc close",
   "Key hints",
   "Hint line at the bottom of the Profiles page.",
 );

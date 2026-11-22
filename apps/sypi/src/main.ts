@@ -37,6 +37,8 @@ import { profilesFeature } from "./features/profiles/index.tsx";
 import { ProfileStore } from "./features/profiles/store.ts";
 import { createPaletteFeature } from "./features/palette/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
+import { grantsFeature } from "./features/grants/index.tsx";
+import { destinationsFeature } from "./features/destinations/index.tsx";
 import { onboardingFeature } from "./features/onboarding/index.tsx";
 import { memoryFeature } from "./features/memory/index.ts";
 import { extensionsFeature } from "./features/extensions/index.tsx";
@@ -282,10 +284,13 @@ async function main(): Promise<void> {
       queueFeature({ source: session.queue }).feature,
       quitFeature({ source: session.exit, exit: () => handle.exit() }).feature,
       settingsFeature({ settings, catalog }),
-      profilesFeature({ settings, home }),
+      profilesFeature({ settings, home, admin: session.admin }),
+      grantsFeature({ source: session.admin.grants }),
+      destinationsFeature({ source: session.admin.destinations }),
       onboardingFeature({
         settings,
         themes: () => catalog.themes.map((t) => t.id),
+        admin: session.admin,
         auto: fixture === undefined,
       }),
       memoryFeature({ source: session.memory }),

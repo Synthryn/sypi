@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { useStore } from "../../state/store.ts";
 import type { AppStore } from "../../state/app-state.ts";
+import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import type { Settings } from "../../config/settings.ts";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
@@ -24,6 +25,8 @@ export function onboardingFeature(deps: {
   readonly settings: Settings;
   /** Every theme id the app offers. */
   readonly themes: () => readonly string[];
+  /** The runtime's grants and profile transfer, for the starter, import and grants steps. */
+  readonly admin: ProfileAdmin;
   /** Open on install when `onboarding.done` is false; false for fixtures and scripted runs. */
   readonly auto: boolean;
 }): Feature {
@@ -36,6 +39,7 @@ export function onboardingFeature(deps: {
         actions,
         config: () => config.get(),
         themes: deps.themes,
+        admin: deps.admin,
       });
       let shown: (() => void) | undefined;
       const show = (slotsOf: SlotRegistry): (() => void) => {

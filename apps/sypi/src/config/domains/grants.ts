@@ -1,0 +1,151 @@
+import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { labelSettings } from "./label-table.ts";
+
+const labels = labelSettings("grants", "Grants", "Grants", {
+  title: ["Title", "Permissions", "Heading of the grants list."],
+  profileLine: [
+    "Profile text",
+    "Profile {profile}",
+    "Names the profile whose grants are listed; {profile} is its id.",
+  ],
+  emptyLabel: ["Empty text", "No permission is granted.", "Shown when the profile holds no grant."],
+  refreshLabel: ["Refresh button", "Refresh grants", "Reads the grants again."],
+  closeLabel: ["Close button", "Close", "Closes the panel."],
+  revokeLabel: ["Revoke button", "Revoke {id}", "Revokes one grant; {id} is the grant."],
+  activeLabel: ["Active text", "active", "Status of a grant in effect."],
+  revokedLabel: ["Revoked text", "revoked", "Status of a grant that was revoked."],
+  workspaceScope: ["Workspace scope text", "this workspace", "Scope of a grant for one workspace."],
+  allScope: ["All scope text", "all workspaces", "Scope of a grant for every workspace."],
+  fileLine: [
+    "File text",
+    "{operations} files {kind} {path}",
+    "How a file grant is written; {operations}, {kind} (exact or glob) and {path}.",
+  ],
+  commandLine: [
+    "Command text",
+    "run {executable} in {cwd}: {mode}",
+    "How a command grant is written; {executable}, {cwd} and {mode}.",
+  ],
+  modeExact: [
+    "Exact mode text",
+    "these exact arguments",
+    "Mode of a command grant for one argument list.",
+  ],
+  modePositions: [
+    "Positions mode text",
+    "arguments matching a pattern",
+    "Mode of a command grant for argument patterns.",
+  ],
+  modeProgram: [
+    "Program mode text",
+    "any arguments (high risk)",
+    "Mode of a command grant for any arguments.",
+  ],
+  pluginLine: [
+    "Plugin text",
+    "plugin {packageId}: {capability}",
+    "How a plugin grant is written; {packageId} and {capability}.",
+  ],
+  mcpLine: [
+    "MCP text",
+    "MCP {serverIdentity}: {tool}",
+    "How an MCP tool grant is written; {serverIdentity} and {tool}.",
+  ],
+  mcpContextLine: [
+    "MCP context text",
+    "MCP {serverIdentity}: {operation} {target}",
+    "How an MCP context grant is written.",
+  ],
+  sourceLine: [
+    "Source text",
+    "{source} \u00b7 revision {revision}",
+    "Where a grant came from and its revision.",
+  ],
+  sourceManual: [
+    "Manual source text",
+    "approved by you",
+    "Source of a grant made from an approval.",
+  ],
+  sourceStarter: [
+    "Starter source text",
+    "starter set",
+    "Source of a grant made by confirming a starter.",
+  ],
+  sourceLegacy: [
+    "Legacy source text",
+    "migrated",
+    "Source of a grant migrated from older settings.",
+  ],
+  unconfirmed: [
+    "Unconfirmed text",
+    "Grant change unconfirmed: {reason}. Refresh before retrying.",
+    "Shown when a revoke got no answer; {reason} is the error.",
+  ],
+  revokedNotice: ["Revoked notice", "Revoked {id}", "Shown after a revoke; {id} is the grant."],
+  legacyLine: [
+    "Legacy text",
+    "legacy authority: {executable} in {directory}",
+    "How an older configured command authority is written.",
+  ],
+  starterHeading: [
+    "Starter heading",
+    "Starter {starter}",
+    "Heading over a starter offer; {starter} is its name.",
+  ],
+  starterNone: [
+    "No starter text",
+    "No starter grants requested. Review permissions later in Profiles.",
+    "Shown when no starter is offered.",
+  ],
+  starterEffective: [
+    "No effective grants text",
+    "Effective local grants: none until you confirm.",
+    "Says nothing is granted before consent.",
+  ],
+  starterRisk: [
+    "Risk text",
+    "Risk: {risk}",
+    "Shows the runtime's risk text of a starter; {risk} is it.",
+  ],
+  starterConfirm: ["Confirm button", "Confirm starter grants", "Grants what the starter lists."],
+  starterConfirmed: [
+    "Confirmed notice",
+    "Starter grants confirmed. Review or revoke them in Profiles.",
+    "Shown after confirming a starter.",
+  ],
+  moreLabel: [
+    "More text",
+    "and {count} more",
+    "Shown after the listed grants; {count} is how many.",
+  ],
+});
+
+export const grantsListLimit = intSetting({
+  id: "grants.listLimit",
+  default: 50,
+  min: 1,
+  max: 1000,
+  description: 'Most grants listed before "and more".',
+  ui: { tab: "Grants", group: "Grants", label: "List length" },
+});
+export const grantsShowRevoked = boolSetting({
+  id: "grants.showRevoked",
+  default: true,
+  description: "List revoked grants too, with their status.",
+  ui: { tab: "Grants", group: "Grants", label: "Show revoked" },
+});
+
+export const GRANTS_SETTINGS = [...labels.list, grantsListLimit, grantsShowRevoked] as const;
+
+export type GrantsConfig = ReturnType<typeof labels.read> & {
+  readonly listLimit: number;
+  readonly showRevoked: boolean;
+};
+
+export function grantsConfig(get: <T>(definition: SettingDefinition<T>) => T): GrantsConfig {
+  return {
+    ...labels.read(get),
+    listLimit: get(grantsListLimit),
+    showRevoked: get(grantsShowRevoked),
+  };
+}

@@ -6,6 +6,7 @@ import { show } from "../settings/model.ts";
 import { fill } from "../session-commands/model.ts";
 import type { ProfilesPage } from "./page.ts";
 import type { ProfileStore } from "./store.ts";
+import { Tabs } from "./tabs.tsx";
 
 interface KeyEvent {
   readonly key: string;
@@ -18,9 +19,12 @@ interface KeyEvent {
 export function ProfilesView({
   page,
   store,
+  onRuntime,
 }: {
   readonly page: ProfilesPage;
   readonly store: ProfileStore;
+  /** Go back to the runtime's profiles. */
+  readonly onRuntime: () => void;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.profiles;
@@ -63,6 +67,9 @@ export function ProfilesView({
       page.link(
         { f: "follow", z: "freeze", d: "detach" }[event.key] as "follow" | "freeze" | "detach",
       );
+    } else if (event.key === "v") {
+      consume();
+      onRuntime();
     } else if (event.key === "k") {
       consume();
       page.link("freeze");
@@ -76,12 +83,16 @@ export function ProfilesView({
   return (
     <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
       <div className="flex flex-row gap-2 px-2 bg-surface">
+        <Tabs current="client" onSelect={(tab) => tab === "runtime" && onRuntime()} />
+      </div>
+      <div className="flex flex-row gap-2 px-2 bg-surface">
         <span className={`${theme.typography.title} ${theme.typography.strong}`}>{text.title}</span>
         <span className="text-accent">{theme.icons.prompt}</span>
         <div className="flex-1" style={{ height: "1rem" }}>
           <TextArea
             key={creating ? "name" : "keys"}
             ref={field}
+            autoFocus
             className="h-full w-full text-ink"
             placeholder={creating ? text.namePlaceholder : text.hints}
             value={state.creating ?? ""}

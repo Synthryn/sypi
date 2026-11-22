@@ -6,13 +6,19 @@ describe("onboarding", () => {
   it("opens on a fresh home, walks every step, and finishing is remembered across a restart", async () => {
     const root = freshRoot();
     const m = await mountOnboarding(root);
-    expect(m.frame()).toContain("Step 1 of 6");
+    expect(m.frame()).toContain("Step 1 of 9");
     expect(m.frame()).toContain("Welcome");
     expect(m.frame()).not.toContain("TRANSCRIPT");
+    await m.keys("{ArrowRight}");
+    expect(m.frame()).toContain("Choose a starter");
+    await m.keys("{ArrowRight}");
+    expect(m.frame()).toContain("Bring your settings");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Sign in to a provider");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Pick a model");
+    await m.keys("{ArrowRight}");
+    expect(m.frame()).toContain("Permissions");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("Choose a theme");
     await m.keys("{ArrowDown}");
@@ -38,7 +44,7 @@ describe("onboarding", () => {
   it("skips a step without keeping its choice, and Escape skips everything", async () => {
     const root = freshRoot();
     const m = await mountOnboarding(root);
-    await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
+    await m.keys("{ArrowRight}".repeat(6));
     await m.keys("{ArrowDown}{ArrowDown}");
     expect(m.app.get().themeId).toBe("midnight");
     await m.keys("s");
@@ -82,7 +88,7 @@ describe("onboarding", () => {
 
   it("the provider step opens the sign-in and the model step opens the picker", async () => {
     const m = await mountOnboarding(freshRoot(), seededSource());
-    await m.keys("{ArrowRight}");
+    await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
     expect(m.frame()).toContain("Sign in to a provider");
     await m.keys("a");
     expect(m.frame()).toContain("Search providers");
@@ -101,7 +107,7 @@ describe("onboarding", () => {
       models: () => Promise.resolve({ ok: false as const, reason: "the runtime is not reachable" }),
     };
     const m = await mountOnboarding(freshRoot(), source);
-    await m.keys("{ArrowRight}{ArrowRight}");
+    await m.keys("{ArrowRight}".repeat(4));
     await m.keys("a");
     expect(m.frame()).toContain("the runtime is not reachable");
   });
@@ -113,7 +119,7 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Run onboarding");
     await m.keys("Run onb");
     await m.keys("{Enter}");
-    expect(m.frame()).toContain("Step 1 of 6");
+    expect(m.frame()).toContain("Step 1 of 9");
     await m.keys("{Escape}");
     expect(m.frame()).toContain("TRANSCRIPT");
   });

@@ -57,6 +57,9 @@ import { EDITS_SETTINGS } from "./domains/edits.ts";
 import { HAR_SETTINGS } from "./domains/har.ts";
 import { ONBOARDING_SETTINGS, onboardingDone } from "./domains/onboarding.ts";
 import { PROFILES_SETTINGS, profilesActive } from "./domains/profiles.ts";
+import { PROFILE_EDITOR_SETTINGS } from "./domains/profile-editor.ts";
+import { GRANTS_SETTINGS } from "./domains/grants.ts";
+import { DESTINATIONS_SETTINGS } from "./domains/destinations.ts";
 import {
   compactHeaderColumns,
   composition,
@@ -220,6 +223,9 @@ export const SETTINGS = createRegistry([
   ...EDITORS_SETTINGS,
   ...SUBAGENTS_SETTINGS,
   ...PROFILES_SETTINGS,
+  ...PROFILE_EDITOR_SETTINGS,
+  ...GRANTS_SETTINGS,
+  ...DESTINATIONS_SETTINGS,
   ...IMAGES_SETTINGS,
   ...EDITS_SETTINGS,
   ...HAR_SETTINGS,
