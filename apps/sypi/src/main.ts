@@ -38,6 +38,7 @@ import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
 import { sessionCommandsFeature } from "./features/session-commands/index.ts";
 import { goalFeature } from "./features/goal/index.tsx";
+import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
 import { subagentsFeature } from "./features/subagents/index.ts";
 import { libraryFeature } from "./features/library/index.tsx";
 import { usageFeature } from "./features/usage/index.tsx";
@@ -260,6 +261,7 @@ async function main(): Promise<void> {
       subscription.feature,
       sessionCommands,
       goalFeature({ control }),
+      pluginNoticesFeature({ control }),
       subagents.feature,
       settingsFeature({ settings, catalog }),
       profilesFeature({ settings, home }),

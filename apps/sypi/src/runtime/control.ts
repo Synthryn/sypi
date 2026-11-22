@@ -1,5 +1,12 @@
+import type { PluginFailure } from "./plugin-outcomes.ts";
+
 /** What the client can ask of the runtime, as the actions and the run-control feature see it. */
 export type ControlResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
+/** The session the runtime serves after a switch, or why it did not switch. */
+export type SessionSwitch =
+  | { readonly ok: true; readonly sessionId: string }
+  | { readonly ok: false; readonly reason: string };
 
 /** `once` allows this one request, `always` grants it from now on, `deny` refuses it. */
 export type ApprovalChoice = "once" | "always" | "deny";
@@ -60,6 +67,10 @@ export interface RuntimeControl {
   goal?: GoalControl;
   /** The runtime's session catalogue; absent when the runtime keeps none. */
   library?: LibraryControl | undefined;
+  /** Start a fresh session named `name` under the active session's profile and serve it from now on. */
+  newSession?: (name: string) => Promise<SessionSwitch>;
+  /** Called when a plugin command the runtime admitted failed or was refused; returns the unsubscribe. */
+  onPluginFailure?: (listener: (failure: PluginFailure) => void) => () => void;
   /** Token and cost totals of the active session's requests; `undefined` with no session open. */
   usage?: (() => Promise<SessionUsage | undefined>) | undefined;
 }
@@ -93,10 +104,11 @@ export interface LibraryControl {
   /** Change one session's metadata; refuses when someone changed it since `session` was read. */
   update(session: LibrarySession, change: LibraryChange): Promise<LibraryResult>;
   /**
-   * Make `session`'s stored messages available to the transcript so opening it shows them.
-   * Absent when the runtime cannot read stored sessions.
+   * Make `session` the one the composer continues: the runtime serves it from now on, so the next
+   * send lands in it. Refuses, saying why, while a run is active. Absent when the runtime cannot
+   * switch sessions.
    */
-  load?(session: LibrarySession): Promise<ControlResult>;
+  resume?: (session: Pick<LibrarySession, "id" | "title">) => Promise<SessionSwitch>;
 }
 
 /** The runtime's compaction states, as the readback names them. */
@@ -195,7 +207,7 @@ export type DirectoryResult =
     }
   | { readonly ok: false; readonly reason: string };
 
-export const failure = (error: unknown): ControlResult => ({
+export const failure = (error: unknown): { readonly ok: false; readonly reason: string } => ({
   ok: false,
   reason: error instanceof Error ? error.message : String(error),
 });

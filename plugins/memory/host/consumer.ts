@@ -89,6 +89,8 @@ const commands = ["list", "delete", "update"].map((name, position) => ({
   handler: { id: `memory-${name}`, inputContract: "json-v1", outputContract: "json-v1" },
   placement: { surface: "command-palette" as const, position },
 }));
+/** Records per panel page: the view allows 32 children and the count line takes one. */
+const LIST_PAGE = 31;
 export const declarations: readonly ContributionDescriptor[] = [
   ...tools,
   ...commands,
@@ -191,13 +193,21 @@ export class MemoryConsumer {
       source?: string;
       query?: string;
       limit?: number;
-      arguments?: { text?: string };
+      arguments?: { text?: string; after?: string } | null;
     };
     let action: MemoryAction;
     let kept: MemoryRecord["writtenBy"] | undefined;
-    if (handlerId === "memory-list")
-      action = { kind: "export", expectedRevision: null, afterId: null, limit: 32 };
-    else if (handlerId === "memory.write")
+    if (handlerId === "memory-list") {
+      const after = args?.arguments?.after ?? null;
+      if (after !== null && !snapshot.records.some((record) => record.id === after))
+        return { result: JSON.stringify({ kind: "refused", reason: "No such memory page" }) };
+      action = {
+        kind: "export",
+        expectedRevision: after === null ? null : snapshot.revision,
+        afterId: after,
+        limit: LIST_PAGE,
+      };
+    } else if (handlerId === "memory.write")
       action = {
         kind: "write",
         expectedRevision: snapshot.revision,
@@ -316,23 +326,20 @@ export class MemoryConsumer {
       }
     }
     if (handlerId === "memory-list") {
+      if (action.kind !== "export") throw new Error("Memory list lost its page");
       const key = JSON.stringify([scope.operationId, scope.runId]);
       const listing = selectMemoryObservation(
         snapshot,
-        {
-          requestId: occurrenceId,
-          action: {
-            kind: "export",
-            expectedRevision: null,
-            afterId: null,
-            limit: 32,
-          },
-        },
+        { requestId: occurrenceId, action },
         policy,
       );
       if (listing.status !== "ok" || listing.value.kind !== "exported")
         throw new Error("Memory listing exceeds host envelope");
-      const listed = [...listing.value.export.records];
+      const exported = listing.value.export;
+      const listed = [...exported.records];
+      // Records left for a later page: the store held more, or the envelope forced some out.
+      const hasMore = () =>
+        listed.length < exported.records.length || exported.nextAfterId !== null;
       const publication = (): PluginHostEffectSpec => ({
         kind: "presentation.publish",
         registrationId: this.view.registrationId,
@@ -373,7 +380,7 @@ export class MemoryConsumer {
                 {
                   kind: "text",
                   nodeId: "count",
-                  text: `Showing ${listed.length} of ${snapshot.records.length} memories${listed.length < snapshot.records.length ? " (truncated)" : ""}.`,
+                  text: `Showing ${listed.length} of ${snapshot.records.length} memories${hasMore() ? " (more)" : ""}.${hasMore() ? `\nNext: ${listed.at(-1)?.id}` : ""}`,
                 },
                 ...listed.map((record, index) => ({
                   kind: "group" as const,

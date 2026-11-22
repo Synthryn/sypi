@@ -29,7 +29,8 @@ import { peerMcp } from "./mcp-peer.ts";
 import { peerExtensions, type ExtensionsOptions } from "./extensions-peer.ts";
 import { unavailableExtensions } from "./extensions.ts";
 import { peerSkills } from "./skill-settings.ts";
-import { loadRecordedSession } from "./recorded.ts";
+import { sessionSwitching } from "./session-switch.ts";
+import { promptControl } from "./prompts.ts";
 import { peerModels } from "./models-peer.ts";
 import { agentsFromQueue, createSubagentSource } from "./subagents.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
@@ -207,64 +208,37 @@ export async function connectRuntime(
 
     const activeTarget = () => activeRunTarget(session.snapshot?.projection);
 
+    const switching = sessionSwitching({
+      peer,
+      client,
+      active: () => {
+        const now = session.snapshot;
+        return now === undefined
+          ? undefined
+          : {
+              identity: now.projection.identity,
+              profileId: now.profile.id,
+              busy:
+                activeTarget() !== undefined ||
+                now.transcript.some(
+                  (entry) => entry.tool === "shell" && entry.status === "running",
+                ),
+              hasTranscript: now.transcript.length > 0,
+            };
+      },
+      adopt: async (arrival) => {
+        const command = await peer.getCommandState().then(
+          (state) => state.pendingApproval,
+          () => undefined,
+        );
+        apply(arrival, command);
+        const identity = session.snapshot?.projection.identity;
+        if (identity !== undefined) await plugins?.follow(identity);
+      },
+    });
+
     const control: RuntimeControl = {
-      async send(text, attachments): Promise<ControlResult> {
-        // The peer holds the freshest token: opening the profile draft re-issues it.
-        const profileId = session.snapshot?.profile.id;
-        const selectionRevision =
-          profileId === undefined ? undefined : peer.getSelectionRevision?.(profileId);
-        if (selectionRevision === undefined) {
-          return { ok: false, reason: "no profile with a provider is selected" };
-        }
-        try {
-          const reply = parseRpcEnvelope(
-            await connection.sendFrame(
-              encodeRpcRequest("client.session.submit", `sypi-${randomUUID()}`, {
-                sequenceId: randomUUID(),
-                payload: {
-                  text,
-                  ...(attachments === undefined || attachments.length === 0
-                    ? {}
-                    : { attachments: attachments.map((reference) => ({ ...reference })) }),
-                },
-                selectionRevision,
-              }),
-            ),
-          );
-          if (reply.kind !== "response") return { ok: false, reason: "no reply from the runtime" };
-          if ("error" in reply) return { ok: false, reason: reply.error.message };
-          const status = record(reply.result)?.["status"];
-          return status === "admitted"
-            ? { ok: true }
-            : { ok: false, reason: `the runtime did not admit the message (${String(status)})` };
-        } catch (error) {
-          return failure(error);
-        }
-      },
-      async shell(command, addToContext): Promise<ControlResult> {
-        try {
-          const reply = parseRpcEnvelope(
-            await connection.sendFrame(
-              encodeRpcRequest("client.session.shell", `sypi-${randomUUID()}`, {
-                command,
-                addToContext,
-              }),
-            ),
-          );
-          if (reply.kind !== "response") return { ok: false, reason: "no reply from the runtime" };
-          if ("error" in reply) return { ok: false, reason: reply.error.message };
-          const result = record(reply.result);
-          const reason = result?.["reason"];
-          return result?.["status"] === "started"
-            ? { ok: true }
-            : {
-                ok: false,
-                reason: typeof reason === "string" ? reason : "the runtime refused the command",
-              };
-        } catch (error) {
-          return failure(error);
-        }
-      },
+      ...promptControl({ connection, peer, profileId: () => session.snapshot?.profile.id }),
       async stop(): Promise<ControlResult> {
         try {
           // Escape cancels the user's own shell command first; the agent's run is the next target.
@@ -291,12 +265,9 @@ export async function connectRuntime(
         const state = profileId === undefined ? null : await peer.getContextState(profileId);
         return state === null ? undefined : contextViewOf(state);
       },
-      library: libraryControl(peer, (stored) => {
-        const identity = session.snapshot?.projection.identity;
-        return identity === undefined
-          ? Promise.resolve<ControlResult>({ ok: false, reason: "no session is open" })
-          : loadRecordedSession(peer, client, identity, stored);
-      }),
+      library: libraryControl(peer, switching.resume),
+      newSession: switching.newSession,
+      ...(plugins === undefined ? {} : { onPluginFailure: plugins.onFailure }),
       ...(plugins?.goal === undefined ? {} : { goal: plugins.goal }),
       usage: usageControl(peer, () => session.snapshot?.profile.id),
       onContextChanged(listener) {
@@ -370,7 +341,9 @@ export async function connectRuntime(
         ),
       models: peerModels(peer, () => session.snapshot?.profile.id),
       setPolicy: (policy) => call("client.runtime.policy.set", policy as unknown as ControlObject),
-      sessionId: session.snapshot?.projection.identity.sessionId,
+      get sessionId() {
+        return session.snapshot?.projection.identity.sessionId;
+      },
       async detach(): Promise<ControlResult> {
         try {
           const retired = await createExitPeer(connection).retire();

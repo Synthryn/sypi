@@ -8,6 +8,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, useStore, type Store } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Feature } from "../feature.ts";
+import { SESSION_RESUME } from "../library/index.tsx";
 
 export const PALETTE_OPEN = "palette.open";
 const SETTINGS_OPEN = "settings.open";
@@ -61,8 +62,11 @@ export function choose(
   actions: ActionRegistry,
   client: ClientStore,
 ): void {
-  if (source.id === "sessions") client.switchSession(item.id);
-  else if (source.id === "settings") void actions.run(SETTINGS_OPEN, item.id);
+  if (source.id === "sessions") {
+    // Without a runtime that can switch, an entry still shows the session's stored transcript.
+    if (actions.get(SESSION_RESUME) === undefined) client.switchSession(item.id);
+    else void actions.run(SESSION_RESUME, item.id);
+  } else if (source.id === "settings") void actions.run(SETTINGS_OPEN, item.id);
   else void actions.run(item.id);
 }
 

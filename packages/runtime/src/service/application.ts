@@ -6203,9 +6203,34 @@ export async function startPrivateRuntimeApplication(
               }
             },
           );
+          const outcome = (fields: Record<string, unknown>): void => {
+            try {
+              notify(sendFrame, "runtime.command.outcome", {
+                operationId: dispatched.operationId,
+                invocationId: dispatched.invocationId,
+                ...fields,
+              });
+            } catch {
+              // The caller left or the answer cannot be encoded: the command's effects stand.
+            }
+          };
           const completion = dispatched.completed.then(
-            () => undefined,
-            () => undefined,
+            (result) => {
+              const output =
+                result.output === undefined ? undefined : JSON.stringify(result.output);
+              outcome({
+                status: result.status,
+                ...(result.reason === undefined ? {} : { reason: result.reason.slice(0, 512) }),
+                // The package's own answer, when small enough to be worth carrying.
+                ...(output === undefined || output.length > 4096 ? {} : { output }),
+              });
+              return undefined;
+            },
+            (error: unknown) =>
+              outcome({
+                status: "failed",
+                reason: (error instanceof Error ? error.message : String(error)).slice(0, 512),
+              }),
           );
           activeDispatches.add(completion);
           void completion.finally(() => {

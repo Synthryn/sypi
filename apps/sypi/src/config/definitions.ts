@@ -15,6 +15,7 @@ import { INTENT_SETTINGS } from "./domains/intent.ts";
 import { SESSION_SETTINGS } from "./domains/session.ts";
 import { SUBAGENTS_SETTINGS } from "./domains/subagents.ts";
 import { LIBRARY_SETTINGS } from "./domains/library.ts";
+import { SWITCHING_SETTINGS } from "./domains/switching.ts";
 import { PROMPTS_SETTINGS } from "./domains/prompts.ts";
 import { USAGE_SETTINGS } from "./domains/usage.ts";
 import { STATUSLINE_SETTINGS } from "./domains/statusline.ts";
@@ -193,6 +194,7 @@ export const SETTINGS = createRegistry([
   ...PROFILES_SETTINGS,
   ...ONBOARDING_SETTINGS,
   ...LIBRARY_SETTINGS,
+  ...SWITCHING_SETTINGS,
   ...PROMPTS_SETTINGS,
   ...USAGE_SETTINGS,
   ...Object.values(composer),

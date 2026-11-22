@@ -16,7 +16,7 @@ export async function loadRecordedSession(
   peer: RemoteProfilePeer,
   client: ClientStore,
   current: EventHistoryIdentity,
-  session: LibrarySession,
+  session: Pick<LibrarySession, "id" | "title">,
 ): Promise<ControlResult> {
   const known = client.get().entities.sessions[session.id];
   if (session.id === current.sessionId || (known !== undefined && known.messageIds.length > 0)) {

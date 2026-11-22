@@ -1,201 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type {
-  PublicClientNode,
-  PublicIdentity,
-  PublicParams,
-  PublicResult,
-  PublicView,
-} from "../../../../packages/protocol/src/public-session-contract.ts";
-import type { ContributionRecord } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
-import { openPluginSurface, parseGoalPanel, parseMemoryPanel, type PluginPort } from "./plugins.ts";
-
-/** The goal package's panel text, as its host publishes it (`GoalConsumer.panelText`). */
-const goalPanelText = (objective: string, phase: string, step: number): string =>
-  `Goal: ${objective}\nProgress: working\nWorkflow: ${phase}\nStep: ${String(step)}\nSteps run as host child work.`;
-
-type Replacement = PublicResult<"client.contributions.snapshot">;
-type Invocation = PublicParams<"client.command.invoke">;
-
-const IDENTITY: PublicIdentity = { runtimeId: "rt", historyId: "h", sessionId: "s" };
-
-const command = (pkg: string, name: string, revision = "r1"): ContributionRecord => ({
-  key: { origin: "local", packageId: pkg, contributionId: name, generation: "g" },
-  package: {
-    origin: "local",
-    id: pkg,
-    digest: "d",
-    version: { major: 0, minor: 1, patch: 0 },
-  },
-  registrationId: `${pkg}/${name}`,
-  revision,
-  state: "eligible",
-  descriptor: {
-    kind: "command",
-    contributionId: name,
-    name,
-    description: name,
-    placement: { surface: "command-palette", position: 0 },
-    handler: { id: name, inputContract: "json-v1", outputContract: "json-v1" },
-  },
-});
-
-const view = (pkg: string, viewId: string, root: PublicClientNode): PublicView => ({
-  target: { identity: IDENTITY, operationId: "op" },
-  execution: { profileId: "p", runId: "run", generation: "g", configRevision: "c1" },
-  scope: {
-    pluginId: pkg,
-    pluginGeneration: "g",
-    viewId,
-    viewRevision: `v${Math.random()}`,
-  },
-  requiredInteractions: ["text"],
-  fallback: { kind: "text", text: "fallback" },
-  root,
-});
-
-interface Memory {
-  id: string;
-  text: string;
-  source: string;
-  writtenAt: number;
-}
-
-const memoryRoot = (items: readonly Memory[]): PublicClientNode => ({
-  kind: "group",
-  nodeId: "memory",
-  label: "Memories",
-  children: [
-    { kind: "text", nodeId: "count", text: `Showing ${items.length} of ${items.length} memories.` },
-    ...items.map(
-      (item, index): PublicClientNode => ({
-        kind: "group",
-        nodeId: `record-${index}`,
-        label: item.id,
-        children: [
-          { kind: "text", nodeId: `record-${index}-text`, text: item.text },
-          {
-            kind: "text",
-            nodeId: `record-${index}-source`,
-            text: `Source (package-supplied): ${item.source}`,
-          },
-          {
-            kind: "text",
-            nodeId: `record-${index}-by`,
-            text: `Written by: ${JSON.stringify({ writtenAt: item.writtenAt, sessionId: "s" })}`,
-          },
-        ],
-      }),
-    ),
-  ],
-});
-
-/**
- * A runtime that holds the goal and memory packages' commands and answers them the way the
- * packages do: it admits the command, then publishes a panel. Commands naming a revision other
- * than the registry's current one are refused, as the runtime does.
- */
-function fakeRuntime(packages: { goal?: boolean; memory?: boolean }) {
-  const invoked: Invocation[] = [];
-  const delivered: PublicView[] = [];
-  let revision = "r1";
-  let push: ((replacement: Replacement) => void) | undefined;
-  let goal: { text: string; phase: string; step: number } | undefined;
-  let memories: Memory[] = [
-    { id: "tea", text: "likes green tea", source: "chat", writtenAt: 1000 },
-  ];
-  const records = (): ContributionRecord[] => [
-    ...(packages.goal === true ? [command("goal", "goal", revision)] : []),
-    ...(packages.memory === true
-      ? ["memory-list", "memory-delete", "memory-update"].map((name) =>
-          command("memory", name, revision),
-        )
-      : []),
-  ];
-  const replacement = (): Replacement => ({
-    snapshot: {
-      identity: IDENTITY,
-      cursor: { streamId: "st", sequence: String(delivered.length) },
-      registryRevision: revision,
-      configRevision: "c1",
-      records: records(),
-      deliveries: delivered.map((item, index) => ({
-        deliveryId: `d${index}`,
-        delivery: { kind: "panel", view: item },
-      })),
-    },
-    viewBindings: [],
-  });
-  const publish = (next: PublicView): void => {
-    delivered.push(next);
-    push?.(replacement());
-  };
-  const publishGoal = (): void => {
-    if (goal === undefined) return;
-    const text = goalPanelText(goal.text, goal.phase, goal.step);
-    publish(view("goal", "goal-progress", { kind: "text", nodeId: "progress", text }));
-  };
-  const run = (params: Invocation): void => {
-    const args = params.arguments as { text?: string; id?: string } | null;
-    switch (params.command.registrationId) {
-      case "goal/goal":
-        if (args?.text === "resume" && goal !== undefined) goal = { ...goal, phase: "running" };
-        else if (args?.text === "stop" && goal !== undefined) goal = { ...goal, phase: "stopped" };
-        else if (args?.text !== "status" && args?.text !== undefined) {
-          goal = { text: args.text, phase: "running", step: 0 };
-        }
-        publishGoal();
-        break;
-      case "memory/memory-delete":
-        memories = memories.filter((item) => item.id !== args?.text);
-        break;
-      case "memory/memory-update":
-        memories = memories.map((item) =>
-          item.id === args?.id ? { ...item, text: String(args.text) } : item,
-        );
-        break;
-      default:
-        publish(view("memory", "memory", memoryRoot(memories)));
-    }
-  };
-  const port: PluginPort = {
-    subscribeContributions: async (_params, listener) => {
-      push = listener;
-      listener(replacement());
-      return () => Promise.resolve();
-    },
-    invokePluginCommand: async (params) => {
-      const known = records().find(
-        (record) => record.registrationId === params.command.registrationId,
-      );
-      if (known === undefined || known.revision !== params.command.expectedRevision) {
-        throw new Error("revision-conflict");
-      }
-      invoked.push(params);
-      queueMicrotask(() => run(params));
-      return { status: "admitted", operationId: "op", invocationId: "inv" };
-    },
-  };
-  return {
-    port,
-    invoked,
-    /** The registry moves on without the client having seen it yet. */
-    moveRegistry: () => {
-      revision = "r2";
-    },
-    announce: () => push?.(replacement()),
-    setGoal: (text: string, phase: string, step: number) => {
-      goal = { text, phase, step };
-    },
-  };
-}
-
-const open = (runtime: ReturnType<typeof fakeRuntime>) =>
-  openPluginSurface(runtime.port, IDENTITY, () => "p", 30);
+import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-contract.ts";
+import { fakeRuntime, goalPanelText, open, type Memory } from "../testing/plugin-runtime.ts";
+import { parseGoalPanel, parseMemoryPanel } from "./plugins.ts";
 
 describe("goal through the goal package", () => {
-  it("is absent when the package is not installed", async () => {
+  it("has no state and refuses its commands while the package is not installed", async () => {
     const surface = await open(fakeRuntime({}));
-    expect(surface.goal).toBeUndefined();
+    expect(await surface.goal?.state()).toBeUndefined();
+    expect(await surface.goal?.start("x")).toEqual({
+      ok: false,
+      reason: expect.stringContaining("does not offer"),
+    });
   });
 
   it("follows the package's panel and resumes and stops through its command", async () => {
@@ -284,6 +99,21 @@ describe("memory through the memory package", () => {
     ]);
   });
 
+  it("lists 40 memories across panel pages, none dropped or repeated", async () => {
+    const runtime = fakeRuntime({ memory: true });
+    const many: Memory[] = Array.from({ length: 40 }, (_, index) => ({
+      id: `m${String(index).padStart(2, "0")}`,
+      text: `fact ${index}`,
+      source: "chat",
+      writtenAt: index,
+    }));
+    runtime.setMemories(many);
+    const { memory } = await open(runtime);
+    const listing = await memory.list();
+    expect(listing.ok && listing.items.map((item) => item.id)).toEqual(many.map((m) => m.id));
+    expect(runtime.invoked.map((call) => call.arguments)).toEqual([null, { after: "m30" }]);
+  });
+
   it("reports an update the package did not apply", async () => {
     const { memory } = await open(fakeRuntime({ memory: true }));
     expect(await memory.update("missing", "x")).toEqual({
@@ -322,5 +152,36 @@ describe("memory through the memory package", () => {
       ],
     };
     expect(parseMemoryPanel(root)).toEqual([{ id: "a: b", text: "t", source: "s" }]);
+  });
+});
+
+describe("command outcomes", () => {
+  it("reports an admitted command that failed, and one that finished before its reply was read", async () => {
+    const runtime = fakeRuntime({ goal: true });
+    const surface = await open(runtime);
+    const seen: string[] = [];
+    surface.onFailure((failure) => seen.push(`${failure.command}: ${failure.reason}`));
+    await surface.goal?.start("a");
+    runtime.finish(1, { status: "failed", reason: "transition refused" });
+    // The report outruns the admission reply: it waits for the command to be watched.
+    runtime.finish(2, { status: "cancelled" });
+    await surface.goal?.stop();
+    runtime.finish(3, {
+      status: "completed",
+      output: JSON.stringify({ result: '{"kind":"deleted"}' }),
+    });
+    await surface.goal?.stop();
+    runtime.finish(4, {
+      status: "completed",
+      output: JSON.stringify({
+        result: JSON.stringify({ kind: "refused", reason: "No such memory" }),
+      }),
+    });
+    await surface.goal?.stop();
+    expect(seen).toEqual([
+      "goal: transition refused",
+      "goal: the command cancelled",
+      "goal: No such memory",
+    ]);
   });
 });

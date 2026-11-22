@@ -10,11 +10,12 @@ import type {
 import type { ContributionFeed } from "./extensions-peer.ts";
 import { failure, type ControlResult, type GoalControl, type GoalView } from "./control.ts";
 import { unavailableMemory, type MemoryItem, type MemorySource } from "./memory.ts";
+import { createOutcomeTracker, type PluginFailure } from "./plugin-outcomes.ts";
 
 /** The part of the plugin client the surface needs; the real client and a test double both fit. */
 export type PluginPort = Pick<
   PluginContributionClient,
-  "subscribeContributions" | "invokePluginCommand"
+  "subscribeContributions" | "invokePluginCommand" | "onCommandOutcome"
 >;
 
 type Replacement = PublicResult<"client.contributions.snapshot">;
@@ -74,12 +75,29 @@ export function parseMemoryPanel(root: PublicClientNode): MemoryItem[] {
 }
 
 export interface PluginSurface {
-  /** Present only when the goal package offers its command. */
+  /**
+   * The goal package's command; present whenever the plugin connection is, because the package may
+   * be installed after connecting. Without the package it has no state and refuses its commands.
+   */
   readonly goal: GoalControl | undefined;
   readonly memory: MemorySource;
   /** The live records of what installed packages contribute. */
   readonly contributions: ContributionFeed;
+  /** Re-attach to the session the connection now serves, so goal and panels are its own. */
+  follow(identity: PublicIdentity): Promise<void>;
+  /** Called for every admitted command that then failed or was refused. Returns the unsubscribe. */
+  readonly onFailure: (listener: (failure: PluginFailure) => void) => () => void;
   close(): Promise<void>;
+}
+
+/** The most panel pages read for one memory list; a package that keeps naming a next page stops here. */
+const MAX_MEMORY_PAGES = 200;
+
+/** The cursor of the page after this one, from the list panel's count line; `undefined` on the last. */
+export function nextMemoryPage(root: PublicClientNode): string | undefined {
+  if (root.kind !== "group") return undefined;
+  const count = root.children.find((child) => child.nodeId === "count");
+  return /\nNext: (.+)$/u.exec(count === undefined ? "" : textOf(count))?.[1];
 }
 
 /**
@@ -93,16 +111,24 @@ export async function openPluginSurface(
   profileId: () => string | undefined,
   answerWaitMs: number = ANSWER_WAIT_MS,
 ): Promise<PluginSurface> {
-  const attachmentId = randomUUID();
+  let attachmentId = randomUUID();
   let current: Replacement | undefined;
+  let probed = false;
   const listeners = new Set<() => void>();
   const changed = (): void => {
     for (const listener of listeners) listener();
   };
+  const outcomes = createOutcomeTracker(port.onCommandOutcome?.bind(port));
   let unsubscribe: (() => Promise<void>) | undefined;
-  try {
+  /** Subscribe to the registry and panels of `to`; what was read of the previous session is dropped. */
+  const attach = async (to: PublicIdentity): Promise<void> => {
+    await unsubscribe?.().catch(() => undefined);
+    unsubscribe = undefined;
+    current = undefined;
+    probed = false;
+    attachmentId = randomUUID();
     unsubscribe = await port.subscribeContributions(
-      { attachmentId, identity, afterCursor: "0" },
+      { attachmentId, identity: to, afterCursor: "0" },
       (replacement) => {
         current = replacement;
         changed();
@@ -112,11 +138,17 @@ export async function openPluginSurface(
         changed();
       },
     );
+  };
+  try {
+    await attach(identity);
   } catch {
+    outcomes.close();
     return {
       goal: undefined,
       memory: unavailableMemory(),
       contributions: { records: () => [], subscribe: () => NOOP },
+      follow: () => Promise.resolve(),
+      onFailure: () => NOOP,
       close: () => Promise.resolve(),
     };
   }
@@ -154,7 +186,7 @@ export async function openPluginSurface(
       return { ok: false, reason: `the ${pkg} package does not offer ${name}` };
     }
     try {
-      await port.invokePluginCommand({
+      const admitted = await port.invokePluginCommand({
         attachmentId,
         command: { registrationId: record.registrationId, expectedRevision: record.revision },
         profileId: profile,
@@ -162,6 +194,7 @@ export async function openPluginSurface(
         submissionId: randomUUID(),
         arguments: args,
       });
+      outcomes.watch(admitted.invocationId, { package: pkg, command: name });
       return { ok: true };
     } catch (error) {
       return failure(error);
@@ -187,16 +220,35 @@ export async function openPluginSurface(
     return true;
   };
 
-  const listMemory: MemorySource["list"] = async () => {
+  /** One panel page after `after` (the first when `undefined`): its records and the next cursor. */
+  const memoryPage = async (
+    after: string | undefined,
+  ): Promise<
+    | { readonly ok: true; readonly items: MemoryItem[]; readonly next: string | undefined }
+    | { readonly ok: false; readonly reason: string }
+  > => {
     const before = revisionOf("memory", "memory");
-    const asked = await invoke("memory", "memory-list", null);
+    const asked = await invoke("memory", "memory-list", after === undefined ? null : { after });
     if (!asked.ok) return asked;
     const view = (await answered(() => revisionOf("memory", "memory") !== before))
       ? latestView("memory", "memory")
       : undefined;
     return view === undefined
       ? { ok: false, reason: "the memory package did not answer" }
-      : { ok: true, items: parseMemoryPanel(view.root) };
+      : { ok: true, items: parseMemoryPanel(view.root), next: nextMemoryPage(view.root) };
+  };
+  const listMemory: MemorySource["list"] = async () => {
+    const items: MemoryItem[] = [];
+    let after: string | undefined;
+    for (let pages = 0; pages < MAX_MEMORY_PAGES; pages++) {
+      const page = await memoryPage(after);
+      if (!page.ok) return page;
+      items.push(...page.items);
+      if (page.next === undefined) return { ok: true, items };
+      if (page.next === after) break;
+      after = page.next;
+    }
+    return { ok: false, reason: "the memory package kept naming another page" };
   };
   /** Runs a change, then reads the list back: the package acknowledges commands, it does not report them. */
   const changeMemory = async (
@@ -230,29 +282,26 @@ export async function openPluginSurface(
     const root = latestView("goal", "goal-progress")?.root;
     return root === undefined ? undefined : parseGoalPanel(textOf(root));
   };
-  let probed = false;
-  const goal: GoalControl | undefined =
-    commandOf("goal", "goal") === undefined
-      ? undefined
-      : {
-          async state() {
-            if (goalView() === undefined && !probed) {
-              // A goal saved earlier shows only once the package publishes it again.
-              probed = true;
-              if ((await invoke("goal", "goal", { text: "status" })).ok) {
-                await answered(() => goalView() !== undefined);
-              }
-            }
-            return goalView();
-          },
-          onChanged(listener) {
-            listeners.add(listener);
-            return () => void listeners.delete(listener);
-          },
-          start: (objective) => invoke("goal", "goal", { text: objective }),
-          resume: () => invoke("goal", "goal", { text: "resume" }),
-          stop: () => invoke("goal", "goal", { text: "stop" }),
-        };
+  const goal: GoalControl = {
+    async state() {
+      if (commandOf("goal", "goal") === undefined) return undefined;
+      if (goalView() === undefined && !probed) {
+        // A goal saved earlier shows only once the package publishes it again.
+        probed = true;
+        if ((await invoke("goal", "goal", { text: "status" })).ok) {
+          await answered(() => goalView() !== undefined);
+        }
+      }
+      return goalView();
+    },
+    onChanged(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    start: (objective) => invoke("goal", "goal", { text: objective }),
+    resume: () => invoke("goal", "goal", { text: "resume" }),
+    stop: () => invoke("goal", "goal", { text: "stop" }),
+  };
 
   return {
     goal,
@@ -264,8 +313,18 @@ export async function openPluginSurface(
         return () => void listeners.delete(listener);
       },
     },
+    async follow(to) {
+      try {
+        await attach(to);
+      } catch {
+        current = undefined;
+      }
+      changed();
+    },
+    onFailure: outcomes.onFailure,
     async close() {
       listeners.clear();
+      outcomes.close();
       await unsubscribe?.().catch(() => undefined);
     },
   };

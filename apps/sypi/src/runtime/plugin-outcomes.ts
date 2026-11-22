@@ -1,0 +1,80 @@
+import type { CommandOutcome } from "../../../../packages/client/src/plugin-client.ts";
+
+/** A command the runtime admitted that then did not work. */
+export interface PluginFailure {
+  readonly package: string;
+  readonly command: string;
+  readonly reason: string;
+}
+
+/** Outcomes and watches kept at once; a runtime that never reports one cannot grow them. */
+const KEPT = 64;
+
+/**
+ * Why `outcome` counts as a failure, in the runtime's words or the package's own refusal;
+ * `undefined` when the command did its work.
+ */
+export function failureReason(outcome: CommandOutcome): string | undefined {
+  if (outcome.status !== "completed") return outcome.reason ?? `the command ${outcome.status}`;
+  if (outcome.output === undefined) return undefined;
+  try {
+    const answer: unknown = JSON.parse(outcome.output);
+    const result = (answer as { result?: unknown } | null)?.result;
+    const refusal: unknown = typeof result === "string" ? JSON.parse(result) : undefined;
+    const { kind, reason } = (refusal ?? {}) as { kind?: unknown; reason?: unknown };
+    return kind === "refused" && typeof reason === "string" ? reason : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const oldest = <K>(map: Map<K, unknown>): K | undefined => map.keys().next().value;
+
+/**
+ * Matches the runtime's outcome reports to the commands this client invoked and tells listeners
+ * of the ones that failed. An outcome that arrives before its admission reply is processed waits
+ * for `watch`.
+ */
+export function createOutcomeTracker(
+  subscribe: ((listener: (outcome: CommandOutcome) => void) => () => void) | undefined,
+) {
+  const watching = new Map<string, Omit<PluginFailure, "reason">>();
+  const early = new Map<string, CommandOutcome>();
+  const listeners = new Set<(failure: PluginFailure) => void>();
+  const settle = (outcome: CommandOutcome, ran: Omit<PluginFailure, "reason">): void => {
+    const reason = failureReason(outcome);
+    if (reason !== undefined) for (const listener of listeners) listener({ ...ran, reason });
+  };
+  const stop = subscribe?.((outcome) => {
+    const ran = watching.get(outcome.invocationId);
+    if (ran !== undefined) {
+      watching.delete(outcome.invocationId);
+      settle(outcome, ran);
+      return;
+    }
+    early.set(outcome.invocationId, outcome);
+    if (early.size > KEPT) early.delete(oldest(early) ?? "");
+  });
+  return {
+    watch: (invocationId: string, ran: Omit<PluginFailure, "reason">): void => {
+      const seen = early.get(invocationId);
+      if (seen !== undefined) {
+        early.delete(invocationId);
+        settle(seen, ran);
+        return;
+      }
+      watching.set(invocationId, ran);
+      if (watching.size > KEPT) watching.delete(oldest(watching) ?? "");
+    },
+    onFailure: (listener: (failure: PluginFailure) => void): (() => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    close: (): void => {
+      stop?.();
+      listeners.clear();
+      watching.clear();
+      early.clear();
+    },
+  };
+}

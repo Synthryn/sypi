@@ -6,7 +6,7 @@ import {
 import type { ContextReadback } from "../../../../packages/runtime/src/context/compaction.ts";
 import type {
   ContextView,
-  ControlResult,
+  LibraryControl,
   LibrarySession,
   Measured,
   RuntimeControl,
@@ -48,13 +48,13 @@ const sessionOf = (row: SessionCatalogRow): LibrarySession => ({
 /** The session catalogue over the peer; `undefined` when the peer has none. */
 export function libraryControl(
   peer: RemoteProfilePeer,
-  load?: (session: LibrarySession) => Promise<ControlResult>,
+  resume?: LibraryControl["resume"],
 ): RuntimeControl["library"] {
   const pageSessionCatalog = peer.pageSessionCatalog?.bind(peer);
   const updateSessionMetadata = peer.updateSessionMetadata?.bind(peer);
   if (pageSessionCatalog === undefined || updateSessionMetadata === undefined) return undefined;
   return {
-    ...(load === undefined ? {} : { load }),
+    ...(resume === undefined ? {} : { resume }),
     async list() {
       const query = { ...DEFAULT_SESSION_CATALOG_QUERY, view: "all" as const };
       const sessions: LibrarySession[] = [];

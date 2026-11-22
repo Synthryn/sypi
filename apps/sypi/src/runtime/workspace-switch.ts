@@ -1,5 +1,6 @@
 import { type ControlResult, type DirectoryResult, type RuntimeControl } from "./control.ts";
 import type { RuntimeSession } from "./connect.ts";
+import type { PluginFailure } from "./plugin-outcomes.ts";
 
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -26,11 +27,18 @@ export function withWorkspaceSwitch(options: {
   const fire = (): void => {
     for (const listener of listeners) listener();
   };
+  const failureListeners = new Set<(failure: PluginFailure) => void>();
+  const fireFailure = (failure: PluginFailure): void => {
+    for (const listener of failureListeners) listener(failure);
+  };
   let unsubscribe = current.control.onContextChanged?.(fire);
+  let unsubscribeFailures = current.control.onPluginFailure?.(fireFailure);
   const attach = (next: RuntimeSession): void => {
     unsubscribe?.();
+    unsubscribeFailures?.();
     current = next;
     unsubscribe = next.control.onContextChanged?.(fire);
+    unsubscribeFailures = next.control.onPluginFailure?.(fireFailure);
   };
 
   async function changeDirectory(directory: string): Promise<DirectoryResult> {
@@ -76,6 +84,12 @@ export function withWorkspaceSwitch(options: {
           return () => void listeners.delete(listener);
         };
       }
+      if (key === "onPluginFailure") {
+        return (listener: (failure: PluginFailure) => void) => {
+          failureListeners.add(listener);
+          return () => void failureListeners.delete(listener);
+        };
+      }
       const value: unknown = Reflect.get(current.control, key);
       return typeof value === "function" ? value.bind(current.control) : value;
     },
@@ -101,6 +115,7 @@ export function withWorkspaceSwitch(options: {
     detach: (): Promise<ControlResult> => current.detach(),
     close: () => {
       unsubscribe?.();
+      unsubscribeFailures?.();
       return current.close();
     },
   };

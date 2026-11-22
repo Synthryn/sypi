@@ -1,0 +1,100 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type {
+  LibraryControl,
+  LibrarySession,
+  RuntimeControl,
+  SessionSwitch,
+} from "../../runtime/control.ts";
+import { paletteSources, choose } from "../palette/index.tsx";
+import { mountFeature } from "../testing.tsx";
+import { FakeLibrary, fixture } from "./harness.tsx";
+import { LIBRARY_OPEN, SESSION_NEW, libraryFeature } from "./index.tsx";
+
+const unmounts: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const undo of unmounts.splice(0)) await undo();
+});
+
+/** A runtime that serves one session at a time and refuses to leave a busy one. */
+class FakeServing {
+  served = "s-live";
+  busy = false;
+  readonly created: string[] = [];
+  resume = (session: Pick<LibrarySession, "id">): Promise<SessionSwitch> => {
+    if (this.busy) return Promise.resolve({ ok: false, reason: "a run is active; stop it first" });
+    this.served = session.id;
+    return Promise.resolve({ ok: true, sessionId: session.id });
+  };
+  newSession = (name: string): Promise<SessionSwitch> => {
+    this.created.push(name);
+    this.served = `new-${this.created.length}`;
+    return Promise.resolve({ ok: true, sessionId: this.served });
+  };
+}
+
+async function mount(serving: FakeServing, settings: Record<string, Record<string, unknown>> = {}) {
+  const library = Object.assign(new FakeLibrary(fixture(3)), {
+    resume: serving.resume,
+  }) as LibraryControl;
+  const control = { library, newSession: serving.newSession } as unknown as RuntimeControl;
+  const m = await mountFeature(libraryFeature({ control }), ["transcript"], {
+    settings,
+    before: ({ slots }) => slots.declare("transcript", () => <span>TRANSCRIPT</span>),
+  });
+  unmounts.push(() => m.view.unmount());
+  return m;
+}
+
+describe("switching sessions", () => {
+  it("opening a session from the library makes the runtime serve it and the view follow", async () => {
+    const serving = new FakeServing();
+    const m = await mount(serving);
+    await m.actions.run(LIBRARY_OPEN);
+    await m.settle();
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(serving.served).toBe("s003");
+    expect(m.client.get().activeSessionId).toBe("s003");
+  });
+
+  it("stays in the library, saying why, while a run is active", async () => {
+    const serving = new FakeServing();
+    serving.busy = true;
+    const m = await mount(serving);
+    await m.actions.run(LIBRARY_OPEN);
+    await m.settle();
+    await m.view.user.keyboard("{Enter}");
+    await m.settle();
+    expect(serving.served).toBe("s-live");
+    expect(m.view.frame()).toContain("a run is active; stop it first");
+  });
+
+  it("/new starts a session under the configured name and shows it", async () => {
+    const serving = new FakeServing();
+    const m = await mount(serving, { switching: { newName: "Scratch" } });
+    expect(await m.actions.run(SESSION_NEW)).toEqual({ ok: true });
+    expect(serving.created).toEqual(["Scratch"]);
+    expect(m.client.get().activeSessionId).toBe("new-1");
+  });
+
+  it("a palette session entry resumes it, and a refusal lands in the transcript", async () => {
+    const serving = new FakeServing();
+    const m = await mount(serving, { switching: { resumeFailed: "STUCK {reason}" } });
+    m.emit({ type: "session.opened", sessionId: "s001", seq: 1, title: "One" });
+    m.client.switchSession("s001");
+    const source = paletteSources(m.config.get(), m.actions, m.client).find(
+      (candidate) => candidate.id === "sessions",
+    );
+    if (source === undefined) throw new Error("sessions source expected");
+    const item = { id: "s001", label: "One" };
+    choose(item, source, m.actions, m.client);
+    await m.settle();
+    expect(serving.served).toBe("s001");
+    serving.busy = true;
+    choose({ id: "s002", label: "Two" }, source, m.actions, m.client);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    m.client.flush();
+    const texts = Object.values(m.client.get().entities.blocks).map((block) => block.text);
+    expect(texts).toEqual(["STUCK a run is active; stop it first"]);
+  });
+});

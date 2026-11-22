@@ -61,6 +61,7 @@ import { intentConfig, type IntentConfig } from "./domains/intent.ts";
 import { sessionConfig, type SessionConfig } from "./domains/session.ts";
 import { subagentsConfig, type SubagentsConfig } from "./domains/subagents.ts";
 import { libraryConfig, type LibraryConfig } from "./domains/library.ts";
+import { switchingConfig, type SwitchingConfig } from "./domains/switching.ts";
 import { promptsConfig, type PromptsConfig } from "./domains/prompts.ts";
 import { usageConfig, type UsageConfig } from "./domains/usage.ts";
 import { statuslineConfig, type StatuslineConfig } from "./domains/statusline.ts";
@@ -175,6 +176,7 @@ export interface SypiConfig {
   readonly session: SessionConfig;
   readonly subagents: SubagentsConfig;
   readonly library: LibraryConfig;
+  readonly switching: SwitchingConfig;
   readonly prompts: PromptsConfig;
   readonly usage: UsageConfig;
   readonly composer: {
@@ -313,6 +315,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
     session: sessionConfig(get),
     subagents: subagentsConfig(get),
     library: libraryConfig(get),
+    switching: switchingConfig(get),
     prompts: promptsConfig(get, home),
     usage: usageConfig(get),
     composer: {

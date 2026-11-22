@@ -7,7 +7,7 @@ import type { Feature } from "../features/feature.ts";
 import { LIBRARY_OPEN, libraryFeature } from "../features/library/index.tsx";
 import { mountFeature } from "../features/testing.tsx";
 import { transcriptFeature } from "../features/transcript/index.ts";
-import type { ControlResult, LibrarySession, RuntimeControl } from "./control.ts";
+import type { LibrarySession, RuntimeControl, SessionSwitch } from "./control.ts";
 import { loadRecordedSession } from "./recorded.ts";
 
 const LIVE: EventHistoryIdentity = { runtimeId: "rt", historyId: "h", sessionId: "live" };
@@ -91,17 +91,17 @@ afterEach(async () => {
   for (const undo of unmounts.splice(0)) await undo();
 });
 
-const NOT_MOUNTED = (): Promise<ControlResult> =>
+const NOT_MOUNTED = (): Promise<SessionSwitch> =>
   Promise.resolve({ ok: false, reason: "not mounted" });
 
 async function openFromLibrary(stored: boolean) {
   const { peer, calls } = storedPeer(stored);
-  let load: (session: LibrarySession) => Promise<ControlResult> = NOT_MOUNTED;
+  let load: (session: LibrarySession) => Promise<SessionSwitch> = NOT_MOUNTED;
   const control = {
     library: {
       list: () => Promise.resolve([OLD]),
       update: () => Promise.reject(new Error("unused")),
-      load: (session: LibrarySession) => load(session),
+      resume: (session: LibrarySession) => load(session),
     },
   } as unknown as RuntimeControl;
   const library = libraryFeature({ control });
@@ -114,7 +114,10 @@ async function openFromLibrary(stored: boolean) {
   };
   const m = await mountFeature(both, ["transcript"]);
   unmounts.push(() => m.view.unmount());
-  load = (session) => loadRecordedSession(peer, m.client, LIVE, session);
+  load = async (session) => {
+    const result = await loadRecordedSession(peer, m.client, LIVE, session);
+    return result.ok ? { ok: true, sessionId: session.id } : result;
+  };
   await m.actions.run(LIBRARY_OPEN);
   await m.settle();
   await m.view.user.keyboard("{Enter}");

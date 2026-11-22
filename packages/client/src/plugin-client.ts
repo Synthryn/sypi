@@ -14,6 +14,34 @@ import {
 import type { PrivateLocalConnection } from "./local-connection.ts";
 import { pluginManagementMethods } from "./plugins.ts";
 
+/** How an admitted plugin command ended, as the runtime reports it after the admission reply. */
+export interface CommandOutcome {
+  readonly invocationId: string;
+  readonly status: "completed" | "cancelled" | "failed" | "unknown";
+  readonly reason?: string;
+  /** The package's own answer as JSON text, when the runtime carried it. */
+  readonly output?: string;
+}
+
+const OUTCOME_STATUSES: readonly string[] = ["completed", "cancelled", "failed", "unknown"];
+
+/** The outcome a `runtime.command.outcome` frame carries; `undefined` for any other or malformed frame. */
+export function parseCommandOutcome(frame: Uint8Array): CommandOutcome | undefined {
+  const envelope = parseRpcEnvelope(frame);
+  if (envelope.kind !== "notification" || envelope.method !== "runtime.command.outcome") return;
+  const { invocationId, status, reason, output } = (envelope.params ?? {}) as Record<
+    string,
+    unknown
+  >;
+  if (typeof invocationId !== "string" || !OUTCOME_STATUSES.includes(status as string)) return;
+  return {
+    invocationId,
+    status: status as CommandOutcome["status"],
+    ...(typeof reason === "string" ? { reason } : {}),
+    ...(typeof output === "string" ? { output } : {}),
+  };
+}
+
 export interface PluginContributionClient {
   invokePluginCommand(
     params: PublicParams<"client.command.invoke">,
@@ -26,6 +54,8 @@ export interface PluginContributionClient {
     listener: (replacement: PublicResult<"client.contributions.snapshot">) => void,
     onError: (error: unknown) => void,
   ): Promise<() => Promise<void>>;
+  /** Called when a command the runtime admitted has finished, with how it ended; returns the unsubscribe. */
+  onCommandOutcome?(listener: (outcome: CommandOutcome) => void): () => void;
 }
 
 /** Uses the already authenticated private connection; never imports executable plugin code. */
@@ -77,6 +107,17 @@ export function createPluginClient(
     },
     pluginViewAction(params: PublicParams<"client.view.action">) {
       return request("client.view.action", params);
+    },
+    onCommandOutcome(listener: (outcome: CommandOutcome) => void) {
+      return connection.onFrame((frame) => {
+        let outcome: CommandOutcome | undefined;
+        try {
+          outcome = parseCommandOutcome(frame);
+        } catch {
+          // A frame that is not a runtime notification is some other reader's.
+        }
+        if (outcome !== undefined) listener(outcome);
+      });
     },
     async subscribeContributions(
       params: PublicParams<"client.session.subscribe">,
