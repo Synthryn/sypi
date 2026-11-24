@@ -4,6 +4,9 @@
 
 ### Faster start
 
+- The client ships as one bundled entry plus lazy chunks (about 40 files instead of about 600) and
+  keeps V8's compile cache under `<SYPI_HOME>/cache/compile`, so a repeat launch skips recompiling
+  the client and SyTUI.
 - The client draws its screen and takes typing before the runtime has attached: the prompt typed
   and sent in that moment waits for the runtime and then goes to it, the status line shows the
   runtime as connecting until it is attached, and a failed attach ends the run with the reason as

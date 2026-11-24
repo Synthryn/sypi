@@ -1,9 +1,18 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { rolldown } from "rolldown";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "dist");
@@ -31,6 +40,30 @@ function rewriteWorkerUrl() {
   }
 }
 
+// The client ships as one entry plus lazy chunks (settings, library, fixtures... load on demand)
+// instead of ~600 files; dependencies stay external. It replaces tsc's output of apps/sypi, and
+// stays at the same path so `bin`, the launcher and the perf harness keep working.
+async function bundleClient() {
+  const out = join(DIST, "apps", "sypi", "src");
+  rmSync(join(DIST, "apps", "sypi"), { recursive: true });
+  const bundle = await rolldown({
+    input: join(ROOT, "apps", "sypi", "src", "main.ts"),
+    platform: "node",
+    external: [/^[^./]/u],
+    transform: { jsx: { runtime: "automatic" } }, // the import source comes from tsconfig
+    logLevel: "warn",
+  });
+  await bundle.write({
+    dir: out,
+    format: "esm",
+    sourcemap: true,
+    entryFileNames: "main.js",
+    chunkFileNames: "chunks/[name]-[hash].js",
+  });
+  await bundle.close();
+  chmodSync(join(out, "main.js"), 0o755);
+}
+
 function packPath() {
   const { name, version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
   return join(PACKAGE_DESTINATION, `${name}-${version}.tgz`);
@@ -50,6 +83,7 @@ try {
   run("tsc", ["-p", "tsconfig.build.json"]);
   run("tsc", ["-p", "tsconfig.sdk.json"]);
   rewriteWorkerUrl();
+  await bundleClient();
   mkdirSync(join(DIST, "catalog"), { recursive: true });
   writeFileSync(
     join(DIST, "catalog/packages.json"),
