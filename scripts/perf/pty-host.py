@@ -123,6 +123,14 @@ def answer(data):
 pending = b""
 stdin_open = True
 buffer = b""
+# A graceful stop, as a user's quit would be, so the client flushes its compile cache and the
+# next "warm" start measures what a user sees; SIGKILL only if it has not exited in 3 s.
+def stop(child):
+    os.kill(child, signal.SIGTERM)
+    return time.monotonic() + 3.0
+
+
+kill_at = None
 while True:
     watch = [fd] + ([sys.stdin.fileno()] if stdin_open else [])
     ready, _, _ = select.select(watch, [], [], 0.05)
@@ -139,7 +147,7 @@ while True:
         chunk = os.read(sys.stdin.fileno(), 1 << 16)
         if not chunk:
             stdin_open = False
-            os.kill(pid, signal.SIGKILL)
+            kill_at = stop(pid)
         buffer += chunk
         while b"\n" in buffer:
             line, buffer = buffer.split(b"\n", 1)
@@ -151,7 +159,10 @@ while True:
                 set_size(fd)
                 os.kill(pid, signal.SIGWINCH)
             elif command_.get("kill"):
-                os.kill(pid, signal.SIGKILL)
+                kill_at = stop(pid)
+    if kill_at is not None and time.monotonic() > kill_at:
+        os.kill(pid, signal.SIGKILL)
+        kill_at = None
     done, status = os.waitpid(pid, os.WNOHANG)
     if done:
         pid = 0
