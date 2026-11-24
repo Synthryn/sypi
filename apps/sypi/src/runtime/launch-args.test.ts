@@ -46,4 +46,31 @@ describe("launch arguments", () => {
       /^usage: /u,
     );
   });
+
+  it("hand the runtime the file and command ceilings the settings name, leaving out what is not installed", () => {
+    const access = {
+      files: ".",
+      fileWrites: "src",
+      commands: ["/bin/sh", "/no/such/program"],
+      commandApproval: "always-ask",
+    };
+    const args = runtimeArguments("/s", "/w", 250, false, access);
+    expect(args.slice(6)).toEqual([
+      "--allow-files",
+      ".",
+      "--allow-file-writes",
+      "src",
+      "--allow-command",
+      "/bin/sh",
+      "--command-approval",
+      "always-ask",
+    ]);
+    const none = runtimeArguments("/s", "/w", 250, false, {
+      ...access,
+      files: "",
+      fileWrites: "",
+      commands: [],
+    });
+    expect(none).toEqual(runtimeArguments("/s", "/w", 250));
+  });
 });

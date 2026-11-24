@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactElement } from "react";
-import { CommandPalette, Dialog, Input, Modal, ModalOverlay } from "sytui";
+import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import { CommandPalette, Dialog, Input, Modal, ModalOverlay, type DirectHandle } from "sytui";
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ProviderEntry } from "../../runtime/models.ts";
 import { useStore } from "../../state/store.ts";
@@ -46,15 +46,26 @@ function Field({
   value,
   onChange,
   autoFocus = false,
+  inSheet,
   remount,
+  onSubmit,
 }: {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  /**
+   * Takes focus as it appears, and again when focus leaves the sheet: the provider list that was
+   * open before hands focus back to the page behind it as it closes, after this field took it.
+   */
   readonly autoFocus?: boolean;
+  /** Kept true while a field of the sheet holds focus. */
+  readonly inSheet: RefObject<boolean>;
   /** A new value forces a new input: how a masked field keeps the caret at its end after each edit. */
   readonly remount?: number;
+  /** Enter in the field. */
+  readonly onSubmit: () => void;
 }): ReactElement {
+  const own = useRef<DirectHandle>(null);
   return (
     <div className="flex flex-col">
       <span className="text-subtle">{label}</span>
@@ -63,8 +74,21 @@ function Field({
         aria-label={label}
         className="w-full text-ink bg-raised"
         autoFocus={autoFocus}
+        ref={own}
+        onFocusChange={(focused) => {
+          inSheet.current = focused;
+          if (focused || !autoFocus) return;
+          setTimeout(() => {
+            if (!inSheet.current) own.current?.focus();
+          }, 0);
+        }}
         value={value}
         onChange={onChange}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          onSubmit();
+        }}
       />
     </div>
   );
@@ -80,6 +104,7 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
   const { gap, padCard } = theme.spacing[config.density];
   const { provider, challenge } = state;
   useEffect(() => login.settled(), [login, state.secretLength]);
+  const inSheet = useRef(false);
   if (state.stage === "closed") return null;
   if (state.stage === "providers") {
     return (
@@ -109,6 +134,9 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
     <button
       className={`px-2 ${theme.radius.control} ${accent ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
       onClick={onClick}
+      onFocus={() => {
+        inSheet.current = true;
+      }}
     >
       {label}
     </button>
@@ -136,29 +164,38 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
           {state.stage === "form" && provider !== undefined && (
             <div className={`flex flex-col ${gap} px-2`}>
               <Field
+                inSheet={inSheet}
                 label={text.accountLabel}
                 value={state.accountId}
                 onChange={(value) => login.setField("accountId", value)}
+                onSubmit={() => void login.submit()}
               />
               <Field
+                inSheet={inSheet}
+                autoFocus={!takesKey}
                 label={text.modelLabel}
                 value={state.model}
                 onChange={(value) => login.setField("model", value)}
+                onSubmit={() => void login.submit()}
               />
               {provider.requires.length > 0 && (
                 <Field
+                  inSheet={inSheet}
                   label={fill(text.optionsLabel, { requires: provider.requires.join(", ") })}
                   value={state.options}
                   onChange={(value) => login.setField("options", value)}
+                  onSubmit={() => void login.submit()}
                 />
               )}
               {takesKey && (
                 <Field
+                  inSheet={inSheet}
                   autoFocus
                   label={flow === "cloud" ? text.cloudLabel : text.keyLabel}
                   value={config.models.keyMask.repeat(state.secretLength)}
                   remount={state.secretLength}
                   onChange={(value) => login.editSecret(value)}
+                  onSubmit={() => void login.submit()}
                 />
               )}
               {provider.secretOptional && takesKey && (
@@ -204,10 +241,12 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
               ) : (
                 <>
                   <Field
+                    inSheet={inSheet}
                     autoFocus
                     label={text.pasteLabel}
                     value={state.code}
                     onChange={(value) => login.setField("code", value)}
+                    onSubmit={() => void login.finish()}
                   />
                   {button(text.finishButton, () => void login.finish(), true)}
                 </>

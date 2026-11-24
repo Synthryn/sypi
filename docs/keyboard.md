@@ -38,7 +38,7 @@ Approvals (while a request waits above the composer):
 
 | Key    | Answer                 |
 | ------ | ---------------------- |
-| Ctrl+Y | Allow once             |
+| Alt+O  | Allow once             |
 | Alt+Y  | Allow for this session |
 | Ctrl+G | Always allow           |
 | Ctrl+X | Deny                   |

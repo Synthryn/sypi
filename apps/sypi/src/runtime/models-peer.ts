@@ -1,3 +1,4 @@
+import type { ModelControls } from "../../../../packages/protocol/src/model-controls.ts";
 import type {
   ProviderAccountStatus,
   ProviderAuthRequest,
@@ -119,7 +120,39 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
       ? undefined
       : `${binding.credentialReference}/${binding.model}`;
   };
-  return {
+  const bind = async (
+    credentialId: string,
+    model: string,
+    controls: ModelControls | undefined,
+    asDefault: boolean,
+  ): Promise<ControlResult> => {
+    const id = profileId();
+    if (id === undefined) return { ok: false, reason: "no profile is open" };
+    try {
+      const known = (await peer.listProviderBindings()).find(
+        (binding) => binding.credentialReference === credentialId && binding.model === model,
+      );
+      const refs =
+        known ??
+        (
+          await auth({
+            action: "use-model",
+            credentialId,
+            model,
+          })
+        ).selected;
+      if (refs === undefined) return { ok: false, reason: "the runtime named no binding" };
+      await peer.selectProviderBinding(id, refs.credentialReference, refs.modelReference, controls);
+      if (!asDefault) return { ok: true };
+      const saved = await peer.saveDraft(id);
+      return saved.status === "saved"
+        ? { ok: true }
+        : { ok: false, reason: `the profile was not saved (${saved.status})` };
+    } catch (error) {
+      return refused(error);
+    }
+  };
+  const source: ModelsSource = {
     async current() {
       try {
         return (await currentBinding())?.model;
@@ -157,39 +190,8 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
         return refused(error);
       }
     },
-    async select(entry, controls, asDefault) {
-      const id = profileId();
-      if (id === undefined) return { ok: false, reason: "no profile is open" };
-      try {
-        const known = (await peer.listProviderBindings()).find(
-          (binding) =>
-            binding.credentialReference === entry.credentialId && binding.model === entry.model,
-        );
-        const refs =
-          known ??
-          (
-            await auth({
-              action: "use-model",
-              credentialId: entry.credentialId,
-              model: entry.model,
-            })
-          ).selected;
-        if (refs === undefined) return { ok: false, reason: "the runtime named no binding" };
-        await peer.selectProviderBinding(
-          id,
-          refs.credentialReference,
-          refs.modelReference,
-          controls,
-        );
-        if (!asDefault) return { ok: true };
-        const saved = await peer.saveDraft(id);
-        return saved.status === "saved"
-          ? { ok: true }
-          : { ok: false, reason: `the profile was not saved (${saved.status})` };
-      } catch (error) {
-        return refused(error);
-      }
-    },
+    select: (entry, controls, asDefault) =>
+      bind(entry.credentialId, entry.model, controls, asDefault),
     async providers() {
       try {
         const listed = await auth({ action: "list" });
@@ -259,10 +261,43 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
         return refused(error);
       }
     },
-    finish: (loginId, code) => done({ action: "finish", loginId, code }),
+    async finish(loginId, code) {
+      return adoptingModel(await done({ action: "finish", loginId, code }));
+    },
     cancel: (loginId) => done({ action: "cancel", loginId }),
-    apiKey: (provider, account, apiKey) =>
-      done({ action: "api-key", account: { provider: provider.id, ...account }, apiKey }),
+    async apiKey(provider, account, apiKey) {
+      const stored = await done({
+        action: "api-key",
+        account: { provider: provider.id, ...account },
+        apiKey,
+      });
+      return adoptingModel(stored, provider.id, account.accountId);
+    },
     signOut: (credentialId) => done({ action: "logout", credentialId }),
   };
+  /**
+   * A sign-in leaves a profile with no model usable at once: the account's own model becomes the
+   * profile's, so the first message can be sent. A profile that already has one keeps it.
+   */
+  async function adoptingModel(
+    signedIn: ControlResult,
+    provider?: string,
+    accountId?: string,
+  ): Promise<ControlResult> {
+    if (!signedIn.ok) return signedIn;
+    try {
+      if ((await currentBinding()) !== undefined) return signedIn;
+      const { accounts } = await auth({ action: "list" });
+      const usable = accounts.filter((account) => account.model !== undefined);
+      const account =
+        usable.findLast((entry) => entry.provider === provider && entry.accountId === accountId) ??
+        usable.at(-1);
+      if (account?.model === undefined) return signedIn;
+      await bind(account.id, account.model, undefined, true);
+    } catch {
+      // Signed in all the same; the picker is the way to choose a model.
+    }
+    return signedIn;
+  }
+  return source;
 }

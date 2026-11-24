@@ -241,3 +241,11 @@ export async function answerApproval(
     return failure(error);
   }
 }
+
+/** The command approval waiting, if any; a failed read means none. */
+export function commandWaiting(peer: Peer): Promise<PrivateRuntimeCommandApproval | undefined> {
+  return peer.getCommandState().then(
+    (state) => state.pendingApproval,
+    () => undefined,
+  );
+}

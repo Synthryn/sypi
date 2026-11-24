@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 const USAGE =
   "usage: sypi [--state-directory <dir>] [--workspace <dir>] [--config <file.toml>] [--theme <id>] [--fixture-provider] [--fixture <script>] [--fixture-approval auto|manual]";
 
@@ -52,13 +54,26 @@ export function parseArguments(args: readonly string[]): Arguments {
   };
 }
 
+/** What the agent may ask the runtime for; each use still asks the person. */
+export interface ToolAccess {
+  /** Workspace directory (relative) whose files may be read and edited; empty for none. */
+  readonly files: string;
+  /** Workspace directory (relative) where files may be created or replaced; empty for none. */
+  readonly fileWrites: string;
+  /** Absolute paths of the programs that may be run; one that is not installed is left out. */
+  readonly commands: readonly string[];
+  readonly commandApproval: string;
+}
+
 /** The runtime's own arguments: the early launch and the normal attach must agree on them exactly. */
 export function runtimeArguments(
   stateDirectory: string,
   workspace: string,
   toolHeartbeatMs: number,
   fixtureProvider = false,
+  access?: ToolAccess,
 ): string[] {
+  const commands = access?.commands.filter((path) => existsSync(path)) ?? [];
   return [
     "--state-directory",
     stateDirectory,
@@ -67,5 +82,13 @@ export function runtimeArguments(
     "--tool-heartbeat-ms",
     String(toolHeartbeatMs),
     ...(fixtureProvider ? ["--fixture-provider"] : []),
+    ...(access === undefined || access.files === "" ? [] : ["--allow-files", access.files]),
+    ...(access === undefined || access.fileWrites === ""
+      ? []
+      : ["--allow-file-writes", access.fileWrites]),
+    ...commands.flatMap((path) => ["--allow-command", path]),
+    ...(access === undefined || commands.length === 0
+      ? []
+      : ["--command-approval", access.commandApproval]),
   ];
 }

@@ -22,6 +22,8 @@ export type UiEvent =
       readonly blockId: string;
       readonly kind?: "text" | "thinking";
       readonly text: string;
+      /** `text` is the whole block now, not an addition: the saved reply replaces what streamed. */
+      readonly replace?: true;
     })
   | (Base & {
       readonly type: "toolcall.started";
@@ -180,7 +182,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             text: event.text,
           });
           append(edit("messages", event.messageId) as never, "blockIds", event.blockId);
-        } else block.text += event.text;
+        } else block.text = event.replace === true ? event.text : block.text + event.text;
         break;
       }
       case "toolcall.started":

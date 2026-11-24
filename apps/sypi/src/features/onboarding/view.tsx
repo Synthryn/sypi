@@ -21,10 +21,13 @@ const ACTION_STEPS = { provider: "providerAction", model: "modelAction" } as con
 export function OnboardingView({
   page,
   current,
+  signedIn,
 }: {
   readonly page: OnboardingPage;
   /** The theme id in use now, so the theme step can mark it. */
   readonly current: string;
+  /** The confirmation of a sign-in made from this flow, shown on the provider step. */
+  readonly signedIn?: string | undefined;
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.onboarding.text;
@@ -118,6 +121,9 @@ export function OnboardingView({
               {text[id === "provider" ? "providerButton" : "modelButton"]}
             </button>
           </div>
+        )}
+        {id === "provider" && signedIn !== undefined && (
+          <span className="text-success">{signedIn}</span>
         )}
         {id === "theme" &&
           page.themes().map((name) => (

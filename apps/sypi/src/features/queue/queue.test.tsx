@@ -54,8 +54,8 @@ describe("the message queue", () => {
     await t.publish({ rows: TWO().rows });
     const frame = t.view.frame();
     expect(frame).toContain("Queue \u00b7 2 items");
-    expect(frame).toMatch(/1\. queued \u00b7 work \u00b7 Draft 1/u);
-    expect(frame).toMatch(/2\. queued \u00b7 personal \u00b7 Draft 2/u);
+    expect(frame).toMatch(/1\. queued \u00b7 Draft 1/u);
+    expect(frame).toMatch(/2\. queued \u00b7 Draft 2/u);
     expect(frame.indexOf("Draft 1")).toBeLessThan(frame.indexOf("Draft 2"));
   });
 
@@ -87,6 +87,15 @@ describe("the message queue", () => {
     expect(t.runtime.log).toEqual(["continue"]);
     expect(t.view.frame()).not.toContain("PAUSED");
     expect(t.view.frame()).toContain("1. queued");
+  });
+
+  it("draws no queue for a single running turn, and no profile id on a row", async () => {
+    const lone = await mount(queueOf([queuedRow(0, "running")]));
+    expect(lone.view.frame()).not.toContain("Queue");
+    const id = "5f28a8bf-79a5-4e95-a822-5d8ad6f31d84";
+    const waiting = await mount(queueOf([queuedRow(0, "running", id), queuedRow(1, "queued", id)]));
+    expect(waiting.view.frame()).toContain("Queue \u00b7 2 items");
+    expect(waiting.view.frame()).not.toContain(id);
   });
 
   it("keeps a paused queue visible even when it is empty, so the way out stays", async () => {

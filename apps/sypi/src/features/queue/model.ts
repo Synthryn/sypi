@@ -41,9 +41,12 @@ export function titleLine(config: QueueConfig, view: QueueView): string {
 export const buttonLabel = (template: string, index: number): string =>
   fill(template, { index: String(index + 1) });
 
-/** The panel shows while anything waits or the queue is held back (the way out must stay visible). */
+/**
+ * The panel shows while anything waits or the queue is held back (the way out must stay visible).
+ * One message being served is a turn, not a queue.
+ */
 export const shown = (config: QueueConfig, view: QueueView): boolean =>
-  config.enabled && (view.rows.length > 0 || view.paused);
+  config.enabled && (view.rows.some((row) => row.state !== "running") || view.paused);
 
 export interface QueueUi {
   readonly expanded: boolean;

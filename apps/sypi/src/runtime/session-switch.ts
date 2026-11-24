@@ -1,3 +1,4 @@
+import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
 import type {
   RemoteProfilePeer,
   RemoteWorkspaceSnapshot,
@@ -85,4 +86,51 @@ export function sessionSwitching(deps: SessionSwitchDeps): {
       }
     },
   };
+}
+
+/**
+ * The peer for profile admin (a starter, an import, the editor's Activate), which selects profiles
+ * too: the session shown and the one the runtime serves must not drift apart.
+ */
+export function adoptingSelection<P extends RemoteProfilePeer>(
+  peer: P,
+  adopt: (opened: RemoteWorkspaceSnapshot) => Promise<void>,
+): P {
+  return Object.assign(Object.create(peer) as P, {
+    async selectProfile(id: string, options?: { whileIdle?: boolean }) {
+      const arrival = await peer.selectProfile(id, options);
+      await adopt(arrival);
+      return arrival;
+    },
+  });
+}
+
+/** The session now served, as the switch sees it; `running` says a run is active in it. */
+export function activeSessionOf(
+  now: RuntimeClientSnapshot | undefined,
+  running: boolean,
+): ActiveSession | undefined {
+  return now === undefined
+    ? undefined
+    : {
+        identity: now.projection.identity,
+        profileId: now.profile.id,
+        busy:
+          running ||
+          now.transcript.some((entry) => entry.tool === "shell" && entry.status === "running"),
+        hasTranscript: now.transcript.length > 0,
+      };
+}
+
+/** The peer whose selections (and the copy a new session starts from) run through `exclusive`. */
+export function exclusiveSelection<P extends RemoteProfilePeer>(
+  peer: P,
+  exclusive: <T>(selection: () => Promise<T>) => Promise<T>,
+): P {
+  return Object.assign(Object.create(peer) as P, {
+    selectProfile: (id: string, options?: { whileIdle?: boolean }) =>
+      exclusive(() => peer.selectProfile(id, options)),
+    saveDraftAsCopy: (profileId: string, name: string) =>
+      exclusive(() => peer.saveDraftAsCopy(profileId, name)),
+  });
 }

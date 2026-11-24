@@ -8,7 +8,7 @@ import type { SystemText } from "./adapter.ts";
 import { attachOrStartRuntime, takeEarlyLaunch } from "./attach.ts";
 import type { RuntimeSession } from "./connect.ts";
 import type { ExtensionsOptions } from "./extensions-peer.ts";
-import { runtimeArguments, type Arguments } from "./launch-args.ts";
+import { runtimeArguments, type Arguments, type ToolAccess } from "./launch-args.ts";
 
 /** The runtime state lives in the SyPi home, shared with `pnpm run start`, so both clients attach to one runtime. */
 function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
@@ -28,6 +28,7 @@ export async function connectRuntimeFor(
   workspace: string,
   client: ClientStore,
   toolHeartbeatMs: number,
+  access: ToolAccess,
   extensions: Omit<ExtensionsOptions, "checkout">,
   systemText: SystemText,
 ): Promise<RuntimeSession> {
@@ -37,6 +38,7 @@ export async function connectRuntimeFor(
     workspace,
     toolHeartbeatMs,
     args.fixtureProvider,
+    access,
   );
   // Not static imports: the connection and package-catalog code (a hundred modules) loads while
   // the runtime starts, so the screen can be drawn before either is done.

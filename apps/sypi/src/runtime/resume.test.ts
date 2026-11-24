@@ -111,6 +111,16 @@ async function ask(held: Held, sessionId: string, text: string, answer: string):
   await vi.waitFor(() => expect(textsOf(held.client, sessionId)).toContain(answer), {
     timeout: 8000,
   });
+  // The reply streams in before the run ends; a switch is only allowed once it has.
+  await vi.waitFor(
+    () => {
+      held.client.flush();
+      expect(
+        Object.values(held.client.get().entities.runs).filter((run) => run.status === "running"),
+      ).toEqual([]);
+    },
+    { timeout: 20000 },
+  );
 }
 
 describe("switching the served session against a real runtime", () => {

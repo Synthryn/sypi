@@ -7529,7 +7529,7 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
     expect(transcript(boundedReopened)).toContainEqual(
       expect.objectContaining({
         id: "assistant-saved-cap-63",
-        content: "visible original reply ".repeat(300).slice(0, 4096),
+        content: "visible original reply ".repeat(300),
       }),
     );
     expect(boundedTranscript).toEqual(
@@ -7542,7 +7542,7 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
         expect.objectContaining({
           id: "assistant-saved-cap-63",
           status: "failed",
-          content: "visible original reply ".repeat(300).slice(0, 4096),
+          content: "visible original reply ".repeat(300),
         }),
       ]),
     );

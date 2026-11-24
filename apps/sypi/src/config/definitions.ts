@@ -86,6 +86,10 @@ import {
   labelStopped,
   labelStopping,
   toolHeartbeatMs,
+  allowFiles,
+  allowFileWrites,
+  allowCommands,
+  commandApproval,
 } from "./domains/runtime.ts";
 import { themeDirectory, themeId, themeOverrides } from "./domains/theme.ts";
 import {
@@ -125,6 +129,10 @@ export {
   labelStopped,
   labelStopping,
   toolHeartbeatMs,
+  allowFiles,
+  allowFileWrites,
+  allowCommands,
+  commandApproval,
   density,
   leftSidebarMinColumns,
   leftSidebarWidth,
@@ -256,6 +264,10 @@ export const SETTINGS = createRegistry([
   actionsKeymap,
   actionsCommands,
   toolHeartbeatMs,
+  allowFiles,
+  allowFileWrites,
+  allowCommands,
+  commandApproval,
   continueText,
   labelStop,
   labelStopping,

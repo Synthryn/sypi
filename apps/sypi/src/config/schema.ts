@@ -19,6 +19,10 @@ import {
   labelStopped,
   labelStopping,
   toolHeartbeatMs,
+  allowFiles,
+  allowFileWrites,
+  allowCommands,
+  commandApproval,
   density,
   leftSidebarMinColumns,
   leftSidebarWidth,
@@ -61,6 +65,7 @@ import type { ActionOverrides } from "../actions/catalog.ts";
 import type { SettingDefinition } from "./registry.ts";
 import { Settings } from "./settings.ts";
 import { domainConfigFrom, type DomainConfig } from "./domain-config.ts";
+import type { ToolAccess } from "../runtime/launch-args.ts";
 import type { Density } from "../theme/tokens.ts";
 
 /** What views read: the applied value of each setting, grouped by domain. */
@@ -172,6 +177,8 @@ export interface SypiConfig extends DomainConfig {
   readonly runtime: {
     readonly toolHeartbeatMs: number;
     readonly continueText: string;
+    /** What the agent may ask for; the runtime starts with these as its ceiling. */
+    readonly access: ToolAccess;
   };
   readonly runControl: {
     readonly stop: string;
@@ -273,7 +280,18 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       codeLineNumbers: get(transcriptCodeLineNumbers),
     },
     actions: actionOverrides(get(actionsKeymap), get(actionsCommands)),
-    runtime: { toolHeartbeatMs: get(toolHeartbeatMs), continueText: get(continueText) },
+    runtime: {
+      toolHeartbeatMs: get(toolHeartbeatMs),
+      continueText: get(continueText),
+      access: {
+        files: get(allowFiles),
+        fileWrites: get(allowFileWrites),
+        commands: get(allowCommands)
+          .split(",")
+          .filter((entry) => entry !== ""),
+        commandApproval: get(commandApproval),
+      },
+    },
     runControl: {
       stop: get(labelStop),
       stopping: get(labelStopping),

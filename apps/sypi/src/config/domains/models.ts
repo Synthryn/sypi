@@ -155,7 +155,7 @@ const MODELS_TEXT = textTable(
       "Shown when a sign-in finished; {provider}.",
     ],
     keySavedDone: [
-      "Saved the {provider} key.",
+      "Signed in to {provider}. The key is saved.",
       "Key-saved text",
       "Shown when a key was stored; {provider}.",
     ],

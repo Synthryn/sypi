@@ -96,7 +96,13 @@ async function main(): Promise<void> {
     beginEarlyLaunch(
       state,
       workspace,
-      runtimeArguments(state, workspace, config.runtime.toolHeartbeatMs, args.fixtureProvider),
+      runtimeArguments(
+        state,
+        workspace,
+        config.runtime.toolHeartbeatMs,
+        args.fixtureProvider,
+        config.runtime.access,
+      ),
     );
   }
   const user = await loadUserThemes(config.theme.directory);
@@ -120,6 +126,7 @@ async function main(): Promise<void> {
       target,
       client,
       config.runtime.toolHeartbeatMs,
+      config.runtime.access,
       {
         // Read when an action runs, so a changed setting applies without reconnecting.
         policy: () => {

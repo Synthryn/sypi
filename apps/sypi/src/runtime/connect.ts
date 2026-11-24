@@ -30,8 +30,14 @@ import { profilePeers } from "./session-peers.ts";
 import { peerExtensions, type ExtensionsOptions } from "./extensions-peer.ts";
 import { unavailableExtensions } from "./extensions.ts";
 import { peerSkills } from "./skill-settings.ts";
-import { sessionSwitching } from "./session-switch.ts";
+import {
+  activeSessionOf,
+  adoptingSelection,
+  exclusiveSelection,
+  sessionSwitching,
+} from "./session-switch.ts";
 import { promptControl } from "./prompts.ts";
+import { createResync } from "./resync.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
 import { peerQuit } from "./quit.ts";
@@ -46,6 +52,7 @@ import {
   describeApproval,
   activeRunTarget,
   describeCommandApproval,
+  commandWaiting,
   record,
   type RuntimePolicy,
   type RuntimeSession,
@@ -72,8 +79,6 @@ export async function connectRuntime(
   try {
     const peer = createRemoteProfilePeer(connection);
     const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });
-    let resyncing = false;
-    let again = false;
     /** The approvals the runtime described at the last read; events only say that one is waiting. */
     let pending: PrivateRuntimeApproval | undefined;
     let pendingCommand: PrivateRuntimeCommandApproval | undefined;
@@ -128,10 +133,7 @@ export async function connectRuntime(
       [RemoteWorkspaceSnapshot, PrivateRuntimeCommandApproval | undefined]
     > => {
       const workspaceRead = await peer.openWorkspace();
-      const command = await peer.getCommandState().then(
-        (state) => state.pendingApproval,
-        () => undefined,
-      );
+      const command = await commandWaiting(peer);
       if (command !== undefined && !commandPatternCache.has(command.approvalId)) {
         const target = {
           approvalId: command.approvalId,
@@ -147,24 +149,13 @@ export async function connectRuntime(
       }
       return [workspaceRead, command];
     };
-    const resync = async (): Promise<void> => {
-      if (resyncing) {
-        again = true;
-        return;
-      }
-      resyncing = true;
+    const { resync, exclusive } = createResync(async () => {
       try {
         apply(...(await read()));
       } catch {
         // The next frame or terminal notice asks again; a dead socket is reported by its close.
-      } finally {
-        resyncing = false;
-        if (again) {
-          again = false;
-          void resync();
-        }
       }
-    };
+    });
     const request = async (method: string, params: ControlObject): Promise<unknown> => {
       const reply = parseRpcEnvelope(
         await connection.sendFrame(encodeRpcRequest(method, `sypi-${randomUUID()}`, params)),
@@ -201,6 +192,8 @@ export async function connectRuntime(
       const params = record(envelope.params);
       if (envelope.method === "runtime.session.event" && typeof params?.["frame"] === "string") {
         session.receiveEventFrames([new TextEncoder().encode(params["frame"])]);
+      } else if (envelope.method === "runtime.session.progress") {
+        adapter.progress(params);
       } else if (
         envelope.method === "runtime.session.terminal" ||
         envelope.method === "runtime.shell.updated" ||
@@ -233,37 +226,27 @@ export async function connectRuntime(
 
     const activeTarget = () => activeRunTarget(session.snapshot?.projection);
 
+    const activeSessionId = () => session.snapshot?.projection.identity.sessionId ?? "";
+    const adopt = async (arrival: RemoteWorkspaceSnapshot): Promise<void> => {
+      apply(arrival, await commandWaiting(peer));
+      await plugins?.follow(
+        session.snapshot?.projection.identity ?? arrival.runtime.projection.identity,
+      );
+    };
     const switching = sessionSwitching({
-      peer,
+      peer: exclusiveSelection(peer, exclusive),
       client,
-      active: () => {
-        const now = session.snapshot;
-        return now === undefined
-          ? undefined
-          : {
-              identity: now.projection.identity,
-              profileId: now.profile.id,
-              busy:
-                activeTarget() !== undefined ||
-                now.transcript.some(
-                  (entry) => entry.tool === "shell" && entry.status === "running",
-                ),
-              hasTranscript: now.transcript.length > 0,
-            };
-      },
-      adopt: async (arrival) => {
-        const command = await peer.getCommandState().then(
-          (state) => state.pendingApproval,
-          () => undefined,
-        );
-        apply(arrival, command);
-        const identity = session.snapshot?.projection.identity;
-        if (identity !== undefined) await plugins?.follow(identity);
-      },
+      active: () => activeSessionOf(session.snapshot, activeTarget() !== undefined),
+      adopt,
     });
-
     const control: RuntimeControl = {
-      ...promptControl({ connection, peer, profileId: () => session.snapshot?.profile.id }),
+      ...promptControl({
+        connection,
+        peer,
+        profileId: () => session.snapshot?.profile.id,
+        admitted: (submissionId, text) =>
+          adapter.live({ sessionId: activeSessionId(), submissionId, user: text }),
+      }),
       async stop(): Promise<ControlResult> {
         try {
           // Escape cancels the user's own shell command first; the agent's run is the next target.
@@ -352,7 +335,11 @@ export async function connectRuntime(
       queue,
       exit: peerQuit(createExitPeer(connection)),
       memory: plugins?.memory ?? unavailableMemory(),
-      ...profilePeers(peer, () => session.snapshot?.profile.id, plugins?.views),
+      ...profilePeers(
+        adoptingSelection(exclusiveSelection(peer, exclusive), adopt),
+        () => session.snapshot?.profile.id,
+        plugins?.views,
+      ),
       extensions:
         plugins === undefined || extensions === undefined
           ? unavailableExtensions()

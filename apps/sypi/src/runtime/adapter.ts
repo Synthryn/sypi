@@ -51,11 +51,67 @@ type Draft<E> = E extends UiEvent ? Omit<E, "sessionId" | "seq"> : never;
 /** The words a runtime-supplied system line (a compaction marker) is drawn with; the user's settings own them. */
 export type SystemText = (entry: RuntimeEntry) => string;
 
+/** What a running turn has shown so far; either text may be absent. */
+export interface LiveTurn {
+  readonly sessionId: string;
+  readonly submissionId: string;
+  readonly user?: string;
+  readonly assistant?: string;
+}
+
 export function createRuntimeAdapter(
   client: ClientStore,
   options: { readonly systemText?: SystemText } = {},
-): { ingest(view: RuntimeView): void } {
+): {
+  ingest(view: RuntimeView): void;
+  live(turn: LiveTurn): void;
+  progress(params: unknown): void;
+} {
+  /** Blocks drawn from a running turn's progress: the saved entry later replaces them whole. */
+  const liveBlocks = new Set<string>();
+  const live = (turn: LiveTurn): void => {
+    const entities = client.pending();
+    const { sessionId, submissionId } = turn;
+    let seq = entities.sessions[sessionId]?.cursor ?? 0;
+    const out: UiEvent[] = [];
+    for (const [messageId, role, text] of [
+      [`user-${submissionId}`, "user", turn.user],
+      [`assistant-${submissionId}`, "assistant", turn.assistant],
+    ] as const) {
+      const blockId = `${messageId}:text`;
+      const shown = entities.blocks[blockId]?.text ?? "";
+      const delta = appended(shown, text ?? "");
+      if (delta === "") continue;
+      if (entities.messages[messageId] === undefined) {
+        out.push({ type: "message.started", messageId, role, sessionId, seq: ++seq });
+      }
+      out.push({
+        type: "block.delta",
+        messageId,
+        blockId,
+        kind: "text",
+        text: delta,
+        sessionId,
+        seq: ++seq,
+      });
+      liveBlocks.add(blockId);
+    }
+    if (out.length > 0) client.push(...out);
+  };
   return {
+    live,
+    /** A `runtime.session.progress` notification: the reply so far of a running turn. */
+    progress(params) {
+      const { identity, submissionId, text } = (params ?? {}) as Record<string, unknown>;
+      const sessionId = (identity as { sessionId?: unknown } | undefined)?.sessionId;
+      if (
+        typeof sessionId === "string" &&
+        typeof submissionId === "string" &&
+        typeof text === "string"
+      ) {
+        live({ sessionId, submissionId, assistant: text });
+      }
+    },
     ingest(view) {
       // Queued events are not in the entities yet; the diff must see them, without a render per view.
       const entities = client.pending();
@@ -139,8 +195,13 @@ export function createRuntimeAdapter(
         const blockId = `${messageId}:${kind}`;
         const content =
           entry.kind === "system" ? (options.systemText?.(entry) ?? entry.content) : entry.content;
-        const delta = appended(entities.blocks[blockId]?.text ?? "", content);
+        const shown = entities.blocks[blockId]?.text ?? "";
+        const delta = appended(shown, content);
         if (delta !== "") emit({ type: "block.delta", messageId, blockId, kind, text: delta });
+        else if (content !== shown && content !== "" && liveBlocks.has(blockId)) {
+          emit({ type: "block.delta", messageId, blockId, kind, text: content, replace: true });
+        }
+        liveBlocks.delete(blockId);
       }
 
       const { submissions, waitingApprovals, recent } = view.projection;

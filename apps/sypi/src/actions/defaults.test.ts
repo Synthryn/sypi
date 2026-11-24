@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createAppStore } from "../state/app-state.ts";
 import { buildCatalog } from "../theme/registry.ts";
 import { BUILTIN_THEMES } from "../theme/themes/builtin.ts";
-import { registerDefaultActions } from "./defaults.ts";
+import { defaultConfig } from "../config/schema.ts";
+import { defaultCatalog, registerDefaultActions } from "./defaults.ts";
 import { createActionRegistry } from "./registry.ts";
 
 function setup() {
@@ -49,5 +50,18 @@ describe("theme actions", () => {
     const { registry, exited } = setup();
     await registry.run("app.quit");
     expect(exited()).toBe(1);
+  });
+});
+
+describe("default keys while the composer has focus", () => {
+  // The focused text field takes these before a session-wide key sees them (Ctrl+Y redoes, ...).
+  const EDITING = ["a", "b", "d", "e", "f", "h", "k", "u", "w", "y", "z"];
+
+  it("leaves every approval and session key to the session, none a text-editing chord", () => {
+    const taken = defaultCatalog(defaultConfig("/tmp/home"))
+      .actions.filter((action) => action.keyScope === "session")
+      .flatMap((action) => action.keys.map((key) => ({ id: action.id, key })))
+      .filter(({ key }) => EDITING.some((letter) => key === `ctrl+${letter}`));
+    expect(taken).toEqual([]);
   });
 });

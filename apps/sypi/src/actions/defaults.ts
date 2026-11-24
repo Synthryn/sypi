@@ -61,7 +61,7 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     {
       id: "approval.allowOnce",
       title: "Approval: allow once",
-      keys: ["ctrl+y"],
+      keys: ["alt+o"],
       keyScope: "session",
     },
     {

@@ -45,7 +45,7 @@ export const queuePausedTitle = text(
 );
 export const queueRow = text(
   "row",
-  "{index}. {state} \u00b7 {profile} \u00b7 {text}",
+  "{index}. {state} \u00b7 {text}",
   "Row text",
   "One queued message; {index}, {state}, {profile} and {text} are filled in.",
 );

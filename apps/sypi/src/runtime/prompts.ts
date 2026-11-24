@@ -14,6 +14,8 @@ export interface PromptDeps {
   readonly peer: RemoteProfilePeer;
   /** The profile of the session served now; `undefined` before the first snapshot. */
   readonly profileId: () => string | undefined;
+  /** The runtime took a message: its text can be shown before the saved view has it. */
+  readonly admitted: (submissionId: string, text: string) => void;
 }
 
 /** Sends to whichever session the runtime serves at the moment of the call. */
@@ -25,14 +27,22 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
       const profileId = deps.profileId();
       const selectionRevision =
         profileId === undefined ? undefined : peer.getSelectionRevision?.(profileId);
-      if (selectionRevision === undefined) {
+      if (profileId === undefined || selectionRevision === undefined) {
         return { ok: false, reason: "no profile with a provider is selected" };
       }
+      // Admitted with no model bound, a message would wait in the queue and never run.
+      if (peer.getNextDestination(profileId)?.status === "unavailable") {
+        return {
+          ok: false,
+          reason: "no model is selected for this session; choose one with /model",
+        };
+      }
+      const sequenceId = randomUUID();
       try {
         const reply = parseRpcEnvelope(
           await connection.sendFrame(
             encodeRpcRequest("client.session.submit", `sypi-${randomUUID()}`, {
-              sequenceId: randomUUID(),
+              sequenceId,
               payload: {
                 text,
                 ...(attachments === undefined || attachments.length === 0
@@ -49,9 +59,11 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
         if (reply.kind !== "response") return { ok: false, reason: "no reply from the runtime" };
         if ("error" in reply) return { ok: false, reason: reply.error.message };
         const status = record(reply.result)?.["status"];
-        return status === "admitted"
-          ? { ok: true }
-          : { ok: false, reason: `the runtime did not admit the message (${String(status)})` };
+        if (status !== "admitted") {
+          return { ok: false, reason: `the runtime did not admit the message (${String(status)})` };
+        }
+        deps.admitted(sequenceId, text);
+        return { ok: true };
       } catch (error) {
         return failure(error);
       }

@@ -1,5 +1,5 @@
 import { parseOverrides, type ActionOverrides } from "../../actions/catalog.ts";
-import { intSetting, objectSetting, textSetting } from "../registry.ts";
+import { choiceSetting, intSetting, objectSetting, textSetting } from "../registry.ts";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -53,6 +53,59 @@ export const toolHeartbeatMs = intSetting({
   ui: { tab: "Runtime", group: "Runtime", label: "Tool heartbeat (ms)" },
   scopes: ["global"],
   hot: false,
+});
+
+const DIRECTORY = /^(\.|[\w@~+-][\w@~+. -]*(\/[\w@~+-][\w@~+. -]*)*)$/u;
+const access = { tab: "Runtime", group: "Tools", scopes: ["global"], hot: false } as const;
+
+export const allowFiles = textSetting({
+  id: "runtime.allowFiles",
+  default: ".",
+  empty: true,
+  pattern: DIRECTORY,
+  expect: 'a directory inside the workspace, relative to it ("." for all of it)',
+  description:
+    "The workspace directory the agent may ask to read and edit files in; each use still asks you first. Empty gives the agent no file tools. Read when the runtime starts.",
+  ui: { tab: access.tab, group: access.group, label: "Files the agent may ask for" },
+  scopes: access.scopes,
+  hot: access.hot,
+});
+
+export const allowFileWrites = textSetting({
+  id: "runtime.allowFileWrites",
+  default: ".",
+  empty: true,
+  pattern: DIRECTORY,
+  expect: 'a directory inside the workspace, relative to it ("." for all of it)',
+  description:
+    "The workspace directory the agent may ask to create or replace files in; each use still asks you first. Empty offers no file creation. Read when the runtime starts.",
+  ui: { tab: access.tab, group: access.group, label: "Files the agent may ask to create" },
+  scopes: access.scopes,
+  hot: access.hot,
+});
+
+export const allowCommands = textSetting({
+  id: "runtime.allowCommands",
+  default: "/bin/sh",
+  empty: true,
+  pattern: /^\/[^,]+(,\/[^,]+)*$/u,
+  expect: "a comma-separated list of absolute executable paths",
+  description:
+    "Programs the agent may ask to run in the workspace; how each use is approved is set by the command approval. Empty gives the agent no command tool; one that does not exist is skipped. Read when the runtime starts.",
+  ui: { tab: access.tab, group: access.group, label: "Programs the agent may ask to run" },
+  scopes: access.scopes,
+  hot: access.hot,
+});
+
+export const commandApproval = choiceSetting({
+  id: "runtime.commandApproval",
+  default: "always-ask",
+  options: ["always-ask", "auto-approve", "approve-all"],
+  description:
+    "always-ask: every command waits for you; auto-approve: commands the runtime rates low risk run unasked; approve-all: no command asks. Read when the runtime starts.",
+  ui: { tab: access.tab, group: access.group, label: "Command approval" },
+  scopes: access.scopes,
+  hot: access.hot,
 });
 
 export const continueText = textSetting({

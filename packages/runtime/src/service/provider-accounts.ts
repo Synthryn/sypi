@@ -112,6 +112,17 @@ function isKeyless(binding: CredentialBinding): boolean {
   }
 }
 
+/** OpenRouter has its own hand-written service, so it is not a registry descriptor. */
+const OPENROUTER_ENTRY: ProviderCatalogueEntry = {
+  id: "openrouter",
+  label: "OpenRouter",
+  auth: "api-key",
+  envKeys: ["OPENROUTER_API_KEY"],
+  status: "offline-tested",
+  quirks: ["routing options (order, fallbacks, data policy) go in the account options"],
+  routable: true,
+};
+
 /** What a client needs to draw a login picker; nothing here is a secret. */
 export function providerCatalogue(): ProviderCatalogueEntry[] {
   const chat = CHAT_PROVIDERS.map(
@@ -151,7 +162,7 @@ export function providerCatalogue(): ProviderCatalogueEntry[] {
       ...(provider.requires.length === 0 ? {} : { requires: [...provider.requires] }),
     }),
   );
-  return [...chat, ...native];
+  return [...chat, ...native, OPENROUTER_ENTRY];
 }
 
 /** What a client may show of one model: everything the provider reported, nothing else. */

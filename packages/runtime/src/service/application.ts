@@ -347,7 +347,7 @@ import { comparePluginRequests } from "../plugins/request-impact.ts";
 const CLIENT_ID = "private-user";
 const HISTORY_ID = "private-history-v1";
 const MAX_HISTORY_ENTRIES = 32;
-const MAX_HISTORY_TEXT = 4_096;
+const MAX_HISTORY_TEXT = 262_144;
 const DEFAULT_LAST_USER_DETACH_GRACE_MS = 5_000;
 export const MAX_LAST_USER_DETACH_GRACE_MS = 60_000;
 // Provider capacity is global even though foreground ordering is per session.
@@ -1448,6 +1448,16 @@ const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
     "The provider rate-limited the request (HTTP 429). Wait and retry, or check the account's limits.",
 };
 
+/** What a run that did not complete says for itself, in place of its raw status name. */
+const STATUS_MESSAGES: Readonly<Record<string, string>> = {
+  "reconciliation-required":
+    "The reply was cut off, so what it did is not certain. Nothing was replayed; check the workspace, then send the message again to retry.",
+  "continuation-required":
+    'The reply stopped before it was finished. Send a message such as "continue" to carry on.',
+  "invalid-tool-batch":
+    "The model asked for tools in a way the runtime could not run, so nothing ran.",
+};
+
 function assistantDisplayKey(scope: ConversationScope): string {
   return JSON.stringify([
     scope.identity.runtimeId,
@@ -1502,7 +1512,7 @@ function visibleTranscriptEntries(
               : view.status === "provider-failed"
                 ? (FAILURE_MESSAGES[view.failure ?? ""] ??
                   "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying.")
-                : view.status)),
+                : (STATUS_MESSAGES[view.status] ?? view.status))),
     },
   }));
   for (const submission of recovery?.submissions ?? []) {

@@ -64,7 +64,19 @@ describe("provider sign-in", () => {
       { provider: "beta", accountId: "default", model: "beta-1", key: "sk-secret-123" },
     ]);
     expect(m.frame()).not.toContain("sk-secret");
-    expect(m.frame()).toContain("Saved the Beta key.");
+    expect(m.frame()).toContain("Signed in to Beta. The key is saved.");
+  });
+
+  it("submits the key when Enter is pressed in the key field", async () => {
+    const source = seededSource();
+    const m = await open(source, { models: { signInModels: "beta=beta-1" } });
+    await m.keys("Beta{Enter}");
+    await m.keys("sk-enter-1");
+    await m.keys("{Enter}");
+    expect(source.keys).toEqual([
+      { provider: "beta", accountId: "default", model: "beta-1", key: "sk-enter-1" },
+    ]);
+    expect(m.frame()).toContain("Signed in to Beta. The key is saved.");
   });
 
   it("edits a masked key in the middle and with deletions", async () => {
@@ -100,7 +112,7 @@ describe("provider sign-in", () => {
     await m.keys("abc");
     await m.press(/Save key/u);
     expect(m.frame()).toContain("the key was rejected");
-    expect(m.frame()).not.toContain("Saved the Beta key");
+    expect(m.frame()).not.toContain("Signed in to Beta");
   });
 
   it("walks a browser sign-in: address, pasted code, finish", async () => {

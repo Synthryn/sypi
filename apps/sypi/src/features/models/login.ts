@@ -80,6 +80,8 @@ export interface Login {
 export function createLogin(deps: {
   readonly source: ModelsSource;
   readonly config: () => ModelsConfig;
+  /** A sign-in finished: the confirmation, for screens other than the sheet to show too. */
+  readonly signedIn?: (message: string) => void;
 }): Login {
   const state = createStore<LoginState>(CLOSED);
   const patch = (next: Partial<LoginState>): void => state.set((s) => ({ ...s, ...next }));
@@ -95,8 +97,9 @@ export function createLogin(deps: {
     const { accountId, model, options } = state.get();
     return { accountId, model, optionsJson: options };
   };
-  const finished = (message: string): void => {
+  const finished = (message: string, signedIn = false): void => {
     forget();
+    if (signedIn) deps.signedIn?.(message);
     state.set({ ...CLOSED, stage: "done", message });
     const next = afterDone;
     afterDone = undefined;
@@ -114,7 +117,7 @@ export function createLogin(deps: {
   ): Promise<void> => {
     const result = await deps.source.finish(challenge.loginId, "");
     if (!current(challenge.loginId)) return;
-    if (result.ok) finished(fill(deps.config().signedInDone, { provider: provider.label }));
+    if (result.ok) finished(fill(deps.config().signedInDone, { provider: provider.label }), true);
     else patch({ busy: false, error: result.reason });
   };
 
@@ -208,8 +211,10 @@ export function createLogin(deps: {
         const key = secret;
         forget();
         const result = await deps.source.apiKey(provider, account(), key);
-        if (result.ok) finished(fill(config.keySavedDone, { provider: provider.label }));
-        else patch({ busy: false, secretLength: 0, error: result.reason });
+        if (result.ok) {
+          const done = takesKey ? config.keySavedDone : config.signedInDone;
+          finished(fill(done, { provider: provider.label }), true);
+        } else patch({ busy: false, secretLength: 0, error: result.reason });
         return;
       }
       const begun = await deps.source.begin(provider, account());
@@ -227,7 +232,7 @@ export function createLogin(deps: {
       patch({ busy: true, error: undefined });
       const result = await deps.source.finish(challenge.loginId, code);
       if (!current(challenge.loginId)) return;
-      if (result.ok) finished(fill(deps.config().signedInDone, { provider: provider.label }));
+      if (result.ok) finished(fill(deps.config().signedInDone, { provider: provider.label }), true);
       else patch({ busy: false, error: result.reason });
     },
     async signOut(credentialId, provider) {

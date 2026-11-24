@@ -14,7 +14,8 @@ const HIDDEN = ["composer", "todos", "intent", "stop", "session.dock"] as const;
 
 function Current({ page, app }: { readonly page: OnboardingPage; readonly app: AppStore }) {
   const current = useStore(app, (s) => s.themeId);
-  return createElement(OnboardingView, { page, current });
+  const signedIn = useStore(app, (s) => s.signedIn);
+  return createElement(OnboardingView, { page, current, signedIn });
 }
 
 /**

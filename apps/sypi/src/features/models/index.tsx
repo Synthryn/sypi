@@ -27,7 +27,11 @@ export function modelsFeature(deps: { readonly source: ModelsSource }): Feature 
                 runtime: { ...state.runtime, ...(model === undefined ? {} : { model }) },
               },
         );
-      const login = createLogin({ source: deps.source, config: settings });
+      const login = createLogin({
+        source: deps.source,
+        config: settings,
+        signedIn: (message) => app.set((state) => ({ ...state, signedIn: message })),
+      });
       const picker = createPicker({
         source: deps.source,
         config: settings,

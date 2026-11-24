@@ -527,7 +527,10 @@ it("private application forwards admission-bound MCP tools", async () => {
                   kind: "assistant",
                   status: mode === "detach" ? "completed" : "failed",
                   title: mode === "detach" ? "assistant" : "saved run status",
-                  content: mode === "detach" ? "Lookup handled." : "reconciliation-required",
+                  content:
+                    mode === "detach"
+                      ? "Lookup handled."
+                      : "The reply was cut off, so what it did is not certain. Nothing was replayed; check the workspace, then send the message again to retry.",
                 },
               ]
             : [],

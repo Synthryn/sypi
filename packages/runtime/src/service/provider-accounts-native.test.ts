@@ -105,6 +105,11 @@ describe("native provider accounts", () => {
       auth: "cloud",
       requires: ["vertex.project", "vertex.location"],
     });
+    expect(byId("openrouter")).toMatchObject({
+      auth: "api-key",
+      envKeys: ["OPENROUTER_API_KEY"],
+      routable: true,
+    });
     expect(byId("messages")).toMatchObject({ auth: "api-key", envKeys: ["ANTHROPIC_API_KEY"] });
   });
 

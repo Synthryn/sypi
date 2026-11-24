@@ -101,6 +101,22 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Groq Large");
   });
 
+  it("confirms a finished sign-in on the provider step once the sheet is closed", async () => {
+    const m = await mountOnboarding(
+      freshRoot('[models]\nsignInModels = "beta=beta-1"\n'),
+      seededSource(),
+    );
+    await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
+    expect(m.frame()).not.toContain("Signed in to Beta");
+    await m.keys("a");
+    await m.keys("Beta{Enter}");
+    await m.keys("sk-1");
+    await m.keys("{Enter}");
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("Sign in to a provider");
+    expect(m.frame()).toContain("Signed in to Beta.");
+  });
+
   it("shows the runtime's reason when the model step cannot list models", async () => {
     const source = {
       ...seededSource(),
