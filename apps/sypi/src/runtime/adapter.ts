@@ -125,12 +125,17 @@ export function createRuntimeAdapter(
       const title = view.profile.label;
       if (entities.sessions[sessionId]?.title !== title) emit({ type: "session.opened", title });
 
-      for (const entry of view.transcript) {
+      for (const [index, entry] of view.transcript.entries()) {
         const messageId = entry.id;
         if (entities.messages[messageId] === undefined) {
+          // A live reply may already stand where saved rows (tool cards) now belong ahead of it.
+          const before = view.transcript
+            .slice(index + 1)
+            .find((later) => entities.messages[later.id] !== undefined)?.id;
           emit({
             type: "message.started",
             messageId,
+            ...(before === undefined ? {} : { before }),
             role: entry.kind === "user" ? "user" : entry.kind === "system" ? "system" : "assistant",
           });
         }

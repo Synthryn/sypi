@@ -1439,6 +1439,15 @@ function commandApprovalTarget(value: unknown): PrivateRuntimeCommandApprovalTar
   return value as unknown as PrivateRuntimeCommandApprovalTarget;
 }
 
+/** True when the request failed before any connection existed, so the provider never saw it. */
+function connectionNeverMade(error: unknown): boolean {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    const code = (cause as { code?: unknown }).code;
+    if (code === "ECONNREFUSED" || code === "ENOTFOUND" || code === "EAI_AGAIN") return true;
+  }
+  return false;
+}
+
 const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
   "no-model-bound":
     "No model is selected for this profile, so no request was sent. Open Settings → Models & accounts, choose your account, press Use, then Save the profile and retry.",
@@ -1446,6 +1455,8 @@ const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
     "The provider rejected the API key (HTTP 401/403). Check the key under Choose model → Provider login, then retry.",
   "provider-rate-limited":
     "The provider rate-limited the request (HTTP 429). Wait and retry, or check the account's limits.",
+  "provider-unreachable":
+    "Could not connect to the provider (connection refused or network error). Nothing was sent. Check that the provider is running and its base URL, then retry.",
 };
 
 /** What a run that did not complete says for itself, in place of its raw status name. */
@@ -1507,11 +1518,11 @@ function visibleTranscriptEntries(
               0,
               MAX_HISTORY_TEXT,
             ) ??
+            (view.failure === undefined ? undefined : FAILURE_MESSAGES[view.failure]) ??
             (view.effectStatus === "outcome-unknown"
               ? "Operation outcome unknown. No automatic replay was attempted."
               : view.status === "provider-failed"
-                ? (FAILURE_MESSAGES[view.failure ?? ""] ??
-                  "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying.")
+                ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
                 : (STATUS_MESSAGES[view.status] ?? view.status))),
     },
   }));
@@ -2090,7 +2101,12 @@ export async function startPrivateRuntimeApplication(
   ): Promise<PrivateRuntimeSnapshot["transcript"]> {
     const submission = await journal.readSubmission(scope);
     const results: PrivateRuntimeSnapshot["transcript"][number][] = [];
-    for (const effect of submission?.effects ?? []) {
+    // The journal lists effects by ID; the transcript shows them in the order the agent ran them.
+    const ran = (submission?.effects ?? []).toSorted((left, right) => {
+      const difference = BigInt(left.intentSequence) - BigInt(right.intentSequence);
+      return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+    });
+    for (const effect of ran) {
       if (classifyUsageRequest(effect.effectId)) continue;
       let content = `Tool result · ${effect.outcome ?? "outcome unknown"}`;
       let call: RetainedCall | undefined;
@@ -4822,7 +4838,14 @@ export async function startPrivateRuntimeApplication(
       fetcher: (
         (permitted: typeof fetch): typeof fetch =>
         async (input, init) => {
-          const reply = await permitted(input, init);
+          let reply: Response;
+          try {
+            reply = await permitted(input, init);
+          } catch (error) {
+            if (!activeTurn.controller.signal.aborted && connectionNeverMade(error))
+              observed.rejection = "provider-unreachable";
+            throw error;
+          }
           if (reply.status === 401 || reply.status === 403)
             observed.rejection = "provider-unauthorized";
           else if (reply.status === 429) observed.rejection = "provider-rate-limited";
@@ -5029,7 +5052,9 @@ export async function startPrivateRuntimeApplication(
       ? "stopped"
       : interrupted
         ? "reconciliation-required"
-        : (result?.status ?? "reconciliation-required");
+        : observed.rejection === "provider-unreachable" && result?.status !== "completed"
+          ? "provider-failed"
+          : (result?.status ?? "reconciliation-required");
     const text =
       result?.status === "completed"
         ? warningPrefix + result.text

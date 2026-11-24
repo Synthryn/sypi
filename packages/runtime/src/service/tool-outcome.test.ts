@@ -46,3 +46,31 @@ it("saved tool effects distinguish unknown outcomes from confirmed failure", asy
     await f.close();
   }
 });
+
+it("saved tool rows follow the order the agent ran them, not the effect IDs", async () => {
+  const f = await recordedServiceFixture("tool-order", "client.profile.select");
+  try {
+    const workspace = await f.peer.openWorkspace();
+    const profileId = workspace.runtime.profile.id;
+    const scope = { identity: f.identity, clientId: "private-user", submissionId: "ordered" };
+    const admitted = await f.journal.admit({ scope, payload: { message: "read then edit" } });
+    await f.journal.recordIntent(scope, "z-read", { operation: "read" });
+    await f.journal.recordResult(scope, "z-read", "completed");
+    await f.journal.recordIntent(scope, "a-edit", { operation: "edit" });
+    const result = await f.journal.recordResult(scope, "a-edit", "completed");
+    const saved = openSessionViewStore(f).saveSessionView({
+      ...scope,
+      profileId,
+      sequence: admitted.sequence,
+      status: "provider-failed",
+      journal: result.submission,
+    });
+    expect(saved).toBe("saved");
+    const snapshot = await f.peer.selectProfile(profileId);
+    expect(
+      snapshot.runtime.transcript.filter((row) => row.kind === "tool").map((row) => row.title),
+    ).toEqual(["z-read", "a-edit"]);
+  } finally {
+    await f.close();
+  }
+});

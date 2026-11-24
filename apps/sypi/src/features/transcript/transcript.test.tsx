@@ -17,6 +17,7 @@ import type { Theme } from "../../theme/tokens.ts";
 import { buildCatalog } from "../../theme/registry.ts";
 import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
 import { installFeatures } from "../index.ts";
+import { toolCards } from "../tool-cards/index.tsx";
 import { transcriptFeature } from "./index.ts";
 
 const S = "s1";
@@ -65,6 +66,8 @@ async function mount(
     setup?: (client: ClientStore) => void;
     /** Leave the client with no active session, as at startup before the runtime attaches. */
     noSession?: boolean;
+    /** Also install the tool cards, so a message's tool calls draw. */
+    withTools?: boolean;
   } = {},
 ) {
   const client = createClientStore({ schedule: () => () => undefined });
@@ -79,7 +82,7 @@ async function mount(
       config,
       actions,
     },
-    [transcriptFeature],
+    options.withTools === true ? [transcriptFeature, toolCards] : [transcriptFeature],
   );
   client.switchSession(options.noSession === true ? undefined : S);
   options.setup?.(client);
@@ -329,5 +332,58 @@ describe("transcript feature", () => {
       }
     };
     expect(await startColumn("1/2")).toBeGreaterThan(await startColumn("full"));
+  });
+
+  it("draws tool cards across the bubble, with the whole path and diff line", async () => {
+    const t = await mount(
+      {},
+      {
+        columns: 120,
+        rows: 30,
+        withTools: true,
+        setup: (client) => {
+          client.push(
+            ...message("u", "user", "please update the notes"),
+            {
+              sessionId: S,
+              seq: ++seq,
+              type: "message.started",
+              messageId: "tools",
+              role: "assistant",
+            },
+            {
+              sessionId: S,
+              seq: ++seq,
+              type: "toolcall.started",
+              messageId: "tools",
+              toolCallId: "r",
+              name: "read",
+              input: '{"path":"allowed/notes.txt"}',
+            },
+            {
+              sessionId: S,
+              seq: ++seq,
+              type: "toolcall.started",
+              messageId: "tools",
+              toolCallId: "e",
+              name: "edit",
+              input: JSON.stringify({
+                path: "allowed/notes.txt",
+                diff: "@@ -1,1 +1,1 @@\n-before\n+after approved edit",
+              }),
+            },
+          );
+        },
+      },
+    );
+    try {
+      await t.settle();
+      const frame = t.view.frame();
+      expect(frame).toMatch(/read\s+allowed\/notes\.txt/u);
+      expect(frame).toMatch(/edit\s+allowed\/notes\.txt/u);
+      expect(frame).toContain("+ after approved edit");
+    } finally {
+      await t.done();
+    }
   });
 });

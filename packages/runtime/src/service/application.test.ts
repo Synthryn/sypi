@@ -7261,6 +7261,19 @@ it("private runtime names an unbound model and a rejected key instead of a gener
       });
     },
   };
+  const refusedProvider: PrivateRuntimeProvider = {
+    ...rejectedProvider,
+    label: "Refused OpenRouter",
+    credentialReference: "credential-refused",
+    modelReference: "model-refused",
+    fetcher: async () => {
+      throw new TypeError("fetch failed", {
+        cause: Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), {
+          code: "ECONNREFUSED",
+        }),
+      });
+    },
+  };
   const failedEntry = async (
     name: string,
     submissionId: string,
@@ -7274,7 +7287,7 @@ it("private runtime names an unbound model and a rejected key instead of a gener
       stateDirectory,
       workspaceDirectory,
       // Like an account added in the TUI: configured, but not bound to the profile.
-      additionalProviders: [rejectedProvider],
+      additionalProviders: [rejectedProvider, refusedProvider],
     });
     const client = await connectPrivateLocalService({
       socketPath: application.socketPath,
@@ -7326,6 +7339,11 @@ it("private runtime names an unbound model and a rejected key instead of a gener
     expect(requests[0]?.headers.get("authorization")).toBe("Bearer sk-or-test");
     expect(rejected).toContain("rejected the API key (HTTP 401/403)");
     expect(rejected).not.toContain("Provider request failed or saved context");
+
+    // A refused connection is not an unknown outcome: the message says to check the provider.
+    const refused = await failedEntry("refused", "refused-key", "credential-refused");
+    expect(refused).toContain("Could not connect to the provider");
+    expect(refused).not.toContain("Operation outcome unknown");
 
     // The account exists but is not bound to the profile: nothing is sent and the message says how to bind.
     const unbound = await failedEntry("bare", "no-model");

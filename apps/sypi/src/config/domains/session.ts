@@ -38,8 +38,8 @@ export const sessionContextEstimatedLabel = text(
 );
 export const sessionContextUnavailableLabel = text(
   "contextUnavailableLabel",
-  "ctx ?",
-  "Status line text when the model's window or the request's size is unknown; empty hides it.",
+  "",
+  "Status line text when the model's window or the request's size is unknown (for example \"ctx ?\"); empty hides it.",
   "Unavailable context usage label",
 );
 export const sessionAutoCompact = boolSetting({

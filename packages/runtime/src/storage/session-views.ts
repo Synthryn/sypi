@@ -39,11 +39,13 @@ const EFFECT_RECOVERY = new Set(["outcome-unknown", ...EFFECT_OUTCOMES]);
 export type SessionViewFailure =
   | "no-model-bound"
   | "provider-unauthorized"
-  | "provider-rate-limited";
+  | "provider-rate-limited"
+  | "provider-unreachable";
 const FAILURES = new Set<string>([
   "no-model-bound",
   "provider-unauthorized",
   "provider-rate-limited",
+  "provider-unreachable",
 ]);
 
 export interface SessionViewInput {

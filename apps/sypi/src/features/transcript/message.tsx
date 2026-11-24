@@ -54,9 +54,12 @@ function isStreaming(state: ClientState, messageId: string): boolean {
 /** The role marker and name; the bubble, flat block or compact line around the content is the style. */
 function Frame({
   role,
+  wide = false,
   children,
 }: {
   role: "user" | "assistant";
+  /** Fills the bubble's maximum width: tool cards need the room a text reply does not. */
+  wide?: boolean;
   children: ReactNode;
 }): ReactElement {
   const { theme, config } = useEnvironment();
@@ -90,7 +93,7 @@ function Frame({
       </div>
     );
   }
-  const bubble = `flex flex-col ${BUBBLE_WIDTH[t.bubbleWidth]} ${theme.radius.card} ${padCard} ${
+  const bubble = `flex flex-col ${wide ? "w-full " : ""}${BUBBLE_WIDTH[t.bubbleWidth]} ${theme.radius.card} ${padCard} ${
     role === "user" ? "bg-raised" : "bg-surface"
   }`;
   return (
@@ -189,8 +192,12 @@ export function userMessage(client: ClientStore): (props: MessageProps) => React
 
 export function assistantMessage(client: ClientStore): (props: MessageProps) => ReactElement {
   return function AssistantMessage({ messageId }) {
+    const hasTools = useStore(
+      client,
+      (s) => (selectMessage(s, messageId)?.toolCallIds.length ?? 0) > 0,
+    );
     return (
-      <Frame role="assistant">
+      <Frame role="assistant" wide={hasTools}>
         <Body client={client} messageId={messageId} />
       </Frame>
     );

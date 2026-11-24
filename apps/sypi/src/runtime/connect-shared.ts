@@ -40,7 +40,10 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
       `path: ${approval.path}`,
       ...(approval.operation === undefined ? [] : [`operation: ${approval.operation}`]),
       ...(model === "" ? [] : [`requested by: ${model}`]),
-      `replacement: ${approval.replacement.length} characters`,
+      // A read changes nothing; only a change has replacement text worth stating.
+      ...(approval.operation === "read"
+        ? []
+        : [`replacement: ${approval.replacement.length} characters`]),
     ].join("\n"),
     scope: approval.resourcePath,
   };

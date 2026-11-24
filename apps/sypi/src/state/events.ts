@@ -15,6 +15,8 @@ export type UiEvent =
       readonly type: "message.started";
       readonly messageId: string;
       readonly role: "user" | "assistant" | "system";
+      /** Inserts ahead of this message instead of at the end: a saved row that precedes a live one. */
+      readonly before?: string;
     })
   | (Base & {
       readonly type: "block.delta";
@@ -141,7 +143,12 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       parent[key] = copy;
     }
   };
-  const ensureMessage = (event: Base, messageId: string, role: "user" | "assistant" | "system") => {
+  const ensureMessage = (
+    event: Base,
+    messageId: string,
+    role: "user" | "assistant" | "system",
+    before?: string,
+  ) => {
     if (tables.messages[messageId] !== undefined) return;
     add("messages", {
       id: messageId,
@@ -150,7 +157,10 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       blockIds: [],
       toolCallIds: [],
     });
-    append(edit("sessions", event.sessionId) as never, "messageIds", messageId, false);
+    const owner = edit("sessions", event.sessionId) as Mutable<Entities["sessions"][string]>;
+    const at = before === undefined ? -1 : owner.messageIds.indexOf(before);
+    if (at < 0) append(owner as never, "messageIds", messageId, false);
+    else owner.messageIds = owner.messageIds.toSpliced(at, 0, messageId);
   };
 
   for (const event of events) {
@@ -169,7 +179,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
         (session as Mutable<typeof session>).title = event.title;
         break;
       case "message.started":
-        ensureMessage(event, event.messageId, event.role);
+        ensureMessage(event, event.messageId, event.role, event.before);
         break;
       case "block.delta": {
         ensureMessage(event, event.messageId, "assistant");

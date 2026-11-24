@@ -39,16 +39,17 @@ describe("context usage", () => {
     }
   });
 
-  it("says so when the model's limit is unknown, and hides when the setting is off", async () => {
+  it("hides an unknown usage by default and words it when the setting says so", async () => {
     const t = await mount();
     try {
       t.control.report(ready("req-1", null));
       await t.settle();
-      expect(segment(t)).toBe("ctx ?");
-      t.config.set(testConfig({ session: { contextUnavailableLabel: "" } }));
       expect(segment(t)).toBeNull();
+      t.config.set(testConfig({ session: { contextUnavailableLabel: "ctx ?" } }));
+      expect(segment(t)).toBe("ctx ?");
       t.control.report(ready("req-2", 0.3));
       await t.settle();
+      expect(segment(t)).toBe("ctx 30%");
       t.config.set(testConfig({ session: { contextShow: false } }));
       expect(segment(t)).toBeNull();
     } finally {
