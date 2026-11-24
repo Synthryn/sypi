@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { percentile, scratch, sleep } from "./lib.mjs";
 
-const dist = join(import.meta.dirname, "..", "..", "apps", "sypi", "dist", "apps", "sypi", "src");
+const dist = join(import.meta.dirname, "..", "..", "dist", "apps", "sypi", "src");
 const load = (path) => import(pathToFileURL(join(dist, path)).href);
 const [{ rank }, { Settings }, { SETTINGS }, { bindSettings }, { configFrom }] = await Promise.all([
   load("features/palette/scopes.js"),

@@ -1,0 +1,93 @@
+import type { RuntimeSession } from "./connect.ts";
+import { failure, type ControlResult } from "./control.ts";
+import { unavailableDestinations } from "./destinations.ts";
+import { unavailableExtensions } from "./extensions.ts";
+import { unavailableGrants } from "./grants.ts";
+import { unavailableMcp } from "./mcp.ts";
+import { unavailableMemory } from "./memory.ts";
+import { unavailableModels } from "./models.ts";
+import { unavailableProfileEditor } from "./profile-editor.ts";
+import { unavailableTransfer } from "./profile-transfer-unavailable.ts";
+import { noWorkQuit } from "./quit.ts";
+import { unavailableSkills } from "./skill-settings.ts";
+import { createQueueSource } from "./queue.ts";
+import { createSubagentSource } from "./subagents.ts";
+import type { ClientStore } from "../state/client-store.ts";
+import { createSubscriptionSource } from "./subscription.ts";
+
+/** The stand-in session and the wait for the requests made through it. */
+export interface PendingSession {
+  readonly session: RuntimeSession;
+  /** Resolves once every request made through the stand-in has been answered. */
+  settled(): Promise<void>;
+}
+
+/**
+ * The session the screen holds while the runtime is still starting: it has no runtime facts, and
+ * everything that must reach the runtime (a prompt, a shell line, a stop, an approval, the user's
+ * policy) waits for `ready` and goes to the real session. Panels over the runtime's catalogues
+ * say "unavailable" until the real session replaces this one (`withWorkspaceSwitch`'s `pending`).
+ */
+export function pendingSession(workspace: string, ready: Promise<RuntimeSession>): PendingSession {
+  const inflight = new Set<Promise<unknown>>();
+  const later = <T extends ControlResult>(run: (real: RuntimeSession) => Promise<T>) => {
+    const answer = ready.then(run, (error: unknown) => failure(error));
+    inflight.add(answer);
+    void answer.finally(() => inflight.delete(answer));
+    return answer;
+  };
+  const session: RuntimeSession = {
+    status: { profile: "", workspace },
+    sessionId: undefined,
+    control: {
+      send: (text, attachments, images) =>
+        later((real) => real.control.send(text, attachments, images)),
+      shell: (command, addToContext) => later((real) => real.control.shell(command, addToContext)),
+      stop: () => later((real) => real.control.stop()),
+      approve: (id, choice, pattern) => later((real) => real.control.approve(id, choice, pattern)),
+    },
+    subscription: createSubscriptionSource(),
+    subagents: createSubagentSource(),
+    queue: createQueueSource(),
+    exit: noWorkQuit(),
+    memory: unavailableMemory(),
+    mcp: unavailableMcp(),
+    extensions: unavailableExtensions(),
+    skills: () => unavailableSkills(),
+    models: unavailableModels(),
+    admin: {
+      editor: unavailableProfileEditor(),
+      grants: unavailableGrants(),
+      destinations: unavailableDestinations(),
+      transfer: unavailableTransfer(),
+    },
+    setPolicy: (policy) => later((real) => real.setPolicy(policy)),
+    detach: () => Promise.resolve({ ok: false, reason: "the runtime is still starting" }),
+    close: () =>
+      ready.then(
+        (real) => real.close(),
+        () => undefined,
+      ),
+  };
+  return {
+    session,
+    settled: async () => void (await Promise.allSettled(inflight)),
+  };
+}
+
+/** The session id the screen types into while the runtime has not said which session it serves. */
+export const CONNECTING_SESSION = "connecting";
+
+/**
+ * Moves the screen from the stand-in session to the one the runtime opened: it becomes the active
+ * session and takes over the draft that was typed (and not sent) before the runtime attached.
+ */
+export function adoptSession(client: ClientStore, sessionId: string | undefined): void {
+  const typed = client.get().ui[CONNECTING_SESSION]?.draft ?? "";
+  if (sessionId !== undefined && typed !== "" && (client.get().ui[sessionId]?.draft ?? "") === "") {
+    client.setDraft(sessionId, typed);
+  }
+  client.setDraft(CONNECTING_SESSION, "");
+  // Without a session id the next runtime event names the active session.
+  client.switchSession(sessionId);
+}

@@ -10,6 +10,8 @@ import type {
 } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import type { CreateResult, ProfileSummary } from "./profile-editor.ts";
 
+export { unavailableTransfer } from "./profile-transfer-unavailable.ts";
+
 export type { PortableCoreProfile, ProfileTransferWarning };
 
 export type Reply<T> =
@@ -49,15 +51,8 @@ export interface TransferSource {
   confirmImport(view: ImportView, name: string): Promise<Reply<Imported>>;
 }
 
-const UNAVAILABLE = "this runtime does not transfer profiles";
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : "the runtime refused the request";
-
-export function unavailableTransfer(): TransferSource {
-  const refused = (): Promise<{ ok: false; reason: string }> =>
-    Promise.resolve({ ok: false, reason: UNAVAILABLE });
-  return { exportPreview: refused, previewImport: refused, confirmImport: refused };
-}
 
 async function guarded<T>(work: () => Promise<T>): Promise<Reply<T>> {
   try {

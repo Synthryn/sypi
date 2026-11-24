@@ -7,10 +7,10 @@ import {
   writePrivateJsonAtomic,
 } from "../../storage/private-files.ts";
 import {
+  credentialStoreMode,
   resolveSecretStorage,
   type CredentialProtection,
   type ResolvedStorage,
-  type SecretBackend,
 } from "./secret-backends.ts";
 
 export type OAuthProvider = "anthropic" | "openai-codex" | "github-copilot" | "kimi-code";
@@ -184,37 +184,50 @@ function validateStored(record: StoredCredential): void {
   } else throw new Error("Invalid credential storage");
 }
 
+/** One probe per process and mode: the stores of the provider accounts and of MCP share it. */
+const probed = new Map<string, ResolvedStorage>();
+function shared(): ResolvedStorage {
+  const mode = credentialStoreMode(process.env);
+  let found = probed.get(mode);
+  if (found === undefined) {
+    found = resolveSecretStorage();
+    probed.set(mode, found);
+  }
+  return found;
+}
+
 /**
  * Only the OS secret store or this private file contains secrets; profile bindings contain
  * random credential IDs. With an OS store the file keeps metadata and revisions only.
  */
 export class CredentialStore {
   readonly path: string;
-  private readonly backend: SecretBackend | undefined;
-  private readonly baseProtection: CredentialProtection;
+  private resolved: ResolvedStorage | undefined;
   private readonly scope: string;
   private readonly secrets = new Map<string, CredentialSecret>();
   private migrationFailed = false;
-  constructor(
-    stateDirectory: string,
-    workspaceDirectory: string,
-    storage: ResolvedStorage = resolveSecretStorage(),
-  ) {
+  constructor(stateDirectory: string, workspaceDirectory: string, storage?: ResolvedStorage) {
     this.path = join(
       openPrivateSubdirectory(stateDirectory, workspaceDirectory, "auth"),
       "auth.json",
     );
-    this.backend = storage.backend;
-    this.baseProtection = storage.protection;
+    // The OS store is probed (several `security`/`secret-tool` runs) on first use, not at start;
+    // a store the person demanded (`keychain`) still fails here when it is not there.
+    this.resolved = storage ?? (credentialStoreMode(process.env) === "auto" ? undefined : shared());
     this.scope = createHash("sha256").update(this.path).digest("hex").slice(0, 16);
     this.stored();
     this.migrate();
   }
+  private get storage(): ResolvedStorage {
+    this.resolved ??= shared();
+    return this.resolved;
+  }
   /** Where secrets live, with the explicit warning when they are not OS-protected. */
   get protection(): CredentialProtection {
-    if (!this.migrationFailed) return this.baseProtection;
+    const { protection } = this.storage;
+    if (!this.migrationFailed) return protection;
     return {
-      storage: this.baseProtection.storage,
+      storage: protection.storage,
       warning:
         "Existing credentials could not be moved into the OS secret store and remain in the owner-only file.",
     };
@@ -265,9 +278,10 @@ export class CredentialStore {
     const key = `${record.id}:${record.revision}`;
     let secret = this.secrets.get(key);
     if (secret === undefined) {
-      if (this.backend === undefined)
+      const { backend } = this.storage;
+      if (backend === undefined)
         throw new Error("Credential is held by an OS secret store that is unavailable");
-      const encoded = this.backend.read(this.account(record.id, record.revision));
+      const encoded = backend.read(this.account(record.id, record.revision));
       if (encoded === undefined) throw new Error("Credential is missing from the OS secret store");
       try {
         secret = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as CredentialSecret;
@@ -283,8 +297,9 @@ export class CredentialStore {
   }
   /** Move the secret into the OS store when one exists; otherwise keep it inline. */
   private externalize(record: CredentialRecord): StoredCredential {
-    if (this.backend === undefined) return record;
-    this.backend.write(
+    const { backend } = this.storage;
+    if (backend === undefined) return record;
+    backend.write(
       this.account(record.id, record.revision),
       Buffer.from(JSON.stringify(record.secret), "utf8").toString("base64url"),
     );
@@ -293,12 +308,15 @@ export class CredentialStore {
     return { ...rest, vault: "os" };
   }
   private discard(record: StoredCredential | undefined): void {
-    if (record?.vault !== "os" || this.backend === undefined) return;
+    if (record?.vault !== "os" || this.storage.backend === undefined) return;
     this.secrets.delete(`${record.id}:${record.revision}`);
-    this.backend.remove(this.account(record.id, record.revision));
+    this.storage.backend.remove(this.account(record.id, record.revision));
   }
   private migrate(): void {
-    if (this.backend === undefined || !this.stored().some((record) => record.vault !== "os"))
+    if (
+      !this.stored().some((record) => record.vault !== "os") ||
+      this.storage.backend === undefined
+    )
       return;
     try {
       withPrivateFileLock(this.path, () => {

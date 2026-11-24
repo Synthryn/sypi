@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+// oxlint-disable-next-line import/no-unassigned-import -- sets NODE_ENV before React loads
+import "./production.ts";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import { createElement } from "react";
 import { detectEnvironment, run, type SytuiHandle } from "sytui";
 import { hostname } from "node:os";
@@ -16,39 +17,23 @@ import { SETTINGS, profilesActive, themeId } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { configFrom, type SypiConfig } from "./config/schema.ts";
 import { formatProblem, Settings } from "./config/settings.ts";
-import {
-  attachOrStartRuntime,
-  beginEarlyLaunch,
-  cancelEarlyLaunch,
-  takeEarlyLaunch,
-  waitForRuntimeExit,
-} from "./runtime/attach.ts";
-import { parseArguments, runtimeArguments, USAGE, type Arguments } from "./runtime/launch-args.ts";
+import { beginEarlyLaunch, cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
+import { parseArguments, runtimeArguments, USAGE } from "./runtime/launch-args.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
-import { connectRuntime, type RuntimeSession } from "./runtime/connect.ts";
-import type { SystemText } from "./runtime/adapter.ts";
+import {
+  adoptSession,
+  CONNECTING_SESSION,
+  pendingSession,
+  type PendingSession,
+} from "./runtime/pending.ts";
+import type { RuntimeSession } from "./runtime/connect.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
-import { fixtureSession } from "./runtime/fixture.ts";
 import { FEATURES, installFeatures } from "./features/index.ts";
 import { approvalsFeature } from "./features/approvals/index.ts";
 import { subscriptionFeature } from "./features/subscription/index.ts";
-import { settingsFeature } from "./features/settings/index.tsx";
-import { profilesFeature } from "./features/profiles/index.tsx";
 import { ProfileStore } from "./features/profiles/store.ts";
 import { createPaletteFeature } from "./features/palette/index.tsx";
 import { createTranscriptFeature } from "./features/transcript/index.ts";
-import { grantsFeature } from "./features/grants/index.tsx";
-import { destinationsFeature } from "./features/destinations/index.tsx";
-import { onboardingFeature } from "./features/onboarding/index.tsx";
-import { memoryFeature } from "./features/memory/index.ts";
-import { extensionsFeature } from "./features/extensions/index.tsx";
-import { findCheckout } from "./runtime/extensions-artifact.ts";
-import { mcpFeature } from "./features/mcp/index.tsx";
-import { pluginViewsFeature } from "./features/plugin-views/index.tsx";
-import { skillsFeature } from "./features/skills/index.tsx";
-import { listSkills } from "./runtime/skills.ts";
-import { skillRoots } from "./features/composer/shell.ts";
-import { modelsFeature } from "./features/models/index.tsx";
 import { createComposerFeature, withMentions } from "./features/composer/index.ts";
 import { runtimePolicy } from "./runtime/policy.ts";
 import { createHarIntake, harFeature, withHars } from "./features/har/index.tsx";
@@ -63,57 +48,17 @@ import {
 import { localSources } from "./features/composer/sources.ts";
 import { runControlFeature } from "./features/run-control/index.ts";
 import { sessionCommandsFeature } from "./features/session-commands/index.ts";
-import { goalFeature } from "./features/goal/index.tsx";
-import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
 import { subagentsFeature } from "./features/subagents/index.ts";
-import { libraryFeature } from "./features/library/index.tsx";
-import { instructionsFeature } from "./features/instructions/index.tsx";
-import { originalsFeature } from "./features/originals/index.tsx";
-import { usageFeature } from "./features/usage/index.tsx";
 import { queueFeature } from "./features/queue/index.ts";
 import { quitFeature } from "./features/quit/index.ts";
 import { createAppStore } from "./state/app-state.ts";
-import { createClientStore, type ClientStore } from "./state/client-store.ts";
+import { createClientStore } from "./state/client-store.ts";
 import { createStore } from "./state/store.ts";
 import { tailwindThemeCss } from "./theme/css.ts";
 import { applyOverrides, buildCatalog } from "./theme/registry.ts";
-import { FIXTURE_NAMES, isFixtureName } from "./testing/fixture/index.ts";
 import { loadUserThemes } from "./theme/spec.ts";
 import { BUILTIN_THEMES } from "./theme/themes/builtin.ts";
-
-/** The runtime state lives in the SyPi home, shared with `pnpm run start`, so both clients attach to one runtime. */
-function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
-  return join(sypiHome(env), "state");
-}
-
-/** The private state directory, created; the runtime refuses symlinked paths (macOS /tmp, /var), so it is the physical one. */
-function stateDirectoryFor(args: Arguments): string {
-  const state = resolve(args.stateDirectory ?? defaultStateDirectory(process.env));
-  mkdirSync(state, { recursive: true, mode: 0o700 });
-  return realpathSync(state);
-}
-
-/** The real runtime: the private state directory is shared with `pnpm run start`. */
-async function connectRuntimeFor(
-  args: Arguments,
-  workspace: string,
-  client: ClientStore,
-  toolHeartbeatMs: number,
-  extensions: Parameters<typeof connectRuntime>[3],
-  systemText: SystemText,
-): Promise<RuntimeSession> {
-  const stateDirectory = stateDirectoryFor(args);
-  const runtimeArgs = runtimeArguments(
-    stateDirectory,
-    workspace,
-    toolHeartbeatMs,
-    args.fixtureProvider,
-  );
-  const endpoint =
-    (await takeEarlyLaunch(stateDirectory, workspace, runtimeArgs)) ??
-    (await attachOrStartRuntime(stateDirectory, workspace, runtimeArgs));
-  return connectRuntime(endpoint, workspace, client, extensions, systemText);
-}
+import { connectRuntimeFor, fixtureName, stateDirectoryFor } from "./runtime/open.ts";
 
 /** What SyTUI reads once at start: the keymap and the copy-on-select policy; a change remounts. */
 const bindingsKey = (c: SypiConfig): string =>
@@ -122,10 +67,7 @@ const bindingsKey = (c: SypiConfig): string =>
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
   const env = process.env;
-  const fixture = args.fixture;
-  if (fixture !== undefined && !isFixtureName(fixture)) {
-    throw new Error(`unknown fixture "${fixture}"; available: ${FIXTURE_NAMES.join(", ")}`);
-  }
+  const fixture = args.fixture === undefined ? undefined : await fixtureName(args.fixture);
   if (args.fixtureApproval !== undefined && !["auto", "manual"].includes(args.fixtureApproval)) {
     throw new Error(USAGE);
   }
@@ -179,7 +121,6 @@ async function main(): Promise<void> {
       client,
       config.runtime.toolHeartbeatMs,
       {
-        checkout: findCheckout(dirname(fileURLToPath(import.meta.url))),
         // Read when an action runs, so a changed setting applies without reconnecting.
         policy: () => {
           const { enableScope, settleMode, purgeOnRemove } = configStore.get().extensions;
@@ -188,19 +129,41 @@ async function main(): Promise<void> {
       },
       (entry) => systemEntryText(configStore.get().session, entry),
     );
-  const session =
-    fixture === undefined
-      ? withWorkspaceSwitch({
-          initial: await open(workspace),
-          open,
-          released: () => waitForRuntimeExit(stateDirectoryFor(args)),
-        })
-      : fixtureSession(fixture, workspace, client, {
-          autoApproveMs: args.fixtureApproval === "manual" ? false : 1500,
-          onError: (error) => process.stderr.write(`sypi: fixture failed: ${String(error)}\n`),
-        });
+  // The screen is drawn at once on a stand-in session; the runtime's attach finishes behind it.
+  // The connection (its code, the handshake, the first snapshot) starts once the first frame is
+  // committed: its work would otherwise compete with drawing the screen.
+  let startConnecting!: () => void;
+  const drawn = new Promise<void>((begin) => {
+    startConnecting = begin;
+  });
+  setTimeout(startConnecting, 1000).unref(); // never wait on a frame that does not come
+  let ready: Promise<RuntimeSession> | undefined;
+  let early: PendingSession | undefined;
+  let session: RuntimeSession;
+  if (fixture === undefined) {
+    ready = drawn.then(() => open(workspace));
+    early = pendingSession(workspace, ready);
+    session = withWorkspaceSwitch({
+      initial: early.session,
+      pending: ready,
+      open,
+      released: () => waitForRuntimeExit(stateDirectoryFor(args)),
+    });
+  } else {
+    // Not a static import: only a fixture run needs the scripted runtime.
+    const { fixtureSession } = await import("./runtime/fixture.ts");
+    session = fixtureSession(fixture, workspace, client, {
+      autoApproveMs: args.fixtureApproval === "manual" ? false : 1500,
+      onError: (error) => process.stderr.write(`sypi: fixture failed: ${String(error)}\n`),
+    });
+  }
   try {
-    const store = createAppStore({ themeId: config.theme.id, runtime: session.status });
+    const store = createAppStore({
+      themeId: config.theme.id,
+      runtime: ready === undefined ? session.status : undefined,
+    });
+    // Typing and sending work at once; both belong to the session the runtime opens.
+    if (ready !== undefined) client.switchSession(CONNECTING_SESSION);
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     // File mentions in a prompt become attachments the runtime reads; `!` lines run in the runtime.
@@ -266,7 +229,8 @@ async function main(): Promise<void> {
       handlers: runControl.run.handlers,
     });
     const slots = createSlotRegistry();
-    const uninstall = installFeatures({ slots, client, app: store, config: configStore, actions }, [
+    const context = { slots, client, app: store, config: configStore, actions };
+    const uninstall = installFeatures(context, [
       ...FEATURES.map((feature) => {
         if (feature.id === "composer") return composer;
         if (feature.id === "transcript") {
@@ -283,47 +247,34 @@ async function main(): Promise<void> {
       approvals.feature,
       subscription.feature,
       sessionCommands,
-      goalFeature({ control }),
-      pluginNoticesFeature({ control }),
       subagents.feature,
       queueFeature({ source: session.queue }).feature,
       quitFeature({ source: session.exit, exit: () => handle.exit() }).feature,
-      settingsFeature({ settings, catalog }),
-      profilesFeature({ settings, home, admin: session.admin }),
-      grantsFeature({ source: session.admin.grants }),
-      destinationsFeature({ source: session.admin.destinations }),
-      onboardingFeature({
-        settings,
-        themes: () => catalog.themes.map((t) => t.id),
-        admin: session.admin,
-        auto: fixture === undefined,
-      }),
-      memoryFeature({ source: session.memory }),
-      extensionsFeature({
-        source: session.extensions,
-        run: (command) => control.send(`/${command}`),
-        ...(session.pluginProfile === undefined || session.pluginViews === undefined
-          ? {}
-          : { profile: { source: session.pluginProfile, views: session.pluginViews } }),
-      }),
-      mcpFeature({
-        source: session.mcp,
-        ...(session.mcpContext === undefined ? {} : { context: session.mcpContext }),
-      }),
-      ...(session.pluginViews === undefined
-        ? []
-        : [pluginViewsFeature({ views: session.pluginViews })]),
-      skillsFeature({
-        source: session.skills(() =>
-          listSkills(session.status.workspace, skillRoots(configStore.get().composer.skillRoots)),
-        ),
-      }),
-      modelsFeature({ source: session.models }),
-      libraryFeature({ control }),
-      usageFeature({ control }),
-      originalsFeature({ control }),
-      instructionsFeature({ control }),
     ]);
+    // What is not on the first screen (settings, library, models, extensions...) installs once the
+    // screen is drawn; a scripted fixture and a first run (onboarding) install it before.
+    let uninstallLate: (() => void) | undefined;
+    let lateInstall: Promise<void> | undefined;
+    let closing = false;
+    const installLate = async (): Promise<void> => {
+      // Not a static import: these features load after the first screen is drawn.
+      const { lateFeatures } = await import("./late-features.ts");
+      if (closing) return;
+      uninstallLate = installFeatures(
+        context,
+        lateFeatures({
+          settings,
+          catalog,
+          home,
+          session,
+          control,
+          config: configStore,
+          onboard: fixture === undefined,
+        }),
+      );
+    };
+    if (fixture !== undefined || !config.onboarding.done) lateInstall = installLate();
+    await lateInstall;
     const mount = (): SytuiHandle => {
       const current = configStore.get();
       const theme = catalog.get(store.get().themeId) ?? active;
@@ -336,6 +287,7 @@ async function main(): Promise<void> {
         {
           keymap: buildKeymap(current),
           copyOnSelect: current.environment.copyOnSelect,
+          onCommitted: () => void setImmediate(startConnecting),
           tailwind: { theme: tailwindThemeCss(applyOverrides(theme, current.theme.overrides)) },
         },
       );
@@ -360,6 +312,27 @@ async function main(): Promise<void> {
     });
 
     handle = mount();
+    if (lateInstall === undefined) {
+      lateInstall = installLate().catch((error: unknown) => {
+        process.stderr.write(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
+      });
+    }
+    // The stand-in session is replaced once the runtime attached; its failure ends the run as before.
+    let attachFailure: { readonly error: unknown } | undefined;
+    const followAttach = async (pending: Promise<RuntimeSession>): Promise<void> => {
+      let real: RuntimeSession;
+      try {
+        real = await pending;
+      } catch (error) {
+        attachFailure = { error };
+        handle.exit();
+        return;
+      }
+      store.set((state) => ({ ...state, runtime: real.status }));
+      await early?.settled(); // a prompt sent before the attach clears its own draft first
+      adoptSession(client, real.sessionId);
+    };
+    if (ready !== undefined) void followAttach(ready);
     for (;;) {
       await handle.waitUntilExit();
       if (!rebinding) break;
@@ -368,9 +341,13 @@ async function main(): Promise<void> {
     }
     stopRebinding();
     stopPolicy();
+    closing = true;
+    await lateInstall;
+    uninstallLate?.();
     uninstall();
     client.dispose();
     unbind();
+    if (attachFailure !== undefined) throw attachFailure.error;
   } finally {
     settings.close();
     await session.close();

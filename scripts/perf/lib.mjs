@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const CLIENT = join(ROOT, "apps", "sypi", "dist", "apps", "sypi", "src", "main.js");
+export const CLIENT = join(ROOT, "dist", "apps", "sypi", "src", "main.js");
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function percentile(values, p) {

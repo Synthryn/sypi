@@ -1,12 +1,5 @@
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
-import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
-import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
-import {
-  privateRuntimeQueue,
-  type createRemoteProfilePeer,
-} from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createStore, type Store } from "../state/store.ts";
-import type { SubagentSource } from "./subagents.ts";
 import { failure, type ControlResult } from "./control.ts";
 
 type RuntimeQueue = NonNullable<RuntimeClientSnapshot["queue"]>;
@@ -63,6 +56,8 @@ export function createQueueSource(
   port?: QueuePort,
   /** Sees every queue that was not stale, e.g. to hand its children on. */
   observe?: (queue: RuntimeQueue) => void,
+  /** Reads a queue notice's parameters; without it (the fixture) notices are dropped. */
+  parseNotice?: (params: unknown) => RuntimeQueue,
 ): QueueSource {
   const view = createStore<QueueView>(EMPTY);
   let known = new Map<string, RuntimeRow>();
@@ -90,7 +85,7 @@ export function createQueueSource(
     },
     followNotice(params) {
       try {
-        source.follow(privateRuntimeQueue(params));
+        if (parseNotice !== undefined) source.follow(parseNotice(params));
       } catch {
         // See the contract: dropped.
       }
@@ -132,24 +127,4 @@ export function createQueueSource(
     }
   }
   return source;
-}
-
-/** The queue over a connected peer; `target` is the run to stop, if one is active. */
-export function peerQueue(
-  peer: ReturnType<typeof createRemoteProfilePeer>,
-  subagents: SubagentSource,
-  target: () =>
-    | { identity: EventHistoryIdentity; submissionId: string; execution: ExecutionIdentity }
-    | undefined,
-): QueueSource {
-  const port: QueuePort = {
-    mutate: (action, row) =>
-      peer.mutateQueue?.(action, row) ?? Promise.reject(new Error("this runtime has no queue")),
-    async stopAndContinue() {
-      const active = target() ?? (await peer.openWorkspace()).activeStop;
-      if (active === undefined) throw new Error("nothing is running");
-      await peer.stopAndContinue?.(active.identity, active.submissionId, active.execution);
-    },
-  };
-  return createQueueSource(port, (queue) => subagents.follow(queue.children ?? [], Date.now()));
 }

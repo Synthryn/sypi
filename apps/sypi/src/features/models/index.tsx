@@ -47,11 +47,19 @@ export function modelsFeature(deps: { readonly source: ModelsSource }): Feature 
           </>
         )) as never,
       });
-      // The status line names the model from the start, not only after the first pick.
-      void (async () => {
+      // The status line names the model from the start, not only after the first pick, and again
+      // when the runtime attaches after the screen was drawn.
+      const nameModel = async (): Promise<void> => {
         const model = await deps.source.current();
         if (app.get().runtime?.model === undefined) setModel(model);
-      })();
+      };
+      void nameModel();
+      let attached = app.get().runtime !== undefined;
+      const stopWatching = app.subscribe(() => {
+        const now = app.get().runtime !== undefined;
+        if (now && !attached) void nameModel();
+        attached = now;
+      });
       const undoPick = actions.provide({
         id: MODEL_PICK,
         title: "Choose model",
@@ -65,6 +73,7 @@ export function modelsFeature(deps: { readonly source: ModelsSource }): Feature 
         run: () => login.open(),
       });
       return () => {
+        stopWatching();
         undoPick();
         undoLogin();
         picker.close();

@@ -37,6 +37,19 @@ describe("model picker", () => {
     expect(m.frame()).not.toContain("Groq Large");
   });
 
+  it("names the model in the status line once the runtime attaches after the first screen", async () => {
+    const m = await mountModels(seededSource());
+    m.app.set((state) => ({ ...state, runtime: undefined }));
+    await m.settle();
+    expect(m.frame()).not.toContain("groq-large");
+    m.app.set((state) => ({
+      ...state,
+      runtime: { profile: "Default", workspace: "/work/project" },
+    }));
+    await m.settle();
+    expect(m.frame()).toContain("groq-large");
+  });
+
   it("switches the session through the runtime and the status line follows", async () => {
     const source = seededSource();
     const m = await open(source);

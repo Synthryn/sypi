@@ -1,0 +1,82 @@
+import type { Settings } from "./config/settings.ts";
+import type { SypiConfig } from "./config/schema.ts";
+import { destinationsFeature } from "./features/destinations/index.tsx";
+import { extensionsFeature } from "./features/extensions/index.tsx";
+import type { Feature } from "./features/feature.ts";
+import { goalFeature } from "./features/goal/index.tsx";
+import { grantsFeature } from "./features/grants/index.tsx";
+import { instructionsFeature } from "./features/instructions/index.tsx";
+import { libraryFeature } from "./features/library/index.tsx";
+import { mcpFeature } from "./features/mcp/index.tsx";
+import { memoryFeature } from "./features/memory/index.ts";
+import { modelsFeature } from "./features/models/index.tsx";
+import { onboardingFeature } from "./features/onboarding/index.tsx";
+import { originalsFeature } from "./features/originals/index.tsx";
+import { pluginNoticesFeature } from "./features/plugin-notices/index.ts";
+import { pluginViewsFeature } from "./features/plugin-views/index.tsx";
+import { profilesFeature } from "./features/profiles/index.tsx";
+import { settingsFeature } from "./features/settings/index.tsx";
+import { skillsFeature } from "./features/skills/index.tsx";
+import { skillRoots } from "./features/composer/shell.ts";
+import { usageFeature } from "./features/usage/index.tsx";
+import type { RuntimeSession } from "./runtime/connect.ts";
+import type { RuntimeControl } from "./runtime/control.ts";
+import { listSkills } from "./runtime/skills.ts";
+import type { Store } from "./state/store.ts";
+import type { ThemeCatalog } from "./theme/registry.ts";
+
+/**
+ * The features that are not on the first screen: settings, profiles, the session library, models,
+ * extensions and the rest. They load after the shell is drawn, so the composer is up sooner.
+ */
+export function lateFeatures(deps: {
+  readonly settings: Settings;
+  readonly catalog: ThemeCatalog;
+  readonly home: string;
+  readonly session: RuntimeSession;
+  readonly control: RuntimeControl;
+  readonly config: Store<SypiConfig>;
+  /** Open onboarding on install when it was never finished; false for fixtures and scripted runs. */
+  readonly onboard: boolean;
+}): Feature[] {
+  const { settings, catalog, home, session, control, config } = deps;
+  return [
+    goalFeature({ control }),
+    pluginNoticesFeature({ control }),
+    settingsFeature({ settings, catalog }),
+    profilesFeature({ settings, home, admin: session.admin }),
+    grantsFeature({ source: session.admin.grants }),
+    destinationsFeature({ source: session.admin.destinations }),
+    onboardingFeature({
+      settings,
+      themes: () => catalog.themes.map((t) => t.id),
+      admin: session.admin,
+      auto: deps.onboard,
+    }),
+    memoryFeature({ source: session.memory }),
+    extensionsFeature({
+      source: session.extensions,
+      run: (command) => control.send(`/${command}`),
+      ...(session.pluginProfile === undefined || session.pluginViews === undefined
+        ? {}
+        : { profile: { source: session.pluginProfile, views: session.pluginViews } }),
+    }),
+    mcpFeature({
+      source: session.mcp,
+      ...(session.mcpContext === undefined ? {} : { context: session.mcpContext }),
+    }),
+    ...(session.pluginViews === undefined
+      ? []
+      : [pluginViewsFeature({ views: session.pluginViews })]),
+    skillsFeature({
+      source: session.skills(() =>
+        listSkills(session.status.workspace, skillRoots(config.get().composer.skillRoots)),
+      ),
+    }),
+    modelsFeature({ source: session.models }),
+    libraryFeature({ control }),
+    usageFeature({ control }),
+    originalsFeature({ control }),
+    instructionsFeature({ control }),
+  ];
+}

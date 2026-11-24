@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Faster start
+
+- The client draws its screen and takes typing before the runtime has attached: the prompt typed
+  and sent in that moment waits for the runtime and then goes to it, the status line shows the
+  runtime as connecting until it is attached, and a failed attach ends the run with the reason as
+  before. Settings, library, models, extensions and the other off-screen features load after the
+  first frame, and React runs its production build.
+- The runtime no longer probes the OS secret store (several `security` or `secret-tool` runs, once
+  per credential store) at start; it probes once, on the first use of a secret.
+- `pnpm run perf` and `scripts/perf/inproc.mjs` measure the built client in `dist` (they read a
+  stale copy before).
+
 ### The new client is the only client
 
 - `apps/sypi` is now SyPi's one interface, a web-like terminal client on the single `sytui`

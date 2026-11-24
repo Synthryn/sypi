@@ -43,6 +43,11 @@ export function withWorkspaceSwitch(options: {
   readonly open: (workspace: string) => Promise<RuntimeSession>;
   /** Resolves once the runtime that was left has exited. */
   readonly released: () => Promise<void>;
+  /**
+   * `initial` is a stand-in while this resolves; the real session is then attached as a move
+   * would. A rejection is the caller's to report: the stand-in stays.
+   */
+  readonly pending?: Promise<RuntimeSession>;
 }): RuntimeSession {
   let current = options.initial;
   let moving = false;
@@ -112,6 +117,11 @@ export function withWorkspaceSwitch(options: {
     fireAll(extensionListeners);
     fireAll(viewListeners);
   };
+  let closed = false;
+  void options.pending?.then(
+    (real) => (closed ? undefined : attach(real)),
+    () => undefined,
+  );
 
   async function changeDirectory(directory: string): Promise<DirectoryResult> {
     if (moving) return { ok: false, reason: "a move is already in progress" };
@@ -206,6 +216,7 @@ export function withWorkspaceSwitch(options: {
     setPolicy: (policy) => current.setPolicy(policy),
     detach: (): Promise<ControlResult> => current.detach(),
     close: () => {
+      closed = true;
       unsubscribe?.();
       unsubscribeFailures?.();
       unsubscribeExtensions?.();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeQueuePort, queueOf, queuedRow } from "../testing/queue.ts";
+import { privateRuntimeQueue } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { createQueueSource } from "./queue.ts";
 
 describe("the queue source", () => {
@@ -28,6 +29,15 @@ describe("the queue source", () => {
     expect(source.view.get().rows).toHaveLength(1);
     source.follow({ ...queueOf([], 1), epoch: "after-restart" });
     expect(source.view.get().rows).toHaveLength(0);
+  });
+
+  it("applies a queue notice through the reader it was given, and drops it without one", () => {
+    const parsed = createQueueSource(undefined, undefined, () => queueOf([queuedRow(0)]));
+    parsed.followNotice({ anything: true });
+    expect(parsed.view.get().rows).toHaveLength(1);
+    const bare = createQueueSource();
+    bare.followNotice({ anything: true });
+    expect(bare.view.get().rows).toHaveLength(0);
   });
 
   it("removes the one message asked for and applies the runtime's answer", async () => {
@@ -61,7 +71,7 @@ describe("the queue source", () => {
   });
 
   it("drops a malformed notice and keeps the list", () => {
-    const source = createQueueSource();
+    const source = createQueueSource(undefined, undefined, privateRuntimeQueue);
     source.follow(queueOf([queuedRow(0)]));
     source.followNotice({ rows: "nonsense" });
     expect(source.view.get().rows).toHaveLength(1);

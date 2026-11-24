@@ -1,0 +1,61 @@
+import { mkdirSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { sypiHome } from "../config/home.ts";
+import type { ClientStore } from "../state/client-store.ts";
+import type { FixtureScriptName } from "../testing/fixture/index.ts";
+import type { SystemText } from "./adapter.ts";
+import { attachOrStartRuntime, takeEarlyLaunch } from "./attach.ts";
+import type { RuntimeSession } from "./connect.ts";
+import type { ExtensionsOptions } from "./extensions-peer.ts";
+import { runtimeArguments, type Arguments } from "./launch-args.ts";
+
+/** The runtime state lives in the SyPi home, shared with `pnpm run start`, so both clients attach to one runtime. */
+function defaultStateDirectory(env: NodeJS.ProcessEnv): string {
+  return join(sypiHome(env), "state");
+}
+
+/** The private state directory, created; the runtime refuses symlinked paths (macOS /tmp, /var), so it is the physical one. */
+export function stateDirectoryFor(args: Arguments): string {
+  const state = resolve(args.stateDirectory ?? defaultStateDirectory(process.env));
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+  return realpathSync(state);
+}
+
+/** The real runtime: the private state directory is shared with `pnpm run start`. */
+export async function connectRuntimeFor(
+  args: Arguments,
+  workspace: string,
+  client: ClientStore,
+  toolHeartbeatMs: number,
+  extensions: Omit<ExtensionsOptions, "checkout">,
+  systemText: SystemText,
+): Promise<RuntimeSession> {
+  const stateDirectory = stateDirectoryFor(args);
+  const runtimeArgs = runtimeArguments(
+    stateDirectory,
+    workspace,
+    toolHeartbeatMs,
+    args.fixtureProvider,
+  );
+  // Not static imports: the connection and package-catalog code (a hundred modules) loads while
+  // the runtime starts, so the screen can be drawn before either is done.
+  const [endpoint, { connectRuntime }, { findCheckout }] = await Promise.all([
+    takeEarlyLaunch(stateDirectory, workspace, runtimeArgs) ??
+      attachOrStartRuntime(stateDirectory, workspace, runtimeArgs),
+    import("./connect.ts"),
+    import("./extensions-artifact.ts"),
+  ]);
+  const checkout = findCheckout(dirname(fileURLToPath(import.meta.url)));
+  return connectRuntime(endpoint, workspace, client, { ...extensions, checkout }, systemText);
+}
+
+/** A scripted fixture's name, checked. */
+export async function fixtureName(name: string): Promise<FixtureScriptName> {
+  // Not a static import: only a run that asks for a fixture pays for loading the fixtures.
+  const { FIXTURE_NAMES, isFixtureName } = await import("../testing/fixture/index.ts");
+  if (!isFixtureName(name)) {
+    throw new Error(`unknown fixture "${name}"; available: ${FIXTURE_NAMES.join(", ")}`);
+  }
+  return name;
+}

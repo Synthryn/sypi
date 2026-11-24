@@ -33,7 +33,7 @@ import { peerSkills } from "./skill-settings.ts";
 import { sessionSwitching } from "./session-switch.ts";
 import { promptControl } from "./prompts.ts";
 import { createSubagentSource } from "./subagents.ts";
-import { peerQueue } from "./queue.ts";
+import { peerQueue } from "./queue-peer.ts";
 import { peerQuit } from "./quit.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
