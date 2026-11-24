@@ -1,5 +1,6 @@
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientState } from "../../state/client-store.ts";
+import type { Entities } from "../../state/entities.ts";
 
 export const SCOPE_IDS = ["commands", "sessions", "settings", "profiles", "messages"] as const;
 export type ScopeId = (typeof SCOPE_IDS)[number];
@@ -76,17 +77,29 @@ function textOf(state: ClientState, messageId: string): string {
 export interface Captured {
   readonly id: string;
   readonly text: string;
+  /** `text` lowercased once, so each keystroke's filter does not redo it for every message. */
+  readonly lower: string;
 }
+
+const captured = new WeakMap<
+  Entities,
+  { sessionId: string | undefined; found: readonly Captured[] }
+>();
 
 /** The assistant messages the open session holds, newest first. */
 export function capturedMessages(state: ClientState): readonly Captured[] {
+  const known = captured.get(state.entities);
+  if (known !== undefined && known.sessionId === state.activeSessionId) return known.found;
   const sessionId = state.activeSessionId;
   const ids = sessionId === undefined ? [] : (state.entities.sessions[sessionId]?.messageIds ?? []);
-  return ids
+  const found = ids
     .filter((id) => state.entities.messages[id]?.role === "assistant")
     .map((id) => ({ id, text: textOf(state, id) }))
     .filter((message) => message.text !== "")
+    .map((message) => ({ ...message, lower: message.text.toLowerCase() }))
     .toReversed();
+  captured.set(state.entities, { sessionId: state.activeSessionId, found });
+  return found;
 }
 
 /** About `size` characters of `text` around the first `needle` in it, on one line. */

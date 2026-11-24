@@ -123,9 +123,15 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
     owned.add(entity);
     (table(name) as Record<string, unknown>)[entity.id] = entity;
   };
-  const append = (parent: { [k: string]: unknown }, key: string, value: string): void => {
+  /** `known` is false when `value` cannot be in the list yet, which spares a scan of a long one. */
+  const append = (
+    parent: { [k: string]: unknown },
+    key: string,
+    value: string,
+    known = true,
+  ): void => {
     const list = parent[key] as string[];
-    if (list.includes(value)) return;
+    if (known && list.includes(value)) return;
     if (owned.has(list)) list.push(value);
     else {
       const copy = [...list, value];
@@ -142,7 +148,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       blockIds: [],
       toolCallIds: [],
     });
-    append(edit("sessions", event.sessionId) as never, "messageIds", messageId);
+    append(edit("sessions", event.sessionId) as never, "messageIds", messageId, false);
   };
 
   for (const event of events) {

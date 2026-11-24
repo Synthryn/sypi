@@ -45,6 +45,8 @@ export interface ClientStore extends Store<ClientState> {
   push(...events: readonly UiEvent[]): void;
   /** Apply queued events now, as one store update. */
   flush(): void;
+  /** The entities as they will be once the queued events are applied; nothing is published. */
+  pending(): Entities;
   dispose(): void;
   switchSession(sessionId: string | undefined): void;
   /**
@@ -78,15 +80,29 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
   let queue: UiEvent[] = [];
   let cancel: (() => void) | undefined;
 
+  /** The queued events folded into the entities so far, so a view never re-applies what it already saw. */
+  let projected:
+    | { readonly base: Entities; readonly count: number; readonly entities: Entities }
+    | undefined;
+  const pending = (): Entities => {
+    const base = store.get().entities;
+    if (queue.length === 0) return base;
+    const from = projected?.base === base ? projected : undefined;
+    if (from?.count === queue.length) return from.entities;
+    const entities = applyEvents(
+      from?.entities ?? base,
+      from === undefined ? queue : queue.slice(from.count),
+    );
+    projected = { base, count: queue.length, entities };
+    return entities;
+  };
   const flush = (): void => {
     cancel = undefined;
     if (queue.length === 0) return;
-    const events = queue;
+    const entities = pending();
     queue = [];
-    store.set((state) => {
-      const entities = applyEvents(state.entities, events);
-      return entities === state.entities ? state : { ...state, entities };
-    });
+    projected = undefined;
+    store.set((state) => (entities === state.entities ? state : { ...state, entities }));
   };
   const patchUi = (sessionId: string, change: (ui: SessionUi) => SessionUi): void =>
     store.set((state) => {
@@ -112,10 +128,12 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
       cancel?.();
       flush();
     },
+    pending,
     dispose() {
       cancel?.();
       cancel = undefined;
       queue = [];
+      projected = undefined;
     },
     switchSession: (sessionId) =>
       store.set((state) =>

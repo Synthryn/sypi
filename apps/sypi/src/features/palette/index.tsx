@@ -120,13 +120,20 @@ export function paletteSources(
       source(
         "messages",
         palette.messagesTitle,
-        (text) =>
-          capturedMessages(client.get())
-            .filter((message) => message.text.toLowerCase().includes(text.toLowerCase()))
-            .map((message) => ({
+        (text) => {
+          const needle = text.toLowerCase();
+          const items: CommandPaletteItem[] = [];
+          // The list shows at most `maxResults`, so excerpts are made for those only.
+          for (const message of capturedMessages(client.get())) {
+            if (items.length >= palette.maxResults) break;
+            if (!message.lower.includes(needle)) continue;
+            items.push({
               id: message.id,
               label: excerpt(message.text, text, palette.messageExcerpt),
-            })),
+            });
+          }
+          return items;
+        },
         false,
       ),
     );

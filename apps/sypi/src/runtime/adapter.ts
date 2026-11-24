@@ -57,9 +57,8 @@ export function createRuntimeAdapter(
 ): { ingest(view: RuntimeView): void } {
   return {
     ingest(view) {
-      // Queued events are not in the entities yet; the diff must see them.
-      client.flush();
-      const { entities } = client.get();
+      // Queued events are not in the entities yet; the diff must see them, without a render per view.
+      const entities = client.pending();
       const sessionId = view.projection.identity.sessionId;
       let seq = entities.sessions[sessionId]?.cursor ?? 0;
       const out: UiEvent[] = [];

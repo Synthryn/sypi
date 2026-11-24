@@ -119,6 +119,16 @@ const cancellation: FixtureScript = {
   },
 };
 
+/** One long answer at 100 words per second (the performance budgets' streaming rate), about 20 s. */
+export const STREAM_WORDS = 2000;
+
+const stream: FixtureScript = {
+  async run(turn) {
+    turn.begin("Stream a long answer.");
+    await turn.say("assistant-1", "assistant", `${prose(STREAM_WORDS)}.`, 10);
+  },
+};
+
 export const HISTORY_LENGTH = 10_000;
 
 const history: FixtureScript = {
@@ -155,6 +165,7 @@ export const FIXTURE_SCRIPTS = {
   failure,
   cancellation,
   history,
+  stream,
 } as const satisfies Record<string, FixtureScript>;
 
 export type FixtureScriptName = keyof typeof FIXTURE_SCRIPTS;
