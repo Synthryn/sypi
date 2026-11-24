@@ -1,3 +1,4 @@
+import { Prose } from "../../text/prose.tsx";
 import { useSyncExternalStore, type ReactElement } from "react";
 import { hostname } from "node:os";
 import { useRenderContext } from "sytui";
@@ -66,9 +67,9 @@ export function StatusLine({
   const join = (items: readonly Placed[]): string => items.map((item) => item.text).join(separator);
   return (
     <div className={`flex flex-row bg-surface px-2 ${theme.typography.chrome} text-subtle`}>
-      <span>{join(fit.left)}</span>
+      <Prose text={join(fit.left)} />
       <div className="flex-1" />
-      <span>{join(fit.right)}</span>
+      <Prose text={join(fit.right)} />
     </div>
   );
 }

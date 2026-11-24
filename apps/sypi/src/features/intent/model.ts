@@ -46,7 +46,9 @@ export function formatElapsed(ms: number, config: IntentConfig): string {
 export function intentText(model: IntentModel, config: IntentConfig): string {
   const parts: string[] = [];
   if (model.intent !== "") parts.push(model.intent);
-  if (model.tool !== undefined)
-    parts.push(`${model.tool} ${formatElapsed(model.elapsedMs, config)}`);
+  if (model.tool !== undefined) {
+    const time = formatElapsed(model.elapsedMs, config);
+    parts.push(config.hiddenTools.includes(model.tool) ? time : `${model.tool} ${time}`);
+  }
   return parts.length === 0 ? config.working : parts.join(config.separator);
 }

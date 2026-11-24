@@ -50,6 +50,7 @@ const EDIT: ApprovalDetail = {
 
 const COMMAND: ApprovalDetail = {
   tool: "command",
+  session: true,
   arguments: "command: npm test\ndirectory: /work/project",
   scope: "this exact command",
 };

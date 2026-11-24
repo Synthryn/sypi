@@ -7,6 +7,7 @@ import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { COLLAPSED, fill, flipDrawer, phaseCollapsed, phaseDone, phaseKey } from "./model.ts";
+import { Prose } from "../../text/prose.tsx";
 
 const NONE: readonly TodoPhase[] = [];
 const NO_DRAWERS: Readonly<Record<string, true>> = {};
@@ -75,22 +76,20 @@ export function TodoList({
     const current = items.find((item) => item.status === "in_progress");
     return (
       <div className={`flex flex-row gap-2 px-2 ${theme.typography.chrome}`}>
-        <span className={`${theme.typography.strong} text-ink shrink-0`}>{heading}</span>
+        <Prose text={heading} className={`${theme.typography.strong} text-ink shrink-0`} />
         {current !== undefined && (
-          <span className={`${color.in_progress} truncate`}>
-            {`${glyph.in_progress} ${current.content}`}
-          </span>
+          <Prose
+            text={`${glyph.in_progress} ${current.content}`}
+            className={`${color.in_progress} truncate`}
+          />
         )}
       </div>
     );
   }
   return (
     <div className={`flex flex-col px-2 ${theme.typography.chrome}`}>
-      <button
-        className={`${theme.typography.strong} text-ink text-left`}
-        onClick={() => flipDrawer(client, COLLAPSED)}
-      >
-        {heading}
+      <button className="text-left" onClick={() => flipDrawer(client, COLLAPSED)}>
+        <Prose text={heading} className={`${theme.typography.strong} text-ink`} />
       </button>
       {collapsed
         ? null
@@ -104,10 +103,10 @@ export function TodoList({
             return (
               <div key={phase.name} className="flex flex-col">
                 <button
-                  className="text-subtle text-left"
+                  className="text-left"
                   onClick={() => flipDrawer(client, phaseKey(phase.name))}
                 >
-                  {count === "" ? name : `${name} ${count}`}
+                  <Prose text={count === "" ? name : `${name} ${count}`} className="text-subtle" />
                 </button>
                 {shut
                   ? null

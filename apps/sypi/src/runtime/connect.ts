@@ -13,7 +13,7 @@ import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
 } from "../../../../packages/runtime/src/service/application.ts";
-import type { ApprovalDetail, ApprovalPattern } from "../state/entities.ts";
+import type { ApprovalPattern } from "../state/entities.ts";
 import { commandPatterns } from "./approval-patterns.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { createRuntimeAdapter, type SystemText } from "./adapter.ts";
@@ -38,6 +38,7 @@ import {
 } from "./session-switch.ts";
 import { promptControl } from "./prompts.ts";
 import { createResync } from "./resync.ts";
+import { createPluginConsent } from "./plugin-consent.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
 import { peerQuit } from "./quit.ts";
@@ -49,9 +50,8 @@ import { readbackControls } from "./readbacks.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import {
   answerApproval,
-  describeApproval,
+  openApprovalDetails,
   activeRunTarget,
-  describeCommandApproval,
   commandWaiting,
   record,
   type RuntimePolicy,
@@ -78,9 +78,12 @@ export async function connectRuntime(
   });
   try {
     const peer = createRemoteProfilePeer(connection);
-    if (extensions?.allowPluginTools === true) {
-      peer.onPluginApproval((approval) => void peer.decidePluginApproval(approval, "allow-once"));
-    }
+    const consent = createPluginConsent({
+      connection,
+      peer,
+      sessionId: () => session.snapshot?.projection.identity.sessionId ?? "",
+      changed: () => session.snapshot !== undefined && feed(session.snapshot),
+    });
     const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });
     /** The approvals the runtime described at the last read; events only say that one is waiting. */
     let pending: PrivateRuntimeApproval | undefined;
@@ -89,14 +92,11 @@ export async function connectRuntime(
     const commandPatternCache = new Map<string, readonly ApprovalPattern[]>();
     let followedQueue: RuntimeClientSnapshot["queue"];
     const feed = (snapshot: RuntimeClientSnapshot): void => {
-      const details: Record<string, ApprovalDetail> = {};
-      if (pending !== undefined) details[pending.approvalId] = describeApproval(pending);
-      if (pendingCommand !== undefined) {
-        details[pendingCommand.approvalId] = describeCommandApproval(
-          pendingCommand,
-          commandPatternCache.get(pendingCommand.approvalId),
-        );
-      }
+      const packages = consent.waiting();
+      const details = {
+        ...openApprovalDetails(pending, pendingCommand, commandPatternCache),
+        ...packages,
+      };
       const inProjection = snapshot.projection.waitingApprovals.some(
         (waiting) => waiting.approvalId === pendingCommand?.approvalId,
       );
@@ -106,8 +106,10 @@ export async function connectRuntime(
         activity: session.activity,
         approvalDetails: details,
         // The user's own `!` commands wait in a control history, outside the projection.
-        waitingElsewhere:
-          pendingCommand === undefined || inProjection ? [] : [pendingCommand.approvalId],
+        waitingElsewhere: [
+          ...(pendingCommand === undefined || inProjection ? [] : [pendingCommand.approvalId]),
+          ...Object.keys(packages),
+        ],
       });
       // A waiting approval the last read did not describe: read once more to learn what it asks.
       for (const waiting of snapshot.projection.waitingApprovals) {
@@ -271,7 +273,9 @@ export async function connectRuntime(
         }
       },
       approve: (approvalId, choice, pattern) =>
-        answerApproval({ peer, read, resync }, approvalId, choice, pattern),
+        consent.owns(approvalId)
+          ? consent.answer(approvalId, choice)
+          : answerApproval({ peer, read, resync }, approvalId, choice, pattern),
       async context(): Promise<ContextView | undefined> {
         const profileId = session.snapshot?.profile.id;
         const state = profileId === undefined ? null : await peer.getContextState(profileId);
@@ -372,6 +376,7 @@ export async function connectRuntime(
           const retired = await createExitPeer(connection).retire();
           if (retired.status === "busy") return { ok: false, reason: retired.reason };
           stopListening();
+          consent.dispose();
           await plugins?.close();
           stopOnDisconnect?.();
           await connection.close();
@@ -382,6 +387,7 @@ export async function connectRuntime(
       },
       close: () => {
         stopListening();
+        consent.dispose();
         void plugins?.close();
         stopOnDisconnect?.();
         return connection.close();

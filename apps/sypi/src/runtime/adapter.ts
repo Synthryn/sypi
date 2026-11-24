@@ -61,7 +61,11 @@ export interface LiveTurn {
 
 export function createRuntimeAdapter(
   client: ClientStore,
-  options: { readonly systemText?: SystemText } = {},
+  options: {
+    readonly systemText?: SystemText;
+    /** Saved text that changed without growing replaces what is shown (a view of someone else's transcript). */
+    readonly replaceChanged?: boolean;
+  } = {},
 ): {
   ingest(view: RuntimeView): void;
   live(turn: LiveTurn): void;
@@ -147,7 +151,8 @@ export function createRuntimeAdapter(
               messageId,
               toolCallId: messageId,
               name: entry.tool ?? "tool",
-              input: entry.input ?? entry.title ?? "",
+              // Without a tool name the title is the call's id, which is nothing to read.
+              input: entry.input ?? (entry.tool === undefined ? "" : (entry.title ?? "")),
               ...(entry.original === undefined ? {} : { original: entry.original }),
             });
           }
@@ -203,7 +208,11 @@ export function createRuntimeAdapter(
         const shown = entities.blocks[blockId]?.text ?? "";
         const delta = appended(shown, content);
         if (delta !== "") emit({ type: "block.delta", messageId, blockId, kind, text: delta });
-        else if (content !== shown && content !== "" && liveBlocks.has(blockId)) {
+        else if (
+          content !== shown &&
+          content !== "" &&
+          (liveBlocks.has(blockId) || options.replaceChanged === true)
+        ) {
           emit({ type: "block.delta", messageId, blockId, kind, text: content, replace: true });
         }
         liveBlocks.delete(blockId);

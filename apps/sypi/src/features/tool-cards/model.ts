@@ -1,4 +1,5 @@
 import type { ToolKind } from "../../config/domains/tools.ts";
+import { summarizeJson } from "../../text/summary.ts";
 
 /** The slot id suffix of a tool: lower case, anything a slot id does not allow becomes `-`. */
 export function slug(name: string): string {
@@ -38,6 +39,7 @@ export const KIND_SLUGS: Readonly<Record<string, ToolKind>> = {
   skill: "skill",
   "read-skill-resource": "skill",
   har: "har",
+  plugin: "plugin",
 };
 
 export function kindOf(name: string): ToolKind {
@@ -180,6 +182,8 @@ export function summarize(kind: ToolKind, call: Call): string {
         text
       );
     }
+    case "plugin":
+      return summarizeJson(text);
     case "other":
       return text !== "" ? text : Object.keys(args).length === 0 ? "" : JSON.stringify(args);
   }

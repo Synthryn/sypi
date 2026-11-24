@@ -83,7 +83,24 @@ export function describeCommandApproval(
     tool: "command",
     arguments: [`command: ${line}`, `directory: ${String(cwd)}`].join("\n"),
     scope: "this exact command",
+    session: true,
     ...(patterns.length > 0 ? { patterns } : {}),
+  };
+}
+
+/** The descriptions of the file and command approvals the runtime had read at the last look. */
+export function openApprovalDetails(
+  file: PrivateRuntimeApproval | undefined,
+  command: PrivateRuntimeCommandApproval | undefined,
+  patterns: ReadonlyMap<string, readonly ApprovalPattern[]>,
+): Record<string, ApprovalDetail> {
+  return {
+    ...(file === undefined ? {} : { [file.approvalId]: describeApproval(file) }),
+    ...(command === undefined
+      ? {}
+      : {
+          [command.approvalId]: describeCommandApproval(command, patterns.get(command.approvalId)),
+        }),
   };
 }
 

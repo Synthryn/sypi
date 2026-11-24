@@ -45,8 +45,8 @@ export function ApprovalDock({
   const hidden = lines.length - shown.length;
   const failure = ui.failure?.approvalId === current.id ? ui.failure.reason : undefined;
   const sending = ui.sending === current.id;
-  // A session grant names an exact command; other requests have no such scope.
-  const choices = CHOICES.filter(([choice]) => choice !== "session" || detail?.tool === "command");
+  // A session grant names an exact request; a file edit has no such scope.
+  const choices = CHOICES.filter(([choice]) => choice !== "session" || detail?.session === true);
 
   return (
     <div

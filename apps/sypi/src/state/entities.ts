@@ -49,6 +49,8 @@ export interface ApprovalDetail {
   readonly scope: string;
   /** What the runtime offers to allow for good beyond the exact request; absent for none. */
   readonly patterns?: readonly ApprovalPattern[];
+  /** The runtime can allow exactly this request again for the rest of the session. */
+  readonly session?: true;
 }
 
 /** One way to allow a command from now on, with the exact words for what it covers. */

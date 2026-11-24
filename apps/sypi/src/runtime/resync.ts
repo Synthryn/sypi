@@ -5,9 +5,9 @@
  */
 export function createResync(read: () => Promise<void>): {
   /** Re-read now; asks again once the read (or selection) in progress is over. */
-  resync(): Promise<void>;
+  resync: () => Promise<void>;
   /** Runs a selection with no read in progress and none started until it ends. */
-  exclusive<T>(selection: () => Promise<T>): Promise<T>;
+  exclusive: <T>(selection: () => Promise<T>) => Promise<T>;
 } {
   let reading: Promise<void> | undefined;
   let selecting = 0;

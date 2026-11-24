@@ -2331,7 +2331,12 @@ export async function startPrivateRuntimeApplication(
             id: `plugin-${item.deliveryId}`,
             kind: "tool" as const,
             status: "completed" as const,
-            title: `plugin · ${item.pluginId}@${item.packageVersion} (saved)`,
+            tool: "plugin",
+            // The card header names the package and what it said first; the body is the content.
+            title: redactor.text(
+              "transcript",
+              `${item.pluginId} · ${(item.content.split("\n", 1)[0] ?? "").slice(0, 200)}`,
+            ),
             content: item.content,
           })),
         ...(() => {

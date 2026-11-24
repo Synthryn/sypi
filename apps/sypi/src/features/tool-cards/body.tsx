@@ -5,6 +5,7 @@ import { maskForDisplay } from "../../redaction.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
+import { summarizeJson } from "../../text/summary.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { pictureOf } from "../images/results.tsx";
 import { useCopy } from "./copy.ts";
@@ -221,6 +222,8 @@ export function Body(props: BodyProps): ReactElement | null {
         </div>
       );
     }
+    case "plugin":
+      return <span className="text-ink break-words">{summarizeJson(output)}</span>;
     case "har": {
       const lines = harLines(output, config.har);
       return rows(lines ?? linesOf(output), plain);

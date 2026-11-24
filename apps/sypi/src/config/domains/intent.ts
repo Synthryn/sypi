@@ -45,6 +45,13 @@ export const intentSeparator = text(
 export const intentUnitSeconds = text("unitSeconds", "s", "Unit after seconds.", "Seconds unit");
 export const intentUnitMinutes = text("unitMinutes", "m", "Unit after minutes.", "Minutes unit");
 
+export const intentHiddenTools = text(
+  "hiddenTools",
+  "mcp-tool,plugin-tool,tool",
+  "Tool names the activity line leaves out, as a comma-separated list: they say nothing the stated intent does not (only the running time shows).",
+  "Hidden tool names",
+);
+
 export const INTENT_SETTINGS = [
   intentEnabled,
   intentSpinner,
@@ -53,6 +60,7 @@ export const INTENT_SETTINGS = [
   intentSeparator,
   intentUnitSeconds,
   intentUnitMinutes,
+  intentHiddenTools,
 ] as const;
 
 export interface IntentConfig {
@@ -63,6 +71,7 @@ export interface IntentConfig {
   readonly separator: string;
   readonly unitSeconds: string;
   readonly unitMinutes: string;
+  readonly hiddenTools: readonly string[];
 }
 
 export function intentConfig(get: <T>(definition: SettingDefinition<T>) => T): IntentConfig {
@@ -74,5 +83,9 @@ export function intentConfig(get: <T>(definition: SettingDefinition<T>) => T): I
     separator: get(intentSeparator),
     unitSeconds: get(intentUnitSeconds),
     unitMinutes: get(intentUnitMinutes),
+    hiddenTools: get(intentHiddenTools)
+      .split(",")
+      .map((name) => name.trim())
+      .filter((name) => name !== ""),
   };
 }

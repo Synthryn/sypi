@@ -10,12 +10,7 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   frameStart: [
     "Frame start",
     "Plugin content",
-    "The host's line that opens the content a package drew.",
-  ],
-  frameEnd: [
-    "Frame end",
-    "End plugin content",
-    "The host's line that closes the content a package drew.",
+    "The host's label beside the provenance line of the content a package drew.",
   ],
   applyLabel: [
     "Apply button",

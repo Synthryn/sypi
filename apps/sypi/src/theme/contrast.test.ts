@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHOICES } from "../features/approvals/model.ts";
+import { DIFF_CLASSES } from "../features/tool-cards/diff-body.tsx";
 import { contrast, flatten } from "./color.ts";
 import { auditContrast, resolveTheme } from "./derive.ts";
 import { buildCatalog } from "./registry.ts";
@@ -49,6 +50,24 @@ describe("theme token derivation", () => {
         expect(contrast(flatten(theme.colors[ink], ground), ground), tone).toBeGreaterThanOrEqual(
           AA,
         );
+      }
+    },
+  );
+
+  it.each(catalog.themes.map((theme) => [theme.id, theme] as const))(
+    "%s: diff rows are green and red from the theme and their marker and code stay readable",
+    (_id, theme) => {
+      const fill = (row: string) => role(/bg-([\w-]+)/u.exec(row)?.[1] ?? "");
+      const mark = (row: string) => role(/text-([\w-]+)/u.exec(row)?.[1] ?? "");
+      for (const [row, marker, soft, hue] of [
+        [DIFF_CLASSES.lineAdded, DIFF_CLASSES.markerAdded, "successSoft", "success"],
+        [DIFF_CLASSES.lineRemoved, DIFF_CLASSES.markerRemoved, "dangerSoft", "danger"],
+      ] as const) {
+        expect([fill(row), mark(marker)]).toEqual([soft, hue]);
+        const ground = flatten(theme.colors[soft], theme.colors.surface);
+        // The code is body text; the one-character marker is a graphic (WCAG 1.4.11: 3:1).
+        expect(contrast(flatten(theme.colors.ink, ground), ground)).toBeGreaterThanOrEqual(AA);
+        expect(contrast(flatten(theme.colors[hue], ground), ground)).toBeGreaterThanOrEqual(3);
       }
     },
   );

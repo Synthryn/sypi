@@ -4,6 +4,7 @@ import type {
   PublicView,
 } from "../../../../../packages/protocol/src/public-session-contract.ts";
 import { useStore } from "../../state/store.ts";
+import { summarizeJson } from "../../text/summary.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Field, fill, Heading } from "../extensions/kit.tsx";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
@@ -23,7 +24,7 @@ export function Nodes({
 }): ReactElement {
   switch (node.kind) {
     case "text":
-      return <span className="text-ink break-words">{node.text}</span>;
+      return <span className="text-ink break-words">{summarizeJson(node.text)}</span>;
     case "group":
       return (
         <div className="flex flex-col pl-1">
@@ -64,7 +65,7 @@ export function PortableView({
   readonly model: PluginViewsModel;
   readonly delivery: ViewDelivery;
 }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const labels = config.pluginViews;
   const state = useStore(model.state, (s) => s);
   const { deliveryId, binding } = delivery;
@@ -127,18 +128,23 @@ export function PortableView({
     }
   };
   return (
-    <div className="flex flex-col bg-surface px-1">
-      <Heading>{fill(labels.frameTitle, { package: packageId })}</Heading>
-      <Heading>{`── ${labels.frameStart} ──`}</Heading>
+    <div
+      className={`flex flex-col border border-border bg-surface px-2 ${theme.radius.card} ${theme.typography.chrome}`}
+    >
+      <div className="flex flex-row gap-2">
+        <Heading>{fill(labels.frameTitle, { package: packageId })}</Heading>
+        <span className="text-subtle">{labels.frameStart}</span>
+      </div>
       {shown.kind === "notification" ? (
-        <span className="text-ink break-words">{`${shown.severity}: ${shown.text}`}</span>
+        <span className="text-ink break-words">
+          {`${shown.severity}: ${summarizeJson(shown.text)}`}
+        </span>
       ) : (
         <>
           <Table view={shown.view} />
           <Nodes node={shown.view.root} control={control} />
         </>
       )}
-      <Heading>{`── ${labels.frameEnd} ──`}</Heading>
       {state.status[deliveryId] !== undefined && (
         <span className="text-subtle">{state.status[deliveryId]}</span>
       )}

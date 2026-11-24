@@ -93,4 +93,26 @@ describe("intent line", () => {
     expect(formatElapsed(65_000, config)).toBe("1min05sec");
     expect(formatElapsed(1500, config)).toBe("1.5sec");
   });
+
+  it("leaves a generic tool name out of the line, and the hidden names are a setting", async () => {
+    const { view, emit, config, settle } = await mount();
+    emit(
+      { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
+      { type: "run.intent", sessionId: "s1", seq: 2, text: "Call subagents delegate" },
+      {
+        type: "tool.started",
+        sessionId: "s1",
+        seq: 3,
+        callId: "c1",
+        tool: "mcp-tool",
+        startedAt: 1,
+      },
+    );
+    await settle();
+    expect(view.frame()).toContain("Call subagents delegate  \u00b7  0.0s");
+    expect(view.frame()).not.toContain("mcp-tool");
+    config.set(configWith({ intent: { hiddenTools: "" } }));
+    await settle();
+    expect(view.frame()).toContain("mcp-tool 0.0s");
+  });
 });

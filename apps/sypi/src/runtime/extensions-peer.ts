@@ -104,8 +104,6 @@ const guard = async (work: () => Promise<void>): Promise<ControlResult> => {
 export interface ExtensionsOptions {
   readonly checkout: Checkout | undefined;
   readonly policy: () => ExtensionPolicy;
-  /** Scripted fixture runs only: allow each plugin tool call once, since no screen answers them yet. */
-  readonly allowPluginTools?: boolean;
   /** Called after an install, enable, disable or removal went through. */
   readonly refresh?: () => Promise<void>;
 }

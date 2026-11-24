@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import type { PluginApproval } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { encodeRpcNotification } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import { createPluginConsent } from "./plugin-consent.ts";
+
+const approval = (id: string, toolId = "delegate-tool"): PluginApproval =>
+  ({
+    approvalId: id,
+    binding: `binding-${id}`,
+    occurrenceId: `occ-${id}`,
+    actionId: "tool.invoke",
+    actionRevision: "1",
+    operation: JSON.stringify({
+      kind: "tool.invoke",
+      toolId,
+      revision: "r1",
+      description: "Spawn and await one role child",
+      arguments: { role: "scout", task: "Find the greeting" },
+    }),
+    execution: { profileId: "p", runId: "r", generation: "g", configRevision: "c" },
+    selector: {
+      family: "plugin",
+      origin: "local:subagents",
+      packageId: "subagents",
+      digest: "d",
+      capability: "tool.invoke",
+      namespace: "ns",
+      targetId: toolId,
+      destinationId: "none",
+      revision: "r1",
+    },
+  }) as unknown as PluginApproval;
+
+function setup() {
+  let ask: ((value: PluginApproval) => void) | undefined;
+  let frame: ((bytes: Uint8Array) => void) | undefined;
+  const decided: unknown[][] = [];
+  let changes = 0;
+  const peer = {
+    onPluginApproval: (listener: (value: PluginApproval) => void) => {
+      ask = listener;
+      return () => undefined;
+    },
+    decidePluginApproval: async (...args: unknown[]) => void decided.push(args),
+    getPluginApprovalOffers: async () => ({
+      persistentUnavailableReason: null,
+      offers: [{ id: "workspace", scope: { kind: "workspace" }, highRisk: false }],
+    }),
+  };
+  const consent = createPluginConsent({
+    connection: {
+      onFrame: (listener: (bytes: Uint8Array) => void) => {
+        frame = listener;
+        return () => undefined;
+      },
+    },
+    peer: peer as never,
+    sessionId: () => "s1",
+    changed: () => void (changes += 1),
+  });
+  return {
+    consent,
+    decided,
+    changes: () => changes,
+    ask: (value: PluginApproval) => ask?.(value),
+    notice: (method: string, params: object) =>
+      frame?.(encodeRpcNotification(method, params as never)),
+  };
+}
+
+describe("package consent requests", () => {
+  it("holds a request and describes the tool, its description and its arguments", () => {
+    const { consent, ask, changes } = setup();
+    ask(approval("a1"));
+    expect(changes()).toBe(1);
+    const detail = consent.waiting()["a1"];
+    expect(detail?.tool).toBe("subagents: delegate-tool");
+    expect(detail?.arguments.split("\n")).toEqual(["role: scout", "task: Find the greeting"]);
+    expect(detail?.session).toBe(true);
+    expect(consent.owns("a1")).toBe(true);
+  });
+
+  it("allow once and deny answer the runtime and release the request", async () => {
+    const { consent, ask, decided } = setup();
+    ask(approval("a1"));
+    ask(approval("a2"));
+    expect(await consent.answer("a1", "once")).toEqual({ ok: true });
+    expect(await consent.answer("a2", "deny")).toEqual({ ok: true });
+    expect(decided.map(([, decision]) => decision)).toEqual(["allow-once", "deny"]);
+    expect(Object.keys(consent.waiting())).toEqual([]);
+    expect(await consent.answer("a1", "once")).toMatchObject({ ok: false });
+  });
+
+  it("allow for the session also lets through the twins already waiting, but not other tools", async () => {
+    const { consent, ask, decided } = setup();
+    ask(approval("a1"));
+    ask(approval("a2"));
+    ask(approval("a3", "other-tool"));
+    await consent.answer("a1", "session");
+    expect(Object.keys(consent.waiting())).toEqual(["a3"]);
+    expect(decided.map(([value]) => (value as PluginApproval).approvalId)).toEqual(["a1", "a2"]);
+  });
+
+  it("allow for the session lets the same capability through unasked, and still asks about another tool", async () => {
+    const { consent, ask, decided } = setup();
+    ask(approval("a1"));
+    await consent.answer("a1", "session");
+    ask(approval("a2"));
+    expect(consent.owns("a2")).toBe(false);
+    expect(
+      decided.map(([value, decision]) => [(value as PluginApproval).approvalId, decision]),
+    ).toEqual([
+      ["a1", "allow-once"],
+      ["a2", "allow-once"],
+    ]);
+    ask(approval("a3", "other-tool"));
+    expect(consent.owns("a3")).toBe(true);
+  });
+
+  it("always allow takes the workspace offer, and a request the runtime ended is withdrawn", async () => {
+    const { consent, ask, decided, notice } = setup();
+    ask(approval("a1"));
+    await consent.answer("a1", "always");
+    expect(decided[0]?.[1]).toBe("always-workspace");
+    ask(approval("a2"));
+    notice("runtime.plugin.approval.resolved", { approval: { approvalId: "a2" } });
+    expect(consent.owns("a2")).toBe(false);
+  });
+});

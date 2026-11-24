@@ -220,6 +220,27 @@ describe("streaming from the runtime", () => {
   });
 });
 
+describe("a finished agent's view", () => {
+  it("shows the final message when the runtime reports the latest one under the same entry", async () => {
+    let entries = [said("assistant-1", "Looking for the greeting in src/.")];
+    const t = await mount({}, async () => entries);
+    t.source.follow([childStatus("run-1")], NOW);
+    await flush();
+    await t.actions.run("agents.open");
+    await t.settle();
+    expect(t.frame()).toContain("Looking for the greeting");
+    entries = [said("assistant-1", "Found it in src/app.ts; two callers.")];
+    t.source.follow(
+      [childStatus("run-1", { lifecycle: "terminal", outcome: "completed" })],
+      NOW + 1_000,
+    );
+    await flush();
+    await t.settle();
+    expect(t.frame()).toContain("Found it in src/app.ts; two callers.");
+    expect(t.frame()).not.toContain("Looking for the greeting");
+  });
+});
+
 describe("the agents segment's own clock", () => {
   it("drops a finished agent once the hide seconds pass, with no other redraw", async () => {
     const t = await mount({ subagents: { hideFinishedSeconds: 60 } });

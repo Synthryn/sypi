@@ -146,7 +146,6 @@ describe("portable plugin views", () => {
         frame.indexOf("SyPi approval"),
       );
       expect(frame.indexOf("Plugin content")).toBeLessThan(frame.indexOf("SyPi approval"));
-      expect(frame.indexOf("End plugin content")).toBeGreaterThan(frame.indexOf("SyPi approval"));
       await m.view.user.keyboard(keys);
       await m.settle();
       const sent = fake.actions.map(({ value }) => value);
@@ -169,7 +168,7 @@ describe("portable plugin views", () => {
       },
     });
     const frame = m.view.frame();
-    for (const text of ["from prefs", "── BEGIN ──", "Send Name"]) expect(frame).toContain(text);
+    for (const text of ["from prefs", "BEGIN", "Send Name"]) expect(frame).toContain(text);
     const hidden = await mount(fake, { pluginViews: { show: false } });
     expect(hidden.view.frame()).not.toContain("Choose preferences");
   });
@@ -223,5 +222,21 @@ describe("package commands", () => {
     expect(m.actions.get("plugin.command.memory.memory-list")).toBeDefined();
     m.config.set(configWith({ pluginViews: { commands: false } }));
     expect(m.actions.get("plugin.command.plan.plan")).toBeUndefined();
+  });
+});
+
+describe("a package's text", () => {
+  it("shows JSON the package wrote inside it as words, in the host's frame", async () => {
+    const fake = fakeViews();
+    const root: PublicClientNode = {
+      kind: "text",
+      nodeId: "status",
+      text: 'Scout: completed; Effective limits: {"providerRequests":2,"active":2}.',
+    };
+    fake.set({ deliveries: [delivery({ root, packageId: "subagents" })] });
+    const frame = (await mount(fake)).view.frame();
+    expect(frame).toContain("Effective limits: provider requests 2, active 2.");
+    expect(frame).not.toContain('{"providerRequests"');
+    expect(frame).toContain("subagents · plugin");
   });
 });

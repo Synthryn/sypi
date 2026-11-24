@@ -137,4 +137,26 @@ describe("the source's own entries per child", () => {
     await flush();
     expect(source.agents.get()[0]?.transcript).toMatchObject([{ content: "All clear" }]);
   });
+
+  it("reads a child once more when it ended while an earlier read was still in flight", async () => {
+    let release: (() => void) | undefined;
+    let entries = [said("a1", "first")];
+    let calls = 0;
+    const source = createSubagentSource(undefined, async () => {
+      const snapshot = entries;
+      if (calls++ === 0) await new Promise<void>((resolve) => (release = resolve));
+      return snapshot;
+    });
+    source.follow([status("a")], 1000);
+    entries = [said("a1", "first"), said("a2", "final answer")];
+    source.follow(
+      [status("a", { lifecycle: "terminal", outcome: "completed", resultText: "done" })],
+      2000,
+    );
+    release?.();
+    await flush();
+    await flush();
+    expect(source.agents.get()[0]?.transcript).toHaveLength(2);
+    expect(calls).toBe(2);
+  });
 });

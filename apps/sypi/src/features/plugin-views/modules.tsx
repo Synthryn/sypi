@@ -33,7 +33,7 @@ export function Modules({
   return (
     <div className="flex flex-col">
       {modules.map((module) => (
-        <div key={module.key} className="flex flex-col px-1 border-border">
+        <div key={module.key} className="flex flex-col px-1 border border-border">
           <Heading>
             {fill(labels.moduleFrame, { origin: module.origin, package: module.packageId })}
           </Heading>
@@ -47,7 +47,6 @@ export function Modules({
             module.components.map((node) => (
               <Nodes key={node.nodeId} node={node} control={undefined} />
             ))}
-          <Heading>{`── ${labels.frameEnd} ──`}</Heading>
         </div>
       ))}
     </div>

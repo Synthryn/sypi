@@ -95,12 +95,30 @@ interface IntentSubject {
   readonly argv?: readonly string[];
   readonly skillId?: string;
   readonly alias?: string;
-  readonly binding?: { readonly alias?: string };
+  readonly binding?: {
+    readonly alias?: string;
+    readonly plugin?: {
+      readonly key: { readonly packageId: string; readonly contributionId: string };
+    };
+  };
+  readonly arguments?: Readonly<Record<string, unknown>>;
   readonly input?: { readonly query?: string };
   readonly args?: { readonly op?: string };
 }
 
 const clip = (value: string): string => (value.length > 80 ? `${value.slice(0, 79)}…` : value);
+
+const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+
+/** A package tool by its package and tool names, never the model-facing alias, with its role and task when it has them. */
+function pluginIntent(
+  key: { readonly packageId: string; readonly contributionId: string },
+  args: Readonly<Record<string, unknown>> = {},
+): string {
+  const [role, task] = [text(args["role"]), text(args["task"])];
+  const name = `${key.packageId} ${key.contributionId.replace(/-tool$/u, "")}`;
+  return clip(`Call ${name}${role === "" ? "" : ` (${role})`}${task === "" ? "" : `: ${task}`}`);
+}
 
 /** Verb plus target for a call the model gave no intent for. */
 export function derivedIntent(call: IntentSubject): string {
@@ -120,7 +138,9 @@ export function derivedIntent(call: IntentSubject): string {
     case "skill-resource":
       return `Read skill resource ${call.skillId}/${call.path}`;
     case "mcp-tool":
-      return `Call ${call.binding?.alias ?? "tool"}`;
+      return call.binding?.plugin === undefined
+        ? `Call ${call.binding?.alias ?? "tool"}`
+        : pluginIntent(call.binding.plugin.key, call.arguments);
     case "todo":
       return `Update the todo list (${call.args?.op})`;
     case "har":

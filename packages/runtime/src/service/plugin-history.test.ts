@@ -281,7 +281,8 @@ it.each([1, 35])(
           id: `plugin-${deliveryId}`,
           kind: "tool",
           status: "completed",
-          title: "plugin · portable@1.0.0 (saved)",
+          tool: "plugin",
+          title: "portable · Completed portable report",
           content:
             "Completed portable report\nReport\nReadable result from a removed plugin\nContinue",
         })),

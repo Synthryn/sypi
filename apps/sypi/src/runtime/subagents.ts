@@ -69,9 +69,15 @@ export function createSubagentSource(call?: SubagentCall, read?: SubagentRead): 
   /** Finished children whose entries were read after they ended. */
   const settled = new Set<string>();
   const reading = new Set<string>();
+  /** Children asked for again while a read was in flight: that read may predate their end. */
+  const again = new Map<string, boolean>();
   let latest: readonly ChildWorkStatus[] = [];
   const refresh = (id: string, finished: boolean): void => {
-    if (read === undefined || reading.has(id)) return;
+    if (read === undefined) return;
+    if (reading.has(id)) {
+      again.set(id, finished || again.get(id) === true);
+      return;
+    }
     reading.add(id);
     void (async () => {
       try {
@@ -85,6 +91,9 @@ export function createSubagentSource(call?: SubagentCall, read?: SubagentRead): 
         // The next readback asks again.
       } finally {
         reading.delete(id);
+        const next = again.get(id);
+        again.delete(id);
+        if (next !== undefined) refresh(id, next);
       }
     })();
   };

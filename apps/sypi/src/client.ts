@@ -131,7 +131,6 @@ async function main(): Promise<void> {
           const { enableScope, settleMode, purgeOnRemove } = configStore.get().extensions;
           return { enableScope, settleMode, purgeOnRemove };
         },
-        allowPluginTools: args.fixtureScenario !== undefined,
       },
       (entry) => systemEntryText(configStore.get().session, entry),
     );

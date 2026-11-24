@@ -136,7 +136,7 @@ export function createSubagents(source: SubagentSource): Subagents {
       client = createClientStore({ schedule: () => () => undefined });
       clients.set(agent.id, client);
     }
-    createRuntimeAdapter(client).ingest(view(agent));
+    createRuntimeAdapter(client, { replaceChanged: true }).ingest(view(agent));
     client.flush();
   };
   const sync = (): void => {

@@ -14,8 +14,25 @@
 - `sypi --fixture-provider --fixture-scenario subagents` starts the runtime with a scripted model
   that calls the subagents package's delegate tool three times (the package is installed from the
   checkout's built archive, the profile is seeded with three roles), so the agent tray and the
-  live child view show real runtime children. Contributor-only; plugin tool calls are allowed once
-  automatically in this mode.
+  live child view show real runtime children. Contributor-only; the delegate tool's consent is
+  answered in the approval dock like any other (Allow for session lets the three calls through).
+- A package tool's consent request now shows in the approval dock with the package, tool and
+  arguments, and answers Allow once, Allow for session (in memory, the same tool in the same
+  session), Always allow or Deny.
+- The agent line names a package tool by package, tool, role and task instead of its alias
+  (`Call subagents delegate (scout): ...`); `intent.hiddenTools` lists generic tool names it omits.
+- Package output saved in the transcript is a `plugin` tool card (`tools.titlePlugin`,
+  `tools.collapsedPlugin`, `tools.iconPlugin`) headed by the package and what it said first; JSON
+  a package wrote inside its text reads as words. The package content frame is a bordered box
+  (`pluginViews.frameStart` labels it; `pluginViews.frameEnd` is gone).
+- A subagent's view follows the child's latest message to the end, and a call the runtime could
+  not read back shows no call id.
+
+### Looks
+
+- Text holding a status mark, fold triangle or rule (status line, todo headings) is drawn in the
+  proportional face like the rest; only the glyph itself stays in the cell font.
+- Diff rows use the theme's success and danger colours instead of the focus colour.
 
 ### Faster start
 

@@ -17,6 +17,7 @@ export const TOOL_KINDS = [
   "web",
   "skill",
   "har",
+  "plugin",
   "other",
 ] as const;
 export type ToolKind = (typeof TOOL_KINDS)[number];
@@ -31,6 +32,7 @@ const WORD: Record<ToolKind, string> = {
   web: "Web",
   skill: "Skill",
   har: "HAR",
+  plugin: "Plugin",
   other: "Other tool",
 };
 const START_OPEN: ReadonlySet<ToolKind> = new Set(["edit", "bash"]);
