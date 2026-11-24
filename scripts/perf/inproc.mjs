@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { percentile, scratch, sleep } from "./lib.mjs";
 
-const dist = join(import.meta.dirname, "..", "..", "dist", "apps", "sypi", "src");
+// tsc's per-module output of the client, kept by the build next to the bundle (scripts/build.mjs).
+const dist = join(import.meta.dirname, "..", "..", ".cache", "perf-modules", "apps", "sypi", "src");
 const load = (path) => import(pathToFileURL(join(dist, path)).href);
 const [{ rank }, { Settings }, { SETTINGS }, { bindSettings }, { configFrom }] = await Promise.all([
   load("features/palette/scopes.js"),

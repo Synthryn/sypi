@@ -7,7 +7,9 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -17,6 +19,7 @@ import { rolldown } from "rolldown";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "dist");
 const PACKAGE_DESTINATION = join(ROOT, ".cache", "package");
+const PERF_MODULES = join(ROOT, ".cache", "perf-modules", "apps", "sypi");
 
 function run(command, args) {
   const result = spawnSync(command, args, { cwd: ROOT, stdio: "inherit" });
@@ -41,11 +44,17 @@ function rewriteWorkerUrl() {
 }
 
 // The client ships as one entry plus lazy chunks (settings, library, fixtures... load on demand)
-// instead of ~600 files; dependencies stay external. It replaces tsc's output of apps/sypi, and
-// stays at the same path so `bin`, the launcher and the perf harness keep working.
+// instead of ~600 files; dependencies stay external. It replaces tsc's output of apps/sypi and
+// stays at the same path so `bin` and the launcher keep working.
 async function bundleClient() {
   const out = join(DIST, "apps", "sypi", "src");
-  rmSync(join(DIST, "apps", "sypi"), { recursive: true });
+  // tsc's per-module output moves out of the package so the in-process perf scenarios can still
+  // import single modules without shipping them.
+  rmSync(join(PERF_MODULES, "..", ".."), { recursive: true, force: true });
+  mkdirSync(dirname(PERF_MODULES), { recursive: true });
+  renameSync(join(DIST, "apps", "sypi"), PERF_MODULES);
+  // Its relative imports reach the other packages, which stay in dist.
+  symlinkSync(join(DIST, "packages"), join(PERF_MODULES, "..", "..", "packages"));
   const bundle = await rolldown({
     input: join(ROOT, "apps", "sypi", "src", "main.ts"),
     platform: "node",
