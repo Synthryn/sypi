@@ -129,13 +129,19 @@ export function createRuntimeAdapter(
       const title = view.profile.label;
       if (entities.sessions[sessionId]?.title !== title) emit({ type: "session.opened", title });
 
+      // The nearest already-known message after each row, in one backwards pass (linear in rows).
+      const following = Array.from<string | undefined>({ length: view.transcript.length });
+      let nearest: string | undefined;
+      for (let at = view.transcript.length - 1; at >= 0; at--) {
+        following[at] = nearest;
+        const id = view.transcript[at]?.id;
+        if (id !== undefined && entities.messages[id] !== undefined) nearest = id;
+      }
       for (const [index, entry] of view.transcript.entries()) {
         const messageId = entry.id;
         if (entities.messages[messageId] === undefined) {
           // A live reply may already stand where saved rows (tool cards) now belong ahead of it.
-          const before = view.transcript
-            .slice(index + 1)
-            .find((later) => entities.messages[later.id] !== undefined)?.id;
+          const before = following[index];
           emit({
             type: "message.started",
             messageId,
