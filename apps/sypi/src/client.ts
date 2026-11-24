@@ -1,5 +1,5 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createElement } from "react";
 import { detectEnvironment, run, type SytuiHandle } from "sytui";
 import { hostname } from "node:os";
@@ -52,6 +52,7 @@ import { createAppStore } from "./state/app-state.ts";
 import { createClientStore } from "./state/client-store.ts";
 import { createStore } from "./state/store.ts";
 import { tailwindThemeCss } from "./theme/css.ts";
+import { tailwindOptions } from "./theme/snapshot.ts";
 import { applyOverrides, buildCatalog } from "./theme/registry.ts";
 import { loadUserThemes } from "./theme/spec.ts";
 import { BUILTIN_THEMES } from "./theme/themes/builtin.ts";
@@ -301,7 +302,10 @@ async function main(): Promise<void> {
           keymap: buildKeymap(current),
           copyOnSelect: current.environment.copyOnSelect,
           onCommitted: () => void setImmediate(startConnecting),
-          tailwind: { theme: tailwindThemeCss(applyOverrides(theme, current.theme.overrides)) },
+          nativeTrustCache: join(home, "cache", "native-digests.json"),
+          tailwind: tailwindOptions(
+            tailwindThemeCss(applyOverrides(theme, current.theme.overrides)),
+          ),
         },
       );
     };

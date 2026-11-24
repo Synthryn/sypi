@@ -15,6 +15,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
+import { writeTailwindSnapshots } from "./tailwind-snapshots.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "dist");
@@ -71,6 +72,11 @@ async function bundleClient() {
   });
   await bundle.close();
   chmodSync(join(out, "main.js"), 0o755);
+  // Per-theme precompiled stylesheets; the client falls back to compiling live without a match.
+  await writeTailwindSnapshots({
+    clientDirectory: out,
+    moduleDirectory: join(PERF_MODULES, "src"),
+  });
 }
 
 function packPath() {

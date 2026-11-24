@@ -1,6 +1,7 @@
 import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { useRenderContext } from "sytui";
 import { regionsFor } from "./regions.ts";
+import { cappedClass, sidebarClass, transcriptClass } from "./shell-classes.ts";
 import { Slot, useSlots } from "../slots/slot.tsx";
 import type { SlotRegistry } from "../slots/registry.ts";
 import type { AppStore } from "../state/app-state.ts";
@@ -45,9 +46,7 @@ function Sidebar({ id, width }: { id: string; width: number }): ReactElement | n
   const drawn = useDrawn(id);
   if (!drawn) return null;
   return (
-    <div
-      className={`flex flex-col shrink-0 min-h-0 overflow-y-auto border-border bg-surface w-[${width}ch]`}
-    >
+    <div className={sidebarClass(width)}>
       <Slot id={id} />
     </div>
   );
@@ -66,13 +65,7 @@ function Capped({
   max: number;
   children: ReactNode;
 }): ReactElement {
-  return (
-    <div
-      className={`flex flex-col shrink min-h-[${min}rem] empty:min-h-0 overflow-y-auto max-h-[${max}rem]`}
-    >
-      {children}
-    </div>
-  );
+  return <div className={cappedClass(min, max)}>{children}</div>;
 }
 
 /**
@@ -101,7 +94,7 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
       <div className={`flex flex-row flex-1 min-h-0 ${covered && !beside ? "hidden" : ""}`}>
         {show.left && !covered && <Sidebar id="sidebar.left" width={layout.leftSidebarWidth} />}
         <div className={`flex flex-col flex-1 min-w-0 ${covered ? "hidden" : ""}`}>
-          <div className={`flex flex-col flex-1 min-h-[${layout.minTranscriptRows}rem]`}>
+          <div className={transcriptClass(layout.minTranscriptRows)}>
             <Slot id="transcript" />
           </div>
           {todos && (
