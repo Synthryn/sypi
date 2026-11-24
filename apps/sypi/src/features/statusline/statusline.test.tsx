@@ -40,7 +40,7 @@ describe("status line", () => {
   });
 
   it("a plugin contribution to a segment slot appears, and removing it hides the segment", async () => {
-    const { view, slots, settle } = await mount({ statusline: { right: "run,theme,host,x" } });
+    const { view, slots, settle } = await mount({ statusline: { right: "run,theme,x" } });
     expect(view.frame()).not.toContain("from-plugin");
     const result = slots.register({
       slot: "statusline.segment.x",

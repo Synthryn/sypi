@@ -33,6 +33,20 @@ describe("host segment", () => {
     expect(view.frame()).not.toContain("tmux");
   });
 
+  it("over SSH survives a narrow bar that drops the theme name", async () => {
+    stub({ SSH_TTY: "/dev/pts/3" });
+    const narrow = await mountFeature(statusline, ["statusline"], {
+      settings: { statusline: { left: "runtime", right: "theme,host" } },
+      columns: hostname().length + 22,
+    });
+    try {
+      expect(narrow.view.frame()).toContain(`ssh ${hostname()}`);
+      expect(narrow.view.frame()).not.toContain("Synthryn Dark");
+    } finally {
+      await narrow.view.unmount();
+    }
+  });
+
   it("over SSH in tmux shows the machine name and the multiplexer, and the label is a setting", async () => {
     stub({ SSH_TTY: "/dev/pts/3", TMUX: "/tmp/tmux-1/default,1,0" });
     const { view, config, settle } = await mount();

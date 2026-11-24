@@ -36,8 +36,8 @@ export const statuslineRight = ids(
 );
 export const statuslinePriority = ids(
   "priority",
-  "runtime,subscription,run,agents,context,model,profile,workspace,theme,host",
-  "Segments from most to least important; on a narrow terminal the last ones drop first.",
+  "runtime,subscription,run,host,agents,context,model,profile,workspace,theme",
+  "Segments from most to least important; on a narrow terminal the last ones drop first. The host segment (empty on a local terminal) ranks high so a remote session keeps naming its machine.",
   "Truncation priority",
 );
 export const statuslineUnlisted = choiceSetting({

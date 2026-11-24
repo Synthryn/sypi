@@ -139,9 +139,9 @@ const IMAGES_TEXT = textTable(
       "Shown when a pasted image path is not a file; {path}.",
     ],
     remoteMissing: [
-      "{path} is not on {host}. A file dragged from your own computer arrives as a path on that computer, which this session cannot read. Copy it over first (scp {path} {host}:) and paste the remote path; attaching straight from a terminal upload needs SyTUI's SSH upload, which is not available yet.",
+      "{path} is not on {host}, and your terminal did not send the file (that needs the Kitty clipboard protocol). Copy it over first (scp {path} {host}:) and paste the remote path.",
       "Missing over SSH",
-      "Shown when a pasted image path does not exist on the machine SyPi runs on, over SSH; {path} and {host}.",
+      "Shown when a pasted image path does not exist on the machine SyPi runs on and the terminal could not send the file, over SSH; {path} and {host}.",
     ],
     tooLarge: [
       "{name} is {size}; the limit is {limit}.",

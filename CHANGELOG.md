@@ -14,6 +14,13 @@
 - `pnpm run perf` and `scripts/perf/inproc.mjs` measure the built client in `dist` (they read a
   stale copy before).
 
+### SSH
+
+- Over SSH, an image file dragged onto the composer is fetched from the terminal's machine with
+  the Kitty clipboard protocol (OSC 5522) and attached; a terminal that cannot send it leaves the
+  path in the draft with the copy-it-over hint. The status line ranks the host segment right
+  after the run state, so a narrow window still names the machine SyPi runs on.
+
 ### The new client is the only client
 
 - `apps/sypi` is now SyPi's one interface, a web-like terminal client on the single `sytui`

@@ -9,6 +9,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake, PasteOutcome } from "../images/intake.ts";
+import { useReceiveFiles } from "../images/receive.ts";
 import {
   collapsePaste,
   diffEdit,
@@ -51,6 +52,7 @@ const NO_MODIFIERS = (modifiers: readonly string[]): boolean => modifiers.length
 /** The default of the `composer` slot: a growing multi-line input with paste chips, history and slash completion. */
 export function Composer({ context, memory, sources, intake, hars }: ComposerProps): ReactElement {
   const { theme, config: app, actions } = useEnvironment();
+  const receive = useReceiveFiles();
   const config = app.composer;
   const { client } = context;
   const { pad, padCard, gap } = theme.spacing[app.density];
@@ -345,7 +347,7 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
                 remembered.position = undefined;
                 const inserted = diffEdit(draft, value).inserted;
                 const dropped =
-                  intake?.paste(sessionId, workspace, inserted) ??
+                  intake?.paste(sessionId, workspace, inserted, receive) ??
                   hars?.paste(sessionId, workspace, inserted);
                 setDraft(collapsePaste(draft, value, remembered.pastes, config));
                 if (dropped !== undefined) void dropped.then(attachDropped);

@@ -7,6 +7,8 @@ import { samplePng } from "../../testing/fixture/png.ts";
 import { mount } from "../composer/harness.tsx";
 import { COMPOSER_SEND, withMentions } from "../composer/index.ts";
 import { withImages } from "./index.tsx";
+import type { ReceiveFiles } from "./intake.ts";
+import { receiveSink } from "./receive.ts";
 
 const paste = (text: string): string => `\u001b[200~${text}\u001b[201~`;
 
@@ -44,6 +46,10 @@ const plain = (frame: string): string =>
 
 const sees = () => Promise.resolve({ model: "Vision", vision: true });
 const mystery = () => Promise.resolve({ model: "Mystery", vision: null });
+
+/** A terminal that does not speak the clipboard protocol. */
+const unsupportedTerminal: ReceiveFiles = () =>
+  Promise.resolve({ ok: false, code: "SYTUI_CLIPBOARD_UNSUPPORTED", message: "no" });
 
 const escaped = (path: string): string => path.replaceAll(" ", "\\ ");
 
@@ -106,6 +112,61 @@ describe("attaching images", () => {
     } finally {
       await local.view.unmount();
       await remote.view.unmount();
+    }
+  });
+
+  it("a file dropped over SSH arrives as bytes from the terminal and attaches", async () => {
+    const asked: string[] = [];
+    receiveSink.current = (pasted) => {
+      asked.push(pasted);
+      return Promise.resolve({
+        ok: true,
+        source: "clipboard",
+        files: [{ kind: "bytes", mime: "image/png", bytes: samplePng(40, 30) }],
+      });
+    };
+    const remote = await mount({}, { images: { remoteHost: () => "devbox" } });
+    try {
+      await remote.view.user.keyboard(`look: ${paste("/Users/me/Desktop/screenshot.png")}`);
+      await remote.settle();
+      expect(asked).toEqual(["/Users/me/Desktop/screenshot.png"]);
+      expect(plain(remote.view.frame())).toContain("screenshot.png 40x30");
+      expect(plain(remote.view.frame())).not.toContain("/Users/me/Desktop");
+    } finally {
+      receiveSink.current = undefined;
+      await remote.view.unmount();
+    }
+  });
+
+  it("over SSH a terminal that sends nothing leaves the path in the draft with the scp hint", async () => {
+    receiveSink.current = unsupportedTerminal;
+    const remote = await mount({}, { images: { remoteHost: () => "devbox" } });
+    try {
+      await remote.view.user.keyboard(paste("/Users/me/Desktop/screenshot.png"));
+      await remote.settle();
+      expect(plain(remote.view.frame())).toContain("did not send the file");
+      expect(remote.intake?.drafts.get()).toEqual({});
+    } finally {
+      receiveSink.current = undefined;
+      await remote.view.unmount();
+    }
+  });
+
+  it("a local session never asks the terminal for a file", async () => {
+    const asked: string[] = [];
+    receiveSink.current = (pasted) => {
+      asked.push(pasted);
+      return Promise.resolve({ ok: true, source: "text", files: [] });
+    };
+    const local = await mount({}, { images: {} });
+    try {
+      await local.view.user.keyboard(paste(shot));
+      await local.settle();
+      expect(asked).toEqual([]);
+      expect(local.view.frame()).toContain("my shot.png 160x100");
+    } finally {
+      receiveSink.current = undefined;
+      await local.view.unmount();
     }
   });
 
