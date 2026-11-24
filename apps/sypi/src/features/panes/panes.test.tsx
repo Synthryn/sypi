@@ -142,7 +142,7 @@ describe("panes: lazygit", () => {
 
   it("tells the person when the program ends by itself", async () => {
     const bin = folder();
-    const t = await mount(lazygit(script(bin, "fakegit", "echo done; exit 4")));
+    const t = await mount(lazygit(script(bin, "fakegit", "echo done; exit 4"), { onExit: "keep" }));
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
@@ -150,6 +150,60 @@ describe("panes: lazygit", () => {
       t.setPanes({ exited: "gone ({code})" });
       await t.settle();
       expect(t.view.frame()).toContain("gone (4)");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+});
+
+describe("panes: exit", () => {
+  it("closes a pane whose program quit cleanly and focus goes back to the composer", async () => {
+    const bin = folder();
+    const t = await mount(lazygit(script(bin, "fakegit", "sleep 1; exit 0")));
+    try {
+      await t.actions.run("panes.lazygit.open");
+      await t.settle();
+      await vi.waitFor(() => expect(t.view.frame()).not.toContain("lazygit  ×"), { timeout: 5000 });
+      await t.settle();
+      await t.view.user.keyboard("zq");
+      await t.settle();
+      expect(t.view.frame()).toContain("zq");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("keeps a failed pane with its exit state, gives focus back and restarts on request", async () => {
+    const bin = folder();
+    const t = await mount(
+      lazygit(script(bin, "fakegit", 'sleep 1; echo "run-$$"; exit 3'), { onExit: "keep" }),
+    );
+    try {
+      await t.actions.run("panes.lazygit.open");
+      await t.settle();
+      await vi.waitFor(() => expect(t.view.frame()).toContain("lazygit exited with 3."), {
+        timeout: 5000,
+      });
+      await t.view.user.keyboard("zq");
+      await t.settle();
+      expect(t.view.frame()).toContain("zq");
+      expect(t.view.frame()).toContain("restart");
+      await t.actions.run("panes.restart");
+      await t.settle();
+      expect(t.view.frame()).not.toContain("exited with 3.");
+      await vi.waitFor(() => expect(t.view.frame()).toContain("exited with 3."), { timeout: 5000 });
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("closes any exit when the setting says close, and none when it says keep", async () => {
+    const bin = folder();
+    const t = await mount(lazygit(script(bin, "fakegit", "sleep 1; exit 5"), { onExit: "close" }));
+    try {
+      await t.actions.run("panes.lazygit.open");
+      await t.settle();
+      await vi.waitFor(() => expect(t.view.frame()).not.toContain("lazygit  ×"), { timeout: 5000 });
     } finally {
       await t.view.unmount();
     }

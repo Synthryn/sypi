@@ -33,6 +33,7 @@ import {
   gemRows,
   gemSeam,
   keyAgents,
+  keyAgentsStop,
   keyLazygit,
   keyNvim,
   keyPaneFullscreen,
@@ -122,6 +123,7 @@ export interface SypiConfig extends DomainConfig {
     readonly nvim: string;
     readonly paneFullscreen: string;
     readonly agents: string;
+    readonly agentsStop: string;
   };
   readonly composer: {
     readonly autoFocus: boolean;
@@ -234,6 +236,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       nvim: get(keyNvim),
       paneFullscreen: get(keyPaneFullscreen),
       agents: get(keyAgents),
+      agentsStop: get(keyAgentsStop),
     },
     ...domainConfigFrom(get, home),
     composer: {

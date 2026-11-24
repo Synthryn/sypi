@@ -8,6 +8,7 @@ import {
   PANES_LAZYGIT,
   PANES_NEXT,
   PANES_NVIM,
+  PANES_RESTART,
 } from "./model.ts";
 import { PaneArea, PaneTerminal, type PaneProps } from "./view.tsx";
 
@@ -57,6 +58,16 @@ export const panesFeature: Feature = {
           const { active } = host.store.get();
           if (active === undefined) return { ok: false, reason: "No pane is open." };
           host.close(active);
+          return undefined;
+        },
+      }),
+      actions.provide({
+        id: PANES_RESTART,
+        title: "Pane: restart",
+        run() {
+          const { active } = host.store.get();
+          if (active === undefined) return { ok: false, reason: "No pane is open." };
+          host.restart(active);
           return undefined;
         },
       }),

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { keyBindings } from "../../actions/defaults.ts";
 import { configWith } from "../testing.tsx";
 import { agent, childStatus, mount, NOW, readCall, said, unmount } from "./harness.tsx";
 
@@ -150,6 +151,15 @@ describe("stopping one agent", () => {
     await t.settle();
     expect(t.frame()).toContain("that subagent is not running");
     expect(t.calls.map(([, id]) => id)).toEqual(["run-2", "run-2"]);
+  });
+
+  it("has a key of its own that the keymap can rebind, so no pointer is needed", () => {
+    const config = configWith({});
+    const chordOf = (keymap: Record<string, { keys: string[] }>) =>
+      keyBindings(config, { keymap, commands: {} }).find((binding) => binding.id === "agents.stop")
+        ?.keys;
+    expect(chordOf({})).toEqual(["alt+x"]);
+    expect(chordOf({ "agents.stop": { keys: ["ctrl+alt+x"] } })).toEqual(["ctrl+alt+x"]);
   });
 
   it("offers no stop for a finished agent", async () => {

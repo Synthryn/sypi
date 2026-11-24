@@ -99,6 +99,7 @@ async function main(): Promise<void> {
         config.runtime.toolHeartbeatMs,
         args.fixtureProvider,
         config.runtime.access,
+        args.fixtureScenario,
       ),
     );
   }
@@ -130,6 +131,7 @@ async function main(): Promise<void> {
           const { enableScope, settleMode, purgeOnRemove } = configStore.get().extensions;
           return { enableScope, settleMode, purgeOnRemove };
         },
+        allowPluginTools: args.fixtureScenario !== undefined,
       },
       (entry) => systemEntryText(configStore.get().session, entry),
     );
@@ -146,6 +148,14 @@ async function main(): Promise<void> {
   let session: RuntimeSession;
   if (fixture === undefined) {
     ready = drawn.then(() => open(workspace));
+    if (args.fixtureScenario === "subagents") {
+      // The scenario's delegate tool comes from the subagents package.
+      void ready
+        .then(async (opened) =>
+          (await import("./runtime/fixture-scenario.ts")).installSubagentPackage(opened.extensions),
+        )
+        .catch((error: unknown) => process.stderr.write(`sypi: ${String(error)}\n`));
+    }
     early = pendingSession(workspace, ready);
     session = withWorkspaceSwitch({
       initial: early.session,

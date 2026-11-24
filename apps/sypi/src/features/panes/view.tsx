@@ -75,7 +75,7 @@ export function PaneTerminal({
     );
   }
   const escape = defaultCatalog(config).actions.find((a) => a.id === PANE_ESCAPE)?.keys[0];
-  const exited = pane.exit === undefined;
+  const running = pane.exit === undefined;
   return (
     <div className="flex flex-col">
       <TerminalSurface
@@ -86,7 +86,7 @@ export function PaneTerminal({
         args={pane.args}
         cwd={pane.cwd}
         columns={columns}
-        rows={exited ? rows : Math.max(1, rows - 1)}
+        rows={running ? rows : Math.max(1, rows - 1)}
         {...(escape === undefined ? {} : { escapeChord: escape })}
         onEscape={() => {
           stopAsking();
@@ -95,12 +95,20 @@ export function PaneTerminal({
         onExit={(exit) => host.exited(pane.id, pane.run, exit)}
       />
       {pane.exit !== undefined && (
-        <span className="text-subtle">
-          {fill(config.panes.exited, {
-            title: pane.title,
-            code: pane.exit.code ?? `signal ${pane.exit.signal ?? "?"}`,
-          })}
-        </span>
+        <div className="flex flex-row items-center gap-1 px-1">
+          <span className="text-subtle">
+            {fill(config.panes.exited, {
+              title: pane.title,
+              code: pane.exit.code ?? `signal ${pane.exit.signal ?? "?"}`,
+            })}
+          </span>
+          <button className="text-accent" onClick={() => host.restart(pane.id)}>
+            {config.panes.restartLabel}
+          </button>
+          <button className="text-accent" onClick={() => host.close(pane.id)}>
+            {config.panes.closeLabel}
+          </button>
+        </div>
       )}
     </div>
   );

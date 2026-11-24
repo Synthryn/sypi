@@ -142,10 +142,25 @@ export const panesUnavailable = text(
 );
 export const panesExited = text(
   "exited",
-  "{title} exited with {code}. Close the tab or reopen it.",
+  "{title} exited with {code}.",
   "Shown under a pane whose program ended; {title} is its tab title, {code} its exit code or signal.",
   "Panes",
   "Exit message",
+);
+export const panesOnExit = choiceSetting({
+  id: "panes.onExit",
+  default: "closeOnSuccess",
+  options: ["keep", "close", "closeOnSuccess"] as const,
+  description:
+    "What happens to a pane whose program ended: keep its tab with the exit state, close it, or close it only when the exit code is 0.",
+  ui: ui("Panes", "When a program exits"),
+});
+export const panesRestartLabel = text(
+  "restartLabel",
+  "restart",
+  "Label of the button on an exited pane that runs its program again.",
+  "Panes",
+  "Restart label",
 );
 export const panesOpenInEditor = text(
   "openInEditorLabel",
@@ -170,6 +185,8 @@ export const PANES_SETTINGS = [
   panesRestoreLabel,
   panesUnavailable,
   panesExited,
+  panesOnExit,
+  panesRestartLabel,
   panesOpenInEditor,
   ...Object.values(lazygit),
   ...Object.values(nvim),
@@ -198,6 +215,8 @@ export interface PanesConfig {
   readonly restoreLabel: string;
   readonly unavailable: string;
   readonly exited: string;
+  readonly onExit: "keep" | "close" | "closeOnSuccess";
+  readonly restartLabel: string;
   readonly openInEditorLabel: string;
   readonly kinds: Readonly<Record<PaneKind, PaneKindConfig>>;
 }
@@ -222,6 +241,8 @@ export function panesConfig(get: <T>(definition: SettingDefinition<T>) => T): Pa
     restoreLabel: get(panesRestoreLabel),
     unavailable: get(panesUnavailable),
     exited: get(panesExited),
+    onExit: get(panesOnExit),
+    restartLabel: get(panesRestartLabel),
     openInEditorLabel: get(panesOpenInEditor),
     kinds: { lazygit: kind("lazygit"), nvim: kind("nvim") },
   };

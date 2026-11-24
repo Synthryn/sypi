@@ -104,6 +104,10 @@ const guard = async (work: () => Promise<void>): Promise<ControlResult> => {
 export interface ExtensionsOptions {
   readonly checkout: Checkout | undefined;
   readonly policy: () => ExtensionPolicy;
+  /** Scripted fixture runs only: allow each plugin tool call once, since no screen answers them yet. */
+  readonly allowPluginTools?: boolean;
+  /** Called after an install, enable, disable or removal went through. */
+  readonly refresh?: () => Promise<void>;
 }
 
 /**
@@ -120,6 +124,12 @@ export function peerExtensions(
 ): ExtensionsSource {
   const { plugins, contributions, checkout } = deps;
   const pending = new Map<string, { review: ExtensionReview; origin: string }>();
+  // A change to the packages moves the runtime's selection revision; the next send needs the new one.
+  const run = async (work: () => Promise<void>): Promise<ControlResult> => {
+    const result = await guard(work);
+    if (!result.ok) return result;
+    return guard(async () => deps.refresh?.());
+  };
   const catalogEntry = (origin: string, id: string) =>
     checkout?.catalog.packages.find((entry) => entry.id === id && entry.origin === origin);
   const find = async (id: string) => {
@@ -228,7 +238,7 @@ export function peerExtensions(
       }
     },
     install(token) {
-      return guard(async () => {
+      return run(async () => {
         const held = pending.get(token);
         if (held === undefined) throw new Error("review the package first");
         pending.delete(token);
@@ -242,18 +252,18 @@ export function peerExtensions(
       });
     },
     setEnabled: (id, enabled) =>
-      guard(async () => {
+      run(async () => {
         const { binding } = await find(id);
         const { origin } = binding.manifest.identity;
         await plugins.setPluginEnabled(origin, id, deps.policy().enableScope, enabled);
       }),
     settleUpdate: (id, mode) =>
-      guard(async () => {
+      run(async () => {
         const { binding } = await find(id);
         await plugins.settlePluginUpdate(binding.manifest.identity.origin, id, mode);
       }),
     remove: (id, options?: RemoveOptions) =>
-      guard(async () => {
+      run(async () => {
         const { binding } = await find(id);
         const { settleMode, purgeOnRemove } = deps.policy();
         const result = await plugins.removePlugin(

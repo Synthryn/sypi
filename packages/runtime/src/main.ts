@@ -10,6 +10,7 @@ import {
   type PrivateRuntimeApplicationOptions,
   type PrivateRuntimeProvider,
 } from "./service/application.ts";
+import type { ProfileDefinition } from "./profiles/resolve.ts";
 import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
 import { Redactor } from "./redaction/redactor.ts";
 import type { CommandApprovalMode, RuntimeCommandPolicy } from "./sessions/command-execution.ts";
@@ -48,18 +49,20 @@ interface RuntimeCommandOptions {
   readonly writeDirectory?: string;
   readonly selectedSkillIds?: readonly string[];
   readonly fixtureProvider: boolean;
+  /** Scripted behaviour of the fixture provider; `subagents` also seeds a profile that offers child roles. */
+  readonly fixtureScenario?: "subagents";
   readonly provider?: PrivateRuntimeProvider;
   readonly additionalProviders?: readonly PrivateRuntimeProvider[];
   readonly commandPolicy?: RuntimeCommandPolicy;
 }
 
-function fixtureSourceUrl(): URL {
+function fixtureSourceUrl(file: string): URL {
   const moduleDirectory = dirname(fileURLToPath(import.meta.url));
   for (const depth of [3, 4]) {
     const root = resolve(moduleDirectory, ...Array.from({ length: depth }, () => ".."));
     if (root.split(/[\\/]/u).includes("node_modules")) continue;
     const manifestPath = join(root, "package.json");
-    const fixturePath = join(root, "tests", "fixtures", "private-provider.ts");
+    const fixturePath = join(root, "tests", "fixtures", file);
     if (!existsSync(manifestPath) || !existsSync(fixturePath)) continue;
     let manifest: unknown;
     try {
@@ -100,6 +103,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
   const selectedSkillIds: string[] = [];
   let skillSelectionSpecified = false;
   let fixtureProvider = false;
+  let fixtureScenario: "subagents" | undefined;
   const providerArguments: string[] = [];
   const commandExecutables: string[] = [];
   let commandMode: CommandApprovalMode | undefined;
@@ -205,6 +209,9 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       index++;
     } else if (option === "--fixture-provider") {
       fixtureProvider = true;
+    } else if (option === "--fixture-provider-scenario" && value === "subagents") {
+      fixtureScenario = value;
+      index++;
     } else if (option?.startsWith("--provider-")) {
       if (value === undefined) throw new Error("provider launch option requires a value");
       providerArguments.push(option, value);
@@ -219,6 +226,9 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
     throw new Error(
       "--state-directory is required; create it with mode 0700 outside the workspace",
     );
+  if (fixtureScenario !== undefined && !fixtureProvider) {
+    throw new Error("--fixture-provider-scenario requires --fixture-provider");
+  }
   if (fixtureProvider && providerArguments.length > 0) {
     throw new Error("--fixture-provider cannot be combined with configured providers");
   }
@@ -283,6 +293,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       ? { selectedSkillIds: Object.freeze([...new Set(selectedSkillIds)]) }
       : {}),
     fixtureProvider,
+    ...(fixtureScenario === undefined ? {} : { fixtureScenario }),
     ...(providerBindings.provider === undefined ? {} : { provider: providerBindings.provider }),
     ...(providerBindings.additionalProviders === undefined
       ? {}
@@ -292,10 +303,17 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
 }
 
 /** Loads the contributor fixture only when explicitly requested from a checkout. */
-export async function loadPrivateFixtureProvider(): Promise<PrivateRuntimeProvider> {
+export async function loadPrivateFixtureProvider(
+  scenario?: "subagents",
+): Promise<PrivateRuntimeProvider> {
+  const factory =
+    scenario === "subagents" ? "createSubagentProviderFixture" : "createPrivateProviderFixture";
   let fixtureModule: unknown;
   try {
-    fixtureModule = await import(fixtureSourceUrl().href);
+    fixtureModule = await import(
+      fixtureSourceUrl(scenario === "subagents" ? "subagent-provider.ts" : "private-provider.ts")
+        .href
+    );
   } catch (cause) {
     throw new Error(
       "deterministic fixture provider source is available only from a SyPi checkout",
@@ -305,14 +323,16 @@ export async function loadPrivateFixtureProvider(): Promise<PrivateRuntimeProvid
   if (
     fixtureModule === null ||
     typeof fixtureModule !== "object" ||
-    !("createPrivateProviderFixture" in fixtureModule) ||
-    typeof fixtureModule.createPrivateProviderFixture !== "function"
+    !(factory in fixtureModule) ||
+    typeof fixtureModule[factory as keyof typeof fixtureModule] !== "function"
   ) {
     throw new Error(
       "deterministic fixture provider source is unavailable; run from a SyPi checkout",
     );
   }
-  const provider: unknown = fixtureModule.createPrivateProviderFixture();
+  const provider: unknown = (
+    fixtureModule[factory as keyof typeof fixtureModule] as () => unknown
+  )();
   if (
     provider === null ||
     typeof provider !== "object" ||
@@ -381,7 +401,18 @@ async function main(): Promise<void> {
       throw new Error("--skill requires a valid Skill ID");
     }
   }
-  const provider = parsed.fixtureProvider ? await loadPrivateFixtureProvider() : parsed.provider;
+  const provider = parsed.fixtureProvider
+    ? await loadPrivateFixtureProvider(parsed.fixtureScenario)
+    : parsed.provider;
+  if (parsed.fixtureScenario !== undefined) {
+    // The scenario's profile must exist before the runtime picks one; an existing one is left alone.
+    const { openPrivateProfileStore } = await import("./profiles/private-store.ts");
+    const { profile } = provider as unknown as { profile: ProfileDefinition };
+    openPrivateProfileStore({
+      stateDirectory: parsed.stateDirectory,
+      workspaceDirectory: parsed.workspaceDirectory,
+    }).create(profile, []);
+  }
   await runPrivateHeadlessRuntime({
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,

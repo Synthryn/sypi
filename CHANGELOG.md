@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Panes and subagents
+
+- A pane whose program ended no longer leaves a blank tab holding the keyboard: with
+  `panes.onExit` at its default (`closeOnSuccess`) a clean exit closes the tab, and any exit
+  returns focus to the composer so shortcuts work again. `keep` shows the exit state with
+  restart and close buttons (`panes.restartLabel`, action `panes.restart`); `close` always closes.
+- A subagent can be stopped from the keyboard (`keys.agentsStop`, default `alt+x`).
+- Installing, enabling, disabling or removing an extension refreshes the profile's selection
+  revision; the next message was refused with `conflict` until the client restarted.
+- `sypi --fixture-provider --fixture-scenario subagents` starts the runtime with a scripted model
+  that calls the subagents package's delegate tool three times (the package is installed from the
+  checkout's built archive, the profile is seeded with three roles), so the agent tray and the
+  live child view show real runtime children. Contributor-only; plugin tool calls are allowed once
+  automatically in this mode.
+
 ### Faster start
 
 - The client ships as one bundled entry plus lazy chunks (about 40 files instead of about 600) and

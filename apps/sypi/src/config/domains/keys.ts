@@ -29,4 +29,10 @@ export const keyAgents = key(
   "Open the live view of a subagent (the running one, else the newest).",
   "Subagent view",
 );
+export const keyAgentsStop = key(
+  "agentsStop",
+  "alt+x",
+  "Stop the subagent open in the live view (else the running one); the others keep going.",
+  "Stop subagent",
+);
 export const keyQuit = key("quit", "ctrl+q", "Quit the client.", "Quit");

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
 const USAGE =
-  "usage: sypi [--state-directory <dir>] [--workspace <dir>] [--config <file.toml>] [--theme <id>] [--fixture-provider] [--fixture <script>] [--fixture-approval auto|manual]";
+  "usage: sypi [--state-directory <dir>] [--workspace <dir>] [--config <file.toml>] [--theme <id>] [--fixture-provider [--fixture-scenario subagents]] [--fixture <script>] [--fixture-approval auto|manual]";
 
 export interface Arguments {
   readonly stateDirectory: string | undefined;
@@ -14,6 +14,8 @@ export interface Arguments {
   readonly fixtureApproval: string | undefined;
   /** Start the runtime with its deterministic private provider instead of a configured one. */
   readonly fixtureProvider: boolean;
+  /** Scripted behaviour of that provider; `subagents` has the model delegate to three child agents. */
+  readonly fixtureScenario: "subagents" | undefined;
 }
 
 export { USAGE };
@@ -28,6 +30,7 @@ export function parseArguments(args: readonly string[]): Arguments {
     "--theme",
     "--fixture",
     "--fixture-approval",
+    "--fixture-scenario",
   ];
   for (let index = 0; index < args.length; index += 2) {
     const flag = args[index] ?? "";
@@ -43,6 +46,10 @@ export function parseArguments(args: readonly string[]): Arguments {
     }
     found[flag] = value;
   }
+  const scenario = found["--fixture-scenario"];
+  if (scenario !== undefined && (scenario !== "subagents" || !fixtureProvider)) {
+    throw new Error(USAGE);
+  }
   return {
     stateDirectory: found["--state-directory"],
     workspace: found["--workspace"],
@@ -51,6 +58,7 @@ export function parseArguments(args: readonly string[]): Arguments {
     fixture: found["--fixture"],
     fixtureApproval: found["--fixture-approval"],
     fixtureProvider,
+    fixtureScenario: scenario,
   };
 }
 
@@ -72,6 +80,7 @@ export function runtimeArguments(
   toolHeartbeatMs: number,
   fixtureProvider = false,
   access?: ToolAccess,
+  fixtureScenario?: "subagents",
 ): string[] {
   const commands = access?.commands.filter((path) => existsSync(path)) ?? [];
   return [
@@ -82,6 +91,9 @@ export function runtimeArguments(
     "--tool-heartbeat-ms",
     String(toolHeartbeatMs),
     ...(fixtureProvider ? ["--fixture-provider"] : []),
+    ...(fixtureProvider && fixtureScenario !== undefined
+      ? ["--fixture-provider-scenario", fixtureScenario]
+      : []),
     ...(access === undefined || access.files === "" ? [] : ["--allow-files", access.files]),
     ...(access === undefined || access.fileWrites === ""
       ? []

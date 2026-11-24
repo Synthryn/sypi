@@ -78,6 +78,9 @@ export async function connectRuntime(
   });
   try {
     const peer = createRemoteProfilePeer(connection);
+    if (extensions?.allowPluginTools === true) {
+      peer.onPluginApproval((approval) => void peer.decidePluginApproval(approval, "allow-once"));
+    }
     const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });
     /** The approvals the runtime described at the last read; events only say that one is waiting. */
     let pending: PrivateRuntimeApproval | undefined;
@@ -346,6 +349,12 @@ export async function connectRuntime(
           : peerExtensions({
               plugins: pluginClient,
               contributions: plugins.contributions,
+              refresh: async () => {
+                const id = session.snapshot?.profile.id;
+                if (id === undefined) return;
+                await peer.discardDraft(id);
+                await peer.loadDraft(id);
+              },
               ...extensions,
             }),
       skills: (files) =>

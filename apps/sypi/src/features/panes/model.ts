@@ -19,6 +19,8 @@ export interface PaneInstance {
   /** `lazygit`, `nvim` or `nvim:<path>`: opening the same one again focuses it. */
   readonly id: string;
   readonly kind: PaneKind;
+  /** The file an nvim pane opened. */
+  readonly path: string | undefined;
   readonly title: string;
   readonly command: string;
   readonly args: readonly string[];
@@ -42,6 +44,7 @@ export const PANES_LAZYGIT = "panes.lazygit.open";
 export const PANES_NVIM = "panes.nvim.open";
 export const PANES_NEXT = "panes.next";
 export const PANES_CLOSE = "panes.close";
+export const PANES_RESTART = "panes.restart";
 export const PANE_ESCAPE = "pane.escape";
 export const COMPOSER_FOCUS = "composer.focus";
 
@@ -72,6 +75,8 @@ export interface PaneHost {
   readonly store: Store<PaneState>;
   open(kind: PaneKind, path?: string): ActionResult;
   close(id: string): void;
+  /** Runs an exited pane's program again in the same tab. */
+  restart(id: string): void;
   closeAll(): void;
   activate(id: string): void;
   next(): void;
@@ -134,6 +139,7 @@ export function createPaneHost(deps: {
       const pane: PaneInstance = {
         id,
         kind,
+        path,
         title: title === "" ? kind : title,
         command: cfg.command,
         args: [...splitArguments(cfg.args), ...(path === undefined ? [] : [path])],
@@ -181,13 +187,26 @@ export function createPaneHost(deps: {
       const target = panes[(at + 1) % Math.max(1, panes.length)];
       if (target !== undefined) host.activate(target.id);
     },
+    restart(id) {
+      const pane = store.get().panes.find((other) => other.id === id);
+      if (pane?.exit !== undefined) host.open(pane.kind, pane.path);
+    },
     exited(id, run, exit) {
+      const current = store.get().panes.find((pane) => pane.id === id);
+      if (current?.run !== run) return;
+      const { onExit } = config.get().panes;
+      if (onExit === "close" || (onExit === "closeOnSuccess" && exit.code === 0)) {
+        host.close(id);
+        return;
+      }
       store.set((state) => ({
         ...state,
         panes: state.panes.map((pane) =>
           pane.id === id && pane.run === run ? { ...pane, exit } : pane,
         ),
       }));
+      // The dead surface still holds keyboard focus; hand it back so shortcuts work.
+      if (store.get().active === id) host.leave();
     },
     leave() {
       if (app.get().paneFullscreen === true) {

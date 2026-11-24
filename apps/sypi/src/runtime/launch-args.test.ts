@@ -47,6 +47,19 @@ describe("launch arguments", () => {
     );
   });
 
+  it("pass the fixture scenario to the runtime only together with the fixture provider", () => {
+    const args = parseArguments(["--fixture-provider", "--fixture-scenario", "subagents"]);
+    expect(args.fixtureScenario).toBe("subagents");
+    expect(runtimeArguments("/s", "/w", 250, true, undefined, args.fixtureScenario)).toEqual(
+      expect.arrayContaining(["--fixture-provider-scenario", "subagents"]),
+    );
+    expect(runtimeArguments("/s", "/w", 250, true)).not.toContain("--fixture-provider-scenario");
+    expect(() => parseArguments(["--fixture-scenario", "subagents"])).toThrowError(/^usage: /u);
+    expect(() =>
+      parseArguments(["--fixture-provider", "--fixture-scenario", "unknown"]),
+    ).toThrowError(/^usage: /u);
+  });
+
   it("hand the runtime the file and command ceilings the settings name, leaving out what is not installed", () => {
     const access = {
       files: ".",

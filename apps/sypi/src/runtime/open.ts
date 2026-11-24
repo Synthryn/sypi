@@ -39,6 +39,7 @@ export async function connectRuntimeFor(
     toolHeartbeatMs,
     args.fixtureProvider,
     access,
+    args.fixtureScenario,
   );
   // Not static imports: the connection and package-catalog code (a hundred modules) loads while
   // the runtime starts, so the screen can be drawn before either is done.

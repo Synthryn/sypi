@@ -10,13 +10,13 @@ function deferred() {
   return { promise, resolve };
 }
 
-function sse(value: ControlObject): string {
+export function sse(value: ControlObject): string {
   const type = value["type"];
   if (typeof type !== "string") throw new Error("fixture event omitted its type");
   return `event: ${type}\ndata: ${JSON.stringify(value)}\n\n`;
 }
 
-function message(id: string, text: string): ControlObject {
+export function message(id: string, text: string): ControlObject {
   return {
     id,
     type: "message",
@@ -26,11 +26,14 @@ function message(id: string, text: string): ControlObject {
   };
 }
 
-function call(id: string, callId: string, name: string, args: string): ControlObject {
+export function call(id: string, callId: string, name: string, args: string): ControlObject {
   return { id, type: "function_call", call_id: callId, name, arguments: args };
 }
 
-function responseParts(responseId: string, output: readonly ControlObject[]): readonly string[] {
+export function responseParts(
+  responseId: string,
+  output: readonly ControlObject[],
+): readonly string[] {
   const events: string[] = [];
   for (const [outputIndex, item] of output.entries()) {
     const itemType = item["type"];

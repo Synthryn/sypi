@@ -4,6 +4,7 @@ import { APPEARANCE_SETTINGS } from "./domains/appearance.ts";
 import { EDITORS_SETTINGS } from "./domains/editors.ts";
 import {
   keyAgents,
+  keyAgentsStop,
   keyLazygit,
   keyNvim,
   keyPaneFullscreen,
@@ -143,6 +144,7 @@ export {
   gemRows,
   gemSeam,
   keyAgents,
+  keyAgentsStop,
   keyLazygit,
   keyNvim,
   keyPaneFullscreen,
@@ -207,6 +209,7 @@ export const SETTINGS = createRegistry([
   ...PALETTE_SETTINGS,
   ...PANES_SETTINGS,
   keyAgents,
+  keyAgentsStop,
   keyLazygit,
   keyNvim,
   keyPaneFullscreen,

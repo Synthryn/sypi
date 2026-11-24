@@ -127,6 +127,7 @@ afterEach(async () => {
 async function world(
   checkout?: (root: string) => Checkout | undefined,
   policy: () => ExtensionPolicy = () => POLICY,
+  refresh?: () => Promise<void>,
 ): Promise<World> {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-ext-")));
   const workspace = join(root, "workspace");
@@ -170,6 +171,7 @@ async function world(
     contributions: surface.contributions,
     checkout: checkout?.(root),
     policy,
+    ...(refresh === undefined ? {} : { refresh }),
   });
   return { source, surface, plugins, root };
 }
@@ -232,6 +234,20 @@ describe("extension manager over a real runtime", () => {
     expect(await source.remove("clock")).toEqual({ ok: true });
     await vi.waitFor(() => expect(toolNames(surface)).toEqual([]));
     expect(await installedClock(source)).toBeUndefined();
+  }, 30000);
+
+  it("tells the connection after each change that went through, so the next send uses the new revision", async () => {
+    const refreshed = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const { source, root } = await world(undefined, undefined, refreshed);
+    const reviewed = await source.review({ kind: "path", path: packageArchive(root, "1.0.0") });
+    if (!reviewed.ok) throw new Error(reviewed.reason);
+    expect((await source.install("not-a-review")).ok).toBe(false);
+    expect(refreshed).not.toHaveBeenCalled();
+    expect(await source.install(reviewed.review.token)).toEqual({ ok: true });
+    expect(await source.setEnabled("clock", false)).toEqual({ ok: true });
+    expect(refreshed).toHaveBeenCalledTimes(2);
+    expect((await source.setEnabled("nothing-here", true)).ok).toBe(false);
+    expect(refreshed).toHaveBeenCalledTimes(2);
   }, 30000);
 
   it("applies the person's enable scope", async () => {
