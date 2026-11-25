@@ -72,8 +72,10 @@ export interface SlotRegistry {
   contributors(slot: string): readonly { owner: string; op: SlotOp; priority: number }[];
 }
 
+// Code-unit order: a locale collator loads ICU data (~8 ms) on the first frame.
+const ownerOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const compare = (a: Entry, b: Entry): number =>
-  b.priority - a.priority || a.owner.localeCompare(b.owner) || a.generation - b.generation;
+  b.priority - a.priority || ownerOrder(a.owner, b.owner) || a.generation - b.generation;
 
 const key = (slot: string, owner: string) => `${slot}\u0000${owner}`;
 
