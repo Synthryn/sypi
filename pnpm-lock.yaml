@@ -195,8 +195,8 @@ importers:
         specifier: 1.9.1
         version: 1.9.1
       sytui:
-        specifier: file:./.cache/sytui/572361bad39b2e41dd958d0023f6f55687bca1c7/packages/sytui-0.0.0.tgz
-        version: file:.cache/sytui/572361bad39b2e41dd958d0023f6f55687bca1c7/packages/sytui-0.0.0.tgz(react@19.3.0)
+        specifier: file:./.cache/sytui/6b5d9d547877c4819d22575aec53df222089ee1b/packages/sytui-0.0.0.tgz
+        version: file:.cache/sytui/6b5d9d547877c4819d22575aec53df222089ee1b/packages/sytui-0.0.0.tgz(react@19.3.0)
       tar:
         specifier: 7.5.22
         version: 7.5.22
@@ -241,8 +241,8 @@ importers:
         specifier: 1.9.1
         version: 1.9.1
       sytui:
-        specifier: file:../../.cache/sytui/572361bad39b2e41dd958d0023f6f55687bca1c7/packages/sytui-0.0.0.tgz
-        version: file:.cache/sytui/572361bad39b2e41dd958d0023f6f55687bca1c7/packages/sytui-0.0.0.tgz(react@19.3.0)
+        specifier: file:../../.cache/sytui/6b5d9d547877c4819d22575aec53df222089ee1b/packages/sytui-0.0.0.tgz
+        version: file:.cache/sytui/6b5d9d547877c4819d22575aec53df222089ee1b/packages/sytui-0.0.0.tgz(react@19.3.0)
     devDependencies:
       '@types/react':
         specifier: 19.3.0
@@ -1069,8 +1069,8 @@ packages:
   std-env@4.3.0:
     resolution: {integrity: sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag==}
 
-  sytui@file:.cache/sytui/572361bad39b2e41dd958d0023f6f55687bca1c7/packages/sytui-0.0.0.tgz:
-    resolution: {integrity: sha512-JMq9KhLQcfjXR5daxK/lYiaUkjrbxHVJg7usct72txyoZ9BECEaVLUY2YMuNZAQuXwAL2WkFm9DL+ljX5sBCug==, tarball: file:.cache/sytui/572361bad39b2e41dd958d0023f6f55687bca1c7/packages/sytui-0.0.0.tgz}
+  sytui@file:.cache/sytui/6b5d9d547877c4819d22575aec53df222089ee1b/packages/sytui-0.0.0.tgz:
+    resolution: {integrity: sha512-k6fpIGqQPuvuL8lAJl+HNFRqkhMDR9ZAr7C15ZfImwPqbkpwvclux409uy48d1AnF3Byyo+k3QjGH8m2fkmpCg==, tarball: file:.cache/sytui/6b5d9d547877c4819d22575aec53df222089ee1b/packages/sytui-0.0.0.tgz}
     version: 0.0.0
     engines: {bun: '>=1.3 <2', node: '>=22.22.1 <23'}
     hasBin: true
@@ -1790,7 +1790,7 @@ snapshots:
 
   std-env@4.3.0: {}
 
-  sytui@file:.cache/sytui/572361bad39b2e41dd958d0023f6f55687bca1c7/packages/sytui-0.0.0.tgz(react@19.3.0):
+  sytui@file:.cache/sytui/6b5d9d547877c4819d22575aec53df222089ee1b/packages/sytui-0.0.0.tgz(react@19.3.0):
     dependencies:
       '@internationalized/date': 3.12.4
       postcss: 8.5.33
