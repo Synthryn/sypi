@@ -44,8 +44,9 @@ Five layers combine, lowest precedence first:
 
 ## Hot reload
 
-The client watches the files (and also compares size and modification time once a second, because
-file watchers miss events) and applies a change after a short debounce, without a restart. All
+The client checks the files' size, modification time and inode four times a second (polling, because
+file watchers drop events on a loaded machine) and applies a change after a short debounce, without
+a restart. All
 changes from one reload apply together. A setting that is not live is reported as _restart
 needed_ on the settings page and keeps its old value until the client restarts:
 
