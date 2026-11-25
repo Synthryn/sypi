@@ -1,10 +1,9 @@
-import { existsSync, statSync, watch, type FSWatcher } from "node:fs";
-import { basename, dirname } from "node:path";
+import { statSync } from "node:fs";
+import { basename } from "node:path";
 import {
   equal,
   FILE_SCOPES,
   isRecord,
-  layerDir,
   layerFiles,
   MANAGED_FILE,
   readSettingsFile,
@@ -67,11 +66,12 @@ export interface SettingsOptions {
   readonly globalFile?: string;
   readonly debounceMs?: number;
   /**
-   * How often the files are also compared by size and modification time. File watchers miss
-   * events (macOS delivers them late or coalesced), so this poll catches what they drop.
+   * How often the layer files are compared by size, modification time and inode. Polling, not
+   * file watchers: on macOS a loaded machine delays or drops watcher events, and closing a
+   * watcher can block the event loop for seconds.
    */
   readonly pollMs?: number;
-  /** A listener or watcher failed; defaults to a line on stderr. */
+  /** A listener failed; defaults to a line on stderr. */
   readonly onError?: (error: unknown) => void;
 }
 
@@ -85,7 +85,6 @@ export class Settings {
   readonly #applied = new Map<string, unknown>();
   readonly #listeners = new Map<string, Set<(value: never, previous: never) => void>>();
   readonly #observers = new Set<(changes: ChangeSet) => void>();
-  readonly #watchers = new Map<string, FSWatcher>();
   #problems: readonly Problem[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
   #poll: ReturnType<typeof setInterval> | undefined;
@@ -254,19 +253,17 @@ export class Settings {
       for (const observer of this.#observers) notify.push(() => observer(changes));
     }
     for (const call of notify) this.#guard(call);
-    if (this.#watching) this.#rewatch();
     return changes;
   }
 
-  /** Watch the config folders; a burst of file events becomes one reload. */
+  /** Watch the layer files; a burst of edits becomes one reload. */
   start(): void {
     this.#watching = true;
     this.#stamp = this.#fileStamp();
-    this.#rewatch();
     this.#poll = setInterval(() => {
       // A reload already waiting keeps its time: re-arming it every poll would starve it.
       if (this.#timer === undefined && this.#fileStamp() !== this.#stamp) this.#schedule();
-    }, this.#options.pollMs ?? 1000);
+    }, this.#options.pollMs ?? 250);
     this.#poll.unref();
   }
 
@@ -274,8 +271,6 @@ export class Settings {
     this.#watching = false;
     clearTimeout(this.#timer);
     clearInterval(this.#poll);
-    for (const watcher of this.#watchers.values()) watcher.close();
-    this.#watchers.clear();
     this.#observers.clear();
     this.#listeners.clear();
   }
@@ -335,50 +330,14 @@ export class Settings {
     return result;
   }
 
-  #rewatch(): void {
-    const wanted = new Set<string>();
-    const { globalFile } = this.#options;
-    for (const scope of FILE_SCOPES) {
-      const dir =
-        scope === "global" && globalFile !== undefined
-          ? dirname(globalFile)
-          : layerDir(this.#options, scope);
-      if (dir !== undefined && existsSync(dir)) wanted.add(dir);
-    }
-    for (const [dir, watcher] of this.#watchers) {
-      if (!wanted.has(dir)) {
-        watcher.close();
-        this.#watchers.delete(dir);
-      }
-    }
-    for (const dir of wanted) {
-      if (this.#watchers.has(dir)) continue;
-      try {
-        const watcher = watch(dir, { persistent: false }, () => this.#schedule());
-        watcher.on("error", (error) => {
-          watcher.close();
-          this.#watchers.delete(dir);
-          this.#guard(() => {
-            throw error;
-          });
-        });
-        this.#watchers.set(dir, watcher);
-      } catch (error) {
-        this.#guard(() => {
-          throw error;
-        });
-      }
-    }
-  }
-
-  /** Size and modification time of every layer file, to notice changes the watchers missed. */
+  /** Size, modification time and inode of every layer file; an atomic replace changes the inode. */
   #fileStamp(): string {
     const parts: string[] = [];
     for (const scope of FILE_SCOPES) {
       for (const file of layerFiles(this.#options, scope)) {
         try {
           const stat = statSync(file);
-          parts.push(`${file}:${stat.size}:${stat.mtimeMs}`);
+          parts.push(`${file}:${stat.size}:${stat.mtimeMs}:${stat.ino}`);
         } catch {
           parts.push(`${file}:missing`);
         }
