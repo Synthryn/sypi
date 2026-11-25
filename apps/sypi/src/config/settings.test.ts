@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -188,6 +188,33 @@ describe("settings layers", () => {
     expect(rejected.changed).toEqual([]);
     expect(rejected.problems[0]).toMatchObject({ key: "gem.rows", line: 4 });
     expect(app.get().themeId).toBe("paper");
+    settings.close();
+  });
+
+  it("picks up a file added to a layer folder and a file replaced by rename", async () => {
+    const { write, open, dirs } = layout();
+    const settings = open({ debounceMs: 20, pollMs: 50 });
+    const title = settings.handle(labelTitle);
+    settings.start();
+    const changed = () =>
+      new Promise<void>((resolve) => {
+        const stop = settings.observe(() => {
+          stop();
+          resolve();
+        });
+      });
+
+    let waiting = changed();
+    write("project", "added.toml", "[labels]\ntitle = 'Added'\n");
+    await waiting;
+    expect(title.get()).toBe("Added");
+
+    waiting = changed();
+    const staged = join(dirs.project, "staged.tmp");
+    writeFileSync(staged, "[labels]\ntitle = 'Renamed'\n");
+    renameSync(staged, join(dirs.project, "added.toml"));
+    await waiting;
+    expect(title.get()).toBe("Renamed");
     settings.close();
   });
 });

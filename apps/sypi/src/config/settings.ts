@@ -4,6 +4,7 @@ import {
   equal,
   FILE_SCOPES,
   isRecord,
+  layerDir,
   layerFiles,
   MANAGED_FILE,
   readSettingsFile,
@@ -89,6 +90,7 @@ export class Settings {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #poll: ReturnType<typeof setInterval> | undefined;
   #stamp = "";
+  readonly #listings = new Map<FileScope, { folder: string; files: readonly string[] }>();
   #watching = false;
 
   constructor(options: SettingsOptions) {
@@ -330,11 +332,14 @@ export class Settings {
     return result;
   }
 
-  /** Size, modification time and inode of every layer file; an atomic replace changes the inode. */
+  /**
+   * Size, modification time and inode of every layer file; an atomic replace changes the inode.
+   * A folder is listed again only when its own modification time moves (a file added or removed).
+   */
   #fileStamp(): string {
     const parts: string[] = [];
     for (const scope of FILE_SCOPES) {
-      for (const file of layerFiles(this.#options, scope)) {
+      for (const file of this.#layerListing(scope)) {
         try {
           const stat = statSync(file);
           parts.push(`${file}:${stat.size}:${stat.mtimeMs}:${stat.ino}`);
@@ -344,6 +349,24 @@ export class Settings {
       }
     }
     return parts.join("|");
+  }
+
+  #layerListing(scope: FileScope): readonly string[] {
+    const dir = layerDir(this.#options, scope);
+    let folder = "none";
+    if (dir !== undefined) {
+      try {
+        const stat = statSync(dir);
+        folder = `${stat.mtimeMs}:${stat.ino}`;
+      } catch {
+        folder = "missing";
+      }
+    }
+    const cached = this.#listings.get(scope);
+    if (cached?.folder === folder) return cached.files;
+    const files = layerFiles(this.#options, scope);
+    this.#listings.set(scope, { folder, files });
+    return files;
   }
 
   #schedule(): void {
