@@ -137,10 +137,14 @@ async function main(): Promise<void> {
     );
   // The screen is drawn at once on a stand-in session; the runtime's attach finishes behind it.
   // The connection (its code, the handshake, the first snapshot) starts once the first frame is
-  // committed: its work would otherwise compete with drawing the screen.
+  // painted: its work would otherwise compete with drawing the screen.
   let startConnecting!: () => void;
   const drawn = new Promise<void>((begin) => {
     startConnecting = begin;
+  });
+  let firstCommit!: () => void;
+  const committed = new Promise<void>((begin) => {
+    firstCommit = begin;
   });
   setTimeout(startConnecting, 1000).unref(); // never wait on a frame that does not come
   let ready: Promise<RuntimeSession> | undefined;
@@ -235,6 +239,12 @@ async function main(): Promise<void> {
     });
     const profileStore = new ProfileStore(home, SETTINGS);
     let handle!: SytuiHandle;
+    // SyTUI reports a commit before the frame is written, and `whenIdle` cannot be awaited from
+    // inside that callback, so the wait starts from this promise's continuation.
+    void committed
+      .then(() => handle.whenIdle())
+      .catch(() => undefined) // a closed app has nothing left to wait for
+      .then(() => setImmediate(startConnecting));
     // Defaults first: features then give declared actions their handlers with `provide`.
     registerDefaultActions(actions, {
       store,
@@ -270,6 +280,11 @@ async function main(): Promise<void> {
     let uninstallLate: (() => void) | undefined;
     let lateInstall: Promise<void> | undefined;
     let closing = false;
+    let releaseLate!: () => void; // the first frame is drawn, or the run is closing
+    const lateGate = new Promise<void>((release) => {
+      releaseLate = release;
+    });
+    void drawn.then(releaseLate);
     const installLate = async (): Promise<void> => {
       // Not a static import: these features load after the first screen is drawn.
       const { lateFeatures } = await import("./late-features.ts");
@@ -301,7 +316,7 @@ async function main(): Promise<void> {
         {
           keymap: buildKeymap(current),
           copyOnSelect: current.environment.copyOnSelect,
-          onCommitted: () => void setImmediate(startConnecting),
+          onCommitted: firstCommit,
           nativeTrustCache: join(home, "cache", "native-digests.json"),
           tailwind: tailwindOptions(
             tailwindThemeCss(applyOverrides(theme, current.theme.overrides)),
@@ -330,9 +345,12 @@ async function main(): Promise<void> {
 
     handle = mount();
     if (lateInstall === undefined) {
-      lateInstall = installLate().catch((error: unknown) => {
-        process.stderr.write(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
-      });
+      // After the first frame is on screen: loading and installing these competes with drawing it.
+      lateInstall = lateGate
+        .then(() => (closing ? undefined : installLate()))
+        .catch((error: unknown) => {
+          process.stderr.write(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
+        });
     }
     // The stand-in session is replaced once the runtime attached; its failure ends the run as before.
     let attachFailure: { readonly error: unknown } | undefined;
@@ -359,6 +377,7 @@ async function main(): Promise<void> {
     stopRebinding();
     stopPolicy();
     closing = true;
+    releaseLate();
     await lateInstall;
     uninstallLate?.();
     uninstall();
