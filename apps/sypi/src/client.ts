@@ -115,7 +115,8 @@ async function main(): Promise<void> {
   for (const problem of [...settings.problems.map(formatProblem), ...catalog.problems]) {
     process.stderr.write(`sypi: ${problem}\n`);
   }
-  buildKeymap(config); // a bad key setting stops the launch with its reason
+  // A bad key setting stops the launch with its reason; the first mount reuses this compile.
+  let keymap = { key: bindingsKey(config), compiled: buildKeymap(config) };
 
   const client = createClientStore();
   const configStore = createStore(config);
@@ -307,6 +308,8 @@ async function main(): Promise<void> {
     const mount = (): SytuiHandle => {
       const current = configStore.get();
       const theme = catalog.get(store.get().themeId) ?? active;
+      const key = bindingsKey(current);
+      if (keymap.key !== key) keymap = { key, compiled: buildKeymap(current) };
       return run(
         createElement(
           GraphicsProvider,
@@ -314,7 +317,7 @@ async function main(): Promise<void> {
           createElement(App, { store, catalog, config: configStore, actions, slots }),
         ),
         {
-          keymap: buildKeymap(current),
+          keymap: keymap.compiled,
           copyOnSelect: current.environment.copyOnSelect,
           onCommitted: firstCommit,
           nativeTrustCache: join(home, "cache", "native-digests.json"),
@@ -327,7 +330,7 @@ async function main(): Promise<void> {
 
     // SyTUI compiles the keymap when the app starts, so a changed binding remounts the app on the
     // new keymap; every store (transcript, drafts, slots) lives outside it and carries over.
-    let mountedBindings = bindingsKey(config);
+    let mountedBindings = keymap.key;
     let rebinding = false;
     const stopRebinding = configStore.subscribe(() => {
       const next = configStore.get();
