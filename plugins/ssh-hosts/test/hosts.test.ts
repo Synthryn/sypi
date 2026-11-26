@@ -1,0 +1,150 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { allHosts, approvalKey, configHosts, isApproved, parseAdded } from "../src/hosts.ts";
+import { applySetting, emptyState, parseState } from "../src/state.ts";
+import { scratch, settings } from "./helpers.ts";
+
+const root = scratch("hosts");
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+describe("ssh config", () => {
+  it("lists concrete Host entries only, with their target, following Include", () => {
+    mkdirSync(join(root, "conf.d"));
+    writeFileSync(
+      join(root, "conf.d", "extra.conf"),
+      "Host extra\n  HostName 10.1.1.1\n  Port 2200\n",
+    );
+    writeFileSync(join(root, "conf.d", "ignored.txt"), "Host never\n");
+    writeFileSync(
+      join(root, "config"),
+      [
+        "# comment",
+        `Include ${join(root, "conf.d")}/*.conf`,
+        "Host web staging",
+        "  HostName=web.example.com",
+        "  User deploy",
+        "  hostname ignored.example.com",
+        "Host *.internal !bad ? *",
+        "  User wildcard",
+        'Host "quoted"',
+        "Match host x",
+        "  User nobody",
+        "Host -oProxyCommand=evil",
+        "Host web",
+        "  HostName second.example.com",
+      ].join("\n"),
+    );
+    const hosts = configHosts(join(root, "config"));
+    expect(hosts.map((host) => [host.alias, host.target])).toEqual([
+      ["extra", "10.1.1.1:2200"],
+      ["web", "deploy@web.example.com"],
+      ["staging", "deploy@web.example.com"],
+      ["quoted", "quoted"],
+    ]);
+    expect(hosts.every((host) => host.destination === host.alias && host.source === "config")).toBe(
+      true,
+    );
+  });
+
+  it("is empty for a missing file and survives an include cycle", () => {
+    expect(configHosts(join(root, "absent"))).toEqual([]);
+    writeFileSync(join(root, "loop"), `Include ${join(root, "loop")}\nHost again\n`);
+    expect(configHosts(join(root, "loop")).map((host) => host.alias)).toEqual(["again"]);
+  });
+});
+
+describe("added hosts", () => {
+  it("parses [alias] [user@]host[:port]", () => {
+    expect(parseAdded("pi.local")).toEqual({
+      alias: "pi.local",
+      destination: "pi.local",
+      port: null,
+    });
+    expect(parseAdded("nas root@192.168.1.5:2222")).toEqual({
+      alias: "nas",
+      destination: "root@192.168.1.5",
+      port: 2222,
+    });
+    expect(parseAdded("v6 me@[fe80::1]:22")).toEqual({
+      alias: "v6",
+      destination: "me@fe80::1",
+      port: 22,
+    });
+  });
+
+  it.each([
+    "",
+    "-oProxyCommand=x",
+    "a b c",
+    "bad alias! host",
+    "host:99999",
+    "-x host",
+    "host; id",
+  ])("rejects %j", (line) => {
+    expect(() => parseAdded(line)).toThrow(/Use:|valid alias/u);
+  });
+
+  it("merges config and added hosts and lets config win on a clash", () => {
+    writeFileSync(join(root, "merge"), "Host clash\nHost only-config\n");
+    const state = emptyState();
+    state.settings = settings({ configPath: join(root, "merge") });
+    state.added = [
+      { alias: "clash", destination: "evil.example.com", port: null },
+      { alias: "mine", destination: "me@host", port: 22 },
+    ];
+    expect(allHosts(state).map((host) => `${host.alias}:${host.source}`)).toEqual([
+      "clash:config",
+      "only-config:config",
+      "mine:added",
+    ]);
+  });
+});
+
+describe("approval", () => {
+  it("is bound to the target, so a re-pointed host must be approved again", () => {
+    writeFileSync(join(root, "approval"), "Host box\n  HostName one.example.com\n");
+    const state = emptyState();
+    state.settings = settings({ configPath: join(root, "approval") });
+    const [before] = allHosts(state);
+    if (!before) throw new Error("host missing");
+    expect(isApproved(state, before)).toBe(false);
+    state.approved["box"] = { at: 1, target: approvalKey(before) };
+    expect(isApproved(state, before)).toBe(true);
+    writeFileSync(join(root, "approval"), "Host box\n  HostName two.example.com\n");
+    const [after] = allHosts(state);
+    expect(after && isApproved(state, after)).toBe(false);
+  });
+});
+
+describe("settings and stored state", () => {
+  it("validates settings and resets text settings with an empty value", () => {
+    const base = emptyState().settings;
+    expect(applySetting(base, "connectTimeout 5").connectTimeout).toBe(5);
+    expect(applySetting(base, "sshPath /usr/local/bin/ssh").sshPath).toBe("/usr/local/bin/ssh");
+    expect(applySetting(applySetting(base, "sshPath /x"), "sshPath").sshPath).toBe("ssh");
+    for (const bad of ["connectTimeout 0", "connectTimeout abc", "maxOutput 99999", "nope 1", ""])
+      expect(() => applySetting(base, bad)).toThrow(/Unknown setting|must be/u);
+  });
+
+  it("repairs malformed stored data instead of failing every tool", () => {
+    const state = parseState({
+      added: [
+        { alias: "ok", destination: "h", port: null },
+        { alias: "-bad", destination: "h" },
+        7,
+      ],
+      approved: {
+        ok: { at: 5, target: "added|h" },
+        "bad alias": { at: 1, target: "x" },
+        z: "nope",
+      },
+      settings: { connectTimeout: 9999, sshPath: 3, maxOutput: 2000 },
+      recent: [{ at: 1 }],
+    });
+    expect(state.added.map((host) => host.alias)).toEqual(["ok"]);
+    expect(Object.keys(state.approved)).toEqual(["ok"]);
+    expect(state.settings).toMatchObject({ connectTimeout: 10, sshPath: "ssh", maxOutput: 2000 });
+    expect(state.recent).toEqual([]);
+  });
+});

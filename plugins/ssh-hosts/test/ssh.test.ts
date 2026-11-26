@@ -1,0 +1,162 @@
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { execRemote, lsRemote, readRemote, runSsh } from "../src/ssh.ts";
+import { fakeSsh, host, scratch, settings } from "./helpers.ts";
+
+const root = scratch("runner");
+const fake = fakeSsh(join(root, "bin"));
+const config = settings({ sshPath: fake.path });
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const run = (remote: { text: string }, options: Partial<Parameters<typeof runSsh>[3]> = {}) =>
+  runSsh(host("box"), config, remote.text, { timeoutMs: 10000, outputBytes: 16000, ...options });
+
+describe("command line", () => {
+  it("is non-interactive, bounded, never forwards, and puts the destination after --", async () => {
+    await run(execRemote({ command: "true" }));
+    await runSsh(
+      host("pi", { source: "added", destination: "me@10.0.0.2", port: 2222 }),
+      config,
+      "true",
+      {
+        timeoutMs: 5000,
+        outputBytes: 100,
+      },
+    );
+    const [config1, added] = fake.calls().slice(-2);
+    expect(config1).toEqual([
+      "-T",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "ClearAllForwardings=yes",
+      "--",
+      "box",
+      "true",
+    ]);
+    expect(added?.slice(added.indexOf("-p"))).toEqual(["-p", "2222", "--", "me@10.0.0.2", "true"]);
+    expect(config1?.join(" ")).not.toMatch(/-A\b|ForwardAgent/u);
+  });
+
+  it("passes argv through hostile characters without shell interpretation", async () => {
+    const hostile = ["printf", "%s|", "it's $HOME; echo pwned", "a b", "`id`", "*"];
+    const result = await run(execRemote({ argv: hostile }));
+    expect(result.stdout).toBe("it's $HOME; echo pwned|a b|`id`|*|");
+    expect(result.exitCode).toBe(0);
+  });
+
+  it("changes directory before the command and quotes the directory", async () => {
+    const dir = join(root, "has space's");
+    mkdirSync(dir);
+    const result = await run(execRemote({ command: "pwd", cwd: dir }));
+    expect(result.stdout.trim()).toBe(dir);
+  });
+
+  it("requires exactly one of command or argv", () => {
+    expect(() => execRemote({})).toThrow("exactly one");
+    expect(() => execRemote({ command: "a", argv: ["a"] })).toThrow("exactly one");
+  });
+});
+
+describe("results", () => {
+  it("reports exit code, stderr and duration, and an unreachable host as 255", async () => {
+    const failed = await run(execRemote({ command: "echo out; echo err >&2; exit 7" }));
+    expect(failed).toMatchObject({
+      exitCode: 7,
+      stdout: "out\n",
+      stderr: "err\n",
+      timedOut: false,
+    });
+    expect(failed.durationMs).toBeGreaterThanOrEqual(0);
+    const down = await runSsh(host("down"), config, "true", { timeoutMs: 5000, outputBytes: 100 });
+    expect(down.exitCode).toBe(255);
+    expect(down.stderr).toContain("Connection refused");
+  });
+
+  it("caps output while reading and flags truncation", async () => {
+    const result = await run(execRemote({ command: "yes abcdefghij | head -c 500000" }), {
+      outputBytes: 1000,
+    });
+    expect(result.stdout).toHaveLength(1000);
+    expect(result.truncated).toBe(true);
+    const small = await run(execRemote({ command: "echo hi" }), { outputBytes: 1000 });
+    expect(small.truncated).toBe(false);
+  });
+
+  it("kills a command that outlives its timeout", async () => {
+    const started = Date.now();
+    const result = await run(execRemote({ command: "sleep 30" }), { timeoutMs: 300 });
+    expect(result).toMatchObject({ timedOut: true, exitCode: null, signal: "SIGTERM" });
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("stops on abort", async () => {
+    const controller = new AbortController();
+    const pending = run(execRemote({ command: "sleep 30" }), { signal: controller.signal });
+    setTimeout(() => controller.abort(), 200);
+    expect((await pending).signal).toBe("SIGTERM");
+  });
+
+  it("settles when ssh exits even if a lingering multiplexer holds the pipes", async () => {
+    const lingering = fakeSsh(join(root, "linger"));
+    writeFileSync(lingering.path, "#!/bin/sh\n(sleep 5 &)\necho done\nexit 0\n");
+    chmodSync(lingering.path, 0o755);
+    const started = Date.now();
+    const result = await runSsh(host("box"), settings({ sshPath: lingering.path }), "true", {
+      timeoutMs: 10000,
+      outputBytes: 100,
+    });
+    expect(result.stdout).toBe("done\n");
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it("explains a missing ssh binary", async () => {
+    await expect(
+      runSsh(host("box"), settings({ sshPath: join(root, "nope") }), "true", {
+        timeoutMs: 1000,
+        outputBytes: 10,
+      }),
+    ).rejects.toThrow("Cannot run");
+  });
+});
+
+describe("remote files", () => {
+  const file = join(root, "lines it's.txt");
+  writeFileSync(file, Array.from({ length: 10 }, (_, i) => `line${i + 1}`).join("\n") + "\n");
+
+  it("reads a whole file or a line range", async () => {
+    expect((await run(readRemote({ path: file, maxBytes: 1000 }))).stdout).toContain("line10\n");
+    const ranged = await run(
+      readRemote({ path: file, startLine: 3, lineCount: 2, maxBytes: 1000 }),
+    );
+    expect(ranged.stdout).toBe("line3\nline4\n");
+    const tail = await run(readRemote({ path: file, startLine: 9, maxBytes: 1000 }));
+    expect(tail.stdout).toBe("line9\nline10\n");
+  });
+
+  it("caps bytes and refuses directories and missing files with a stderr reason", async () => {
+    const capped = await run(readRemote({ path: file, maxBytes: 8 }), { outputBytes: 8 });
+    expect(capped.stdout).toBe("line1\nli");
+    expect(capped.truncated).toBe(true);
+    for (const path of [root, join(root, "absent")]) {
+      const bad = await run(readRemote({ path, maxBytes: 100 }));
+      expect(bad.exitCode).toBe(66);
+      expect(bad.stderr).toContain("cannot read regular file");
+    }
+  });
+
+  it("lists entries with directories marked", async () => {
+    const dir = join(root, "listing");
+    mkdirSync(join(dir, "sub dir"), { recursive: true });
+    writeFileSync(join(dir, "a.txt"), "");
+    writeFileSync(join(dir, ".hidden"), "");
+    symlinkSync("a.txt", join(dir, "link"));
+    const result = await run(lsRemote(dir));
+    expect(result.stdout.split("\n").filter(Boolean).toSorted()).toEqual(
+      [".hidden", "a.txt", "link", "sub dir/"].toSorted(),
+    );
+  });
+});

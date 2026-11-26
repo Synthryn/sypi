@@ -1,0 +1,423 @@
+{
+  "manifestVersion": 1,
+  "identity": {
+    "origin": "local:sypi-ssh-hosts",
+    "id": "ssh-hosts",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "ssh",
+      "name": "ssh",
+      "description": "Manage remote hosts: approval, reachability, added hosts and limits"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "ssh.hosts",
+      "description": "List the remote hosts SyPi may reach (from ~/.ssh/config and hosts added in /ssh) with their approval state. Contacts nothing.",
+      "handler": {
+        "id": "ssh.hosts",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "hosts": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "type": "object",
+              "properties": {
+                "alias": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "target": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "source": {
+                  "type": "string",
+                  "enum": ["config", "added"]
+                },
+                "approved": {
+                  "type": "boolean"
+                },
+                "lastUsed": {
+                  "type": ["integer", "null"]
+                }
+              },
+              "required": ["alias", "target", "source", "approved", "lastUsed"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["hosts"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "ssh.exec",
+      "description": "Run one command on an approved remote host over the system ssh (non-interactive, key/agent auth only, no passwords). Give `command` (remote shell string) or `argv` (quoted for you). Returns exit code, stdout, stderr and duration. A host must be approved by the user in /ssh first. If refused is true nothing ran; stderr says why.",
+      "handler": {
+        "id": "ssh.exec",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._@-]*$",
+            "description": "Host alias from ssh.hosts"
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "argv": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "cwd": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600
+          }
+        },
+        "required": ["host"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "signal": {
+            "type": ["string", "null"],
+            "maxLength": 32
+          },
+          "stdout": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "stderr": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "timedOut": {
+            "type": "boolean"
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "command",
+          "exitCode",
+          "signal",
+          "stdout",
+          "stderr",
+          "truncated",
+          "timedOut",
+          "durationMs",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "ssh.read",
+      "description": "Read a remote text file on an approved host: whole file up to a byte cap, or a line range via startLine/lineCount. If refused is true nothing ran; stderr says why.",
+      "handler": {
+        "id": "ssh.read",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._@-]*$",
+            "description": "Host alias from ssh.hosts"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "startLine": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000000
+          },
+          "lineCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20000
+          }
+        },
+        "required": ["host", "path"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "stderr": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "path",
+          "content",
+          "truncated",
+          "exitCode",
+          "stderr",
+          "durationMs",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "ssh.ls",
+      "description": "List a remote directory on an approved host (names, directories marked), capped at maxEntries. If refused is true nothing ran; stderr says why.",
+      "handler": {
+        "id": "ssh.ls",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._@-]*$",
+            "description": "Host alias from ssh.hosts"
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "maxEntries": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": ["host"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "type": {
+                  "type": "string",
+                  "enum": ["file", "dir"]
+                }
+              },
+              "required": ["name", "type"],
+              "additionalProperties": false
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "stderr": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "path",
+          "entries",
+          "truncated",
+          "exitCode",
+          "stderr",
+          "durationMs",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["state.read", "state.write", "presentation.publish"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "none"
+    },
+    "contextBytes": {
+      "status": "estimated",
+      "value": 0
+    },
+    "tokens": {
+      "status": "estimated",
+      "value": 0
+    }
+  }
+}

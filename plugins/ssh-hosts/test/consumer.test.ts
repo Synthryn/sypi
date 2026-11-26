@@ -1,0 +1,281 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { SshConsumer, type Request } from "../src/consumer.ts";
+import { fakeSsh, scratch } from "./helpers.ts";
+
+const root = scratch("consumer");
+const fake = fakeSsh(join(root, "bin"));
+const configFile = join(root, "config");
+writeFileSync(configFile, "Host web\n  HostName web.example.com\n  User deploy\nHost down\n");
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const scope = {
+  runtimeId: "r",
+  historyId: "h",
+  sessionId: "s",
+  profileId: "p",
+  runId: "run",
+  operationId: "op",
+  generation: "g",
+  configRevision: "c",
+};
+
+/** The host's effect surface in memory: revisioned state plus the published panel. */
+function memoryHost() {
+  let revision: string | null = null;
+  let value: unknown = null;
+  let version = 0;
+  const panels: { root: { children: unknown[] }; fallback: { text: string } }[] = [];
+  let last: { kind: string; [key: string]: unknown } | undefined;
+  const request = (async (method: string, params: Record<string, unknown>) => {
+    if (method === "host.effect.admit") {
+      last = params["effect"] as typeof last;
+      return { actionId: "a", actionRevision: "r", remainingMs: 5000 };
+    }
+    const effect = last;
+    if (effect?.kind === "state.read")
+      return { status: "completed", value: { revision, value, mutation: null } };
+    if (effect?.kind === "state.compare-exchange") {
+      if (effect["expectedRevision"] !== revision)
+        return { status: "refused", reason: "revision-conflict", effects: "none" };
+      value = effect["value"];
+      revision = `rev-${++version}`;
+      return { status: "completed", value: { revision, mutation: {} } };
+    }
+    const delivery = effect?.["delivery"] as { view: (typeof panels)[number] };
+    panels.push(delivery.view);
+    return { status: "completed", value: { revision: `view-${panels.length}` } };
+  }) as unknown as Request;
+  return { request, panels, state: () => value as Record<string, never> };
+}
+
+const instance = {
+  instanceId: "i",
+  profileId: "p",
+  generation: "g",
+  package: { id: "ssh-hosts" },
+} as never;
+const view = { registrationId: "reg", revision: "view-0" };
+
+function setup() {
+  const host = memoryHost();
+  const consumer = new SshConsumer(instance, host.request, view, () => 1_000_000);
+  const press = (nodeId: string, value: object = { kind: "press" }) =>
+    consumer.action({ occurrenceId: "o", scope, nodeId, value } as never);
+  const call = (tool: string, input: object) =>
+    consumer.invoke("o", scope, tool, input as never, 10000);
+  const panelText = () => JSON.stringify(host.panels.at(-1)?.root);
+  return { host, consumer, press, call, panelText };
+}
+
+async function configured() {
+  const t = setup();
+  await t.press("set", { kind: "input", text: `sshPath ${fake.path}` });
+  await t.press("set", { kind: "input", text: `configPath ${configFile}` });
+  return t;
+}
+
+describe("approval gate", () => {
+  it("refuses every remote tool until the user approves the host, then runs", async () => {
+    const t = await configured();
+    const before = fake.calls().length;
+    for (const [tool, input] of [
+      ["ssh.exec", { host: "web", command: "echo hi" }],
+      ["ssh.read", { host: "web", path: "/etc/hosts" }],
+      ["ssh.ls", { host: "web" }],
+    ] as const)
+      expect(await t.call(tool, input)).toMatchObject({
+        refused: true,
+        exitCode: null,
+        stderr: expect.stringMatching(/not approved.*Approve web/u),
+      });
+    expect(fake.calls()).toHaveLength(before);
+    // The refusal also puts the request in front of the user.
+    expect(t.panelText()).toContain("web wants to run: ls .");
+
+    await t.press("approve:web");
+    expect(t.panelText()).toContain("Revoke web");
+    const result = (await t.call("ssh.exec", {
+      host: "web",
+      command: "echo hi; exit 3",
+    })) as Record<string, unknown>;
+    expect(result).toMatchObject({
+      host: "web",
+      command: "echo hi; exit 3",
+      exitCode: 3,
+      refused: false,
+      stdout: "hi\n",
+      timedOut: false,
+      truncated: false,
+    });
+    expect(fake.calls().at(-1)?.slice(-2)).toEqual(["web", "echo hi; exit 3"]);
+
+    await t.press("revoke:web");
+    expect(await t.call("ssh.exec", { host: "web", command: "true" })).toMatchObject({
+      refused: true,
+    });
+  });
+
+  it("rejects unknown hosts and malformed input before running anything", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    const before = fake.calls().length;
+    for (const [tool, input, message] of [
+      ["ssh.exec", { host: "nowhere", command: "true" }, "Unknown host"],
+      ["ssh.exec", { host: "web" }, "exactly one"],
+      ["ssh.exec", { host: "web", command: "a", argv: ["a"] }, "exactly one"],
+      ["ssh.exec", { host: "web", argv: [1] }, "array of strings"],
+      ["ssh.read", { host: "web", path: "" }, "Invalid path"],
+      ["ssh.read", { host: "web", path: "/x", startLine: 0 }, "startLine"],
+      ["ssh.ls", { host: "web", maxEntries: 5000 }, "maxEntries"],
+    ] as const)
+      expect(await t.call(tool, input)).toMatchObject({
+        refused: true,
+        stderr: expect.stringContaining(message),
+      });
+    expect(fake.calls()).toHaveLength(before);
+  });
+});
+
+describe("tools", () => {
+  it("lists hosts with approval and last use, contacting nothing", async () => {
+    const t = await configured();
+    await t.press("add", { kind: "input", text: "nas root@192.168.1.5:2222" });
+    await t.press("approve:nas");
+    const before = fake.calls().length;
+    await t.call("ssh.exec", { host: "nas", command: "true" });
+    const listed = (await t.call("ssh.hosts", {})) as { hosts: Record<string, unknown>[] };
+    expect(listed.hosts).toEqual([
+      {
+        alias: "web",
+        target: "deploy@web.example.com",
+        source: "config",
+        approved: false,
+        lastUsed: null,
+      },
+      { alias: "down", target: "down", source: "config", approved: false, lastUsed: null },
+      {
+        alias: "nas",
+        target: "root@192.168.1.5:2222",
+        source: "added",
+        approved: true,
+        lastUsed: 1_000_000,
+      },
+    ]);
+    expect(fake.calls()).toHaveLength(before + 1);
+    expect(fake.calls().at(-1)).toContain("2222");
+  });
+
+  it("reads files and lists directories through the approved host", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    const file = join(root, "sample.txt");
+    writeFileSync(file, "alpha\nbeta\ngamma\n");
+    expect(
+      await t.call("ssh.read", { host: "web", path: file, startLine: 2, lineCount: 1 }),
+    ).toMatchObject({
+      content: "beta\n",
+      exitCode: 0,
+      truncated: false,
+    });
+    expect(await t.call("ssh.read", { host: "web", path: file, maxBytes: 3 })).toMatchObject({
+      content: "alp",
+      truncated: true,
+    });
+    const listing = (await t.call("ssh.ls", { host: "web", path: root, maxEntries: 2 })) as {
+      entries: unknown[];
+      truncated: boolean;
+    };
+    expect(listing.entries).toHaveLength(2);
+    expect(listing.truncated).toBe(true);
+  });
+
+  it("keeps results inside one host frame even for escape-heavy output", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    await t.press("set", { kind: "input", text: "maxOutput 20000" });
+    const out = (await t.call("ssh.exec", {
+      host: "web",
+      command: "head -c 20000 /dev/zero",
+    })) as { stdout: string; truncated: boolean };
+    expect(Buffer.byteLength(JSON.stringify(out))).toBeLessThan(65536);
+    expect(out.truncated).toBe(true);
+  });
+
+  it("caps the command timeout by the setting and the host deadline", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    await t.press("set", { kind: "input", text: "maxTimeout 1" });
+    const started = Date.now();
+    const result = await t.call("ssh.exec", {
+      host: "web",
+      command: "sleep 20",
+      timeoutSeconds: 600,
+    });
+    expect(result).toMatchObject({ timedOut: true, exitCode: null });
+    expect(Date.now() - started).toBeLessThan(6000);
+  });
+});
+
+describe("/ssh panel", () => {
+  it("shows hosts, checks reachability, and records what ran as cards", async () => {
+    const t = await configured();
+    await t.consumer.command("o", scope, "");
+    expect(t.panelText()).toMatch(/Hosts \(2\)[\s\S]*web[\s\S]*not checked/u);
+    await t.press("check:down");
+    expect(t.panelText()).toContain("down is unreachable: ssh: connect to host down port 22");
+    expect(t.panelText()).toMatch(/unreachable: ssh: connect/u);
+    await t.press("check:web");
+    expect(t.panelText()).toContain("web is reachable");
+    await t.press("approve:web");
+    await t.call("ssh.exec", { host: "web", command: "echo card" });
+    expect(t.panelText()).not.toContain("echo card");
+    await t.consumer.command("o", scope, "");
+    expect(t.panelText()).toMatch(/web {2}·  ssh\.exec {2}·  echo card {2}·  \d+ ms {2}·  exit 0/u);
+  });
+
+  it("filters, adds, removes hosts and rejects bad input without changing anything", async () => {
+    const t = await configured();
+    await t.consumer.command("o", scope, "dep");
+    expect(t.panelText()).toContain("deploy@web.example.com");
+    expect(t.panelText()).not.toContain("host:down");
+    await t.press("add", { kind: "input", text: "-oProxyCommand=evil" });
+    expect(t.panelText()).toContain("Not changed: Use: [alias] [user@]host[:port]");
+    await t.press("add", { kind: "input", text: "web 1.2.3.4" });
+    expect(t.panelText()).toContain("Not changed: web already exists");
+    await t.press("add", { kind: "input", text: "pi pi@pi.local" });
+    await t.press("approve:pi");
+    await t.press("remove:pi");
+    expect(await t.call("ssh.exec", { host: "pi", command: "true" })).toMatchObject({
+      refused: true,
+      stderr: expect.stringContaining("Unknown host"),
+    });
+    await t.press("remove:web");
+    expect(t.panelText()).toContain("Not changed:");
+    await t.press("set", { kind: "input", text: "connectTimeout 999" });
+    expect(t.panelText()).toContain(
+      "Not changed: connectTimeout must be a whole number from 1 to 120",
+    );
+  });
+
+  it("applies the connect timeout setting to the ssh command line", async () => {
+    const t = await configured();
+    await t.press("approve:web");
+    await t.press("set", { kind: "input", text: "connectTimeout 3" });
+    await t.call("ssh.exec", { host: "web", command: "true" });
+    expect(fake.calls().at(-1)).toContain("ConnectTimeout=3");
+  });
+
+  it("fences a different profile", async () => {
+    const t = setup();
+    await expect(
+      t.consumer.action({
+        occurrenceId: "o",
+        scope: { ...scope, profileId: "other" },
+        nodeId: "check:x",
+        value: { kind: "press" },
+      } as never),
+    ).rejects.toThrow("Profile mismatch");
+  });
+});
