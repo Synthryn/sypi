@@ -362,7 +362,7 @@ it("configured azure file turn preserves target authority and history", async ()
         status: "failed",
         // A session whose history belongs to another account cannot continue: the client offers a new one.
         title: BLOCKED_SESSION_TITLE,
-        content: expect.stringContaining("Start a new session"),
+        content: expect.stringContaining("start a new session"),
       });
     }
 
