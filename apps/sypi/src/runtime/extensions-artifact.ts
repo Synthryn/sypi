@@ -17,16 +17,26 @@ export interface Checkout {
 }
 
 export function findCheckout(from: string): Checkout | undefined {
+  // A built `dist/` carries a copy of the catalog but not the archives, so the checkout that holds
+  // them (`.cache/catalog` or `plugins/`) is the nearest ancestor that has both; otherwise the first catalog.
+  let first: Checkout | undefined;
   for (let root = resolve(from); ; root = dirname(root)) {
     const file = join(root, "catalog", "packages.json");
     if (existsSync(file)) {
       try {
-        return { catalog: parsePackageCatalog(JSON.parse(readFileSync(file, "utf8"))), root };
+        const found = {
+          catalog: parsePackageCatalog(JSON.parse(readFileSync(file, "utf8"))),
+          root,
+        };
+        if (existsSync(join(root, ".cache", "catalog")) || existsSync(join(root, "plugins"))) {
+          return found;
+        }
+        first ??= found;
       } catch {
-        return undefined;
+        return first;
       }
     }
-    if (dirname(root) === root) return undefined;
+    if (dirname(root) === root) return first;
   }
 }
 

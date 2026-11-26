@@ -20,6 +20,7 @@ import { connectPrivateLocalService } from "../../../client/src/local-connection
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { PLUGIN_HOST_MODEL_CAPACITY } from "../plugins/host-state.ts";
 
 it("three sequential installs and repeated enable save refreshes retire drained hosts within capacity", async () => {
   await managedFixture(
@@ -67,13 +68,19 @@ it("three sequential installs and repeated enable save refreshes retire drained 
   );
 }, 15000);
 
-it("profile host capacity refuses a fifth package without replacing the selected graph", async () => {
+it("profile host capacity refuses a package past the limit without replacing the selected graph", async () => {
   await managedFixture(
     async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {
       const profile = profiles[0];
       if (!profile) throw new Error("profile missing");
       profiles.splice(1);
-      for (const packageId of ["managed", "memory", "plan", "goal"]) {
+      for (const packageId of [
+        "managed",
+        ...Array.from(
+          { length: PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile - 1 },
+          (_, index) => `fill${index}`,
+        ),
+      ]) {
         if (packageId !== "managed")
           profile.packages.push({ origin: "fixture", packageId, enabled: true });
         const artifact =
@@ -86,17 +93,17 @@ it("profile host capacity refuses a fifth package without replacing the selected
       const artifact = replacement("extra");
       const review = await management.review("user", artifact.artifactPath, artifact.sha256);
       await expect(management.approve("user", review.reviewId, profile.profileId)).rejects.toThrow(
-        "selected profile instance capacity unavailable",
+        `Plugin limit reached: ${PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile + 1} enabled for this profile (max ${PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile})`,
       );
       expect(runtime.generations.current().graph.revision).toBe(generation);
       expect(
         runtime.dispatcher
           .discover("profile")
           .filter(({ descriptor }) => descriptor.kind === "command"),
-      ).toHaveLength(4);
+      ).toHaveLength(PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile);
     },
   );
-}, 10000);
+}, 90000);
 
 it("install review approval activates once and new admissions use the new generation", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {

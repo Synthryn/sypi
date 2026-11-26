@@ -310,6 +310,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
 const FIXTURE_SCENARIOS = {
   subagents: { file: "subagent-provider.ts", factory: "createSubagentProviderFixture" },
   ask: { file: "ask-provider.ts", factory: "createAskProviderFixture" },
+  tools: { file: "tool-provider.ts", factory: "createToolProviderFixture" },
 } as const;
 export type FixtureScenario = keyof typeof FIXTURE_SCENARIOS;
 

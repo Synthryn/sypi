@@ -1,3 +1,4 @@
+import { PluginLimitError } from "../plugins/host-state.ts";
 import { isBrowserLogin, isDeviceLogin } from "../providers/registry.ts";
 import { RuntimeProvisioner } from "../provisioning/provision.ts";
 import { SessionHistoryPages } from "../sessions/history-pages.ts";
@@ -10020,7 +10021,7 @@ export async function startPrivateRuntimeApplication(
       }
     } catch (error) {
       if (error instanceof McpHttpConnectionError) return rpcError(call, -32010, error.message);
-      if (error instanceof SavedPluginReconciliationError)
+      if (error instanceof SavedPluginReconciliationError || error instanceof PluginLimitError)
         return rpcError(call, -32010, error.message);
       return rpcError(
         call,

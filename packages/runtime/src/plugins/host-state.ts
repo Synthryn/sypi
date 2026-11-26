@@ -53,8 +53,8 @@ export interface PluginHostCapacity {
 }
 // Finite draft model policy, not machine capacity or a deployment default.
 export const PLUGIN_HOST_MODEL_CAPACITY: PluginHostCapacity = Object.freeze({
-  instances: 8,
-  instancesPerProfile: 4,
+  instances: 32,
+  instancesPerProfile: 16,
   drainingPerPackageProfile: 2,
   protocolBytes: 2_097_152,
   protocolBytesPerInstance: 262_144,
@@ -88,6 +88,13 @@ interface Allocation {
   readonly resource: Resource;
   readonly bytes: number;
 }
+/** More plugins enabled for one profile than the host runs; the message is meant for the person. */
+export class PluginLimitError extends Error {
+  constructor(enabled: number, max: number) {
+    super(`Plugin limit reached: ${enabled} enabled for this profile (max ${max})`);
+  }
+}
+
 function refuse(message: string): never {
   throw new Error(message);
 }

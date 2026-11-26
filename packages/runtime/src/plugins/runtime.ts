@@ -538,8 +538,10 @@ export function createPluginRuntime(input: {
       throw error;
     }
     // Process supervision is unused until an installed graph needs readiness.
-    const [{ ProcessPluginHost }, { PluginHostReservationModel, PLUGIN_HOST_MODEL_CAPACITY }] =
-      await Promise.all([import("./process-host.ts"), import("./host-state.ts")]);
+    const [
+      { ProcessPluginHost },
+      { PluginHostReservationModel, PluginLimitError, PLUGIN_HOST_MODEL_CAPACITY },
+    ] = await Promise.all([import("./process-host.ts"), import("./host-state.ts")]);
     // Candidate readiness overlaps the selected graph; cleanup retains its real reservations.
     ledger ??= new PluginHostReservationModel({
       ...PLUGIN_HOST_MODEL_CAPACITY,
@@ -629,7 +631,7 @@ export function createPluginRuntime(input: {
     for (const { instance } of bindings) {
       const count = (profileCounts.get(instance.profileId) ?? 0) + 1;
       if (count > PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile)
-        throw new Error("selected profile instance capacity unavailable");
+        throw new PluginLimitError(count, PLUGIN_HOST_MODEL_CAPACITY.instancesPerProfile);
       profileCounts.set(instance.profileId, count);
     }
     generations.prepare(graph, bindings, restoring);
