@@ -1,0 +1,342 @@
+{
+  "manifestVersion": 1,
+  "identity": {
+    "origin": "local:sypi-git",
+    "id": "git",
+    "version": "0.1.0",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "hostProtocol": "1.x",
+  "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
+  "dependencies": [],
+  "entry": {
+    "kind": "process",
+    "command": "node",
+    "args": ["dist/main.js"]
+  },
+  "runtimes": [
+    {
+      "kind": "node",
+      "range": "^22.23.2",
+      "managed": false
+    }
+  ],
+  "commands": [
+    {
+      "id": "commit",
+      "name": "commit",
+      "description": "Propose a Conventional Commit message for the staged changes and commit on approval"
+    }
+  ],
+  "tools": [
+    {
+      "kind": "tool",
+      "contributionId": "git.status",
+      "description": "Show the repository status of the workspace: current branch and changed, staged and untracked files (git status --porcelain). Read-only.",
+      "handler": {
+        "id": "git.status",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["text", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "git.diff",
+      "description": "Show a diff: unstaged by default, staged:true for the index, or a range such as main..HEAD. Optionally limit to one path or show only a stat. Read-only; no external diff or textconv programs run.",
+      "handler": {
+        "id": "git.diff",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "staged": {
+            "type": "boolean"
+          },
+          "stat": {
+            "type": "boolean"
+          },
+          "range": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Revision or a..b / a...b range"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Workspace-relative path, no '..'"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["text", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "git.log",
+      "description": "Show recent commits (hash, date, author, subject), newest first, optionally only those touching one path. Read-only.",
+      "handler": {
+        "id": "git.log",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Workspace-relative path, no '..'"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["text", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "git.show",
+      "description": "Show one commit (message and patch), default HEAD, optionally limited to one path. Read-only.",
+      "handler": {
+        "id": "git.show",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rev": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Commit, tag or branch"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Workspace-relative path, no '..'"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["text", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "git.blame",
+      "description": "Show which commit last changed each line of a file, for a line range (default the first 200 lines). Read-only.",
+      "handler": {
+        "id": "git.blame",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "description": "Workspace-relative path, no '..'"
+          },
+          "startLine": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          },
+          "endLine": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["text", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "git.branch",
+      "description": "List local branches with their upstream (mode list) or show the current branch (mode current). Read-only.",
+      "handler": {
+        "id": "git.branch",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["list", "current"]
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["text", "truncated"],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke"
+      }
+    }
+  ],
+  "loops": [],
+  "providers": [],
+  "hooks": [],
+  "ui": {
+    "portable": true,
+    "surfaces": ["session-panel"],
+    "layouts": []
+  },
+  "state": {
+    "schema": 1,
+    "concurrentGenerationWrites": true
+  },
+  "requestedCapabilities": ["presentation.publish", "model.submit"],
+  "impact": {
+    "staticPrompt": [],
+    "conditionalPrompt": [],
+    "modelCalls": {
+      "beforeInvocation": "none",
+      "afterInvocation": "unknown"
+    },
+    "contextBytes": {
+      "status": "unknown"
+    },
+    "tokens": {
+      "status": "unknown"
+    }
+  }
+}
