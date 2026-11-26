@@ -14,7 +14,7 @@ export function askFeature(deps: { readonly control: RuntimeControl }): Feature 
     install: ({ slots, actions, client, config }) => {
       const asks = createAsks({ client, config, control: deps.control });
       slots.declare("ask", () => createElement(AskDock, { client, asks, actions }));
-      return asks.dispose;
+      return () => asks.dispose();
     },
   };
 }
