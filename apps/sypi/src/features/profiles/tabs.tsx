@@ -13,7 +13,7 @@ export function Tabs({
   const text = config.profileEditor;
   const one = (tab: "runtime" | "client", label: string): ReactElement => (
     <button
-      className={`px-2 ${theme.radius.control} ${current === tab ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
+      className={`px-3 ${theme.radius.control} ${current === tab ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
       tabIndex={-1}
       onClick={() => onSelect(tab)}
     >

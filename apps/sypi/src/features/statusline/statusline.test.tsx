@@ -43,8 +43,18 @@ describe("status line", () => {
     expect(row()).toContain("\u00b7");
   });
 
-  it("a segment left out of the settings is hidden, and applying settings redraws live", async () => {
+  it("leaves the profile to the header by default and repeats it when the setting asks", async () => {
     const { view, config, settle } = await mount();
+    expect(view.frame()).not.toContain("Default");
+    config.set(configWith({ statusline: { left: "runtime,profile,workspace,model" } }));
+    await settle();
+    expect(view.frame()).toContain("Default");
+  });
+
+  it("a segment left out of the settings is hidden, and applying settings redraws live", async () => {
+    const { view, config, settle } = await mount({
+      statusline: { left: "runtime,profile,workspace" },
+    });
     expect(view.frame()).toContain("Default");
     config.set(configWith({ statusline: { left: "runtime,workspace" } }));
     await settle();

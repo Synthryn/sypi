@@ -5,9 +5,11 @@ import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
+import { hintRows, KeyHints } from "../key-hints.tsx";
 import { SHELL_ROWS, wrapRows } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";
 import { windowOf } from "./order.ts";
+import { Button, Card, Chip } from "../ui.tsx";
 import { SavedList, previewRows } from "./saved-view.tsx";
 import type { Library } from "./state.ts";
 
@@ -45,10 +47,10 @@ function Row({
   const indent = config.fork.treeIndent.repeat(Math.max(0, depth - 1));
   return (
     <div
-      className={`flex flex-col ${selected ? "bg-raised" : ""}`}
+      className={`flex flex-col ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       onClick={() => library.select(session.id)}
     >
-      <div className="flex flex-row gap-2 px-2">
+      <div className="flex flex-row items-center gap-2 px-2">
         <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
         {marked !== undefined && (
           <span className={marked ? "text-accent" : "text-subtle"}>
@@ -63,11 +65,11 @@ function Row({
           {session.title ?? ui.untitled}
         </span>
         {marks.map((mark) => (
-          <span key={mark} className="text-warning">
+          <Chip key={mark} tone="warning">
             {mark}
-          </span>
+          </Chip>
         ))}
-        <span className="text-subtle">{session.id}</span>
+        <span className={`text-subtle ${theme.typography.chrome}`}>{session.id}</span>
       </div>
       {link !== undefined && (
         <span className="px-2 text-subtle">
@@ -99,7 +101,9 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
         ? fill(ui.hintsMarked, { count: state.marked.size })
         : ui.hints);
   // What is left of the screen for the list: the shell keeps its header and status line.
-  const rows = screenRows - SHELL_ROWS - wrapRows(footer, columns - 2).length;
+  const footerRows =
+    notice === undefined ? hintRows(footer, columns - 2) : wrapRows(footer, columns - 2).length;
+  const rows = screenRows - SHELL_ROWS - footerRows;
   const field = useRef<DirectHandle>(null);
   // The page took the composer's place: the field takes its focus, again after each mode switch.
   useEffect(() => field.current?.focus(), [renaming]);
@@ -199,15 +203,15 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
 
   return (
     <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-      <div className="flex flex-row gap-2 px-2 bg-surface">
+      <div className="flex flex-row items-center gap-2 px-2 bg-surface">
         <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
           {ui.title}
         </span>
         {saved !== undefined && (
           <span className={`${theme.typography.strong} text-ink`}>{library.savedHeading()}</span>
         )}
-        <span className="text-accent">{renaming ? ui.renaming : theme.icons.prompt}</span>
-        <div className="flex-1" style={{ height: "1rem" }}>
+        {renaming && <span className="text-accent">{ui.renaming}</span>}
+        <div className={`flex-1 px-2 bg-raised ${theme.radius.control}`} style={{ height: "1rem" }}>
           <TextArea
             key={renaming ? "rename" : saved === undefined ? "search" : saved.kind}
             ref={field}
@@ -232,11 +236,18 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
             onKeyDown={onKeyDown}
           />
         </div>
+        <Button onClick={() => library.close()}>{ui.close}</Button>
       </div>
       {saved === undefined && <span className="px-2 text-subtle">{summary}</span>}
       {saved === undefined ? (
         <div className="flex flex-col flex-1 min-h-0">
-          {shown.length === 0 && <span className="px-2 text-subtle">{empty}</span>}
+          {shown.length === 0 && (
+            <div className="px-2">
+              <Card>
+                <span className="text-subtle">{empty}</span>
+              </Card>
+            </div>
+          )}
           {shown.map((session) => (
             <Row
               key={session.id}
@@ -251,9 +262,13 @@ export function LibraryView({ library }: { readonly library: Library }): ReactEl
       ) : (
         <SavedList view={saved} fit={fit} />
       )}
-      <span className={`px-2 bg-surface ${notice === undefined ? "text-subtle" : "text-danger"}`}>
-        {footer}
-      </span>
+      <div className="px-2 bg-surface">
+        {notice === undefined ? (
+          <KeyHints hints={footer} />
+        ) : (
+          <span className="text-danger">{footer}</span>
+        )}
+      </div>
     </div>
   );
 }

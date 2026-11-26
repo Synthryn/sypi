@@ -13,6 +13,22 @@ export function parseHints(hints: string): readonly (readonly [string, string])[
     });
 }
 
+/** Rows the hints take in a line `width` cells wide: each entry is its keycap, its meaning and the gap after it. */
+export function hintRows(hints: string, width: number): number {
+  let rows = 1;
+  let used = 0;
+  for (const [key, meaning] of parseHints(hints)) {
+    // Keycap padding (2), a space before the meaning, and the gap to the next entry (3).
+    const size = key.length + 2 + (meaning === "" ? 0 : meaning.length + 1) + 3;
+    if (used > 0 && used + size > width) {
+      rows++;
+      used = 0;
+    }
+    used += size;
+  }
+  return rows;
+}
+
 /** Key hints as small keycap chips followed by what they do; wraps instead of overflowing. */
 export function KeyHints({
   hints,

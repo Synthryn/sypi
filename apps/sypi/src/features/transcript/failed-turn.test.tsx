@@ -27,7 +27,7 @@ const view = (entries: readonly RuntimeEntry[]) =>
     transcript: entries,
   }) as never;
 
-async function failedTurn(reason: Partial<RuntimeEntry>, settings = {}) {
+async function failedTurn(reason: Partial<RuntimeEntry>, settings = {}, tools = false) {
   const m = await mountFeature(transcriptFeature, ["transcript"], {
     settings,
     columns: 100,
@@ -48,6 +48,7 @@ async function failedTurn(reason: Partial<RuntimeEntry>, settings = {}) {
   createRuntimeAdapter(m.client).ingest(
     view([
       entry("user-1", { kind: "user", content: "build the thing" }),
+      ...(tools ? [entry("tool-1", { kind: "tool", tool: "bash", content: "done" })] : []),
       entry("assistant-1", {
         status: "failed",
         content: "Provider request failed or saved context was incompatible.",
@@ -74,6 +75,39 @@ describe("a failed turn", () => {
     expect(frame).not.toContain("saved context was incompatible");
     expect(frame).toContain("Retry");
     expect(frame).toContain("Copy details");
+  });
+
+  it("a plain provider failure says nothing was changed and that Retry is safe", async () => {
+    const m = await failedTurn({
+      content:
+        "Operation outcome unknown. No automatic replay was attempted.\nReason: 429 rate limit exceeded",
+    });
+    const frame = m.view.frame().replace(/\s+/gu, " ");
+    expect(frame).toContain(
+      "The request failed: 429 rate limit exceeded. Nothing was changed; Retry to send it again.",
+    );
+    expect(frame).not.toContain("outcome unknown");
+  });
+
+  it("keeps the precise wording when tools ran and their effects may be unknown", async () => {
+    const m = await failedTurn(
+      {
+        content:
+          "Operation outcome unknown. No automatic replay was attempted.\nReason: 429 rate limit exceeded",
+      },
+      {},
+      true,
+    );
+    const frame = m.view.frame().replace(/\s+/gu, " ");
+    expect(frame).toContain("Operation outcome unknown. No automatic replay was attempted.");
+    expect(frame).not.toContain("Nothing was changed");
+  });
+
+  it("takes the plain failure wording from the settings", async () => {
+    const m = await failedTurn({ error: "boom" });
+    m.config.set(configWith({ failures: { plain: "Could not finish: {reason}" } }));
+    await m.settle();
+    expect(m.view.frame()).toContain("Could not finish: boom");
   });
 
   it("falls back to the saved text when the runtime gave no reason", async () => {

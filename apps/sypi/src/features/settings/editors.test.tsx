@@ -5,7 +5,7 @@ import { SETTINGS } from "../../config/definitions.ts";
 import { contrast } from "../../theme/color.ts";
 import { buildCatalog } from "../../theme/registry.ts";
 import { BUILTIN_THEMES } from "../../theme/themes/builtin.ts";
-import { ALT, CTRL_S, mountEditors } from "./editors-harness.tsx";
+import { ALT, CTRL_S, SEED, mountEditors } from "./editors-harness.tsx";
 import { catalogFor } from "./panels/keymap-model.ts";
 
 const themes = buildCatalog(BUILTIN_THEMES).themes;
@@ -55,7 +55,7 @@ describe("status line editor", () => {
     await m.keys(ALT("s"));
     await m.keys(DOWN(1));
     await m.keys("{Shift>}{ArrowRight}{/Shift}");
-    expect(m.saved()).toBe("");
+    expect(m.saved()).toBe(SEED);
     const preview = m
       .frame()
       .split("\n")
@@ -245,7 +245,7 @@ describe("themes and appearance editor", () => {
     await m.keys(DOWN(themes.length));
     await m.keys("{ArrowRight}");
     expect(m.config.get().density).toBe("compact");
-    expect(m.saved()).toBe("");
+    expect(m.saved()).toBe(SEED);
     await m.keys(CTRL_S);
     expect(m.saved()).toContain('density = "compact"');
   });

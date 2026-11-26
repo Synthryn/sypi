@@ -56,7 +56,7 @@ describe("original output page", () => {
     await m.open();
     await m.keys("{PageDown}{PageDown}{PageDown}{PageDown}");
     expect(m.frame()).toContain("line 60");
-    expect(m.frame()).toContain("Esc close");
+    expect(m.frame()).toMatch(/Esc\s+close/u);
   });
 
   it("says an expired original is gone but history and receipts remain, and offers no pin", async () => {

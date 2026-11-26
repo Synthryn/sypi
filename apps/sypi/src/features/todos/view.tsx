@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useRenderContext } from "sytui";
 import type { TodoColor } from "../../config/domains/todos.ts";
 import type { TodoPhase, TodoStatus } from "../../state/entities.ts";
@@ -8,6 +8,9 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { COLLAPSED, fill, flipDrawer, phaseCollapsed, phaseDone, phaseKey } from "./model.ts";
 import { Prose } from "../../text/prose.tsx";
+import { Card } from "../ui.tsx";
+
+const Plain = ({ children }: { readonly children: ReactNode }): ReactElement => <>{children}</>;
 
 const NONE: readonly TodoPhase[] = [];
 const NO_DRAWERS: Readonly<Record<string, true>> = {};
@@ -86,39 +89,47 @@ export function TodoList({
       </div>
     );
   }
+  const Frame = placement === "sidebar" ? Card : Plain;
   return (
-    <div className={`flex flex-col px-2 ${theme.typography.chrome}`}>
-      <button className="text-left" onClick={() => flipDrawer(client, COLLAPSED)}>
-        <Prose text={heading} className={`${theme.typography.strong} text-ink`} />
-      </button>
-      {collapsed
-        ? null
-        : phases.map((phase) => {
-            const shut = phaseCollapsed(phase, phaseKey(phase.name) in drawers, todos);
-            const count = fill(todos.phase.count, {
-              done: phaseDone(phase),
-              total: phase.items.length,
-            });
-            const name = `${shut ? todos.glyphs.closed : todos.glyphs.open} ${phase.name}`;
-            return (
-              <div key={phase.name} className="flex flex-col">
-                <button
-                  className="text-left"
-                  onClick={() => flipDrawer(client, phaseKey(phase.name))}
-                >
-                  <Prose text={count === "" ? name : `${name} ${count}`} className="text-subtle" />
-                </button>
-                {shut
-                  ? null
-                  : phase.items.map((item, index) => (
-                      <div key={`${index}:${item.content}`} className="flex flex-row pl-2">
-                        <span className={color[item.status]}>{`${glyph[item.status]} `}</span>
-                        <span className="text-ink">{item.content}</span>
-                      </div>
-                    ))}
-              </div>
-            );
-          })}
+    <div
+      className={`flex flex-col ${placement === "sidebar" ? "px-1" : "px-2"} ${theme.typography.chrome}`}
+    >
+      <Frame>
+        <button className="text-left" onClick={() => flipDrawer(client, COLLAPSED)}>
+          <Prose text={heading} className={`${theme.typography.strong} text-ink`} />
+        </button>
+        {collapsed
+          ? null
+          : phases.map((phase) => {
+              const shut = phaseCollapsed(phase, phaseKey(phase.name) in drawers, todos);
+              const count = fill(todos.phase.count, {
+                done: phaseDone(phase),
+                total: phase.items.length,
+              });
+              const name = `${shut ? todos.glyphs.closed : todos.glyphs.open} ${phase.name}`;
+              return (
+                <div key={phase.name} className="flex flex-col">
+                  <button
+                    className="text-left"
+                    onClick={() => flipDrawer(client, phaseKey(phase.name))}
+                  >
+                    <Prose
+                      text={count === "" ? name : `${name} ${count}`}
+                      className="text-subtle"
+                    />
+                  </button>
+                  {shut
+                    ? null
+                    : phase.items.map((item, index) => (
+                        <div key={`${index}:${item.content}`} className="flex flex-row pl-2">
+                          <span className={color[item.status]}>{`${glyph[item.status]} `}</span>
+                          <span className="text-ink">{item.content}</span>
+                        </div>
+                      ))}
+                </div>
+              );
+            })}
+      </Frame>
     </div>
   );
 }

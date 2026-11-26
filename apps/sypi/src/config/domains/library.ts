@@ -8,6 +8,7 @@ export const LIBRARY_VIEWS = ["active", "archived", "all"] as const;
 
 const LIBRARY_TEXT = textTable("library", UI, {
   title: ["Sessions", "Title", "Heading of the session library."],
+  close: ["Close", "Close button", "Label of the button that closes the library."],
   placeholder: ["Search sessions", "Search hint", "Hint in the library's search field."],
   noMatches: ["No session matches", "No matches", "Shown when the search finds nothing."],
   loading: ["Loading sessions", "Loading", "Shown while the runtime lists the sessions."],

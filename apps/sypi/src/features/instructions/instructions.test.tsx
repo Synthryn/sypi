@@ -63,7 +63,7 @@ describe("instruction preview", () => {
     await m.open();
     await m.keys("{PageDown}{PageDown}{PageDown}{PageDown}{PageDown}");
     expect(m.frame()).toContain("rule 60");
-    expect(m.frame()).toContain("Esc close");
+    expect(m.frame()).toMatch(/Esc\s+close/u);
   });
 
   it("reads when opened, says what it is and admits nothing", async () => {

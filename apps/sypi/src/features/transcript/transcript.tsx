@@ -6,6 +6,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { buttonClass } from "../ui.tsx";
 import { EmptyState } from "./empty.tsx";
 import { MessageItem } from "./message.tsx";
 import type { HistoryPaging } from "./paging.ts";
@@ -112,7 +113,7 @@ function Feed({
       />
       {!atTail && (
         <button
-          className={`absolute bottom-0 right-2 z-10 bg-accent text-on-accent px-2 ${theme.radius.control} ${theme.typography.chrome}`}
+          className={`absolute bottom-0 right-3 z-10 ${buttonClass("primary", theme.radius.control)} ${theme.typography.body}`}
           onClick={() => control.jump()}
         >
           {config.transcript.jumpLabel}

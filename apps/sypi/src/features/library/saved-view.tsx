@@ -38,11 +38,12 @@ export function SavedList({
       {shown.map((item, at) => {
         const selected = first + at === view.selected;
         return (
-          <div key={item.key} className={`flex flex-row gap-2 px-2 ${selected ? "bg-raised" : ""}`}>
+          <div
+            key={item.key}
+            className={`flex flex-row gap-2 px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+          >
             <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-            <span
-              className={`flex-1 ${selected ? `${theme.typography.strong} text-accent` : "text-ink"}`}
-            >
+            <span className={`flex-1 ${selected ? theme.typography.strong : ""} text-ink`}>
               {item.line}
             </span>
           </div>

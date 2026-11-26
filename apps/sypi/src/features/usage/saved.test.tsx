@@ -78,7 +78,7 @@ describe("saved request list", () => {
     await m.open();
     await m.keys("r");
     expect(m.lines().filter((line) => line.includes("sub-x"))).toHaveLength(1);
-    expect(m.frame()).toContain("Esc close");
+    expect(m.frame()).toMatch(/Esc\s+close/u);
     expect(m.frame()).toContain("Close");
   });
 
@@ -111,7 +111,7 @@ describe("saved request list", () => {
     await m.keys("{ArrowDown}".repeat(30));
     expect(m.frame()).toContain("❯");
     expect(m.flat()).toContain("sub-10");
-    expect(m.frame()).toContain("Esc close");
+    expect(m.frame()).toMatch(/Esc\s+close/u);
   });
 
   it("keeps reading keys after a pointer press", async () => {

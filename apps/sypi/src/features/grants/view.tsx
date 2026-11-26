@@ -5,6 +5,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, fill, Row } from "../extensions/kit.tsx";
 import { describeScope, describeSelector, describeSource } from "./describe.ts";
+import { Button, Chip } from "../ui.tsx";
 import type { Grants } from "./model.ts";
 
 /** One grant: what it allows, where, its status and source; revoke while it is in effect. */
@@ -24,16 +25,18 @@ export function GrantCard({
         <span className="text-ink break-words flex-1">
           {describeSelector(grant.selector, labels)}
         </span>
-        <span className={active ? "text-success" : "text-subtle"}>
+        <Chip tone={active ? "success" : "neutral"}>
           {active ? labels.activeLabel : labels.revokedLabel}
-        </span>
+        </Chip>
       </Row>
       <span className="text-subtle break-words">
         {describeScope(grant, labels)} {"\u00b7"} {describeSource(grant, labels)}
       </span>
       {active && onRevoke !== undefined && (
         <Row>
-          <Btn label={fill(labels.revokeLabel, { id: grant.id })} onClick={() => onRevoke(grant)} />
+          <Button kind="danger" onClick={() => onRevoke(grant)}>
+            {fill(labels.revokeLabel, { id: grant.id })}
+          </Button>
         </Row>
       )}
     </Card>
@@ -58,7 +61,9 @@ export function GrantsManager({
   const shown = labels.showRevoked ? all : all.filter((grant) => grant.status === "active");
   const listed = shown.slice(0, labels.listLimit);
   return (
-    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
+    <div
+      className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
+    >
       <Row>
         <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
           {labels.title}

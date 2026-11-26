@@ -1,11 +1,12 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "sytui";
 import type { ProfileEditorConfig } from "../../config/domains/profile-editor.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { EditorPage } from "./editor-model.ts";
 import { linkText, type Row, type Target } from "./editor-rows.ts";
-import { wrapRows } from "../page-shell.tsx";
+import { hintRows, KeyHints } from "../key-hints.tsx";
+import { Button, Card, Chip, Refocus } from "../ui.tsx";
 import { Tabs } from "./tabs.tsx";
 import { PreviewPanel } from "./transfer-view.tsx";
 
@@ -15,6 +16,8 @@ interface KeyEvent {
   preventDefault(): void;
   stopPropagation(): void;
 }
+
+const Plain = ({ children }: { readonly children: ReactNode }): ReactElement => <>{children}</>;
 
 const PLACEHOLDER: Readonly<Record<string, keyof ProfileEditorConfig>> = {
   name: "namePlaceholder",
@@ -70,7 +73,7 @@ function RowLine({
   const { columns } = useRenderContext().viewport;
   return (
     <div
-      className={`flex flex-row gap-2 ${selected ? "bg-raised" : ""}`}
+      className={`flex flex-row gap-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       onClick={() => {
         page.selectRow(index);
         onPick();
@@ -78,12 +81,12 @@ function RowLine({
     >
       <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
       <span
-        className="text-ink shrink-0"
+        className="text-subtle shrink-0"
         style={{ width: `${Math.min(text.labelWidth, Math.floor(columns / 3))}rem` }}
       >
         {row.label}
       </span>
-      <span className="text-ink flex-1 truncate">{row.value}</span>
+      <span className="text-ink flex-1 min-w-0 truncate">{row.value}</span>
       {row.link !== undefined && row.kind !== "link" && (
         <span className="text-subtle">{linkText(row.link, text)}</span>
       )}
@@ -151,161 +154,124 @@ export function RuntimeProfilesView({
     buttons.reduce((sum, label) => sum + label.length + 6, 0) / Math.max(1, columns),
   );
   const showHints = !typing && state.preview === undefined;
-  const hintRows = !showHints ? 0 : wrapRows(text.hints, columns - 2).length;
-  const chrome = 2 + state.profiles.length + 1 + footer + hintRows;
+  const hintLines = !showHints ? 0 : hintRows(text.hints, columns - 2);
+  const chrome =
+    2 +
+    state.profiles.length +
+    (columns < config.layout.compactHeaderColumns ? 1 : 3) +
+    footer +
+    hintLines;
   const shown = Math.max(1, Math.min(text.visibleRows, screenRows - chrome));
   const start = Math.max(0, Math.min(state.row - shown + 1, rows.length - shown));
-  const button = `px-2 bg-raised text-ink ${theme.radius.control}`;
+  const keyField = (
+    <TextArea
+      key={typing ? "input" : "keys"}
+      ref={field}
+      autoFocus
+      className={`h-full w-full text-ink ${typing ? "" : "caret-surface"}`}
+      placeholder={state.input === undefined ? "" : placeholder(state.input.target, text)}
+      value={state.input?.text ?? ""}
+      onChange={(value) => typing && page.setInput(value.replaceAll("\n", ""))}
+      onKeyDown={onKeyDown}
+    />
+  );
+  // A narrow terminal gives its cells to the rows, not to the card around them.
+  const Frame = columns < config.layout.compactHeaderColumns ? Plain : Card;
+  const press = (run: () => unknown) => (): void => {
+    void run();
+    refocus();
+  };
   return (
-    <div className="flex flex-col flex-1 min-h-0">
-      <div className="flex flex-row gap-2 px-2 bg-surface">
-        <Tabs current="runtime" onSelect={(tab) => tab === "client" && onClient()} />
-      </div>
-      <div className="flex flex-row gap-2 px-2 bg-surface">
-        <div className="flex-1" style={{ height: "1rem" }}>
-          <TextArea
-            key={typing ? "input" : "keys"}
-            ref={field}
-            autoFocus
-            className="h-full w-full text-ink"
-            placeholder={state.input === undefined ? "" : placeholder(state.input.target, text)}
-            value={state.input?.text ?? ""}
-            onChange={(value) => typing && page.setInput(value.replaceAll("\n", ""))}
-            onKeyDown={onKeyDown}
-          />
-        </div>
-      </div>
-      <div className="flex flex-col px-2">
-        {state.profiles.length === 0 && state.status === "ready" && (
-          <span className="text-subtle">{text.noProfiles}</span>
-        )}
-        {state.profiles.map((profile) => {
-          const selected = profile.id === state.selected;
-          const dirty = state.drafts[profile.id]?.dirty === true;
-          return (
-            <div
-              key={profile.id}
-              className={`flex flex-row gap-2 ${selected ? "bg-raised" : ""}`}
-              onClick={() => {
-                void page.select(profile.id);
-                refocus();
-              }}
-            >
-              <span className="text-accent">
-                {selected && state.focus === "profiles" ? theme.icons.prompt : " "}
-              </span>
-              <span
-                className={`${theme.typography.strong} ${selected ? "text-accent" : "text-ink"} flex-1`}
-              >
-                {state.drafts[profile.id]?.name ?? profile.name}
-              </span>
-              {state.profiles.filter((p) => p.name === profile.name).length > 1 && (
-                <span className="text-subtle">{profile.id}</span>
-              )}
-              {dirty && <span className="text-warning">{text.dirtyMark}</span>}
-              {profile.id === state.active && (
-                <span className="text-success">{text.activeMark}</span>
-              )}
+    <Refocus.Provider value={refocus}>
+      <div className={`flex flex-col flex-1 min-h-0 ${theme.typography.body}`}>
+        <div className="flex flex-row items-center gap-2 px-2 bg-surface">
+          <Tabs current="runtime" onSelect={(tab) => tab === "client" && onClient()} />
+          {!typing && (
+            <div className="flex-1" style={{ height: "1rem" }}>
+              {keyField}
             </div>
-          );
-        })}
-      </div>
-      {state.preview !== undefined ? (
-        <PreviewPanel page={page} preview={state.preview} />
-      ) : (
-        <div className="flex flex-col flex-1 min-h-0 px-2">
-          {draft === undefined && <span className="text-subtle">{text.noProfiles}</span>}
-          {rows.slice(start, start + shown).map((row, at) => (
-            <RowLine
-              key={row.id}
-              page={page}
-              onPick={refocus}
-              row={row}
-              index={start + at}
-              selected={state.focus === "rows" && start + at === state.row}
-            />
-          ))}
+          )}
         </div>
-      )}
-      {showHints && <span className="px-2 text-subtle break-words">{text.hints}</span>}
-      <span className="px-2 bg-surface text-subtle break-words">{state.notice ?? ""}</span>
-      <div className="flex flex-row flex-wrap gap-x-2 px-2 bg-surface">
-        <button
-          className={button}
-          onClick={() => {
-            void page.use();
-            refocus();
-          }}
-        >
-          {text.useLabel}
-        </button>
-        <button
-          className={button}
-          onClick={() => {
-            page.startInput("new");
-            refocus();
-          }}
-        >
-          {text.newLabel}
-        </button>
-        <button
-          className={button}
-          onClick={() => {
-            page.startInput("copy");
-            refocus();
-          }}
-        >
-          {text.copyLabel}
-        </button>
-        <button
-          className={button}
-          onClick={() => {
-            void page.save();
-            refocus();
-          }}
-        >
-          {text.saveLabel}
-        </button>
-        <button
-          className={button}
-          onClick={() => {
-            void page.discard();
-            refocus();
-          }}
-        >
-          {text.discardLabel}
-        </button>
-        <button
-          className={button}
-          onClick={() => {
-            void page.requestDelete();
-            refocus();
-          }}
-        >
-          {text.deleteLabel}
-        </button>
-        <button
-          className={button}
-          onClick={() => {
-            void page.startExport();
-            refocus();
-          }}
-        >
-          {text.exportLabel}
-        </button>
-        <button
-          className={button}
-          onClick={() => {
-            page.startInput("import");
-            refocus();
-          }}
-        >
-          {text.importLabel}
-        </button>
-        <button className={button} onClick={() => page.close()}>
-          {text.closeLabel}
-        </button>
+        {typing && (
+          <div className="px-2 bg-surface">
+            <div className={`px-2 bg-raised ${theme.radius.control}`} style={{ height: "1rem" }}>
+              {keyField}
+            </div>
+          </div>
+        )}
+        <div className="flex flex-col px-2">
+          {state.profiles.length === 0 && state.status === "ready" && (
+            <span className="text-subtle">{text.noProfiles}</span>
+          )}
+          {state.profiles.map((profile) => {
+            const selected = profile.id === state.selected;
+            const dirty = state.drafts[profile.id]?.dirty === true;
+            return (
+              <div
+                key={profile.id}
+                className={`flex flex-row items-center gap-2 px-1 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+                onClick={press(() => page.select(profile.id))}
+              >
+                <span className="text-accent">
+                  {selected && state.focus === "profiles" ? theme.icons.prompt : " "}
+                </span>
+                <span className={`${theme.typography.strong} text-ink flex-1`}>
+                  {state.drafts[profile.id]?.name ?? profile.name}
+                </span>
+                {state.profiles.filter((p) => p.name === profile.name).length > 1 && (
+                  <span className="text-subtle">{profile.id}</span>
+                )}
+                {dirty && <Chip tone="warning">{text.dirtyMark}</Chip>}
+                {profile.id === state.active && <Chip tone="success">{text.activeMark}</Chip>}
+              </div>
+            );
+          })}
+        </div>
+        {state.preview !== undefined ? (
+          <PreviewPanel page={page} preview={state.preview} />
+        ) : (
+          <div className="flex flex-col flex-1 min-h-0 px-2">
+            {draft === undefined && <span className="text-subtle">{text.noProfiles}</span>}
+            <Frame>
+              {rows.slice(start, start + shown).map((row, at) => (
+                <RowLine
+                  key={row.id}
+                  page={page}
+                  onPick={refocus}
+                  row={row}
+                  index={start + at}
+                  selected={state.focus === "rows" && start + at === state.row}
+                />
+              ))}
+            </Frame>
+          </div>
+        )}
+        {state.notice !== undefined && state.notice !== "" && (
+          <span className="px-2 bg-surface text-warning break-words">{state.notice}</span>
+        )}
+        {showHints && (
+          <div className="px-2">
+            <KeyHints hints={text.hints} />
+          </div>
+        )}
+        <div className="flex flex-row flex-wrap gap-x-2 px-2 bg-surface">
+          <Button kind="primary" onClick={() => void page.use()}>
+            {text.useLabel}
+          </Button>
+          <Button onClick={() => page.startInput("new")}>{text.newLabel}</Button>
+          <Button onClick={() => page.startInput("copy")}>{text.copyLabel}</Button>
+          <Button onClick={() => void page.save()}>{text.saveLabel}</Button>
+          <Button onClick={() => void page.discard()}>{text.discardLabel}</Button>
+          <Button kind="danger" onClick={() => void page.requestDelete()}>
+            {text.deleteLabel}
+          </Button>
+          <Button onClick={() => void page.startExport()}>{text.exportLabel}</Button>
+          <Button onClick={() => page.startInput("import")}>{text.importLabel}</Button>
+          <Button kind="ghost" onClick={() => page.close()}>
+            {text.closeLabel}
+          </Button>
+        </div>
       </div>
-    </div>
+    </Refocus.Provider>
   );
 }

@@ -108,7 +108,7 @@ export function OnboardingView({
   const keyField = (
     <TextArea
       ref={field}
-      className="h-full w-full text-ink"
+      className={`h-full w-full text-ink ${importing ? "" : "caret-surface"}`}
       placeholder={importing ? (text["importPlaceholder"] ?? "") : ""}
       value={importing ? flow.path : ""}
       onChange={(value) => importing && page.setPath(value.replaceAll("\n", ""))}

@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { TextArea } from "sytui";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button, Card } from "../ui.tsx";
 
 /** A button in the manager panels' shared look; `accent` marks the one that commits. */
 export function Btn({
@@ -15,19 +16,10 @@ export function Btn({
   /** Drawn quiet and inert: pressing it does nothing. */
   readonly disabled?: boolean;
 }): ReactElement {
-  const { theme } = useEnvironment();
-  const look = disabled
-    ? "bg-raised text-subtle"
-    : accent
-      ? "bg-accent text-on-accent"
-      : "bg-raised text-ink";
   return (
-    <button
-      className={`px-2 shrink-0 ${theme.radius.control} ${look}`}
-      onClick={disabled ? () => undefined : onClick}
-    >
+    <Button kind={accent ? "primary" : "secondary"} disabled={disabled} onClick={onClick}>
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -43,8 +35,9 @@ export function Field({
   readonly placeholder: string;
   readonly autoFocus?: boolean;
 }): ReactElement {
+  const { theme } = useEnvironment();
   return (
-    <div className="flex-1" style={{ height: "1rem" }}>
+    <div className={`flex-1 px-2 bg-raised ${theme.radius.control}`} style={{ height: "1rem" }}>
       <TextArea
         autoFocus={autoFocus}
         className="h-full w-full text-ink"
@@ -56,17 +49,7 @@ export function Field({
   );
 }
 
-/** A raised card on the panel's background. */
-export function Card({ children }: { readonly children: ReactNode }): ReactElement {
-  const { config, theme } = useEnvironment();
-  return (
-    <div
-      className={`flex flex-col bg-surface ${theme.radius.card} ${theme.spacing[config.density].padCard}`}
-    >
-      {children}
-    </div>
-  );
-}
+export { Card };
 
 /** A row of buttons or inline parts. */
 export function Row({ children }: { readonly children: ReactNode }): ReactElement {
@@ -80,7 +63,7 @@ export function Row({ children }: { readonly children: ReactNode }): ReactElemen
 
 export function Heading({ children }: { readonly children: ReactNode }): ReactElement {
   const { theme } = useEnvironment();
-  return <span className={`${theme.typography.strong} text-accent`}>{children}</span>;
+  return <span className={`${theme.typography.strong} text-ink`}>{children}</span>;
 }
 
 /** `text` with each `{name}` replaced by its value. */

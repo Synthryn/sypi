@@ -27,6 +27,8 @@ afterEach(async () => {
 });
 
 export const CTRL_S = "{Control>}s{/Control}";
+/** The editor tests move the profile and model segments, so the file starts with a bar that has both. */
+export const SEED = '[statusline]\nleft = "runtime,profile,workspace,model"\n';
 export const ALT = (key: string): string => `{Alt>}${key}{/Alt}`;
 export const SHIFT = (key: string): string => `{Shift>}${key}{/Shift}`;
 
@@ -41,7 +43,7 @@ export async function mountEditors(files: { global?: string } = {}, rows = 36) {
   mkdirSync(join(home, "config"), { recursive: true });
   mkdirSync(join(workspace, ".sypi"), { recursive: true });
   const globalFile = join(home, "config", "settings.toml");
-  if (files.global !== undefined) writeFileSync(globalFile, files.global);
+  writeFileSync(globalFile, files.global ?? SEED);
   const settings = new Settings({ registry: SETTINGS, home, workspace, pollMs: 50 });
   const config = createStore(configFrom(settings, home));
   const client = createClientStore({ schedule: () => () => undefined });

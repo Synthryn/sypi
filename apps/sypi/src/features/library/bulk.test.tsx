@@ -14,7 +14,7 @@ describe("library bulk selection", () => {
     expect(m.rows()[0]).toContain("[x]");
     expect(m.rows()[1]).toContain("[x]");
     expect(m.rows()[2]).toContain("[ ]");
-    expect(m.frame()).toContain("2 marked");
+    expect(m.frame()).toMatch(/2\s+marked/u);
     await m.keys(CTRL("t"));
     expect(library.updates).toEqual([
       { id: "s005", change: { pinned: true } },
@@ -80,9 +80,9 @@ describe("library bulk selection", () => {
     const m = await mountLibrary(new FakeLibrary(fixture(300)));
     await m.open();
     await m.keys(CTRL("a"));
-    expect(m.frame()).toContain("300 marked");
+    expect(m.frame()).toMatch(/300\s+marked/u);
     await m.keys("042");
-    expect(m.frame()).toContain("1 marked");
+    expect(m.frame()).toMatch(/1\s+marked/u);
     await m.keys(CTRL("a"));
     expect(m.frame()).not.toContain("marked");
   });

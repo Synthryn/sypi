@@ -1,14 +1,8 @@
-import { createContext, useContext, type ReactElement, type ReactNode } from "react";
+import { useContext, type ReactElement, type ReactNode } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
+import { Button, Refocus, type ButtonKind } from "../ui.tsx";
 
-/** Gives the flow's key field the focus back, so keys keep working after a click. */
-export const Refocus = createContext<() => void>(() => undefined);
-
-const BUTTONS = {
-  primary: "px-3 bg-accent text-on-accent font-semibold",
-  secondary: "px-3 bg-raised text-ink",
-  ghost: "px-2 text-subtle",
-} as const;
+export { Refocus };
 
 /** A button of the flow: primary, secondary or a quiet ghost; pressing it runs `onPress`, then refocuses. */
 export function Btn({
@@ -16,22 +10,14 @@ export function Btn({
   onPress,
   children,
 }: {
-  readonly kind: keyof typeof BUTTONS;
+  readonly kind: ButtonKind;
   readonly onPress: () => void;
   readonly children: ReactNode;
 }): ReactElement {
-  const { theme } = useEnvironment();
-  const refocus = useContext(Refocus);
   return (
-    <button
-      className={`${BUTTONS[kind]} ${theme.radius.control}`}
-      onClick={() => {
-        onPress();
-        refocus();
-      }}
-    >
+    <Button kind={kind} onClick={onPress}>
       {children}
-    </button>
+    </Button>
   );
 }
 

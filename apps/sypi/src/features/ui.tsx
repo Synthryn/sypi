@@ -1,0 +1,115 @@
+import { createContext, useContext, type ReactElement, type ReactNode } from "react";
+import { useEnvironment } from "../theme/context.tsx";
+
+/** Gives a page's key field the focus back, so keys keep working after a click on a button. */
+export const Refocus = createContext<() => void>(() => undefined);
+
+export type ButtonKind = "primary" | "secondary" | "ghost" | "danger";
+
+const BUTTON_LOOK: Readonly<Record<ButtonKind, string>> = {
+  primary: "bg-accent text-on-accent font-semibold",
+  secondary: "bg-raised text-ink",
+  ghost: "text-subtle",
+  danger: "bg-danger-soft text-danger",
+};
+
+/** The look of a standard button: one size everywhere, only the colours tell the kinds apart. */
+export function buttonClass(kind: ButtonKind, radius: string, disabled = false): string {
+  return `px-3 shrink-0 ${radius} ${disabled ? "bg-raised text-subtle" : BUTTON_LOOK[kind]}`;
+}
+
+/** A standard button; pressing it runs `onClick`, then gives the focus back to the page's field. */
+export function Button({
+  kind = "secondary",
+  onClick,
+  disabled = false,
+  children,
+}: {
+  readonly kind?: ButtonKind;
+  readonly onClick: () => void;
+  readonly disabled?: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  const refocus = useContext(Refocus);
+  return (
+    <button
+      className={buttonClass(kind, theme.radius.control, disabled)}
+      onClick={() => {
+        if (disabled) return;
+        onClick();
+        refocus();
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+export type ChipTone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
+
+const CHIP_LOOK: Readonly<Record<ChipTone, string>> = {
+  neutral: "bg-raised text-subtle",
+  accent: "bg-selected text-ink",
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+  danger: "bg-danger-soft text-danger",
+  info: "bg-info-soft text-info",
+};
+
+/** A small status or value label. */
+export function Chip({
+  tone = "neutral",
+  children,
+}: {
+  readonly tone?: ChipTone;
+  readonly children: ReactNode;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  return (
+    <span className={`px-2 shrink-0 ${theme.radius.control} ${CHIP_LOOK[tone]}`}>{children}</span>
+  );
+}
+
+/** A bordered group on the page's background, with an optional heading. */
+export function Card({
+  heading,
+  children,
+}: {
+  readonly heading?: string | undefined;
+  readonly children: ReactNode;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const { pad } = theme.spacing[config.density];
+  // Horizontal padding follows the theme's step; a card is never taller than its content needs.
+  const padX = pad.replace(/^p-/u, "px-");
+  return (
+    <div className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padX}`}>
+      {heading !== undefined && (
+        <span className={`${theme.typography.strong} text-ink`}>{heading}</span>
+      )}
+      {children}
+    </div>
+  );
+}
+
+/** A label column and a value column that line up across the rows of one list. */
+export function Labelled({
+  label,
+  width,
+  children,
+}: {
+  readonly label: string;
+  /** Cells of the label column. */
+  readonly width: number;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <div className="flex flex-row gap-2">
+      <span className="text-subtle shrink-0" style={{ width: `${width}rem` }}>
+        {label}
+      </span>
+      <div className="flex flex-row flex-1 min-w-0 gap-2 text-ink">{children}</div>
+    </div>
+  );
+}

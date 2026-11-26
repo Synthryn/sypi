@@ -8,7 +8,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
 import {
   HeaderRows,
-  PageButton,
   PageShell,
   SHELL_ROWS,
   headerRows,
@@ -17,6 +16,7 @@ import {
   type PageKey,
 } from "../page-shell.tsx";
 import { fill } from "../session-commands/model.ts";
+import { Button } from "../ui.tsx";
 import type { OriginalMessage, Originals } from "./model.ts";
 
 const captureText = (ui: OriginalsConfig, note: CaptureNote): string =>
@@ -129,24 +129,18 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
       <HeaderRows rows={top} />
       <div className="flex flex-row gap-2 px-2">
         {state.pinned !== undefined && (
-          <PageButton className="text-accent" onClick={() => void page.togglePin()}>
+          <Button onClick={() => void page.togglePin()}>
             {state.pinned ? ui.unpinLabel : ui.pinLabel}
-          </PageButton>
+          </Button>
         )}
         {window !== undefined && (
           <>
-            <PageButton
-              className={window.start === 0 ? "text-subtle" : "text-accent"}
-              onClick={() => void page.move(-1)}
-            >
+            <Button disabled={window.start === 0} onClick={() => void page.move(-1)}>
               {ui.previous}
-            </PageButton>
-            <PageButton
-              className={window.end >= window.total ? "text-subtle" : "text-accent"}
-              onClick={() => void page.move(1)}
-            >
+            </Button>
+            <Button disabled={window.end >= window.total} onClick={() => void page.move(1)}>
               {ui.next}
-            </PageButton>
+            </Button>
           </>
         )}
       </div>

@@ -13,6 +13,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useNow } from "../subscription/clock.ts";
 import { ToolCard } from "../tool-cards/card.tsx";
+import { Button, Card, Chip } from "../ui.tsx";
 import { elapsedOf, formatElapsed, isActive, visibleAgents, type Subagents } from "./model.ts";
 
 const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
@@ -43,32 +44,33 @@ export function AgentTray({ source, subagents }: Props): ReactElement | null {
   const rows = shown.slice(0, settings.maxRows);
   const hidden = shown.length - rows.length;
   return (
-    <div className={`flex flex-col px-2 ${theme.typography.chrome}`}>
-      <span className={`${theme.typography.strong} text-ink`}>{settings.title}</span>
-      {rows.map((agent) => {
-        const elapsed = elapsedOf(agent, now);
-        return (
-          <div key={agent.id} className="flex flex-col">
-            <button className="flex flex-row" onClick={() => void subagents.open(agent.id)}>
-              <span className={COLOR_CLASS[settings.colors[agent.state]]}>
-                {`${settings.glyphs[agent.state]} `}
-              </span>
-              <span className="text-ink">{agent.name}</span>
-              <div className="flex-1" />
-              {settings.showElapsed && elapsed !== undefined && (
-                <span className="text-subtle">{` ${formatElapsed(elapsed)}`}</span>
+    <div className={`flex flex-col px-1 ${theme.typography.chrome}`}>
+      <Card heading={settings.title}>
+        {rows.map((agent) => {
+          const elapsed = elapsedOf(agent, now);
+          return (
+            <div key={agent.id} className="flex flex-col">
+              <button className="flex flex-row" onClick={() => void subagents.open(agent.id)}>
+                <span className={COLOR_CLASS[settings.colors[agent.state]]}>
+                  {`${settings.glyphs[agent.state]} `}
+                </span>
+                <span className="text-ink">{agent.name}</span>
+                <div className="flex-1" />
+                {settings.showElapsed && elapsed !== undefined && (
+                  <Chip>{formatElapsed(elapsed)}</Chip>
+                )}
+              </button>
+              {settings.showModel && agent.model !== "" && (
+                <span className="truncate text-subtle">{`  ${agent.model}`}</span>
               )}
-            </button>
-            {settings.showModel && agent.model !== "" && (
-              <span className="truncate text-subtle">{`  ${agent.model}`}</span>
-            )}
-            {settings.showIntent && isActive(agent) && agent.intent !== undefined && (
-              <span className="truncate text-subtle">{`  ${agent.intent}`}</span>
-            )}
-          </div>
-        );
-      })}
-      {hidden > 0 && <span className="text-subtle">{`+${hidden}`}</span>}
+              {settings.showIntent && isActive(agent) && agent.intent !== undefined && (
+                <span className="truncate text-subtle">{`  ${agent.intent}`}</span>
+              )}
+            </div>
+          );
+        })}
+        {hidden > 0 && <span className="text-subtle">{`+${hidden}`}</span>}
+      </Card>
     </div>
   );
 }
@@ -143,7 +145,7 @@ export function AgentViewer({ source, subagents }: Props): ReactElement | null {
   const { gap, padCard } = theme.spacing[config.density];
   return (
     <div
-      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
+      className={`flex flex-col border border-border bg-surface ${theme.radius.card} ${padCard} ${theme.typography.body}`}
     >
       <div className={`flex flex-row items-center ${gap}`}>
         <span className={COLOR_CLASS[settings.colors[agent.state]]}>
@@ -153,19 +155,11 @@ export function AgentViewer({ source, subagents }: Props): ReactElement | null {
           {`${settings.viewTitle} ${agent.name}`}
         </span>
         {isActive(agent) && (
-          <button
-            className={`px-2 bg-danger-soft text-ink ${theme.radius.control}`}
-            onClick={() => void subagents.stop(agent.id)}
-          >
+          <Button kind="danger" onClick={() => void subagents.stop(agent.id)}>
             {settings.stopLabel}
-          </button>
+          </Button>
         )}
-        <button
-          className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-          onClick={() => subagents.close()}
-        >
-          {settings.closeLabel}
-        </button>
+        <Button onClick={() => subagents.close()}>{settings.closeLabel}</Button>
       </div>
       <ModelLine agent={agent} />
       {ui.failure !== undefined && <span className="text-danger">{ui.failure}</span>}

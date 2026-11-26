@@ -30,8 +30,8 @@ const text = (key: string, value: string, description: string, label: string, em
 
 export const statuslineLeft = ids(
   "left",
-  "runtime,profile,workspace,model",
-  "Segments in the left group, in order. A segment left out of both groups is hidden.",
+  "runtime,workspace",
+  "Segments in the left group, in order. A segment left out of both groups is hidden. The profile and the model are in the header by default; add `profile` or `model` here to repeat them.",
   "Left segments",
 );
 export const statuslineRight = ids(

@@ -12,6 +12,8 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { CopyCodeBlocks } from "./code-copy.tsx";
+import { buttonClass } from "../ui.tsx";
+import { failureText, ranTools } from "./failure.ts";
 
 /** What the message slots receive: the entity to draw. */
 export interface MessageProps {
@@ -238,8 +240,9 @@ function FailedCard({
   const blocked = useStore(client, (s) => selectMessage(s, messageId)?.failure?.blocked === true);
   const text = useStore(client, (s) => joinBlocks(s, messageId));
   const request = useStore(client, (s) => requestBefore(s, messageId));
-  const details = reason ?? text;
-  const button = `px-2 shrink-0 ${theme.radius.control}`;
+  const tools = useStore(client, (s) => ranTools(s, messageId));
+  const details = failureText(config.failures, { reason, text, ranTools: tools });
+  const raw = reason ?? text;
   return (
     <div className={`flex flex-col ${gap}`}>
       <div className={`flex flex-row ${gap}`}>
@@ -252,7 +255,7 @@ function FailedCard({
       <div className={`flex flex-row flex-wrap ${gap}`}>
         {blocked && t.newSessionLabel !== "" && (
           <button
-            className={`${button} bg-accent text-on-accent`}
+            className={buttonClass("primary", theme.radius.control)}
             onClick={() => void actions.run("session.new")}
           >
             {t.newSessionLabel}
@@ -260,7 +263,7 @@ function FailedCard({
         )}
         {blocked && config.fork.blockedLabel !== "" && (
           <button
-            className={`${button} bg-canvas text-ink`}
+            className={buttonClass("secondary", theme.radius.control)}
             onClick={() => void actions.run("session.fork")}
           >
             {config.fork.blockedLabel}
@@ -268,14 +271,17 @@ function FailedCard({
         )}
         {!blocked && request !== undefined && request !== "" && t.retryLabel !== "" && (
           <button
-            className={`${button} bg-accent text-on-accent`}
+            className={buttonClass("primary", theme.radius.control)}
             onClick={() => void actions.run("session.send", request)}
           >
             {t.retryLabel}
           </button>
         )}
         {details !== "" && t.copyDetailsLabel !== "" && (
-          <button className={`${button} bg-canvas text-ink`} onClick={() => copy(details)}>
+          <button
+            className={buttonClass("secondary", theme.radius.control)}
+            onClick={() => copy(raw)}
+          >
             {t.copyDetailsLabel}
           </button>
         )}

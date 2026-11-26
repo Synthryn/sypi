@@ -7,6 +7,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../session-commands/model.ts";
+import { Button, Card } from "../ui.tsx";
 import { PANE_ESCAPE, type PaneHost, type PaneInstance } from "./model.ts";
 
 /** Row of the tab strip plus the border above and below it. */
@@ -69,8 +70,10 @@ export function PaneTerminal({
   );
   if (pane.unavailable !== undefined) {
     return (
-      <div className="flex flex-col p-1 text-warning" style={{ width: `${columns}rem` }}>
-        <span>{pane.unavailable}</span>
+      <div className="flex flex-col px-2 py-1" style={{ width: `${columns}rem` }}>
+        <Card>
+          <span className="text-warning break-words">{pane.unavailable}</span>
+        </Card>
       </div>
     );
   }
@@ -95,19 +98,17 @@ export function PaneTerminal({
         onExit={(exit) => host.exited(pane.id, pane.run, exit)}
       />
       {pane.exit !== undefined && (
-        <div className="flex flex-row items-center gap-1 px-1">
-          <span className="text-subtle">
+        <div className="flex flex-row items-center gap-2 px-2 bg-surface">
+          <span className="text-subtle flex-1">
             {fill(config.panes.exited, {
               title: pane.title,
               code: pane.exit.code ?? `signal ${pane.exit.signal ?? "?"}`,
             })}
           </span>
-          <button className="text-accent" onClick={() => host.restart(pane.id)}>
+          <Button kind="primary" onClick={() => host.restart(pane.id)}>
             {config.panes.restartLabel}
-          </button>
-          <button className="text-accent" onClick={() => host.close(pane.id)}>
-            {config.panes.closeLabel}
-          </button>
+          </Button>
+          <Button onClick={() => host.close(pane.id)}>{config.panes.closeLabel}</Button>
         </div>
       )}
     </div>
@@ -121,11 +122,11 @@ function Tabs({ host, app }: { host: PaneHost; app: AppStore }): ReactElement {
   const { gap } = theme.spacing[config.density];
   const p = config.panes;
   return (
-    <div className={`flex flex-row items-center ${gap} px-1 bg-raised ${theme.typography.chrome}`}>
+    <div className={`flex flex-row items-center ${gap} px-2 bg-surface ${theme.typography.body}`}>
       {state.panes.map((pane) => (
         <div key={pane.id} className="flex flex-row">
           <button
-            className={pane.id === state.active ? "bg-accent text-on-accent px-1" : "text-ink px-1"}
+            className={`px-2 ${theme.radius.control} ${pane.id === state.active ? "bg-accent text-on-accent" : "bg-raised text-ink"}`}
             onClick={() => host.activate(pane.id)}
           >
             {pane.title}

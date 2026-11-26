@@ -32,6 +32,7 @@ const USAGE_TEXT = textTable(
       "No context",
       "Shown before the runtime measured any request.",
     ],
+    close: ["Close", "Close button", "Label of the button that closes the usage view."],
     hints: ["Esc close", "Hints", "Key hints at the bottom of the usage view."],
   },
 );

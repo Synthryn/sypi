@@ -5,6 +5,9 @@ import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { matchesChord } from "../composer/model.ts";
+import { KeyHints } from "../key-hints.tsx";
+import { wrapRows } from "../page-shell.tsx";
+import { Button, Card, Chip, Refocus } from "../ui.tsx";
 import { describeSource, shownValue, show, slug } from "./model.ts";
 import { pressed } from "./panels/chords.ts";
 import type { Panels } from "./panels/index.tsx";
@@ -17,10 +20,29 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
-/** Lines a setting takes: label, description, provenance. */
-const ROW_LINES = 3;
-/** Rows around the list: title, search, tabs, notice, buttons, hints. */
-const CHROME_ROWS = 7;
+/** Rows around the list: shell header and status line, title, tabs, notice, hints and buttons. */
+const CHROME_ROWS = 10;
+/** Rows a group card adds around its settings: border, heading, border. */
+const CARD_ROWS = 3;
+
+function ValueChip({
+  value,
+  selected,
+}: {
+  readonly value: unknown;
+  readonly selected: boolean;
+}): ReactElement {
+  const { theme } = useEnvironment();
+  const tone =
+    value === true
+      ? "bg-success-soft text-success"
+      : selected
+        ? "bg-accent text-on-accent"
+        : "bg-raised text-ink";
+  return (
+    <span className={`min-w-0 truncate px-2 ${theme.radius.control} ${tone}`}>{show(value)}</span>
+  );
+}
 
 function SettingRow({
   page,
@@ -38,43 +60,43 @@ function SettingRow({
   const value = shownValue(effective, pending);
   const where = pending === undefined ? describeSource(effective.source) : pending.scope;
   const detail = [
+    definition.id,
     `${ui.setIn} ${where}`,
     ...(ui.defaults ? [`${ui.defaultLabel} ${show(definition.default)}`] : []),
     ...(definition.type === "integer" ? [`${definition.min}..${definition.max}`] : []),
   ].join("  |  ");
   return (
     <div
-      className={`flex flex-col px-2 ${selected ? "bg-raised" : ""}`}
+      className={`flex flex-col px-1 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
       onClick={() => page.select(definition.id)}
     >
-      <div className="flex flex-row gap-2">
+      <div className="flex flex-row items-center gap-2">
         <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-        <span className={`${theme.typography.strong} ${selected ? "text-accent" : "text-ink"}`}>
-          {definition.ui.label}
-        </span>
-        <span className="text-ink flex-1">{show(value)}</span>
-        {pending !== undefined && <span className="text-warning">{ui.unsaved}</span>}
-        {!definition.hot && <span className="text-warning">{ui.restart}</span>}
+        <span className={`${theme.typography.strong} text-ink`}>{definition.ui.label}</span>
+        <span className="flex-1" />
+        {pending !== undefined && <Chip tone="warning">{ui.unsaved}</Chip>}
+        {!definition.hot && <Chip tone="warning">{ui.restart}</Chip>}
+        <ValueChip value={value} selected={selected} />
       </div>
-      <span className="text-subtle">
-        {ui.descriptions ? `${definition.id}: ${definition.description}` : definition.id}
+      <span className={`pl-3 text-subtle ${theme.typography.chrome}`}>
+        {ui.descriptions ? definition.description : definition.id}
       </span>
-      <span className="text-subtle">{detail}</span>
+      {selected && <span className={`pl-3 text-subtle ${theme.typography.chrome}`}>{detail}</span>}
     </div>
   );
 }
 
 function Tabs({ page }: { readonly page: SettingsPage }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const { tab, query } = useStore(page.state, (s) => ({ tab: s.tab, query: s.query }), shallow);
   const count = page.visible().length;
   return (
-    <div className="flex flex-row gap-1 px-2 bg-surface">
+    <div className="flex flex-row flex-wrap gap-x-1 px-2">
       {query.trim() === "" ? (
         page.tabs.map((name) => (
           <button
             key={name}
-            className={`px-1 ${name === tab ? "bg-accent text-on-accent" : "text-subtle"}`}
+            className={`px-2 ${theme.radius.control} ${name === tab ? "bg-accent text-on-accent" : "text-subtle"}`}
             onClick={() => page.nextTab(page.tabs.indexOf(name) - page.tabs.indexOf(tab))}
           >
             {name}
@@ -85,6 +107,44 @@ function Tabs({ page }: { readonly page: SettingsPage }): ReactElement {
       )}
     </div>
   );
+}
+
+/** The settings drawn in the rows left: the selection stays in view, each group under its card. */
+function windowOf(
+  list: readonly SettingDefinition[],
+  at: number,
+  budget: number,
+  width: number,
+  descriptions: boolean,
+): { readonly first: number; readonly last: number } {
+  const cost = (index: number, first: number): number => {
+    const definition = list[index];
+    if (definition === undefined) return 0;
+    const heading = index === first || list[index - 1]?.ui.group !== definition.ui.group;
+    const text = descriptions ? definition.description : definition.id;
+    return (
+      1 +
+      wrapRows(text, Math.max(8, width - 8)).length +
+      (index === at ? 1 : 0) +
+      (heading ? CARD_ROWS : 0)
+    );
+  };
+  const used = (first: number, last: number): number => {
+    let sum = 0;
+    for (let index = first; index <= last; index++) sum += cost(index, first);
+    return sum;
+  };
+  let first = at;
+  let last = at;
+  // Grow around the selection, up first so it ends up near the middle, while rows are left.
+  for (;;) {
+    const up = first > 0 && used(first - 1, last) <= budget;
+    if (up) first--;
+    const down = last < list.length - 1 && used(first, last + 1) <= budget;
+    if (down) last++;
+    if (!up && !down) break;
+  }
+  return { first, last };
 }
 
 function shallow<T extends object>(a: T, b: T): boolean {
@@ -166,101 +226,103 @@ export function SettingsView({
     }
   };
 
-  // Window of rows around the selection, by lines.
-  const budget = Math.max(ROW_LINES, rows - CHROME_ROWS - (editing ? 4 : 0));
+  // Settings that fit in the rows left, around the selection.
+  const budget = Math.max(4, rows - CHROME_ROWS - (editing ? 4 : 0));
   const at = Math.max(
     0,
     list.findIndex((d) => d.id === state.selected),
   );
-  const fit = Math.max(1, Math.floor(budget / ROW_LINES) - 1);
-  const first = Math.max(0, at - fit + 1);
-  const shown = list.slice(first, first + fit + 1);
+  const columns = useRenderContext().viewport.columns;
+  const { first, last } = windowOf(list, at, budget, columns, ui.descriptions);
+  const shown = list.slice(first, last + 1);
+  const groups = shown.reduce<SettingDefinition[][]>((all, definition) => {
+    const group = all.at(-1);
+    if (group?.[0]?.ui.group === definition.ui.group) group.push(definition);
+    else all.push([definition]);
+    return all;
+  }, []);
   const selected = page.selectedDefinition(state);
+  const { gap } = theme.spacing[config.density];
 
   return (
-    <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-      <div className="flex flex-row gap-2 px-2 bg-surface">
-        <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
-          {ui.title}
-        </span>
-        <span className="text-accent">{theme.icons.prompt}</span>
-        <div className="flex-1" style={{ height: `${editing ? 4 : 1}rem` }}>
-          <TextArea
-            key={editing ? "edit" : "search"}
-            ref={field}
-            className="h-full w-full text-ink"
-            placeholder={editing ? "" : ui.placeholder}
-            value={state.panel !== undefined ? "" : editing ? (state.editing ?? "") : state.query}
-            onChange={(value) => {
-              if (state.panel !== undefined) return;
-              if (editing) page.setEditText(value);
-              else page.setQuery(value);
-            }}
-            onKeyDown={onKeyDown}
-          />
+    <Refocus.Provider value={() => field.current?.focus()}>
+      <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
+        <div className={`flex flex-row items-center px-2 bg-surface ${gap}`}>
+          <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
+            {ui.title}
+          </span>
+          <div
+            className={`flex-1 px-2 bg-raised ${theme.radius.control}`}
+            style={{ height: `${editing ? 4 : 1}rem` }}
+          >
+            <TextArea
+              key={editing ? "edit" : "search"}
+              ref={field}
+              className="h-full w-full text-ink"
+              placeholder={editing ? "" : ui.placeholder}
+              value={state.panel !== undefined ? "" : editing ? (state.editing ?? "") : state.query}
+              onChange={(value) => {
+                if (state.panel !== undefined) return;
+                if (editing) page.setEditText(value);
+                else page.setQuery(value);
+              }}
+              onKeyDown={onKeyDown}
+            />
+          </div>
+          <Button onClick={() => page.close()}>{ui.close}</Button>
         </div>
-      </div>
-      {editing && error !== undefined && <span className="px-2 text-danger">{error}</span>}
-      <Tabs page={page} />
-      {Active !== undefined ? (
-        <Active />
-      ) : (
-        <div className="flex flex-col flex-1 min-h-0">
-          {list.length === 0 && <span className="px-2 text-subtle">{ui.noMatches}</span>}
-          {shown.map((definition, offset) => {
-            const previous = list[first + offset - 1];
-            const heading = previous?.ui.group !== definition.ui.group || offset === 0;
-            return (
-              <div key={definition.id} className="flex flex-col">
-                {heading && (
-                  <span className={`px-2 ${theme.typography.strong} text-accent`}>
-                    {state.query === ""
+        {editing && error !== undefined && <span className="px-2 text-danger">{error}</span>}
+        <Tabs page={page} />
+        {Active !== undefined ? (
+          <Active />
+        ) : (
+          <div className="flex flex-col flex-1 min-h-0 px-2">
+            {list.length === 0 && <span className="text-subtle">{ui.noMatches}</span>}
+            {groups.map((group) => {
+              const definition = group[0];
+              if (definition === undefined) return null;
+              return (
+                <Card
+                  key={definition.id}
+                  heading={
+                    state.query === ""
                       ? definition.ui.group
-                      : `${definition.ui.tab} / ${definition.ui.group}`}
-                  </span>
-                )}
-                <SettingRow
-                  page={page}
-                  definition={definition}
-                  selected={definition === selected}
-                />
-              </div>
-            );
-          })}
-          {state.query === "" && (
-            <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
+                      : `${definition.ui.tab} / ${definition.ui.group}`
+                  }
+                >
+                  {group.map((item) => (
+                    <SettingRow
+                      key={item.id}
+                      page={page}
+                      definition={item}
+                      selected={item === selected}
+                    />
+                  ))}
+                </Card>
+              );
+            })}
+            {state.query === "" && (
+              <Slot id={`settings.section.${slug(state.tab)}`} props={{ tab: state.tab }} />
+            )}
+          </div>
+        )}
+        <div className="flex flex-col px-2 bg-surface">
+          {state.confirmDiscard ? (
+            <span className="text-warning">{ui.discard}</span>
+          ) : state.notice !== undefined ? (
+            <span className="text-subtle">{state.notice}</span>
+          ) : (
+            <KeyHints hints={ui.hints} />
           )}
+          <div className={`flex flex-row justify-end ${gap}`}>
+            <Button kind="primary" onClick={() => page.save()}>
+              {ui.save}
+            </Button>
+            <Button onClick={() => page.revert()}>{ui.revert}</Button>
+            <Button onClick={() => page.resetSelected()}>{ui.reset}</Button>
+          </div>
         </div>
-      )}
-      <div className="flex flex-row gap-2 px-2 bg-surface">
-        <span className={`flex-1 ${state.confirmDiscard ? "text-warning" : "text-subtle"}`}>
-          {state.confirmDiscard ? ui.discard : (state.notice ?? ui.hints)}
-        </span>
-        <button
-          className={`px-2 bg-accent text-on-accent ${theme.radius.control}`}
-          onClick={() => page.save()}
-        >
-          {ui.save}
-        </button>
-        <button
-          className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-          onClick={() => page.revert()}
-        >
-          {ui.revert}
-        </button>
-        <button
-          className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-          onClick={() => page.resetSelected()}
-        >
-          {ui.reset}
-        </button>
-        <button
-          className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-          onClick={() => page.close()}
-        >
-          {ui.close}
-        </button>
       </div>
-    </div>
+    </Refocus.Provider>
   );
 }

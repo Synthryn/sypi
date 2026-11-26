@@ -49,7 +49,6 @@ describe("settings page", () => {
     const frame = m.frame();
     expect(frame).toMatch(/set in project settings\.toml:2/u);
     expect(frame).toContain("default 50");
-    expect(frame).toContain("set in default");
   });
 
   it("stages a toggle and an integer step, writes them on Save and applies them live", async () => {

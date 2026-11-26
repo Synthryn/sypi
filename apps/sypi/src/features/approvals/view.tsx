@@ -13,6 +13,7 @@ import {
   type Approvals,
 } from "./model.ts";
 import { maskForDisplay } from "../../redaction.ts";
+import { Button, Chip, type ButtonKind } from "../ui.tsx";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
 export function ApprovalDock({
@@ -28,7 +29,7 @@ export function ApprovalDock({
   const settings = config.approvals;
   if (!settings.enabled || current === undefined) return null;
 
-  const { gap, padCard } = theme.spacing[config.density];
+  const { gap } = theme.spacing[config.density];
   const chords = new Map(defaultCatalog(config).actions.map((action) => [action.id, action.keys]));
   const label: Record<ApprovalChoice, string> = {
     once: settings.once,
@@ -48,64 +49,73 @@ export function ApprovalDock({
   // A session grant names an exact request; a file edit has no such scope.
   const choices = CHOICES.filter(([choice]) => choice !== "session" || detail?.session === true);
 
+  const kinds: Readonly<Record<ApprovalChoice, ButtonKind>> = {
+    once: "primary",
+    session: "secondary",
+    always: "secondary",
+    deny: "danger",
+  };
   return (
-    <div
-      className={`flex flex-col border border-warning bg-surface ${theme.radius.card} ${padCard} ${theme.typography.chrome}`}
-    >
-      <div className="flex flex-row">
-        <span className={`${theme.typography.strong} text-warning flex-1`}>{settings.title}</span>
-        {queued > 0 && <span className="text-subtle">{withCount(settings.queue, queued)}</span>}
-      </div>
-      <span className={`${theme.typography.strong} text-ink`}>
-        {detail?.tool ?? current.prompt}
-      </span>
-      {detail !== undefined && (
-        <span className="text-subtle">{`${settings.scopeLabel}: ${detail.scope}`}</span>
-      )}
-      {shown.map((line, index) => (
-        <span key={index} className={`${theme.typography.mono} text-ink`}>
-          {line}
-        </span>
-      ))}
-      {hidden > 0 && <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>}
-      <div className={`flex flex-row flex-wrap items-center ${gap}`}>
-        {choices.map(([choice, tone]) => {
-          const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
-          return (
-            <button
-              key={choice}
-              className={`px-2 ${tone} ${theme.radius.control}`}
-              onClick={() => void approvals.decide(current.id, choice)}
-            >
-              {settings.showKeys && chord !== undefined
-                ? `${label[choice]} (${chord})`
-                : label[choice]}
-            </button>
-          );
-        })}
-      </div>
-      {(detail?.patterns ?? [])
-        .filter((pattern) => pattern.mode !== "exact")
-        .map((pattern) => (
-          <div key={pattern.id} className="flex flex-col">
-            <span className="text-subtle">{`${settings.scopeLabel}: ${pattern.scope}`}</span>
-            <span className={pattern.highRisk ? "text-warning" : "text-subtle"}>
-              {pattern.risk}
-            </span>
-            <div className={`flex flex-row ${gap}`}>
-              <button
-                className={`px-2 bg-raised text-ink ${theme.radius.control}`}
-                onClick={() => void approvals.decide(current.id, "always", pattern.id)}
-              >
-                {pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram}
-              </button>
-            </div>
+    <div className="flex flex-col px-1">
+      <div
+        className={`flex flex-col border border-warning bg-surface px-3 py-1 ${theme.radius.card} ${theme.typography.body}`}
+      >
+        <div className={`flex flex-row items-center ${gap}`}>
+          <Chip tone="warning">{settings.title}</Chip>
+          <span className={`${theme.typography.strong} text-ink flex-1`}>
+            {detail?.tool ?? current.prompt}
+          </span>
+          {queued > 0 && <Chip>{withCount(settings.queue, queued)}</Chip>}
+        </div>
+        {detail !== undefined && (
+          <span className="text-subtle">{`${settings.scopeLabel}: ${detail.scope}`}</span>
+        )}
+        {shown.length > 0 && (
+          <div className={`flex flex-col px-2 bg-canvas ${theme.radius.control}`}>
+            {shown.map((line, index) => (
+              <span key={index} className={`${theme.typography.mono} text-ink`}>
+                {line}
+              </span>
+            ))}
           </div>
-        ))}
-      {sending && <span className="text-subtle">{settings.sending}</span>}
-      {failure !== undefined && (
-        <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
-      )}
+        )}
+        {hidden > 0 && <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>}
+        <div className={`flex flex-row flex-wrap items-center pt-1 ${gap}`}>
+          {choices.map(([choice]) => {
+            const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
+            return (
+              <Button
+                key={choice}
+                kind={kinds[choice]}
+                onClick={() => void approvals.decide(current.id, choice)}
+              >
+                {settings.showKeys && chord !== undefined
+                  ? `${label[choice]} (${chord})`
+                  : label[choice]}
+              </Button>
+            );
+          })}
+        </div>
+        {(detail?.patterns ?? [])
+          .filter((pattern) => pattern.mode !== "exact")
+          .map((pattern) => (
+            <div key={pattern.id} className="flex flex-col">
+              <span className="text-subtle">{`${settings.scopeLabel}: ${pattern.scope}`}</span>
+              <span className={pattern.highRisk ? "text-warning" : "text-subtle"}>
+                {pattern.risk}
+              </span>
+              <div className={`flex flex-row ${gap}`}>
+                <Button onClick={() => void approvals.decide(current.id, "always", pattern.id)}>
+                  {pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram}
+                </Button>
+              </div>
+            </div>
+          ))}
+        {sending && <span className="text-subtle">{settings.sending}</span>}
+        {failure !== undefined && (
+          <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
+        )}
+      </div>
     </div>
   );
 }

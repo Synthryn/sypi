@@ -1,5 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { useEnvironment } from "../../../theme/context.tsx";
+import { KeyHints } from "../../key-hints.tsx";
+import { Button } from "../../ui.tsx";
 
 /** Title, body and key hints shared by the editor panels. */
 export function PanelFrame({
@@ -18,7 +20,11 @@ export function PanelFrame({
         {title}
       </span>
       <div className="flex flex-col flex-1 min-h-0">{children}</div>
-      {hint !== "" && <span className="px-2 text-subtle">{hint}</span>}
+      {hint !== "" && (
+        <div className="px-2">
+          <KeyHints hints={hint} />
+        </div>
+      )}
     </div>
   );
 }
@@ -37,9 +43,12 @@ export function PanelRow({
 }): ReactElement {
   const { theme } = useEnvironment();
   return (
-    <div className={`flex flex-row gap-2 px-2 ${selected ? "bg-raised" : ""}`} onClick={onClick}>
+    <div
+      className={`flex flex-row gap-2 px-2 ${selected ? "bg-selected" : ""} ${theme.radius.control}`}
+      onClick={onClick}
+    >
       <span className="text-accent">{selected ? theme.icons.prompt : " "}</span>
-      <span className={`flex-1 ${selected ? "text-accent" : "text-ink"}`}>{text}</span>
+      <span className="flex-1 text-ink">{text}</span>
       <span className="text-subtle">{note}</span>
     </div>
   );
@@ -52,10 +61,5 @@ export function PanelButton({
   readonly label: string;
   readonly onClick: () => void;
 }): ReactElement {
-  const { theme } = useEnvironment();
-  return (
-    <button className={`px-2 bg-raised text-ink ${theme.radius.control}`} onClick={onClick}>
-      {label}
-    </button>
-  );
+  return <Button onClick={onClick}>{label}</Button>;
 }

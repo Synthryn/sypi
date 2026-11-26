@@ -1,13 +1,8 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { TextArea, type DirectHandle } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
+import { KeyHints } from "./key-hints.tsx";
+import { Button, Refocus } from "./ui.tsx";
 
 export interface PageKey {
   readonly key: string;
@@ -70,28 +65,6 @@ export function HeaderRows({ rows }: { readonly rows: readonly HeaderLine[] }): 
 /** Rows the shell keeps around a full-screen page: its header and its status line. */
 export const SHELL_ROWS = 2;
 
-const Refocus = createContext<() => void>(() => undefined);
-
-/** A button of a page: pressing it runs `onClick`, then gives the focus back so keys keep reaching the page. */
-export function PageButton(props: {
-  readonly className: string;
-  readonly onClick: () => void;
-  readonly children: ReactNode;
-}): ReactElement {
-  const refocus = useContext(Refocus);
-  return (
-    <button
-      className={props.className}
-      onClick={() => {
-        props.onClick();
-        refocus();
-      }}
-    >
-      {props.children}
-    </button>
-  );
-}
-
 /** The keys a full-screen page reads while its field holds the focus. */
 export interface PageShellProps {
   readonly title: string;
@@ -114,7 +87,8 @@ export interface PageShellProps {
  * focus (so keys reach the page), the body, a notice and the key hints.
  */
 export function PageShell(props: PageShellProps): ReactElement {
-  const { theme } = useEnvironment();
+  const { config, theme } = useEnvironment();
+  const { gap } = theme.spacing[config.density];
   const field = useRef<DirectHandle>(null);
   const editing = props.field !== undefined;
   // The page replaced the composer: the field takes its focus, again after a mode switch.
@@ -122,7 +96,7 @@ export function PageShell(props: PageShellProps): ReactElement {
   return (
     <Refocus.Provider value={() => field.current?.focus()}>
       <div className={`flex flex-col flex-1 min-h-0 bg-canvas text-ink ${theme.typography.body}`}>
-        <div className="flex flex-row gap-2 px-2 bg-surface">
+        <div className={`flex flex-row items-center px-2 bg-surface ${gap}`}>
           <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
             {props.title}
           </span>
@@ -131,7 +105,7 @@ export function PageShell(props: PageShellProps): ReactElement {
             <TextArea
               key={editing ? "edit" : "keys"}
               ref={field}
-              className="h-full w-full text-ink"
+              className={`h-full w-full text-ink ${editing ? "" : "caret-surface"}`}
               value={props.field?.value ?? ""}
               onChange={(value) => props.field?.onChange(value)}
               onKeyDown={(event) => {
@@ -142,14 +116,14 @@ export function PageShell(props: PageShellProps): ReactElement {
             />
           </div>
           {props.close !== undefined && props.close.label !== "" && (
-            <PageButton className="text-accent" onClick={props.close.run}>
-              {props.close.label}
-            </PageButton>
+            <Button onClick={props.close.run}>{props.close.label}</Button>
           )}
         </div>
         <div className="flex flex-col flex-1 min-h-0">{props.children}</div>
         {props.notice !== undefined && <span className="px-2 text-danger">{props.notice}</span>}
-        <span className="px-2 bg-surface text-subtle">{props.hints}</span>
+        <div className="px-2 bg-surface">
+          <KeyHints hints={props.hints} />
+        </div>
       </div>
     </Refocus.Provider>
   );

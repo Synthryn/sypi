@@ -10,6 +10,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { Extensions } from "./model.ts";
 import { Btn, Card, fill, Field, Heading, Row } from "./kit.tsx";
+import { Button, Chip } from "../ui.tsx";
 import { DataDisclosure, PluginProfilePanel, UpdateProgress } from "./ops.tsx";
 import type { PluginProfile } from "./profile.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
@@ -162,31 +163,34 @@ function ExtensionCard({
   readonly confirming: boolean;
   readonly purging: boolean;
 }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
   const labels = config.extensions;
   const { permissions } = extension;
   return (
     <Card>
       <Row>
-        <span className="text-ink">{extension.name}</span>
-        <span className="text-subtle">
-          {fill(labels.versionLabel, { version: extension.version })}
-        </span>
-        <span className={extension.enabled ? "text-success" : "text-subtle"}>
+        <span className={`${theme.typography.strong} text-ink`}>{extension.name}</span>
+        <Chip>{fill(labels.versionLabel, { version: extension.version })}</Chip>
+        <Chip tone={extension.enabled ? "success" : "neutral"}>
           {extension.enabled ? labels.enabledLabel : labels.disabledLabel}
-        </span>
+        </Chip>
       </Row>
       <span className="text-subtle break-words">{extension.description}</span>
       {extension.problem !== undefined && (
         <span className="text-warning break-words">{extension.problem}</span>
       )}
-      <span className="text-subtle break-words">
-        {permissions.mode === "inherit-profile"
-          ? labels.inheritLabel
-          : permissions.capabilities.length === 0
-            ? labels.noPermissionsLabel
-            : `${labels.permissionsLabel}: ${permissions.capabilities.join(", ")}`}
-      </span>
+      {permissions.mode !== "inherit-profile" && permissions.capabilities.length > 0 ? (
+        <Row>
+          <span className="text-subtle">{labels.permissionsLabel}</span>
+          {permissions.capabilities.map((capability) => (
+            <Chip key={capability}>{capability}</Chip>
+          ))}
+        </Row>
+      ) : (
+        <span className="text-subtle break-words">
+          {permissions.mode === "inherit-profile" ? labels.inheritLabel : labels.noPermissionsLabel}
+        </span>
+      )}
       {extension.update !== undefined && (
         <UpdateProgress
           progress={extension.update}
@@ -230,11 +234,12 @@ function ExtensionCard({
             label={labels.updateLabel}
             onClick={() => void extensions.reviewUpdate(extension.id)}
           />
-          <Btn label={labels.removeLabel} onClick={() => void extensions.remove(extension.id)} />
-          <Btn
-            label={config.extensionOps.removeDeleteLabel}
-            onClick={() => void extensions.removeWithData(extension.id)}
-          />
+          <Button kind="danger" onClick={() => void extensions.remove(extension.id)}>
+            {labels.removeLabel}
+          </Button>
+          <Button kind="danger" onClick={() => void extensions.removeWithData(extension.id)}>
+            {config.extensionOps.removeDeleteLabel}
+          </Button>
         </Row>
       )}
     </Card>
@@ -268,7 +273,7 @@ export function ExtensionsManager({
     (offer) => !state.installed.some((item) => item.id === offer.id),
   );
   return (
-    <div className={`flex flex-col ${gap} px-2`}>
+    <div className={`flex flex-col ${gap} px-2 py-1 ${theme.typography.body}`}>
       <Row>
         <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
           {labels.title}
@@ -316,10 +321,8 @@ export function ExtensionsManager({
               {offers.map((offer) => (
                 <Card key={offer.id}>
                   <Row>
-                    <span className="text-ink">{offer.id}</span>
-                    <span className="text-subtle">
-                      {fill(labels.versionLabel, { version: offer.version })}
-                    </span>
+                    <span className={`${theme.typography.strong} text-ink`}>{offer.id}</span>
+                    <Chip>{fill(labels.versionLabel, { version: offer.version })}</Chip>
                     <div className="flex-1" />
                     <Btn
                       label={labels.catalogReviewLabel}
@@ -352,12 +355,16 @@ export function ExtensionsSheet({
   readonly profile?: PluginProfile | undefined;
   readonly views?: PluginViews | undefined;
 }): ReactElement | null {
+  const { theme } = useEnvironment();
   const open = useStore(extensions.state, (s) => s.open);
   if (!open) return null;
   return (
     <ModalOverlay isOpen onOpenChange={(next) => !next && extensions.close()}>
       <Modal className="w-full h-full bg-canvas">
-        <Dialog aria-label="Extensions" className="flex flex-col h-full w-full overflow-y-auto">
+        <Dialog
+          aria-label="Extensions"
+          className={`flex flex-col h-full w-full overflow-y-auto ${theme.typography.body}`}
+        >
           <ExtensionsManager
             autoFocus
             extensions={extensions}

@@ -3,6 +3,7 @@ import { Dialog, Modal, ModalOverlay } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Card, Field, fill, Row } from "../extensions/kit.tsx";
+import { Button, Chip } from "../ui.tsx";
 import type { Destinations } from "./model.ts";
 
 function Form({ destinations }: { readonly destinations: Destinations }): ReactElement | null {
@@ -65,7 +66,9 @@ function Form({ destinations }: { readonly destinations: Destinations }): ReactE
       <Row>
         <Btn accent label={labels.saveLabel} onClick={() => void destinations.save()} />
         {form.mode === "edit" && (
-          <Btn label={labels.deleteLabel} onClick={() => void destinations.remove()} />
+          <Button kind="danger" onClick={() => void destinations.remove()}>
+            {labels.deleteLabel}
+          </Button>
         )}
         <Btn label={labels.cancelLabel} onClick={destinations.cancelForm} />
       </Row>
@@ -88,7 +91,9 @@ export function DestinationsManager({
     void destinations.refresh();
   }, [destinations]);
   return (
-    <div className={`flex flex-col ${theme.spacing[config.density].gap} px-2`}>
+    <div
+      className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
+    >
       <Row>
         <span className={`${theme.typography.title} ${theme.typography.strong} text-ink`}>
           {labels.title}
@@ -111,8 +116,8 @@ export function DestinationsManager({
       {state.destinations.map((row) => (
         <Card key={row.id}>
           <Row>
-            <span className="text-ink">{row.id}</span>
-            <span className="text-subtle">{row.method}</span>
+            <span className={`${theme.typography.strong} text-ink`}>{row.id}</span>
+            <Chip>{row.method}</Chip>
             <div className="flex-1" />
             <Btn
               label={fill(labels.editLabel, { id: row.id })}

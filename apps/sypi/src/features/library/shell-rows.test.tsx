@@ -21,6 +21,6 @@ it("keeps the selected row and the hints on screen between the shell header and 
     await m.settle();
   }
   expect(m.view.frame()).toContain("❯ Session 270");
-  expect(m.view.frame()).toContain("Esc close");
+  expect(m.view.frame()).toMatch(/Esc\s+close/u);
   await m.view.unmount();
 });
