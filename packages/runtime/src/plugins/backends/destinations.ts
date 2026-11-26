@@ -17,9 +17,18 @@ export interface NetworkDestination {
   readonly loopbackDevelopment: boolean;
   readonly credentialReference: string | null;
   readonly returnCredentialedResponseBody?: boolean;
+  /** Cap on a GET response body; defaults to DEFAULT_RESPONSE_BYTES, never above MAX_RESPONSE_BYTES. */
+  readonly maxResponseBytes?: number;
   readonly ca?: string;
 }
 const LIMIT = 64 * 1024;
+/**
+ * A response travels to the plugin inside one host frame, which the protocol caps at 64 KiB, so the
+ * body cap stays below that. The default keeps what existing packages were built for; a destination
+ * for structured API responses raises it with `maxResponseBytes`.
+ */
+export const DEFAULT_RESPONSE_BYTES = 4096;
+export const MAX_RESPONSE_BYTES = 48 * 1024;
 const identifier = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9._-]{1,128}$/u.test(value);
 
@@ -32,7 +41,12 @@ function validate(value: unknown): asserts value is NetworkDestination {
       "allowPrivateAddresses,ca,credentialReference,id,loopbackDevelopment,method,revision,url",
     ].includes(
       Object.keys(d)
-        .filter((key) => key !== "returnCredentialedResponseBody" && key !== "urlPrefix")
+        .filter(
+          (key) =>
+            key !== "returnCredentialedResponseBody" &&
+            key !== "urlPrefix" &&
+            key !== "maxResponseBytes",
+        )
         .toSorted()
         .join(),
     ) ||
@@ -43,6 +57,10 @@ function validate(value: unknown): asserts value is NetworkDestination {
     typeof d.allowPrivateAddresses !== "boolean" ||
     typeof d.loopbackDevelopment !== "boolean" ||
     (d.credentialReference !== null && !identifier(d.credentialReference)) ||
+    (d.maxResponseBytes !== undefined &&
+      (!Number.isSafeInteger(d.maxResponseBytes) ||
+        d.maxResponseBytes < 1024 ||
+        d.maxResponseBytes > MAX_RESPONSE_BYTES)) ||
     (d.returnCredentialedResponseBody !== undefined &&
       typeof d.returnCredentialedResponseBody !== "boolean") ||
     (d.ca !== undefined &&

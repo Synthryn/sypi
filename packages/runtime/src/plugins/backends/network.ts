@@ -19,7 +19,11 @@ import {
   type EffectBackend,
   type EffectBackendContext,
 } from "../effects.ts";
-import type { PrivateNetworkDestinations, NetworkDestination } from "./destinations.ts";
+import {
+  DEFAULT_RESPONSE_BYTES,
+  type PrivateNetworkDestinations,
+  type NetworkDestination,
+} from "./destinations.ts";
 
 const REQUEST_BYTES = 16 * 1024;
 const RESPONSE_BYTES = 16 * 1024;
@@ -28,6 +32,23 @@ export type NetworkCredentialResolver = (
   destination: NetworkDestination,
   context: EffectBackendContext,
 ) => Promise<Readonly<Record<string, string>>>;
+
+const FRAME_BODY_BYTES = 56 * 1024;
+/** Longest prefix of `body` whose JSON encoding fits the frame budget. */
+const encodedBytes = (text: string) => Buffer.byteLength(JSON.stringify(text));
+function fitFrame(body: string): { body: string; cut: boolean } {
+  if (encodedBytes(body) <= FRAME_BODY_BYTES) return { body, cut: false };
+  let low = 0;
+  let high = body.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (encodedBytes(body.slice(0, middle)) <= FRAME_BODY_BYTES) low = middle;
+    else high = middle - 1;
+  }
+  // Never end on half of a surrogate pair.
+  const end = /[\ud800-\udbff]/u.test(body.charAt(low - 1)) ? low - 1 : low;
+  return { body: body.slice(0, end), cut: true };
+}
 
 function safeHeaders(headers: Readonly<Record<string, string>>): void {
   for (const [name, value] of Object.entries(headers)) {
@@ -141,7 +162,7 @@ export class NetworkRequestBackend implements EffectBackend {
         );
         for (const [name, value] of Object.entries(secret)) {
           secrets.add(value);
-          const authorization = /^(Bearer|Basic)\s+(.+)$/iu.exec(value);
+          const authorization = /^(Bearer|Basic|token)\s+(.+)$/iu.exec(value);
           const token = authorization?.[2];
           if (token) {
             secrets.add(token);
@@ -296,8 +317,10 @@ export class NetworkRequestBackend implements EffectBackend {
                   return;
                 }
                 const chunks: Buffer[] = [];
-                // Leave room for worst-case JSON escaping and source attribution in host frames.
-                const responseLimit = request.method === "GET" ? 4096 : RESPONSE_BYTES;
+                const responseLimit =
+                  request.method === "GET"
+                    ? (destination.maxResponseBytes ?? DEFAULT_RESPONSE_BYTES)
+                    : RESPONSE_BYTES;
                 let size = 0;
                 const complete = () => {
                   // A capped credential-bearing body may end anywhere inside an encoded secret.
@@ -317,11 +340,15 @@ export class NetworkRequestBackend implements EffectBackend {
                     const boundedDecoder = new StringDecoder("utf8");
                     body = boundedDecoder.write(Buffer.from(body).subarray(0, responseLimit));
                   }
+                  // JSON escaping can multiply a body; it still has to fit one host frame.
+                  const fitted = fitFrame(body);
                   finish({
                     ...metadata,
                     statusCode,
-                    body,
-                    ...(request.method === "GET" ? { truncated: size === responseLimit } : {}),
+                    body: fitted.body,
+                    ...(request.method === "GET"
+                      ? { truncated: size === responseLimit || fitted.cut }
+                      : {}),
                   });
                 };
                 response.on("data", (chunk: Buffer) => {

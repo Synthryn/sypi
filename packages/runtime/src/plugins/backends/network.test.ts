@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 import type { PluginHostEffectSpec } from "../../../../protocol/src/plugin-host-contract.ts";
 import type { NetworkResolver } from "../../network-address.ts";
 import { EffectFailure, EffectRefusal, type EffectBackendContext } from "../effects.ts";
-import { PrivateNetworkDestinations } from "./destinations.ts";
+import { MAX_RESPONSE_BYTES, PrivateNetworkDestinations } from "./destinations.ts";
 import { NetworkRequestBackend, type NetworkCredentialResolver } from "./network.ts";
 
 // ES2022-compatible event synchronization.
@@ -661,6 +661,89 @@ it("GET closes a stalled response at its admitted deadline without retrying", as
     } finally {
       slot.release();
     }
+  } finally {
+    await s.close();
+  }
+});
+
+it("a destination raises its own GET body cap, bounded by a hard maximum and by one host frame", async () => {
+  const s = await setup((req, res) => {
+    res.setHeader("content-type", "text/plain");
+    // Control characters are the worst case for JSON escaping (six bytes each).
+    res.end(req.url === "/controls" ? "\u0001".repeat(40000) : "x".repeat(20000));
+  });
+  const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
+  const get = async (maxResponseBytes: number | undefined, path: string) => {
+    const destination = s.store.setFromUser({
+      ...s.input,
+      method: "GET",
+      urlPrefix: true,
+      ...(maxResponseBytes === undefined ? {} : { maxResponseBytes }),
+    });
+    const slot = await backend.prepare(
+      {
+        ...s.effect,
+        method: "GET",
+        body: "",
+        url: `${s.input.url}${path}`,
+        destinationRevision: destination.revision,
+      },
+      s.context,
+    );
+    try {
+      return (await slot.dispatch()) as { body: string; truncated: boolean };
+    } finally {
+      slot.release();
+    }
+  };
+  try {
+    expect(await get(undefined, "x")).toMatchObject({ body: "x".repeat(4096), truncated: true });
+    expect(await get(8192, "x")).toMatchObject({ body: "x".repeat(8192), truncated: true });
+    expect(await get(32768, "x")).toMatchObject({ body: "x".repeat(20000), truncated: false });
+    const escaped = await get(MAX_RESPONSE_BYTES, "controls");
+    expect(escaped.truncated).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(escaped.body))).toBeLessThanOrEqual(56 * 1024);
+    expect(escaped.body.length).toBeGreaterThan(1000);
+    for (const bad of [0, 1023, MAX_RESPONSE_BYTES + 1, 4096.5])
+      expect(() =>
+        s.store.setFromUser({ ...s.input, method: "GET", maxResponseBytes: bad }),
+      ).toThrow("invalid destination");
+  } finally {
+    await s.close();
+  }
+});
+
+it("a stored token is sent as a token header and never comes back in the response", async () => {
+  const seen: (string | undefined)[] = [];
+  const s = await setup((req, res) => {
+    seen.push(req.headers["authorization"]);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ echo: "secret-token-value", ok: true }));
+  });
+  try {
+    const destination = s.store.setFromUser({
+      ...s.input,
+      method: "GET",
+      credentialReference: "forgejo",
+      returnCredentialedResponseBody: true,
+    });
+    const backend = new NetworkRequestBackend(
+      s.store,
+      async () => ({ Authorization: "token secret-token-value" }),
+      s.resolver,
+    );
+    const slot = await backend.prepare(
+      { ...s.effect, method: "GET", body: "", destinationRevision: destination.revision },
+      s.context,
+    );
+    try {
+      expect(await slot.dispatch()).toMatchObject({
+        body: '{"echo":"[redacted]","ok":true}',
+      });
+    } finally {
+      slot.release();
+    }
+    expect(seen).toEqual(["token secret-token-value"]);
   } finally {
     await s.close();
   }

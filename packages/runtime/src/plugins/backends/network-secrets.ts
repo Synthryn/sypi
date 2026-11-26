@@ -1,0 +1,53 @@
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { CredentialStore, type CredentialBinding } from "../../providers/_shared/credentials.ts";
+
+export type NetworkSecretScheme = "token" | "Bearer";
+
+/**
+ * Secrets a user stores for a network destination's `credentialReference` (for example a Forgejo
+ * access token). They are read only by the network backend at send time and become one
+ * Authorization header; no plugin ever sees the value.
+ */
+export class NetworkSecrets {
+  readonly #store: CredentialStore;
+  constructor(stateDirectory: string, workspaceDirectory: string) {
+    this.#store = new CredentialStore(join(stateDirectory, "network"), workspaceDirectory);
+  }
+  #binding(reference: string, scheme: NetworkSecretScheme = "token"): CredentialBinding {
+    const optionsJson = JSON.stringify({ reference });
+    return {
+      provider: "network",
+      accountId: createHash("sha256").update(optionsJson).digest("hex"),
+      model: scheme,
+      kind: "network",
+      optionsJson,
+    };
+  }
+  #record(reference: string) {
+    const binding = this.#binding(reference);
+    return this.#store
+      .records()
+      .find(
+        (entry) =>
+          entry.binding.provider === "network" && entry.binding.accountId === binding.accountId,
+      );
+  }
+  /** The header for a destination, or undefined when the user stored none. */
+  header(reference: string): Readonly<Record<string, string>> | undefined {
+    const record = this.#record(reference);
+    if (!record) return undefined;
+    if (record.secret.type !== "api-key") throw new Error("Invalid network credential type");
+    return { Authorization: `${record.binding.model} ${record.secret.apiKey}` };
+  }
+  has(reference: string): boolean {
+    return this.#record(reference) !== undefined;
+  }
+  set(reference: string, value: string, scheme: NetworkSecretScheme): void {
+    this.#store.save(this.#binding(reference, scheme), { type: "api-key", apiKey: value });
+  }
+  clear(reference: string): void {
+    const record = this.#record(reference);
+    if (record) this.#store.logout(record.id);
+  }
+}

@@ -73,11 +73,16 @@ function settingsRecord(value: unknown): value is Record<string, unknown> {
 
 /** Read only the authenticated package's namespace from an admission, never live settings. */
 export function admittedPackageConfiguration(
-  profile: PluginHostJson,
+  admitted: PluginHostJson,
   profileId: string,
   origin: string,
   packageId: string,
 ): PluginHostJson {
+  // Admissions carry the whole snapshot ({ profile, revisions }); older callers pass the profile.
+  const profile =
+    settingsRecord(admitted) && settingsRecord(admitted["profile"])
+      ? admitted["profile"]
+      : admitted;
   if (!settingsRecord(profile)) return null;
   const sections = profile["sections"];
   if (!settingsRecord(sections)) return null;

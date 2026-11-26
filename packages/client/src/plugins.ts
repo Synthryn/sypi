@@ -20,6 +20,14 @@ export interface PluginManagementPeer {
     destination: Omit<NetworkDestination, "revision">,
   ): Promise<readonly NetworkDestination[]>;
   removeNetworkDestination?(id: string): Promise<readonly NetworkDestination[]>;
+  /** Store a secret for destinations that name this `credentialReference`; never read back. */
+  setNetworkCredential?(
+    reference: string,
+    value: string,
+    scheme: "token" | "Bearer",
+  ): Promise<boolean>;
+  clearNetworkCredential?(reference: string): Promise<boolean>;
+  networkCredentialStored?(reference: string): Promise<boolean>;
   listPlugins(): Promise<InstalledPlugins>;
   reviewPlugin(artifactPath: string, sha256: string): Promise<PluginInstallReview>;
   approvePlugin(reviewId: string): Promise<InstalledPlugins>;
@@ -251,6 +259,12 @@ function destinations(value: unknown): readonly NetworkDestination[] {
   return value["destinations"] as NetworkDestination[];
 }
 
+function storedFlag(value: unknown): boolean {
+  if (!object(value) || !exact(value, ["stored"]) || typeof value["stored"] !== "boolean")
+    throw new Error("invalid credential response");
+  return value["stored"];
+}
+
 export function pluginManagementMethods(
   call: (method: string, params: ControlObject) => Promise<unknown>,
 ): PluginManagementPeer {
@@ -263,6 +277,15 @@ export function pluginManagementMethods(
     },
     async removeNetworkDestination(id) {
       return destinations(await call("client.network.destinations.remove", { id }));
+    },
+    async setNetworkCredential(reference, value, scheme) {
+      return storedFlag(await call("client.network.credential.set", { reference, value, scheme }));
+    },
+    async clearNetworkCredential(reference) {
+      return storedFlag(await call("client.network.credential.clear", { reference }));
+    },
+    async networkCredentialStored(reference) {
+      return storedFlag(await call("client.network.credential.status", { reference }));
     },
     async listPlugins() {
       return installed(await call("client.plugins.list", {}));

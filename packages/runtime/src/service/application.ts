@@ -4,6 +4,7 @@ import { SessionHistoryPages } from "../sessions/history-pages.ts";
 import { historyIdentifier, historyMessageIdentifier } from "../sessions/history-page.ts";
 import { McpHttpConnectionError } from "../mcp/streamable-http-transport.ts";
 import { McpCredentials } from "../mcp/credentials.ts";
+import { NetworkSecrets } from "../plugins/backends/network-secrets.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import {
   catalogIdentifier,
@@ -2632,6 +2633,7 @@ export async function startPrivateRuntimeApplication(
     };
   }
   const runtimeProvisioner = new RuntimeProvisioner({ root: join(stateDirectory, "runtimes") });
+  const networkSecrets = new NetworkSecrets(stateDirectory, workspaceDirectory);
   const managedPlugins =
     options.pluginManagement || options.pluginRoute
       ? undefined
@@ -2644,6 +2646,9 @@ export async function startPrivateRuntimeApplication(
             setProfilePackage(profileId, origin, packageId, true, captureRestore),
           grants: journal.grants,
           credentials: async (reference, _destination, context) => {
+            // A secret the user stored for this destination wins; it never leaves the host.
+            const stored = networkSecrets.header(reference);
+            if (stored) return stored;
             const captured = context.occurrence
               .admittedConfig as unknown as ProfileAdmissionSnapshot;
             const credentialBinding = providerBindingFor(captured.profile, providers);
@@ -5252,6 +5257,9 @@ export async function startPrivateRuntimeApplication(
       "client.network.destinations.list",
       "client.network.destinations.set",
       "client.network.destinations.remove",
+      "client.network.credential.set",
+      "client.network.credential.status",
+      "client.network.credential.clear",
       "client.mcp.connection.list",
       "client.mcp.connection.connect",
       "client.mcp.connection.disconnect",
@@ -6132,6 +6140,33 @@ export async function startPrivateRuntimeApplication(
           } catch {
             return rpcError(call, -32602, "invalid destination");
           }
+        }
+        case "client.network.credential.set":
+        case "client.network.credential.status":
+        case "client.network.credential.clear": {
+          const set = call.method === "client.network.credential.set";
+          const params = objectParams(
+            call.params,
+            set ? ["reference", "value", "scheme"] : ["reference"],
+          );
+          if (
+            !params ||
+            !identifier(params["reference"]) ||
+            (set &&
+              (typeof params["value"] !== "string" ||
+                !/^[\x21-\x7e]{1,8192}$/u.test(params["value"]) ||
+                (params["scheme"] !== "token" && params["scheme"] !== "Bearer")))
+          )
+            return rpcError(call, -32602, "invalid network credential");
+          if (set)
+            networkSecrets.set(
+              params["reference"],
+              params["value"] as string,
+              params["scheme"] as "token" | "Bearer",
+            );
+          else if (call.method === "client.network.credential.clear")
+            networkSecrets.clear(params["reference"]);
+          return response(call, { stored: networkSecrets.has(params["reference"]) });
         }
         case "client.network.destinations.remove": {
           const params = objectParams(call.params, ["id"]);
