@@ -30,6 +30,7 @@ import type { ContributionRegistry, ContributionRecord } from "./contribution-re
 import { PluginCallbackGuard, type PluginEventPublisher } from "./hooks.ts";
 import type { PluginGenerationRegistry, GenerationLease } from "./generations.ts";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
+import { sessionRegistryDirectory } from "../commands/session-registry.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
 import {
   startOwnedSession,
@@ -209,6 +210,7 @@ export class ProcessPluginHost {
         maxStdoutBytes: 0,
         maxStderrBytes: 4096,
         maxPendingStdinBytes: 131072,
+        registry: sessionRegistryDirectory(input.stateRoot),
         onStdout: (chunk) => this.receive(chunk),
       });
     } catch (error) {

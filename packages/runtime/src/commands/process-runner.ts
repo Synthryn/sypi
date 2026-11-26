@@ -5,6 +5,7 @@ import { isAbsolute, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { registerSession } from "./session-registry.ts";
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const DEFAULT_TERM_GRACE_MS = 150;
@@ -20,7 +21,11 @@ const census = promisify(execFile);
 const SESSION_ANCHOR = `
 const {spawn} = require("node:child_process");
 process.on("SIGTERM", () => {});
-process.on("disconnect", () => process.exit(1));
+// The runtime closing the channel means it died: take the whole group down with the anchor.
+process.on("disconnect", () => {
+  try { process.kill(-process.pid, "SIGKILL"); } catch {}
+  process.exit(1);
+});
 process.once("message", message => {
   if (!message || message.type !== "sypi.anchor.bootstrap" ||
       !message.env || typeof message.env !== "object" || Array.isArray(message.env) ||
@@ -655,6 +660,8 @@ async function runOwnedProcess(
 
 export interface OwnedSessionInput extends OwnedCommandInput {
   readonly maxPendingStdinBytes: number;
+  /** Directory that lists this session so a later runtime can reap it if this one dies. */
+  readonly registry?: string;
 }
 
 export interface OwnedSession {
@@ -684,6 +691,7 @@ export function startOwnedSession(input: OwnedSessionInput): OwnedSession {
   const exited = new Promise<ExitRecord>((accept) => {
     resolveExit = accept;
   });
+  let unregister: (() => void) | undefined;
   const completed = runOwnedProcess(input, {
     attach(process, stop) {
       child = process;
@@ -691,10 +699,15 @@ export function startOwnedSession(input: OwnedSessionInput): OwnedSession {
       process.stdin?.on("error", () => {
         stop();
       });
+      if (input.registry !== undefined && process.pid !== undefined)
+        unregister = registerSession(input.registry, process.pid);
     },
     exited: resolveExit,
   });
-  void completed.then((value) => resolveExit({ code: value.exitCode, signal: value.signal }));
+  void completed.then((value) => {
+    unregister?.();
+    return resolveExit({ code: value.exitCode, signal: value.signal });
+  });
   return {
     exited,
     completed,

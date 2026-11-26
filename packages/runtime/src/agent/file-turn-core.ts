@@ -1017,16 +1017,19 @@ async function runFileToolBatch(
             continue;
           }
           const scope = admitted.admission.scope;
-          const intent = await journal.recordIntent(scope, call.callId, {
+          const operation = {
             kind: "plugin-tool",
             alias: binding.alias,
             binding: binding.plugin as unknown as ControlValue,
             execution: { ...execution },
             arguments: call.arguments,
-          });
+          };
+          const intent = await journal.recordIntent(scope, call.callId, operation);
           if (!intent.created)
             return { status: "reconcile", toolResults: Object.freeze(toolResults) };
           const invocation = await binding.invoke(call.arguments, signal);
+          if (invocation.status === "completed" && intent.effect)
+            await binding.retain(intent.effect, operation, invocation.output ?? null);
           if (invocation.status === "unknown") {
             toolResults.push({
               callId: call.callId,

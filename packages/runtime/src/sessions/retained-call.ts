@@ -14,10 +14,11 @@ export function readableOutput(text: string): string {
 }
 /** What a saved tool call shows a client: its arguments and, for a command, how it ended. */
 export interface RetainedCall {
-  readonly tool: "command" | "edit" | "read" | "har";
+  /** A built-in tool's name, or a plugin tool's `package.tool` label. */
+  readonly tool: string;
   readonly input: Readonly<Record<string, unknown>>;
   readonly exitCode?: number;
-  /** A command's captured output, when the original has not expired. */
+  /** A command's or plugin tool's captured output, when the original has not expired. */
   readonly output?: string;
 }
 
@@ -64,6 +65,23 @@ export function retainedCall(
   ) {
     const { kind: _kind, ...input } = operation;
     return { tool: "har", input, output: JSON.stringify(result["value"]) };
+  }
+
+  if (
+    live &&
+    operation?.["kind"] === "plugin-tool" &&
+    result["operation"] === "plugin-tool" &&
+    matchesJournalOperation(effect, operation)
+  ) {
+    const key = isRecord(operation["binding"]) ? operation["binding"]["key"] : undefined;
+    const label = isRecord(key)
+      ? `${String(key["packageId"])}.${String(key["contributionId"])}`
+      : "plugin";
+    return {
+      tool: label,
+      input: isRecord(operation["arguments"]) ? operation["arguments"] : {},
+      output: JSON.stringify(result["value"] ?? null),
+    };
   }
 
   const edit = retainedFileEditOriginal(original);

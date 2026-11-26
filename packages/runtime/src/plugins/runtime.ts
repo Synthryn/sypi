@@ -52,6 +52,7 @@ import {
   PluginApprovalRestorationError,
   type PluginManagementHost,
 } from "../service/plugin-management.ts";
+import { reapStaleSessions, sessionRegistryDirectory } from "../commands/session-registry.ts";
 import { activateLocalGraph } from "./activation.ts";
 import {
   pluginStateWriterIdentity,
@@ -120,6 +121,8 @@ export function createPluginRuntime(input: {
     origin: string,
     packageId: string,
     captureRestore: (restore: () => void) => void,
+    /** The model tools the package declares, offered to the profile once it is enabled. */
+    tools: readonly string[],
   ): void;
   profiles(): readonly PluginRuntimeProfile[];
   /** All durable profile identities, including profiles currently refused admission. */
@@ -870,9 +873,15 @@ export function createPluginRuntime(input: {
         publish: async () => {
           if (offers.length && grants)
             receipts = await grants.approve(offers, new Date().toISOString());
-          input.enableProfile?.(profileId, approving.origin, approving.packageId, (restore) => {
-            restoreProfile = restore;
-          });
+          input.enableProfile?.(
+            profileId,
+            approving.origin,
+            approving.packageId,
+            (restore) => {
+              restoreProfile = restore;
+            },
+            review.manifest.tools.map((tool) => tool.contributionId),
+          );
         },
         rollback: async () => {
           try {
@@ -1463,6 +1472,8 @@ export function createPluginRuntime(input: {
       );
     },
     async initialize(disabledPackages: readonly { origin: string; id: string }[]) {
+      // Hosts a previous runtime of this state left behind have no one to answer to.
+      await reapStaleSessions(sessionRegistryDirectory(input.stateDirectory));
       for (const item of disabledPackages) disabled.add(packageKey(item.origin, item.id));
       const graph = store.currentGraphRevisionForAdmission();
       if (!graph.packages.length) {

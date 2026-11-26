@@ -99,6 +99,25 @@ export const commandRecord = (
     handler: { id: name, inputContract: "json-v1", outputContract: "json-v1" },
   });
 
+export const toolRecord = (
+  packageId: string,
+  contributionId: string,
+  description: string,
+): ContributionRecord => {
+  const schema = { type: "object", properties: {}, required: [] } as never;
+  return record(packageId, contributionId, {
+    kind: "tool",
+    contributionId,
+    description,
+    handler: { id: contributionId, inputContract: "json-v1", outputContract: "json-v1" },
+    inputSchemaRevision: "json-v1",
+    outputSchemaRevision: "json-v1",
+    inputSchema: schema,
+    outputSchema: schema,
+    consent: { family: "plugin", capability: "tool.invoke" },
+  });
+};
+
 export const componentRecord = (
   packageId: string,
   contributionId: string,

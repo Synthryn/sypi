@@ -107,6 +107,27 @@ const useLayouts = (views: PluginViews): readonly PluginSlotSelection["contents"
   );
 };
 
+const useTools = (
+  views: PluginViews,
+): readonly (PluginSlotSelection["contents"][number] & { readonly description: string })[] => {
+  const records = useSyncExternalStore(
+    (listener) => views.subscribe(listener),
+    () => views.records(),
+  );
+  return records.flatMap((record) =>
+    record.state === "eligible" && record.descriptor.kind === "tool"
+      ? [
+          {
+            origin: record.key.origin,
+            packageId: record.key.packageId,
+            contributionId: record.key.contributionId,
+            description: record.descriptor.description,
+          },
+        ]
+      : [],
+  );
+};
+
 const LAYOUT_BUTTONS: readonly (readonly [LayoutAction, keyof ExtensionOpsConfig])[] = [
   ["left", "layoutLeft"],
   ["right", "layoutRight"],
@@ -129,6 +150,7 @@ export function PluginProfilePanel({
   const ops = config.extensionOps;
   const state = useStore(profile.state, (s) => s);
   const layouts = useLayouts(views);
+  const tools = useTools(views);
   useEffect(() => {
     void profile.load();
   }, [profile]);
@@ -193,6 +215,34 @@ export function PluginProfilePanel({
           </Row>
         </div>
       ))}
+      <Heading>{ops.toolsHeading}</Heading>
+      <span className="text-subtle break-words">{ops.toolsNote}</span>
+      {tools.length === 0 && <span className="text-subtle">{ops.toolsNone}</span>}
+      {tools.map((tool) => {
+        const on = state.tools.some(
+          (item) =>
+            item.origin === tool.origin &&
+            item.packageId === tool.packageId &&
+            item.contributionId === tool.contributionId,
+        );
+        const { description: _description, ...selector } = tool;
+        return (
+          <div
+            key={`${tool.origin}/${tool.packageId}/${tool.contributionId}`}
+            className="flex flex-col"
+          >
+            <Row>
+              <span className="text-ink">{`${tool.packageId}.${tool.contributionId}`}</span>
+              <span className="text-subtle">{on ? ops.toolOn : ops.toolOff}</span>
+              <Btn
+                label={on ? ops.toolOffButton : ops.toolOnButton}
+                onClick={() => void profile.toggleTool(selector, !on)}
+              />
+            </Row>
+            <span className="text-subtle break-words">{tool.description}</span>
+          </div>
+        );
+      })}
       {state.message !== undefined && <span className="text-success">{state.message}</span>}
       {state.dirty && <span className="text-warning">{ops.draftKept}</span>}
       <Btn accent label={ops.orderSave} onClick={() => void profile.save()} />

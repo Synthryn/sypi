@@ -1,15 +1,22 @@
-import type { PluginSlotSelection } from "../../../../../packages/protocol/src/plugin-customization-contract.ts";
+import type {
+  PluginSelector,
+  PluginSlotSelection,
+} from "../../../../../packages/protocol/src/plugin-customization-contract.ts";
+import { MAX_SELECTED_PLUGIN_TOOLS } from "../../../../../packages/runtime/src/profiles/plugin-tool-selection.ts";
 import type { ExtensionOpsConfig } from "../../config/domains/extension-ops.ts";
 import type { PluginViews } from "../../runtime/plugin-views.ts";
 import type { PluginOrderEntry, PluginProfileSource } from "../../runtime/plugin-profile.ts";
 import { createStore, type Store } from "../../state/store.ts";
 import { changeLayout, type LayoutAction } from "../plugin-views/layout.ts";
+import { fill } from "./kit.tsx";
 
 export interface PluginProfileState {
   /** The order being edited: what the draft resolves to, then the person's moves. */
   readonly working: readonly PluginOrderEntry[] | undefined;
   readonly conflicts: readonly string[];
   readonly layout: readonly PluginSlotSelection[];
+  /** The plugin tools the draft offers the model. */
+  readonly tools: readonly PluginSelector[];
   readonly loaded: boolean;
   readonly dirty: boolean;
   readonly message: string | undefined;
@@ -28,6 +35,8 @@ export interface PluginProfile {
     selector: PluginSlotSelection["contents"][number],
     action: LayoutAction,
   ) => Promise<void>;
+  /** Offer a plugin tool to the model, or stop offering it; each call still asks for consent. */
+  readonly toggleTool: (selector: PluginSelector, on: boolean) => Promise<void>;
   /** Publish the profile draft. */
   readonly save: () => Promise<void>;
 }
@@ -45,6 +54,7 @@ export function createPluginProfile(
     working: undefined,
     conflicts: [],
     layout: [],
+    tools: [],
     loaded: false,
     dirty: false,
     message: undefined,
@@ -54,12 +64,17 @@ export function createPluginProfile(
   return {
     state,
     async load() {
-      const [order, layout] = await Promise.all([source.order(), source.layout()]);
+      const [order, layout, tools] = await Promise.all([
+        source.order(),
+        source.layout(),
+        source.tools(),
+      ]);
       if (!order.ok) return patch({ error: order.reason, loaded: true });
       patch({
         working: order.order,
         conflicts: order.conflicts,
         layout: layout.ok ? layout.layout : [],
+        tools: tools.ok ? tools.tools : [],
         loaded: true,
         dirty: source.dirty(),
         error: layout.ok ? undefined : layout.reason,
@@ -110,6 +125,22 @@ export function createPluginProfile(
       const result = await source.setLayout(next);
       if (!result.ok) return patch({ error: result.reason });
       patch({ layout: result.layout, dirty: source.dirty(), message: undefined, error: undefined });
+    },
+    async toggleTool(selector, on) {
+      const others = state
+        .get()
+        .tools.filter(
+          (item) =>
+            item.origin !== selector.origin ||
+            item.packageId !== selector.packageId ||
+            item.contributionId !== selector.contributionId,
+        );
+      const next = on ? [...others, selector] : others;
+      if (next.length > MAX_SELECTED_PLUGIN_TOOLS)
+        return patch({ error: fill(ops().toolsFull, { limit: MAX_SELECTED_PLUGIN_TOOLS }) });
+      const result = await source.setTools(next);
+      if (!result.ok) return patch({ error: result.reason });
+      patch({ tools: result.tools, dirty: source.dirty(), message: undefined, error: undefined });
     },
     async save() {
       const result = await source.save();

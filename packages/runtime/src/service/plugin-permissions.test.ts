@@ -27,6 +27,7 @@ import { replayEventProjection } from "../../../protocol/src/event-contract.ts";
 import { openPrivateProfileStore, PrivateProfileStore } from "../profiles/private-store.ts";
 import { workspaceProfileSelection } from "../profiles/workspace-selection.ts";
 import { selectPluginTools } from "../plugins/tools.ts";
+import { DEFAULT_TOOL_DEADLINES } from "../plugins/tool-deadlines.ts";
 import { notification } from "../../../../tests/helpers/service-provider-rpc.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 it.each(["readiness", "second capability", "publication"] as const)(
@@ -912,6 +913,11 @@ it("profile refresh retains pending parent tools and child bindings while retiri
           return capture(...args);
         });
       const started = vi.spyOn(ProcessPluginHost, "start");
+      runtime.dispatcher.setToolDeadlines({
+        ...DEFAULT_TOOL_DEADLINES,
+        toolMs: 4000,
+        userWaitMs: 4000,
+      });
       const shutdown = vi.spyOn(ProcessPluginHost.prototype, "shutdown");
       const observations = vi.spyOn(ProcessPluginHost.prototype, "observe");
       try {
@@ -955,10 +961,10 @@ it("profile refresh retains pending parent tools and child bindings while retiri
         releaseChild = undefined;
         releaseParent();
         for (let index = 0; index < 3; index++) await runtime.refresh();
-        // Completed tool occurrences retain effect authority until their 10s deadline.
+        // Completed tool occurrences retain effect authority until their (shortened) deadline.
         await vi.waitFor(
           () => expect(shutdown.mock.calls.length).toBe(started.mock.calls.length - 1),
-          { timeout: 11000 },
+          { timeout: 9000 },
         );
         await Promise.all(shutdown.mock.results.map(({ value }) => value));
         const eventId = "one-current-delivery";

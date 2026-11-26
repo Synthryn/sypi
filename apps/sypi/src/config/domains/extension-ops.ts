@@ -161,6 +161,30 @@ const labels = labelSettings("extensionOps", "Extensions", "Extension updates an
     "Unsaved layout changes",
     "Shown while the layout draft differs from the profile.",
   ],
+  toolsHeading: [
+    "Model tools heading",
+    "Tools offered to the model",
+    "Heading over the plugin tools a profile offers the model.",
+  ],
+  toolsNote: [
+    "Model tools note",
+    "Each call still asks for your consent.",
+    "Shown under the tools heading; offering a tool never grants it.",
+  ],
+  toolsNone: [
+    "No tools text",
+    "No plugin tools registered",
+    "Shown when no package offers a model tool.",
+  ],
+  toolOn: ["Tool on text", "offered", "Shown for a tool the profile offers the model."],
+  toolOff: ["Tool off text", "off", "Shown for a tool the profile does not offer."],
+  toolOnButton: ["Tool on button", "Offer", "Button that offers a tool to the model."],
+  toolOffButton: ["Tool off button", "Withdraw", "Button that stops offering a tool to the model."],
+  toolsFull: [
+    "Tool limit text",
+    "A profile offers at most {limit} tools",
+    "Shown when offering one more tool would pass the limit; {limit} is the maximum.",
+  ],
 });
 
 export const extensionOpsPollMs = intSetting({

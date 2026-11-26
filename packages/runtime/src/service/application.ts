@@ -1,4 +1,5 @@
 import { PluginLimitError } from "../plugins/host-state.ts";
+import { hostSelectionsOf, withPackageTools } from "../profiles/plugin-tool-selection.ts";
 import { isBrowserLogin, isDeviceLogin } from "../providers/registry.ts";
 import { RuntimeProvisioner } from "../provisioning/provision.ts";
 import { SessionHistoryPages } from "../sessions/history-pages.ts";
@@ -37,7 +38,10 @@ import {
   providerCatalogue,
 } from "./provider-accounts.ts";
 import { parseProviderAuthRequest } from "../../../protocol/src/provider-auth-contract.ts";
-import { isPluginSlotSelections } from "../../../protocol/src/plugin-customization-contract.ts";
+import {
+  isPluginHostSelections,
+  isPluginSlotSelections,
+} from "../../../protocol/src/plugin-customization-contract.ts";
 import { isPluginExecutionOrder, resolvePluginExecutionOrder } from "../profiles/plugin-order.ts";
 import {
   workspaceModelSelection,
@@ -2557,17 +2561,32 @@ export async function startPrivateRuntimeApplication(
   const durableJournal = { ...journal, conversation: { ...journal.conversation } };
   let pluginLifecycleActive = false;
   const networkDestinations = new PrivateNetworkDestinations(stateDirectory, workspaceDirectory);
+  /** The model tools an installed package declares. */
+  function installedToolIds(origin: string, packageId: string): readonly string[] {
+    const found = options.pluginManagement
+      ?.list()
+      .packages.find(
+        ({ binding }) =>
+          binding.manifest.identity.origin === origin && binding.manifest.identity.id === packageId,
+      );
+    return found?.binding.manifest.tools.map((tool) => tool.contributionId) ?? [];
+  }
   function setProfilePackage(
     profileId: string,
     origin: string,
     packageId: string,
     enabled: boolean | null,
     captureRestore?: (restore: () => void) => void,
+    tools: readonly string[] = installedToolIds(origin, packageId),
   ): void {
     const editor = `plugin-enablement-${randomUUID()}`;
     const draft = profileCatalog.openDraft(editor, profileId);
     try {
-      const packages = profilePluginPackages(profileCatalog.resolve(editor, profileId)).filter(
+      const current = profilePluginPackages(profileCatalog.resolve(editor, profileId));
+      const wasEnabled = current.some(
+        (item) => item.origin === origin && item.packageId === packageId && item.enabled,
+      );
+      const packages = current.filter(
         (item) => item.origin !== origin || item.packageId !== packageId,
       );
       if (enabled !== null) packages.push({ origin, packageId, enabled });
@@ -2575,6 +2594,17 @@ export async function startPrivateRuntimeApplication(
       const local = { ...section?.local };
       if (enabled === null) Reflect.deleteProperty(local, "hostPackages");
       else local["hostPackages"] = controlValue(packages);
+      // Turning a package on offers its tools to the model once (a tool the person later turns
+      // off stays off); turning it off withdraws them.
+      if (enabled === true ? !wasEnabled : local["hostSelections"] !== undefined)
+        local["hostSelections"] = controlValue(
+          withPackageTools(
+            local["hostSelections"],
+            origin,
+            packageId,
+            enabled === true ? tools : undefined,
+          ),
+        );
       profileCatalog.updateDraft(editor, profileId, {
         ...draft.sections,
         pluginConfiguration: {
@@ -2651,8 +2681,8 @@ export async function startPrivateRuntimeApplication(
           workspaceDirectory,
           managedRuntimes: runtimeProvisioner,
           runtimeId: sessionIdentity(stateDirectory, "").runtimeId,
-          enableProfile: (profileId, origin, packageId, captureRestore) =>
-            setProfilePackage(profileId, origin, packageId, true, captureRestore),
+          enableProfile: (profileId, origin, packageId, captureRestore, tools) =>
+            setProfilePackage(profileId, origin, packageId, true, captureRestore, tools),
           grants: journal.grants,
           credentials: async (reference, _destination, context) => {
             // A secret the user stored for this destination wins; it never leaves the host.
@@ -4612,6 +4642,11 @@ export async function startPrivateRuntimeApplication(
                       ]
                     : [],
                 ),
+                originals: createOriginalStore({
+                  directory: join(stateDirectory, "originals"),
+                  scope: admitted.admission.scope,
+                  journal,
+                }),
                 scope: {
                   ...admitted.admission.scope.identity,
                   ...admitted.execution,
@@ -5914,6 +5949,11 @@ export async function startPrivateRuntimeApplication(
                 dispatcher: route.dispatcher,
                 selectors: admitted.customization.tools,
                 bindings: admitted.customization.bindings,
+                originals: createOriginalStore({
+                  directory: join(stateDirectory, "originals"),
+                  scope: admitted.admission.scope,
+                  journal,
+                }),
                 scope: {
                   ...admitted.admission.scope.identity,
                   ...admitted.execution,
@@ -8277,6 +8317,39 @@ export async function startPrivateRuntimeApplication(
               options.pluginRoute?.dispatcher.discover(profileId) ?? [],
             ),
           });
+        }
+        case "client.profile.pluginTools.set": {
+          const params = objectParams(call.params, ["profileId", "tools"]);
+          if (
+            !params ||
+            !identifier(params["profileId"]) ||
+            !isPluginHostSelections({ loop: { kind: "core" }, tools: params["tools"] })
+          )
+            return rpcError(call, -32602, "invalid plugin tool selection");
+          const profileId = params["profileId"];
+          if (profileCatalog.loadProfile(profileId)?.status !== "available")
+            return rpcError(call, -32004, "profile is unavailable");
+          profileCatalog.openDraft(connectionId, profileId);
+          const draft = profileCatalog.getDraft(connectionId, profileId);
+          if (!draft) return rpcError(call, -32004, "profile is unavailable");
+          const section = draft.sections.pluginConfiguration;
+          profileCatalog.updateDraft(connectionId, profileId, {
+            ...draft.sections,
+            pluginConfiguration: {
+              ...section,
+              local: {
+                ...section?.local,
+                hostSelections: controlValue({
+                  ...hostSelectionsOf(section?.local?.["hostSelections"]),
+                  tools: params["tools"],
+                }),
+              },
+            },
+          });
+          return response(
+            call,
+            resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
+          );
         }
         case "client.profile.instructions.set": {
           const params = objectParams(call.params, ["profileId", "text"]);

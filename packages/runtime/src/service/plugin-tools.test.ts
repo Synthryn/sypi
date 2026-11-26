@@ -824,6 +824,16 @@ it.each([
           registrationRevision: expect.any(String),
         },
       });
+      // The saved transcript names the plugin tool and carries its arguments and structured result.
+      const reopened = parseRpcEnvelope(
+        await client.sendFrame(encodeRpcRequest("client.runtime.open", "reopen", {})),
+      );
+      if (reopened.kind !== "response" || "error" in reopened) throw new Error("reopen failed");
+      const entry = ((reopened.result as ControlObject)["transcript"] as ControlObject[]).find(
+        (item) => item["kind"] === "tool",
+      );
+      expect(entry).toMatchObject({ tool: "route.inspect", status: "completed", input: "{}" });
+      expect(JSON.parse(String(entry?.["content"]))).toEqual({ marker: "executed" });
     } finally {
       detach();
       calls.mockRestore();

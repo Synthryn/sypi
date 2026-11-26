@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { PluginSelector } from "../../../protocol/src/plugin-customization-contract.ts";
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import type { OriginalStore } from "../artifacts/originals.ts";
+import type { JournalEffect } from "../storage/journal.ts";
+import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type {
   PluginHostScope,
   PluginHostJson,
@@ -23,6 +25,8 @@ export interface SelectedPluginTool {
   readonly catalogue: { readonly entries: readonly SelectedPluginTool["entry"][] };
   readonly authorizeInvocation: () => boolean;
   invoke(arguments_: ControlObject, signal?: AbortSignal): Promise<PluginInvocationResult>;
+  /** Keeps the call and its result as the effect's original so the saved transcript can show the card. */
+  retain(effect: JournalEffect, operation: ControlObject, value: ControlValue): Promise<void>;
 }
 export type SelectedModelTool = SelectedMcpTool | SelectedPluginTool;
 
@@ -32,6 +36,8 @@ export function selectPluginTools(input: {
   scope: PluginHostScope;
   owner: CommandOwner;
   bindings?: readonly { readonly registrationId: string; readonly revision: string }[];
+  /** Where a completed call's result is kept for the transcript; absent means it is not kept. */
+  originals?: OriginalStore;
 }): readonly SelectedPluginTool[] {
   if (
     new Set(
@@ -114,6 +120,16 @@ export function selectPluginTools(input: {
           } catch (error) {
             if (error instanceof EffectRefusal) return { status: "cancelled" };
             throw error;
+          }
+        },
+        retain: async (effect: JournalEffect, operation: ControlObject, value: ControlValue) => {
+          try {
+            await input.originals?.capture(effect, {
+              operation,
+              result: { status: "completed", operation: "plugin-tool", value },
+            });
+          } catch {
+            // The card is a convenience; the model still gets the result.
           }
         },
       });

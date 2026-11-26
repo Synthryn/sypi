@@ -1,8 +1,11 @@
 import type { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
+  isPluginHostSelections,
   isPluginSlotSelections,
+  type PluginSelector,
   type PluginSlotSelection,
 } from "../../../../packages/protocol/src/plugin-customization-contract.ts";
+import { hostSelectionsOf } from "../../../../packages/runtime/src/profiles/plugin-tool-selection.ts";
 import type { PluginOrderEntry } from "../../../../packages/runtime/src/profiles/plugin-order.ts";
 import { failure, type ControlResult } from "./control.ts";
 
@@ -28,6 +31,11 @@ export interface PluginProfileSource {
   setLayout(
     layout: readonly PluginSlotSelection[],
   ): Promise<DraftResult<{ readonly layout: readonly PluginSlotSelection[] }>>;
+  /** The plugin tools the draft offers the model. */
+  tools(): Promise<DraftResult<{ readonly tools: readonly PluginSelector[] }>>;
+  setTools(
+    tools: readonly PluginSelector[],
+  ): Promise<DraftResult<{ readonly tools: readonly PluginSelector[] }>>;
   /** Whether the draft holds changes that are not saved. */
   dirty(): boolean;
   save(): Promise<ControlResult>;
@@ -43,6 +51,8 @@ export function unavailablePluginProfile(): PluginProfileSource {
     setOrder: refuse,
     layout: refuse,
     setLayout: refuse,
+    tools: refuse,
+    setTools: refuse,
     dirty: () => false,
     save: refuse,
   };
@@ -81,6 +91,13 @@ export function peerPluginProfile(
       ? { ok: true, layout: value }
       : { ok: false, reason: "the profile holds an invalid plugin layout" };
   };
+  const readTools = (profileId: string): DraftResult<{ tools: readonly PluginSelector[] }> => {
+    const stored: unknown =
+      peer.resolveDraft(profileId).sections.pluginConfiguration.values["hostSelections"];
+    return stored === undefined || isPluginHostSelections(stored)
+      ? { ok: true, tools: hostSelectionsOf(stored).tools }
+      : { ok: false, reason: "the profile holds invalid plugin tool selections" };
+  };
   const order = async (profileId: string): Promise<DraftResult<ResolvedOrder>> => {
     const resolved = await peer.getPluginExecutionOrder?.(profileId);
     return resolved === undefined ? { ok: false, reason: UNAVAILABLE } : { ok: true, ...resolved };
@@ -93,6 +110,13 @@ export function peerPluginProfile(
         return order(profileId);
       }),
     layout: () => guard((profileId) => Promise.resolve(read(profileId))),
+    tools: () => guard((profileId) => Promise.resolve(readTools(profileId))),
+    setTools: (next) =>
+      guard(async (profileId) => {
+        if (peer.setPluginTools === undefined) return { ok: false, reason: UNAVAILABLE };
+        await peer.setPluginTools(profileId, next);
+        return readTools(profileId);
+      }),
     setLayout: (next) =>
       guard(async (profileId) => {
         await peer.setAppearanceSettings(profileId, { updates: { hostLayout: next } });
@@ -128,12 +152,15 @@ export function inMemoryPluginProfile(
     /** The packages that take part in the order; others requested are reported as conflicts. */
     readonly available?: readonly PluginOrderEntry[];
     readonly layout?: readonly PluginSlotSelection[];
+    readonly tools?: readonly PluginSelector[];
   } = {},
 ): PluginProfileSource & { readonly saved: () => { order: readonly PluginOrderEntry[] } } {
   let order = [...(initial.order ?? [])];
   let savedOrder = order;
   let layout = [...(initial.layout ?? [])];
   let savedLayout = layout;
+  let tools = [...(initial.tools ?? [])];
+  let savedTools = tools;
   const resolve = (): ResolvedOrder => {
     const available = initial.available ?? [];
     const conflicts: string[] = [];
@@ -162,10 +189,16 @@ export function inMemoryPluginProfile(
       layout = [...next];
       return Promise.resolve({ ok: true, layout });
     },
-    dirty: () => order !== savedOrder || layout !== savedLayout,
+    tools: () => Promise.resolve({ ok: true, tools }),
+    setTools(next) {
+      tools = [...next];
+      return Promise.resolve({ ok: true, tools });
+    },
+    dirty: () => order !== savedOrder || layout !== savedLayout || tools !== savedTools,
     save() {
       savedOrder = order;
       savedLayout = layout;
+      savedTools = tools;
       return Promise.resolve({ ok: true });
     },
     saved: () => ({ order: savedOrder }),

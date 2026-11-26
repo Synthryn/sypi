@@ -28,6 +28,7 @@ import {
 } from "../../protocol/src/session-fork.ts";
 import type { McpConnectionStatus } from "../../runtime/src/mcp/connection-runtime.ts";
 import type { ModelControls } from "../../protocol/src/model-controls.ts";
+import type { PluginSelector } from "../../protocol/src/plugin-customization-contract.ts";
 import { parseSubscriptionUsage } from "../../protocol/src/subscription-usage.ts";
 import { isChildWorkStatus } from "../../protocol/src/child-work-contract.ts";
 import {
@@ -827,6 +828,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     readonly conflicts: readonly string[];
   }>;
   setPluginExecutionOrder?(profileId: string, order: readonly PluginOrderEntry[]): Promise<void>;
+  /** Replace the model tools the draft offers; each call still asks for consent. */
+  setPluginTools?(profileId: string, tools: readonly PluginSelector[]): Promise<void>;
   setInstructionsText(profileId: string, text: string): Promise<void>;
   setInstructionsFollowSource(
     profileId: string,
@@ -4183,6 +4186,9 @@ export function createRemoteProfilePeer(
           order: order.map((entry) => ({ origin: entry.origin, packageId: entry.packageId })),
         }),
       );
+    },
+    async setPluginTools(profileId, tools) {
+      cacheView(await call("client.profile.pluginTools.set", { profileId, tools }));
     },
     async setInstructionsText(profileId, instructionText): Promise<void> {
       cacheView(
