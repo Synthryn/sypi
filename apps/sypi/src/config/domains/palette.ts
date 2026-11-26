@@ -96,7 +96,7 @@ const PALETTE_TEXT = textTable(
     ],
     emptyLabel: ["No matches", "Empty text", "Shown when the search finds nothing."],
     hints: [
-      "Narrow with {scopes}  |  Enter run  |  Esc close",
+      "{scopes} · Enter · Esc",
       "Hints",
       "Line under the results; {scopes} lists the scope words.",
     ],
