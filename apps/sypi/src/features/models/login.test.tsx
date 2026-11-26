@@ -25,7 +25,10 @@ describe("provider sign-in", () => {
     }
     expect(frame).toContain("device code");
     expect(frame).toContain("browser");
-    expect(frame).toContain("not routable yet");
+    // The refused provider sorts last, below the fold of the list: filter to it.
+    await m.keys("Closed");
+    expect(m.frame()).toContain("Closed host");
+    expect(m.frame()).toContain("not routable yet");
   });
 
   it("shows the device code big with its address, copies it, and completes when the runtime reports success", async () => {
