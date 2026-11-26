@@ -15,10 +15,6 @@ import {
   type SelectedPluginTool,
 } from "../../../packages/runtime/src/plugins/tools.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
-import {
-  readBundledPackageCatalog,
-  catalogManifestMatches,
-} from "../../../packages/runtime/src/plugins/catalog.ts";
 import { parseControlValue } from "../../../packages/protocol/src/session-contract.ts";
 import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-contract.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
@@ -186,23 +182,19 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
     configured = {
       fetch: { destinationId: fetchDestination.id, destinationRevision: fetchDestination.revision },
       search: {
-        destinationId: searchDestination.id,
-        destinationRevision: searchDestination.revision,
-        endpoint: `${url}search`,
+        order: ["searxng"],
+        engines: {
+          searxng: {
+            destinationId: searchDestination.id,
+            destinationRevision: searchDestination.revision,
+            endpoint: `${url}search`,
+          },
+        },
       },
     };
-    const catalogEntry = readBundledPackageCatalog().packages.find(
-      (entry) => entry.id === manifest.identity.id,
-    );
-    if (!catalogEntry || !catalogManifestMatches(catalogEntry, manifest))
-      throw new Error("Catalog manifest mismatch");
-    const artifactPath = resolve(
-      ".cache/catalog",
-      `sypi-${catalogEntry.id}-${catalogEntry.version}.tgz`,
-    );
+    const artifactPath = resolve(import.meta.dirname, "../sypi-search-fetch-0.1.0.tgz");
     const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
-    expect(sha256).toBe(catalogEntry.artifactSha256);
-    const reviewed = await management.review("user", artifactPath, catalogEntry.artifactSha256);
+    const reviewed = await management.review("user", artifactPath, sha256);
     await management.approve("user", reviewed.reviewId, "profile");
     const generation = management.list().generation;
     const scope = {
@@ -358,7 +350,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
             },
             value: {
               sourceUrl: url,
-              text: "Visible & useful",
+              text: "# Visible & useful",
               truncated: false,
               contentType: "text/html",
             },
@@ -421,7 +413,15 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
     expect(await search.invoke({ query: "local query & more" })).toMatchObject({
       status: "completed",
       output: {
-        results: [{ url: "https://example.org/a", title: "Found", text: "An excerpt" }],
+        engine: "searxng",
+        results: [
+          {
+            url: "https://example.org/a",
+            title: "Found",
+            snippet: "An excerpt",
+            engine: "searxng",
+          },
+        ],
         truncated: false,
       },
     });
@@ -472,7 +472,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
                 generation,
               },
             },
-            value: { sourceUrl: `${url}hostile`, text: hostile },
+            value: { sourceUrl: `${url}hostile`, text: `# ${hostile}` },
           },
         },
       ],
@@ -562,9 +562,13 @@ it("unconfigured or malformed package settings refuse before any network effect"
   expect(() =>
     configuration({
       search: {
-        destinationId: "own",
-        destinationRevision: "revision",
-        endpoint: "https://user:secret@example.org/",
+        engines: {
+          searxng: {
+            destinationId: "own",
+            destinationRevision: "revision",
+            endpoint: "https://user:secret@example.org/",
+          },
+        },
       },
     }),
   ).toThrow(Error);

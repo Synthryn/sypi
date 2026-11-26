@@ -1,0 +1,266 @@
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  configuration,
+  NetworkEffectError,
+  WebConsumer,
+  type Configuration,
+} from "../src/consumer.ts";
+import { fakeWeb, hostOver, PLAIN, type Fake } from "./fake-web.ts";
+
+let web: Fake;
+beforeAll(async () => {
+  web = await fakeWeb();
+});
+afterAll(() => web.close());
+
+const dest = (id: string, endpoint: string) => ({
+  destinationId: id,
+  destinationRevision: "r1",
+  endpoint: `${web.url}${endpoint}`,
+});
+const settings = (order?: string[]): Configuration =>
+  configuration({
+    fetch: { destinationId: "pages", destinationRevision: "r1" },
+    search: {
+      ...(order ? { order } : {}),
+      engines: {
+        searxng: dest("searxng", "/searxng"),
+        tavily: dest("tavily", "/tavily/search"),
+        exa: dest("exa", "/exa/search"),
+        duckduckgo: dest("ddg", "/ddg/html/"),
+      },
+    },
+  });
+const tokens = { tavily: "tvly-secret", exa: "exa-secret" };
+const consumer = (
+  config: Configuration,
+  caps: Record<string, number> = { searxng: 49152, ddg: 49152, pages: 49152 },
+  t = tokens,
+) => new WebConsumer("i", hostOver({ tokens: t, caps }), config);
+const search = (c: WebConsumer, args: Record<string, unknown>) =>
+  c.invoke("o", "web.search", { query: "rust", ...args } as never) as Promise<
+    Record<string, unknown>
+  >;
+
+it("each engine returns results in one normalized shape", async () => {
+  const c = consumer(settings());
+  const searx = await search(c, { engine: "searxng" });
+  expect(searx["results"]).toEqual([
+    { title: "One", url: "https://one.example/a", snippet: "Found rust here", engine: "searxng" },
+    { title: "Two", url: "https://two.example/", snippet: "Second", engine: "searxng" },
+  ]);
+  expect(await search(c, { engine: "tavily" })).toMatchObject({
+    engine: "tavily",
+    results: [
+      {
+        title: "Tavily hit",
+        url: "https://tav.example/x",
+        snippet: "tavily says",
+        engine: "tavily",
+      },
+    ],
+  });
+  expect(await search(c, { engine: "exa" })).toMatchObject({
+    results: [
+      { title: "Exa hit", url: "https://exa.example/y", snippet: "exa says", engine: "exa" },
+    ],
+  });
+  const ddg = await search(c, { engine: "duckduckgo" });
+  expect(ddg["results"]).toHaveLength(3);
+  expect(ddg["results"]).toMatchObject([
+    { title: "Rust Programming Language", url: "https://rust-lang.org/", engine: "duckduckgo" },
+    { url: "https://en.wikipedia.org/wiki/Rust_(programming_language)" },
+    { url: "https://rust-lang.org/learn/get-started/" },
+  ]);
+  const first = (ddg["results"] as { snippet: string }[])[0]?.snippet;
+  expect(first).toMatch(/^Rust is a fast, reliable/u);
+  expect(first).not.toContain("<b>");
+});
+
+it("keyed engines send the query as a POST body and only the host's bearer token", async () => {
+  const c = consumer(settings());
+  web.seen.length = 0;
+  await search(c, { engine: "tavily", limit: 3 });
+  await search(c, { engine: "exa", limit: 4 });
+  expect(web.seen.map((s) => [s.line, s.auth])).toEqual([
+    ["POST /tavily/search", "Bearer tvly-secret"],
+    ["POST /exa/search", "Bearer exa-secret"],
+  ]);
+  expect(JSON.parse(web.seen[0]?.body ?? "")).toMatchObject({ query: "rust", max_results: 3 });
+  expect(JSON.parse(web.seen[1]?.body ?? "")).toMatchObject({ query: "rust", numResults: 4 });
+});
+
+it("an engine that fails or finds nothing hands over to the next in the configured order", async () => {
+  // Tavily has no token (401), SearXNG is cut by a tiny cap, DuckDuckGo answers.
+  const c = consumer(
+    settings(["tavily", "searxng", "duckduckgo"]),
+    { searxng: 100, ddg: 49152 },
+    {},
+  );
+  const found = await search(c, {});
+  expect(found).toMatchObject({ engine: "duckduckgo" });
+  expect(found["skipped"]).toEqual([
+    { engine: "tavily", reason: "HTTP 401" },
+    { engine: "searxng", reason: expect.stringContaining("size cap") },
+  ]);
+  const empty = consumer(settings(["searxng", "duckduckgo"]), { searxng: 49152, ddg: 49152 });
+  expect(await search(empty, { limit: 1 })).toMatchObject({ engine: "searxng", truncated: true });
+  expect(await search(empty, { engine: "exa" }).catch((e: Error) => e.message)).toContain(
+    "not configured",
+  );
+});
+
+it("default order tries keyed engines before the key-free one", async () => {
+  const c = consumer(settings());
+  web.seen.length = 0;
+  expect(await search(c, {})).toMatchObject({ engine: "searxng" });
+  expect(web.seen.map((s) => s.line)).toEqual(["GET /searxng"]);
+});
+
+it("reports every failure when no engine answers, and treats all-empty as an answer", async () => {
+  const config = configuration({
+    search: {
+      engines: {
+        duckduckgo: dest("ddg", "/empty-ddg/html/"),
+        tavily: dest("tavily", "/tavily/search"),
+      },
+    },
+  });
+  const failure = await search(consumer(config, { ddg: 49152 }, {}), {}).catch((e: unknown) => e);
+  expect(failure).toBeInstanceOf(NetworkEffectError);
+  expect((failure as Error).message).toMatch(
+    /tavily: HTTP 401; duckduckgo: No results were found/u,
+  );
+  const none = configuration({ search: { engines: { searxng: dest("searxng", "/empty") } } });
+  expect(await search(consumer(none), {})).toMatchObject({
+    results: [],
+    skipped: [{ engine: "searxng", reason: "no results" }],
+  });
+});
+
+it("fetch turns an article into Markdown without the page furniture", async () => {
+  const page = (await consumer(settings()).invoke("o", "web.fetch", {
+    url: `${web.url}/article`,
+  })) as Record<string, string>;
+  expect(page).toMatchObject({ format: "markdown", title: "Parsing HTML safely", offset: 0 });
+  const md = page["text"] ?? "";
+  expect(md).toContain("# Parsing HTML safely");
+  expect(md).toContain("By **Ada** · 2026-01-02");
+  expect(md).toContain("is *rarely* well formed");
+  expect(md).toContain("`<br>`");
+  expect(md).toContain(`[specification](${web.url}/docs/spec#intro)`);
+  expect(md).toContain("[this reference](https://example.org/ref?a=1&b=2)");
+  expect(md).toContain("## Steps");
+  expect(md).toContain(
+    "3. Tokenize the input\n4. Build a tree\n   - Close implied tags\n   - Ignore stray end tags",
+  );
+  expect(md).toContain("```ts\nconst tree = parse(html);\nconsole.log(tree.size < 3);\n```");
+  expect(md).toContain("> Be liberal in what you accept.");
+  expect(md).toContain(
+    "| Engine | Key |\n| --- | --- |\n| Tavily | yes \\| token |\n| DuckDuckGo | no |",
+  );
+  expect(md).toContain("Second\nline & a hidden note.[image: Diagram of a tree]");
+  for (const furniture of [
+    "Archive",
+    "cookies",
+    "Popular",
+    "Great post",
+    "Copyright",
+    "hidden script",
+    "secret",
+  ])
+    expect(md).not.toContain(furniture);
+});
+
+it("fetch finds the content of a page with no article tag and drops link bars", async () => {
+  const page = (await consumer(settings()).invoke("o", "web.fetch", {
+    url: `${web.url}/docs`,
+  })) as Record<string, string>;
+  expect(page["text"]).toContain("# Install guide");
+  expect(page["text"]).toContain("Troubleshooting: when the shell cannot find the binary");
+  expect(page["text"]).not.toContain("Seven");
+  expect(page["text"]).not.toContain("Contact us today");
+});
+
+it("fetch pages a long document by byte offset and the pages rejoin exactly", async () => {
+  const c = consumer(settings(), { pages: 49152 });
+  const parts: string[] = [];
+  let offset = 0;
+  for (let guard = 0; guard < 20; guard += 1) {
+    const page = (await c.invoke("o", "web.fetch", {
+      url: `${web.url}/plain`,
+      offset,
+      maxBytes: 8000,
+    })) as {
+      text: string;
+      offset: number;
+      nextOffset?: number;
+      totalBytes: number;
+      truncated: boolean;
+      format: string;
+    };
+    expect(page).toMatchObject({ format: "text", offset, totalBytes: Buffer.byteLength(PLAIN) });
+    expect(Buffer.byteLength(page.text)).toBeLessThanOrEqual(8000);
+    parts.push(page.text);
+    if (page.nextOffset === undefined) break;
+    expect(page.nextOffset).toBeGreaterThan(offset);
+    offset = page.nextOffset;
+  }
+  expect(parts.length).toBeGreaterThan(4);
+  expect(parts.join("")).toBe(PLAIN);
+  await expect(
+    c.invoke("o", "web.fetch", { url: `${web.url}/plain`, offset: 10 ** 7 }),
+  ).rejects.toThrow(/past the end/u);
+});
+
+it("fetch reports the response cap, passes JSON through and does not decode a PDF", async () => {
+  const small = consumer(settings(), { pages: 5000 });
+  expect(
+    await small.invoke("o", "web.fetch", { url: `${web.url}/plain`, maxBytes: 32768 }),
+  ).toMatchObject({ truncated: true, totalBytes: 5000 });
+  expect(
+    await consumer(settings()).invoke("o", "web.fetch", {
+      url: `${web.url}/big.json`,
+      maxBytes: 1024,
+    }),
+  ).toMatchObject({
+    format: "text",
+    nextOffset: expect.any(Number),
+  });
+  expect(
+    await consumer(settings()).invoke("o", "web.fetch", { url: `${web.url}/pdf` }),
+  ).toMatchObject({
+    format: "pdf",
+    text: expect.stringContaining("pdf.read"),
+  });
+});
+
+it("package settings are validated before any request", () => {
+  const e = { destinationId: "d", destinationRevision: "r" };
+  expect(() =>
+    configuration({
+      search: { destinationId: "d", destinationRevision: "r", endpoint: "https://x.test/" },
+    }),
+  ).toThrow(/unknown field/u);
+  expect(() => configuration({ search: { engines: { bing: e } } })).toThrow(
+    /unknown search engine bing/u,
+  );
+  expect(() => configuration({ search: { engines: { searxng: e } } })).toThrow(
+    /needs an endpoint/u,
+  );
+  expect(() => configuration({ search: { order: ["exa"], engines: { duckduckgo: e } } })).toThrow(
+    /not configured/u,
+  );
+  expect(() =>
+    configuration({ search: { order: ["duckduckgo", "duckduckgo"], engines: { duckduckgo: e } } }),
+  ).toThrow(/twice/u);
+  expect(() =>
+    configuration({
+      search: { engines: { duckduckgo: { ...e, endpoint: "https://u:p@x.test/" } } },
+    }),
+  ).toThrow(/without credentials/u);
+  expect(() => configuration({ fetch: { ...e, authorization: "x" } })).toThrow(/unknown field/u);
+  expect(
+    configuration({ search: { engines: { duckduckgo: e, tavily: e } } }).search?.order,
+  ).toEqual(["tavily", "duckduckgo"]);
+});

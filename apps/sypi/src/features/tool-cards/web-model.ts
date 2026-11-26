@@ -2,6 +2,8 @@ export interface SearchHit {
   readonly title: string;
   readonly url: string;
   readonly text: string;
+  /** The engine that found it, when the tool names one. */
+  readonly engine: string;
 }
 export interface SearchOutput {
   readonly hits: readonly SearchHit[];
@@ -13,6 +15,15 @@ export interface FetchOutput {
   readonly truncated: boolean;
   readonly contentType: string;
   readonly status: number | undefined;
+  /** Which bytes of a longer document this page holds; `undefined` for an unpaged result. */
+  readonly page:
+    | {
+        readonly from: number;
+        readonly to: number;
+        readonly total: number;
+        readonly next: number | undefined;
+      }
+    | undefined;
 }
 
 type Json = Record<string, unknown>;
@@ -45,7 +56,14 @@ export function parseSearch(output: string): SearchOutput | undefined {
       const url = string(hit?.["url"]);
       return hit === undefined || url === ""
         ? []
-        : [{ url, title: string(hit["title"]), text: string(hit["text"] ?? hit["content"]) }];
+        : [
+            {
+              url,
+              title: string(hit["title"]),
+              text: string(hit["text"] ?? hit["snippet"] ?? hit["content"]),
+              engine: string(hit["engine"]),
+            },
+          ];
     }),
     truncated: data["truncated"] === true,
   };
@@ -56,7 +74,20 @@ export function parseFetch(output: string, fallbackUrl: string): FetchOutput | u
   const data = parse(output);
   if (data === undefined || typeof data["text"] !== "string") return undefined;
   const status = data["statusCode"] ?? data["status"];
+  const { offset, totalBytes, nextOffset } = data;
+  const paged =
+    typeof offset === "number" &&
+    typeof totalBytes === "number" &&
+    (offset > 0 || typeof nextOffset === "number");
   return {
+    page: paged
+      ? {
+          from: offset,
+          to: typeof nextOffset === "number" ? nextOffset : totalBytes,
+          total: totalBytes,
+          next: typeof nextOffset === "number" ? nextOffset : undefined,
+        }
+      : undefined,
     url: string(data["sourceUrl"] ?? data["url"]) || fallbackUrl,
     text: data["text"],
     truncated: data["truncated"] === true,

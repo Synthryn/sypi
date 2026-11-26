@@ -26,13 +26,13 @@
     {
       "kind": "tool",
       "contributionId": "web.fetch",
-      "description": "Fetch bounded text from a consented URL. No browser or redirects.",
+      "description": "Fetch a web page from a consented URL as clean Markdown (main content only); plain text and JSON pass through. Long documents come in pages: pass the returned nextOffset as offset. No browser or redirects.",
       "handler": {
         "id": "web.fetch",
-        "inputContract": "web-fetch-input-v2",
+        "inputContract": "web-fetch-input-v3",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "web-fetch-input-v2",
+      "inputSchemaRevision": "web-fetch-input-v3",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -40,6 +40,17 @@
           "url": {
             "type": "string",
             "maxLength": 4096
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Byte offset into the converted document; use nextOffset from the previous page."
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 32768,
+            "description": "Page size in bytes (default 12000)."
           }
         },
         "required": ["url"],
@@ -54,17 +65,45 @@
           },
           "text": {
             "type": "string",
-            "maxLength": 4096
+            "maxLength": 32768
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "format": {
+            "type": "string",
+            "enum": ["markdown", "text", "pdf"]
           },
           "contentType": {
             "type": "string",
             "maxLength": 256
           },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nextOffset": {
+            "type": "integer",
+            "minimum": 0
+          },
           "truncated": {
             "type": "boolean"
           }
         },
-        "required": ["sourceUrl", "text", "contentType", "truncated"],
+        "required": [
+          "sourceUrl",
+          "text",
+          "contentType",
+          "truncated",
+          "format",
+          "offset",
+          "totalBytes"
+        ],
         "additionalProperties": false
       },
       "consent": {
@@ -75,13 +114,13 @@
     {
       "kind": "tool",
       "contributionId": "web.search",
-      "description": "Search a user-configured JSON search endpoint. No default provider.",
+      "description": "Search the web through the engines configured for this profile (SearXNG, Tavily, Exa, DuckDuckGo); the first that answers wins. Returns title, url, snippet and engine per result.",
       "handler": {
         "id": "web.search",
-        "inputContract": "json-v1",
+        "inputContract": "web-search-input-v2",
         "outputContract": "json-v1"
       },
-      "inputSchemaRevision": "json-v1",
+      "inputSchemaRevision": "web-search-input-v2",
       "outputSchemaRevision": "json-v1",
       "inputSchema": {
         "type": "object",
@@ -89,6 +128,16 @@
           "query": {
             "type": "string",
             "maxLength": 1024
+          },
+          "engine": {
+            "type": "string",
+            "enum": ["searxng", "tavily", "exa", "duckduckgo"],
+            "description": "Use only this configured engine instead of the fallback order."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
           }
         },
         "required": ["query"],
@@ -101,6 +150,10 @@
             "type": "string",
             "maxLength": 4096
           },
+          "engine": {
+            "type": "string",
+            "enum": ["searxng", "tavily", "exa", "duckduckgo"]
+          },
           "truncated": {
             "type": "boolean"
           },
@@ -110,25 +163,48 @@
             "items": {
               "type": "object",
               "properties": {
-                "url": {
-                  "type": "string",
-                  "maxLength": 2048
-                },
                 "title": {
                   "type": "string",
                   "maxLength": 512
                 },
-                "text": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                "snippet": {
                   "type": "string",
                   "maxLength": 512
+                },
+                "engine": {
+                  "type": "string",
+                  "enum": ["searxng", "tavily", "exa", "duckduckgo"]
                 }
               },
-              "required": ["url", "title", "text"],
+              "required": ["title", "url", "snippet", "engine"],
+              "additionalProperties": false
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "properties": {
+                "engine": {
+                  "type": "string",
+                  "enum": ["searxng", "tavily", "exa", "duckduckgo"]
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 160
+                }
+              },
+              "required": ["engine", "reason"],
               "additionalProperties": false
             }
           }
         },
-        "required": ["sourceUrl", "results", "truncated"],
+        "required": ["sourceUrl", "engine", "results", "truncated"],
         "additionalProperties": false
       },
       "consent": {

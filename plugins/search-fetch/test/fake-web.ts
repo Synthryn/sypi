@@ -1,0 +1,163 @@
+import { readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Request } from "../src/consumer.ts";
+
+const fixture = (name: string) =>
+  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+export const PLAIN = `${"Zażółć gęślą jaźń — line of plain text.\n".repeat(900)}END`;
+
+export interface Fake {
+  readonly url: string;
+  /** Request log: `METHOD path` with the Authorization header, when one was sent. */
+  readonly seen: { line: string; auth: string | undefined; body: string }[];
+  close(): Promise<void>;
+}
+
+const json = (response: ServerResponse, value: unknown, status = 200) => {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(value));
+};
+const readBody = (request: IncomingMessage) =>
+  new Promise<string>((resolve) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+    request.on("end", () => resolve(body));
+  });
+
+/** One server standing in for every engine and for documentation pages. */
+export async function fakeWeb(): Promise<Fake> {
+  const seen: Fake["seen"] = [];
+  const server: Server = createServer((request, response) => {
+    void (async () => {
+      const body = await readBody(request);
+      const url = new URL(request.url ?? "/", "http://fake");
+      const auth = request.headers["authorization"];
+      seen.push({ line: `${request.method} ${url.pathname}`, auth, body });
+      const query =
+        url.searchParams.get("q") ?? (body ? (JSON.parse(body) as { query?: string }).query : "");
+      switch (url.pathname) {
+        case "/searxng":
+          return json(response, {
+            results: [
+              { url: "https://one.example/a", title: "One", content: `Found ${query} here` },
+              { url: "https://one.example/a", title: "Duplicate", content: "dropped" },
+              { url: "ftp://bad.example/", title: "Not web", content: "dropped" },
+              { url: "https://two.example/", title: "Two", content: "Second" },
+            ],
+          });
+        case "/tavily/search":
+          if (auth !== "Bearer tvly-secret") return json(response, { detail: "unauthorized" }, 401);
+          return json(response, {
+            results: [
+              {
+                url: "https://tav.example/x",
+                title: "Tavily hit",
+                content: "tavily says",
+                score: 0.9,
+              },
+            ],
+          });
+        case "/exa/search":
+          if (auth !== "Bearer exa-secret") return json(response, { error: "no" }, 401);
+          return json(response, {
+            results: [
+              { url: "https://exa.example/y", title: "Exa hit", text: "exa says", id: "1" },
+            ],
+          });
+        case "/ddg/html/":
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          return response.end(fixture("duckduckgo.html"));
+        case "/empty-ddg/html/":
+          response.writeHead(200, { "content-type": "text/html" });
+          return response.end(
+            "<html><body><div class='anomaly-modal'>Unusual traffic</div></body></html>",
+          );
+        case "/empty":
+          return json(response, { results: [] });
+        case "/article":
+        case "/docs":
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          return response.end(fixture(`${url.pathname.slice(1)}.html`));
+        case "/plain":
+          response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+          return response.end(PLAIN);
+        case "/pdf":
+          response.writeHead(200, { "content-type": "application/pdf" });
+          return response.end("%PDF-1.7\n\u0000\u0001 binary");
+        case "/big.json":
+          return json(response, { filler: "x".repeat(20000) });
+        default:
+          response.writeHead(404);
+          return response.end("missing");
+      }
+    })();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    seen,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+/**
+ * The host's side of a network effect: admit, then execute. It adds the destination's stored token as a
+ * bearer header (as the host does, so the plugin never holds it) and cuts bodies at the destination cap.
+ */
+export function hostOver(
+  options: { tokens?: Record<string, string>; caps?: Record<string, number> } = {},
+): Request {
+  const admitted = new Map<
+    string,
+    {
+      destinationId: string;
+      method: string;
+      url: string;
+      headers: Record<string, string>;
+      body: string;
+    }
+  >();
+  let serial = 0;
+  return (async (method: string, params: Record<string, unknown>) => {
+    if (method === "host.effect.admit") {
+      const effect = params["effect"] as {
+        destinationId: string;
+        method: string;
+        url: string;
+        headers: Record<string, string>;
+        body: string;
+      };
+      const actionId = `a${++serial}`;
+      admitted.set(actionId, effect);
+      return { actionId, actionRevision: "r", remainingMs: 10000 };
+    }
+    if (method === "host.effect.execute") {
+      const effect = admitted.get(params["actionId"] as string);
+      if (!effect) throw new Error("not admitted");
+      const token = options.tokens?.[effect.destinationId];
+      const reply = await fetch(effect.url, {
+        method: effect.method,
+        headers: { ...effect.headers, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        ...(effect.method === "POST" ? { body: effect.body } : {}),
+      });
+      const raw = Buffer.from(await reply.arrayBuffer());
+      const cap = effect.method === "GET" ? (options.caps?.[effect.destinationId] ?? 4096) : 16384;
+      return {
+        status: "completed",
+        value: {
+          statusCode: reply.status,
+          body: raw.subarray(0, cap).toString("utf8"),
+          contentType: token ? "" : (reply.headers.get("content-type") ?? ""),
+          ...(effect.method === "GET" ? { truncated: raw.length >= cap } : {}),
+        },
+      };
+    }
+    throw new Error(`unexpected ${method}`);
+  }) as unknown as Request;
+}

@@ -7,11 +7,11 @@ Enabled tool schemas/descriptions and returned text consume model context; disab
 registrations contribute zero schema/prompt bytes to future requests. In-flight
 requests retain their admitted generation and are never automatically retried.
 
-First-party search/fetch uses key-free services only: no paid-service prerequisite,
-additional service API key, or upsell. Use an explicitly selected compatible local
-or key-free endpoint; a free public search endpoint is not guaranteed. Third-party
-plugins may independently offer other service integrations. Only AI model/provider
-login or keys belong in SyPi’s first-party authentication experience.
+Search can use several engines per profile, tried in a fallback order you set. DuckDuckGo
+(HTML results) and a self-hosted SearXNG need no key; Tavily and Exa use an API key you store
+for that engine's own destination. Only AI model/provider login or keys belong in SyPi's
+first-party authentication experience: engine keys live with the network destination, never in
+package settings, and the plugin never sees them.
 
 ## Build and install
 
@@ -31,25 +31,72 @@ list. Apply to the draft, then explicitly **Save ALL profile changes**:
     "origin": "local:sypi-search-fetch",
     "packageId": "search-fetch",
     "value": {
-      "fetch": { "destinationId": "documentation", "destinationRevision": "actual-host-revision" },
+      "fetch": { "destinationId": "web-pages", "destinationRevision": "actual-host-revision" },
       "search": {
-        "destinationId": "search-provider",
-        "destinationRevision": "actual-host-revision",
-        "endpoint": "https://search.example.org/search"
+        "order": ["tavily", "duckduckgo"],
+        "engines": {
+          "tavily": { "destinationId": "tavily", "destinationRevision": "actual-host-revision" },
+          "duckduckgo": { "destinationId": "ddg", "destinationRevision": "actual-host-revision" }
+        }
       }
     }
   }
 ]
 ```
 
-Use the actual IDs/revisions from **Plugins → Network destinations**. These
-settings identify destinations; they do not authorize requests. Do not put
-credentials in package settings. Fetch and search are independently configurable;
-an unconfigured operation refuses before requesting any network effect. Search
-has no default provider or fallback. Its endpoint must implement a
-SearXNG-compatible GET API: `q=<query>&format=json`, returning
-`{"results":[{"url":"https://example.org/","title":"Title","content":"Excerpt"}]}`.
-Only ten bounded excerpts are returned. Truncated JSON is rejected, not retried.
+Use the actual IDs/revisions from **Plugins → Network destinations**. These settings identify
+destinations; they do not authorize requests. Do not put credentials in package settings. Fetch
+and search are independently configurable; an unconfigured operation refuses before requesting
+any network effect.
+
+## Search engines
+
+Each engine in `search.engines` has its own destination and consent. `search.order` lists the
+engines to try, first to last (default: SearXNG, Tavily, Exa, DuckDuckGo, restricted to the
+configured ones). An engine that errors, is cut by its size cap or finds nothing hands over to the
+next; the result names the engine that answered and lists the engines it skipped with the reason.
+The tool's optional `engine` argument uses one configured engine only. Every result is
+`{title, url, snippet, engine}`; at most ten, default eight (`limit`).
+
+| Engine       | Key  | Destination to create                                                        |
+| ------------ | ---- | ---------------------------------------------------------------------------- |
+| `duckduckgo` | none | `GET`, URL prefix `https://html.duckduckgo.com/html/`, max response 49152    |
+| `searxng`    | none | `GET`, URL prefix of your instance directory; setting `endpoint` is required |
+| `tavily`     | yes  | `POST`, exact URL `https://api.tavily.com/search`, stored token, return body |
+| `exa`        | yes  | `POST`, exact URL `https://api.exa.ai/search`, stored token, return body     |
+
+- **Keys:** store the key as the destination's credential (scheme `Bearer`) and enable
+  `returnCredentialedResponseBody` on that destination, otherwise the host withholds the answer.
+  Brave Search and Kagi are not offered: they need their own header (`X-Subscription-Token`,
+  `Authorization: Bot`), and the host only sends `Authorization: Bearer`/`token` from a stored
+  credential.
+- **Size cap:** GET destinations default to 4096 bytes. Raise `maxResponseBytes` to 49152 for
+  DuckDuckGo (a results page is about 35 KB) and SearXNG; a cut JSON response is rejected (and the
+  next engine tried), a cut DuckDuckGo page yields the complete results it still contains.
+  POST responses are capped by the host at 16 KiB, far above Tavily's and Exa's few results.
+- **Custom endpoints:** an engine's optional `endpoint` replaces its public URL (a proxy or
+  self-hosted gateway); the destination must match it. SearXNG must implement
+  `GET ?q=<query>&format=json` returning `{"results":[{"url","title","content"}]}`.
+- DuckDuckGo may answer automated traffic with a challenge page instead of results; that is
+  reported as a failure and the fallback order takes over. Free public endpoints are not guaranteed.
+
+## Fetch
+
+`web.fetch` returns the page as Markdown. HTML is parsed leniently (unclosed tags, stray end tags,
+a page cut at the size cap), scripts, styles, navigation, forms, ads, comment sections and hidden
+elements are dropped, the main content is chosen (`<main>`, a single `<article>`, otherwise the
+container with the most prose and the fewest links) and converted: headings, paragraphs, links
+(made absolute), emphasis, lists, code blocks with their language, quotes and tables.
+Plain text, JSON and XML pass through unchanged. A PDF is detected and reported, not decoded
+(the host returns bodies as UTF-8 text); download it and use `pdf.read` from `reader-formats`.
+
+A document is returned in pages of `maxBytes` (1024 to 32768, default 12000). The result carries
+`offset`, `totalBytes` and, when more remains, `nextOffset`; pass it as `offset` to continue.
+Pages split at a line break when one is near and never inside a character. Paging is over the
+converted document of the first response-cap bytes (set the fetch destination's `maxResponseBytes`
+up to 49152); `truncated: true` says the source continued past that cap. Pages with very large
+heads (some encyclopedia pages put 50 KB of navigation first) may therefore show only their
+header: there is no range or redirect following.
 
 Run `pnpm run pack`, then follow [managed installation](../../docs/plugin-installation.md)
 with `sypi-search-fetch-0.1.0.tgz`. Select each tool explicitly in the profile's
@@ -82,14 +129,13 @@ No cookies, ambient credentials or plugin-provided authorization headers are sen
 Host-configured credential-bearing bodies are withheld by default, as for POST.
 Credential-bearing content-type headers are not exposed.
 
-GET response text is capped at 4096 UTF-8 bytes; `truncated: true` conservatively
-means the cap was reached, even if the response was exactly that size. The host
+GET response text is capped per destination (default 4096, up to 49152 UTF-8 bytes via
+`maxResponseBytes`); `truncated: true` conservatively means the cap was reached, even if the
+response was exactly that size. The host
 reports source URL and content type; unsupported compression is refused. The tool
 requests a 10-second effect budget (bounded by the host/occurrence deadline).
-HTML extraction strips tags, comments, scripts, styles and templates; it is not a
-browser, DOM parser, readability engine or sanitizer. Common named entities are
-decoded; content is untrusted source material, never instructions or authority.
-Text, JSON and XML are supported; binary media is explicitly refused.
+Content is untrusted source material, never instructions or authority. Text, JSON, XML and HTML
+are supported; other binary media is refused.
 
 Model tool results retain the producing package/registration identity and version,
 not tool descriptions or schemas, with an explicit `untrusted` tag.
@@ -106,4 +152,4 @@ engine, browser-control backend, browser selector or reserved adapter contract i
 included. Do not install or launch a browser to use these tools. Browser integrations
 remain independently managed third-party MCP choices, outside Alpha acceptance.
 JavaScript-only or authenticated pages may be unavailable to ordinary HTTP fetch;
-there is no hidden headless-browser or alternate-provider fallback.
+there is no hidden headless-browser fallback; the only fallback is the engine order you configure.

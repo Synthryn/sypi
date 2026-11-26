@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Parsing HTML safely &ndash; Example Blog</title>
+    <meta property="og:title" content="Parsing HTML safely" />
+    <style>
+      .x {
+        color: red;
+      }
+    </style>
+    <script>
+      window.track("hidden script");
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a href="/">Example Blog</a>
+      <nav>
+        <ul>
+          <li><a href="/archive">Archive</a></li>
+          <li><a href="/about">About</a></li>
+        </ul>
+      </nav>
+    </header>
+    <div class="cookie-banner">We use cookies. Accept all.</div>
+    <div class="layout">
+      <aside class="sidebar">
+        <h3>Popular</h3>
+        <ul>
+          <li><a href="/p/1">Ten tips</a></li>
+        </ul>
+      </aside>
+      <article class="post">
+        <h1>Parsing HTML safely</h1>
+        <p class="byline">By <strong>Ada</strong> &middot; 2026-01-02</p>
+        <p>
+          Real-world HTML is <em>rarely</em> well formed, so a parser must tolerate unclosed tags,
+          stray end tags and <code>&lt;br&gt;</code> without a slash. See the
+          <a href="/docs/spec#intro">specification</a> and
+          <a href="https://example.org/ref?a=1&amp;b=2">this reference</a> for details.
+        </p>
+        <h2>Steps</h2>
+        <ol start="3">
+          <li>Tokenize the input</li>
+          <li>
+            Build a tree
+            <ul>
+              <li>Close implied tags</li>
+              <li>Ignore stray end tags</li>
+            </ul>
+          </li>
+        </ol>
+        <pre><code class="language-ts">const tree = parse(html);
+console.log(tree.size &lt; 3);</code></pre>
+        <blockquote><p>Be liberal in what you accept.</p></blockquote>
+        <table>
+          <tr>
+            <th>Engine</th>
+            <th>Key</th>
+          </tr>
+          <tr>
+            <td>Tavily</td>
+            <td>yes | token</td>
+          </tr>
+          <tr>
+            <td>DuckDuckGo</td>
+            <td>no</td>
+          </tr>
+        </table>
+        <p>
+          Second<br />line &amp; a hidden <span style="display: none">secret</span>note.<img
+            src="/x.png"
+            alt="Diagram of a tree"
+          />
+        </p>
+      </article>
+      <div class="comments">
+        <p>Great post! I totally agree with everything the author said here, truly.</p>
+      </div>
+    </div>
+    <footer><p>Copyright Example Blog. All rights reserved. Privacy Terms Contact</p></footer>
+  </body>
+</html>

@@ -146,3 +146,60 @@ describe("web fetch card", () => {
     expect(frame.split("https://docs.example/guide")).toHaveLength(2); // the header's summary only
   });
 });
+
+describe("web results from the search-fetch plugin", () => {
+  const found = {
+    sourceUrl: "https://html.duckduckgo.com/html/?q=rust",
+    engine: "duckduckgo",
+    results: [
+      {
+        title: "Rust Programming Language",
+        url: "https://rust-lang.org/",
+        snippet: "A language empowering everyone",
+        engine: "duckduckgo",
+      },
+    ],
+    truncated: false,
+  };
+
+  it("lists title, address, excerpt and the engine, and hides the engine on request", async () => {
+    const call = { ...search(), output: JSON.stringify(found) };
+    const shown = await mount([call], open);
+    const frame = shown.view.frame();
+    expect(frame).toContain("1. Rust Programming Language");
+    expect(frame).toContain("https://rust-lang.org/");
+    expect(frame).toContain("A language empowering everyone");
+    expect(frame).toContain("duckduckgo");
+    await unmountCards();
+    const quiet = await mount([call], {
+      tools: { collapsedWeb: false },
+      search: { showEngine: false },
+    });
+    expect(quiet.view.frame()).toContain("Rust Programming Language");
+    expect(quiet.view.frame()).not.toContain("duckduckgo");
+  });
+
+  it("says which bytes of a long page it shows and where the next page starts", async () => {
+    const paged = page(2, {
+      format: "markdown",
+      offset: 12000,
+      nextOffset: 24000,
+      totalBytes: 31000,
+    });
+    const m = await mount([paged], open);
+    expect(m.view.frame()).toContain("bytes 12000-24000 of 31000, more at offset 24000");
+    await unmountCards();
+    const last = await mount([page(2, { offset: 24000, totalBytes: 31000 })], {
+      tools: { collapsedWeb: false },
+      search: { fetchPageLabel: "{from}..{to}/{total}" },
+    });
+    const frame = last.view.frame();
+    expect(frame).toContain("24000..31000/31000");
+    expect(frame).not.toContain("more at offset");
+  });
+
+  it("draws a single page without a range", async () => {
+    const m = await mount([page(2, { offset: 0, totalBytes: 40 })], open);
+    expect(m.view.frame()).not.toContain("bytes 0");
+  });
+});

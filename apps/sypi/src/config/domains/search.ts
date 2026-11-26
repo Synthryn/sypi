@@ -21,6 +21,12 @@ export const searchNumbered = boolSetting({
   description: "Number the web search results.",
   ui: ui("Web search card", "Number results"),
 });
+export const searchShowEngine = boolSetting({
+  id: "search.showEngine",
+  default: true,
+  description: "Name the search engine that found each result.",
+  ui: ui("Web search card", "Show engine"),
+});
 export const searchSnippetLines = intSetting({
   id: "search.snippetLines",
   default: 2,
@@ -93,6 +99,18 @@ export const fetchMetaLabel = text(
   "{type}, {size}",
   "Details line of a fetched page; {type} is its content type and {size} its size.",
 );
+export const fetchPageLabel = text(
+  "fetchPageLabel",
+  "Page range text",
+  "bytes {from}-{to} of {total}",
+  "Shown when a fetched document is longer than one page; {from} and {to} are byte offsets and {total} the document's size.",
+);
+export const fetchNextLabel = text(
+  "fetchNextLabel",
+  "Next page text",
+  "more at offset {next}",
+  "Shown after the page range when more of the document can be fetched; {next} is the offset to ask for.",
+);
 export const fetchStatusLabel = text(
   "fetchStatusLabel",
   "Status text",
@@ -121,6 +139,7 @@ export const fetchLessLabel = text(
 export const SEARCH_SETTINGS = [
   searchShowUrl,
   searchNumbered,
+  searchShowEngine,
   searchSnippetLines,
   searchMaxResults,
   searchResultsLabel,
@@ -132,6 +151,8 @@ export const SEARCH_SETTINGS = [
   fetchMarkdown,
   fetchPreviewRows,
   fetchMetaLabel,
+  fetchPageLabel,
+  fetchNextLabel,
   fetchStatusLabel,
   fetchTruncatedLabel,
   fetchMoreLabel,
@@ -141,6 +162,7 @@ export const SEARCH_SETTINGS = [
 export interface SearchConfig {
   readonly showUrl: boolean;
   readonly numbered: boolean;
+  readonly showEngine: boolean;
   readonly snippetLines: number;
   readonly maxResults: number;
   readonly resultsLabel: string;
@@ -152,6 +174,8 @@ export interface SearchConfig {
   readonly fetchMarkdown: boolean;
   readonly fetchPreviewRows: number;
   readonly fetchMetaLabel: string;
+  readonly fetchPageLabel: string;
+  readonly fetchNextLabel: string;
   readonly fetchStatusLabel: string;
   readonly fetchTruncatedLabel: string;
   readonly fetchMoreLabel: string;
@@ -162,6 +186,7 @@ export function searchConfig(get: <T>(definition: SettingDefinition<T>) => T): S
   return {
     showUrl: get(searchShowUrl),
     numbered: get(searchNumbered),
+    showEngine: get(searchShowEngine),
     snippetLines: get(searchSnippetLines),
     maxResults: get(searchMaxResults),
     resultsLabel: get(searchResultsLabel),
@@ -173,6 +198,8 @@ export function searchConfig(get: <T>(definition: SettingDefinition<T>) => T): S
     fetchMarkdown: get(fetchMarkdown),
     fetchPreviewRows: get(fetchPreviewRows),
     fetchMetaLabel: get(fetchMetaLabel),
+    fetchPageLabel: get(fetchPageLabel),
+    fetchNextLabel: get(fetchNextLabel),
     fetchStatusLabel: get(fetchStatusLabel),
     fetchTruncatedLabel: get(fetchTruncatedLabel),
     fetchMoreLabel: get(fetchMoreLabel),

@@ -1,5 +1,6 @@
 import { samplePng } from "./png.ts";
 import type { FixtureEntry, FixtureScript, FixtureTurn } from "./runtime.ts";
+import { web } from "./web.ts";
 
 const WORDS = (
   "the quick agent reads a file then plans an edit while the terminal stays calm and every " +
@@ -309,6 +310,7 @@ export const FIXTURE_SCRIPTS = {
   stream,
   ask: asking,
   jobs,
+  web,
 } as const satisfies Record<string, FixtureScript>;
 
 export type FixtureScriptName = keyof typeof FIXTURE_SCRIPTS;

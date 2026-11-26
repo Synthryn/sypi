@@ -42,6 +42,9 @@ function Hit({ hit, index }: { readonly hit: SearchHit; readonly index: number }
         <span className={`flex-1 min-w-0 truncate ${theme.typography.strong} text-ink`}>
           {hit.title === "" ? hit.url : hit.title}
         </span>
+        {s.showEngine && hit.engine !== "" && (
+          <span className={`${theme.typography.chrome} text-subtle`}>{hit.engine}</span>
+        )}
       </div>
       <CopyUrl url={hit.url} shown={s.showUrl} />
       {s.snippetLines > 0 && snippet !== "" && <p className="text-subtle break-words">{snippet}</p>}
@@ -90,6 +93,20 @@ function FetchBody({ client, sessionId, cardId, call, output }: WebBodyProps): R
   const lines = parsed.text.split("\n");
   const hidden = Math.max(0, lines.length - s.fetchPreviewRows);
   const preview = (all ? lines : lines.slice(0, s.fetchPreviewRows)).join("\n");
+  const range =
+    parsed.page === undefined
+      ? ""
+      : [
+          s.fetchPageLabel
+            .replace("{from}", String(parsed.page.from))
+            .replace("{to}", String(parsed.page.to))
+            .replace("{total}", String(parsed.page.total)),
+          parsed.page.next === undefined
+            ? ""
+            : s.fetchNextLabel.replace("{next}", String(parsed.page.next)),
+        ]
+          .filter((part) => part !== "")
+          .join(", ");
   const meta = s.fetchMetaLabel
     .replace("{type}", parsed.contentType)
     .replace("{size}", formatSize(new TextEncoder().encode(parsed.text).length));
@@ -102,6 +119,7 @@ function FetchBody({ client, sessionId, cardId, call, output }: WebBodyProps): R
             ? ""
             : s.fetchStatusLabel.replace("{status}", String(parsed.status)),
           meta,
+          range,
         ]
           .filter((part) => part !== "")
           .join(" | ")}
