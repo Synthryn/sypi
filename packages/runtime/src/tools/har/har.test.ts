@@ -190,7 +190,7 @@ describe("har tool", () => {
 
   it("is offered to the model beside the todo tool", () => {
     const names = withSessionTools("messages", []).map((tool) => (tool as { name: string }).name);
-    expect(names).toEqual(["todo", "har", "ask"]);
+    expect(names).toEqual(["todo", "har", "ask", "wait"]);
   });
 });
 

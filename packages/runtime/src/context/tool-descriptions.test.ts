@@ -21,7 +21,11 @@ import {
   createRuntimeClientPeer,
   type ClientTurnDisplayResult,
 } from "../sessions/client-turn-peer.ts";
-import { withSessionTools, type CommandToolExecutor } from "../agent/file-turn-core.ts";
+import {
+  COMMAND_BACKGROUND_PROPERTY,
+  withSessionTools,
+  type CommandToolExecutor,
+} from "../agent/file-turn-core.ts";
 import { runAdmittedResponsesFileLoop } from "../agent/file-turn.ts";
 
 const execution = {
@@ -113,6 +117,7 @@ const commandSchema = {
     argv: { type: "array", items: { type: "string" }, maxItems: 256 },
     cwd: { type: "string", minLength: 1 },
     why: { type: "string", maxLength: 4_096 },
+    background: COMMAND_BACKGROUND_PROPERTY,
   },
   required: ["executable", "argv", "cwd", "why"],
   additionalProperties: false,
@@ -287,10 +292,40 @@ function expectedToolDefinitions(
     const declarations = entry["functionDeclarations"];
     if (Array.isArray(declarations))
       return [
-        { ...entry, functionDeclarations: declarations.filter((d) => toolName(d) !== "ask") },
+        {
+          ...entry,
+          functionDeclarations: declarations.filter(
+            (d) => toolName(d) !== "ask" && (toolName(d) !== "wait" || enabled.command === true),
+          ),
+        },
       ];
-    return toolName(entry) === "ask" ? [] : [entry];
+    if (toolName(entry) === "ask") return [];
+    // Strict dialects list every property as required, background (null) included.
+    if (
+      toolName(entry) === "command" &&
+      (provider === "responses" || provider === "chat-completions")
+    )
+      return [strictBackground(entry)];
+    // `wait` follows background commands, so it is offered only with the command tool.
+    return toolName(entry) === "wait" && enabled.command !== true ? [] : [entry];
   });
+}
+
+function withBackgroundRequired(parameters: { readonly required?: readonly string[] }): unknown {
+  const required = (parameters.required ?? []).flatMap((name) =>
+    name === "intent" ? ["background", name] : [name],
+  );
+  return { ...parameters, required };
+}
+
+function strictBackground(entry: Record<string, unknown>): Record<string, unknown> {
+  const fn = entry["function"] as Record<string, unknown> | undefined;
+  if (fn === undefined)
+    return { ...entry, parameters: withBackgroundRequired(entry["parameters"] as object) };
+  return {
+    ...entry,
+    function: { ...fn, parameters: withBackgroundRequired(fn["parameters"] as object) },
+  };
 }
 
 function baseToolDefinitions(

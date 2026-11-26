@@ -2079,6 +2079,8 @@ function assertRequests(format: Format, requests: readonly CapturedRequest[]): v
       { name: "har", description: expect.stringContaining("HAR capture") },
       // An interactive client's root run may ask the person a question.
       { name: "ask", description: expect.stringContaining("Ask the user a question") },
+      // Offered beside the command tool, for background jobs.
+      { name: "wait", description: expect.stringContaining("Wait for background commands") },
     ]),
   );
 }
