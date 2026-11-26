@@ -1,8 +1,9 @@
-import type { ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import { CommandPalette, Dialog, Modal, ModalOverlay } from "sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { destinationName, levelSources, pickerSources } from "./model.ts";
+import { LIST_CLASSES } from "../palette/classes.ts";
 import { fill } from "../session-commands/model.ts";
 
 import type { Picker } from "./picker.ts";
@@ -22,7 +23,13 @@ export function PickerView({
   const { config, theme } = useEnvironment();
   const text = config.models;
   const state = useStore(picker.state, (s) => s);
-  const { listing, pending } = state;
+  const { listing, pending, signedOut, recent } = state;
+  // A stable list: the palette asks function sources again whenever the list changes.
+  const sources = useMemo(
+    () =>
+      listing === undefined ? [] : pickerSources({ listing, signedOut, recent, config: text }),
+    [listing, signedOut, recent, text],
+  );
   if (state.stage === "notice") {
     return (
       <ModalOverlay isOpen onOpenChange={(next) => !next && picker.close()}>
@@ -80,6 +87,7 @@ export function PickerView({
         title={text.reasoningTitle}
         placeholder={text.reasoningPlaceholder}
         emptyLabel={text.emptyLabel}
+        classes={LIST_CLASSES}
         sources={levelSources(pending, text)}
         onAction={(item) => void picker.chooseLevel(item.id)}
       />
@@ -97,13 +105,13 @@ export function PickerView({
       emptyLabel={text.emptyLabel}
       loadingLabel={text.loadingLabel}
       maxResults={text.maxResults}
-      classes={{ modal: modalClass(text.pickerWidth) }}
-      sources={pickerSources({
-        listing,
-        signedOut: state.signedOut,
-        recent: state.recent,
-        config: text,
-      })}
+      classes={{
+        ...LIST_CLASSES,
+        modal: modalClass(text.pickerWidth),
+        label: "flex flex-row flex-1",
+        description: `shrink-0 w-[${text.detailsWidth}ch] overflow-hidden whitespace-nowrap text-ellipsis text-muted-foreground`,
+      }}
+      sources={sources}
       onAction={(item, source) => {
         if (source.id === "signin") {
           picker.close();

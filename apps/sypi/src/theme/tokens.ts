@@ -9,6 +9,7 @@ export const COLOR_ROLES = [
   "border",
   "accent",
   "onAccent",
+  "selected",
   "focus",
   "mist",
   "success",

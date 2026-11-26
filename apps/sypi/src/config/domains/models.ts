@@ -289,6 +289,14 @@ export const modelsPickerWidth = intSetting({
     "Width of the model picker in cells; wide enough for a model's name and badges on one line.",
   ui: { tab: "Appearance", group: "Models", label: "Picker width" },
 });
+export const modelsDetailsWidth = intSetting({
+  id: "models.detailsWidth",
+  default: 56,
+  min: 12,
+  max: 120,
+  description: "Width of the details column of the model picker in cells; longer details are cut.",
+  ui: { tab: "Appearance", group: "Models", label: "Details width" },
+});
 export const modelsSignInModels = textSetting({
   id: "models.signInModels",
   default: "anthropic=claude-sonnet-4-6",
@@ -327,6 +335,7 @@ export const MODELS_SETTINGS = [
   modelsRecentCount,
   modelsMaxResults,
   modelsPickerWidth,
+  modelsDetailsWidth,
   modelsSignInModels,
   modelsDefaultAccount,
   modelsKeyMask,
@@ -346,6 +355,7 @@ export type ModelsConfig = TextValues<typeof MODELS_TEXT> & {
   readonly recentCount: number;
   readonly maxResults: number;
   readonly pickerWidth: number;
+  readonly detailsWidth: number;
   /** Starting model per provider id. */
   readonly signInModels: Readonly<Record<string, string>>;
   readonly defaultAccount: string;
@@ -373,6 +383,7 @@ export function modelsConfig(get: <T>(definition: SettingDefinition<T>) => T): M
     recentCount: get(modelsRecentCount),
     maxResults: get(modelsMaxResults),
     pickerWidth: get(modelsPickerWidth),
+    detailsWidth: get(modelsDetailsWidth),
     signInModels: Object.fromEntries(
       list(get(modelsSignInModels)).map((pair) => {
         const at = pair.indexOf("=");

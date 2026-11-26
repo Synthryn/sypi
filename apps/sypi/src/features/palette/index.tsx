@@ -11,6 +11,7 @@ import type { Feature } from "../feature.ts";
 import { SESSION_RESUME } from "../library/index.tsx";
 import { fill } from "../todos/model.ts";
 import { REVEAL_ACTION } from "../transcript/index.ts";
+import { LIST_CLASSES } from "./classes.ts";
 import {
   SCOPE_IDS,
   capturedMessages,
@@ -186,6 +187,7 @@ function Palette({
       emptyLabel={config.palette.emptyLabel}
       hints={fill(config.palette.hints, { scopes })}
       sources={paletteSources(config, actions, client, deps)}
+      classes={LIST_CLASSES}
       onAction={(item, source) => choose(item, source, actions, client)}
     />
   );

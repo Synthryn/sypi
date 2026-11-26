@@ -2,6 +2,7 @@ import type { CommandPaletteItem, CommandPaletteSource } from "sytui";
 import type { ModelsConfig } from "../../config/domains/models.ts";
 import type { ModelEntry, ModelListing, ProviderEntry } from "../../runtime/models.ts";
 import { fill } from "../session-commands/model.ts";
+import { searchItems } from "./search.ts";
 
 /** A context window as people write it: 512, 32k, 1.5M. */
 export function tokensText(tokens: number): string {
@@ -114,7 +115,11 @@ export function pickerSources(input: {
       })),
     },
   ];
-  return sources.filter((source) => Array.isArray(source.items) && source.items.length > 0);
+  return sources.flatMap((source) => {
+    const { items } = source;
+    if (!Array.isArray(items) || items.length === 0) return [];
+    return [{ ...source, items: (query: string) => searchItems(items, query) }];
+  });
 }
 
 /** What choosing a reasoning entry means for the model's controls. */

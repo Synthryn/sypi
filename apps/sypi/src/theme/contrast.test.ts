@@ -40,6 +40,17 @@ describe("theme token derivation", () => {
   );
 
   it.each(catalog.themes.map((theme) => [theme.id, theme] as const))(
+    "%s: the selected row of a list keeps body and secondary text at AA and stands out from its ground",
+    (_id, theme) => {
+      const c = theme.colors;
+      for (const text of [c.ink, c.subtle]) {
+        expect(contrast(flatten(text, c.selected), c.selected)).toBeGreaterThanOrEqual(AA);
+      }
+      expect(contrast(c.selected, c.raised)).toBeGreaterThan(1.05);
+    },
+  );
+
+  it.each(catalog.themes.map((theme) => [theme.id, theme] as const))(
     "%s: every approval dock button's text reaches WCAG AA on its own fill",
     (_id, theme) => {
       for (const [, tone] of CHOICES) {

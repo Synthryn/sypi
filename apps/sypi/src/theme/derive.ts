@@ -29,6 +29,15 @@ const SEMANTIC_HUES = {
 
 const INK = { dark: "#ededed", light: "#1d1b18" } as const;
 
+/** The tint of a selected row: as much of the accent as still leaves every text colour readable on it. */
+function selectedTint(accent: string, ground: string, texts: readonly string[]): string {
+  for (let alpha = 0.3; alpha > 0.01; alpha -= 0.02) {
+    const tint = mix(accent, ground, alpha);
+    if (texts.every((text) => contrast(text, tint) >= MINIMUM_TEXT_CONTRAST)) return tint;
+  }
+  return ground;
+}
+
 /** The specs from `id` back to its root, root first; throws on a missing parent or a cycle. */
 function chain(id: string, specs: ReadonlyMap<string, ThemeSpec>): ThemeSpec[] {
   const out: ThemeSpec[] = [];
@@ -81,6 +90,7 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     mist: authored.mist ?? withAlpha(ink, 0.05),
     focus: authored.focus ?? accent,
     onAccent: authored.onAccent ?? readableOn(accent, "#ffffff", "#111111"),
+    selected: authored.selected ?? selectedTint(accent, surface, [ink, subtle]),
   };
   for (const [role, hue] of Object.entries(SEMANTIC_HUES)) {
     const color =
@@ -137,6 +147,9 @@ export function auditContrast(theme: Theme): string[] {
     }
   }
   pairs.push(["onAccent on accent", flat("onAccent"), flat("accent")]);
+  for (const text of ["ink", "subtle"] as const) {
+    pairs.push([`${text} on selected`, flat(text), flat("selected")]);
+  }
   for (const soft of ["successSoft", "warningSoft", "dangerSoft", "infoSoft"] as const) {
     pairs.push([`ink on ${soft}`, flat("ink"), flat(soft)]);
   }

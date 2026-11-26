@@ -318,15 +318,17 @@ export function Composer({ context, memory, sources, intake, hars }: ComposerPro
           {matches.slice(first, first + config.completionRows).map((item, offset) => (
             <div
               key={item.key}
-              className={`flex flex-row ${gap} px-2 ${
-                first + offset === selected ? "bg-accent text-on-accent" : "text-ink"
+              className={`flex flex-row items-center gap-2 px-2 rounded-md text-ink ${
+                first + offset === selected ? "bg-selected" : ""
               }`}
             >
-              <span>{item.label}</span>
+              <span className="font-bold">{item.label}</span>
               {item.aliases.length > 0 ? (
-                <span className="opacity-70">{item.aliases.join(" ")}</span>
+                <span className="text-subtle">{item.aliases.join(" ")}</span>
               ) : null}
-              <span className="opacity-70">{item.detail}</span>
+              <span className="flex-1 text-subtle overflow-hidden whitespace-nowrap text-ellipsis">
+                {item.detail}
+              </span>
             </div>
           ))}
         </div>

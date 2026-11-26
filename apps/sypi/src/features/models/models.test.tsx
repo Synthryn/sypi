@@ -37,6 +37,23 @@ describe("model picker", () => {
     expect(m.frame()).not.toContain("Groq Large");
   });
 
+  it.each(["groq-large", "GroqLarge", "large groq", "l.a.r.g.e"])(
+    "finds Groq Large however the search is punctuated or ordered: %s",
+    async (query) => {
+      const m = await open(seededSource());
+      await m.keys(query);
+      expect(m.frame()).toContain("Groq Large");
+      expect(m.frame()).not.toContain("Groq Small");
+    },
+  );
+
+  it("keeps the details in one column and cuts them at the configured width", async () => {
+    const wide = await open(seededSource());
+    expect(wide.frame()).toContain("reasoning: low/high");
+    const narrow = await open(seededSource(), { models: { detailsWidth: 12 } });
+    expect(narrow.frame()).not.toContain("reasoning: low/high");
+  });
+
   it("names the model in the status line once the runtime attaches after the first screen", async () => {
     const m = await mountModels(seededSource());
     m.app.set((state) => ({ ...state, runtime: undefined }));
