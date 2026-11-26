@@ -1,0 +1,192 @@
+import { useState, type ReactElement, type ReactNode } from "react";
+import { useEnvironment } from "../../theme/context.tsx";
+import { Chip, Grid } from "../plugin-views/grid.tsx";
+import {
+  readingOf,
+  tableOfObjects,
+  treeRow,
+  type Entry,
+  type Reading,
+} from "./structured-model.ts";
+import { formatSize } from "./web-model.ts";
+
+/** The first `resultRows` items, with a button that shows the rest and one that shortens again. */
+function Limited<T>({
+  items,
+  render,
+}: {
+  readonly items: readonly T[];
+  readonly render: (shown: readonly T[]) => ReactNode;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const labels = config.pluginViews;
+  const [all, setAll] = useState(false);
+  const hidden = Math.max(0, items.length - labels.resultRows);
+  return (
+    <div className="flex flex-col">
+      {render(all || hidden === 0 ? items : items.slice(0, labels.resultRows))}
+      {hidden > 0 && (
+        <button
+          className={`${theme.typography.chrome} text-accent self-start`}
+          onClick={() => setAll(!all)}
+        >
+          {all ? labels.lessLabel : labels.moreLabel.replace("{n}", String(hidden))}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function EntryRow({ entry }: { readonly entry: Entry }): ReactElement {
+  const { config } = useEnvironment();
+  const { depth, name } = treeRow(entry);
+  return (
+    <div className="flex flex-row gap-2" style={{ paddingLeft: `${depth * 2}rem` }}>
+      <span className={entry.dir ? "text-accent" : "text-subtle"}>
+        {entry.dir ? config.tools.closedGlyph : " "}
+      </span>
+      <span className={`flex-1 min-w-0 break-words ${entry.dir ? "text-accent" : "text-ink"}`}>
+        {name}
+      </span>
+      {entry.size !== undefined && !entry.dir && (
+        <span className="text-subtle">{formatSize(entry.size)}</span>
+      )}
+    </div>
+  );
+}
+
+function ReadingCard({ reading }: { readonly reading: Reading }): ReactElement {
+  const { config, theme } = useEnvironment();
+  const labels = config.pluginViews;
+  const { gap } = theme.spacing[config.density];
+  const lines = reading.text === "" ? [] : reading.text.split("\n");
+  return (
+    <div className={`flex flex-col ${gap}`}>
+      <div className={`flex flex-row flex-wrap items-center ${gap}`}>
+        <Chip tone="info">{reading.type}</Chip>
+        {reading.path !== "" && (
+          <span className={`${theme.typography.strong} text-ink break-words`}>{reading.path}</span>
+        )}
+        <div className="flex-1" />
+        {reading.size !== undefined && <Chip tone="neutral">{formatSize(reading.size)}</Chip>}
+        {reading.count !== undefined && <Chip tone="neutral">{String(reading.count)}</Chip>}
+        {reading.truncated && <Chip tone="warning">{labels.truncatedLabel}</Chip>}
+      </div>
+      {reading.summary !== "" && <span className="text-ink break-words">{reading.summary}</span>}
+      {reading.meta.length > 0 && <Grid rows={reading.meta.map(([key, value]) => [key, value])} />}
+      {reading.rows.length > 0 && (
+        <Limited
+          items={reading.rows}
+          render={(rows) => <Grid header={reading.columns} rows={rows} />}
+        />
+      )}
+      {reading.entries.length > 0 && (
+        <Limited
+          items={reading.entries}
+          render={(entries) => (
+            <div className="flex flex-col">
+              {entries.map((entry, at) => (
+                <EntryRow key={at} entry={entry} />
+              ))}
+            </div>
+          )}
+        />
+      )}
+      {lines.length > 0 && (
+        <div className={`flex flex-col bg-surface px-2 ${theme.radius.control}`}>
+          <Limited
+            items={lines}
+            render={(shown) => <span className="text-ink break-words">{shown.join("\n")}</span>}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+const isContainer = (value: unknown): value is object =>
+  typeof value === "object" && value !== null;
+const scalar = (value: unknown): string =>
+  typeof value === "string" ? value : JSON.stringify(value);
+
+/** A key and its value; objects and lists fold open and shut, a list of like objects is a table. */
+function Node({
+  name,
+  value,
+  open,
+}: {
+  readonly name: string;
+  readonly value: unknown;
+  readonly open: boolean;
+}): ReactElement {
+  const { config, theme } = useEnvironment();
+  const [unfolded, setUnfolded] = useState(open);
+  if (!isContainer(value)) {
+    return (
+      <div className="flex flex-row gap-2">
+        <span className="text-subtle shrink-0">{name}</span>
+        <span className="text-ink break-words flex-1 min-w-0">{scalar(value)}</span>
+      </div>
+    );
+  }
+  const children = Array.isArray(value)
+    ? value.map((item, at): [string, unknown] => [String(at), item])
+    : Object.entries(value);
+  const table = tableOfObjects(value);
+  return (
+    <div className="flex flex-col">
+      <button className="flex flex-row gap-2 self-start" onClick={() => setUnfolded(!unfolded)}>
+        <span className="text-subtle">
+          {unfolded ? config.tools.openGlyph : config.tools.closedGlyph}
+        </span>
+        <span className={`${theme.typography.strong} text-ink`}>{name}</span>
+        <span className="text-subtle">{`(${children.length})`}</span>
+      </button>
+      {unfolded && (
+        <div className="flex flex-col pl-3">
+          {table === undefined ? (
+            <Limited
+              items={children}
+              render={(shown) =>
+                shown.map(([key, item]) => <Node key={key} name={key} value={item} open={false} />)
+              }
+            />
+          ) : (
+            <Limited
+              items={table.rows}
+              render={(rows) => <Grid header={table.columns} rows={rows} />}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A tool's JSON result: reader-shaped results (type, path, size, count, summary, text, rows,
+ * entries, metadata) as a card with a table or a file tree, any other JSON as a folding key/value list.
+ */
+export function StructuredResult({ value }: { readonly value: unknown }): ReactElement {
+  const { config } = useEnvironment();
+  const reading = readingOf(value);
+  if (reading !== undefined) return <ReadingCard reading={reading} />;
+  const table = tableOfObjects(value);
+  if (table !== undefined) {
+    return (
+      <Limited items={table.rows} render={(rows) => <Grid header={table.columns} rows={rows} />} />
+    );
+  }
+  const children = Array.isArray(value)
+    ? value.map((item, at): [string, unknown] => [String(at), item])
+    : Object.entries(value as object);
+  if (children.length === 0)
+    return <span className="text-subtle">{config.pluginViews.emptyResult}</span>;
+  return (
+    <div className="flex flex-col">
+      {children.map(([key, item]) => (
+        <Node key={key} name={key} value={item} open />
+      ))}
+    </div>
+  );
+}

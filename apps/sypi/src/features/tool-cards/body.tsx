@@ -13,6 +13,8 @@ import { asPatch, DiffBody } from "./diff-body.tsx";
 import { newHunkSources } from "./hunks.ts";
 import { harLines } from "./har-model.ts";
 import { LargeDiff } from "./large-diff.tsx";
+import { parseJsonResult } from "./structured-model.ts";
+import { StructuredResult } from "./structured.tsx";
 import { hasWebResult, WebBody } from "./web-body.tsx";
 import {
   byteRange,
@@ -124,6 +126,12 @@ const code =
     <CodeBlock code={text} language={language} lineNumbers={first > 0} firstLineNumber={first} />
   );
 
+/** A JSON result as the structured card; `undefined` for text, which the kind's own body draws. */
+function resultOf(output: string): ReactElement | undefined {
+  const value = parseJsonResult(output);
+  return value === undefined ? undefined : <StructuredResult value={value} />;
+}
+
 /** The expanded part of a card: what the call did, drawn per kind. */
 export function Body(props: BodyProps): ReactElement | null {
   const { client, sessionId, cardId, kind, call } = props;
@@ -211,6 +219,7 @@ export function Body(props: BodyProps): ReactElement | null {
       return rows(linesOf(output), plain);
     case "mcp": {
       const result = prettyJson(output);
+      const structured = resultOf(output);
       const input = mask(
         Object.keys(args).length === 0 ? call.text : JSON.stringify(args, null, 2),
       );
@@ -218,12 +227,14 @@ export function Body(props: BodyProps): ReactElement | null {
         <div className="flex flex-col">
           <span className="text-subtle">{mcpParts(call.name).tool}</span>
           {input !== "" && <CodeBlock code={input} language="json" />}
-          {rows(linesOf(result.text), code(result.json ? "json" : "", 0))}
+          {structured ?? rows(linesOf(result.text), code(result.json ? "json" : "", 0))}
         </div>
       );
     }
     case "plugin":
-      return <span className="text-ink break-words">{summarizeJson(output)}</span>;
+      return (
+        resultOf(output) ?? <span className="text-ink break-words">{summarizeJson(output)}</span>
+      );
     case "har": {
       const lines = harLines(output, config.har);
       return rows(lines ?? linesOf(output), plain);
@@ -235,7 +246,7 @@ export function Body(props: BodyProps): ReactElement | null {
       return (
         <div className="flex flex-col">
           {kind === "other" && input !== "" && <CodeBlock code={input} language="json" />}
-          {rows(linesOf(output), plain)}
+          {(kind === "other" ? resultOf(output) : undefined) ?? rows(linesOf(output), plain)}
         </div>
       );
     }

@@ -16,6 +16,10 @@ import { failureConfig, type FailureConfig } from "./domains/failures.ts";
 import { profileEditorConfig, type ProfileEditorConfig } from "./domains/profile-editor.ts";
 import { grantsConfig, type GrantsConfig } from "./domains/grants.ts";
 import { destinationsConfig, type DestinationsConfig } from "./domains/destinations.ts";
+import {
+  pluginCredentialsConfig,
+  type PluginCredentialsConfig,
+} from "./domains/plugin-credentials.ts";
 import { mcpContextConfig, type McpContextConfig } from "./domains/mcp-context.ts";
 import { pluginViewsConfig, type PluginViewsConfig } from "./domains/plugin-views.ts";
 import { extensionOpsConfig, type ExtensionOpsConfig } from "./domains/extension-ops.ts";
@@ -102,6 +106,7 @@ export interface DomainConfig {
   readonly profileEditor: ProfileEditorConfig;
   readonly grants: GrantsConfig;
   readonly destinations: DestinationsConfig;
+  readonly pluginCredentials: PluginCredentialsConfig;
   readonly mcpContext: McpContextConfig;
   readonly pluginViews: PluginViewsConfig;
   readonly extensionOps: ExtensionOpsConfig;
@@ -163,6 +168,7 @@ export function domainConfigFrom(
     profileEditor: profileEditorConfig(get),
     grants: grantsConfig(get),
     destinations: destinationsConfig(get),
+    pluginCredentials: pluginCredentialsConfig(get),
     mcpContext: mcpContextConfig(get),
     pluginViews: pluginViewsConfig(get),
     extensionOps: extensionOpsConfig(get),

@@ -67,6 +67,7 @@ import { PROFILES_SETTINGS, profilesActive } from "./domains/profiles.ts";
 import { PROFILE_EDITOR_SETTINGS } from "./domains/profile-editor.ts";
 import { GRANTS_SETTINGS } from "./domains/grants.ts";
 import { DESTINATIONS_SETTINGS } from "./domains/destinations.ts";
+import { PLUGIN_CREDENTIALS_SETTINGS } from "./domains/plugin-credentials.ts";
 import {
   compactHeaderColumns,
   composition,
@@ -258,6 +259,7 @@ export const SETTINGS = createRegistry([
   ...PROFILE_EDITOR_SETTINGS,
   ...GRANTS_SETTINGS,
   ...DESTINATIONS_SETTINGS,
+  ...PLUGIN_CREDENTIALS_SETTINGS,
   ...IMAGES_SETTINGS,
   ...EDITS_SETTINGS,
   ...HAR_SETTINGS,

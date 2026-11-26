@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { configWith } from "../testing.tsx";
+import { columnWidths, glyphTones, isDestructive, segmentsOf, tableOf } from "./text.ts";
+
+const views = configWith({}).pluginViews;
+const tones = glyphTones(views);
+
+describe("a package's text lines", () => {
+  it("turns a status glyph and the word after it into a chip, wherever it stands in the line", () => {
+    expect(segmentsOf("Checks  ✓ success", tones)).toEqual([
+      { text: "Checks" },
+      { text: "✓ success", tone: "success" },
+    ]);
+    expect(segmentsOf("✗ failed  main  abc123", tones)).toEqual([
+      { text: "✗ failed", tone: "danger" },
+      { text: "main  abc123" },
+    ]);
+    expect(segmentsOf("no status here", tones)).toEqual([{ text: "no status here" }]);
+  });
+
+  it("takes the glyphs and their tones from the settings", () => {
+    const custom = glyphTones(configWith({ pluginViews: { successGlyphs: "+" } }).pluginViews);
+    expect(segmentsOf("+ ok", custom)).toEqual([{ text: "+ ok", tone: "success" }]);
+    expect(segmentsOf("✓ ok", custom)).toEqual([{ text: "✓ ok" }]);
+  });
+});
+
+describe("tables of text", () => {
+  it("reads lines of equally many columns as a table and refuses ragged or multi-line text", () => {
+    expect(tableOf(["M  src/a.ts  +3 −1", "A  src/b.ts  +10 −0"])).toEqual([
+      ["M", "src/a.ts", "+3 −1"],
+      ["A", "src/b.ts", "+10 −0"],
+    ]);
+    expect(tableOf(["a · b", "c · d · e"])).toBeUndefined();
+    expect(tableOf(["a  b\nc  d", "e  f"])).toBeUndefined();
+    expect(tableOf(["one line only  here"])).toBeUndefined();
+  });
+
+  it("sizes each column to its longest cell, up to a cap", () => {
+    expect(
+      columnWidths(
+        [
+          ["ab", "x"],
+          ["abcd", "yy"],
+        ],
+        ["h", "head"],
+      ),
+    ).toEqual([4, 4]);
+    expect(columnWidths([["x".repeat(80)]], [], 10)).toEqual([10]);
+  });
+});
+
+describe("destructive buttons", () => {
+  it("are recognised by the first word of the label and the settings' word list", () => {
+    expect(isDestructive("Delete branch", views)).toBe(true);
+    expect(isDestructive("Commit", views)).toBe(false);
+    const custom = configWith({ pluginViews: { destructiveWords: "commit" } }).pluginViews;
+    expect(isDestructive("Commit", custom)).toBe(true);
+  });
+});

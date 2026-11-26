@@ -9,8 +9,23 @@ export type DestinationListing =
   | { readonly ok: true; readonly destinations: readonly NetworkDestination[] }
   | { readonly ok: false; readonly reason: string };
 
+export type CredentialScheme = "token" | "Bearer";
+
+export type CredentialOutcome =
+  | { readonly ok: true; readonly stored: boolean }
+  | { readonly ok: false; readonly reason: string };
+
 /** The host-owned network endpoints plugins may reach, as the Destinations panel manages them. */
 export interface DestinationsSource {
+  /** Whether a secret is stored for destinations naming `reference`; its bytes are never readable. */
+  credentialStatus?(reference: string): Promise<CredentialOutcome>;
+  /** Store the secret the person typed for `reference`. */
+  setCredential?(
+    reference: string,
+    value: string,
+    scheme: CredentialScheme,
+  ): Promise<CredentialOutcome>;
+  clearCredential?(reference: string): Promise<CredentialOutcome>;
   list(): Promise<DestinationListing>;
   /** Create the destination, or replace the one with the same id. */
   save(draft: DestinationDraft): Promise<DestinationListing>;
@@ -42,7 +57,21 @@ export function peerDestinations(peer: Peer): DestinationsSource {
       return { ok: false, reason: reasonOf(error) };
     }
   };
+  const credential = async (
+    work: () => Promise<boolean> | undefined,
+  ): Promise<CredentialOutcome> => {
+    try {
+      const stored = await work();
+      return stored === undefined ? { ok: false, reason: UNAVAILABLE } : { ok: true, stored };
+    } catch (error) {
+      return { ok: false, reason: reasonOf(error) };
+    }
+  };
   return {
+    credentialStatus: (reference) => credential(() => peer.networkCredentialStored?.(reference)),
+    setCredential: (reference, value, scheme) =>
+      credential(() => peer.setNetworkCredential?.(reference, value, scheme)),
+    clearCredential: (reference) => credential(() => peer.clearNetworkCredential?.(reference)),
     list: () => run(() => peer.listNetworkDestinations?.()),
     save: (draft) => run(() => peer.setNetworkDestination?.(draft)),
     remove: (id) => run(() => peer.removeNetworkDestination?.(id)),
@@ -55,8 +84,20 @@ export function inMemoryDestinations(
 ): DestinationsSource {
   let rows = [...initial];
   let counter = 0;
+  const secrets = new Set<string>();
   const listing = (): DestinationListing => ({ ok: true, destinations: rows });
   return {
+    credentialStatus: (reference) => Promise.resolve({ ok: true, stored: secrets.has(reference) }),
+    setCredential(reference, value) {
+      if (/\s/u.test(value))
+        return Promise.resolve({ ok: false, reason: "invalid network credential" });
+      secrets.add(reference);
+      return Promise.resolve({ ok: true, stored: true });
+    },
+    clearCredential(reference) {
+      secrets.delete(reference);
+      return Promise.resolve({ ok: true, stored: false });
+    },
     list: () => Promise.resolve(listing()),
     save(draft) {
       const url = URL.canParse(draft.url) ? new URL(draft.url) : undefined;

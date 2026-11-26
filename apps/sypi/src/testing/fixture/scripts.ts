@@ -68,6 +68,77 @@ const tools: FixtureScript = {
   },
 };
 
+const reading = (value: object): string[] => [JSON.stringify(value)];
+
+const results: FixtureScript = {
+  async run(turn) {
+    turn.begin("Look inside the archive, the database and the PDF.");
+    await turn.say("assistant-1", "assistant", "Reading them with the reader package. ");
+    await turn.tool(
+      "tool-zip-1",
+      "reader-formats-archive-list",
+      "{}",
+      reading({
+        kind: "zip",
+        path: "s.zip",
+        size: 18432,
+        count: 6,
+        summary: "zip archive, 6 entries (4 files)",
+        text: "",
+        truncated: false,
+        meta: [{ key: "comment", value: "release bundle" }],
+        columns: [],
+        rows: [],
+        entries: [
+          { path: "src/", size: 0, dir: true },
+          { path: "src/app.ts", size: 2048, dir: false },
+          { path: "src/util/", size: 0, dir: true },
+          { path: "src/util/text.ts", size: 812, dir: false },
+          { path: "README.md", size: 3300, dir: false },
+          { path: "package.json", size: 410, dir: false },
+        ],
+      }),
+    );
+    await turn.tool(
+      "tool-db-1",
+      "reader-formats-sqlite-query",
+      "{}",
+      reading({
+        kind: "sqlite",
+        path: "t.db",
+        size: 8192,
+        count: 3,
+        summary: "3 rows",
+        text: "",
+        truncated: true,
+        meta: [],
+        columns: ["id", "name", "state"],
+        rows: [
+          ["1", "alpha", "✓ ready"],
+          ["2", "beta-longer", "✗ failed"],
+          ["3", "gamma", "● running"],
+        ],
+        entries: [],
+      }),
+    );
+    await turn.tool(
+      "tool-json-1",
+      "status-probe",
+      "{}",
+      reading({
+        status: "ok",
+        latencyMs: 41,
+        regions: [
+          { name: "eu", up: true },
+          { name: "us", up: false },
+        ],
+        limits: { rpm: 60, burst: { size: 10 } },
+      }),
+    );
+    await turn.say("assistant-2", "assistant", `${prose(10, 4)}.`);
+  },
+};
+
 const images: FixtureScript = {
   async run(turn) {
     turn.begin("Screenshot the login page.");
@@ -229,6 +300,7 @@ export const FIXTURE_SCRIPTS = {
   answer,
   thinking,
   tools,
+  results,
   images,
   parallel,
   failure,

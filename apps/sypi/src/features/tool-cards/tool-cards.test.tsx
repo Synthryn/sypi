@@ -184,7 +184,8 @@ describe("tool cards", () => {
     );
     expect(m.view.frame()).toContain("plane/list_issues");
     expect(m.view.frame()).toContain('"project": "SYPI"');
-    expect(m.view.frame()).toContain('"count": 2');
+    expect(m.view.frame()).toContain("count 2");
+    expect(m.view.frame()).not.toContain('"count"');
   });
 
   it("shows web and skill calls and falls back for unknown tools", async () => {

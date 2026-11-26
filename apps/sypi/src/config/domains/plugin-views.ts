@@ -1,4 +1,10 @@
-import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+} from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
@@ -19,7 +25,7 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   ],
   selectedMark: [
     "Selected mark",
-    "Selected: ",
+    "✓ ",
     "Put before the choice a package's list currently has selected.",
   ],
   sentText: [
@@ -44,6 +50,18 @@ const labels = labelSettings("pluginViews", "Plugins", "Plugin surfaces", {
   ],
   collapseLabel: ["Collapse button", "Collapse", "Button that folds a sidebar module."],
   expandLabel: ["Expand button", "Expand", "Button that unfolds a sidebar module."],
+  moreLabel: [
+    "More button",
+    "Show {n} more",
+    "Button that shows the rest of a long result; {n} is how many.",
+  ],
+  lessLabel: ["Less button", "Show less", "Button that shortens a long result again."],
+  truncatedLabel: [
+    "Truncated chip",
+    "truncated",
+    "Chip on a result card whose package cut the content short.",
+  ],
+  emptyResult: ["Empty result text", "No details", "Shown for a result with nothing to list."],
   commandHint: [
     "Command description",
     "{description}",
@@ -93,6 +111,51 @@ export const pluginViewsDefaultExpanded = boolSetting({
   ui: { tab: "Plugins", group: "Plugin surfaces", label: "Modules start unfolded" },
 });
 
+const chipGroup = (label: string) => ({ tab: "Plugins", group: "Plugin status chips", label });
+export const pluginViewsSuccessGlyphs = textSetting({
+  id: "pluginViews.successGlyphs",
+  default: "✓ ✔",
+  empty: true,
+  description: "Glyphs (separated by spaces) that start a green status chip in a plugin's text.",
+  ui: chipGroup("Success glyphs"),
+});
+export const pluginViewsDangerGlyphs = textSetting({
+  id: "pluginViews.dangerGlyphs",
+  default: "✗ ✘ ×",
+  empty: true,
+  description: "Glyphs (separated by spaces) that start a red status chip in a plugin's text.",
+  ui: chipGroup("Failure glyphs"),
+});
+export const pluginViewsWarningGlyphs = textSetting({
+  id: "pluginViews.warningGlyphs",
+  default: "⚠ ◐ ⏳",
+  empty: true,
+  description: "Glyphs (separated by spaces) that start an amber status chip in a plugin's text.",
+  ui: chipGroup("Warning glyphs"),
+});
+export const pluginViewsInfoGlyphs = textSetting({
+  id: "pluginViews.infoGlyphs",
+  default: "● ○ ▶ ◌",
+  empty: true,
+  description: "Glyphs (separated by spaces) that start a blue status chip in a plugin's text.",
+  ui: chipGroup("Progress glyphs"),
+});
+export const pluginViewsDestructiveWords = textSetting({
+  id: "pluginViews.destructiveWords",
+  default: "delete, remove, clear, revoke, forget, uninstall, drop",
+  empty: true,
+  description: "Words (comma separated) that make a plugin button start a red, destructive style.",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Destructive button words" },
+});
+export const pluginViewsResultRows = intSetting({
+  id: "pluginViews.resultRows",
+  default: 12,
+  min: 1,
+  max: 500,
+  description: "Rows a structured plugin result shows before offering the rest.",
+  ui: { tab: "Plugins", group: "Plugin surfaces", label: "Result rows" },
+});
+
 export const PLUGIN_VIEWS_SETTINGS = [
   ...labels.list,
   pluginViewsShow,
@@ -101,6 +164,12 @@ export const PLUGIN_VIEWS_SETTINGS = [
   pluginViewsSidebar,
   pluginViewsDefaultSide,
   pluginViewsDefaultExpanded,
+  pluginViewsSuccessGlyphs,
+  pluginViewsDangerGlyphs,
+  pluginViewsWarningGlyphs,
+  pluginViewsInfoGlyphs,
+  pluginViewsDestructiveWords,
+  pluginViewsResultRows,
 ] as const;
 
 export type PluginViewsConfig = ReturnType<typeof labels.read> & {
@@ -110,6 +179,12 @@ export type PluginViewsConfig = ReturnType<typeof labels.read> & {
   readonly sidebar: string;
   readonly defaultSide: "left" | "right";
   readonly defaultExpanded: boolean;
+  readonly successGlyphs: string;
+  readonly dangerGlyphs: string;
+  readonly warningGlyphs: string;
+  readonly infoGlyphs: string;
+  readonly destructiveWords: string;
+  readonly resultRows: number;
 };
 
 export function pluginViewsConfig(
@@ -123,5 +198,11 @@ export function pluginViewsConfig(
     sidebar: get(pluginViewsSidebar),
     defaultSide: get(pluginViewsDefaultSide),
     defaultExpanded: get(pluginViewsDefaultExpanded),
+    successGlyphs: get(pluginViewsSuccessGlyphs),
+    dangerGlyphs: get(pluginViewsDangerGlyphs),
+    warningGlyphs: get(pluginViewsWarningGlyphs),
+    infoGlyphs: get(pluginViewsInfoGlyphs),
+    destructiveWords: get(pluginViewsDestructiveWords),
+    resultRows: get(pluginViewsResultRows),
   };
 }
