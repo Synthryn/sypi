@@ -18,6 +18,8 @@ export const TOOL_KINDS = [
   "skill",
   "har",
   "plugin",
+  "wait",
+  "ask",
   "other",
 ] as const;
 export type ToolKind = (typeof TOOL_KINDS)[number];
@@ -33,9 +35,11 @@ const WORD: Record<ToolKind, string> = {
   skill: "Skill",
   har: "HAR",
   plugin: "Plugin",
+  wait: "Wait",
+  ask: "Ask",
   other: "Other tool",
 };
-const START_OPEN: ReadonlySet<ToolKind> = new Set(["edit", "bash"]);
+const START_OPEN: ReadonlySet<ToolKind> = new Set(["edit", "bash", "wait", "ask"]);
 const ui = (group: string, label: string) => ({ tab: "Appearance", group, label });
 const cap = (kind: ToolKind): string => kind.charAt(0).toUpperCase() + kind.slice(1);
 
@@ -149,6 +153,63 @@ export const toolsExitLabel = textSetting({
   ui: { tab: "Text", group: "Tool cards", label: "Exit status" },
 });
 
+const label = (key: string, value: string, name: string, description: string) =>
+  textSetting({
+    id: `tools.${key}`,
+    default: value,
+    empty: true,
+    description,
+    ui: { tab: "Text", group: "Tool cards", label: name },
+  });
+export const toolsJobButton = label(
+  "jobButton",
+  "Open in Jobs",
+  "Open job button",
+  "Button on a background command's card that opens its job in the Jobs viewer.",
+);
+export const toolsWaitPending = label(
+  "waitPending",
+  "waiting for jobs",
+  "Wait in progress",
+  "Summary of a wait that has not returned yet.",
+);
+export const toolsWaitOne = label(
+  "waitOne",
+  "1 job",
+  "Wait summary, one job",
+  "Summary of a wait that reported one job.",
+);
+export const toolsWaitMany = label(
+  "waitMany",
+  "{n} jobs",
+  "Wait summary, jobs",
+  "Summary of a wait that reported several jobs; {n} is their number.",
+);
+export const toolsWaitTimedOut = label(
+  "waitTimedOut",
+  "timed out",
+  "Wait timed out",
+  "Added to the summary of a wait that gave up before its jobs ended.",
+);
+export const toolsAskPending = label(
+  "askPending",
+  "waiting for an answer",
+  "Question pending",
+  "Chip of a question the person has not answered yet.",
+);
+export const toolsAskSkipped = label(
+  "askSkipped",
+  "skipped",
+  "Question skipped",
+  "Chip of a question the person skipped.",
+);
+export const toolsAskTimedOut = label(
+  "askTimedOut",
+  "timed out",
+  "Question timed out",
+  "Chip of a question that answered itself when its time ran out.",
+);
+
 export const TOOLS_SETTINGS = [
   ...Object.values(collapsed),
   ...Object.values(titles),
@@ -164,6 +225,14 @@ export const TOOLS_SETTINGS = [
   toolsMoreLabel,
   toolsLessLabel,
   toolsExitLabel,
+  toolsJobButton,
+  toolsWaitPending,
+  toolsWaitOne,
+  toolsWaitMany,
+  toolsWaitTimedOut,
+  toolsAskPending,
+  toolsAskSkipped,
+  toolsAskTimedOut,
 ] as const;
 
 export interface ToolsConfig {
@@ -181,6 +250,14 @@ export interface ToolsConfig {
   readonly moreLabel: string;
   readonly lessLabel: string;
   readonly exitLabel: string;
+  readonly jobButton: string;
+  readonly waitPending: string;
+  readonly waitOne: string;
+  readonly waitMany: string;
+  readonly waitTimedOut: string;
+  readonly askPending: string;
+  readonly askSkipped: string;
+  readonly askTimedOut: string;
 }
 
 export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): ToolsConfig {
@@ -201,5 +278,13 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     moreLabel: get(toolsMoreLabel),
     lessLabel: get(toolsLessLabel),
     exitLabel: get(toolsExitLabel),
+    jobButton: get(toolsJobButton),
+    waitPending: get(toolsWaitPending),
+    waitOne: get(toolsWaitOne),
+    waitMany: get(toolsWaitMany),
+    waitTimedOut: get(toolsWaitTimedOut),
+    askPending: get(toolsAskPending),
+    askSkipped: get(toolsAskSkipped),
+    askTimedOut: get(toolsAskTimedOut),
   };
 }

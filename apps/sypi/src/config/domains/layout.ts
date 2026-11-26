@@ -104,7 +104,7 @@ export const todoMaxRows = intSetting({
 
 export const dockMaxRows = intSetting({
   id: "layout.dockMaxRows",
-  default: 12,
+  default: 16,
   min: 3,
   max: 100,
   description: "Tallest the approval panel grows before it scrolls.",

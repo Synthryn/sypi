@@ -40,6 +40,8 @@ export const KIND_SLUGS: Readonly<Record<string, ToolKind>> = {
   "read-skill-resource": "skill",
   har: "har",
   plugin: "plugin",
+  wait: "wait",
+  ask: "ask",
 };
 
 export function kindOf(name: string): ToolKind {
@@ -184,6 +186,10 @@ export function summarize(kind: ToolKind, call: Call): string {
     }
     case "plugin":
       return summarizeJson(text);
+    case "wait":
+      return "";
+    case "ask":
+      return str(args, "question") || text;
     case "other":
       return text !== "" ? text : Object.keys(args).length === 0 ? "" : JSON.stringify(args);
   }

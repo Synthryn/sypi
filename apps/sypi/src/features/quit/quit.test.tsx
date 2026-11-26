@@ -100,6 +100,26 @@ describe("quitting", () => {
     });
   }
 
+  it("is as wide in columns as the setting says, and never wider than the window", async () => {
+    const t = await mount();
+    await t.run("app.quit");
+    const width = () => {
+      const top =
+        t.view
+          .frame()
+          .split("\n")
+          .find((line) => line.includes("\u256d")) ?? "";
+      return top.lastIndexOf("\u256e") - top.indexOf("\u256d") + 1;
+    };
+    expect(width()).toBe(64 + 2); // the border is outside the dialog
+    t.config.set(configWith({ quit: { dialogWidth: 40 } }));
+    await t.settle();
+    expect(width()).toBe(40 + 2);
+    t.config.set(configWith({ quit: { dialogWidth: 200 } }));
+    await t.settle();
+    expect(width()).toBeLessThan(100); // the window is 100 columns wide
+  });
+
   it("Cancel keeps the UI and the work, by pointer", async () => {
     const t = await mount();
     await t.run("app.quit");

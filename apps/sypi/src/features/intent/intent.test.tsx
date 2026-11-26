@@ -75,6 +75,26 @@ describe("intent line", () => {
     expect(view.frame().trim()).toBe("");
   });
 
+  it("drops the stated intent and a tool the run left open when the run ends", async () => {
+    const { view, emit, settle } = await mount();
+    emit(
+      { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
+      { type: "run.intent", sessionId: "s1", seq: 2, text: "Wait for background jobs" },
+      { type: "tool.started", sessionId: "s1", seq: 3, callId: "c1", tool: "wait", startedAt: 1 },
+    );
+    await settle();
+    expect(view.frame()).toContain("Wait for background jobs");
+    // The runtime never reported the wait's end; the run ending is what closes it.
+    emit({ type: "run.finished", sessionId: "s1", seq: 4, runId: "r1", status: "cancelled" });
+    await settle();
+    expect(view.frame().trim()).toBe("");
+    // A later run starts without the old words or the old tool.
+    emit({ type: "run.started", sessionId: "s1", seq: 5, runId: "r2" });
+    await settle();
+    expect(view.frame()).not.toContain("Wait for background jobs");
+    expect(view.frame()).not.toContain("wait ");
+  });
+
   it("the working label, spinner and units are settings", async () => {
     const { view, emit, config, settle } = await mount({
       intent: { working: "thinking hard", spinner: "*" },

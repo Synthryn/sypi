@@ -248,6 +248,29 @@ describe("session grant", () => {
     }
   });
 
+  it("cuts a long command to the configured rows and shows all of it on request", async () => {
+    const long = { ...COMMAND, arguments: `command: ${"word ".repeat(40)}end-of-command` };
+    const t = await mount({
+      approvals: { codeRows: 2, expand: "Show all", collapse: "Fold" },
+      layout: { dockMaxRows: 40 },
+    });
+    try {
+      await t.ask("c1", long);
+      expect(t.view.frame()).toContain("Show all");
+      await t.view.user.press(t.view.getByText("Show all"));
+      expect(t.view.frame()).toContain("Fold");
+      expect(t.view.frame()).not.toContain("Show all");
+      await t.view.user.press(t.view.getByText("Fold"));
+      expect(t.view.frame()).toContain("Show all");
+      // A command that fits needs no button.
+      await t.resolve("c1");
+      await t.ask("c2", COMMAND);
+      expect(t.view.frame()).not.toContain("Show all");
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
   it("is not offered for a file edit, and its label is a setting", async () => {
     const t = await mount({ approvals: { showKeys: false, session: "For this run" } });
     try {
@@ -294,13 +317,38 @@ describe("pattern grants", () => {
     const t = await mount({ approvals: { showKeys: false } });
     try {
       await t.ask("c1", PATTERNS);
-      const frame = t.view.frame();
+      // Long texts wrap inside the box: compare what it says, not where the lines break.
+      const frame = t.view
+        .frame()
+        .replace(/[│╭╮╰╯─]/gu, " ")
+        .replace(/\s+/gu, " ");
       expect(frame).toContain("git add <src/*>, in the workspace folder");
       expect(frame).toContain("npm with any arguments, in the workspace folder");
       expect(frame).toContain("High risk: any arguments may execute arbitrary code.");
       await t.view.user.press(t.view.getByText(/Always allow this program here/u));
       await t.view.user.press(t.view.getByText(/Always allow these arguments/u));
       expect(t.control.patterns).toEqual(["program-in-folder:0", "positions:0"]);
+    } finally {
+      await t.view.unmount();
+    }
+  });
+
+  it("keeps every answer in reach when the request is taller than the panel may grow", async () => {
+    const tall = {
+      ...COMMAND,
+      arguments: Array.from({ length: 30 }, (_, i) => `argument ${i}`).join("\n"),
+      patterns: PATTERNS.patterns ?? [],
+    };
+    const t = await mount({
+      approvals: { maxArgumentLines: 30, codeRows: 40 },
+      layout: { dockMaxRows: 14 },
+    });
+    try {
+      await t.ask("c1", tall);
+      const frame = t.view.frame();
+      for (const label of ["Allow once", "Deny", "Always allow this program here"])
+        expect(frame).toContain(label);
+      expect(frame).not.toContain("argument 29");
     } finally {
       await t.view.unmount();
     }

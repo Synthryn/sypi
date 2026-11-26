@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
+import { useRenderContext } from "sytui";
 import { defaultCatalog } from "../../actions/defaults.ts";
 import type { ApprovalChoice } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -26,6 +27,9 @@ export function ApprovalDock({
   const { theme, config } = useEnvironment();
   const { current, queued } = useStore(client, selectApprovalQueue, sameQueue);
   const ui = useStore(approvals.ui, (state) => state);
+  const { columns } = useRenderContext().viewport;
+  // The approval whose long command is shown in full.
+  const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
   const settings = config.approvals;
   if (!settings.enabled || current === undefined) return null;
 
@@ -55,32 +59,60 @@ export function ApprovalDock({
     always: "secondary",
     deny: "danger",
   };
+  const patterns = (detail?.patterns ?? []).filter((pattern) => pattern.mode !== "exact");
+  // The box wraps long lines; its rows are estimated from the width the window gives it.
+  const wrapWidth = Math.max(10, columns - 8);
+  const rowsNeeded = shown.reduce(
+    (total, line) => total + Math.max(1, Math.ceil(line.length / wrapWidth)),
+    0,
+  );
+  const cut = rowsNeeded > settings.codeRows;
+  const clipped = cut && expandedId !== current.id;
+  // The panel scrolls inside its height limit; the answers stay below the scrolling part, in reach.
   return (
-    <div className="flex flex-col px-1">
+    <div className={`flex flex-col px-1 min-h-0 shrink max-h-[${config.layout.dockMaxRows}rem]`}>
       <div
-        className={`flex flex-col border border-warning bg-surface px-3 py-1 ${theme.radius.card} ${theme.typography.body}`}
+        className={`flex flex-col min-h-0 shrink border border-warning bg-surface px-3 py-0 ${theme.radius.card} ${theme.typography.body}`}
       >
-        <div className={`flex flex-row items-center ${gap}`}>
-          <Chip tone="warning">{settings.title}</Chip>
-          <span className={`${theme.typography.strong} text-ink flex-1`}>
-            {detail?.tool ?? current.prompt}
-          </span>
-          {queued > 0 && <Chip>{withCount(settings.queue, queued)}</Chip>}
-        </div>
-        {detail !== undefined && (
-          <span className="text-subtle">{`${settings.scopeLabel}: ${detail.scope}`}</span>
-        )}
-        {shown.length > 0 && (
-          <div className={`flex flex-col px-2 bg-canvas ${theme.radius.control}`}>
-            {shown.map((line, index) => (
-              <span key={index} className={`${theme.typography.mono} text-ink`}>
-                {line}
-              </span>
-            ))}
+        <div className="flex flex-col min-h-0 shrink overflow-y-auto">
+          <div className={`flex flex-row items-center ${gap}`}>
+            <Chip tone="warning">{settings.title}</Chip>
+            <span className={`${theme.typography.strong} text-ink flex-1`}>
+              {detail?.tool ?? current.prompt}
+            </span>
+            {queued > 0 && <Chip>{withCount(settings.queue, queued)}</Chip>}
           </div>
-        )}
-        {hidden > 0 && <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>}
-        <div className={`flex flex-row flex-wrap items-center pt-1 ${gap}`}>
+          {detail !== undefined && (
+            <span className="text-subtle">{`${settings.scopeLabel}: ${detail.scope}`}</span>
+          )}
+          {shown.length > 0 && (
+            <div
+              className={`flex flex-col px-2 bg-canvas overflow-y-auto ${theme.radius.control} ${clipped ? `max-h-[${settings.codeRows}rem]` : ""}`}
+            >
+              {shown.map((line, index) => (
+                <span key={index} className={`${theme.typography.mono} text-ink break-words`}>
+                  {line}
+                </span>
+              ))}
+            </div>
+          )}
+          {cut && (
+            <button
+              className={`self-start text-accent ${theme.typography.chrome}`}
+              onClick={() => setExpandedId(clipped ? current.id : undefined)}
+            >
+              {clipped ? settings.expand : settings.collapse}
+            </button>
+          )}
+          {hidden > 0 && (
+            <span className="text-subtle">{withCount(settings.overflow, hidden)}</span>
+          )}
+          {sending && <span className="text-subtle">{settings.sending}</span>}
+          {failure !== undefined && (
+            <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
+          )}
+        </div>
+        <div className={`flex flex-row flex-wrap items-center shrink-0 pt-1 ${gap}`}>
           {choices.map(([choice]) => {
             const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
             return (
@@ -96,25 +128,19 @@ export function ApprovalDock({
             );
           })}
         </div>
-        {(detail?.patterns ?? [])
-          .filter((pattern) => pattern.mode !== "exact")
-          .map((pattern) => (
-            <div key={pattern.id} className="flex flex-col">
-              <span className="text-subtle">{`${settings.scopeLabel}: ${pattern.scope}`}</span>
+        {patterns.map((pattern) => (
+          <div key={pattern.id} className={`flex flex-row items-start shrink-0 pt-1 ${gap}`}>
+            <Button onClick={() => void approvals.decide(current.id, "always", pattern.id)}>
+              {pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram}
+            </Button>
+            <p className="flex-1 min-w-0 text-subtle break-words">
+              {`${settings.scopeLabel}: ${pattern.scope} `}
               <span className={pattern.highRisk ? "text-warning" : "text-subtle"}>
                 {pattern.risk}
               </span>
-              <div className={`flex flex-row ${gap}`}>
-                <Button onClick={() => void approvals.decide(current.id, "always", pattern.id)}>
-                  {pattern.mode === "positions" ? settings.alwaysPositions : settings.alwaysProgram}
-                </Button>
-              </div>
-            </div>
-          ))}
-        {sending && <span className="text-subtle">{settings.sending}</span>}
-        {failure !== undefined && (
-          <span className="text-danger">{`${settings.failed}: ${failure}`}</span>
-        )}
+            </p>
+          </div>
+        ))}
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
 
 const text = (key: string, value: string, label: string, description: string) =>
   textSetting({
@@ -8,6 +8,14 @@ const text = (key: string, value: string, label: string, description: string) =>
     ui: { tab: "Text", group: "Quit", label },
   });
 
+export const quitDialogWidth = intSetting({
+  id: "quit.dialogWidth",
+  default: 64,
+  min: 30,
+  max: 200,
+  description: "Columns the quit dialog takes (less on a narrower window).",
+  ui: { tab: "Appearance", group: "Quit", label: "Dialog width (columns)" },
+});
 export const quitRememberDefault = boolSetting({
   id: "quit.rememberDefault",
   default: false,
@@ -94,6 +102,7 @@ export const quitCloseSettingsLabel = text(
 );
 
 export const QUIT_SETTINGS: readonly SettingDefinition[] = [
+  quitDialogWidth,
   quitRememberDefault,
   quitTitle,
   quitBody,
@@ -111,6 +120,7 @@ export const QUIT_SETTINGS: readonly SettingDefinition[] = [
 ];
 
 export interface QuitConfig {
+  readonly dialogWidth: number;
   readonly rememberDefault: boolean;
   readonly title: string;
   readonly body: string;
@@ -131,6 +141,7 @@ type Get = <T>(definition: SettingDefinition<T>) => T;
 
 export function quitConfig(get: Get): QuitConfig {
   return {
+    dialogWidth: get(quitDialogWidth),
     rememberDefault: get(quitRememberDefault),
     title: get(quitTitle),
     body: get(quitBody),

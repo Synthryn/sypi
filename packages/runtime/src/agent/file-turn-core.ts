@@ -40,6 +40,7 @@ import {
 } from "./run-tools.ts";
 import { parseTodoArguments, todoSessionKey, type TodoArguments } from "../tools/todo.ts";
 import type { HarCallResult } from "../tools/har/execute.ts";
+import { builtinRedact } from "../tools/har/query.ts";
 import { parseHarArguments, type HarArguments } from "../tools/har/tool.ts";
 import {
   executeWait,
@@ -1196,6 +1197,8 @@ async function runFileToolBatch(
                 args: call.args,
                 broker: tools.asks,
                 sink: tools.sinkFor(admitted.admission.scope),
+                originals: admitted.tools.originals,
+                redact: (text) => tools.redactor.text("transcript", builtinRedact(text)),
                 signal,
               })
             : { status: "denied", reason: "policy" };
@@ -1210,6 +1213,8 @@ async function runFileToolBatch(
                 callId: call.callId,
                 args: call.args,
                 jobs: tools.jobs,
+                originals: admitted.tools.originals,
+                redact: (text) => tools.redactor.text("transcript", builtinRedact(text)),
                 signal,
               })
             : { status: "denied", reason: "policy" };

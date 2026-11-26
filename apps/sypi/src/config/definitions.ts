@@ -103,6 +103,7 @@ import { themeDirectory, themeId, themeOverrides } from "./domains/theme.ts";
 import {
   transcriptAssistantLabel,
   transcriptBubblePaddingY,
+  transcriptGutter,
   transcriptBubbleWidth,
   transcriptCodeLineNumbers,
   transcriptCopyDetailsLabel,
@@ -172,6 +173,7 @@ export {
   themeOverrides,
   transcriptAssistantLabel,
   transcriptBubblePaddingY,
+  transcriptGutter,
   transcriptBubbleWidth,
   transcriptCodeLineNumbers,
   transcriptCopyDetailsLabel,
@@ -280,6 +282,7 @@ export const SETTINGS = createRegistry([
   ...Object.values(composer),
   transcriptAssistantLabel,
   transcriptBubblePaddingY,
+  transcriptGutter,
   transcriptBubbleWidth,
   transcriptCodeLineNumbers,
   transcriptCopyDetailsLabel,

@@ -34,6 +34,9 @@ const BUBBLE_WIDTH = {
 /** One row is 1 rem, which is spacing step 4. */
 const PADDING_Y = ["py-0", "py-4", "py-8", "py-12"] as const;
 
+/** Side margin in columns (a `ch` is one column; a `rem` is one row, nearly two columns wide). */
+const GUTTER_CLASS = ["px-0", "px-[1ch]", "px-[2ch]", "px-[3ch]"] as const;
+
 /** Rows of padding under a message, by the `spacing` setting. */
 export const SPACING_CLASS = ["pb-0", "pb-4", "pb-8", "pb-12"] as const;
 
@@ -365,7 +368,9 @@ export const MessageItem = memo(function MessageItem({
   const slot =
     role === "user" ? "message.user" : role === "assistant" ? "message.assistant" : undefined;
   return (
-    <div className={SPACING_CLASS[config.transcript.spacing] ?? ""}>
+    <div
+      className={`${SPACING_CLASS[config.transcript.spacing] ?? ""} ${GUTTER_CLASS[config.transcript.gutter] ?? ""}`}
+    >
       {slot === undefined ? (
         <SystemText client={client} messageId={messageId} />
       ) : (

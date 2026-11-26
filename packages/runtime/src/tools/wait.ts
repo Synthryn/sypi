@@ -1,5 +1,6 @@
 import type { JobManager } from "../commands/jobs.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import type { OriginalStore } from "../artifacts/originals.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 
 const MAX_JOBS = 16;
@@ -54,15 +55,20 @@ export async function executeWait(input: {
   readonly callId: string;
   readonly args: WaitArguments;
   readonly jobs: JobManager;
+  /** Keeps what the wait reported as the call's original, so the saved transcript can show it again. */
+  readonly originals?: OriginalStore | undefined;
+  /** Masks the jobs' output tails before they are kept. */
+  readonly redact?: ((text: string) => string) | undefined;
   readonly signal: AbortSignal | undefined;
 }): Promise<WaitToolResult> {
   const { journal, scope, callId, args, jobs, signal } = input;
-  const intent = await journal.recordIntent(scope, callId, {
+  const operation = {
     kind: "wait",
     jobs: [...args.jobs],
     timeoutSeconds: args.timeoutSeconds,
     until: args.until,
-  });
+  };
+  const intent = await journal.recordIntent(scope, callId, operation);
   if (!intent.created) return { status: "reconcile", reason: "prior-effect" };
   const waited = await jobs.wait({
     sessionKey: input.sessionKey,
@@ -72,6 +78,38 @@ export async function executeWait(input: {
     tailBytes: WAIT_TAIL_BYTES,
     ...(signal ? { signal } : {}),
   });
+  const now = Date.now();
+  const rows = waited.jobs.map((job) => ({
+    jobId: job.jobId,
+    command: job.label,
+    status: job.status,
+    exitCode: job.exitCode,
+    signal: job.signal,
+    elapsedMs: (job.endedAt ?? now) - job.startedAt,
+    outputBytes: job.outputBytes,
+    tail: job.tail,
+  }));
+  const report = (listed: typeof rows): ControlObject => ({
+    timedOut: waited.timedOut,
+    // An id the session never started (or that was evicted) is reported, never silently dropped.
+    unknown: args.jobs.filter((id) => !waited.jobs.some((job) => job.jobId === id)),
+    jobs: listed,
+  });
+  const value = report(rows);
+  if (!waited.aborted && input.originals && intent.effect) {
+    try {
+      // What is kept for the card is masked; the model gets the real tails.
+      const kept = report(
+        rows.map((row) => ({ ...row, tail: input.redact?.(row.tail) ?? row.tail })),
+      );
+      await input.originals.capture(intent.effect, {
+        operation,
+        result: { status: "completed", operation: "wait", value: kept },
+      });
+    } catch {
+      // The card is a convenience; the result still reaches the model.
+    }
+  }
   const settled = await journal.recordResult(
     scope,
     callId,
@@ -79,24 +117,5 @@ export async function executeWait(input: {
   );
   if (!settled.created) return { status: "reconcile", reason: "prior-effect" };
   if (waited.aborted) return { status: "denied", reason: "stopped" };
-  const now = Date.now();
-  return {
-    status: "completed",
-    operation: "wait",
-    value: {
-      timedOut: waited.timedOut,
-      // An id the session never started (or that was evicted) is reported, never silently dropped.
-      unknown: args.jobs.filter((id) => !waited.jobs.some((job) => job.jobId === id)),
-      jobs: waited.jobs.map((job) => ({
-        jobId: job.jobId,
-        command: job.label,
-        status: job.status,
-        exitCode: job.exitCode,
-        signal: job.signal,
-        elapsedMs: (job.endedAt ?? now) - job.startedAt,
-        outputBytes: job.outputBytes,
-        tail: job.tail,
-      })),
-    },
-  };
+  return { status: "completed", operation: "wait", value };
 }

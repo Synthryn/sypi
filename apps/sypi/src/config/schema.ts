@@ -48,6 +48,7 @@ import {
   themeOverrides,
   transcriptAssistantLabel,
   transcriptBubblePaddingY,
+  transcriptGutter,
   transcriptBubbleWidth,
   transcriptCodeLineNumbers,
   transcriptCopyDetailsLabel,
@@ -171,6 +172,8 @@ export interface SypiConfig extends DomainConfig {
     /** Empty rows between messages. */
     readonly spacing: number;
     readonly bubblePaddingY: number;
+    /** Empty columns at each side of the transcript. */
+    readonly gutter: number;
     readonly roleLabels: boolean;
     readonly userLabel: string;
     readonly assistantLabel: string;
@@ -285,6 +288,7 @@ export function configFrom(settings: Settings, home: string): SypiConfig {
       bubbleWidth: get(transcriptBubbleWidth),
       spacing: get(transcriptSpacing),
       bubblePaddingY: get(transcriptBubblePaddingY),
+      gutter: get(transcriptGutter),
       roleLabels: get(transcriptRoleLabels),
       userLabel: get(transcriptUserLabel),
       assistantLabel: get(transcriptAssistantLabel),

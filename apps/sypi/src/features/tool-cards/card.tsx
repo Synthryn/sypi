@@ -9,7 +9,18 @@ import { hasPicture } from "../images/results.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { OriginalButton } from "../originals/card-button.tsx";
 import { Body } from "./body.tsx";
+import { waitSummary } from "./call-model.ts";
 import { filePathOf, kindOf, parseCall, summarize } from "./model.ts";
+
+/** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
+const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
+  "read",
+  "search",
+  "edit",
+  "write",
+  "bash",
+  "har",
+]);
 
 /** What `tool.card.<kind>` receives from the transcript. */
 export interface ToolCardProps {
@@ -83,8 +94,13 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
         <span className={`${theme.typography.strong} text-ink`}>
           {t.titles[kind] === "" ? call.name : t.titles[kind]}
         </span>
-        <span className="flex-1 min-w-0 truncate text-subtle">
-          {maskForDisplay(summarize(kind, parsed), config)}
+        <span
+          className={`flex-1 min-w-0 truncate text-subtle ${CODE_KINDS.has(kind) ? theme.typography.mono : ""}`}
+        >
+          {maskForDisplay(
+            kind === "wait" ? waitSummary(call.output, t) : summarize(kind, parsed),
+            config,
+          )}
         </span>
         {t.showElapsed && timing !== undefined && (
           <span className="text-subtle">{formatElapsed(timing.elapsedMs, config.intent)}</span>

@@ -30,6 +30,15 @@ export const approvalsMaxArgumentLines = intSetting({
     "Longest list of argument lines drawn; the rest is summarised by the overflow label.",
   ui: { tab: "Appearance", group: "Approvals", label: "Argument lines" },
 });
+export const approvalsCodeRows = intSetting({
+  id: "approvals.codeRows",
+  default: 5,
+  min: 1,
+  max: 100,
+  description:
+    "Rows the arguments box shows before a long command is cut; a button then shows all of it.",
+  ui: { tab: "Appearance", group: "Approvals", label: "Argument box rows" },
+});
 export const approvalsShowKeys = boolSetting({
   id: "approvals.showKeys",
   default: true,
@@ -81,6 +90,18 @@ export const approvalsOverflow = text(
   "Replaces argument lines beyond the limit; {count} is how many were left out.",
   "Overflow label",
 );
+export const approvalsExpand = text(
+  "expand",
+  "Show all",
+  "Button that shows the whole of a long command.",
+  "Show all",
+);
+export const approvalsCollapse = text(
+  "collapse",
+  "Show less",
+  "Button that cuts a long command short again.",
+  "Show less",
+);
 export const approvalsSending = text(
   "sending",
   "Sending\u2026",
@@ -110,6 +131,7 @@ export const APPROVALS_SETTINGS = [
   approvalsEnabled,
   approvalsShowArguments,
   approvalsMaxArgumentLines,
+  approvalsCodeRows,
   approvalsShowKeys,
   approvalsRedactMask,
   approvalsTitle,
@@ -120,6 +142,8 @@ export const APPROVALS_SETTINGS = [
   approvalsDeny,
   approvalsQueue,
   approvalsOverflow,
+  approvalsExpand,
+  approvalsCollapse,
   approvalsSending,
   approvalsFailed,
   approvalsAlwaysPositions,
@@ -130,6 +154,7 @@ export interface ApprovalsConfig {
   readonly enabled: boolean;
   readonly showArguments: boolean;
   readonly maxArgumentLines: number;
+  readonly codeRows: number;
   readonly showKeys: boolean;
   readonly redactMask: string;
   readonly title: string;
@@ -140,6 +165,8 @@ export interface ApprovalsConfig {
   readonly deny: string;
   readonly queue: string;
   readonly overflow: string;
+  readonly expand: string;
+  readonly collapse: string;
   readonly sending: string;
   readonly failed: string;
   readonly alwaysPositions: string;
@@ -151,6 +178,7 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     enabled: get(approvalsEnabled),
     showArguments: get(approvalsShowArguments),
     maxArgumentLines: get(approvalsMaxArgumentLines),
+    codeRows: get(approvalsCodeRows),
     showKeys: get(approvalsShowKeys),
     redactMask: get(approvalsRedactMask),
     title: get(approvalsTitle),
@@ -161,6 +189,8 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     deny: get(approvalsDeny),
     queue: get(approvalsQueue),
     overflow: get(approvalsOverflow),
+    expand: get(approvalsExpand),
+    collapse: get(approvalsCollapse),
     sending: get(approvalsSending),
     failed: get(approvalsFailed),
     alwaysPositions: get(approvalsAlwaysPositions),

@@ -170,6 +170,8 @@ export interface ManagedFileToolPort {
     readonly callId: string;
     readonly args: HarArguments;
   }) => Promise<HarCallResult>;
+  /** Where a call's result is kept for the saved transcript; the ask and wait tools keep theirs here. */
+  readonly originals?: OriginalStore;
   /** Present when the run may ask the person a question (interactive root runs only). */
   readonly askUser?: true;
   readonly write?: (input: {
@@ -2207,6 +2209,7 @@ export async function createManagedFileTools(input: {
   return Object.freeze({
     ...(skillResources ? { skillResources } : {}),
     ...(options.askUser === true ? { askUser: true as const } : {}),
+    ...(options.originalStore ? { originals: options.originalStore } : {}),
     read: async (readInput: {
       readonly callId: string;
       readonly path: string;

@@ -8,6 +8,8 @@ import { useStore } from "../../state/store.ts";
 import { summarizeJson } from "../../text/summary.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { pictureOf } from "../images/results.tsx";
+import { AskBody, JobLink, WaitBody } from "./call-results.tsx";
+import { isBackground } from "./call-model.ts";
 import { useCopy } from "./copy.ts";
 import { asPatch, DiffBody } from "./diff-body.tsx";
 import { newHunkSources } from "./hunks.ts";
@@ -135,7 +137,11 @@ function resultOf(output: string): ReactElement | undefined {
 /** The expanded part of a card: what the call did, drawn per kind. */
 export function Body(props: BodyProps): ReactElement | null {
   const { client, sessionId, cardId, kind, call } = props;
-  const { config } = useEnvironment();
+  const { config, theme } = useEnvironment();
+  // Commands, paths and what a program printed are code: they never take the proportional face.
+  const mono = (text: string): ReactElement => (
+    <p className={`text-ink break-words ${theme.typography.mono}`}>{text}</p>
+  );
   // Secrets in a call's text are masked as drawn; the call the runtime ran is untouched.
   const mask = (text: string): string => maskForDisplay(text, config);
   const output = mask(props.output);
@@ -205,8 +211,13 @@ export function Body(props: BodyProps): ReactElement | null {
       const status = props.exitCode ?? exitCode(output);
       return (
         <div className="flex flex-col">
-          <span className="text-ink">{`$ ${mask(commandLine(call))}`}</span>
-          {rows(linesOf(output), plain, true)}
+          <span className={`text-ink break-words ${theme.typography.mono}`}>
+            {`$ ${mask(commandLine(call))}`}
+          </span>
+          {isBackground(args, output) && (
+            <JobLink client={client} toolCallId={cardId} output={output} />
+          )}
+          {rows(linesOf(output), mono, true)}
           {status !== undefined && (
             <span className={status === 0 ? "text-success" : "text-danger"}>
               {config.tools.exitLabel.replace("{code}", String(status))}
@@ -216,7 +227,7 @@ export function Body(props: BodyProps): ReactElement | null {
       );
     }
     case "search":
-      return rows(linesOf(output), plain);
+      return rows(linesOf(output), mono);
     case "mcp": {
       const result = prettyJson(output);
       const structured = resultOf(output);
@@ -235,9 +246,13 @@ export function Body(props: BodyProps): ReactElement | null {
       return (
         resultOf(output) ?? <span className="text-ink break-words">{summarizeJson(output)}</span>
       );
+    case "wait":
+      return <WaitBody sessionId={sessionId} output={output} />;
+    case "ask":
+      return <AskBody call={call} output={output} />;
     case "har": {
       const lines = harLines(output, config.har);
-      return rows(lines ?? linesOf(output), plain);
+      return rows(lines ?? linesOf(output), mono);
     }
     case "web":
     case "skill":

@@ -59,6 +59,32 @@ describe("the chat bubble", () => {
     expect(rowsAbove(m.view.frame(), "hello")).toBeGreaterThan(snug);
   });
 
+  it("keeps the same margin at the window's right edge as at its left, and the margin is a setting", async () => {
+    const m = await mountFeature(transcriptFeature, ["transcript"], { columns: 60 });
+    mounted = m;
+    m.client.switchSession("s1");
+    m.emit(
+      { sessionId: "s1", seq: 1, type: "message.started", messageId: "u", role: "user" },
+      { sessionId: "s1", seq: 2, type: "block.delta", messageId: "u", blockId: "u-b", text: "hi" },
+      { sessionId: "s1", seq: 3, type: "message.started", messageId: "a", role: "assistant" },
+      { sessionId: "s1", seq: 4, type: "block.delta", messageId: "a", blockId: "a-b", text: "yo" },
+    );
+    await m.settle();
+    /** Cells between the window's edge and the text of the assistant (left) and of the user (right). */
+    const margins = () => {
+      const rows = m.view.frame().split("\n");
+      const user = rows.find((line) => line.includes("You")) ?? "";
+      const assistant = rows.find((line) => line.includes("SyPi")) ?? "";
+      return { left: assistant.search(/\S/u), right: 60 - user.trimEnd().length };
+    };
+    const before = margins();
+    expect(before.left).toBeGreaterThan(0);
+    expect(before.right).toBe(before.left);
+    m.config.set(configWith({ transcript: { gutter: 0 } }));
+    await m.settle();
+    expect(margins()).toEqual({ left: before.left - 2, right: before.right - 2 });
+  });
+
   it("leaves as many empty rows between messages as the spacing setting says", async () => {
     const m = await mountFeature(transcriptFeature, ["transcript"], {
       columns: 60,

@@ -39,7 +39,7 @@ export function QuitDialog({ control }: { readonly control: QuitControl }): Reac
         <Dialog
           aria-label={quit ? words.title : words.settingsTitle}
           className={`flex flex-col ${gap} px-3 py-1 ${theme.typography.body}`}
-          style={{ width: `${Math.min(52, columns - 4)}rem` }}
+          style={{ width: `${Math.min(words.dialogWidth, columns - 4)}ch` }}
         >
           {quit ? (
             <>

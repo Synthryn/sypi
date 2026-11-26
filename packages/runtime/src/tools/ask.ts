@@ -8,6 +8,7 @@ import {
   type EventHistoryIdentity,
 } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import type { OriginalStore } from "../artifacts/originals.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import { todoSessionKey } from "./todo.ts";
 
@@ -263,20 +264,44 @@ export async function executeAsk(input: {
   readonly args: AskArguments;
   readonly broker: AskBroker;
   readonly sink: ((event: ActivityEvent) => void) | undefined;
+  /** Keeps the question and answer as the call's original, so the saved transcript can show it again. */
+  readonly originals?: OriginalStore | undefined;
+  /** Masks the typed answer before it is kept. */
+  readonly redact?: ((text: string) => string) | undefined;
   readonly signal: AbortSignal | undefined;
 }): Promise<AskToolResult> {
   const { journal, scope, callId, args, broker, sink, signal } = input;
   if (!broker.settings.enabled || sink === undefined) return { status: "denied", reason: "policy" };
-  const intent = await journal.recordIntent(scope, callId, {
+  const operation = {
     kind: "ask",
     question: args.question,
     mode: args.mode,
     options: args.options.map((option) => ({ ...option })),
     recommended: [...args.recommended],
     timeoutSeconds: args.timeoutSeconds,
-  });
+  };
+  const intent = await journal.recordIntent(scope, callId, operation);
   if (!intent.created) return { status: "reconcile", reason: "prior-effect" };
   const result = await broker.ask({ sink, scope, callId, args, ...(signal ? { signal } : {}) });
+  if (result !== "cancelled" && input.originals && intent.effect) {
+    try {
+      await input.originals.capture(intent.effect, {
+        operation,
+        result: {
+          status: "completed",
+          operation: "ask",
+          value: {
+            outcome: result.outcome,
+            question: args.question,
+            selected: [...result.selected],
+            text: result.text === null ? null : (input.redact?.(result.text) ?? result.text),
+          },
+        },
+      });
+    } catch {
+      // The card is a convenience; the answer still reaches the model.
+    }
+  }
   const settled = await journal.recordResult(
     scope,
     callId,

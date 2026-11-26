@@ -84,6 +84,16 @@ export function retainedCall(
     };
   }
 
+  if (
+    live &&
+    (operation?.["kind"] === "wait" || operation?.["kind"] === "ask") &&
+    result["operation"] === operation["kind"] &&
+    matchesJournalOperation(effect, operation)
+  ) {
+    const { kind, ...input } = operation;
+    return { tool: kind, input, output: JSON.stringify(result["value"]) };
+  }
+
   const edit = retainedFileEditOriginal(original);
   if (edit !== undefined) {
     return {

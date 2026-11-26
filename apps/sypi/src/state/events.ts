@@ -316,10 +316,23 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
           add("runs", { id: event.runId, sessionId: event.sessionId, status: "running" });
           append(session as never, "runIds", event.runId);
         }
+        if (tables.activity[event.sessionId] !== undefined) {
+          (edit("activity", event.sessionId) ?? { intent: "" }).intent = "";
+        }
         break;
       case "run.finished": {
         const run = edit("runs", event.runId);
         if (run !== undefined) run.status = event.status;
+        // What ended with the run no longer runs: its stated intent and any tool it left open.
+        if (tables.activity[event.sessionId] !== undefined) {
+          (edit("activity", event.sessionId) ?? { intent: "" }).intent = "";
+        }
+        for (const timing of Object.values(tables.toolTimings)) {
+          if (timing.sessionId === event.sessionId && timing.status === "running") {
+            const open = edit("toolTimings", timing.id);
+            if (open !== undefined) open.status = "stopped";
+          }
+        }
         break;
       }
       case "run.intent":

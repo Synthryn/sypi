@@ -37,6 +37,16 @@ export const transcriptBubblePaddingY = intSetting({
   ui: ui("Bubble padding (rows)"),
 });
 
+export const transcriptGutter = intSetting({
+  id: "transcript.gutter",
+  default: 2,
+  min: 0,
+  max: 3,
+  description:
+    "Empty columns at each side of the transcript, so no bubble touches the window edge.",
+  ui: ui("Side margin (columns)"),
+});
+
 export const transcriptRoleLabels = boolSetting({
   id: "transcript.roleLabels",
   default: true,
